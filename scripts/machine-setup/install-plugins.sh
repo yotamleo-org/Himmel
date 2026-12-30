@@ -62,6 +62,7 @@ HIMMEL_PATH="$REPO_ROOT"
 SETTINGS=""
 STRIP_USER=0
 PLUGIN_SET=""
+ALSO=""
 ORIG_ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
@@ -72,6 +73,7 @@ while [[ $# -gt 0 ]]; do
     --himmel-path)   [[ $# -ge 2 ]] || { echo "ERROR: --himmel-path requires a value" >&2; exit 2; }; HIMMEL_PATH="$2"; shift 2 ;;
     --strip-user-enable) STRIP_USER=1; shift ;;
     --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
+    --also)          [[ $# -ge 2 ]] || { echo "ERROR: --also requires a value" >&2; exit 2; }; ALSO="$2"; shift 2 ;;
     --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
@@ -102,6 +104,12 @@ command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2
 
 # shellcheck source=../lib/provenance.sh
 . "$REPO_ROOT/scripts/lib/provenance.sh"
+# shellcheck source=scripts/lib/claude-version.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/claude-version.sh"
+if jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$TEMPLATE" >/dev/null 2>&1; then
+  chain_floor_install_gate install-plugins.sh "$DRY_RUN" || exit 1
+fi
 # shellcheck source=../lib/provenance-identity.sh
 . "$REPO_ROOT/scripts/lib/provenance-identity.sh"
 SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
@@ -501,9 +509,10 @@ if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]] && jq -e . "$USER_FILE" >/dev/null
   USER_PRE_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
   jq -e 'has("enabledPlugins")' "$USER_FILE" >/dev/null 2>&1 && USER_EP_ABSENT=false
 fi
-SPECS=$(echo "$EXPANDED" | jq -r '
+SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
+  ($also | select(length > 0)),
   ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key),
-  ((.onDemandPlugins // {}) | keys[])
+  (if $set == "starter" then empty else (.onDemandPlugins // {}) | keys[] end)
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
@@ -677,7 +686,11 @@ esac
 ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
   (.onDemandPlugins // {}) | to_entries[] | "  " + .key + " — " + .value.neededBy
 ')
-if [[ -n "$ONDEMAND_SUMMARY" ]]; then
+if [[ -n "$ONDEMAND_SUMMARY" && "$PLUGIN_SET" == starter ]]; then
+  echo "──── More plugins exist and are not installed ────"
+  jq -r '(.onDemandPlugins // {}) | keys[] | "  " + .' <<< "$EXPANDED"
+  echo "  Add one from your project: claude plugin install <spec> --scope project"
+elif [[ -n "$ONDEMAND_SUMMARY" ]]; then
   echo "──── On-demand tier (installed, disabled by default) ────"
   echo "$ONDEMAND_SUMMARY"
   if [[ "$SCOPE" == "user" ]]; then

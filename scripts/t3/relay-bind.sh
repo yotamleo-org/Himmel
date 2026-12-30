@@ -277,12 +277,11 @@ take_rows_from() {
             && jq -e --arg d "$d" --arg t "$th" '((.t3_tombstones // []) | any(.thread == $t)) or any(.workers[]; .t3_thread == $t and .doc != $d)' "$manifest" >/dev/null 2>&1; then
             continue
         fi
-        fm add "$manifest" "$d" --lane t3 --lockless || return 1
-        set -- "$manifest" "$d"
+        set -- "$manifest" "$d" --lane t3 --lockless
         [ -z "$th" ] || set -- "$@" --thread "$th"
         [ -z "$kd" ] || set -- "$@" --kind "$kd"
         [ -z "$nt" ] || set -- "$@" --notice "$nt"
-        [ "$#" -le 2 ] || fm t3 set "$@" || return 1
+        fm add "$@" || return 1
     done <<EOF1
 $(jq -r '.workers[] | select(.lane == "t3") | .doc' "$old")
 EOF1
@@ -512,11 +511,10 @@ bind_attempt() {
         ln "$dtmp" "$d" 2>/dev/null || { refuse "$id" exists; return 0; }
     fi
     room 6 || return 0
-    fm add "$manifest" "$d" --lane t3 --lockless || return 0
-    room 6 || return 0
-    fm t3 set "$manifest" "$d" --thread "$id" --kind ask --notice pending:0 || return 0
+    fm add "$manifest" "$d" --lane t3 --lockless --thread "$id" --kind ask --notice pending:0 || return 0
     lbl="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .label][0] // ""' "$manifest")"
     emit "BOUND $id $lbl"
+    room 6 || return 0
     send_notice "$id" "$d" 0
     return 0
 }

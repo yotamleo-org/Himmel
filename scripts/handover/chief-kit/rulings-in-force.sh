@@ -13,39 +13,15 @@
 #   rulings-in-force.sh dispose new --bucket <dir> --key <KEY> --label <label> --words-file <file>
 #   rulings-in-force.sh dispose --bucket <dir> --ref <ref> --line <one line>
 #   rulings-in-force.sh dispose --bucket <dir> --repost <ref>
-#   rulings-in-force.sh ref-key <ref>
 #   rulings-in-force.sh next-id --bucket <dir>
 #   rulings-in-force.sh report --bucket <dir>
-#   rulings-in-force.sh workarounds --bucket <dir>
 #   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
 #                                --line <one line> [--kind <rule|disposition>] [--tickets <KEY,KEY>]
 #   rulings-in-force.sh closed-keys --bucket <dir> [--mirror <dir>]
-#   rulings-in-force.sh kinds --bucket <dir> --propose
-#   rulings-in-force.sh kinds --bucket <dir> --apply <table>
 #
-# kinds --propose: prints a tab-separated table, one line per ruling in force with no kind:
-# id, proposed kind, tickets (comma-separated, `-` for none), reason, the whole ledger line.
-# A leading `Operator`, `Operator <MM-DD>`, `Operator <shift>` or `Chief` and its colon are
-# stripped before matching, and so is a leading copy of the ruling's own id (and its colon). It proposes
-# disposition, with the keys of the line its verbatim file names, when the line names a key
-# and its topic is signing, rounds or a ticket key, or its first token is a key its verbatim
-# file names, or it opens with signed, round, past the cap, GO, yes, approved, placed or
-# bypass; a first token that is a bare number counts only as a KEY-<that number> its verbatim
-# file names in full. Otherwise, and for an id specs/standing-rules.sources.md cites (its
-# Decisions column or a `decision N` phrase; a range of at most 50 counts every number in it, a
-# wider one its two ends), it proposes rule. A sources path that exists and cannot be read,
-# a dangling link included, exits 3.
-# kinds --apply: the chief edits any kind or tickets and puts `# confirmed-by: <chief session>`
-# first. Refused (exit 1, nothing written): no such first line, a line not of the five fields,
-# an id with no ledger row or listed twice, a ledger line that no longer matches the table's,
-# a ruling no longer in force or given a kind since the proposal,
-# a bad kind or key, disposition with no tickets or for an id the sources file cites, and a
-# ticket the row's verbatim file names neither as its key nor as its bare number. Else it prints
-# `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
-# newest row with that kind and tickets. record refuses disposition for a cited id the same way.
-# A bare number names a ticket for record, kinds --propose and kinds --apply alike only when it
-# is not the ruling's own id and has three digits or more (a one- or two-digit number, such as
-# an option number `1:` or `1 yes 2 yes`, names a ticket only as its full key).
+# A bare number names a ticket for record only when it is not the ruling's own id and has
+# three digits or more (a one- or two-digit number, such as an option number `1:` or
+# `1 yes 2 yes`, names a ticket only as its full key).
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -109,20 +85,16 @@
 # it, and `not only`, `not just` or `not merely` is no negation. The chief records the
 # replacement (`record --id <M> --replaces <n>` or `--status 'superseded-by <M>'` on n) if it is real.
 #
-# workarounds: read-only; lists each ruling in force (after the retire pass) whose line names a
-# workaround, one line each, `<id> FIX <KEY|field> <line>` or `<id> NOFIX <line>`, then
-# `workarounds: <k> flagged, <m> without a fix ticket`; nothing when none is flagged; exit 0.
-# A line is flagged when it holds workaround, for now, instead of fix(ing), stopgap, temporary,
-# band-aid, suspend(s/ed) ... a check, gate, guard or hook, turn(s) a check, gate, guard or hook
-# off, or until ... fix, fixed, fixes, repair or patch. A fix is linked by a ticket key in the line
-# (FIX <KEY>, the first one) or by a `fix:` field in it with text after it (FIX field: the recorded
-# reason, such as `fix: none, <why>`). report names a flagged ruling with no fix, dated in the 7 days
-# up to today, as WORKAROUND <id>; the chief files the code fix or records the `fix:` reason.
+# report flags a ruling in force (after the retire pass) whose line holds workaround, for now,
+# instead of fix(ing), stopgap, temporary, band-aid, suspend(s/ed) ... a check, gate, guard or
+# hook, turn(s) a check, gate, guard or hook off, or until ... fix, fixed, fixes, repair or patch.
+# A fix is linked by a ticket key in the line (the first one) or by a `fix:` field in it with
+# text after it (the recorded reason, such as `fix: none, <why>`). A flagged ruling with no fix,
+# dated in the 7 days up to today, is WORKAROUND <id>; the chief files the code fix or records the `fix:` reason.
 #
 # One-ticket dispositions take no decision number. A ref is <KEY>-<YYYY-MM-DD>-<label>[-<k>] (the
-# one ticket, the UTC date, letters and digits, a counter from 2); ref-key prints a ref's key, or
-# nothing and exit 1 for a non-ref. Its file is specs/decisions/verbatim-disposition-<ref>.txt; the
-# store is specs/decisions/dispositions.jsonl, append-only: {ref, line, path}, then {ref, posted}
+# one ticket, the UTC date, letters and digits, a counter from 2). Its file is
+# specs/decisions/verbatim-disposition-<ref>.txt; the store is specs/decisions/dispositions.jsonl, append-only: {ref, line, path}, then {ref, posted}
 # once it is on the ticket (exit 3 on a malformed row). dispose new writes the file with O_EXCL,
 # taking today and the next free k itself: one line `Disposition <ref>: operator, <date>, on
 # <KEY>.`, a blank line, `Verbatim:`, then the words file byte for byte; it prints the ref.
@@ -265,18 +237,16 @@
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-inbox="" bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket="" propose="" kapply=""
+inbox="" bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --propose) propose=1; shift ;;
-        --inbox|--bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket|--apply)
+        --inbox|--bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket)
             [ "$#" -ge 2 ] || usage
             case "$1" in
-                --apply) kapply="$2" ;;
                 --inbox) [ -n "$2" ] || usage; inbox="$2" ;;
                 --replaces) replaces="$2" ;;
                 --key) key="$2" ;;
@@ -301,15 +271,13 @@ while [ "$#" -gt 0 ]; do
             esac
             shift 2 ;;
         -*) usage ;;
-        *) { [ -z "$word" ] && { [ "$verb" = find ] || [ "$verb" = ref-key ] || { [ "$verb" = dispose ] && [ "$1" = new ]; }; }; } || usage; word="$1"; shift ;;
+        *) { [ -z "$word" ] && { [ "$verb" = find ] || { [ "$verb" = dispose ] && [ "$1" = new ]; }; }; } || usage; word="$1"; shift ;;
     esac
 done
-[ "$verb" = ref-key ] || { [ -n "$bucket" ] && [ -d "$bucket" ]; } || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
+{ [ -n "$bucket" ] && [ -d "$bucket" ]; } || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
 case "$verb" in
-    record|render|check|next-id|report|renumber|closed-keys|dispose|workarounds) ;;
-    kinds) { [ -n "$propose" ] && [ -z "$kapply" ]; } || { [ -z "$propose" ] && [ -r "$kapply" ] && [ -f "$kapply" ]; } || { echo "rulings-in-force: kinds takes --propose, or --apply <a readable table>" >&2; exit 2; } ;;
+    record|render|check|next-id|report|renumber|closed-keys|dispose) ;;
     find) { [ -n "$word" ] && [ -z "$ticket" ]; } || { [ -z "$word" ] && [ -n "$ticket" ]; } || usage ;;
-    ref-key) [ -n "$word" ] || usage ;;
     *) usage ;;
 esac
 [ -z "$inbox" ] || [ "$verb" = record ] || { echo "rulings-in-force: --inbox needs record" >&2; exit 2; }
@@ -319,7 +287,6 @@ esac
 [ -z "$mirror" ] || [ "$verb" = closed-keys ] || { echo "rulings-in-force: --mirror needs closed-keys" >&2; exit 2; }
 [ -z "$key$label$words$ref$repost" ] || [ "$verb" = dispose ] || { echo "rulings-in-force: --key, --label, --words-file, --ref and --repost need dispose" >&2; exit 2; }
 [ -z "$ticket" ] || [ "$verb" = find ] || { echo "rulings-in-force: --ticket needs find" >&2; exit 2; }
-[ -z "$propose$kapply" ] || [ "$verb" = kinds ] || { echo "rulings-in-force: --propose and --apply need kinds" >&2; exit 2; }
 if [ "$verb" = closed-keys ] && [ -z "$mirror" ]; then
     # shellcheck source=../../lib/jira-project.sh
     . "$(cd "$(dirname "$0")/../../lib" && pwd)/jira-project.sh"
@@ -334,7 +301,7 @@ fi
 
 exec python3 -I -c '
 import datetime, fcntl, glob, hashlib, json, os, re, subprocess, sys, tempfile, time
-verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror, dkey, dlabel, dwords, dref, drepost, dticket, propose, kapply = sys.argv[1:26]
+verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror, dkey, dlabel, dwords, dref, drepost, dticket = sys.argv[1:24]
 budget = int(budget)
 RESERVE, FLOOR, WIDTH = 6000, 16, 100
 LEDGER = "specs/decisions/rulings-in-force.jsonl"
@@ -624,12 +591,6 @@ def post(r, l):
     append_store({"ref": r, "posted": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
     os.close(fd)
 
-if verb == "ref-key":
-    k = ref_key(word)
-    if k:
-        print(k)
-    sys.exit(0 if k else 1)
-
 if verb == "dispose" and word == "new":
     if not re.fullmatch(KEY, dkey):
         die("--key must be a ticket key (KEY-<n>)")
@@ -719,7 +680,7 @@ if verb == "next-id":
     lock = take_lock()
     n = next_number(load(True)[0] or {})
     append({"id": n, "date": today(), "line": RESERVED, "status": "done",
-            "path": "specs/decisions/verbatim-decision-%d-reserved.txt" % n, "reserved": True})
+            "path": "specs/decisions/verbatim-decision-%d-reserved.txt" % n, "reserved": True, "taken": time.time_ns() // 1000000})
     print(n)
     sys.exit(0)
 
@@ -812,102 +773,6 @@ if verb == "record":
     print("recorded: %d %s" % (row["id"], status))
     sys.exit(0)
 
-LEAD = re.compile(r"(?:Operator(?: [0-9]{2}-[0-9]{2})?(?: [A-Z]{1,3})?|Chief):\s*")
-APPROVAL = re.compile(r"(?:signed|round|past the cap|go|yes|approved|placed|bypass)\b", re.I)
-
-def kind_of(n, r, cites):
-    l = LEAD.sub("", r["line"], count=1) if LEAD.match(r["line"]) else r["line"]
-    l = re.sub(r"^%d(?:[:;,.]\s*|\s+)" % n, "", l)
-    full = os.path.join(bucket, r["path"])
-    if n in cites:
-        return "rule", [], "cited by " + SOURCES
-    if not os.path.isfile(full):
-        return "rule", [], "no verbatim file to name a ticket"
-    keys = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9._-])" + KEY + r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])", l)))
-    first = (l.split() or [""])[0].rstrip(",;:.")
-    bare = None
-    if re.fullmatch(r"[0-9]+", first):
-        m = re.search(r"(?<![A-Za-z0-9._-])([A-Z][A-Z0-9]+-%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % first, open(full, encoding="utf-8", errors="replace").read())
-        bare = m.group(1) if m else None
-        keys = ([bare] if bare else []) + [k for k in keys if k != bare]
-    if not keys:
-        return "rule", [], "names no ticket key"
-    named = [k for k in keys if names_ticket(full, k, n)]
-    if not named:
-        return "rule", [], "its verbatim file names none of " + ", ".join(keys)
-    t = r.get("topic") or ""
-    if t in ("signing", "rounds") or re.fullmatch(KEY, t):
-        return "disposition", named, "topic " + t
-    if bare:
-        return "disposition", named, "opens with %s, read as %s" % (first, bare)
-    if re.fullmatch(KEY, first) and first in named:
-        return "disposition", named, "opens with a ticket key"
-    a = APPROVAL.match(l)
-    if a:
-        return "disposition", named, "opens with an approval (%s)" % a.group(0)
-    return "rule", [], "names a key but opens with no approval"
-
-if verb == "kinds" and propose:
-    rs = load()[0] or {}
-    retire(rs)
-    cites = cited()
-    print("# id\tkind\ttickets\treason\tline   (kinds --propose; put # confirmed-by: <chief session> first, change any kind or tickets, then kinds --apply <table>)")
-    for n in sorted(rs):
-        r = rs[n]
-        if r["status"] == "in-force" and "kind" not in r:
-            k, ts, why = kind_of(n, r, cites)
-            print("%d\t%s\t%s\t%s\t%s" % (n, k, ",".join(ts) or "-", why, r["line"]))
-    sys.exit(0)
-
-if verb == "kinds":
-    lock = take_lock()
-    raw = load()[0] or {}
-    now = load()[0] or {}
-    retire(now)
-    cites = cited()
-    text = open(kapply, encoding="utf-8", errors="replace").read().split("\n")
-    who = re.fullmatch(r"# confirmed-by: ([A-Za-z0-9._-]+)", text[0].strip())
-    if not who:
-        die("the table must open with a line # confirmed-by: <chief session>; nothing applied")
-    errs, out, seen = [], [], set()
-    for k, l in enumerate(text[1:], 2):
-        if not l.strip() or l.startswith("#"):
-            continue
-        f = l.split("\t", 4)
-        if len(f) != 5 or not re.fullmatch(r"[0-9]+", f[0]):
-            errs.append("line %d is not id, kind, tickets, reason and line, tab-separated" % k); continue
-        n, r = int(f[0]), raw.get(int(f[0]))
-        if not r or r.get("reserved"):
-            errs.append("line %d: %d has no ledger row" % (k, n)); continue
-        if n in seen:
-            errs.append("line %d: %d is listed twice" % (k, n)); continue
-        seen.add(n)
-        if f[4] != r["line"]:
-            errs.append("line %d: the line of %d no longer matches its ledger row; propose again" % (k, n)); continue
-        if now[n]["status"] != "in-force" or "kind" in r:
-            errs.append("line %d: %d is %s since the proposal; propose again" % (k, n, "already of kind " + r["kind"] if "kind" in r else now[n]["status"])); continue
-        ts = [] if f[2].strip() in ("", "-") else [t.strip() for t in f[2].split(",")]
-        if f[1] not in KINDS or any(not re.fullmatch(KEY, t) for t in ts):
-            errs.append("line %d: %d needs kind rule or disposition and tickets as KEY-<n> keys" % (k, n)); continue
-        if f[1] == "disposition" and not ts:
-            errs.append("line %d: disposition %d names no ticket" % (k, n)); continue
-        if f[1] == "disposition" and n in cites:
-            errs.append("line %d: decision %d is a source of a standing rule in %s; it stays a rule" % (k, n, SOURCES)); continue
-        full = os.path.join(bucket, r["path"])
-        unnamed = [t for t in ts if not os.path.isfile(full) or not names_ticket(full, t, n)]
-        if unnamed:
-            errs.append("line %d: the verbatim file %s names neither the key nor the number of %s" % (k, r["path"], ", ".join(unnamed))); continue
-        out.append(with_kind({x: v for x, v in r.items() if x not in ("kind", "tickets")}, f[1], ts))
-    if errs:
-        for e in errs:
-            sys.stderr.write("rulings-in-force: %s\n" % e)
-        die("%d problem%s in the table; nothing applied" % (len(errs), "" if len(errs) == 1 else "s"))
-    print("kinds: %d rule, %d disposition" % (sum(1 for r in out if r["kind"] == "rule"), sum(1 for r in out if r["kind"] == "disposition")))
-    for r in out:
-        append(r)
-    print("kinds: appended %d rows (confirmed by %s)" % (len(out), who.group(1)))
-    sys.exit(0)
-
 WORKAROUND = re.compile(r"\bwork-?arounds?\b|\bfor now\b|\binstead of fix\w*|\bstop-?gap\b|\btemporar(?:y|ily)\b|\bband-?aid\b"
                         r"|\bsuspend\w*\b[^.;]{0,40}\b(?:check|gate|guard|hook)\b|\bturn\w* (?:the )?[\w-]+ (?:check|gate|guard|hook) off\b"
                         r"|\buntil\b[^.;]{0,60}\b(?:fix|fixed|fixes|repair\w*|patch\w*)\b", re.I)
@@ -922,15 +787,6 @@ def workarounds(rs):
         out.append((n, k.group(0) if k else "field" if re.search(r"\bfix:\s*\S", r["line"], re.I) else None, r["line"]))
     return out
 
-if verb == "workarounds":
-    rs = load()[0] or {}
-    retire(rs)
-    flagged = workarounds(rs)
-    for n, fix, l in flagged:
-        print("%d %s %s" % (n, "FIX " + fix if fix else "NOFIX", l))
-    if flagged:
-        print("workarounds: %d flagged, %d without a fix ticket" % (len(flagged), sum(1 for f in flagged if f[1] is None)))
-    sys.exit(0)
 
 def file_day(name):
     m = re.search(r"(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])", name)
@@ -1437,4 +1293,4 @@ if len(text.encode()) > budget:
 if size(index(cap)) > budget - RESERVE:
     sys.stderr.write("rulings-in-force: the index paragraph is %d bytes, over the %d bytes the budget leaves it; no reading is cut below six words\n" % (size(index(cap)), budget - RESERVE))
 sys.stdout.write(text)
-' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror" "$key" "$label" "$words" "$ref" "$repost" "$ticket" "$propose" "$kapply"
+' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror" "$key" "$label" "$words" "$ref" "$repost" "$ticket"

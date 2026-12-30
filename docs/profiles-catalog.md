@@ -39,6 +39,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, popular-web-designs@himmel, design-md@himmel, hermes-artifact-design@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
 | design-slides | launch | - | - | enable: frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-slides)"` |
 | design-trial | launch | - | - | enable: hallmark@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-trial)"` |
+| graphify | launch | - | - | PreToolUse permits only mcp__t3-code__t3_submit_output | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh graphify)" --mcp-config "$(bash scripts/lanes/profile-settings.sh graphify --mcp-config)" --strict-mcp-config` |
 | lane-content | launch | - | - | enable: obsidian-triage@himmel; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-content)"` |
 | lane-impl | launch | - | - | enable: -; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-impl)"` |
 | lane-review | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-review)"` |
@@ -155,6 +156,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_design-reference` | Claude | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
 | `claudeAgent_design-slides` | Claude | design-slides | yes | HTML slide deck add-on — NOT Minerva specs |
 | `claudeAgent_design-trial` | Claude | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `claudeAgent_graphify` | Claude | graphify | no | Extract a graph from supplied text with only the T3 result tool |
 | `claudeAgent_lane-content` | Claude | lane-content | no | Vault & content lane worker |
 | `claudeAgent_lane-impl` | Claude | lane-impl | no | Dispatched lane implementation worker |
 | `claudeAgent_lane-review` | Claude | lane-review | no | Code review & critic worker |
@@ -189,5 +191,20 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `antigravity_worker-eval` | Antigravity | worker-eval | no | Evaluation & benchmark runs |
 | `antigravity_worker-gcp` | Antigravity | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
 | `antigravity_worker-vm` | Antigravity | worker-vm | no | Test-VM & infrastructure verification builds |
+| `codex_auditor` | Codex | auditor | no | Read-only codebase, security & graphify auditor (read-only unproven; no shell network) |
+| `codex_code-ui` | Codex | code-ui | no | Playwright browser MCP add-on |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |
+| `codex_design-a11y` | Codex | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
+| `codex_design-reference` | Codex | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
+| `codex_design-trial` | Codex | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `codex_lane-content` | Codex | lane-content | no | Vault & content lane worker |
+| `codex_lane-impl` | Codex | lane-impl | no | Dispatched lane implementation worker |
+| `codex_lane-review` | Codex | lane-review | no | Code review & critic worker (read-only unproven; no shell network) |
+| `codex_worker-bus` | Codex | worker-bus | no | Himmel-bus integration builds |
+| `codex_worker-docs` | Codex | worker-docs | no | Minerva software specs, implementation plans & docs |
+| `codex_worker-e2e` | Codex | worker-e2e | no | Headless browser & E2E verification builds |
+| `codex_worker-eval` | Codex | worker-eval | no | Evaluation & benchmark runs |
+| `codex_worker-gcp` | Codex | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
+| `codex_worker-impl` | Codex | worker-impl | no | Code builds, bugfixes & test suites |
+| `codex_worker-vm` | Codex | worker-vm | no | Test-VM & infrastructure verification builds |

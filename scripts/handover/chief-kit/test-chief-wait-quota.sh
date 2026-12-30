@@ -355,10 +355,11 @@ REAL_TIMEOUT="$(command -v timeout)"; export REAL_TIMEOUT  # gnu-ok: Linux-only 
 mkdir -p "$WORK/tbin"
 printf '#!/usr/bin/env bash\ncase " $* " in *ready-check*) printf "%%s\\n" "$3" >> "%s/timeout-bounds" ;; esac\nexec "$REAL_TIMEOUT" "$@"\n' "$WORK" > "$WORK/tbin/timeout"
 chmod +x "$WORK/tbin/timeout"
-printf '#!/usr/bin/env bash\necho "[FAIL] 1 stub"; exit 1\n' > "$WORK/ready-check-fail.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${READY_CHECK_DEADLINE:-unset}" > "%s/told"\necho "[FAIL] 1 stub"; exit 1\n' "$WORK" > "$WORK/ready-check-fail.sh"
 fleet bound N1 "READY 77 $SHA GREEN"
 sample "$I" "$M" "$WORK/bound.out" PATH="$WORK/tbin:$PATH" CHIEF_WAIT_READY_CHECK="$WORK/ready-check-fail.sh"
 check "(bound) the outer timeout is READY_CHECK_DEADLINE + 15" "165" "$(head -n 1 "$WORK/timeout-bounds" 2>/dev/null)"
+check "(bound) 11402: ready-check is told the waiter's own 150 s" "150" "$(cat "$WORK/told" 2>/dev/null)"
 
 fleet i6 N1 "READY 77 $SHA GREEN"
 rm -rf "$Q/blocked"

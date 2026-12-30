@@ -16,7 +16,7 @@
 # where the tool is absent — never dead weight in SKIP_LIST on hosts that DO
 # have the capability — and SUITE_TIER is a
 # declarative corpus-reduction table gated by env SUITE_TIER_MODE
-# (fast|extended|all|pr; unset = all = byte-identical to no filter;
+# (fast|extended|all|pr|daily|flow; unset = all = byte-identical to no filter;
 # pr reads scripts/ci/suite-tiers.tsv).
 #
 # Docs-only fast lane: an extension of the --changed-since
@@ -293,11 +293,11 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-f].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-f].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
-    scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh)
+    scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
       printf '1250' ;;
     scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
       printf '1200' ;;
@@ -309,8 +309,6 @@ _suite_timeout_for() {
       if [ "${SUITE_TIER_MODE:-all}" = fast ] || [ "${GUARD_CORPUS_TIER:-}" = fast ]; then printf '1800'; else printf '10800'; fi ;;
     scripts/hooks/test-block-destructive-commands-[abcd].sh|*/scripts/hooks/test-block-destructive-commands-[abcd].sh)
       printf '1200' ;;
-    scripts/handover/test-arm-resume-identity.sh|*/scripts/handover/test-arm-resume-identity.sh)
-      printf '2350' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
     scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
@@ -353,10 +351,6 @@ _suite_timeout_for() {
       printf '700' ;;
     scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
       printf '2400' ;;
-    scripts/handover/test-arm-resume-1879.sh|scripts/handover/test-arm-resume-1879-b.sh|*/scripts/handover/test-arm-resume-1879.sh|*/scripts/handover/test-arm-resume-1879-b.sh)
-      printf '1700' ;;
-    scripts/handover/test-arm-resume-queue-lock.sh|*/scripts/handover/test-arm-resume-queue-lock.sh)
-      printf '650' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -425,12 +419,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/test-himmel-update-hermes.sh
-scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
-scripts/handover/test-hop.sh
-scripts/handover/test-arm-resume.sh
-scripts/luna/test-pipeline-cadence.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
@@ -438,7 +426,6 @@ scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
-scripts/hooks/test-block-write-into-main-checkout-forms.sh
 "
 
 SKIP_LIST_NON_LINUX="
@@ -451,6 +438,7 @@ scripts/handover/chief-kit/test-chief-wait-b.sh
 scripts/handover/chief-kit/test-board.sh
 scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
+scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
 scripts/handover/chief-kit/test-denied-launch-alert.sh
@@ -466,6 +454,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh
 scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh
 scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
@@ -492,6 +481,7 @@ scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
+scripts/evidence/test-record-on-boat.sh
 scripts/evidence/test-render.sh
 scripts/evidence/test-required.sh
 scripts/evidence/test-secret-scan.sh
@@ -501,23 +491,24 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) SKIP_LIST="$SKIP_LIST
 $SKIP_LIST_NON_LINUX" ;;
 esac
+if [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] && [ -r "$REPO_ROOT/scripts/ci/run-by-js-job.txt" ]; then
+  SKIP_LIST="$SKIP_LIST
+$(sed -n 's|^[^#[:space:]][^[:space:]]*$|&  # a JS job of this run starts its files|p' "$REPO_ROOT/scripts/ci/run-by-js-job.txt")"
+fi
 
 SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended
-scripts/handover/test-arm-resume-identity.sh  extended
-scripts/handover/test-arm-resume-1879.sh  extended
-scripts/handover/test-arm-resume-1879-b.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
 SUITE_TIER_MODE="${SUITE_TIER_MODE:-all}"
 case "$SUITE_TIER_MODE" in
-  fast|extended|all|pr|impacted|daily) ;;
+  fast|extended|all|pr|impacted|daily|flow) ;;
   *)
-    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, impacted, daily, or all.\n' \
+    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, impacted, daily, flow, or all.\n' \
       "$SUITE_TIER_MODE" >&2
     exit 2
     ;;
@@ -525,6 +516,18 @@ esac
 tiers_local_nl=""
 tiers_quarantine_nl=""
 tiers_daily_nl=""
+tiers_flow_nl=""
+if [ "$SUITE_TIER_MODE" = "flow" ]; then
+  SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
+  if [ ! -r "$SUITE_TIERS_TSV" ] \
+     || ! tiers_flow_nl=$(awk -F'\t' '!/^#/ && $2 == "flow" {print $1}' "$SUITE_TIERS_TSV"); then
+    printf 'ERROR: SUITE_TIER_MODE=flow could not read %s.\n' "$SUITE_TIERS_TSV" >&2
+    exit 2
+  fi
+  tiers_flow_nl="
+${tiers_flow_nl}
+"
+fi
 if [ "$SUITE_TIER_MODE" = "pr" ]; then
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
   if [ ! -r "$SUITE_TIERS_TSV" ] \
@@ -570,7 +573,6 @@ scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool
 scripts/telegram/test-phi-egress-guard-parity.sh  bun
-scripts/telegram/test-control-foundation.sh  bun
 scripts/test-template-nostash-hooks.sh  pre-commit
 scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit
 scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit
@@ -588,6 +590,17 @@ scripts/observability/test-tool-call-census.sh  jq
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
 extra_skips=""
+
+leave_out_nl=""
+if [ -n "${SUITE_LEAVE_OUT_LIST:-}" ]; then
+  if ! leave_out_nl=$(grep -vE '^[[:space:]]*(#|$)' "$SUITE_LEAVE_OUT_LIST"); then
+    printf 'ERROR: SUITE_LEAVE_OUT_LIST: cannot read %s, or it names no suite.\n' "$SUITE_LEAVE_OUT_LIST" >&2
+    exit 2
+  fi
+  leave_out_nl="
+${leave_out_nl}
+"
+fi
 
 SUITE_REASONS_TSV="${SUITE_REASONS_TSV:-$REPO_ROOT/scripts/ci/suite-reasons.tsv}"
 
@@ -1886,7 +1899,67 @@ fi
 
 suites_file=$(mktemp)
 suites_raw=$(mktemp)
-trap '[ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
+suite_pid='' suite_ident='' watch_pid='' watch_ident=''
+_suite_ours() {
+  local _parent
+  [ -n "$1" ] || return 1
+  if [ -n "$2" ]; then proc_tree_process_identity_matches "$1" "$2" && return 0; return 1; fi
+  _parent=$(ps -o ppid= -p "$1") || return 1
+  [ "${_parent//[[:space:]]/}" = "$$" ]
+}
+_suite_root_safe() {
+  local _rc=0
+  ! _suite_ours "$suite_pid" "$suite_ident" || return 0
+  proc_tree_process_alive "$suite_pid" || _rc=$?
+  [ "$_rc" -eq 1 ]
+}
+_suite_tree() {
+  local _table
+  _table=$(ps -e -o pid=,ppid=,pgid=) || return 1
+  printf '%s\n' "$_table" | awk -v roots="$1" -v self="$$" '
+    { pid[NR] = $1; ppid[NR] = $2; pgid[NR] = $3 }
+    END {
+      n = split(roots, r, " ")
+      for (i = 1; i <= n; i++) want[r[i]] = 1
+      do {
+        more = 0
+        for (i = 1; i <= NR; i++)
+          if (!(pid[i] in got) && pid[i] > 1 && pid[i] != self && ((pid[i] in want) || (ppid[i] in want) || (pgid[i] in want))) {
+            got[pid[i]] = 1; want[pid[i]] = 1; more = 1; print pid[i]
+          }
+      } while (more)
+    }'
+}
+_suite_stop() {
+  local _pid _ident _i _n=0 _live=""
+  local -a _pids=() _ids=()
+  ! proc_tree_is_windows || return 0
+  ! _suite_ours "$watch_pid" "$watch_ident" || kill -TERM -"$watch_pid" 2>/dev/null
+  _suite_root_safe || return 0
+  for _pid in $(_suite_tree "$suite_pid"); do
+    _ident=$(proc_tree_process_identity "$_pid") || continue
+    _pids[${#_pids[@]}]="$_pid"
+    _ids[${#_ids[@]}]="$_ident"
+  done
+  for (( _i = 0; _i < ${#_pids[@]}; _i++ )); do
+    ! proc_tree_process_identity_matches "${_pids[_i]}" "${_ids[_i]}" || kill -TERM "${_pids[_i]}" 2>/dev/null
+  done
+  while :; do
+    _live=""
+    for (( _i = 0; _i < ${#_pids[@]}; _i++ )); do
+      ! proc_tree_process_identity_matches "${_pids[_i]}" "${_ids[_i]}" || _live="$_live ${_pids[_i]}"
+    done
+    [ -n "$_live" ] && [ "$_n" -lt 30 ] || break
+    sleep 0.1
+    _n=$((_n + 1))
+  done
+  ! _suite_root_safe || _live="$_live $suite_pid"
+  for _pid in $(_suite_tree "$_live"); do
+    _ident=$(proc_tree_process_identity "$_pid") || continue
+    ! proc_tree_process_identity_matches "$_pid" "$_ident" || kill -KILL "$_pid" 2>/dev/null
+  done
+}
+trap 'trap "" TERM INT HUP; [ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
 
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null
@@ -1952,6 +2025,44 @@ unset SUITE_STOP_ON_FAIL
 stopped=0
 stopped_suites=""
 skipped_ran=0
+_suite_case_result() {
+  awk '
+    {
+      gsub(/\033\[[0-9;]*m/, "")
+      sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
+      if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
+      if (/^SKIP all($|:| +(—|-)( |$))/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
+        reason = $0
+        sub(/^SKIP all[ :]*(—|-)? */, "", reason)
+        if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
+          reason = substr(reason, 2, length(reason) - 2)
+        result = length(reason) ? "skip " reason : "none"
+        next
+      }
+      line = tolower($0)
+      gsub(/[[:space:],;:=]+/, " ", line)
+      sub(/^[-#* ]+/, "", line)
+      sub(/[-#*. ]+$/, "", line)
+      if (previous ~ /^pass(ed|es)? [0-9]+$/) {
+        if (line ~ /^skip(ped)? [0-9]+$/) next
+        if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
+      }
+      previous = line
+      sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
+      if (line ~ /(^| )[0-9]+ (passed|pass|ok) [0-9]+ skip(ped)? /)
+        sub(/ [0-9]+ skip(ped)? /, " ", line)
+      else
+        sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
+      if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
+          match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
+          match(line, /^(results? )?[0-9]+ passed$/)) {
+        tally = substr(line, RSTART, RLENGTH)
+        result = tally ~ /[1-9]/ ? "" : "none"
+      }
+    }
+    END { print result }
+  ' "$1"
+}
 _log_has_skip_line() {
   awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ { found = 1; exit } END { exit !found }' "$1" 2>/dev/null
 }
@@ -2158,6 +2269,10 @@ if [ -n "$extra_skips" ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--skip-extra, "
 fi
+if [ -n "$leave_out_nl" ]; then
+  plan_narrowed=1
+  plan_narrowed_why="${plan_narrowed_why}SUITE_LEAVE_OUT_LIST, "
+fi
 if [ "$conditional_filter_active" -eq 1 ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--changed-since, "
@@ -2226,6 +2341,15 @@ ${_key#"$impacted_repo_root"/}
     return 0
   fi
 
+  case "$leave_out_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      _filter_reason="full run: left to the daily job (scripts/ci/full-run-leaves-out.txt)"
+      return 0
+      ;;
+  esac
+
   case "$tiers_daily_nl" in
     *"
 ${_key#"$tier_repo_root"/}
@@ -2242,6 +2366,17 @@ ${_key#"$tier_repo_root"/}
       fi
       ;;
   esac
+  if [ "$SUITE_TIER_MODE" = "flow" ]; then
+    case "$tiers_flow_nl" in
+      *"
+${_key#"$tier_repo_root"/}
+"*) ;;
+      *)
+        _filter_reason="tier: not flow (SUITE_TIER_MODE=flow runs only flow-tier suites)"
+        return 0
+        ;;
+    esac
+  fi
   if [ "$SUITE_TIER_MODE" = "pr" ]; then
     if [ "$tiers_pr_full" -eq 0 ] && { [ "$impacted_active" -eq 0 ] || [ "$_not_impacted" -eq 1 ]; }; then
       case "$tiers_local_nl" in
@@ -2617,7 +2752,9 @@ if [ "$shard_total" -gt 0 ]; then
 fi
 
 live_root=""
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/ci/test-run-shell-tests*.sh}"
+live_hard_standalone=""
+live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -2665,7 +2802,7 @@ _live_env() {
   local _v _set=""
   [ -n "$live_root" ] || return 0
   for _v in $live_dirs; do [ -z "${!_v:-}" ] || _set="$_set $_v"; done
-  for _v in ${!HIMMEL_CONSOLE_@} ${!HIMMEL_INBOX@}; do unset "$_v"; done
+  for _v in $(compgen -v HIMMEL_CONSOLE_) $(compgen -v HIMMEL_INBOX); do unset "$_v"; done
   for _v in $live_dirs; do unset "$_v"; done
   for _v in $live_files $_set; do export "$_v=$live_root/state/$_v"; done
   if _live_is_hard "$1"; then unset HIMMEL_SUITE_SCHED_REAL; else export HIMMEL_SUITE_SCHED_REAL=1; fi
@@ -2893,7 +3030,7 @@ _suite_attempts() {
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
     [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
-    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV SUITE_LEAVE_OUT_LIST
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
@@ -2908,12 +3045,14 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
+    _dfl=()
+    ! command -v perl >/dev/null 2>&1 || _dfl=(perl -e "\$SIG{INT} = \$SIG{QUIT} = 'DEFAULT'; exec @ARGV; exit 127")
     if [ "${#_sbx[@]}" -gt 0 ]; then
-      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+      "${_sbx[@]}" ${_dfl[@]+"${_dfl[@]}"} bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
     else
-      bash "$suite" >"$log" 2>&1 </dev/null
+      ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
-  suite_pid=$!
+  suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
     if proc_tree_terminate "$suite_pid"; then
@@ -2926,6 +3065,10 @@ _suite_attempts() {
   watch_pid=$!
   set +m
   exec 9>&-
+  if [ -z "${_lane_live:-}" ]; then
+    suite_ident=$(proc_tree_process_identity "$suite_pid") || suite_ident=''
+    watch_ident=$(proc_tree_process_identity "$watch_pid") || watch_ident=''
+  fi
   if [ -n "${_lane_live:-}" ]; then
     if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
       "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.$_attempt.1"; then
@@ -3055,24 +3198,39 @@ WITNESSMSGS
 }
 
 _suite_account() {
+  local cases=""
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
-    printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
+  if [ "$rc" -eq 0 ]; then
+    cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
+  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [ -n "$cases" ] || _log_has_new_skip_line "$first_log" "$log"; }; then
+    printf '[RETRY-SKIP] %s retry skipped cases or ran none; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
       capped=1
       timed_out=$((timed_out + 1))
     fi
   fi
+  if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
+    skip=$((skip + 1))
+    printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
+    manifest_add "none ${mf_rel:-}"
+    rm -f "$log"
+    return
+  fi
+  if [ "$cases" = none ]; then
+    [ "$rc" -ne 0 ] || rc=1
+    printf '\nran no case\n' >> "$log"
+  fi
   ran=$((ran + 1))
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
@@ -3378,8 +3536,17 @@ if [ "$list_only" -eq 0 ]; then
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
   sem_rc=0
-  HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count" \
-    suite_sem_acquire run-shell-tests "bash scripts/ci/run-shell-tests.sh <same arguments>" || sem_rc=$?
+  sem_rank=5
+  [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
+  unset SUITE_FINAL_CHECK
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
+  if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
+    suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?
+  else
+    suite_sem_acquire run-shell-tests "$sem_hint" || sem_rc=$?
+  fi
+  unset HIMMEL_SUITE_SLOT_DETAIL
   [ "$sem_rc" -eq 0 ] || exit "$sem_rc"
   scan_root_abort_if_vanished
 fi

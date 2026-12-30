@@ -136,9 +136,9 @@ migrate_case() {
 USERV='[.luna.vaultPath,.luna.cadence.enabled,.luna.cadence.models.harvest,.luna.phi.declared,.bridge.enabled,.bridge.envPath,.bridge.whisper.cli]'
 USERV_WANT='["/u/vault",true,"opus",true,true,"/u/env",null]'
 
-migrate_case leaves "$(printf '%s' "$FULL" | jq -c 'del(.version, .luna.cadence.models.synthesize, .luna.cadence.models.health, .bridge.whisper.model) | .bridge.whisper.cli = null')" 4 "$USERV" "$USERV_WANT"
-migrate_case section "$(printf '%s' "$FULL" | jq -c 'del(.bridge.whisper)')" 2 '[.luna.vaultPath,.bridge.envPath,.bridge.whisper.cli,.bridge.whisper.model]' '["/u/vault","/u/env",null,"ggml-small.bin"]'
-migrate_case sparse '{"version":1,"luna":{"vaultPath":"/u/vault"}}' 14 '[.luna.vaultPath,.luna.cadence.enabled,.bridge.enabled]' '["/u/vault",false,false]'
+migrate_case leaves "$(printf '%s' "$FULL" | jq -c 'del(.version, .luna.cadence.models.synthesize, .luna.cadence.models.health, .bridge.whisper.model) | .bridge.whisper.cli = null')" 3 "$USERV" "$USERV_WANT"
+migrate_case section "$(printf '%s' "$FULL" | jq -c 'del(.luna.phi)')" 1 '[.luna.vaultPath,.bridge.envPath,.bridge.whisper.model,.luna.phi.declared]' '["/u/vault","/u/env","ggml-base.bin",false]'
+migrate_case sparse '{"version":1,"luna":{"vaultPath":"/u/vault"}}' 11 '[.luna.vaultPath,.luna.cadence.enabled,.bridge.enabled]' '["/u/vault",false,false]'
 migrate_case sched "$(printf '%s' "$FULL" | jq -c 'del(.luna.cadence.schedules.health.time) | .bridge.whisper.cli = null')" 1 '[.luna.cadence.schedules.health.day, .luna.cadence.schedules.health.time, .luna.cadence.schedules.harvest.time]' '["MON","04:00","06:00"]'
 
 hD=$(new_home d); printf '{ "luna": not json' > "$hD/.himmel/config.json"
@@ -297,6 +297,8 @@ js() {
 const l = require(process.argv[1]);
 try { $2 } catch (e) { console.log('refused: ' + e.message); }" "${3:-$lunacfg}" 2>&1
 }
+wrote_without_db="config-audit: the state database is absent; no event was recorded for config.json
+wrote"
 has() { case "$3" in *"$2"*) check "$1" yes yes ;; *) check "$1 (no '$2' in: $3)" no yes ;; esac; }
 lacks() { case "$3" in *"$2"*) check "$1 ('$2' in: $3)" no yes ;; *) check "$1" yes yes ;; esac; }
 
@@ -327,7 +329,7 @@ printf 'fixture_switch\toff\trollout\t2026-12-31\toperator\tfixture row\n' >> "$
 echo 'gitdir: /nonexistent' > "$work/flagtree/.git"
 f=$(cfg g '{"version":1,"features":{}}')
 out=$(js "$f" "l.update((d) => { d.features = { fixture_switch: true }; }); console.log('wrote');" "$tree/himmelctl/lib/luna-config.js")
-check "g an operator-scope feature is accepted" "$out" "wrote"
+check "g an operator-scope feature is accepted" "$out" "$wrote_without_db"
 has "g control: an unregistered feature is refused" "operator-scope" \
     "$(js "$f" "l.update((d) => { d.features.other = true; });" "$tree/himmelctl/lib/luna-config.js")"
 
@@ -342,14 +344,14 @@ check "h and nothing was written" "$(sha "$f")" "$b"
 
 f="$work/first3/config.json"
 check "i a protected first write in an empty station directory succeeds for an operator" \
-    "$(js "$f" "l.update((d) => { d.policy = { limits: { fleetCap: 2 } }; }); console.log('wrote');")" "wrote"
+    "$(js "$f" "l.update((d) => { d.policy = { limits: { fleetCap: 2 } }; }); console.log('wrote');")" "$wrote_without_db"
 f="$work/first/config.json"
 check "i a first write of the defaults succeeds inside a session" \
-    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "l.save(l.defaultConfig()); console.log('wrote');")" "wrote"
-check "i and writes the filled document" "$(jq -r '.bridge.whisper.model' "$f")" "ggml-small.bin"
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "l.save(l.defaultConfig()); console.log('wrote');")" "$wrote_without_db"
+check "i and writes the filled document" "$(jq -c '.bridge' "$f")" '{"enabled":false}'
 f="$work/first2/config.json"
 has "i the same with a whisper program changed is refused" "bridge.whisper.cli" \
-    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "const d = l.defaultConfig(); d.bridge.whisper.cli = '/x'; l.save(d);")"
+    "$(HIMMELCTL_OPERATOR_PROC="$marked" js "$f" "const d = l.defaultConfig(); d.bridge.whisper = { cli: '/x' }; l.save(d);")"
 check "i and no file appears" "$([ -e "$f" ] && echo yes || echo no)" "no"
 
 mkdir -p "$txn/j"; f="$txn/j/config.json"

@@ -9,7 +9,7 @@ SETTINGS="$CLAUDE_DIR/settings.json"
 
 TOOLCHAIN_ONLY=0
 [ "${1:-}" = "--toolchain-only" ] && TOOLCHAIN_ONLY=1
-TOTAL_STEPS=10
+TOTAL_STEPS=11
 [ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=4
 STEP=0
 FAILURES=()
@@ -108,15 +108,26 @@ if [ "$TOOLCHAIN_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+USER_SCOPE=0
+DETECT_RC=0
+CLAUDE_CONFIG_DIR="$CLAUDE_DIR" bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh" || DETECT_RC=$?
+if [ "$DETECT_RC" -ne 1 ]; then USER_SCOPE=1; fi
+
 step "Wire the himmel statusline (the cap trigger)"
 {
-  bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
+  if [ "$USER_SCOPE" -eq 1 ]; then
+    bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
+  else
+    echo "  skipped: a new install is per project; your user settings are left alone."
+  fi
 } || fail_nonfatal "wire statusline"
 
 step "Register auto-arm-on-cap PreToolUse hook"
 {
   ARM_HOOK="$HIMMEL_PATH/scripts/hooks/auto-arm-on-cap.sh"
-  if [ ! -f "$SETTINGS" ]; then
+  if [ "$USER_SCOPE" -eq 0 ]; then
+    echo "  skipped: a new install is per project; your user settings are left alone."
+  elif [ ! -f "$SETTINGS" ]; then
     echo "  ERROR: settings.json missing at $SETTINGS — the statusline step did not create it"
     fail_nonfatal "register auto-arm hook"
   elif [ ! -f "$ARM_HOOK" ]; then
@@ -162,13 +173,24 @@ step "Seed operator leak denylist (private tooling — skipped if absent)"
   if [ -f "$SEEDER" ]; then bash "$SEEDER"; else echo "  skipped: $SEEDER not present (public/adopter clone)"; fi
 } || fail_nonfatal "seed leak denylist"
 
+step "Report the Codex sandbox floor (read-only; the root install is yours to run)"
+{
+  bash "$HIMMEL_PATH/scripts/machine-setup/codex-floor-advisory.sh"
+} || fail_nonfatal "report Codex sandbox floor"
+
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
-  if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
+  WIZARD_SCOPE=()
+  [ "$USER_SCOPE" -eq 0 ] || WIZARD_SCOPE=(--default-scope user)
+  if [ "$USER_SCOPE" -eq 0 ]; then
+    echo "  A new install is per project. Go to your own project and run:"
+    echo "  cd <your-project>"
+    printf '  HIMMELCTL_REPO_ROOT=%s bash %s\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+  elif [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
     echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
-    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s --default-scope user\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s %s\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")" "${WIZARD_SCOPE[*]-}"
   else
-    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" ${WIZARD_SCOPE[@]+"${WIZARD_SCOPE[@]}"}
   fi
 } || fail_nonfatal "himmelctl install wizard hand-off"
 

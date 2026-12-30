@@ -455,16 +455,34 @@ rules are yours to read and change:
   may refuse a command in an unattended session; that check is not himmel's.
   The full inventory:
   [`docs/internals/enforcement.md`](internals/enforcement.md).
-- **A refusal tells you what to do.** Each guard names the reason and the way on.
-  [configuration.md](configuration.md) lists every guard, and the
-  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery steps.
-- **No surprise network or spend.** Optional integrations are opt-in, headless
-  Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
-  site. In your project one exception remains: `/pr-check` calls an external
-  reviewer where you configured one. A himmel checkout adds two: an update check at
-  session start (a plain `git fetch` of your own himmel clone's remote, no data
-  sent) and a scheduled relaunch near a usage cap. The settings for all three are
-  in [configuration.md](configuration.md).
+- **Nearly every guard has an off switch.** Each session hook is bypassed by an
+  env var set in the launching shell, e.g. `EDIT_ON_MAIN_OK=1 claude` to edit
+  `main`, or `READ_SECRETS_OK=1 claude` if the (deliberately strict)
+  secret-read guard blocks a file you need to inspect. A small set of gates is
+  deliberately hard (secret-leak scans, the human-only public merge). The
+  per-gate map, including that list, is in
+  [configuration.md](configuration.md); the
+  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery flow for
+  each guard.
+- **No surprise network or spend, with four named exceptions.** Optional
+  integrations are opt-in. Himmel gates headless Claude calls, and the local
+  Jira CLI talks only to your own Atlassian site. Each exception has an
+  [off switch](configuration.md).
+  - At session start, the update check periodically fetches from your clone's
+    remote. Installs without Git ask GitHub for the latest release.
+    Set `UPDATE_CHECK_DISABLE=1` in the launching shell to turn this off.
+  - If Codex is installed, session start also checks its hook approvals.
+    A signed-in Codex contacts chatgpt.com when the check starts it. Himmel
+    saves the answer for up to 24 hours per checkout and Codex home.
+    If the check fails, each session repeats “not checked” and the reason
+    until the next check.
+    Changes to hook files, plugin settings, approvals or project trust prompt
+    a new check. The same `UPDATE_CHECK_DISABLE=1` turns this off.
+  - In a himmel checkout, the usage-cap watchdog stops a session once when a
+    cap approaches and asks for a handover.
+    Set `AUTO_ARM_DISABLE=1` to turn it off.
+  - `/pr-check` runs external reviewers only where you configured their lane.
+    Set `CR_PROFILE=none` for a Claude-only review with no external spend.
 
 ## Where to go next
 

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/luna-upgrade-all.sh.
-# Multi-vault luna template upgrade sweep.
-# Each case builds throwaway fixtures under a temp dir and runs the engine
-# with explicit --template-dir and --roots so nothing touches a real vault.
+# Tests for scripts/luna-upgrade-all.sh; no case touches a real vault.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -926,11 +923,6 @@ if [ -n "$c1_backup_dest" ] && [ -f "$c1_backup_dest/manifest.tsv" ]; then
             ;;
     esac
 
-    c1_list_out=$(run_engine restore --vault "$C1_VAULT" --template-dir "$C1_TMPL" --list 2>&1) || true
-    case "$c1_list_out" in
-        *"$C1_VAULT"*|*"test-vault-with-t"*) ;;
-        *)  ;;
-    esac
     c1_list_rc=0
     run_engine restore --vault "$C1_VAULT" --template-dir "$C1_TMPL" --list >/dev/null 2>&1 || c1_list_rc=$?
     assert_eq "C1-t-in-path: restore --list exits 0 (vault with 't' found)" "0" "$c1_list_rc"
@@ -1266,6 +1258,19 @@ else
 fi
 t31_stamp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$T30_VAULT/.vault-template.json" 2>/dev/null)
 assert_eq "T31 stamp NOT advanced" "0.9.0" "$t31_stamp"
+
+for opt in --vault --roots --registry --template-dir --from; do
+    python3 - "$ENGINE" "$opt" <<'PY'
+import subprocess, sys
+engine, option = sys.argv[1:]
+for suffix in ([], ["--roots", "--help"], [""]):
+    p = subprocess.run(["bash", engine, "sweep", option, *suffix],
+                       capture_output=True, text=True, timeout=20)
+    if p.returncode != 2 or p.stderr.strip() != f"luna-upgrade-all: {option} needs a value":
+        sys.exit(f"unexpected result for {option} {suffix}: {p.returncode} {p.stderr}")
+PY
+    assert_eq "$opt without a value is a bounded usage error" "0" "$?"
+done
 
 echo
 if [ "$FAILED" -eq 0 ]; then
