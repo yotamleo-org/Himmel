@@ -1014,7 +1014,7 @@ def ready_runs_text(ticket, pr, head):
     listed = ', '.join('`%s`' % i for i in ids) or 'none'
     return ('Test runs the builder\'s READY row names for this head (failures included): %s%s. The list holds only '
             'imported runs, and an import may not have run. A test claim in the PR body or the author doc that it does '
-            'not back reads `not proven` only when neither the run rows below nor the runner\'s own record named in the '
+            'not back reads `not proven` only when neither a run row below with `dirty` false nor the runner\'s own record named in the '
             'packet shows it: then say so in your verdict. Each imported run\'s suites and results: '
             '`node %s row list \'{"type":"run","ticket":"%s","commit":"%s"}\'`.'
             % (listed, ' (cut short: older runs are not listed here)' if more else '', shlex.quote(STATE_CLI), ticket, head))
