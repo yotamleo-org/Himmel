@@ -231,17 +231,19 @@ check "RED42 index behind a folder link: still reached by its path" "$(_same42 "
 
 echo "==== RED43: linked folders, the audit folder, the search tool link and an empty folder ===="
 _left42() { [ -L "$1" ] && echo left || echo gone; }
-for _c in telegram cadence cache; do
+for _c in telegram bridge cadence cache; do
   new_case "linked-$_c"
-  case "$_c" in
-    telegram) _dl43="$HOME/.claude/channels/telegram" ;;
-    cadence) _dl43="$HOME/.claude/qmd-cadence" ;;
-    cache) _dl43="$HOME/.claude/himmel" ;;
-  esac
+  _dl43="$SUITE_TMP/set-elsewhere-$_c"
   _index42 "$CASE_DIR/elsewhere/my.db"
-  mkdir -p "$(dirname "$_dl43")"
   ln -s "$CASE_DIR/elsewhere" "$_dl43"
+  case "$_c" in
+    telegram) CASE_TG_DIR="$_dl43" ;;
+    bridge) CASE_BRIDGE_DIR="$_dl43" ;;
+    cadence) export QMD_CADENCE_BAT_DIR="$_dl43" ;;
+    cache) CASE_CACHE_DIR="$_dl43" ;;
+  esac
   out42=$(INDEX_PATH="$_dl43/my.db" run_uninstall --yes --purge-state --skip-plugins --skip-hooks); rc42=$?
+  unset CASE_TG_DIR CASE_BRIDGE_DIR CASE_CACHE_DIR QMD_CADENCE_BAT_DIR
   check "RED43 linked $_c folder on the index path: exit status" "$rc42" "0"
   check "RED43 linked $_c folder on the index path: the link stays" "$(_left42 "$_dl43")" "left"
 done
