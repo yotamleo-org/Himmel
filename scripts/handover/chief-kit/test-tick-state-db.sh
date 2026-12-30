@@ -643,11 +643,48 @@ POOL
 POOL
     printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
     printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
+    printf '%s\n' 'decisions, invalid, unowned, held = {}, {}, {}, {}' 'invalid_lines = 0' > "$SCR/tk8-inv1.new"
+    printf '%s\n' 'decisions, invalid, unowned, held = {}, {}, {}, {}' > "$SCR/tk8-inv1.old"
+    cat > "$SCR/tk8-inv2.new" <<'INV'
+            invalid[key] = "malformed, duplicate or unknown pool-disposition: " + value
+            invalid_lines += 1
+INV
+    cat > "$SCR/tk8-inv2.old" <<'INV'
+            invalid[key] = "malformed, duplicate or unknown pool-disposition: " + value
+INV
+    cat > "$SCR/tk8-inv3.new" <<'INV'
+if invalid:
+    print("# pool-invalid %d" % invalid_lines)
+for cls, key, reason in sorted(unresolved):
+INV
+    printf '%s\n' 'for cls, key, reason in sorted(unresolved):' > "$SCR/tk8-inv3.old"
+    printf '%s\n' 'pool_invalid=""' 'pool_startable=""' > "$SCR/tk8-inv4.new"
+    printf '%s\n' 'pool_startable=""' > "$SCR/tk8-inv4.old"
+    cat > "$SCR/tk8-inv5.new" <<'INV'
+                pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
+                pool_invalid="$(printf '%s\n' "$pd_summary" | sed -n 's/^# pool-invalid //p' | head -n 1)"
+                case "$pool_invalid" in ''|0|*[!0-9]*) pool_invalid="" ;; esac
+INV
+    cat > "$SCR/tk8-inv5.old" <<'INV'
+                pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
+INV
+    cat > "$SCR/tk8-inv6.new" <<'INV'
+    [ -z "$pool_invalid" ] || printf 'pool-invalid: %s\n' "$pool_invalid"
+    [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
+INV
+    cat > "$SCR/tk8-inv6.old" <<'INV'
+    [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
+INV
+    printf '%s\n' '    compact_field pool-invalid "$pool_invalid"' '    compact_field pool-closed "$pool_closed"' > "$SCR/tk8-inv7.new"
+    printf '%s\n' '    compact_field pool-closed "$pool_closed"' > "$SCR/tk8-inv7.old"
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
+for n in map(str, range(1, 8)):
+    new, old = (open(sys.argv[5] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
@@ -661,7 +698,7 @@ for n in map(str, range(14, 18)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
+' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-inv"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
