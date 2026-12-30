@@ -65,6 +65,15 @@ for _rec in new none; do
   _gone41 "y, $_rec record"
 done
 
+_purged41 red41-own
+mkdir -p "$LINK41.pre-fork-backup"
+printf 'the users own\n' > "$LINK41.pre-fork-backup/marker.txt"
+: > "$LINK41.pre-fork-backup/.himmel-moved-aside"
+out41=$(run_uninstall_ask y "${_args41[@]}"); rc41=$?
+check "RED41 own qmd, second purge: exit status" "$rc41" "0"
+check "RED41 own qmd, second purge: it is back at the global path" "$(cat "$LINK41/marker.txt" 2>/dev/null)" "the users own"
+check "RED41 own qmd, second purge: it is a folder again" "$(_link41)" "no"
+
 _purged41 red41-n
 _reinstall41
 out41=$(run_uninstall_ask n "${_args41[@]}"); rc41=$?

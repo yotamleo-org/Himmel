@@ -785,7 +785,7 @@ check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and s
 unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37j rc37j out37h rc37h
 
 echo "==== RED38: a user's own qmd moved aside at install comes back under --purge-state, and only there ===="
-for mode38 in keep purge; do
+for mode38 in keep purge retry unmarked; do
   new_case "red38$mode38"
   CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
   CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -795,11 +795,16 @@ for mode38 in keep purge; do
   ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL38"
   ( prov_begin --writer install.sh -- seed-red38 >/dev/null
     prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
-      --row qmd-fork --writer qmd-bin.sh --field preexisted=false --field 'backup_name="qmd.pre-fork-backup"' >/dev/null
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
     prov_end ok >/dev/null )
-  flag38=""; [ "$mode38" = purge ] && flag38="--purge-state"
+  [ "$mode38" = unmarked ] || : > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
+  [ "$mode38" != retry ] || rm -f "$GLOBAL38"
+  flag38="--purge-state"; [ "$mode38" != keep ] || flag38=""
   run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null
-  if [ "$mode38" = purge ]; then
+  if [ "$mode38" = unmarked ]; then
+    check "RED38: a folder the install did not mark stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: and nothing takes the global path" "$([ -e "$GLOBAL38" ] && echo there || echo gone)" "gone"
+  elif [ "$mode38" != keep ]; then
     check "RED38: the user's qmd is back at the global path" "$(cat "$GLOBAL38/marker.txt" 2>/dev/null)" "the users own"
     check "RED38: it is a folder again, not himmel's link" "$([ -L "$GLOBAL38" ] && echo link || echo folder)" "folder"
     check "RED38: nothing is left under the backup name" "$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"

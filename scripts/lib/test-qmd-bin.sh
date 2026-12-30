@@ -661,13 +661,12 @@ realdir_home="$id2/realdir"
 mkdir -p "$realdir_home/.bun/install/global/node_modules/@tobilu/qmd"
 echo "upstream content" > "$realdir_home/.bun/install/global/node_modules/@tobilu/qmd/marker.txt"
 STUB_GIT_CLONE_RC=0 STUB_GIT_FETCH_RC=0 STUB_BUN_INSTALL_RC=0 STUB_BUN_BUILD_RC=0 STUB_BUN_VERSION_RC=0
-out=$(HIMMEL_PROVENANCE_DIR="$realdir_home/.himmel" qmd_install_env "$realdir_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
+out=$(qmd_install_env "$realdir_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
 backup="$realdir_home/.bun/install/global/node_modules/@tobilu/qmd.pre-fork-backup"
 assert "real-dir: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "real-dir: moved aside to the deterministic backup name" test -d "$backup"
 assert "real-dir: backup content preserved" grep -q 'upstream content' "$backup/marker.txt"
-assert "real-dir: the ledger row names the moved copy" \
-  grep -q '"backup_name":"qmd.pre-fork-backup"' "$realdir_home/.himmel/provenance.jsonl"
+assert "real-dir: the moved copy is marked as moved by the install" test -f "$backup/.himmel-moved-aside"
 assert "real-dir: global path now links to the fork" \
   test -e "$realdir_home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 
