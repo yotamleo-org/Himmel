@@ -404,7 +404,7 @@ reset_calls
 rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
 not_contains "settle-live: no settle line" "$out" "settled attempt"
 check "settle-live: the attempt is untouched" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
-rm -rf "$W/proc/210"; pgrep_x_stub 201
+rm -rf "${W:?}/proc/210"; pgrep_x_stub 201
 
 T3R="$W/t3row"; mkdir -p "$T3R" "$W/sessions" "$W/proc/990301"
 T3DOC="$T3R/ACME-9-N7-t3-wrapped-2026-01-01.md"
@@ -432,7 +432,7 @@ check "t3 row: the fleet row is retired" "$(jq -r '.workers | length' "$T3FLEET"
 else
     echo "ok - t3 row skipped: no GNU timeout on this host"
 fi
-rm -rf "$W/proc/990301" "$W/sessions/990301.json"; pgrep_x_stub 201
+rm -rf "${W:?}/proc/990301" "$W/sessions/990301.json"; pgrep_x_stub 201
 
 mk_launched_attempt
 jq '.attempts = {}' "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
@@ -1445,7 +1445,7 @@ mkdir -p "$W/proc/999"
 out_p=$(CLAUDE_SESSIONS_PROC="$W/proc" WORKER_SESSION_DIGEST_SETTLE_MAX=0 bash "$STEP" --session "$DG_SID" --doc "$DOC" --projects "$DG_PROJ" --pid 999 2>&1)
 contains "digest-partial: the line says partial" "$out_p" "digest=partial fails="
 check "digest-partial: the row is partial" "$(jq -r .status "$HIMMEL_EVAL_RUNS_LEDGER" 2>/dev/null)" "partial"
-rm -rf "$W/proc/999"
+rm -rf "${W:?}/proc/999"
 
 dg_ledgers fb
 FB_DOC="$W/ACME-9-N1-demo-2026-10-06.md"
@@ -1567,7 +1567,7 @@ reset_calls
 rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
 check "console: two matching sessions -> rc 5" "$rc" "5"
 not_contains "console: two matches -> nothing signalled" "$(cat "$CALLS")" "kill"
-rm -rf "$W/proc/232"; pgrep_x_stub 230 231
+rm -rf "${W:?}/proc/232"; pgrep_x_stub 230 231
 
 CWL_SUBTREE_MODE=withheld
 reset_calls
@@ -1576,12 +1576,44 @@ unset CWL_SUBTREE_MODE
 check "console: a live non-harness child -> rc 6" "$rc" "6"
 not_contains "console: withheld -> nothing signalled" "$(cat "$CALLS")" "kill"
 
-rm -rf "$W/proc/230"; pgrep_x_stub 231
+rm -rf "${W:?}/proc/230"; pgrep_x_stub 231
 reset_calls
 rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
 check "console: zero live sessions -> rc 5, not CLOSED-ALREADY" "$rc" "5"
 contains "console: zero live sessions keeps the 'refusing - 0 live session' text" "$out" "refusing - 0 live session"
 not_contains "console: zero live sessions is not reported CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+
+mkcmdline 233 claude --output-format stream-json
+printf '233 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20\n' > "$W/proc/233/stat"
+mkdir -p "$W/t3cfg/sessions"
+printf '{"pid":233,"procStart":"777","entrypoint":"t3-code","name":"%s"}' "$CNAME" > "$W/t3cfg/sessions/233.json"
+pgrep_x_stub 231 233
+listed=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_CONFIG_DIR="$W/t3cfg" CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$HERE/../../telegram/chief-census.sh")
+contains "console: the census lists the registry-only chief" "$listed" "$(printf '233\t%s' "$CNAME")"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_CONFIG_DIR="$W/t3cfg" run --chief "$CDOC" 2>&1) || rc=$?
+check "console: a chief that only the session registry names -> rc 5" "$rc" "5"
+not_contains "console: a registry-only chief is never signalled" "$(cat "$CALLS")" "kill"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$W/t3cfg" run --chief "$CDOC" 2>&1) || rc=$?
+check "console: an exported registry switch names no chief for the close -> rc 5" "$rc" "5"
+not_contains "console: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
+
+SUBDOC="$W/ACME-9-sub-chief.md"
+printf '%s\n' '# ACME-9 sub chief' '' '## Results (newest at the bottom)' '' '- 10:00 WRAPPED - done' > "$SUBDOC"
+printf '{"pid":233,"procStart":"777","entrypoint":"t3-code","name":"ACME-9-sub-chief"}' > "$W/t3cfg/sessions/233.json"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "$SUBDOC" > "$W/bin/list-sub"
+chmod +x "$W/bin/list-sub"
+bash "$HERE/fleet-manifest.sh" add "$W/sub-fleet.json" --lane native "$SUBDOC"
+: > "$W/sub-chief.md"
+printf 'WRAPPED ACME-9-sub-chief.\n' > "$W/sub-msg"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$W/t3cfg" HIMMEL_FLAG_STACKED_SERIES=0 \
+    LE_LIST="$W/bin/list-sub" LE_STATION=/bin/true LE_LIVE=/bin/true LE_STATION_STATE="$W/no-station-state" \
+    CWL_SCRIPT="$HERE/worker-event.sh" run --doc "$W/sub-chief.md" --fleet "$W/sub-fleet.json" "$W/sub-msg" 2>&1) || rc=$?
+contains "worker-event: the close of a registry-only sub-chief runs" "$out" "HANDLED close-wrapped"
+not_contains "worker-event: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
+rm -rf "${W:?}/proc/233" "$W/t3cfg"
 mkcmdline 230 claude -n "$CNAME" work
 pgrep_x_stub 230 231
 
@@ -1707,7 +1739,7 @@ rc=0; out=$(HOME="$CX_HOME" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="" CWL_PROJECTS_DI
 check "claudex: session id + projects read from the worker's own CLAUDE_CONFIG_DIR -> rc 0" "$rc" "0"
 exact_count "claudex: TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
 not_contains "claudex: no 'no usable session id'" "$out" "no usable session id"
-rm -rf "$W/proc/240/environ"
+rm -rf "${W:?}/proc/240/environ"
 
 rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkdoc "- 10:00 WRAPPED - done"
@@ -1744,7 +1776,7 @@ rc=0; out=$(run "$RDOC" 2>&1) || rc=$?
 check "resume N7c: the original N7 session is matched -> rc 0" "$rc" "0"
 exact_count "resume N7c: TERM sent to the original session only" "$(cat "$CALLS")" "kill -TERM 290" "1"
 not_contains "resume N7c: the N7b successor session is never signaled" "$(cat "$CALLS")" "kill -TERM 291"
-rm -rf "$W/proc/290"; pgrep_x_stub 291
+rm -rf "${W:?}/proc/290"; pgrep_x_stub 291
 reset_calls
 rc=0; out=$(run "$RDOC" 2>&1) || rc=$?
 check "resume N7c, original gone, N7b alive: CLOSED-ALREADY rc 0" "$rc" "0"
