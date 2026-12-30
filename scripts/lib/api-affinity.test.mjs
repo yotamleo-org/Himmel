@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync,
-  rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -436,7 +436,10 @@ test('S1 write: a snapshot published at the store path after the first read stay
   writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
 const real = fs.openSync;
 fs.openSync = (path, ...rest) => {
-  if (path === ${JSON.stringify(join(f.lock, 'pin.json'))}) fs.writeFileSync(${JSON.stringify(f.store)}, ${JSON.stringify(published)});
+  if (path === ${JSON.stringify(join(f.lock, 'pin.json'))} ||
+      (typeof path === 'string' && path.startsWith(${JSON.stringify(join(f.lock, 'pin-'))}) && path.endsWith('.tmp'))) {
+    fs.writeFileSync(${JSON.stringify(f.store)}, ${JSON.stringify(published)});
+  }
   return real(path, ...rest); };
 syncBuiltinESMExports();\n`);
   const r = spawnSync(process.execPath, ['--import', preload, SUT, ...setArgs()],
@@ -451,23 +454,41 @@ function actor(f, args, env, hold) {
   const at = (name) => join(dir, name);
   writeFileSync(at('preload.mjs'), `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
 const real = { ...fs };
+const where = ${JSON.stringify(hold)};
+const now = Date.now;
+let beforeMkdir = where === 'before';
+if (beforeMkdir) Date.now = () => now() - (beforeMkdir ? 1500 : 0);
+const wait = () => {
+  real.writeFileSync(${JSON.stringify(at('reached'))}, '1');
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  const end = Date.now() + 8000;
+  while (!real.existsSync(${JSON.stringify(at('go'))})) {
+    if (Date.now() > end) { real.writeFileSync(${JSON.stringify(at('expired'))}, '1'); break; }
+    Atomics.wait(sleeper, 0, 0, 10);
+  }
+};
 fs.renameSync = (from, to) => {
   if (to === ${JSON.stringify(f.store)}) {
     real.writeFileSync(${JSON.stringify(at('published'))}, real.readFileSync(from));
-    if (${hold}) {
-      real.writeFileSync(${JSON.stringify(at('reached'))}, '1');
-      const sleeper = new Int32Array(new SharedArrayBuffer(4));
-      const end = Date.now() + 8000;
-      while (!real.existsSync(${JSON.stringify(at('go'))})) {
-        if (Date.now() > end) { real.writeFileSync(${JSON.stringify(at('expired'))}, '1'); break; }
-        Atomics.wait(sleeper, 0, 0, 10);
-      }
-    }
+    if (where === true) wait();
   }
   return real.renameSync(from, to); };
-fs.mkdirSync = (path, options) => { try { return real.mkdirSync(path, options); } catch (e) {
-  if (e.code === 'EEXIST' && path === ${JSON.stringify(f.lock)}) real.writeFileSync(${JSON.stringify(at('blocked'))}, '1');
-  throw e; } };
+fs.mkdirSync = (path, options) => {
+  if (path === ${JSON.stringify(f.lock)}) beforeMkdir = false;
+  let made;
+  try { made = real.mkdirSync(path, options); } catch (e) {
+    if (e.code === 'EEXIST' && path === ${JSON.stringify(f.lock)}) real.writeFileSync(${JSON.stringify(at('blocked'))}, '1');
+    throw e;
+  }
+  if (where === 'made' && path === ${JSON.stringify(f.lock)}) wait();
+  return made;
+};
+fs.openSync = (path, ...args) => {
+  if (where === 'create' && (path === ${JSON.stringify(join(f.lock, 'pin.json'))} ||
+      (typeof path === 'string' && path.startsWith(${JSON.stringify(join(f.lock, 'pin-'))}) && path.endsWith('.tmp')))) wait();
+  return real.openSync(path, ...args);
+};
+fs.fsyncSync = (fd) => { real.fsyncSync(fd); if (where === 'sync') wait(); };
 syncBuiltinESMExports();\n`);
   const child = spawn(process.execPath, ['--import', at('preload.mjs'), ...args], { env, timeout: 15000 });
   let stdout = '';
@@ -569,6 +590,110 @@ test('S1 lock D: two sets for two keys keep both pins', async () => {
   await first.end();
   await second.end();
   assert.deepEqual(Object.keys(pins(f)).sort(), ['bulk|x', `critic|${MODEL}`, KEY]);
+  nothingLeft(f);
+});
+
+const LOST_LOCK = /the lock .* this write took is gone or is now another folder/;
+
+test('S1 a slow mkdir can publish and remove its own lock', async () => {
+  const f = fixture();
+  const { stderr } = await writer(f, 'before').end();
+  assert.equal(stderr, '');
+  assert.ok(pins(f)[KEY]);
+  nothingLeft(f);
+});
+
+test('S1 a paused pin leaves a snapshot published by a refresh that has released the lock', async () => {
+  const f = fixture();
+  const pin = writer(f, 'made');
+  await pin.until('reached');
+  utimesSync(f.lock, new Date(0), new Date(0));
+  const refresh = refresher(f);
+  const { stdout } = await refresh.end();
+  assert.equal(JSON.parse(stdout).verdict, 'PROCEED');
+  assert.equal(existsSync(f.lock), false);
+  pin.go();
+  const { stderr } = await pin.end();
+  oneNote({ status: 0, stderr }, LOST_LOCK);
+  assert.equal(readFileSync(f.store, 'utf8'), refresh.published());
+  nothingLeft(f);
+});
+
+for (const stage of ['made', 'create']) {
+  test(`S1 paused pin leaves a refresh's replacement lock alone at ${stage}`, async () => {
+    const f = fixture();
+    const pin = writer(f, stage);
+    await pin.until('reached');
+    utimesSync(f.lock, new Date(0), new Date(0));
+    const refresh = refresher(f, true);
+    await refresh.until('reached');
+    const later = Date.now() / 1000 + 70;
+    utimesSync(f.lock, later, later);
+    const replacement = statSync(f.lock).ino;
+    pin.go();
+    const { stderr } = await pin.end();
+    const directory = lstatSync(f.lock, { throwIfNoEntry: false });
+    const files = directory ? readdirSync(f.lock) : null;
+    const presentBeforeRefresh = existsSync(f.store);
+    refresh.go();
+    const { stdout } = await refresh.end();
+    assert.equal(directory?.ino, replacement, 'the refresh lost its lock');
+    assert.deepEqual(files, []);
+    assert.equal(presentBeforeRefresh, false);
+    oneNote({ status: 0, stderr }, LOST_LOCK);
+    assert.equal(JSON.parse(stdout).verdict, 'PROCEED');
+    assert.equal(readFileSync(f.store, 'utf8'), refresh.published());
+    nothingLeft(f);
+  });
+}
+
+test('S1 paused pin leaves the store and a replacement temporary file intact', async () => {
+  const f = fixture();
+  store(f);
+  const before = readFileSync(f.store, 'utf8');
+  const pin = writer(f, 'sync', 'B');
+  await pin.until('reached');
+  renameSync(f.lock, `${f.lock}.aside`);
+  mkdirSync(f.lock);
+  const next = join(f.lock, 'pin.json');
+  writeFileSync(next, JSON.stringify(pinDoc({ account: 'C' })));
+  const replacement = tree(f.lock);
+  pin.go();
+  const { stderr } = await pin.end();
+  assert.equal(readFileSync(f.store, 'utf8'), before);
+  assert.deepEqual(tree(f.lock), replacement);
+  oneNote({ status: 0, stderr }, LOST_LOCK);
+});
+
+test('S1 paused pin cannot publish a replacement temporary file at rename', async () => {
+  const f = fixture();
+  store(f);
+  const before = readFileSync(f.store, 'utf8');
+  const pin = writer(f, true, 'B');
+  await pin.until('reached');
+  renameSync(f.lock, `${f.lock}.aside`);
+  mkdirSync(f.lock);
+  writeFileSync(join(f.lock, 'pin.json'), JSON.stringify(pinDoc({ account: 'C' })));
+  const replacement = tree(f.lock);
+  pin.go();
+  const { stderr } = await pin.end();
+  assert.equal(readFileSync(f.store, 'utf8'), before);
+  assert.deepEqual(tree(f.lock), replacement);
+  oneNote({ status: 0, stderr }, LOST_LOCK);
+});
+
+test('S1 paused pin preserves a store that became a protected path during sync', async () => {
+  const f = fixture();
+  store(f);
+  const before = readFileSync(f.store, 'utf8');
+  const pin = writer(f, 'sync', 'B');
+  await pin.until('reached');
+  symlinkSync(f.store, f.roles);
+  pin.go();
+  const { stderr } = await pin.end();
+  oneNote({ status: 0, stderr }, /is the configured role map/);
+  assert.equal(readFileSync(f.store, 'utf8'), before);
+  assert.equal(readlinkSync(f.roles), f.store);
   nothingLeft(f);
 });
 
