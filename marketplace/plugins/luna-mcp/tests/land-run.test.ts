@@ -161,7 +161,7 @@ describe("landing", () => {
   });
 
   it("does not land over a name that differs only in case", async (t) => {
-    const r = await rig(t);
+    const r = await rig(t, { "a.md": FULL, "Notes/keep.md": "x\n" });
     const upper = await create(r, "Note.md");
     const clean = await create(r, "clean.md");
     r.deps.afterStep = async (n) => void (n === 7 && (await r.v.put("note.md", "mine\n")));
@@ -170,8 +170,8 @@ describe("landing", () => {
     assert.equal(await r.v.read("note.md"), "mine\n");
     assert.deepEqual((await r.run()).landed, [clean.id]);
     assert.equal(await r.state(upper), "conflict", (await r.reason(upper)) ?? "");
-    await r.v.put("Fresh/x.md", "x\n");
-    const folder = await create(r, "fresh/y.md");
+    await r.v.put("Notes/Fresh/x.md", "x\n");
+    const folder = await create(r, "Notes/fresh/y.md");
     await r.run();
     assert.equal(await r.state(folder), "conflict");
   });
