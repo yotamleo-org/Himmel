@@ -148,7 +148,7 @@ test("an id from a different action, a missing id, or a different value is 409",
   const port = boot();
   const id = await previewId(port);
   expect((await post(port, "/api/run", { previewId: id, action: "cadence.disarm", target: "qmd", consent: "qmd" })).status).toBe(409);
-  expect((await post(port, "/api/run", { previewId: id, action: "cadence.arm", target: "qmd", consent: "qmd" })).status).toBe(409);
+  expect((await post(port, "/api/run", { previewId: id, action: "cadence.arm", target: "doctor", consent: "doctor" })).status).toBe(409);
   expect((await post(port, "/api/run", { ...ARM, consent: "qmd" })).status).toBe(409);
   expect((await post(port, "/api/run", { previewId: "f".repeat(32), ...ARM, consent: "qmd" })).status).toBe(409);
   const lane = await previewId(port, { action: "config.lanes", target: "l1", value: "on" });
@@ -180,10 +180,10 @@ const lockPath = () => join(home, ".himmel/state/config-ui/write.lock");
 test("two concurrent runs: the second is 409", async () => {
   const port = boot({ env: { STUB_SLOW: "1" } });
   const a = await previewId(port);
-  const b = await previewId(port, { action: "cadence.arm", target: "qmd" });
+  const b = await previewId(port, { action: "cadence.arm", target: "doctor" });
   const ra = post(port, "/api/run", { previewId: a, ...ARM, consent: "qmd" });
   await Bun.sleep(200);
-  const rb = await post(port, "/api/run", { previewId: b, action: "cadence.arm", target: "qmd", consent: "qmd" });
+  const rb = await post(port, "/api/run", { previewId: b, action: "cadence.arm", target: "doctor", consent: "doctor" });
   expect(rb.status).toBe(409);
   expect((await ra).status).toBe(200);
   expect(existsSync(lockPath())).toBe(false);
@@ -195,7 +195,7 @@ test("a second server instance on the same HOME gets 409 while the first runs", 
   const a = await previewId(p1);
   const ra = post(p1, "/api/run", { previewId: a, ...ARM, consent: "qmd" });
   await Bun.sleep(200);
-  expect((await preview(p2, { action: "cadence.arm", target: "qmd" })).status).toBe(409);
+  expect((await preview(p2, { action: "cadence.arm", target: "doctor" })).status).toBe(409);
   expect((await ra).status).toBe(200);
 });
 
