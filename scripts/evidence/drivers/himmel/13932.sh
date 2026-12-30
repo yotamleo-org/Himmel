@@ -4,6 +4,7 @@
 # mutate: scripts/himmelctl/bin.js::if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
 # not-shown: the wizard's questions, macOS, the finished install with a new enough version, and a real Claude Code (https://code.claude.com/docs/en/setup)
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE WORKSPACE_TRUST_CONFIG
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
