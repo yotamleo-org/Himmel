@@ -39,6 +39,9 @@ critic_loud_alert() {
         # the row may have left the words out for a secret in them, so this inbox gets none either
         [ "$by_row" = 0 ] || text="a change got no review ($class)"
     fi
+    # Without that inbox each one is told as before, and its row is kept for the page.
+    [ "$kind" != critic-no-review ] || [ -n "${CR_CRITIC_ALERT_CMD:-}" ] || [ "$by_row" = 1 ] \
+        || bash "$_cra_dir/../luna/cadence-alert.sh" noted "$(_cra_worker)" "a change got no review ($class)" "" </dev/null >/dev/null 2>&1
     _cra_route_chief "$(printf '%s' "$text" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
 }

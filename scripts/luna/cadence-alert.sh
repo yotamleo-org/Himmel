@@ -7,8 +7,8 @@
 # Where the state database is on, an alert is a row per cause (scripts/state/alerts.mjs), shown on the Status page until `clear`. Telegram then gets only
 # what needs the operator or can lose data; every other new cause is one line in the chief's inbox, the file or link ~/.himmel/state/chief-inbox.tsv,
 # and so is an alert that gives no cause.
-# CADENCE_ALERT_EACH=1: every new reason is news (a dated report), so it is told by reason and not by row.
-# A caller with its own CADENCE_ALERT_FILE keeps no rows; without rows, or without that inbox, Telegram gets all of it.
+# CADENCE_ALERT_EACH=1: every new reason is news (a dated report), so it is told by reason and not by row. So is the one of security-audit, which names its new findings.
+# A caller with its own CADENCE_ALERT_FILE keeps no rows; without rows Telegram gets all but an alert without a cause, without that inbox all of it.
 # Always exits 0 (alerting never changes a runner's status), except as said above, and CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
 
@@ -58,7 +58,7 @@ tell_chief() { # <text> <what it is>
 # Tells what `rows` printed: one line "<who> <row> <text>" for each row that is due. A row nobody could be told about is due again next time.
 tell() {
     local worker="$1" who id text sev="" kind=cadence:for-you
-    case "$worker" in *-login-* | security-audit | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
+    case "$worker" in *-login-* | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     while IFS="$(printf '\t')" read -r who id text; do
@@ -74,9 +74,10 @@ EOF
 
 # Without rows: one message per worker and reason until `clear`.
 escalate() {
-    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev=""
+    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
+    [ "$worker" != security-audit ] || each=1
     if lines="$(rows fail "$worker" "$reason" "$log" "$cause" "$todo")"; then
-        [ "${CADENCE_ALERT_EACH:-0}" = 1 ] || { tell "$worker" "$lines"; return 0; }
+        [ "$each" = 1 ] || { tell "$worker" "$lines"; return 0; }
         : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "

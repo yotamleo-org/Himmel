@@ -55,7 +55,9 @@ hashes do not make a new cause, and the same cause is told at most once a day.
 - A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
 - `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
 
-Without the state database every failure goes to Telegram, once until the next good run.
+Without the state database every failure goes to Telegram, once until the next good run. Only one that gives no cause goes to the chief's inbox, where there is one.
+
+The weekly security audit is told each time it finds something new, also while an earlier finding is still open.
 
 ## Registry cadences (offered by the install wizard)
 

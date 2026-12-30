@@ -11,8 +11,8 @@ const ACTOR = 'cadence-alert', DAY = 86_400_000, IMPORT_OPEN_MS = 7 * DAY, CLAIM
 const WITHHELD = 'the text is left out here, because it looks like it holds a secret; the log has it';
 const DOCTOR = 'himmel-doctor';
 
-/** What only the operator can do, or what can lose data. Everything else is the chief's. */
-const FOR_YOU = /^(?:vault-stall|security-audit|snyk-scan|config-audit|state-ledger|disk-full|memory-full)$|backup|-login-|^graph-key-/;
+/** What only the operator can do, or what can lose data. Everything else is the chief's, and so is a job with a `/`: what follows it is a free name, like a branch. */
+const FOR_YOU = /^(?:vault-stall|security-audit|snyk-scan|config-audit|state-ledger|disk-full|memory-full|graph-key-[^/]*|[^/]*(?:backup|-login-)[^/]*)$/;
 const CHECKS_FOR_YOU = /^(?:C48-tmp-usage|C69-qmd-cli-key|C118-sudo-chat|C131-state-(?:backup|chain|db|export)): /;
 /** An alert that cannot say why is not one the operator can act on. */
 const NO_CAUSE = /^unknown\b/;

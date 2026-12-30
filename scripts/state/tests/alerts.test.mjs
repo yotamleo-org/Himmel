@@ -183,15 +183,18 @@ test('AL12 a change that got no review is a line for the chief, once per cause, 
   const missed = (n) => `critic_loud_alert critics-unavailable critic-no-review "PR ${n} got no review"`;
   const s = sandbox();
   for (const n of [1, 1, 2]) run(s, missed(n), n);
+  for (const n of ['1-backup-rows', '1-login-page']) run(s, missed(n), n);
   assert.deepEqual([s.telegram(), s.inbox().length], [[], 1]);
   assert.match(s.inbox()[0], /^critic-review\/[\w-]+-fix_1-\d+: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
-  assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 1 got no review'], ['open', 1, 'PR 2 got no review']]);
+  assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 1 got no review'], ['open', 1, 'PR 2 got no review'], ['open', 1, 'PR 1-backup-rows got no review'], ['open', 1, 'PR 1-login-page got no review']]);
+  assert.deepEqual([...new Set(s.rows().map((r) => r.body.who))], ['chief']);
   run(s, 'critic_alert_over', 2);
-  assert.deepEqual(s.rows().map((r) => r.state), ['open', 'done']);
+  assert.deepEqual(s.rows().filter((r) => r.state === 'done').map((r) => r.body.why), ['PR 2 got no review']);
   const none = sandbox({ inbox: false });
   run(none, missed(1));
   run(none, missed(2));
   assert.equal(none.telegram().length, 2);
+  assert.deepEqual(none.rows().map((r) => [r.state, r.body.count]), [['open', 2]]);
 });
 
 test('AL11 the chief closes the row of a job that is gone, with a reason', () => {
@@ -247,6 +250,12 @@ test('AL15 a sender that tells every report gets each one, and the row counts th
   for (const day of ['2026-01-01', '2026-01-01', '2026-01-02']) spawnSync('bash', [SINK, 'fail', 'audit-x', `3 findings on ${day}`, '/x.log'], { env });
   assert.equal(fs.readFileSync(s.at('own'), 'utf8').trim().split('\n').length, 2);
   assert.deepEqual(s.rows().map((r) => r.body.count), [3]);
+});
+
+test('AL18 the security audit tells every new set of findings, also while an older one is open', () => {
+  const s = sandbox(), audit = (fp) => s.sink('fail', 'security-audit', `1 new-high-critical-${fp}`, '/x.md', 'new or escalated security findings', 'review the dated report');
+  for (const fp of ['a5a14470d447e053', 'a5a14470d447e053', '04c832252e69b493']) audit(fp);
+  assert.deepEqual([s.telegram().length, s.inbox().length, s.rows().map((r) => r.body.count)], [2, 0, [3]]);
 });
 
 test('AL16 two findings of one check are two rows, and a caller that asks hears that a telling failed', () => {
