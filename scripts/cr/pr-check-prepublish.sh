@@ -253,7 +253,7 @@ scan_range
 if [ "$failed" = 0 ]; then
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
     mkdir -p "${cert%/*}" && printf '%s\n' 'short 1' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
-        atomic_write "$cert" && rm -f "$common/cr-pending/$branch" || die "cannot save the record"
+        atomic_write "$cert" || die "cannot save the record"
     word=GREEN
     if [ "$tests_at" = github ] || [ -s "$tmp/open" ] || [ -s "$tmp/rest" ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"

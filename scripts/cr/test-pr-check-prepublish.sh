@@ -83,7 +83,7 @@ for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
 wait
 
-[ ! -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check takes back an old mark that a review is owed"
+[ -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
