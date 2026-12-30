@@ -18,6 +18,7 @@ CRONTAB_BIN="${TMP_REAP_CADENCE_CRONTAB:-crontab}"
 DEFAULT_LOG="$(cadence_user_home)/.himmel/tmp-reap.log"
 LOG="${TMP_REAP_CADENCE_LOG:-$DEFAULT_LOG}"
 REAPER="$HIMMEL_ROOT/scripts/tmp-reap.sh"
+allow_hint() { bash "$REAPER" --allowed || echo "It only lists, and deletes nothing, until a person runs: bash $REAPER --allow"; }
 MINUTE=17
 
 MAX_REAP=5000
@@ -195,6 +196,7 @@ cmd_arm() {
   fi
   if [ "$(row_count)" -eq 1 ] && [ "$(row_now)" = "$entry" ]; then
     echo "tmp-reap-cadence: $TASK is already armed"
+    allow_hint
     return 0
   fi
   mkdir -p "$(dirname "$LOG")" || exit 1
@@ -203,6 +205,7 @@ cmd_arm() {
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
   echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply --max-reap $MAX_REAP (locked, idle priority)"
+  allow_hint
   echo "Disarm anytime with: bash scripts/luna/tmp-reap-cadence.sh disarm"
 }
 

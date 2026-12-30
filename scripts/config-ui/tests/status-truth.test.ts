@@ -296,6 +296,19 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   expect(parsed.get(8)?.head).toBeUndefined();
 });
 
+test("the page asks through gh-read.sh, and a refused or slow answer reads as before", async () => {
+  const dir = scratch(), used = join(dir, "used");
+  writeFileSync(used, "");
+  const gh = (body: string) => { writeFileSync(join(dir, "gh"), `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return { PATH: `${dir}:${process.env.PATH}`, HOME: dir, GH_READ_ENV_ROOT: dir, GH_READ_USED_FILE: used }; };
+  expect(await readGithub(gh("echo '[]'"), "o/n")).toEqual({ prs: new Map() });
+  expect(readFileSync(used, "utf8")).toStartWith("main graphql");
+  await expect(readGithub(gh("echo 'API rate limit exceeded' >&2; exit 1"), "o/n")).rejects.toThrow("API rate limit exceeded");
+  await expect(readGithub(gh("exit 1"), "o/n")).rejects.toThrow("gh pr list failed");
+  await expect(readGithub({ ...gh("exec sleep 4"), GH_READ_TIMEOUT: "1" }, "o/n")).rejects.toThrow("GitHub did not answer in time");
+  expect(await readGithub(gh("exit 4"), "o/n")).toEqual({ absent: "gh is not logged in to GitHub" });
+  expect(await readGithub(gh("exit 127"), "o/n")).toEqual({ absent: "the gh program is not on this machine" });
+});
+
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
   const dir = scratch(), db = seedStatusDb(dir), src = seedSources(dir), clock = { ahead: 0 };
   const red = { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] };
