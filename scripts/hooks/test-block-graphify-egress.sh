@@ -12,11 +12,12 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-block-graphify-egress.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 PROJECT="$T/project"
-mkdir -p "$PROJECT/scripts/hooks" "$PROJECT/scripts/guardrails" "$PROJECT/scripts/lib" "$T/luna"
+mkdir -p "$PROJECT/scripts/hooks/lib" "$PROJECT/scripts/guardrails" "$PROJECT/scripts/lib" "$T/luna"
 cp "$HOOKS_DIR/../lib/bash-ast.sh" "$HOOKS_DIR/../lib/timeout-bin.sh" "$PROJECT/scripts/lib/"
 : > "$T/luna/journal.md"
 HOOK="$PROJECT/scripts/hooks/block-graphify-egress.sh"
 cp "$HOOKS_DIR/block-graphify-egress.sh" "$HOOK"
+cp "$HOOKS_DIR/lib/guard-unwrap.sh" "$HOOKS_DIR/lib/shell-tokenize.sh" "$PROJECT/scripts/hooks/lib/"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$PROJECT/scripts/guardrails/lib.sh"
 cat > "$PROJECT/scripts/guardrails/graphify-fence.sh" <<'FENCE_EOF'
 #!/usr/bin/env bash
@@ -49,6 +50,13 @@ if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "a direct invocation reaches the fence"
 else
     bad "direct invocation: rc=$rc out=$out"
+fi
+
+out="$(run_hook "rtk proxy graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
+    ok "13321 an rtk-wrapped invocation reaches the fence"
+else
+    bad "13321 rtk-wrapped invocation: rc=$rc out=$out"
 fi
 
 out="$(run_hook "env FOO=1 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?

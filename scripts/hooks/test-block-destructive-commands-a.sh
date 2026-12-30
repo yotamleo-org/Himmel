@@ -313,4 +313,11 @@ assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query h
 assert_rc "R12+ icacls c:\\data /grant"     2 "$(run_case "$(j_bash 'icacls c:\data /grant user:f')")"
 assert_rc "R12- echo icacls hint"           0 "$(run_case "$(j_bash 'echo icacls hint')")"
 
+for w in 'rtk proxy' 'rtk run' 'rtk -v proxy' 'rtk err' 'FOO=1 rtk proxy' 'date && rtk proxy'; do
+    assert_rc "13321 $w git reset --hard" 2 "$(run_case "$(j_bash "$w git reset --hard")")"
+done
+assert_rc "13321 rtk run -c rm -rf"      2 "$(run_case "$(j_bash "rtk run -c 'rm -rf /tmp/x'")")"
+assert_rc "13321 rtk git status"         0 "$(run_case "$(j_bash 'rtk git status')")"
+assert_rc "13321 rtk proxy ls"           0 "$(run_case "$(j_bash 'rtk proxy ls -la')")"
+
 finish_suite a
