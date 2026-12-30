@@ -1864,7 +1864,7 @@ if ! grepq "$out" 'token read from'; then
 else
     fail "T63: force-release consulted the token file: $out"
 fi
-rm -f "$P_TOKDIR"/*
+rm -f "${P_TOKDIR:?}"/*
 
 P_XDG_BAD="$TMPDIR_ROOT/2813-xdg-bad"
 mkdir -p "$P_XDG_BAD/himmel-queue-lock"
