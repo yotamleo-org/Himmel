@@ -126,10 +126,10 @@ LATEST=v1.1.2 run
 check "another release is the Latest: rc 1" "$rc" 1
 contains "another release is the Latest: the line names it" "$report" "a new user gets 'v1.1.2'"
 
-contains "until then: ci.yml" "$calls" "--workflow ci.yml"
+contains "the full run counts" "$calls" "--workflow ci.yml"
 full=$(commit .github/workflows/main-full.yml "ci: full run")
 GREEN=$full run
-contains "main-full.yml on main: its runs count" "$calls" "--workflow main-full.yml"
+lacks "main-full.yml on main only counts merges" "$calls" "--workflow main-full.yml"
 
 written=$(commit docs/release/v1.1.3-pre.2-notes.md "docs: notes by hand")
 GREEN=$written run
