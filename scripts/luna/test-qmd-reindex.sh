@@ -181,7 +181,7 @@ FAKE
 chmod +x "$FAKE_QMD"
 
 reset_state() {
-    rm -f "$STATE"/* 2>/dev/null || true
+    rm -f "${STATE:?}"/* 2>/dev/null || true
     : > "$STATE/calls"
 }
 
