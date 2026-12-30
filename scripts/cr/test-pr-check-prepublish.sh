@@ -319,14 +319,26 @@ ox_pin() {
     sum=$(sha256sum "$ox/tools/$3" | cut -d ' ' -f 1) && mkdir -p "$oxa/${1%/*}" &&
         sed "s/\($2\)[0-9a-f]\{64\}/\1$sum/" "$root/$1" > "$oxa/$1"
 }
+ox_listed() { sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$root/scripts/machine-setup/installer-pins.sh"; }
+ox_version() { printf '#!/bin/sh\necho "%s"\n' "$2" > "$1" && chmod +x "$1"; }
+ox_pin_machine_tools() {
+    local file=$oxa/scripts/machine-setup/installer-pins.sh name sum
+    for name in GO_LINUX_X64_SHA256:go UV_SHA256:uv CLAUDE_LINUX_X64_SHA256:claude; do
+        sum=$(sha256sum "$ox/tools/${name#*:}" | cut -d ' ' -f 1) &&
+            sed "s/^\(${name%:*}=\"\)[0-9a-f]\{64\}/\1$sum/" "$file" > "$file.new" && mv "$file.new" "$file" || return 1
+    done
+}
 ox_suite() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$ox/tree/scripts/t/test-$1.sh"; }
 ox_setup() {
     local d=$ox/make s
-    mkdir -p "$ox/tools" "$ox/tree" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" &&
+    mkdir -p "$ox/tools" "$ox/tree" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" &&
         ox_stand_in "$d/node/bin/node" && tar -cJf "$ox/tools/node" -C "$d" node &&
         ox_stand_in "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$ox/tools/bun" bun-linux-x64/) &&
         ox_stand_in "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$ox/tools/shellcheck" shellcheck_py-1.data/) &&
-        ox_stand_in "$ox/tools/shfmt" || return 1
+        ox_stand_in "$ox/tools/shfmt" &&
+        ox_version "$d/go/bin/go" "go version go$(ox_listed GO_VERSION) linux/amd64" && tar -czf "$ox/tools/go" -C "$d" go &&
+        ox_version "$d/uv-x86_64-unknown-linux-gnu/uv" "uv $(ox_listed UV_VERSION)" && tar -czf "$ox/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
+        ox_version "$ox/tools/claude" "$(ox_listed CLAUDE_VERSION) (Claude Code)" || return 1
     git archive main scripts docs | tar -xf - -C "$ox/tree" && rm -rf "$ox/tree/scripts/ci" "$ox/tree/scripts/sample" "$ox/tree/scripts/unit" &&
         cp -R "$root/scripts/ci" "$ox/tree/scripts/ci" &&
         find "$ox/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + &&
@@ -368,7 +380,7 @@ OXLIST
         cp "$root/scripts/tests/core-spec-cli-stub.js" "$oxa/scripts/jira/dist/index.js" &&
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
-        ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
+        ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck && ox_pin_machine_tools || return 1
     for s in ok ok2 daily red empty guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
 }
 ox_new() {
@@ -384,7 +396,8 @@ exec "${0%/*}/../real/bin/boat" "$@"'
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp "'"$ox"'/tools/$f" "$to"'
     : > "$C/log"

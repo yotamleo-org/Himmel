@@ -132,7 +132,7 @@ scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
-scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
@@ -336,7 +336,7 @@ done <<'EOF'
 3 scripts/vm/boat/boat-pool.sh
 2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
-2 scripts/machine-setup/installer-pins.sh
+1 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
 1 scripts/qa/qa-model-replay.mjs
 EOF
