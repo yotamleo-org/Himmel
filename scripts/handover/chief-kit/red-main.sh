@@ -34,7 +34,7 @@ tell() {
     [ -n "$e" ] || return 0
     chief="$(chief_thread)"
     [ -n "$chief" ] || { no 1 "no active chief; the message waits for the next pass"; return; }
-    text="$(get --arg e "$e" '([.episodes[] | select(.state == "past") | .id] | join(", ")) as $owed | .episodes[] | select(.id == $e) | (.tell | join(", ")) as $new
+    text="$(get --arg e "$e" '([.episodes[] | select(.state == "past") | .id + (if (.tell // []) == [] then "" else " (failed: \(.tell | join(", ")))" end)] | join(", ")) as $owed | .episodes[] | select(.id == $e) | (.tell | join(", ")) as $new
         | if .told then "red main \($e): also failing as of run \(.runs[-1].id): \($new)"
           else "red main \($e): main is red since run \(.runs[0].id) at \(.first[0:9]). Failing: \($new). Start or name one worker for it; docs/handover/chief-sections/main-red.md says how it is repaired and closed."
               + (if $owed == "" then "" else " Lesson still owed: \($owed)." end) end')"

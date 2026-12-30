@@ -115,6 +115,10 @@ done
 printf '# chief\n\n## Live state\nmerge-hold: 70\n\n## Results\nmerge-hold: 7\n' > "$W/doc.md"
 pass_run --dry-run
 ok "L12 another PR's hold, or one outside Live state, holds nothing" 'grep -q "waiting=1" "$W/out"'
+printf '# chief\n\n## Live state\nmerge-hold: all\n' > "$W/doc.md"
+sed -i.bak 's|example/repo|example/other|' "$HOME/.himmel/state/cp/chief-target.json"
+pass_run --dry-run
+ok "L12 the hold of another repository's chief holds nothing" 'grep -q "waiting=1" "$W/out"'
 rm -f "$HOME/.himmel/state/cp/chief-target.json"
 
 echo "# L4 a new head on the same PR"
@@ -139,7 +143,10 @@ ok "L13 it waits before the merge" 'grep -q "waiting=1" "$W/out"'
 fx pr 70 "$H13"; fx step 70 "$H13" merged
 pass_run --dry-run
 ok "L13 the merge of another PR changes nothing" 'grep -q "waiting=1" "$W/out"'
-fx pr 9 "$H13"; fx step 9 "$H13" ready; fx step 9 2222222222222222222222222222222222222222 merged
+fx pr 9 "$H13"; fx step 9 "$H13" ready
+pass_run --dry-run
+ok "L13 a second PR waits before its merge" 'grep -q "waiting=2" "$W/out"'
+fx step 9 2222222222222222222222222222222222222222 merged
 pass_run --dry-run
 ok "L13 a merged PR is no row" 'grep -q "waiting=1" "$W/out"'
 fx step 7 "$H13" go-signed

@@ -211,6 +211,16 @@ close e1 flake
 yes "the owed lesson can still be given" '[ "$rc" = 0 ] && [ "$(state ".episodes[0].id")" = e2 ]'
 
 fresh
+chief retired
+run 27 lint
+red event 27
+green 28
+chief active
+run 29 docs
+red event 29
+yes "an episode the chief never heard of names its failures in the next one" '[ "$(sends)" = 1 ] && says "red main e2: main is red since run 29" && says "Lesson still owed: e1 (failed: lint)."'
+
+fresh
 run 30 lint
 red event 30
 green_one ci_yml 31
