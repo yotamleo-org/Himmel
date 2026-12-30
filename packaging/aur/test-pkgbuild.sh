@@ -239,7 +239,8 @@ if [ "$mode" = in-container ]; then
   [ "$(pacman -Qq himmel)" = himmel ] && [ -x /usr/bin/himmelctl ] && ok "pacman owns himmel; /usr/bin/himmelctl is on PATH" || bad "package not installed"
 
   w=/build/w; install -d -o builder "$w"
-  su builder -c "set -e; cd $w; git clone -q /art/himmel.bundle clone; mkdir -p tarball && tar -xzf '$tgz' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
+  install -o builder -m 600 /art/himmel.bundle "$w/himmel.bundle" &&
+    su builder -c "set -e; cd $w; git clone -q ./himmel.bundle clone; mkdir -p tarball && tar -xzf '$b/$name' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
     || bad "could not stage the clone and tarball trees"
   inst() {
     local s="$1"; shift
