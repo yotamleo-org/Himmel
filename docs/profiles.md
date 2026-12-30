@@ -76,9 +76,9 @@ nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
 `worker-eval`, `worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
-`worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`,
-`telegram` and `readiness` profiles, Antigravity's three `design-…` add-ons and the add-on profiles
-generated for Codex have no entry either. In a terminal every Claude profile works as before.
+`worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`
+profile, Antigravity's three `design-…` add-ons and the add-on profiles generated for Codex have no entry
+either. In a terminal every Claude profile works as before.
 
 ### Used by Himmel itself
 
@@ -120,6 +120,26 @@ Copy the command after `launch line`. In it, change each `scripts/` to `~/himmel
 
 If the terminal shows an error that starts with `profile-settings:`, the profile wasn't loaded, for
 example because its name is misspelled. Close that session and correct the command.
+
+A chief that needs two or more profiles in one session makes it from them, and says why:
+
+```bash
+node ~/himmel/scripts/lanes/compose-profile.mjs --parts worker-impl,design-motion --reason "why this task needs both"
+```
+
+It prints the settings file it wrote. The result has no right that none of the parts has, and keeps every
+limit they have. Profiles for leading, judging or approving work, and the ones that carry a special
+grant, can't be parts. Each request is noted in `~/.himmel/log/composed-profiles.jsonl`.
+
+To give the made profile an entry in T3 Code, the update program takes the same two things:
+
+```bash
+bash ~/himmel/scripts/t3/provider-instances.sh --apply --compose worker-impl,design-motion \
+  --reason "why this task needs both" --settings-file ~/.t3/userdata/settings.json
+```
+
+It writes that one entry, named `claudeAgent_x-…`, and changes no other. An agent can run this only
+once Himmel's switch-off of the guard on T3 Code's settings file is in place; you can run it today.
 
 ### T3 Code: Claude, Codex and Antigravity
 

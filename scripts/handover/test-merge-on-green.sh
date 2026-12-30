@@ -2948,8 +2948,8 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
 go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
 if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 26 "ct-d: a contract=no GO still enforces the Remaining: line" -- --go "$CT_GO"
-assert_audit_has "ct-d: audited as a missing remainder" "REFUSED reason=partial-remainder-missing"
+    ct_run 0 "ct-d: a contract=no GO without a Remaining: line merges with a note" -- --go "$CT_GO"
+assert_err_has "ct-d: the note names the open ticket" "note: ACME-374 stays open"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
     ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \

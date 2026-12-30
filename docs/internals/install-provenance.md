@@ -189,9 +189,14 @@ On a real terminal without `--yes`, a `keep user-modified` unit with a readable
 backup offers `[k]eep` (default) or `[r]estore what you had before himmel`. A
 restore would overwrite the operator's current bytes, so `uninstall.sh` first
 copies the live file to `<path>.himmel-uninstall-backup` and prints that path;
-the unit is then restored and recorded `restored`. If the save cannot be made
-(an earlier sidecar or a symlink already sits at that path, or the copy fails)
-nothing is restored: the unit is recorded `failed` and its backup is kept.
+the unit is then restored and recorded `restored`. The copy is written under a
+temporary name first, so a half copy never takes the sidecar's name. A sidecar
+that already holds the bytes of a live plain file, as a broken-off run leaves
+it, is reused. The temporary name is `<sidecar>.tmp.<pid>`, one per run; the
+next save removes those of runs that are gone. The step goes on only when the
+published sidecar matches the live file. If the save cannot be made (a sidecar with other
+bytes or a symlink already sits at that path, or the copy fails) nothing is
+restored: the unit is recorded `failed` and its backup is kept.
 `--yes` never restores. The offer reads the terminal through fd 8, saved at
 start-up, because `ledger_apply_unit` runs inside heredoc loops where fd 0 is
 not a terminal.

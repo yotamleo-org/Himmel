@@ -34,10 +34,10 @@ export function App({ source }: { source: Source }) {
     return source.start((e) => dispatch({ kind: "event", e }), (message) => dispatch({ kind: "fail", message }), () => setClosed(true));
   }, [source, epoch]);
 
-  const pendingFocus = useRef<string | null>(null);
+  const pendingFocus = useRef<string | null>(null), head = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!pendingFocus.current) return;
-    document.getElementById(pendingFocus.current)?.focus();
+    (head.current?.getRootNode() as Document | ShadowRoot | undefined)?.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
   });
   const focus = (id: string) => { pendingFocus.current = id; };
@@ -68,7 +68,7 @@ export function App({ source }: { source: Source }) {
 
   return (
     <FailCtx.Provider value={failCtx}>
-      <div className="head">
+      <div className="head" ref={head}>
         <TopBar view={view} now={now} source={source} closed={closed}
           at={at} onReplay={() => { setOpen({}); setOnly(null); setCur(null); setEpoch((n) => n + 1); }} />
         <FailureBar view={view} items={items} at={at} wrapped={!!cur?.wrapped} onStep={stepFailure} />

@@ -288,7 +288,6 @@
       "enable": [
         "lean-skills@himmel",
         "find-docs@himmel",
-        "graphify@himmel",
         "pstack@himmel"
       ],
       "contextBudget": 50000,
@@ -609,11 +608,9 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "auditor": {
-      "purpose": "Read-only codebase, security & graphify auditor",
-      "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), graphify (the plugin enabled here; its CLI runs through Bash), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
-      "enable": [
-        "graphify@himmel"
-      ],
+      "purpose": "Read-only codebase and security auditor",
+      "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
+      "enable": [],
       "disallowedTools": [
         "Write",
         "Edit",
@@ -637,7 +634,6 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "telegram": {
-      "t3Entry": false,
       "purpose": "Telegram bridge session",
       "gateAllow": false,
       "_comment": "Wired ONLY at the bridge dispatch (scripts/telegram/poller.ts's makeRunFn/runOnce, the sole per-message cold `claude` spawn) — the entry-point inventory found two other Telegram-adjacent spawn sites and both are out of scope: auto-action.ts's dispatchAutoAction spawns no claude at all (it shells out to fixed scripts), and hermes is its own interpreter, dormant, with no plugin-profile seam to wire. enable is obsidian-triage (the actual Telegram workload — clip/harvest/archive/triage/media-enrich commands). claude-obsidian was DROPPED: the bridge's vault-filing prompt (run.ts) named only a vault-local skill or the vault-note plugin, and 147 bridge transcripts show 0 claude-obsidian skill calls and 0 obsidian-vault MCP calls (only obsidian-triage:luna-ingest/telegram-clip ran), while its skill listing costs ~1.6k first-turn tokens; telegram-himmel@himmel is deliberately EXCLUDED even though it is the bridge's own plugin — its .mcp.json defines an MCP server also named telegram (gated by HIMMEL_MCP_TELEGRAM/TELEGRAM_OWN_POLLER) that launches a second poller-adjacent process, which would be self-referential/recursive inside the very session the live poller spawned. luna-correlate@himmel is excluded as unrelated (health-factor correlation, not content work). mcpServers names only qmd — of every plugin in this profile's enable+base+floor union, qmd is the sole one that bundles an MCP server this profile's own plugin set actually needs (of the other marketplace plugins that bundle one, luna-correlate and telegram-himmel are excluded above); --strict-mcp-config then strips every USER-level server (graphify/obsidian-vault/context7/etc.) the bridge never touches. MEASURED (profile-context-probe.mjs): baseline (no --settings, today's live bridge) = 33440-33493 first-turn tokens across runs; telegram profile measured=32541 against contextBudget=45000 (delta -952) — the injected lean set is already BELOW the unleaned baseline, so the win here is deny-by-default correctness (no ambient full ~/.claude leak into an unattended bridge run) rather than a token reduction. The vault-note plugin that had been added here was REMOVED: 0 skill calls in 457 bridge runs over 30 days for ~2.4k-3.5k tokens per spawn; its validate-ai-first write hook now ships in obsidian-triage, and run.ts's filing prompt names obsidian-triage.",
@@ -705,7 +701,6 @@
       "contextMode": "standard"
     },
     "readiness": {
-      "t3Entry": false,
       "purpose": "Restricted readiness probe",
       "_comment": "the readiness role: floor plugins only and exactly two MCP tool grants, mcp__readiness__inspect and mcp__readiness__act, with every native tool denied. The registry holds NO server definition: the strict MCP config is generated per launch attempt (it binds a private adapter configuration) and worker-claude-launcher.sh refuses a launch whose config is not exactly that one server. mcpServers is therefore the empty list (a strict, empty fallback). Never composed (non-additive), never widened (no gateAllow, chiefAllow, vmLaunch, enable, denyTools or overlay); plugin-profiles.mjs validateReadinessSpec enforces each.",
       "readiness": true,

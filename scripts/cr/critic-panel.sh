@@ -1868,7 +1868,8 @@ process_member() {
                     [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" panel-deadline
                     break
                 fi
-                _fb_remaining=$((_fb_deadline - SECONDS))
+                _fb_remaining=$_pm_timeout
+                [ "$_fb_attempt_num" -eq 2 ] || _fb_remaining=$((_fb_deadline - SECONDS))
                 if [ "$_fb_remaining" -le 0 ]; then
                     echo "panel-availability: $_pm_slug fallback-chain budget exhausted (${_pm_timeout}s) — remaining candidates skipped" >&2
                     [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" fallback-budget

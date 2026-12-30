@@ -252,6 +252,20 @@ expect_pass "full env, feature branch fast-forward" \
     env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA" PRE_COMMIT_TO_REF="$SHA" PRE_COMMIT_REMOTE_NAME=origin \
         PRE_COMMIT_REMOTE_URL="$RT/remote.git" PRE_COMMIT_REMOTE_BRANCH=refs/heads/legacy-stuff bash "$HOOK" </dev/null
 
+mkdir -p "$RT/rel/hooks" "$RT/rel/guardrails" "$RT/rel/lib"
+cp "$HOOK" "$RT/rel/hooks/"
+cp "$SCRIPT_DIR/../guardrails/lib.sh" "$RT/rel/guardrails/"
+cp "$SCRIPT_DIR/../lib/git-clean.sh" "$RT/rel/lib/"
+# shellcheck disable=SC2329,SC2317  # invoked indirectly via expect_blocked "$@"
+run_rel() {
+    (cd "$RT" && printf '%s' "$1" | CDPATH=. bash rel/hooks/check-push-target.sh)
+}
+
+echo "TEST: relative call with CDPATH exported, push to main -> BLOCKED"
+expect_blocked "relative call, CDPATH exported, push to main" \
+    run_rel "refs/heads/main abc refs/heads/main def
+"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

@@ -273,6 +273,38 @@ w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit nameless-per-suite-cap
 SUITE_TIMEOUTS="2" verdict nameless-per-suite-cap 1 'bad SUITE_TIMEOUTS'
 
+new_repo
+w value.txt fixed
+w test-leftover.sh "(for i in \$(seq 600); do echo leftover-noise >&2; sleep 0.1; done) &
+echo \$! >> '$T/leftover.pids'
+[ \"\$(cat value.txt)\" = fixed ]"
+commit leftover
+verdict leftover-writer 0 'verdict can-fail'
+alive=0
+while IFS= read -r pid; do
+    if kill -0 "$pid" 2>/dev/null; then alive=$((alive + 1)); kill "$pid" 2>/dev/null; fi
+done < "$T/leftover.pids"
+if [ "$(wc -l < "$T/leftover.pids")" -eq 2 ] && [ "$alive" -eq 0 ]; then
+    ok 'leftover-writer: ended with its suite'
+else
+    bad "leftover-writer: $alive left running"
+fi
+
+new_repo
+w value.txt fixed
+w test-flood.sh 'head -c 3000000 /dev/zero | tr "\0" x
+head -c 3000000 /dev/zero | tr "\0" y >&2
+echo; echo flood-last-line
+[ "$(cat value.txt)" = fixed ]'
+commit flood
+verdict flood-red-stays-red 0 'verdict can-fail'
+if grep -q 'output cut: stdout of test-flood.sh' "$R/output" && grep -q 'output cut: stderr of test-flood.sh' "$R/output" &&
+    grep -q '^flood-last-line' "$R/output" && [ "$(wc -c < "$R/output")" -lt 5000000 ]; then
+    ok 'flood: output cut, last line kept'
+else
+    bad "flood: output not cut as expected ($(wc -c < "$R/output") bytes)"
+fi
+
 rc=0
 bash "$GATE" > "$T/usage" 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then ok 'usage: exit 2'; else bad "usage: expected 2, got $rc"; fi
@@ -307,10 +339,16 @@ new_repo
 w test-only.sh 'exit 0'
 commit ci-test-only
 ci_verdict ci-test-only 0 not-applicable
-if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"' "$ROOT/.github/workflows/knockout-gate.yml"; then
-    ok 'ci-workflow: the pull_request job runs knockout-ci.sh'
+WF="$ROOT/.github/workflows/knockout-gate.yml"
+if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$commit^..$commit"' "$WF" && grep -Eq '^  schedule:' "$WF"; then
+    ok 'ci-workflow: the nightly job runs knockout-ci.sh on each change'
 else
-    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh'
+    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh every night'
+fi
+if grep -Fq pull_request "$WF"; then
+    bad 'ci-workflow: knockout-gate.yml runs on pull requests'
+else
+    ok 'ci-workflow: no pull request waits for the gate'
 fi
 printf '%s cases; %s failed\n' "$rows" "$fails"
 [ "$fails" -eq 0 ]

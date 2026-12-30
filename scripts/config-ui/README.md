@@ -174,6 +174,14 @@ validated, saved through `luna-config.js`): `report_day` (`local` or `utc`), `sh
 `20:00`) and `shift_min_run_h` (4). A new `report_day` applies from the next report on; past reports keep the window they
 were made with. A closed shift also stores its Waiting rows as they stood at a clock cut.
 
+## Status page: waiting messages
+
+In **Status → Live**, **Waiting messages** lists current desks and leads with
+queued messages. Each row gives the count and the age of the oldest message.
+A warning marks more than 20 messages or a wait over 30 minutes. Empty queues
+stay out of the list. An unreadable queue says “not known”. One grouped read
+per T3 snapshot uses request times and counts only. Message text stays in T3.
+
 ## Board page (`#/board`)
 
 The Board page replaced the Roadmap and Kanban pages; the rail has the one Board entry, and the old
@@ -234,7 +242,7 @@ route, `#/workflow&w=<id>&s=<n>`.
   its `<KEY>-<n>.md` tickets inside and its `<KEY>.versions.tsv` snapshot beside it.** `JIRA_PROJECT_KEY` no longer narrows
   the Board; `HIMMEL_JIRA_MIRROR`, when set, only relocates the mirror dir of the project `JIRA_PROJECT_KEY` names (else
   HIMMEL). Narrow it with `--project KEY` (repeatable, `bun scripts/config-ui/server.ts --project SALUS --project HIMMEL`) or its
-  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui` does not forward `--project` yet, so there the env twin is the way), and on the page with the Project filter. Each card shows its key
+  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui --project KEY` passes the flag on, except with `--service`, which refuses it), and on the page with the Project filter. Each card shows its key
   (`PROJ-12`); versions, Sectors and the plan stay per project: a version name two projects share is two entries in the
   strip, shown `v1.1.3 (SALUS)` and `v1.1.3 (HIMMEL)` while more than one project is on the Board (the default view is then
   every version, not one project's running version). The plan tables name a ticket by its full key. The chain and drift reads
@@ -444,6 +452,10 @@ that poll and never holds up the page longer.
   "adopt via relay / close". It also lists the shell-tool wrappers the chief
   tick reports, read from the chief kit's `orphan-loops.sh --list`, with pid,
   owner, age and how to close each. The page never signals a process.
+  A wrapper is an orphan only when no live session is above it. One under a
+  live session is listed under **Long-lived waits** with the session's name
+  (for a T3 Code session, its thread title). A STUCK wait (its own command
+  matches the `pgrep -f` pattern it waits on) is listed under Orphans either way.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
@@ -646,12 +658,16 @@ imports, so its suite runs in CI without an install.
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
 - Configure e2e (`settings.e2e.ts`, journey J3, same opt-in suite): Configure is
   the one rail entry (it replaced Settings and Setup; `#/setup` and the install
-  hand-off's `page=setup` land on it with the Secrets tile open) with four tiles
+  hand-off's `page=setup` land on it with the Secrets tile open) with five tiles
   in order, one open at a time, and the Check this install strip under them (hidden while a tile is open).
   Every Project scope row shows its command, when it takes effect and a Learn
   more link to the docs site, the Tracker tile points commit rules at
   `~/.himmel/himmel.conf`, a switch previews its dry-run first, and the Board
   follows the tracker source. Triage and the inventory render on Health.
+  The Remote setup tile is a read: `GET /api/setup/remote` runs `remote-setup.sh
+  status --json` (`remoteSetup` in `setup.ts`), passes on only the named fields of
+  each part, and shows its state, detail, next command and guide. Tests:
+  `tests/setup-remote.test.ts` and the J3 tile journey.
 - Fleet cap and reviewer settings (`fleet-cap.ts`, `review-gate.ts`; `GET` and `POST
   /api/fleet-cap`, `/api/review-gate`): the cap goes to the station `.env`, a reviewer's
   model and effort to the `critics.local.json` overlay only. Tests:

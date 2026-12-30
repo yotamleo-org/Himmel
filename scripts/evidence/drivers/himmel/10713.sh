@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the humanizer and luna-ingest SKILL.md files are each under 20,000 characters and 500 lines, pass skill-lint with no allowlist row, link their moved reference files, and humanizer ships under a bumped plugin version.
 # verify: fix
-# mutate: marketplace/plugins/humanizer/.claude-plugin/plugin.json::"version": "0.1.6"
+# mutate: marketplace/plugins/humanizer/.claude-plugin/plugin.json::"version":
 # not-shown: whether a live model reads the moved reference files when it runs either skill; that needs a live session (https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices)
 set -uo pipefail
 

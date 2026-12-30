@@ -179,11 +179,12 @@ export function pilotLines(db, root, onFile) {
   return lines;
 }
 
-export function showOrder() {
+export function showOrder({ onlySwitched = false } = {}) {
   const R = D.resolveRoot(), db = D.openReader(R.dbPath);
   try {
     db.exec('BEGIN');
     if (db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value !== '1') fail('database unavailable');
+    if (onlySwitched && source(db)?.state === 'file') return null;
     return pilotLines(db, R.root) ?? current(db);
   } finally { db.close(); }
 }

@@ -375,7 +375,7 @@ for t in json.load(sys.stdin):
     payload = {"settledOverride": "settled" if t.get("settled") else None,
                "settledAt": t.get("settledAt"),
                "modelSelection": {"instanceId": "i", "model": "m"},
-               "pullRequests": t.get("prs", []), "activeProviderThreadId": None,
+               "pullRequests": t.get("prs", []), "activeProviderThreadId": None, "worktreePath": t.get("wt"),
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
               (tid, t.get("project", "p"), t["title"], when, when, when if t.get("archived") else None,
@@ -395,7 +395,7 @@ c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
 [
-  {"id": "run", "title": "Running", "runs": ["completed", "running"], "prs": [{"snapshot": {"state": "open"}}, {"snapshot": {"state": "merged"}}]},
+  {"id": "run", "title": "Running", "runs": ["completed", "running"], "wt": "/wt/run", "prs": [{"repository": "o/r", "number": 7, "snapshot": {"state": "open"}}, {"repository": "o/r", "number": 8, "snapshot": {"state": "merged"}}, {"repository": "o/r", "number": 9, "source": "stack-dismissed"}]},
   {"id": "par", "title": "Parent", "runs": ["completed"], "items": [{"type": "subagent", "status": "running", "childThreadId": "kid", "origin": "app_owned", "subagentId": "s1"}]},
   {"id": "kid", "title": "helper", "sub": "par", "runs": ["queued"]},
   {"id": "waits", "title": "Blocked on a peer", "runs": ["running"], "items": [{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}]},
@@ -422,6 +422,7 @@ expect_jq "D1 a live provider background task is counted" '.threads[] | select(.
 expect_jq "D1 a dead provider session background task is ignored" '.threads[] | select(.threadId == "bg-dead") | .backgroundTasks' '0'
 expect_jq "D1 subagent lineage" '.threads[] | select(.threadId == "kid") | [.parentThreadId, .relationshipToParent]' '["par","subagent"]'
 expect_jq "D1 only open pull requests count" '.threads[] | select(.threadId == "run") | [.pullRequests, .latestRunId]' '[1,"run-run-1"]'
+expect_jq "D1 a census row carries the record's worktree path and pull request links" '.threads[] | select(.threadId == "run") | [.worktreePath, [.linkedPullRequests[].number]]' '["/wt/run",[7,8]]'
 expect_jq "D1 a thread with no run has no run id" '.threads[] | select(.threadId == "new") | .latestRunId' 'null'
 if [ "$(cksum < "$T/db/statev2.sqlite")" = "$before" ]; then ok "D1 the database is unchanged"; else bad "D1 the database changed"; fi
 CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" T3_USERDATA="$T/db" expect_rc "D2 a host with the flags lists natively" 0 bash "$LIST" --census
@@ -449,7 +450,8 @@ rows = (("r-ran", {"launchedFrom": {"threadId": "boss"}}, [("completed", "x")], 
         ("r-rolled-back", {}, [("rolled_back", "x")], None),
         ("r-interrupted", {}, [("interrupted", "x")], None),
         ("r-stopped-later", {}, [("completed", "x"), ("cancelled", "x")], None),
-        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None))
+        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None),
+        ("r-auto", {"settledAt": "x"}, [("completed", "x")], None))
 for tid, extra, runs, parent in rows:
     payload = {"settledOverride": None, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}, **extra}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)", (tid, "p", tid, "x", "x", None, None, json.dumps(payload)))
@@ -475,6 +477,8 @@ for want in 'r-ran|["boss",null,false,false,true,false,"waiting"]' 'r-queued|[nu
     [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
 done
 [ "$(one r-none | jq -c .threads)" = '[]' ] || all=0
+[ "$(one r-auto | jq -c '.threads[0] | [.closed, .settled]')" = '[true,false]' ] || all=0
+[ "$(one r-ran | jq -c '.threads[0].closed')" = 'false' ] || all=0
 [ ! -e "$T/sentinel-called" ] || all=0
 if [ "$all" = 1 ]; then ok "12592 launched by, parent and latest turn are shown"; else bad "12592 launched by, parent and latest turn are shown"; fi
 CENSUS_HOST=old T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/nodb" expect_rc "12592 a record from a missing database is refused" 4 bash "$LIST" --record r-ran
@@ -811,13 +815,46 @@ fallback "L7 with two other names registered and a third asked" "$T/aliases" "$T
 
 mkdir -p "$T/noreg"
 live "$T/noreg"
+mkproc "$$" t3code 1 /srv
 mkproc 262 agy "$$" /elsewhere
 T3_USERDATA="$T/noreg" expect_rc "A1 a server named only by server-runtime.json lists" 0 bash "$LIST"
 expect_jq "A1 an Antigravity process under that server is owned" '[.owned[].pid]' '[262]'
+says "A1 the warning names the server with no registry record" "pid $$).*no provider registry record"
 rm "$T/noreg/server-owner.sqlite"
 T3_USERDATA="$T/noreg" expect_rc "A1 the same record with no ownership lock lists" 0 bash "$LIST"
 expect_jq "A1 a process under a server that is not shown live is not owned" '[.owned[].pid]' '[]'
 rm -rf "$T/proc/262"
+
+mkdir -p "$T/runtime/provider-processes"
+echo 'btime 1700000000' > "$T/proc/stat"
+runtime_ticks="$((5 * $(getconf CLK_TCK)))"
+mkproc 500 t3code 1 /srv "$runtime_ticks"
+mkproc 510 claude 500 /wt/run
+runtime_note() { printf '{"pid":%s,"startedAt":"%s"}\n' "$1" "$2" > "$T/runtime/server-runtime.json"; }
+runtime_started=2023-11-14T22:13:30.123Z
+runtime_list() { T3_USERDATA="$T/runtime" bash "$LIST"; }
+runtime_list > "$T/runtime-baseline.json" 2>/dev/null || bad "U1 baseline listing failed"
+runtime_note 500 "$runtime_started"
+expect_rc "U1 a running server with no registry record still lists" 0 runtime_list
+if [ "$(grep -c 'pid 500).*no provider registry record' "$T/err")" = 1 ]; then ok "U1 one warning names the server PID"; else bad "U1 stderr: $(cat "$T/err")"; fi
+if cmp -s "$T/out" "$T/runtime-baseline.json"; then ok "U1 stdout is unchanged"; else bad "U1 stdout changed"; fi
+T3_USERDATA="$T/runtime" expect_rc "U2 a list without processes still lists" 0 bash "$LIST" --no-procs
+if grep -q 'provider registry record' "$T/err"; then bad "U2 stderr: $(cat "$T/err")"; else ok "U2 no registry warning without a process walk"; fi
+
+for record in '999|2023-11-14T22:13:30.123Z' '500|2023-11-14T22:13:24.000Z' '"500"|2023-11-14T22:13:30.123Z'; do
+    runtime_note "${record%%|*}" "${record#*|}"
+    expect_rc "U3 a stale or malformed runtime record still lists ($record)" 0 runtime_list
+    if grep -q 'provider registry record' "$T/err"; then bad "U3 stderr: $(cat "$T/err")"; else ok "U3 no registry warning for $record"; fi
+done
+
+runtime_note 500 "$runtime_started"
+printf '{' > "$T/runtime/provider-processes/a.json"
+expect_rc "U4 a malformed registry still lists" 0 runtime_list
+says "U4 the warning identifies the unverifiable record" 'pid 500).*no verifiable provider registry record'
+printf '{"owner":{"pid":500,"startTime":"boot-1:%s"},"processes":[]}\n' "$runtime_ticks" > "$T/runtime/provider-processes/a.json"
+expect_rc "U5 a server with a registry record lists" 0 runtime_list
+if grep -q 'provider registry record' "$T/err"; then bad "U5 stderr: $(cat "$T/err")"; else ok "U5 a valid record suppresses the warning"; fi
+if cmp -s "$T/out" "$T/runtime-baseline.json"; then ok "U5 an empty registry leaves stdout unchanged"; else bad "U5 stdout changed"; fi
 
 mkdir -p "$T/scratch"
 TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1; rc_short=$?

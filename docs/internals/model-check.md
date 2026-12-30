@@ -10,9 +10,10 @@ arm of the trial missed the bug where an old token could delete a fresh queue lo
 ## Optional prerequisites
 
 Java is optional. Without it the step prints installation instructions, exits
-3, and does not run a report or install anything. Install OpenJDK 21 if wanted:
-Ubuntu `sudo apt install openjdk-21-jre-headless`, or Arch
-`sudo pacman -S jre21-openjdk`. `bash scripts/machine-setup/setup-statechart.sh --install`
+3, and does not run a report or install anything. Install OpenJDK 21 if wanted,
+as the JDK, because `config-fuzz.test.ts` starts a `.java` source file:
+Ubuntu `sudo apt install openjdk-21-jdk-headless`, or Arch
+`sudo pacman -S jdk21-openjdk`. `bash scripts/machine-setup/setup-statechart.sh --install`
 fetches and verifies the pinned TLC jar once, and `--check` reports the paths.
 Once the runtime revision is validated, routine trusted checks run locally. A VM
 with the same prerequisites also works; isolation is for an unvalidated or
@@ -110,7 +111,7 @@ registry's suites from the PR head on private checkouts, without network where
 change you do not trust there, or where no test may run. With
 `PREPUBLISH_OFFBOX` on `google` or `boat-google` a model id starts nothing: the
 script says so, exits 3 and writes no report. The run of a covered change is asked
-for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)). Java (`JAVA`) and the pinned jar are the same.
+for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#before-a-merge)). Java (`JAVA`) and the pinned jar are the same.
 The replay takes the registry's own model files from the state bucket, not the
 `.tla` argument.
 

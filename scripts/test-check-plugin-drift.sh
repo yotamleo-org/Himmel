@@ -1499,6 +1499,14 @@ case "$*" in
       *) exit 1 ;;
     esac ;;
   'api repos/upstream/'*/tags*) printf 'v1.0.0\n' ;;
+  'api search/issues?'*)
+    [ "${SEARCH_FAIL:-0}" = 1 ] && exit 1
+    printf '{"total_count":1,"items":[{"number":7,"repository_url":"https://api.github.com/repos/%s"}]}\n' "${OPEN_PR_REPO:-kepano/obsidian-skills}" ;;
+  "api repos/${OPEN_PR_REPO:-kepano/obsidian-skills}/pulls/7")
+    printf '{"state":"open","head":{"repo":{"full_name":"%s"}}}\n' "${OPEN_PR_HEAD:-${FORK_OWNER:-none}/obsidian-skills}" ;;
+  'api repos/upstream/current/pulls/33') printf '{"state":"closed","merged_at":null}\n' ;;
+  'api repos/upstream/current/pulls/31') printf '{"state":"closed","merged_at":"2026-01-02T00:00:00Z"}\n' ;;
+  'api repos/upstream/current/pulls/32') printf '{"state":"open","merged_at":null}\n' ;;
   'api repos/upstream/fast') printf '{"default_branch":"main"}\n' ;;
   'api repos/upstream/'*) printf '{"default_branch":"trunk"}\n' ;;
   *) exit 1 ;;
@@ -1621,8 +1629,45 @@ PY
 export FORK_OWNER
 if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
 fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
-if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && ! grepq "$fork_out" "home-assistant.io"; then ok "fork-behind: CI-rebuilt registry lists no Home Assistant fork"; else bad "fork-behind: a Home Assistant fork is listed or the fork section aborted (adapter row and discovery); $fork_out"; fi
+if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" 'home-assistant.io: EXCLUDED (' && ! grepq "$fork_out" -E 'home-assistant.io@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
+
+printf '{"plugins":[]}' > "$W17/m.json"
+printf '{}' > "$W17/u.json"
+one_fork() {
+  printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current"%s}]}' "$1" > "$W17/reg.json"
+  fork_run
+}
+cov="$(one_fork '')"
+if grepq "$cov" 'yotamleo/fast: UNREGISTERED' && ! grepq "$cov" 'yotamleo/current: UNREGISTERED'; then ok "coverage: a public fork with no row is a finding"; else bad "coverage: unregistered fork not reported; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#31","hold-reason":"carries #31","hold-owner":"ann","hold-since":"2026-01-01"')"
+if grepq "$cov" 'yotamleo/current@main: RETIRE .*upstream/current#31 is merged' && ! grepq "$cov" -E 'yotamleo/current@main: (HELD|CURRENT)'; then ok "coverage: a merged upstream pull request says retire, over its hold"; else bad "coverage: merged upstream PR not a finding; $cov"; fi
+cov="$(one_fork ',"role":"upstream-contribution"')"
+cov_open="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/current one_fork ',"upstream-pr":"upstream/current#32","role":"upstream-contribution"')"
+if grepq "$cov_open" 'yotamleo/current@main: CURRENT' && ! grepq "$cov_open" -E 'yotamleo/current.*(RETIRE|ARCHIVE IT|HOLD)'; then ok "coverage: a used, current fork with an open pull request gives no finding"; else bad "coverage: a used fork was flagged; $cov_open"; fi
+if grepq "$cov" 'yotamleo/current@main: ARCHIVE IT' && ! grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: an unused fork says archive it and leaves the behind list"; else bad "coverage: unused fork not reported; $cov"; fi
+cov="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/sibling one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: ARCHIVE IT'; then ok "coverage: a sibling fork's pull request is not a use"; else bad "coverage: sibling pull request counted as a use; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#32","role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: an open upstream pull request named by the row is a use"; else bad "coverage: open upstream-pr read as unused; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
+if grepq "$cov" 'RETIRE .*#33 is closed unmerged.*keep every pin'; then ok "coverage: a closed unmerged pull request keeps the pins"; else bad "coverage: closed pull request advice; $cov"; fi
+cov="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/current one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a found open pull request is a use"; else bad "coverage: found pull request not counted; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: a closed unmerged pull request keeps the branch compared"; else bad "coverage: branch check stopped; $cov"; fi
+cov="$(SEARCH_FAIL=1 one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: .*UNCHECKED' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a failed pull request search never claims a fork unused"; else bad "coverage: failed search read as unused; $cov"; fi
+cov="$(one_fork ',"hold-reason":"undated"')"
+if grepq "$cov" 'yotamleo/current@main: HOLD INCOMPLETE (no hold-owner and no hold-since)'; then ok "coverage: a hold without owner and day is a finding"; else bad "coverage: undated hold passed; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"fast","owner":"personal"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+if grepq "$cov" 'yotamleo/carried: UNREGISTERED' && ! grepq "$cov" 'yotamleo/fast: UNREGISTERED'; then ok "coverage: a row for the personal account registers its fork"; else bad "coverage: personal-account row not read; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"newer","hold-owner":"bob","hold-since":"2026-02-01"},{"fork_repo":"yotamleo/held","hold-reason":"older","hold-owner":"ann","hold-since":"2026-01-01"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"
+if [ "$order" = "yotamleo/held yotamleo/current " ] && ! grepq "$cov" 'HOLD INCOMPLETE'; then ok "coverage: complete holds are listed oldest first"; else bad "coverage: held order '$order'; $cov"; fi
+
 rm -rf "$W17"
 
 W18="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w18.XXXXXX")" || { bad "hold fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W18/bin" "$W18/state"
@@ -1795,6 +1840,37 @@ line1="$(grep '^  pin-' "$W20/out.txt")"
 loads3="$(drift20 "$W20/m3.json")"
 if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
 if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
+W21="$(mktemp -d -t pdrift-w21.XXXXXX)" || { bad "--only fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W21/bin"
+cat >"$W21/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = auth ] && [ "$2" = status ] && exit 0
+printf '%s\n' "$*" >>"$GH21LOG"
+case "$*" in *"/tags"*) printf 'v2.0.0\n' ;; esac
+exit 0
+GH
+printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/alpha"; printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/beta"
+chmod +x "$W21/bin/gh" "$W21/bin/alpha" "$W21/bin/beta"
+printf '{"plugins":[{"name":"pin-x","source":{"source":"url","url":"https://github.com/o/pin-x.git","sha":"aaaabbbbccccdddd000011112222333344445555"}}]}\n' >"$W21/m.json"
+printf '{}' >"$W21/u.json"
+printf '{"entries":[{"name":"alpha","kind":"tag_release","mode":"probe","tracked_repo":"acme/alpha","version_command":"alpha","version_regex":"[0-9.]+"},{"name":"beta","kind":"tag_release","mode":"probe","tracked_repo":"acme/beta","version_command":"beta","version_regex":"[0-9.]+"}]}\n' >"$W21/reg.json"
+drift21() {
+  : >"$W21/calls"
+  GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES=/dev/null bash "$SCRIPT" "$@" >"$W21/out.txt" 2>&1
+}
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 2 ] && grepq "$(cat "$W21/out.txt")" '^  beta: BEHIND' && ! grepq "$(cat "$W21/out.txt")" 'alpha\|pin-x'; then ok "--only: reports the named entry and nothing else"; else bad "--only: rc=$rc21 out: $(cat "$W21/out.txt")"; fi
+if [ "$(cat "$W21/calls")" = "api repos/acme/beta/tags?per_page=100 --jq .[].name" ]; then ok "--only: one upstream read"; else bad "--only: upstream reads: $(tr '\n' '|' <"$W21/calls")"; fi
+drift21 --only nosuch; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'nosuch: ? not in the upstream registry'; then ok "--only: an unknown name is INCOMPLETE, never current"; else bad "--only: unknown name rc=$rc21: $(cat "$W21/out.txt")"; fi
+printf '{"mk":{"source":{"source":"github","repo":"acme/mk"},"installLocation":"%s"}}' "$W21" >"$W21/known.json"
+GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES="$W21/known.json" bash "$SCRIPT" --only mkt:mk >"$W21/out.txt" 2>&1; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'mkt:mk: ? not in the upstream registry'; then ok "--only: a marketplace checkout is not a registry entry"; else bad "--only: marketplace name rc=$rc21: $(cat "$W21/out.txt")"; fi
+drift21 --only; rc21=$?
+if [ "$rc21" -eq 64 ]; then ok "--only: a missing name is a usage error"; else bad "--only: missing name rc=$rc21"; fi
+printf '#!/bin/sh\nexit 1\n' >"$W21/bin/gh"
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 3 ]; then ok "--only: without a signed-in gh it is INCOMPLETE, never current"; else bad "--only: signed-out gh rc=$rc21: $(cat "$W21/out.txt")"; fi
+rm -rf "$W21"
 pins20="$(grep '^  pin-' "$W20/out.txt")"
 want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
   pin-2: BEHIND   (o/pin-2 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)

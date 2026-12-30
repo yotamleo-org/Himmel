@@ -97,8 +97,7 @@ pattern:
 ### Fail-direction
 
 Full policy and the accepted exception are owned by
-[`enforcement.md`](enforcement.md) and
-[`scripts/hooks/CLAUDE.md` § Fail-open vs fail-closed](../../scripts/hooks/CLAUDE.md#fail-open-vs-fail-closed--decide-by-failure-direction).
+[`enforcement.md`](enforcement.md).
 Restated as a lookup table because a defork touches exactly this boundary:
 
 | Hook shape | Fails | Why |

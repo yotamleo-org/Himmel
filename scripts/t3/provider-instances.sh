@@ -2,7 +2,7 @@
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
 #
-# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] --settings-file <path>
+# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--compose <a,b> --reason <why>] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
 #              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
 #              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
@@ -59,6 +59,8 @@ FILE=""
 ONLY=""
 MAINT=0
 CLOSE=0
+COMPOSE=""
+REASON=""
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
@@ -67,16 +69,20 @@ while [ $# -gt 0 ]; do
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
         --close-working-sessions) CLOSE=1; shift ;;
+        --compose) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
+        --reason) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
+    || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -113,6 +119,11 @@ fi
 
 CODEX_PROFILE_ROOT="$HOME/.himmel/codex-profiles"
 CALLER_CODEX_HOME="${CODEX_HOME:-}"
+only_missing_skills() {
+    grep -q '; installed; missing expected skills: ' "$1" &&
+        ! grep -qvE '^(OK codex_[^ ]+|NOT OK codex_[^;]+; installed; missing expected skills: .*)$' "$1"
+}
+
 codex_thread_home() {
     local h r
     r="$(cd "$1" 2>/dev/null && pwd -P)"
@@ -172,6 +183,11 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+COMPOSED=""
+if [ -n "$COMPOSE" ]; then
+    COMPOSED="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
+    ONLY=" claudeAgent_$(sed -n 's/^name //p' <<<"$COMPOSED")"
+fi
 WANT=" $ONLY "
 for oid in $ONLY; do
     case "$oid" in *_relay) WANT="$WANT${oid%_relay} " ;; esac
@@ -190,11 +206,15 @@ else
 fi
 
 NOENTRY='{}'
+RETIRED='{}'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+    [ "${pair%%:*}" != codex ] || continue
+    RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
@@ -348,7 +368,7 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>"$WORK/refreshed.err" || only_missing_skills "$WORK/refreshed"; }; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
             echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2
@@ -475,8 +495,69 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
+sum12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12; }
+
+put_list() {
+    local p="$1" src="$2" body="$3" hash dir out
+    hash="$(printf '%s\n' "$body" | sum12)"
+    [ "${#hash}" = 12 ] || return 1
+    dir="${src%/*/*}/mcp-$hash"
+    out="$dir/$p.mcp.json"
+    mkdir -p "$dir" && chmod 700 "$dir" || return 1
+    if ! { printf '%s\n' "$body" > "$out.tmp.$$" && chmod 600 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out"; }; then
+        rm -f "$out.tmp.$$"
+        return 1
+    fi
+    printf '%s' "$out"
+}
+
+bus_free() {
+    local p="$1" src="$2" has=false body
+    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
+    fi
+    if [ "$has" != '"true"' ]; then
+        printf '%s' "$src"
+        return 0
+    fi
+    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+    put_list "$p" "$src" "$body"
+}
+
 SUM_READ="$(cksum < "$FILE")"
+FULL='{}'
 GEN='{}'
+add_made() {
+    local name csp full mp args
+    csp="$(sed -n 's/^settings //p' <<<"$1")"
+    full="$(sed -n 's/^mcp //p' <<<"$1")"
+    name="$(sed -n 's/^name //p' <<<"$1")"
+    { [ -n "$csp" ] && [ -n "$name" ]; } || die 2 "the profile maker named no file; nothing written"
+    [ "$full" != - ] || full=""
+    case "$csp$full" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
+    mp="$(bus_free "$name" "$full")" || die 2 "profile '$name': cannot write its T3 server list (nothing written)"
+    args="--settings $csp"
+    [ -z "$mp" ] || args="$args --mcp-config $mp --strict-mcp-config"
+    GEN="$(printf '%s' "$GEN" | jq --arg p "$name" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    [ "$mp" = "$full" ] || FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$name" --arg lean "$args" \
+        --arg full "--settings $csp --mcp-config $full --strict-mcp-config" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+}
+if [ -n "$COMPOSE" ]; then
+    add_made "$COMPOSED"
+else
+    MADE_ENTRIES="$(jq -r '(.providerInstances // {}) | to_entries[]
+      | select((.key | startswith("claudeAgent_x-")) and (.key | endswith("_relay") | not))
+      | .key as $k | .value | objects | .config | objects | .launchArgs | strings
+      | [scan("--settings ([^ ]+)")[0]] | select(length > 0) | "\($k) \(.[0])"' "$FILE")" || die 2 "jq failed"
+    while read -r mid msp; do
+        { [ -n "$mid" ] && wanted "$mid"; } || continue
+        if again="$(cd "$P" && node scripts/lanes/compose-profile.mjs --again "$msp")"; then
+            add_made "$again"
+        else
+            echo "provider-instances: '$mid' is kept as it is, because its profile cannot be made again from its parts" >&2
+        fi
+    done <<<"$MADE_ENTRIES"
+fi
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     ! no_entry "claudeAgent_$p" || continue
@@ -499,9 +580,15 @@ for p in $PROFILES; do
     fi
     mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || die 2 "profile '$p' mcp-config did not resolve"
     case "$sp$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
+    full="$mp"
+    mp="$(bus_free "$p" "$mp")" || die 2 "profile '$p': cannot write its T3 server list (nothing written)"
     args="--settings $sp"
     [ -n "$mp" ] && args="$args --mcp-config $mp --strict-mcp-config"
     GEN="$(printf '%s' "$GEN" | jq --arg p "$p" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    if [ "$mp" != "$full" ]; then
+        FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$p" --arg lean "$args" --arg full "--settings $sp --mcp-config $full --strict-mcp-config" \
+            '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+    fi
 done
 MAINT_ARGS=""
 if [ "$MAINT" = 1 ]; then
@@ -509,6 +596,7 @@ if [ "$MAINT" = 1 ]; then
     { [ "$msp_rc" = 0 ] && [ -n "$msp" ]; } || die 2 "maintainer-hooks did not resolve to a settings file (nothing written)"
     mmp="$("$RESOLVER" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null)" || die 2 "maintainer-hooks mcp-config did not resolve (nothing written)"
     case "$msp$mmp" in *[[:space:]]*) die 2 "maintainer-hooks resolved to a path with whitespace; launchArgs would split it" ;; esac
+    mmp="$(bus_free maintainer-hooks "$mmp")" || die 2 "maintainer-hooks: cannot write its T3 server list (nothing written)"
     MAINT_ARGS="--settings $msp"
     [ -z "$mmp" ] || MAINT_ARGS="$MAINT_ARGS --mcp-config $mmp --strict-mcp-config"
 fi
@@ -524,7 +612,7 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | reduce ($gen | keys_unsorted[]) as $p (.;
       ("claudeAgent_" + $p) as $id
       | (($pi | to_entries | map(select(.key != $id and .key != "claudeAgent" and (.key | endswith("_relay") | not)) | .value | basenames | index($p + ".json")) | any)) as $covered
-      | if $covered then .
+      | if $covered and ($p | startswith("x-") | not) then .
         else .providerInstances[$id] = (($pi[$id] // {"driver":"claudeAgent","displayName":("Claude (" + $p + ")"),"enabled":true})
               | .config = ((.config // {}) + {launchArgs: $gen[$p]}))
         end)
@@ -587,10 +675,28 @@ while IFS=$'\t' read -r kind rid; do
 done <<EOF
 $RELAY_PLAN
 EOF
-NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
+for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select($full[.] == null)'); do
+    lean="$(printf '%s' "$NEW" | jq -r --arg i "$rid" '.providerInstances[$i] | objects | .config.launchArgs // ""')" || die 2 "jq failed"
+    slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
+    [ -n "$slim" ] || continue
+    p="${slim##*/}"; p="${p%.mcp.json}"
+    sum="${slim%/*}"; sum="${sum##*/mcp-}"
+    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ] \
+        || [ ! -f "$slim" ] || [ "$(sum12 < "$slim")" != "$sum" ] \
+        || ! body="$(jq -c --slurpfile cur "$mp" '($cur[0].mcpServers // error("no list")) as $c
+            | if $c["himmel-bus"] then .mcpServers["himmel-bus"] = $c["himmel-bus"] else . end' "$slim" 2>/dev/null)" \
+        || ! mp="$(put_list "$p" "$slim" "$body")"; then
+        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no usable list for profile '$p', or its stored list does not match its sum" >&2
+        COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
+        continue
+    fi
+    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean%%"$slim"*}$mp${lean#*"$slim"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+done
+NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
     .providerInstances[$id + "_relay"] =
-      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
+      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")
+       | if $full[$id] != null and .config.launchArgs == $full[$id].lean then .config.launchArgs = $full[$id].full else . end))')" \
     || die 2 "relay merge failed"
 
 NEW="$(printf '%s' "$NEW" | jq --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
@@ -702,7 +808,7 @@ DROP_JQ='def config_written($h; $p):
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
     || die 2 "cannot list the environment a Claude entry gets"
-FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
 KEPT=0
@@ -790,7 +896,8 @@ say_waiting() {
     local cmd dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
-    jq -rn --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
+    [ -z "$COMPOSE" ] || cmd="$cmd --compose $(printf '%q' "$COMPOSE") --reason $(printf '%q' "$REASON")"
+    jq -rn --arg made "$COMPOSE" --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
         --arg file "$(printf '%q' "$dir/$(basename "$FILE")")" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
       ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
       | ([($x + $y) | keys[] | select($x[.] != $y[.])] - $held) as $written
@@ -807,7 +914,7 @@ say_waiting() {
         + ": " + ([$held[] | . + (if ($busy.instances[.] // 0) > 0 then " (\($busy.instances[.]))" else "" end)] | join(", "))
         + ". The next update tries again. To apply \(if $n == 1 then "it" else "them" end) now and close those sessions: \($cmd)"
         + (if ($held | index("claudeAgent_maintainer-hooks")) then " --maintainer-hooks" else "" end)
-        + ([$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("")) + " --settings-file " + $file' >&2 || die 2 "jq failed"
+        + (if $made != "" then "" else [$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("") end) + " --settings-file " + $file' >&2 || die 2 "jq failed"
 }
 if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 

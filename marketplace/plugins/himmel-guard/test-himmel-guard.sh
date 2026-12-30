@@ -49,6 +49,77 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
 done
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
+dg="$GUARD/hooks/block-destructive-commands.sh"
+dg_rc() {
+    local c=$1 rc=0
+    shift
+    jq -nc --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' | env ${1+"$@"} bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+    echo "$rc"
+}
+long="echo$(printf ' a%.0s' {1..4000})"
+for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
+    for c in \
+        'rm -rf /tmp/x' 'rm --recursive /tmp/x' "rm -\$f /tmp/x" $'rm \\\n-rf /tmp/x' 'find /tmp/x -exec rm -rf {} ;' \
+        'find /tmp/x -delete' 'find /tmp/x -exec rm {} ;' 'ls | xargs rm' \
+        'fd -x rm' 'fd --exec-batch rm' 'find /tmp/x -execdir sudo rm {} +' 'find /tmp/x -okdir rm {} ;' 'ls | xargs -n 1 rm' \
+        $'ls\nfind /tmp/x -exec rm {} ;' $'ls |\nxargs rm' $'ls\r\nfind /tmp/x -delete' $'find /tmp/x\r -delete' \
+        'find /tmp/ümläut -exec rm {} ;' "$long; ls | xargs rm" "$long; find /tmp/x -delete"; do
+        want 2 "$(dg_rc "$c" "$l")" "13189 deny $l: ${c:0:60}"
+    done
+    for c in \
+        '' "$long" 'echo ümläut' 'find /tmp/x -exec ls {} ;' 'ls | xargs grep rm' \
+        $'find /tmp/x\n-exec rm {} ;' $'find /tmp/x -exec\r\nrm {} ;' $'xargs\nrm'; do
+        want 0 "$(dg_rc "$c" "$l")" "13189 allow $l: ${c:0:60}"
+    done
+done
+rc=0
+printf '{"tool_name":"Bash","tool_input":{"command":"find /tmp/\377 -exec rm {} ;"}}' | bash "$dg" >/dev/null 2>&1 || rc=$?
+want 2 "$rc" "13189 deny: a byte that is not valid UTF-8"
+mkdir "$tmp/fake"
+real_grep=$(command -v grep)
+cat > "$tmp/fake/grep" <<EOF
+#!/bin/sh
+[ "\$1 \$2" = "-E -e" ] && exit 2
+exec "$real_grep" "\$@"
+EOF
+chmod +x "$tmp/fake/grep"
+for c in 'ls | xargs rm' 'find /tmp/x -exec ls rm' 'find /tmp/x -delete'; do
+    want 2 "$(dg_rc "$c" PATH="$tmp/fake:$PATH")" "13189 a failing grep refuses: $c"
+    if grep -qF 'grep ended with code 2' "$tmp/dg.err"; then ok "13189 the refusal names grep and its code: $c"; else bad "13189 the refusal names grep and its code: $c"; fi
+done
+for c in 'ls -la /tmp/x' 'rm /tmp/x/file' 'git status'; do
+    want 0 "$(dg_rc "$c" PATH="$tmp/fake:$PATH")" "13189 an ordinary command starts no search program: $c"
+done
+cat > "$tmp/fake/grep" <<EOF
+#!/bin/sh
+case " \${GREP_OPTIONS-} " in *" -v "*) [ "\$1 \$2" = "-E -e" ] && exit 1 ;; esac
+exec "$real_grep" "\$@"
+EOF
+for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
+    want 2 "$(dg_rc "$c" PATH="$tmp/fake:$PATH" GREP_OPTIONS=-v)" "13189 GREP_OPTIONS=-v still refuses: $c"
+done
+mkdir "$tmp/noexec"
+for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$tmp/noexec/$t"; done
+printf '#!/bin/sh\n' > "$tmp/noexec/grep"
+for c in 'ls | xargs rm' 'find /tmp/x -exec rm {} ;' 'find /tmp/x -delete'; do
+    rc=$(dg_rc "$c" PATH="$tmp/noexec")
+    grep -qF 'grep ended with code 126' "$tmp/dg.err" || rc="$rc for another reason"
+    want 2 "$rc" "13189 a grep file without the execute bit refuses: $c"
+done
+want 0 "$(dg_rc 'git status' PATH="$tmp/noexec")" "13189 the same folder, an ordinary command"
+rc=0
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | bash -c 'printf() { [ "${FUNCNAME[1]-}" != _ere ] || return 1; builtin printf "$@"; }; export -f printf; exec bash "$1"' _ "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+grep -qF 'broke off with code 1)' "$tmp/dg.err" || rc="$rc for another reason"
+want 2 "$rc" "13189 a text for grep that breaks off refuses"
+rc=0
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | bash -c 'grep() { return 1; }; export -f grep; exec bash "$1"' _ "$dg" >/dev/null 2>&1 || rc=$?
+want 2 "$rc" "13189 an inherited grep function does not answer for the search"
+rc=0
+printf 'readonly GREP_OPTIONS=x\n' > "$tmp/ro-env"
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV="$tmp/ro-env" bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
+want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
+
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
@@ -78,16 +149,13 @@ runs() {
 }
 
 bash_payload() { jq -nc --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}'; }
-spin="while :; do"
-spin="$spin :; done"
 token="ghp_$(printf 'a1%.0s' {1..18})"
-FENCES="block-destructive-commands block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query"
+FENCES="block-destructive-commands block-docker-privesc block-infra-destroy block-token-shaped-web-query"
 payload_for() {
     case "$1" in
         block-destructive-commands) bash_payload "rm -rf /tmp/himmel-guard-fixture" ;;
         block-docker-privesc) bash_payload "docker run --privileged alpine true" ;;
         block-infra-destroy) bash_payload "terraform destroy" ;;
-        block-busy-loop) bash_payload "$spin" ;;
         block-token-shaped-web-query) jq -nc --arg q "$token" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' ;;
     esac
 }
@@ -114,8 +182,8 @@ for f in block-docker-privesc block-infra-destroy; do
     want 1 "$(runs "$adopted" Bash "$(payload_for "$f")" "$f" "$guard_spec" "$ops_spec")" "adopted repo without a project copy: $f still runs once"
 done
 
-jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-busy-loop.sh)"]}}' > "$adopted/.claude/settings.json"
-for f in block-busy-loop block-token-shaped-web-query; do
+jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-docker-privesc.sh)"]}}' > "$adopted/.claude/settings.json"
+for f in block-docker-privesc block-token-shaped-web-query; do
     want 1 "$(runs "$adopted" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$guard_spec")" "adopted repo without himmel-ops enabled, hook name only in permissions: guard still runs $f"
 done
 
@@ -128,16 +196,16 @@ jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
 cp "$registry" "$registry.user"
 jq -n --arg p "$foreign" '{plugins:{"himmel-ops@himmel":[{scope:"project",projectPath:$p}]}}' > "$registry"
-want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
+want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
 cp "$registry.user" "$registry"
 mv "$registry" "$registry.off"
-want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
+want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
 mv "$registry.off" "$registry"
 
 cp -R "$GUARD" "$tmp/mutant"
 sed 's/himmel | adopted)/no-such-scope)/' "$GUARD/hooks/translate-tool-call.sh" > "$tmp/mutant/hooks/translate-tool-call.sh"
 if cmp -s "$GUARD/hooks/translate-tool-call.sh" "$tmp/mutant/hooks/translate-tool-call.sh"; then bad "mutant: nothing was mutated"; fi
-for f in block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query; do
+for f in block-docker-privesc block-infra-destroy block-token-shaped-web-query; do
     want 2 "$(runs "$like" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$tmp/mutant/hooks/hooks.json:$tmp/mutant" "$ops_spec")" "mutant: without the skip $f runs twice"
 done
 

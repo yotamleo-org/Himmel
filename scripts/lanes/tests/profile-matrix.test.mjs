@@ -384,6 +384,11 @@ test('one run writes page, entries and catalog', () => {
 
   const page = text(root, PAGE);
   const j = json(root);
+  for (const name of ['alpha', 'beta']) {
+    const expected = cellOf(j, name, 'codex').expected.skills;
+    assert.ok(expected.length > 0);
+    assert.deepEqual(jget(root, CDX).profiles[name].expectedSkills, expected);
+  }
   const rows = new Map(page.split('\n').filter((l) => l.startsWith('| `')).map((l) => {
     const c = l.split(/(?<!\\)\|/).map((s) => s.trim());
     return [c[1].replace(/`/g, ''), { antigravity: c[2], codex: c[3] }];
@@ -610,6 +615,18 @@ test('role list field that is not a list is a named problem', () => {
 test('live repo check', () => {
   const r = spawnSync('node', [GEN, '--check', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
+});
+
+test('only the Antigravity chief loads the message bus and no profile loses another server', () => {
+  const agy = jget(REPO, AGY).profiles;
+  const { profiles: roles, mcpCatalog } = jget(REPO, ROLES);
+  const declared = (e) => [...(e.catalogMcpServers ?? []), ...(e.optionalMcpServers ?? []), ...Object.keys(e.mcpServers ?? {})];
+  assert.deepEqual(Object.keys(agy).filter((n) => declared(agy[n]).includes('himmel-bus')), ['chief']);
+  for (const [name, entry] of Object.entries(agy).filter(([, e]) => e.generated === true)) {
+    const role = roles[entry.fromProfiles[0]].mcpServers ?? [];
+    const lost = role.filter((s) => s !== 'himmel-bus' && s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
+    assert.deepEqual(lost, [], `${name} lost a server`);
+  }
 });
 
 test('live repo decides all 36 launch profiles', () => {

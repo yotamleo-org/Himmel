@@ -48,7 +48,7 @@
 #                       gated from its first commit; mirrors uninstall.sh. A target
 #                       with its own .pre-commit-config.yaml gets the framework
 #                       hooks (config untouched); one without gets himmel's native
-#                       gates, since framework hooks would skip without a config.
+#                       gates with the core pack. Commits require gitleaks.
 #   --only-hooks        Place the git gate hooks and nothing else:
 #                       no settings wiring, plugins, marketplaces, CLAUDE.md,
 #                       statusline or bundle. What `himmelctl ensure --items
@@ -105,6 +105,10 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/claude-version.sh"
 
+# shellcheck source=scripts/precommit-packs/canon.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/precommit-packs/canon.sh"
+
 PROFILE="core"
 SCOPE="project"
 TARGET="$PWD"
@@ -115,6 +119,8 @@ FILL_ENV=0
 WITH_USER_RULES=0
 WITH_GRAPHIFY=0
 WITH_QMD=0
+QMD_READY=0
+WITH_BUN=0
 WITH_JIRA=0
 WITH_GUARD_PLUGIN=0
 SKIP_HOOKS=0
@@ -134,6 +140,7 @@ while [[ $# -gt 0 ]]; do
     --with-user-rules) WITH_USER_RULES=1; shift ;;
     --with-graphify)  WITH_GRAPHIFY=1; shift ;;
     --with-qmd)       WITH_QMD=1; shift ;;
+    --with-bun)       WITH_BUN=1; shift ;;
     --with-jira)      WITH_JIRA=1; shift ;;
     --with-guard-plugin) WITH_GUARD_PLUGIN=1; shift ;;
     --skip-hooks)     SKIP_HOOKS=1; shift ;;
@@ -383,7 +390,17 @@ require_tools() {
     echo "WARN: 'claude' not found — installing the harness-agnostic core only;" >&2
     echo "      skipping the Claude plugin-install step (Codex-only adopter is fine)." >&2
   fi
-  if ! command -v bun >/dev/null 2>&1; then
+  if [[ $WITH_QMD -eq 1 && $WITH_BUN -eq 1 ]] && ! command -v bun >/dev/null 2>&1; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "DRY: install Bun into ${BUN_INSTALL:-$HOME/.bun} (no sudo)"
+    else
+      # shellcheck source=scripts/lib/bun-install.sh
+      # shellcheck disable=SC1091
+      . "$SCRIPT_DIR/lib/bun-install.sh"
+      install_pinned_bun "$HIMMEL_ROOT" || echo "WARN: Bun could not be installed." >&2
+    fi
+  fi
+  if ! command -v bun >/dev/null 2>&1 && [[ "$DRY_RUN$WITH_QMD$WITH_BUN" != 111 ]]; then
     BUN_AVAILABLE=0
     if [[ "$WITH_QMD" -eq 1 ]]; then
       echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
@@ -927,8 +944,19 @@ wire_qmd_boot_unit() {
     return 0
   }
   [[ -f "$ensure" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf 'DRY: bash %q --install-boot-unit\n' "$ensure"
+    return 0
+  fi
   bash "$ensure" --install-boot-unit \
     || printf '  WARNING: qmd boot unit install failed — continuing. Retry: bash %q --install-boot-unit\n' "$ensure" >&2
+}
+
+start_qmd_server() {
+  local ensure="$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"
+  [[ -f "$ensure" ]] || return 0
+  bash "$ensure" \
+    || printf '  WARNING: the qmd server did not start — the next Claude session tries again. By hand: bash %q\n' "$ensure" >&2
 }
 
 wire_qmd_core() {
@@ -938,6 +966,7 @@ wire_qmd_core() {
     return 0
   fi
   echo "──── Wiring qmd search ────"
+  echo "  Setting up local search downloads about 3 GB (qmd ~1 GB, small local models ~2.1 GB)."
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: bash $HIMMEL_ROOT/scripts/lib/fix-qmd-stub.sh"
   else
@@ -946,8 +975,13 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif ! qmd_fork_served; then
-    qmd_install || echo "  WARNING: qmd install failed — continuing without qmd." >&2
+  elif qmd_fork_served || qmd_install; then
+    QMD_READY=1
+  else
+    echo "  WARNING: qmd install failed — continuing without qmd." >&2
+  fi
+  if [[ $DRY_RUN -eq 0 && -x "$HOME/.local/bin/qmd" && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    printf "  To use qmd in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "$HOME/.local/bin"
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: qmd pull (downloads ~2.1 GB of embedding/rerank models)"
@@ -969,9 +1003,10 @@ wire_qmd_core() {
     qmd_register_collection "$HIMMEL_ROOT" himmel || true
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
-    printf 'DRY: bash %q --install-boot-unit (Linux systemd user, unless qmd is switched off)\n' "$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: dry-run text naming the install script, starts nothing
+    wire_qmd_boot_unit
   elif has_qmd; then
     wire_qmd_boot_unit
+    start_qmd_server
   fi
 }
 
@@ -1038,40 +1073,6 @@ note_unrefreshed_opt_ins() {
   fi
 }
 
-_native_hooks_canon() {
-  local p="$1" acc comp remaining resolved
-  [[ "$p" == /* ]] || p="$PWD/$p"
-  acc="/"
-  remaining="$p"
-  while [[ -n "$remaining" ]]; do
-    remaining="${remaining#/}"
-    case "$remaining" in
-      */*) comp="${remaining%%/*}"; remaining="${remaining#*/}" ;;
-      *) comp="$remaining"; remaining="" ;;
-    esac
-    case "$comp" in
-      ""|.) : ;;
-      ..)
-        acc="${acc%/*}"
-        [[ -n "$acc" ]] || acc="/"
-        ;;
-      *)
-        if [[ "$acc" == "/" ]]; then
-          acc="/$comp"
-        else
-          acc="$acc/$comp"
-        fi
-        if [[ -d "$acc" ]]; then
-          if resolved="$(cd -P "$acc" 2>/dev/null && pwd -P)"; then
-            acc="$resolved"
-          fi
-        fi
-        ;;
-    esac
-  done
-  printf '%s\n' "$acc"
-}
-
 _native_hook_rec() {
   local op="$1" kind="$2" path="$3" row="$4"
   shift 4
@@ -1080,16 +1081,41 @@ _native_hook_rec() {
   return 0
 }
 
+install_precommit_pack_payload() {
+  local payload_dir="$1" packs_src="$HIMMEL_ROOT/scripts/precommit-packs" packs_dst gl commit
+  packs_dst="$payload_dir/packs"
+  [[ ! -L "$payload_dir" && ! -L "$packs_dst" ]] || return 1
+  mkdir -p "$packs_dst" || return 1
+  local f
+  for f in run.sh canon.sh gitleaks-default.toml VERSION; do
+    if ! cp "$packs_src/$f" "$packs_dst/$f.new" || ! mv -f "$packs_dst/$f.new" "$packs_dst/$f"; then
+      rm -f "$packs_dst/$f.new"
+      return 1
+    fi
+  done
+  chmod +x "$packs_dst/run.sh" || return 1
+  mkdir -p "$payload_dir/scripts/guardrails" "$payload_dir/scripts/lib" || return 1
+  cp "$HIMMEL_ROOT/scripts/guardrails/leak-classes.sh" "$payload_dir/scripts/guardrails/" || return 1
+  cp "$HIMMEL_ROOT/scripts/lib/staged-net-diff.sh" "$payload_dir/scripts/lib/" || return 1
+  if gl="$(command -v gitleaks 2>/dev/null)" && [[ "$gl" == /* ]]; then
+    printf '%s\n' "$(dirname "$gl")" > "$packs_dst/gitleaks.path" || return 1
+  else
+    echo "  Native commits require gitleaks. Install it before committing." >&2
+  fi
+  commit="$(git -C "$HIMMEL_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+  printf 'packs=%s\nsource=%s\n' "$(tr -d ' \r\n' < "$packs_src/VERSION")" "$commit" > "$payload_dir/VERSION" || return 1
+}
+
 install_native_hooks() {
   local hooks_dir hook script hooks_dir_canon target_canon backup marker
-  local common_dir common_dir_canon payload_dir payload_file hooks_path_configured
-  local payload_pre hop hsnap prior_marker
+  local common_dir common_dir_canon payload_dir payload_file packs_dir hooks_path_configured
+  local payload_pre packs_pre hop hsnap prior_marker
   local -a hpre
   marker='# native invariant gate; lint hooks require pre-commit.'
   prior_marker='-2771: native invariant gate; lint hooks require pre-commit.'
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: place executable native commit-msg, pre-commit, pre-push hooks in $TARGET (used when the target has no .pre-commit-config.yaml, or pre-commit is unavailable or fails)"
-    echo "DRY: copy native gate scripts and guardrails/lib.sh into $TARGET if needed"
+    echo "DRY: copy native gate scripts, the core pack (requires gitleaks) and guardrails/lib.sh into $TARGET if needed"
     return 0
   fi
   if ! hooks_dir=$(git -C "$TARGET" rev-parse --git-path hooks); then
@@ -1099,6 +1125,9 @@ install_native_hooks() {
   [[ "$hooks_dir" == /* ]] || hooks_dir="$TARGET/$hooks_dir"
   hooks_dir_canon="$(_native_hooks_canon "$hooks_dir")"
   target_canon="$(_native_hooks_canon "$TARGET")"
+  common_dir="$(git -C "$TARGET" rev-parse --git-common-dir)"
+  [[ "$common_dir" == /* ]] || common_dir="$TARGET/$common_dir"
+  common_dir_canon="$(_native_hooks_canon "$common_dir")"
   if git -C "$TARGET" config --get core.hooksPath >/dev/null 2>&1; then
     hooks_path_configured=1
     case "$hooks_dir_canon/" in
@@ -1110,9 +1139,6 @@ install_native_hooks() {
     esac
   else
     hooks_path_configured=0
-    common_dir="$(git -C "$TARGET" rev-parse --git-common-dir)"
-    [[ "$common_dir" == /* ]] || common_dir="$TARGET/$common_dir"
-    common_dir_canon="$(_native_hooks_canon "$common_dir")"
     case "$hooks_dir_canon/" in
       "$target_canon"/*|"$common_dir_canon"/*) ;;
       *)
@@ -1127,8 +1153,10 @@ install_native_hooks() {
   fi
   if [[ $hooks_path_configured -eq 1 ]]; then
     payload_dir=""
+    packs_dir="$common_dir_canon/himmel-payload"
   else
     payload_dir="$hooks_dir/himmel-payload"
+    packs_dir="$payload_dir"
   fi
   if [[ -n "$payload_dir" ]]; then
     payload_pre=absent; [[ -e "$payload_dir" ]] && payload_pre=present
@@ -1145,12 +1173,33 @@ install_native_hooks() {
       echo "  git gate hooks — FAILED (native: cannot chmod +x payload scripts in $payload_dir)" >&2
       return 1
     fi
+    echo "  git gate hooks — payload copied to $payload_dir (shared hooks directory serves other checkouts too; dispatchers fall back to it when their own \$root lacks scripts/hooks)"
+  fi
+  packs_pre=absent; [[ -e "$packs_dir/packs" ]] && packs_pre=present
+  if ! install_precommit_pack_payload "$packs_dir"; then
+    echo "  git gate hooks — FAILED (native: cannot stage the pre-commit packs into $packs_dir/packs)" >&2
+    return 1
+  fi
+  if [[ -n "$payload_dir" ]]; then
     if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
     _native_hook_rec "$hop" tree "$payload_dir" git-hooks "${hpre[@]}" \
       --post-text "$(cd "$payload_dir" && find . -type f | LC_ALL=C sort)"
-    echo "  git gate hooks — payload copied to $payload_dir (shared hooks directory serves other checkouts too; dispatchers fall back to it when their own \$root lacks scripts/hooks)"
+  else
+    if [[ $packs_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
+    _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" \
+      --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
+    echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
-  if [[ "$SCOPE" == "user" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
+  if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
+    for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
+      if ! copy_recorded "$script"; then
+        echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
+        return 1
+      fi
+    done
+    echo "  git gate hooks — core pack copied to $TARGET/scripts too; commit it with your hooks so other clones can run them"
+  fi
+  if [[ ( "$SCOPE" == "user" || $hooks_path_configured -eq 1 ) && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
       if ! copy_recorded "$script"; then
         echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
@@ -1227,6 +1276,15 @@ if [ ! -f "\$fp_gate" ]; then
 else
   bash "\$fp_gate" "\$@" < "\$reffile" || gate_rc=1
 fi
+pack="\$hook_dir/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(CDPATH='' cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
+if [ ! -f "\$pack" ]; then
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2
+  gate_rc=1
+else
+  bash "\$pack" --stage $hook -- "\$@" < "\$reffile" || gate_rc=1
+fi
 backup="\$hook_dir/$hook.himmel-backup"
 backup_rc=0
 if [ -x "\$backup" ]; then
@@ -1254,6 +1312,15 @@ if [ ! -f "\$gate" ]; then
 fi
 bash "\$gate" "\$@"
 gate_rc=\$?
+pack="\$hook_dir/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(CDPATH='' cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
+if [ ! -f "\$pack" ]; then
+  echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2
+  gate_rc=1
+else
+  bash "\$pack" --stage $hook -- "\$@" || gate_rc=1
+fi
 backup="\$hook_dir/$hook.himmel-backup"
 backup_rc=0
 if [ -x "\$backup" ]; then
@@ -1631,11 +1698,9 @@ do_core() {
 }
 
 given_items_from_files() {
-  local settings="$TARGET/.claude/settings.json"
   [[ $DRY_RUN -eq 1 ]] && return 0
-  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 && -s "$settings" ]]; then
-    jq -e '(.enabledPlugins // {}) | length > 0' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(claude-plugins-pluginSet)
-    jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(himmel-ops-plugin)
+  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]]; then
+    GIVEN_ITEMS+=(claude-plugins-pluginSet himmel-ops-plugin)
   fi
   local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
   if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then
@@ -1690,4 +1755,7 @@ if [[ "$SCOPE" == project ]]; then
   reseed_worktrees
 fi
 copy_refused_exit
+if [[ $QMD_READY -eq 1 ]]; then
+  echo "Local search uses small local models. To change them: bash $HIMMEL_ROOT/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote"
+fi
 echo "──── Done ────"

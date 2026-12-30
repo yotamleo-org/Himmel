@@ -10,7 +10,10 @@ RUNNER="$REPO_ROOT/scripts/verify/openrouter-slim-runner.sh"
 SECRETS_BIN="${HIMMEL_SLIM_SECRETS_BIN:-$REPO_ROOT/scripts/lib/himmel-secrets}"
 VERIFY_DIR="${HIMMEL_VERIFY_DIR:-$HOME/.himmel/verify}"
 LEASE="${HIMMEL_LLM_SLIM_LEASE:-$HERE/vm-lease.sh}"
-SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+. "$REPO_ROOT/scripts/lib/vm-mode.sh"
+vm_pool_load
+if [ -n "$VM_POOL_ERROR" ]; then echo "llm-slim-vm: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2; exit 2; fi
+SNAPSHOT="$VM_POOL_SNAPSHOT"
 
 say() { printf 'llm-slim-vm: %s\n' "$*" >&2; }
 die() { say "$2"; exit "$1"; }

@@ -14,20 +14,22 @@ refused() { [ ! -e "$F/fail-$verb" ] || { cat "$F/fail-$verb" >&2; exit 1; }; }
 box() { [ -f "$F/sandboxes/$1/running" ] || { echo "sandbox $1 is not running" >&2; exit 1; }; }
 local_path() { case "$2" in /*) printf '%s/sandboxes/%s/root%s' "$F" "$1" "$2" ;; *) printf '%s' "$2" ;; esac; }
 guest_output() {
-    local rc
-    "$@" >"$F/exec.out" 2>"$F/exec.err"
+    local rc o="$F/exec.$$"
+    "$@" >"$o.out" 2>"$o.err"
     rc=$?
     if [ -x "$F/rewrite-exec" ]; then
-        "$F/rewrite-exec" "$rc" <"$F/exec.out" >"$F/exec.new"
+        "$F/rewrite-exec" "$rc" <"$o.out" >"$o.new"
         rc=$?
-        mv "$F/exec.new" "$F/exec.out"
+        mv "$o.new" "$o.out"
     fi
     if [ "$(cat "$F/json" 2>/dev/null)" = lines ]; then
-        jq -Rsc '{type: "stdout", data: (scan("(?s).{1,1000}"))}' "$F/exec.out"
-        jq -Rsc '{type: "stderr", data: .}' "$F/exec.err"
+        jq -Rsc '{type: "stdout", data: (scan("(?s).{1,1000}"))}' "$o.out"
+        jq -Rsc '{type: "stderr", data: .}' "$o.err"
     else
-        jq -cn --rawfile out "$F/exec.out" --rawfile err "$F/exec.err" --argjson rc "$rc" '{stdout: $out, stderr: $err, exitCode: $rc, stdoutTruncated: false}'
+        jq -cn --rawfile out "$o.out" --rawfile err "$o.err" --argjson rc "$rc" '{stdout: $out, stderr: $err, exitCode: $rc, stdoutTruncated: false}'
     fi
+    mv -f "$o.out" "$F/exec.out"
+    mv -f "$o.err" "$F/exec.err"
     exit "$rc"
 }
 

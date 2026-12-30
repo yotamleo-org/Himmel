@@ -269,17 +269,19 @@ export function statusOf(settings) {
 const serialize = (obj) => `${JSON.stringify(obj, null, 2)}\n`;
 
 function parseArgs(argv) {
+  let on = false;
   let off = false;
   let check = false;
   const paths = [];
   for (const arg of argv) {
-    if (arg === '--off') off = true;
+    if (arg === '--on') on = true;
+    else if (arg === '--off') off = true;
     else if (arg === '--check') check = true;
     else if (arg.startsWith('-')) fail(`unknown option: ${arg}`);
     else paths.push(arg);
   }
   if (paths.length > 1) fail('only one settings path may be supplied');
-  return { off, check, settingsPath: paths[0] };
+  return { on, off, check, settingsPath: paths[0] };
 }
 
 function defaultSettingsPath() {
@@ -336,6 +338,10 @@ async function main() {
   let releaseLock;
   try {
     const args = parseArgs(process.argv.slice(2));
+    if (!args.on && !args.off && !args.check) {
+      process.stdout.write('wire-session-telemetry-hooks: wrote nothing; --on adds the entries, --off removes them, --check reports\n');
+      return;
+    }
     const settingsPath = resolve(args.settingsPath || defaultSettingsPath());
     releaseLock = await acquireLock(settingsPath);
     const input = readFileSync(settingsPath, 'utf8');

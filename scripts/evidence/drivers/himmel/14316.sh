@@ -55,10 +55,11 @@ cp "$src/scripts/himmel-update.sh" "$co/scripts/" || fail "cannot copy the updat
 cp "$src/scripts/guardrails/lib.sh" "$co/scripts/guardrails/" || fail "cannot copy the guard library"
 cp "$src"/scripts/lib/*.sh "$co/scripts/lib/" || fail "cannot copy the shared libraries"
 git init --quiet "$co" || fail "cannot make the checkout"
-mkdir -p "$co/scripts/himmelctl/lib" "$co/scripts/config-ui" "$w/xdg/systemd/user" || fail "cannot make watcher directories"
+mkdir -p "$co/scripts/himmelctl/lib" "$co/scripts/config-ui/agui" "$w/xdg/systemd/user" || fail "cannot make watcher directories"
 touch -t 202401010000 "$co/scripts/station-ops/cgroup-warden.ts" || fail "cannot make warden"
 touch -t 202001010000 "$co/scripts/station-ops/cgroup-sampler.ts" "$co/scripts/himmelctl/lib/cgroup.js" \
-    "$co/scripts/config-ui/station-pressure.ts" "$co/scripts/config-ui/token-file.ts" || fail "cannot make sampler and dependencies"
+    "$co/scripts/config-ui/station-pressure.ts" "$co/scripts/config-ui/token-file.ts" \
+    "$co/scripts/config-ui/agui/fleet.ts" || fail "cannot make sampler and dependencies"
 for u in warden sampler; do
     printf 'ExecStart=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts\n' "$co" "$u" > "$w/xdg/systemd/user/himmel-cgroup-$u.service"
 done

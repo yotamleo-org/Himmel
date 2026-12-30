@@ -187,9 +187,6 @@ for row in \
 done
 matcher_row project "$PROJECT_SETTINGS" 'Read|Grep' read_file Read
 matcher_row project "$PROJECT_SETTINGS" 'Read|Grep' grep Grep
-matcher_row project "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit' search_replace Edit
-matcher_row project "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit' write Write
-matcher_row project "$PROJECT_SETTINGS" 'mcp__t3-code__.*' t3-code__t3_thread_list mcp__t3-code__t3_thread_list
 for name in auto-approve-safe-bash block-edit-on-main block-read-secrets; do
     um=$(grep -o -E "\{\"name\":\"$name\",\"matcher\":\"[^\"]*\"" "$WIRER" | head -n 1 | sed -E 's/.*"matcher":"([^"]*)"$/\1/')
     [ -n "$um" ] || { fail "matcher: user wrapper spec for $name not found in $WIRER"; continue; }
@@ -233,49 +230,15 @@ for h in claude-grok grok claude-cursor cursor; do
     run_user "$ROOT/scripts/hooks/block-read-secrets.sh"; expect "user block-read-secrets: $h ordinary repo read passes" pass
 
     payload "$h" write "$MAIN_FILE"
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'; expect "project Edit|Write: $h write on main is denied (control)" deny
     run_user "$ROOT/scripts/hooks/block-edit-on-main.sh"; expect "user block-edit-on-main: $h write on main is denied (control)" deny
 done
 for h in claude-grok grok; do
     payload "$h" edit "$MAIN_FILE"
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'; expect "project Edit|Write: $h edit on main is denied (control)" deny
     run_user "$ROOT/scripts/hooks/block-edit-on-main.sh"; expect "user block-edit-on-main: $h edit on main is denied (control)" deny
-    payload "$h" t3 t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
-    run_group "$PROJECT_SETTINGS" 'mcp__t3-code__.*'; expect "project mcp__t3-code__.*: $h use_tool call with a chief title reaches guard-t3-thread-tools.sh" deny
-    payload "$h" t3 t3_thread_list '{"limit":1}'
-    run_group "$PROJECT_SETTINGS" 'mcp__t3-code__.*'; expect_not "project mcp__t3-code__.*: $h harmless T3 read passes" deny
 done
 payload grok shell "cat $CANARY"
 PROJECT_DIR=$ROOT run_user "$ROOT/scripts/hooks/block-read-secrets.sh"
 expect "user block-read-secrets: inside himmel the wrapper skips (control)" pass
-
-names_unexpanded_guard() { grep -q 'block-unexpanded-file-path' "$SB/err"; }
-for h in claude-grok grok claude-cursor cursor; do
-    payload "$h" write "$WORK_FILE "
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Edit|Write: $h write to a trailing-space path is denied by block-unexpanded-file-path"
-    else fail "project Edit|Write: $h write to a trailing-space path - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-    payload "$h" read \~/x
-    run_group "$PROJECT_SETTINGS" 'Read|Grep'
-    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Read|Grep: $h read of ~/x is denied by block-unexpanded-file-path"
-    else fail "project Read|Grep: $h read of ~/x - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-done
-for h in claude-grok grok; do
-    payload "$h" edit readme.txt
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h edit of the fixtures' relative readme.txt gets no deny from block-unexpanded-file-path ($V)"
-    else fail "project Edit|Write: $h edit of the fixtures' relative readme.txt - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-    payload "$h" read readme.txt
-    run_group "$PROJECT_SETTINGS" 'Read|Grep';     expect_not "project Read|Grep: $h read of the fixtures' relative readme.txt passes" deny
-done
-for h in grok cursor; do
-    ROW_ENV=(UNEXPANDED_FILE_PATH_OK=1)
-    payload "$h" write "$WORK_FILE "
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    ROW_ENV=()
-    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 gets no deny from block-unexpanded-file-path ($V)"
-    else fail "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-done
 
 echo "== parity: each member, native call vs its Claude twin =="
 OWED=""
@@ -469,39 +432,16 @@ while IFS= read -r m; do
 done <<EOF
 $(chain_members 'Read|Grep')
 EOF
-while IFS= read -r m; do
-    l="project:Edit|Write:$(basename "$m")"
-    parity "$l" run_member "$m" edit "grok" "$MAIN_FILE"
-    parity "$l" run_member "$m" edit "grok" "$WORK_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$MAIN_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$WORK_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$SB/home/.claude/settings.json"
-    member_rules "$l" run_member "$m" file
-    note_owed "$l"
-done <<EOF
-$(chain_members 'Edit|Write|MultiEdit|NotebookEdit')
-EOF
-matcher='Edit|Write|NotebookEdit'
+matcher='mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*'
 while IFS= read -r c; do
     l="project:$matcher:$(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v run-node | head -n 1)"
-    parity "$l" run_cmd "$c" edit "grok" "$WORK_FILE"
-    parity "$l" run_cmd "$c" write "grok cursor" "$WORK_FILE"
-    member_rules "$l" run_cmd "$c" file
+    parity "$l" run_cmd "$c" t3 "grok" t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
+    parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}'
+    case "$l" in *:mcp-policy.sh) mcp_classification "$l" "$c" ;; esac
     note_owed "$l"
 done <<EOF
 $(reg_cmds "$PROJECT_SETTINGS" "$matcher")
 EOF
-for matcher in 'mcp__t3-code__.*' 'mcp__.*'; do
-    while IFS= read -r c; do
-        l="project:$matcher:$(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v run-node | head -n 1)"
-        parity "$l" run_cmd "$c" t3 "grok" t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
-        parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}'
-        case "$l" in *:mcp-policy.sh) mcp_classification "$l" "$c" ;; esac
-        note_owed "$l"
-    done <<EOF
-$(reg_cmds "$PROJECT_SETTINGS" "$matcher")
-EOF
-done
 PLUGIN_SHELL_MATCHERS=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[].command; contains(" --each ")))][0] as $chain
     | [$chain.hooks[0].command | scan("[A-Za-z0-9_.-]+\\.sh")] as $members
     | [.hooks.PreToolUse[] | select(any(.hooks[].command; . as $c | any($members[1:][]; . as $m | $c | contains("/" + $m + "\"")))) | .matcher] | unique[]' "$OPS/hooks/hooks.json")
