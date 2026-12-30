@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# demonstration line
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
