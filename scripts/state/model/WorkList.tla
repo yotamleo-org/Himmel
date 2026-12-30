@@ -13,7 +13,7 @@
 (*   Lease           reducers.mjs CLAIM_MS; one tick of the clock          *)
 (*                                                                         *)
 (* Fault names one refusal of writeRow() that is taken out; "none" is the  *)
-(* code as it is. drive.mjs takes the same refusal out of the real code.   *)
+(* code as it is. check.mjs takes the same refusal out of the real code.   *)
 (*                                                                         *)
 (* Left out: refused calls and calls that write nothing (they change no    *)
 (* row), a second row with the same text, the order of work (type line),   *)
