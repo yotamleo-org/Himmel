@@ -31,6 +31,10 @@ function sandbox() {
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env });
   git('commit', '-q', '--allow-empty', '-m', 'one');
   git('remote', 'add', 'origin', 'https://github.com/o/r');
+  const hub = path.join(root, 'hub.git');
+  execFileSync('git', ['init', '-q', '--bare', hub], { env });
+  git('config', `url.${hub}.insteadOf`, 'https://github.com/o/r');
+  const pull = (number, head) => git('push', '-q', 'origin', `${head}:refs/pull/${number}/head`);
   const run = (script, ...args) => spawnSync(process.execPath, [path.join(STATE, script), ...args], { env, encoding: 'utf8' });
   assert.equal(run('himmel-state.mjs', 'enable').status, 0);
   const dbPath = path.join(dbDir, 'himmel-state.db');
@@ -46,7 +50,7 @@ function sandbox() {
     git('checkout', '-q', 'main');
     return head;
   };
-  return { root, home, repo, env, git, run, tree, pass, rows, branch, work, events, dbPath };
+  return { root, home, repo, env, git, run, tree, pass, rows, branch, work, pull, hub, events, dbPath };
 }
 
 test('T1 a new branch with work is in no query before a pass and listed with its head and ticket after it', () => {
@@ -416,4 +420,33 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
   const got = Object.fromEntries(list.map((w) => [w.name, [w.wait, w.who]]));
   assert.deepEqual(got, Object.fromEntries(cases.filter((c) => c[4]).map((c) => [c[0], c[4]])));
   console.log(s.tree('waits').stdout);
+});
+
+test('T24 a squash merge without a merge record counts as merged by the pull request head and its number on main', () => {
+  const s = sandbox();
+  s.pull(5, s.work('squashed'));
+  s.pull(6, s.work('never-merged'));
+  s.pull(7, s.work('gone-after'));
+  s.pull(8, s.work('went-on'));
+  s.git('checkout', '-q', 'went-on');
+  s.git('commit', '-q', '--allow-empty', '-m', 'more');
+  s.git('checkout', '-q', 'main');
+  for (const subject of ['feat: a (#5)', 'fix: after (#6) again', 'feat: c (#7)', 'feat: d (#8)']) s.git('commit', '-q', '--allow-empty', '-m', subject);
+  s.pass();
+  assert.deepEqual(['squashed', 'never-merged', 'gone-after', 'went-on'].map((n) => s.branch(n).state), ['merged', 'underway', 'merged', 'underway']);
+  s.git('branch', '-q', '-D', 'gone-after');
+  s.pass();
+  assert.equal(s.branch('gone-after', '--state', 'gone').body.end, 'merged');
+});
+
+test('T25 with the pull request heads unreadable the pass still writes, says so, and keeps a merged row merged', () => {
+  const s = sandbox();
+  s.pull(5, s.work('squashed'));
+  s.git('commit', '-q', '--allow-empty', '-m', 'feat: a (#5)');
+  s.pass();
+  fs.rmSync(s.hub, { recursive: true });
+  s.work('later');
+  const r = s.pass();
+  assert.match(r.stderr, /pull request heads were not read/);
+  assert.deepEqual([s.branch('squashed').state, s.branch('later').state], ['merged', 'underway']);
 });
