@@ -15,15 +15,14 @@ printf '{"pid":102,"name":"Fix the fleet page"}' > "$work/cfg/sessions/102.json"
 printf '#!/bin/sh\necho 102\n' > "$work/bin/pgrep" || exit 2
 cat > "$work/bin/ps" <<'PS' || exit 2
 #!/bin/sh
-cat "$PS_FIXTURE"
-PS
-chmod +x "$work/bin/pgrep" "$work/bin/ps" || exit 2
-cat > "$work/ps.txt" <<'FIX' || exit 2
+cat <<'FIX'
   102     1    05:00:00 claude --resume=abc
   401   102    01:00:00 bash -c source /u/.claude/shell-snapshots/snapshot-bash-1.sh && eval 'sleep 99999'
   403     1    01:00:00 bash -c source /u/.claude/shell-snapshots/snapshot-bash-3.sh && eval 'sleep 99999'
 FIX
-out="$(PATH="$work/bin:$PATH" PS_FIXTURE="$work/ps.txt" CLAUDE_SESSIONS_PROC="$work/proc" \
+PS
+chmod +x "$work/bin/pgrep" "$work/bin/ps" || exit 2
+out="$(PATH="$work/bin:$PATH" CLAUDE_SESSIONS_PROC="$work/proc" \
   CLAUDE_CONFIG_DIR="$work/cfg" REPO="$PWD" bash scripts/handover/chief-kit/orphan-loops.sh --list)" || exit 2
 printf '%s\n' "$out"
 case "$out" in *'pid=403 owner=orphan age=60m'*) ;; *) exit 2 ;; esac
