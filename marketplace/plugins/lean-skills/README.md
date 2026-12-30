@@ -158,6 +158,8 @@ vendored script is not locally edited to fix this; the fix waits for upstream an
    version.
 4. In the same commit, update the superpowers release in `scripts/upstreams.json`
    or the `mattpocock-skills` ref in `scripts/plugin-upstreams.json` as appropriate.
+   If the grilling revision includes a newer mattpocock/skills release, also move
+   that row's `synced_base` in `scripts/upstreams.json`.
 5. Skim the diff for anything that changes what himmel's own hooks reference
    by name (e.g. a skill rename) — `inject-minerva-critic.sh`'s `grilling`
    matcher and `himmel-ops:minerva`'s SKILL.md both name vendored skills.
@@ -166,7 +168,9 @@ vendored script is not locally edited to fix this; the fix waits for upstream an
 ## How drift is detected
 
 `bash scripts/check-plugin-drift.sh` checks both repositories for new
-release tags against the baselines in `scripts/upstreams.json`.
+release tags against the baselines in `scripts/upstreams.json`. It also compares
+the `mattpocock-skills` ref in `scripts/plugin-upstreams.json` with the upstream
+default branch, so changes between tags are reported.
 
 ```text
 superpowers-skills   obra/superpowers      synced_base 7.1.0
@@ -176,8 +180,7 @@ mattpocock-skills     mattpocock/skills     synced_base 1.3.2
 Neither row carries a `version_pin`, so `scripts/upstreams/apply-drift-bump.sh`
 leaves both updates for manual review.
 
-Grilling can change between tags. Compare the `mattpocock-skills` ref in
-`scripts/plugin-upstreams.json` with upstream main and review changes under
+When that ref is behind, review the changes under
 `skills/productivity/grilling`. Move the pin only when the vendored copy
 matches that revision apart from the recorded deviations.
 
