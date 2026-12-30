@@ -46,9 +46,11 @@ function pointsOf(body, verdict) {
 }
 
 const stampOf = (st) => `${st.size}:${st.mtimeNs}:${st.ctimeNs}:${st.ino}`;
+const statOf = (file) => fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+const unchangedSince = (row) => { const st = statOf(row.path); return Boolean(st) && stampOf(st) === row.stamp; };
 
 function rowOf(file) {
-  const st = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  const st = statOf(file);
   if (!st?.isFile()) return null;
   const p = parsePaper(fs.readFileSync(file, 'utf8'));
   return { path: file, qid: path.basename(path.dirname(file)), name: path.basename(file, '.md'), stamp: stampOf(st), ...p, points: JSON.stringify(p.points) };
@@ -88,25 +90,26 @@ export function importPapers(db, dir) {
   for (const file of papersUnder(root)) {
     const was = known.get(file);
     known.delete(file);
-    const st = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    const st = statOf(file);
     if (st && was === stampOf(st)) { unchanged++; continue; }
     const row = rowOf(file);
     if (row) rows.push(row);
   }
+  let written = 0;
   let removed = 0;
   D.cacheWrite(db, () => {
     const put = upsert(db);
-    for (const row of rows) put.run(...valuesOf(row));
+    for (const row of rows) if (unchangedSince(row)) written += Number(put.run(...valuesOf(row)).changes);
     const drop = db.prepare('DELETE FROM verdicts WHERE path=?');
-    for (const file of known.keys()) if (!fs.existsSync(file)) removed += Number(drop.run(file).changes);
+    for (const file of known.keys()) if (!statOf(file)?.isFile()) removed += Number(drop.run(file).changes);
   });
-  return { written: rows.length, unchanged, removed };
+  return { written, unchanged, removed };
 }
 
 export function addPaper(db, file) {
   const row = rowOf(path.join(fs.realpathSync(path.dirname(file)), path.basename(file)));
   if (!row) throw new StateDbError('bad-call', `${file} is no regular file`);
-  D.cacheWrite(db, () => upsert(db).run(...valuesOf(row)));
+  D.cacheWrite(db, () => { if (ready(db)) upsert(db).run(...valuesOf(row)); });
 }
 
 export function papersOfHead(db, head) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the import makes one database row per judge paper, a second import writes nothing, and one query by head returns the answer and its open points
-# mutate: scripts/state/verdicts.mjs::for (const row of rows) put.run(...valuesOf(row));
+# mutate: scripts/state/verdicts.mjs::for (const row of rows) if (unchangedSince(row))
 # not-shown: the paper writer adding the row (test-write-verdict.sh runs it), the real paper store, a live database
 set -u
 

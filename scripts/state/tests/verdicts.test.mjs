@@ -57,6 +57,18 @@ test('the import makes one row per paper, skips unchanged ones and drops removed
   assert.deepEqual(f.q('SELECT qid, verdict, points FROM verdicts WHERE path LIKE ?', `${f.store}/%`), [{ qid: 'q1', verdict: 'GO', points: '[]' }]);
 });
 
+test('a paper replaced by a link loses its row', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const file = paper(f.store, 'q1', 'judge');
+  f.ok('verdicts.mjs', 'import', f.store);
+  const elsewhere = path.join(f.scratch, 'elsewhere.md');
+  fs.renameSync(file, elsewhere);
+  fs.symlinkSync(elsewhere, file);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 0, removed: 1 });
+  assert.equal(f.q('SELECT * FROM verdicts').length, 0);
+});
+
 test('a NO-GO with no line that says why opens on its first note', (t) => {
   const f = fixture(t);
   f.ok('himmel-state.mjs', 'enable');
