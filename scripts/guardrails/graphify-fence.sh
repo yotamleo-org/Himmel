@@ -1558,7 +1558,8 @@ classify_clause() {
                 k=$((k+1))
             done
             case "$s" in
-                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh) [ "$k" -lt "$n" ] || found=0 ;;
+                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
+                    case "${toks[$k]:-}" in ''|'>'*|'<'*|[0-9]'>'*|'&>'*) found=0 ;; esac ;;
             esac
             if [ "$found" = 1 ]; then
                 _gf_deny_on_endpoint_override
@@ -1594,7 +1595,7 @@ classify_clause() {
                         # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns
                         case "${toks[$k]:-}" in
                             *'$('*|*'`'*)
-                                classify_clause "${toks[@]:$k}"
+                                ( classify_clause "${toks[@]:$k}" ) || exit "$?"
                                 while [ "$k" -lt "$n" ]; do
                                     case "${toks[$k]%[\"\']}" in *')'|*'`') break ;; esac
                                     k=$((k+1))
