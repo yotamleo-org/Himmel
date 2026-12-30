@@ -213,6 +213,10 @@ for query in '--full --key UNMATCHED' '--id o6 --actor chief' '--full --changed'
 done
 
 owed_baseline="${owed_a%.md}-HANDOFF.md"
+owed_epoch="$(owed --id o3 | jq -r '.epoch')"
+sed "/^- o3 /s/owed since [^ ]* by/owed since $owed_epoch by/" "$owed_baseline" > "$owed_baseline.new"
+mv "$owed_baseline.new" "$owed_baseline"
+check "4 an exact epoch timestamp preserves a standing row" "$(owed --changed | awk '/^o[0-9]+ / {print $1}')" "o6"
 sed 's/learnings in \*\*[^*]*-DIGEST.md\*\* and the full HANDOFF/learnings are in/' "$owed_b" > "$owed_b.new"
 mv "$owed_b.new" "$owed_b"
 {
