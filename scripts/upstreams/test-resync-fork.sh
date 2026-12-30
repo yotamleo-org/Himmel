@@ -375,6 +375,15 @@ GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet
 git -C "$root/upstream" tag v1.3.0 || exit 1
 out=$(run_resync "$root" fakefork --target v1.3.0 --dry-run 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "release built on the current base accepted despite an older date"; else fail "descendant with old date: rc=$rc: $out"; fi
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+git -C "$root/upstream" commit --quiet --allow-empty -m "undated release" || exit 1
+undated=$(printf 'object %s\ntype commit\ntag v1.4.0\n\nno tagger\n' "$(git -C "$root/upstream" rev-parse HEAD)" \
+  | git -C "$root/upstream" hash-object -t tag -w --stdin --literally) || exit 1
+git -C "$root/upstream" update-ref refs/tags/v1.4.0 "$undated" || exit 1
+make_registry "$root" "$sha" "1.1.0"
+out=$(run_resync "$root" fakefork --target v1.4.0 --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "a tag with no date off the current base is refused"; else fail "undated tag: rc=$rc: $out"; fi
+assert_contains "$out" "BACKWARDS" "the undated tag is refused by the date check"
 rm -rf "$root"
 
 echo "[test-resync-fork] --target overrides the auto-picked latest tag"
