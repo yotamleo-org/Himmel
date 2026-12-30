@@ -10,6 +10,21 @@ No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode
 
 Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A test there that needs a model uses an OpenRouter test key that stays outside the guest.
 
+## Stations
+
+A station is a computer you keep set up for regular use. You need only one
+[on a supported platform](new-machine.md#support-matrix). The development setup
+uses three stations.
+
+| Station | Role |
+|---------|------|
+| Main Linux station | Daily work and VirtualBox hosting for Linux test VMs. |
+| Always-on Linux box | Runs Home Assistant for the smart home. |
+| Apple Silicon Mac | Development and macOS checks in [Tart VMs](#mac-vms-tart). |
+
+Use a test VM for install, update and uninstall checks so they leave the station
+intact. [The VM registry](#the-vm-registry) describes the VirtualBox guests.
+
 ## Dependency split — test-harness vs user-runtime
 
 Two **different** dependency sets; do not conflate them:
@@ -375,9 +390,9 @@ python and `ssh`, and does run in CI.
 
 ## Pointing himmel at your VM
 
-The VM scripts find a guest by its VirtualBox name, looked up in the registry
-`scripts/lib/vms.json` (ssh port, guest user, and the `.env` keys for user and
-password). The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
+The VM scripts look up each guest by its VirtualBox name in
+[the VM registry](#the-vm-registry).
+The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
 user `himmel`:
 
 - The skill-pass probe drives the VM named `ubuntu_new`, so give your VirtualBox
@@ -401,8 +416,32 @@ user `himmel`:
   `VBOXMANAGE_PATH` when it is not on `PATH`. An explicit `VBOXMANAGE_PATH`
   always wins.
 
+### The VM registry
+
+`scripts/lib/vms.json` is a JSON object keyed by the VM's VirtualBox name.
+To register a guest, add an object under its name with the following fields.
+
+| Field | When needed | Meaning |
+|-------|-------------|---------|
+| `os` | Always | Guest operating system. Use `ubuntu` for the supported VirtualBox guests. |
+| `ssh_port` | Always | Host loopback port forwarded to the guest's SSH port. Give each guest its own port number. |
+| `user` | Required by `launch-guest.sh` and after-report clones | Guest login name. Takes precedence over `user_env`. |
+| `user_env` | When `user` is absent | Name of the environment variable holding the guest login. |
+| `pass_env` | Always | Name of the environment variable holding the guest password. Keep the password out of the registry. |
+
+Set the variables in the primary checkout's `.env`. To start the guest and
+check its SSH connection, [prepare the Python environment](#vmsdkpy-python-environment)
+and run `~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py <vm> up`.
+
+After-report clones use the source account described above and their own port
+forwards. They need no extra rows. [Tart VMs](#mac-vms-tart) use a separate
+registry at `~/.himmel/vm/tart.json`.
+
+### Ports and guest types
+
 Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
-survive a power cycle. Run one VM at a time.
+survive a power cycle. Run one VM at a time. After-report clones are the exception: each has its
+own port, so they can run together.
 
 Two guest types are supported: an Ubuntu **desktop** guest set up by
 `ubuntu-vm-setup.py`, and an Ubuntu **server** cloud image provisioned by
