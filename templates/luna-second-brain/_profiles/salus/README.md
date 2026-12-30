@@ -37,6 +37,14 @@ bash scripts/setup.sh --medical      # base setup + apply the salus overlay
 (`_skin-photo-archive.md`, `_media/skin/`, the derm-prep template) are written on
 **scaffold-new only** — `upgrade.sh` never overwrites them on an existing vault.
 
+## A broken check refuses the call
+With the shipped `.claude/settings.json` entry, a check that crashes, hangs or is
+missing refuses the call (Claude Code 2.1.295 or newer). An existing vault keeps its
+own settings file: put in the entry that setup and upgrade print.
+
+If every call is refused, close the session and run `bash scripts/setup.sh --medical`
+in the vault from a terminal; it puts the check's file back.
+
 ## Trusted processors
 Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
 Gemini harness; operator decision 1259). API-key Gemini and untrusted clouds stay
