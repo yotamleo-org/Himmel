@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# evidence: the project table's own entry before a shell command asks a placed program that matches the pin, and runs today's chain, refusals included, without one and after the off command. Still held: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
 # verify: fix
-# mutate: core/internal/integrity/closure_wired_test.go::"phase-entry.sh",
+# mutate: scripts/hooks/lib/phase-pin.sh::export PHASE_PIN_PROGRAM=
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
-# not-shown: the real runtime in a live session, because the hook table calls the runtime's wrapper for three after-call checks only and no program is placed until the switch-on command runs (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
+# not-shown: the real runtime in a live session, because no program is placed until the switch-on command runs and the shell entry is tried here with a stand-in program (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -14,7 +14,7 @@ for tool in go node git jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
 w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+trap 'rm -rf "$w" 2>/dev/null' EXIT
 bad=""
 
 run() {
@@ -29,6 +29,51 @@ run() {
     echo "== $suite exit $rc"
     [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
 }
+
+echo "== the table's own shell entry asks a placed program, and today's chain holds without one"
+entry=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("PreToolUse shell-chain "))' .claude/settings.json)
+[ -n "$entry" ] || fail "the table's shell entry does not ask a program"
+copy="$w/switch" made="$w/switch-home"
+mkdir -p "$copy/.claude" "$made" || fail "no scratch directory"
+cp -R scripts "$copy/" || fail "cannot copy scripts"
+cp .claude/settings.json "$copy/.claude/" || fail "cannot copy the table"
+cat >"$w/stand-in" <<'STAND'
+#!/bin/sh
+echo asked >>"$HOME/asked"
+while [ $# -gt 1 ]; do [ "$1" != --report ] || report=$2; shift; done
+cd "$CLAUDE_PROJECT_DIR" && cd scripts/himmel/phase || exit 1
+sed 's/^/ran /' shell-chain.checks >"$report"
+echo allow >>"$report"
+STAND
+chmod +x "$w/stand-in"
+sum=$({ sha256sum "$w/stand-in" 2>/dev/null || shasum -a 256 "$w/stand-in"; } | cut -d ' ' -f 1)
+sed "s/^export PHASE_PIN_PROGRAM=.*/export PHASE_PIN_PROGRAM=$sum/" scripts/hooks/lib/phase-pin.sh >"$w/pin.stand-in" || fail "cannot pin the stand-in"
+mv "$w/pin.stand-in" "$copy/scripts/hooks/lib/phase-pin.sh" || fail "cannot place the stand-in's pin"
+git -C "$copy" init -q || fail "git init of the copy"
+git -C "$copy" add -A || fail "git add of the copy"
+git -C "$copy" -c user.name=ev -c user.email=evidence@invalid commit -qm copy --no-verify || fail "cannot commit the copy"
+refused="bash scripts/himmel/phase-program.sh off"
+session() { (cd "$copy" && env HOME="$made" CLAUDE_PROJECT_DIR="$copy" "$@"); }
+printf '%s' '{"session_id":"ev","hook_event_name":"SessionStart","source":"startup"}' |
+    session bash scripts/hooks/record-hook-integrity.sh >/dev/null 2>&1
+shell_entry() {
+    local want=$1 asked=$2 command=$3 label=$4 rc got
+    rm -f "$made/asked"
+    jq -nc --arg c "$command" --arg d "$copy" '{session_id:"ev",hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_use_id:"t1",tool_input:{command:$c}}' |
+        session sh -c "$entry" >/dev/null 2>&1
+    rc=$?
+    got=0
+    [ ! -f "$made/asked" ] || got=$(($(wc -l <"$made/asked")))
+    echo "   $label, $command: exit $rc, asked $got"
+    [ "$rc $got" = "$want $asked" ] || fail "$label, $command: exit $rc and asked $got, not $want and $asked"
+}
+shell_entry 0 0 "ls" "no program placed"
+shell_entry 2 0 "$refused" "no program placed"
+session bash scripts/himmel/phase-program.sh on "$w/stand-in" "$sum" >/dev/null || fail "the switch command refused the pinned program"
+shell_entry 0 1 "ls" "program placed"
+session bash scripts/himmel/phase-program.sh off || fail "the off command failed"
+shell_entry 0 0 "ls" "switched off"
+shell_entry 2 0 "$refused" "switched off"
 
 echo "== the written pin file is a shell value file, and the wrapper takes that form alone"
 node scripts/himmel/go-phase.mjs --with-chain --list /dev/null --hooks-out "$w/hooks.json" --index-dir "$w/index" \

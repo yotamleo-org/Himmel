@@ -60,7 +60,9 @@ trap 'rm -f "$SHIPPED"' EXIT
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 REMOVED="$(mktemp "${TMPDIR:-/tmp}/ws5-removed.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 SHIPPED_KIND="$(mktemp "${TMPDIR:-/tmp}/ws5-shipped-kind.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$REMOVED" "$SHIPPED_KIND"' EXIT
+T13A_BASE="$SHIPPED.t13a-base"
+T13A_HEAD="$SHIPPED.t13a-head"
+trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$REMOVED" "$SHIPPED_KIND" "$T13A_BASE" "$T13A_HEAD"' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     base="${f##*/}"
@@ -146,16 +148,81 @@ else
         done
         return 1
     }
+    t13a_compare() {
+        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" <<'T13A'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const [event, baseFile, headFile, lib] = process.argv.slice(-4);
+const red = (why) => {
+  process.stdout.write(`${why}\n`);
+  process.exit(1);
+};
+try {
+  const { unwrap, wrap, entryKey, declaredSeconds, SINGLE, CHAIN, CHAINS } = await import(pathToFileURL(lib).href);
+  const read = (text) => {
+    const doc = JSON.parse(text);
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a table');
+    const hooks = doc.hooks ?? {};
+    if (typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('hooks is not an object');
+    const entries = hooks[event] ?? [];
+    const list = entries.flatMap((entry) => entry.hooks.map((hook) => ({ matcher: entry.matcher ?? null, hook })));
+    const matchers = entries.map((entry) => entry.matcher ?? null);
+    const rest = structuredClone(doc);
+    if (rest.hooks) delete rest.hooks[event];
+    return { list, matchers, elsewhere: JSON.stringify(rest).split(event).length - 1 };
+  };
+  const headText = readFileSync(headFile, 'utf8');
+  const base = read(unwrap(readFileSync(baseFile, 'utf8')));
+  const written = read(headText);
+  const head = read(unwrap(headText));
+  const nameOf = (matcher, command) =>
+    String(command).match(SINGLE)?.[1] ?? (CHAIN.test(command) ? CHAINS[`${event} ${matcher}`] : undefined);
+
+  head.list.forEach(({ matcher, hook }, i) => {
+    const raw = written.list[i].hook;
+    if (raw.command === hook.command) return;
+    const name = nameOf(matcher, hook.command);
+    if (!name || raw.command !== wrap(event, entryKey(event, name), hook.timeout, hook.command)
+      || raw.timeout !== declaredSeconds(event, name, hook.timeout)) red('a wrap the generator would not write');
+  });
+  if (head.elsewhere > base.elsewhere) red('the event is named outside its table');
+  if (head.matchers.some((m) => !base.matchers.includes(m))) red('a new matcher');
+
+  const other = ({ command, timeout, ...fields }) => JSON.stringify(fields);
+  const scripts = (command) => String(command).match(/\/scripts\/hooks\/[\w.-]+\.sh"/g) ?? [];
+  const within = (some, all) => some.every((s) => some.filter((x) => x === s).length <= all.filter((x) => x === s).length);
+  const runner = (command) => SINGLE.test(command) || CHAIN.test(command);
+  const unused = [...base.list];
+  const take = (entry, fits) => {
+    const at = unused.findIndex((b) => b.matcher === entry.matcher && other(b.hook) === other(entry.hook) && fits(b.hook.command, entry.hook.command));
+    if (at >= 0) unused.splice(at, 1);
+    return at >= 0;
+  };
+  const changed = head.list.filter((entry) => !take(entry, (from, to) => from === to));
+  const added = changed.filter((entry) => !take(entry, (from, to) => runner(from) && runner(to) && within(scripts(to), scripts(from))));
+  if (added.length) red('an entry or a check that the base does not have');
+} catch (error) {
+  red(`a table cannot be read: ${error.message.split('\n')[0]}`);
+}
+T13A
+    }
     t13a_hit=0
+    t13a_base="$(git merge-base "$BASE" HEAD)" || { echo "test-ws5-invariants.sh: no merge base with $BASE" >&2; exit 2; }
     while IFS= read -r hf; do
         [ -n "$hf" ] || continue
+        git cat-file -e "HEAD:$hf" 2>/dev/null || continue
+        git show "HEAD:$hf" > "$T13A_HEAD" || exit 2
+        if git cat-file -e "$t13a_base:$hf" 2>/dev/null; then
+            git show "$t13a_base:$hf" > "$T13A_BASE" || exit 2
+        else
+            printf '{}\n' > "$T13A_BASE"
+        fi
         for t13a_ev in SessionStart PreToolUse; do
-            if git diff "$BASE...HEAD" -- "$hf" | grep '^+' | grep -v '^+++' \
-                | grep -E "$t13a_ev" >/dev/null; then
-                if ! t13a_allowed "$hf" "$t13a_ev"; then
-                    t13a_hit=1
-                    echo "FAIL T13(a): new SessionStart/PreToolUse registration in $hf ($t13a_ev)" >&2
-                fi
+            t13a_allowed "$hf" "$t13a_ev" && continue
+            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD")"; then
+                t13a_hit=1
+                echo "FAIL T13(a): new SessionStart/PreToolUse registration in $hf ($t13a_ev): ${t13a_why:-the tables could not be compared}" >&2
             fi
         done
     done < <(git diff "$BASE...HEAD" --name-only \
