@@ -3,7 +3,7 @@
 # Usage: run.sh --stage pre-commit|commit-msg|pre-push [--pack core,hygiene,shell,privacy] [-- hook args]
 # Configuration keys and pack contents: scripts/precommit-packs/README.md.
 
-PACK_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PACK_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 _extra="${HIMMEL_PACK_PATH_EXTRA-/opt/homebrew/bin:/usr/local/bin:${HOME:-/nonexistent}/.local/bin}"
 [ -z "$_extra" ] || PATH="$PATH:$_extra"
 if [ -r "$PACK_DIR/gitleaks.path" ]; then

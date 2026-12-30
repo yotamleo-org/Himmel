@@ -393,6 +393,21 @@ if [ "$have_gitleaks" -eq 1 ]; then
   [ "$rc" -ne 0 ] || fail "real commit: commit-msg did not receive the message file"
   case "$out" in *"conventional commit"*) ;; *) fail "real commit: the bad message was refused for another reason ($out)" ;; esac
   ok "real git commit paths: <file>, -a and commit-msg all reach the pack"
+
+  r="$(mkrepo cdpath)"
+  mkdir -p "$r/.git/hooks/pk"
+  cp "$run_sh" "${run_sh%/*}/canon.sh" "${run_sh%/*}/gitleaks-default.toml" "$r/.git/hooks/pk/"
+  printf '#!/bin/sh\nexec bash "${0%%/*}/pk/run.sh" --stage pre-commit --pack core -- "$@"\n' > "$r/.git/hooks/pre-commit"
+  chmod +x "$r/.git/hooks/pre-commit"
+  printf 'seed\n' > "$r/seed.txt"
+  git -C "$r" add seed.txt
+  out="$(CDPATH=. HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: seed" 2>&1)" \
+    || fail "CDPATH: a clean commit through the installed hook was refused ($out)"
+  printf 'aws = "%s"\n' "$(aws_key)" > "$r/seed.txt"
+  out="$(CDPATH=. HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -a -m "feat: key" 2>&1)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "CDPATH: a staged key passed the installed hook"
+  case "$out" in *REDACTED*) ;; *) fail "CDPATH: the key was refused for another reason ($out)" ;; esac
+  ok "a commit through an installed hook with CDPATH exported is scanned"
 fi
 
 echo "pack scenarios passed: $passed"
