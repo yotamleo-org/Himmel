@@ -130,7 +130,9 @@ stand_in() {
     local real
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
-        go) printf '#!/bin/sh\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)" >"$2" ;;
+        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    mkdir -p "$GOMODCACHE/made"\n'
+            printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
+            printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
         uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
         claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
@@ -142,7 +144,7 @@ build_tools() {
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in go "$d/go/bin/go" && tar -czf "$WORK/tools/go" -C "$d" go &&
         stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
-        stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'exit 127' &&
+        stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
@@ -2432,6 +2434,12 @@ case_machine_tools() {
     jobs_are ok
     ask google
     check "machine-tools: control: the pinned versions count" ran_at google
+    mkdir -p "$WT/core" || exit 1
+    write core/go.mod 'module unreachable'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ]'
+    ask google
+    check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
+    check "machine-tools: a suite may not fetch another Go" says ok pass 0
     machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
     machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
     machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"

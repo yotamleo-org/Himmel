@@ -135,7 +135,7 @@ plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.U
 system_bin=/usr/local/bin
 enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" "$(command -v sudo)" -n -H -u "$user")
 as_test() {
-    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" GOMODCACHE="$kept/bin/gomod" USER="$user" LANG=C.UTF-8 \
+    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" GOMODCACHE="$kept/bin/gomod" GOTOOLCHAIN=local USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }

@@ -62,9 +62,9 @@ tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
 for tool in go uv claude; do
     want=$(awk -F '\t' -v tool="$tool" '$1 == tool { print $2 }' pins)
     case "$tool" in
-        go) found=$(HOME="$run/home" GOTOOLCHAIN=local "$run/bin/go" version | awk 'NR == 1 { sub(/^go/, "", $3); print $3 }') ;;
-        uv) found=$(HOME="$run/home" "$run/bin/uv" --version | awk 'NR == 1 { print $2 }') ;;
-        claude) found=$(HOME="$run/home" DISABLE_AUTOUPDATER=1 "$run/bin/claude" --version | awk 'NR == 1 { print $1 }') ;;
+        go) found=$(HOME="$run/home" GOTOOLCHAIN=local "$run/bin/go" version | awk 'NR == 1 { sub(/^go/, "", $3); print $3 }') || found="" ;;
+        uv) found=$(HOME="$run/home" "$run/bin/uv" --version | awk 'NR == 1 { print $2 }') || found="" ;;
+        claude) found=$(HOME="$run/home" DISABLE_AUTOUPDATER=1 "$run/bin/claude" --version | awk 'NR == 1 { print $1 }') || found="" ;;
     esac
     [ -n "$want" ] && [ "$found" = "$want" ] || die "not run: $tool wanted ${want:-no pin}, found ${found:-none}"
 done
@@ -85,9 +85,11 @@ tree_on_disk() (
     git read-tree "$commit" && git add -A && git write-tree
 )
 for module in core controlplane; do
-    [ ! -f "$co/$module/go.mod" ] ||
-        (cd "$co/$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
-        die "cannot download the Go modules of $module"
+    [ -f "$co/$module/go.mod" ] || continue
+    mkdir "$run/tmp/mod-$module" && cp "$co/$module/go.mod" "$run/tmp/mod-$module/" &&
+        { [ ! -f "$co/$module/go.sum" ] || cp "$co/$module/go.sum" "$run/tmp/mod-$module/"; } || die "cannot copy the Go module files of $module"
+    (cd "$run/tmp/mod-$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
+        echo "offbox-guest: cannot download the Go modules of $module, its suites run without them" >&2
 done
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
 if [ "$mode" = setup ]; then
@@ -116,7 +118,7 @@ fi
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
     SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
-    HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" ${caps[@]+"${caps[@]}"})
+    HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" GOTOOLCHAIN=local ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1
 "${suite_env[@]}" SUITE_JOBS="$jobs" bash scripts/ci/run-shell-tests.sh --only-list "$payload/list" . </dev/null >"$result/log" 2>&1
 code=$?
