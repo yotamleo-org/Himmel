@@ -147,11 +147,10 @@ export function statusPage(page) {
     const word = { promise: "promises", prio: "priorities", group: "epics and areas" }[rows[0]?.field];
     return still ? [make("span", "", `${fmt(still)} of ${fmt(rows.length)} ${word} not started`)] : [];
   }
-  function orderBox({ title, rows, unread }, pieces) {
+  function orderBox({ title, rows, unread }, drops) {
     const box = make("section", "w21-order");
     const groups = rows.some((r) => r.place) ? [["In front", "front"], ["Behind", "behind"], ["Parked", "parked"]].map(([head, place]) => [head, rows.filter((r) => r.place === place)]) : [[title, rows]];
     if (unread) box.append(make("h2", "", title), make("p", "", "The record of this order could not be read."));
-    const drops = dropsFor(rows, pieces);
     for (const [head, group] of groups.filter(([, g]) => g.length)) box.append(make("h2", "", head), orderList(group, drops));
     if (drops.rest.length) {
       const rest = make("ol");
@@ -200,7 +199,7 @@ export function statusPage(page) {
     }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, listsDropped(m, ui) ? m.work?.audit?.pieces ?? [] : [])] : []), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };

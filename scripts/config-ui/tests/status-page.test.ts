@@ -898,18 +898,29 @@ test("the person filter narrows the row total too", () => {
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
 });
 
-test("14220: the order of work holds the open dropped pieces, under their line or after the last one", () => {
-  const piece = (id: string, ticket: string | null, state: string) => ({ id, ticket, version: null, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
-  const pieces = [piece("on", "PROJ-1", "nobody"), piece("off", null, "waits"), piece("done", null, "main"), piece("gone", null, "letgo")];
-  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }] };
-  const drops = dropsFor(order.rows, pieces);
-  expect(drops.under(order.rows[0])).toEqual(["Dropped: Piece on (nobody on it)"]);
-  expect((drops.rest as unknown as El[]).map((li) => li.dataset.work)).toEqual(["off"]);
-  const m = { ...model, version: null, order, work: { ...WORK, audit: { missing: 0, pieces } } };
-  expect(listsDropped(m, {})).toBe(true);
+test("14220: the order of work holds the open dropped pieces, under their line or after the last one", async () => {
+  const piece = (id: string, ticket: string | null, state: string, version: string | null = "none") => ({ id, ticket, version, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
+  const pieces = [piece("on", "PROJ-1", "nobody"), piece("off", null, "waits"), piece("far", null, "nobody", "v9.9.9"), piece("done", null, "main"), piece("gone", null, "letgo")];
+  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }, { title: "Second", keys: ["PROJ-1"] }] };
+  const m = { ...fixture.model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  await onPage("#/status", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toContain("Dropped work on no line");
+      expect(box.textContent.split("Dropped: Piece on (nobody on it)")).toHaveLength(2);
+      expect(box.textContent).not.toContain("Piece far");
+      expect(host.textContent.split("Piece off")).toHaveLength(2);
+    } finally {
+      unmount();
+    }
+  });
   expect(listsDropped(m, { q: "piece" })).toBe(false);
+  expect(dropsFor(order.rows, pieces, null, false).under(order.rows[0])).toEqual(["Dropped: Piece on (nobody on it)"]);
   const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
   expect(beside(false)).toContain("Piece off");
   expect(beside(true)).not.toContain("Piece off");
   expect(beside(true)).toContain("Piece gone");
+  expect(beside(true)).toContain("1 more piece of dropped work is in other versions.");
 });

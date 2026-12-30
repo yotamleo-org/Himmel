@@ -76,22 +76,27 @@ export function droppedBlock(work, ui, go, now) {
     written: [writtenLine(work, "ledger", now), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
 }
 
-/** The order of work takes the open dropped pieces into itself, so it stays one list; a search or a ticket filter leaves them in their own blocks. */
+/** The pieces on no row of the order join its list, unless a search or a ticket filter puts them in their own blocks. */
 export const listsDropped = (model, ui) => !!model.order?.rows.length && !model.order.unread && !(ui.q ?? "").trim() && !TICKET_ONLY.some((k) => list(ui[k]).length);
 
-/** under = the pieces a row's tickets name, as text; rest = a row for each piece on no row. */
-export function dropsFor(rows, pieces) {
-  const open = droppedCounts(pieces).open.filter((p) => p.state !== "main"), named = new Set(rows.flatMap((r) => r.keys));
+const namedBy = (rows) => new Set(rows.flatMap((r) => r.keys));
+
+/** under = the pieces of a row's tickets, each said at the first row that names it; rest = a row for each piece of the version on no row, or none where rest is not wanted. */
+export function dropsFor(rows, pieces, version, rest = true) {
+  const open = droppedCounts(pieces).open.filter((p) => p.state !== "main"), named = namedBy(rows);
+  const first = (p) => rows.find((r) => r.keys.includes(p.ticket));
+  const here = (p) => version === undefined || version === null || p.version === version || p.version === "none";
   return {
-    under: (row) => open.filter((p) => p.ticket && row.keys.includes(p.ticket)).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
-    rest: open.filter((p) => !named.has(p.ticket)).map(rowOf),
+    under: (row) => open.filter((p) => p.ticket && first(p) === row).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
+    rest: rest ? open.filter((p) => !named.has(p.ticket) && here(p)).map(rowOf) : [],
   };
 }
 
 export function droppedRows(model, ui, go, listed = false) {
   const audit = model.work?.audit;
   if (!audit) return [];
-  const { here, none, gone, elsewhere } = droppedCounts(audit.pieces, model.version?.name ?? null);
+  const counted = listed ? audit.pieces.filter((p) => !namedBy(model.order.rows).has(p.ticket) || p.state === "letgo") : audit.pieces;
+  const { here, none, gone, elsewhere } = droppedCounts(counted, model.version?.name ?? null);
   const q = (ui.q ?? "").trim().toLowerCase(), narrowed = TICKET_ONLY.some((k) => list(ui[k]).length);
   const found = (pieces) => pieces.filter((p) => !q || matches(p, q)), loose = (pieces) => found(pieces).filter((p) => !p.ticket), out = [];
   const add = (id, title, pieces, lead) => {
@@ -112,7 +117,7 @@ export function droppedRows(model, ui, go, listed = false) {
     add("dropped-none", "Dropped work: no version yet", loose(none), "");
     add("dropped-gone", "Let go", found(gone), "Closed, not done.");
   }
-  if (elsewhere && !listed) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
+  if (elsewhere) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
   if (!out.length) return out;
   const box = make("div", "w21-now");
   box.append(...out);
