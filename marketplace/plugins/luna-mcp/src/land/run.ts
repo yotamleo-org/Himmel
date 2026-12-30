@@ -10,7 +10,7 @@ import { Denied, parseRelPath, READ_CAP_BYTES } from "../paths.js";
 import { loadRoots } from "../vault-fs.js";
 import { checkWritePath, createSecretScan, findCaseVariant, type SecretScan } from "../write-policy.js";
 import { buildLanding, checkLanding, git, landedIds, LandFault, openLandRepo, type Item, type Landing, type LandRepo } from "./build.js";
-import { createJudge } from "./hold.js";
+import { createJudge, TOO_LARGE } from "./hold.js";
 import { openRecord, withLandLock, yesHash, type Blobs, type LandRecord, type Yes } from "./record.js";
 
 export const MAX_WRITES_PER_RUN = 50;
@@ -73,11 +73,16 @@ async function ignored(vault: string, path: string): Promise<boolean> {
   return result.code === 0;
 }
 
-async function refusal(deps: LandDeps, keys: readonly KeyRecord[], r: WriteRequest): Promise<string | null> {
-  const state = keyState(keys, r.keyId, deps.now());
+function keyRefusal(keys: readonly KeyRecord[], keyId: string, now: number): string | null {
+  const state = keyState(keys, keyId, now);
   if (state !== "active") return `the key is ${state}`;
+  return keys.find((k) => k.keyId === keyId)?.writeCollections?.includes(WRITABLE_COLLECTION) ? null : "the key may not write";
+}
+
+async function refusal(deps: LandDeps, keys: readonly KeyRecord[], r: WriteRequest): Promise<string | null> {
+  const lost = keyRefusal(keys, r.keyId, deps.now());
+  if (lost !== null) return lost;
   const key = keys.find((k) => k.keyId === r.keyId) as KeyRecord;
-  if (!key.writeCollections?.includes(WRITABLE_COLLECTION)) return "the key may not write";
   const shaped = r.action === "create" ? r.from === null && r.base === null : r.base !== null && (r.action === "move") === (r.from !== null);
   if (!shaped) return "the request is malformed";
   for (const path of pathsOf(r)) {
@@ -89,7 +94,7 @@ async function refusal(deps: LandDeps, keys: readonly KeyRecord[], r: WriteReque
     }
     if (await ignored(deps.vault, path)) return "the vault ignores this path";
   }
-  if (Buffer.byteLength(r.result) > READ_CAP_BYTES) return "the note would exceed 512 KiB";
+  if (Buffer.byteLength(r.result) > READ_CAP_BYTES) return TOO_LARGE;
   const stamp = readStamp(r.result);
   if (!stamp || stamp.keyId !== r.keyId || stamp.principal !== key.principal || stamp.provider !== key.egressProvider || (stamp.agent ?? null) !== r.agent) {
     return "the origin stamp does not match the key";
@@ -138,15 +143,15 @@ async function setAside(deps: LandDeps, record: LandRecord): Promise<Map<string,
 
 const judgeOf = (deps: LandDeps, record: LandRecord) => createJudge(record.history(), deps.scan, { clippingsOpen: deps.clippingsOpen === true });
 
-async function buildAlone(deps: LandDeps, record: LandRecord, repo: LandRepo, ids: readonly string[]): Promise<Landing | null> {
+async function buildAlone(deps: LandDeps, record: LandRecord, repo: LandRepo, ids: readonly string[], base?: string): Promise<Landing | null> {
   const requests = record.live().filter((r) => ids.includes(r.id));
   if (requests.length !== ids.length) return null;
   const items: Item[] = requests.map((request) => ({ request, mode: "approved", reason: null }));
-  return buildLanding(repo, items, record.states(), judgeOf(deps, record));
+  return buildLanding(repo, items, record.states(), judgeOf(deps, record), base);
 }
 
-async function queueOf(deps: LandDeps, record: LandRecord, repo: LandRepo, aside: ReadonlyMap<string, string>): Promise<Item[]> {
-  const approved = new Set<string>();
+async function queueOf(deps: LandDeps, record: LandRecord, repo: LandRepo, aside: ReadonlyMap<string, string>, base: string): Promise<Item[]> {
+  const approved = new Map<string, readonly string[]>();
   const waiting = new Map(aside);
   for (const yes of record.yeses()) {
     const blockedId = yes.requestIds.find((id) => aside.has(id));
@@ -154,18 +159,38 @@ async function queueOf(deps: LandDeps, record: LandRecord, repo: LandRepo, aside
       for (const id of yes.requestIds) waiting.set(id, aside.get(blockedId) as string);
       continue;
     }
-    const alone = await buildAlone(deps, record, repo, yes.requestIds);
+    const alone = await buildAlone(deps, record, repo, yes.requestIds, base);
     if (alone === null || yesHash(yes.requestIds, alone.blobs) !== yes.hash) record.dropYes(yes.groupId);
-    else for (const id of yes.requestIds) approved.add(id);
+    else for (const id of yes.requestIds) approved.set(id, yes.requestIds);
   }
   let taken = 0;
+  const fits = new Map<string, boolean>();
+  const take = (id: string): boolean => {
+    const group = approved.get(id) ?? [id];
+    if (!fits.has(id)) {
+      const whole = taken === 0 || taken + group.length <= MAX_WRITES_PER_RUN;
+      if (whole) taken += group.length;
+      for (const member of group) fits.set(member, whole);
+    }
+    return fits.get(id) as boolean;
+  };
   return record.live().map((request) => {
     const held = record.row(request.id)?.state === "held";
     let reason = waiting.get(request.id) ?? null;
-    if (reason === null && (approved.has(request.id) || !held) && ++taken > MAX_WRITES_PER_RUN) reason = "waits for the next run";
+    if (reason === null && (approved.has(request.id) || !held) && !take(request.id)) reason = "waits for the next run";
     const mode = reason !== null ? "wait" : approved.has(request.id) ? "approved" : held ? "held" : "go";
     return { request, mode, reason };
   });
+}
+
+function unkept(yes: Yes, landing: Landing): "changed" | "unfit" | null {
+  const ids = new Set(yes.requestIds);
+  const paths = Object.keys(yes.blobs);
+  const mine = landing.placed.filter((w) => ids.has(w.requestId)).length;
+  if (mine === ids.size && paths.every((p) => landing.blobs[p] === yes.blobs[p])) return null;
+  const overtaken = landing.placed.some((w) => !ids.has(w.requestId) && paths.some((p) => p === w.path || p === w.from));
+  if (mine === ids.size || overtaken) return "changed";
+  return mine === 0 ? null : "unfit";
 }
 
 function settle(record: LandRecord, landing: Landing): string[] {
@@ -211,15 +236,20 @@ async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): P
 
 async function sendAlerts(deps: LandDeps, record: LandRecord): Promise<void> {
   const time = new Date(deps.now()).toISOString();
-  const send = async (text: string): Promise<boolean> => deps.alert(`luna-land ${time}: ${text}`).then(() => true, () => false);
+  const send = async (text: string, mark: () => void): Promise<void> => {
+    if (!(await deps.alert(`luna-land ${time}: ${text}`).then(() => true, () => false))) return;
+    mark();
+    await record.save();
+  };
   const due = record.groups().filter((g) => record.alertDue("group", g.id));
   if (due.length > 0) {
     const text = due.map((g) => `group ${g.id} with ${g.requestIds.length} write(s): ${g.reasons.join("; ")}`).join(". ");
-    if (await send(`writes wait for a yes. ${text}`)) for (const g of due) record.markAlerted("group", g.id);
+    await send(`writes wait for a yes. ${text}`, () => due.forEach((g) => record.markAlerted("group", g.id)));
   }
-  for (const r of record.live()) {
-    if (record.row(r.id)?.state !== "waiting" || deps.now() - Date.parse(r.at) <= WAIT_ALERT_MS || !record.alertDue("waiting", r.id)) continue;
-    if (await send(`write ${r.id} has waited for more than 30 minutes: ${reasonOf(record, r.id) ?? "not landed yet"}`)) record.markAlerted("waiting", r.id);
+  const late = record.live().filter((r) => record.row(r.id)?.state === "waiting" && deps.now() - Date.parse(r.at) > WAIT_ALERT_MS && record.alertDue("waiting", r.id));
+  if (late.length > 0) {
+    const text = late.map((r) => `write ${r.id} has waited for more than 30 minutes: ${reasonOf(record, r.id) ?? "not landed yet"}`).join(". ");
+    await send(text, () => late.forEach((r) => record.markAlerted("waiting", r.id)));
   }
 }
 
@@ -257,32 +287,57 @@ async function pass(deps: LandDeps, repoDir: string, dryRun: boolean): Promise<R
   await step(2);
   const aside = await setAside(deps, record);
   await step(3);
-  let queue = await queueOf(deps, record, repo, aside);
+  const base = await repo.main();
+  let queue = await queueOf(deps, record, repo, aside, base);
   await step(4);
   let landing: Landing;
   for (;;) {
-    landing = await buildLanding(repo, queue, record.states(), judgeOf(deps, record));
+    landing = await buildLanding(repo, queue, record.states(), judgeOf(deps, record), base);
     await step(5);
     await step(6);
     const placed = new Set(landing.placed.map((w) => w.requestId));
     const failed = new Set(await checkLanding(repo, landing, queue.map((i) => i.request).filter((r) => placed.has(r.id))));
-    if (failed.size === 0) break;
-    for (const id of failed) record.setState(id, "refused", "the landing would hold something it may not");
-    queue = queue.filter((i) => !failed.has(i.request.id));
+    if (failed.size > 0) {
+      for (const id of failed) record.setState(id, "refused", "the landing would hold something it may not");
+      queue = queue.filter((i) => !failed.has(i.request.id));
+      continue;
+    }
+    let again = false;
+    for (const yes of record.yeses()) {
+      const ids = new Set(yes.requestIds);
+      if (!queue.some((i) => i.mode === "approved" && ids.has(i.request.id))) continue;
+      const why = unkept(yes, landing);
+      if (why === null) continue;
+      again = true;
+      if (why === "changed") record.dropYes(yes.groupId);
+      const out: Pick<Item, "mode" | "reason"> = why === "changed" ? { mode: "held", reason: null } : { mode: "wait", reason: "waits with its group" };
+      queue = queue.map((i) => (ids.has(i.request.id) ? { ...i, ...out } : i));
+    }
+    if (!again) break;
   }
   await step(7);
-  const ended = endedOf(record, settle(record, landing));
+  const settled = settle(record, landing);
   const placed = landing.placed.map((w) => w.requestId);
-  const report: RunReport = { commit: landing.commit, landed: placed, ended, waiting: [...landing.waits].map(([id, reason]) => ({ id, reason })) };
+  const report: RunReport = { commit: landing.commit, landed: placed, ended: endedOf(record, settled), waiting: [...landing.waits].map(([id, reason]) => ({ id, reason })) };
   if (dryRun) return report;
   if (landing.commit !== null) {
     record.setPlaced(landing.placed);
     await record.save();
-    if (!(await mergeIntoVault(deps, repo, landing.commit))) {
-      const reason = "the vault is busy or has changed: trying again";
-      for (const id of placed) record.setState(id, record.row(id)?.state ?? "waiting", reason);
+    const current = (await readKeysFile(deps.keysFile)).keys;
+    const lost = new Set<string>();
+    for (const r of record.live().filter((q) => placed.includes(q.id))) {
+      const reason = keyRefusal(current, r.keyId, deps.now());
+      if (reason === null) continue;
+      record.setState(r.id, "refused", reason);
+      lost.add(r.id);
+    }
+    if (lost.size > 0 || !(await mergeIntoVault(deps, repo, landing.commit))) {
+      const reason = lost.size > 0 ? "waits for the next run" : "the vault is busy or has changed: trying again";
+      const others = placed.filter((id) => !lost.has(id));
+      for (const id of others) record.setState(id, record.row(id)?.state ?? "waiting", reason);
       report.landed = [];
-      report.waiting.push(...placed.map((id) => ({ id, reason })));
+      report.ended = endedOf(record, settled);
+      report.waiting.push(...others.map((id) => ({ id, reason })));
     }
     await step(8);
     await recordFinished(record, repo);
@@ -338,10 +393,13 @@ export async function showGroup(deps: LandDeps, id: string): Promise<string> {
     const repo = await openLandRepo(deps.dir, deps.vault);
     const group = groupOf(record, id);
     const { yes, landing } = await yesFor(deps, record, repo, group.id, group.requestIds);
-    const diff = await git(["-c", "core.quotePath=false", "-C", repo.path, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", landing.base, landing.commit as string]);
+    const format = "--format=write %(trailers:key=Luna-Write,valueonly,separator=%x2C)";
+    const range = `${landing.base}..${landing.commit as string}`;
+    const log = await git(["-c", "core.quotePath=false", "-C", repo.path, "log", "--reverse", "--topo-order", "--no-merges", "--patch", format, "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", range]);
+    if (log.code !== 0) throw new LandFault("git log failed");
     record.setShown(yes);
     await record.save();
-    return [SHOW_FIRST_LINE, `group ${group.id}: ${group.requestIds.length} write(s): ${group.reasons.join("; ")}`, escaped(diff.out), `to land exactly this: luna-land approve ${group.id} ${yes.hash}`].join("\n");
+    return [SHOW_FIRST_LINE, `group ${group.id}: ${group.requestIds.length} write(s): ${group.reasons.join("; ")}`, escaped(log.out), `to land exactly this: luna-land approve ${group.id} ${yes.hash}`].join("\n");
   });
 }
 

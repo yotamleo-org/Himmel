@@ -1,6 +1,6 @@
 import { newControlCharacters, foldName, type SecretScan } from "../write-policy.js";
 import { readStamp, toLf } from "../note-edit.js";
-import { frontmatterVerdict } from "../paths.js";
+import { frontmatterVerdict, READ_CAP_BYTES } from "../paths.js";
 import type { Judge } from "./build.js";
 import type { Landed } from "./record.js";
 
@@ -8,6 +8,7 @@ export const DAMAGE_SHARE = 0.3;
 export const DAMAGE_CHARACTERS = 500;
 export const MAX_DAILY_WRITES = 200;
 export const MAX_DAILY_NOTES = 40;
+export const TOO_LARGE = "the note would exceed 512 KiB";
 const MAX_LINE_PAIRS = 4_000_000;
 
 const STEERING = new Set(["claude", "agents", "gemini", "grok", "hermes", "skill", "soul", "memory"]);
@@ -130,6 +131,7 @@ export function createJudge(history: readonly Landed[], scan: SecretScan, opts: 
     return async (item, before, after) => {
       const r = item.request;
       const refused = (reason: string) => ({ state: "refused" as const, reason });
+      if (Buffer.byteLength(after) > READ_CAP_BYTES) return refused(TOO_LARGE);
       if (frontmatterVerdict(after) !== "clean") return refused("the frontmatter is not allowed");
       if (readStamp(after)?.keyId !== r.keyId) return refused("the origin stamp does not match the key");
       if (/\p{Cs}/u.test(after) || newControlCharacters(before ?? "", after)) return refused("the text holds new control characters");

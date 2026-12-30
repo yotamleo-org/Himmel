@@ -110,7 +110,7 @@ describe("damage over several writes", () => {
     assert.equal(await stateOf(fresh(history), { before: touched, after: FULL }), "held");
   });
 
-  it("forgets a write older than 24 hours but not one of 23 hours ago", async () => {
+  it("counts the loss from before an earlier write of the day", async () => {
     const second = lost(29, lost(29));
     const third = lost(29, second);
     const history = [past({ before: lost(29), after: second }, Date.now() - 2 * 3600_000)];

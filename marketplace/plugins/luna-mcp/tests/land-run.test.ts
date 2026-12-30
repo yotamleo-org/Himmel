@@ -278,6 +278,125 @@ describe("yes", () => {
   });
 });
 
+const bothKeys = (r: Rig, over: Record<string, unknown> = {}) =>
+  writeKeysRaw(
+    r.keys,
+    [KEY, "key-two"].map((keyId) => keyRecord(`token-${keyId}`, r.clock, { keyId, allowedCollections: ["luna"], writeCollections: ["luna"], ...(keyId === KEY ? over : {}) })),
+  );
+
+describe("a yes holds for the finished landing", () => {
+  it("builds on one main per run, so a main that moves lands nothing unseen", async (t) => {
+    const r = await rig(t);
+    const q = await change(r, FULL, big(FULL));
+    await r.run();
+    await r.approve(q);
+    r.deps.afterStep = async (n) => void (n === 4 && (await r.v.commit("a.md", small(FULL))));
+    assert.deepEqual((await r.run()).landed, []);
+    delete r.deps.afterStep;
+    assert.equal(await r.v.read("a.md"), small(FULL));
+    assert.deepEqual((await r.run()).landed, []);
+    assert.equal(await r.state(q), "held");
+  });
+
+  it("holds the group again when a waiting write of its note would land before it", async (t) => {
+    const r = await rig(t);
+    const q = await r.send({ path: "a.md", base: FULL, result: big(FULL), seq: 1000 });
+    await r.run();
+    await r.approve(q);
+    const earlier = await r.send({ path: "a.md", base: FULL, result: small(FULL, "early"), seq: 1 });
+    assert.deepEqual((await r.run()).landed, [earlier.id]);
+    assert.equal(await r.state(q), "held");
+    assert.equal(r.main("a.md"), small(FULL, "early"));
+    assert.equal((await openRecord(r.v.land, r.clock.now)).yeses().length, 0);
+    await r.approve(q);
+    assert.deepEqual((await r.run()).landed, [q.id]);
+  });
+
+  it("takes a group whole or not at all under the run limit", async (t) => {
+    const r = await rig(t);
+    const first = await r.send({ path: "a.md", base: FULL, result: big(FULL), seq: 1000 });
+    const second = await r.send({ path: "a.md", base: big(FULL), result: small(big(FULL), "x"), after: first.id, seq: 1001 });
+    await r.run();
+    await r.approve(first);
+    for (let i = 1; i <= 49; i++) await r.send({ action: "create", path: `n${i}.md`, result: note("new"), seq: i });
+    assert.equal((await r.run()).landed.length, 49);
+    assert.deepEqual([await r.state(first), await r.state(second)], ["held", "held"]);
+    assert.deepEqual((await r.run()).landed, [first.id, second.id]);
+  });
+
+  it("lets a group larger than the run limit go alone", async (t) => {
+    const r = await rig(t);
+    await bothKeys(r);
+    const sent = [await change(r, FULL, big(FULL))];
+    let text = big(FULL);
+    for (let i = 1; i <= 50; i++) {
+      const next = small(big(FULL), `n${i}`);
+      const result = i === 50 ? next.replaceAll(KEY, "key-two") : next;
+      sent.push(await r.send({ keyId: i === 50 ? "key-two" : KEY, path: "a.md", base: text, result, after: (sent.at(-1) as WriteRequest).id }));
+      text = result;
+    }
+    await r.run();
+    await r.approve(sent[0] as WriteRequest);
+    assert.equal((await r.run()).landed.length, 51);
+  });
+
+  it("reads the key again before it merges", async (t) => {
+    const r = await rig(t);
+    await bothKeys(r);
+    const gone = await create(r, "gone.md");
+    const kept = await r.send({ keyId: "key-two", action: "create", path: "kept.md", result: stamped("new\n", "key-two") });
+    r.deps.afterStep = async (n) => void (n === 7 && (await bothKeys(r, { revoked: true })));
+    const report = await r.run();
+    delete r.deps.afterStep;
+    assert.deepEqual(report.landed, []);
+    assert.equal(r.commits(), 0);
+    assert.deepEqual(report.ended, [{ id: gone.id, state: "refused", reason: "the key is revoked" }]);
+    assert.equal(await r.state(kept), "waiting");
+    assert.deepEqual((await r.run()).landed, [kept.id]);
+  });
+
+  it("shows each write of a group on its own, oldest first", async (t) => {
+    const r = await rig(t);
+    const passing = small(big(FULL), "passing");
+    const first = await change(r, FULL, passing);
+    await change(r, passing, big(FULL), "a.md", first.id);
+    await r.run();
+    const lines = (await r.show(first)).text.split("\n");
+    const added = lines.indexOf(`+line passing ${"x".repeat(90)}`);
+    const removed = lines.indexOf(`-line passing ${"x".repeat(90)}`);
+    assert.ok(added > 0 && removed > added, lines.join("\n"));
+  });
+
+  it("gives no hash to approve when git cannot print the change", async (t) => {
+    const r = await rig(t);
+    const q = await change(r, FULL, big(FULL));
+    await r.run();
+    const bin = join(r.v.base, "bin");
+    await mkdir(bin);
+    const real = (await promisify(execFile)("sh", ["-c", "command -v git"])).stdout.trim();
+    await writeFile(join(bin, "git"), `#!/bin/sh\nfor a; do [ "$a" = --no-textconv ] && exit 1; done\nexec '${real}' "$@"\n`);
+    await chmod(join(bin, "git"), 0o755);
+    const path = process.env["PATH"] as string;
+    process.env["PATH"] = `${bin}:${path}`;
+    try {
+      await assert.rejects(showGroup(r.deps, q.id));
+    } finally {
+      process.env["PATH"] = path;
+    }
+    assert.equal((await openRecord(r.v.land, r.clock.now)).shown(q.id), null);
+  });
+
+  it("refuses a merged note that is over the size limit", async (t) => {
+    const base = note(body(0, 3000));
+    const r = await rig(t, { "a.md": base });
+    await r.v.commit("a.md", `${base}${body(5000, 6200)}\n`);
+    const q = await change(r, base, base.replace("line 0000 ", `${body(7000, 8200)}\nline 0000 `));
+    assert.deepEqual((await r.run()).landed, []);
+    assert.equal(await r.state(q), "refused");
+    assert.equal(await r.reason(q), "the note would exceed 512 KiB");
+  });
+});
+
 describe("stopped runs", () => {
   it("loses nothing and lands nothing twice, wherever a run stops", async (t) => {
     for (let stop = 1; stop <= 9; stop++) {
@@ -373,6 +492,30 @@ describe("limits and alerts", () => {
     assert.ok(r.alerts[0]?.includes(q.id) && r.alerts[0].includes("not on main"));
     const seen = await createOutbox(r.outbox, join(r.v.land, "states.json"), r.clock.now).states(KEY);
     assert.equal(seen[0]?.reason, "the vault is not on main");
+  });
+
+  it("sends one alert for all waiting writes and saves the marks after each sent alert", async (t) => {
+    const r = await rig(t);
+    const held = await change(r, FULL, big(FULL));
+    r.deps.alert = async () => {
+      throw new Error("down");
+    };
+    await r.run();
+    r.v.git("checkout", "-q", "-b", "side");
+    const one = await create(r, "n.md");
+    const two = await create(r, "m.md");
+    r.clock.advance(31 * MINUTE);
+    const due: boolean[] = [];
+    r.deps.alert = async (text) => {
+      r.alerts.push(text);
+      due.push((await openRecord(r.v.land, r.clock.now)).alertDue("group", held.id));
+    };
+    await r.run();
+    assert.equal(r.alerts.length, 2, r.alerts.join("\n"));
+    assert.ok(r.alerts[1]?.includes(one.id) && r.alerts[1].includes(two.id));
+    assert.deepEqual(due, [true, false]);
+    await r.run();
+    assert.equal(r.alerts.length, 2);
   });
 
   it("lands old requests first and then judges the age", async (t) => {

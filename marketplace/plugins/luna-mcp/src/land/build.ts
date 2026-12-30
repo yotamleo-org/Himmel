@@ -257,8 +257,8 @@ const pathsOf = (r: WriteRequest): string[] => (r.from === null ? [r.path] : [r.
 
 const DEAD: ReadonlySet<WriteState> = new Set(["conflict", "refused", "rejected"]);
 
-export async function buildLanding(repo: LandRepo, queue: readonly Item[], states: ReadonlyMap<string, WriteState>, newJudge: () => Judge): Promise<Landing> {
-  const base = await repo.main();
+export async function buildLanding(repo: LandRepo, queue: readonly Item[], states: ReadonlyMap<string, WriteState>, newJudge: () => Judge, pinned?: string): Promise<Landing> {
+  const base = pinned ?? (await repo.main());
   const tree = new Tree(repo, base);
   const judge = newJudge();
   const landing: Landing = { commit: null, base, placed: [], ended: new Map(), waits: new Map(), blobs: {} };

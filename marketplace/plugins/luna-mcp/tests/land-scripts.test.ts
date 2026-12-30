@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,7 @@ interface Rig {
 
 async function rig(t: TestContext): Promise<Rig> {
   const v = await makeVault(t, { "a.md": "one\n" });
+  await v.commit("older.md", "x\n");
   const repo = await openLandRepo(v.land, v.root);
   const items = [request({ action: "create", path: "new.md", result: stamped("new\n") }), request({ path: "a.md", base: "one\n", result: "two\n" })].map((r) => ({ request: r, mode: "go" as const, reason: null }));
   const commit = (await buildLanding(repo, items, new Map(), () => async () => null)).commit as string;
@@ -76,13 +77,32 @@ describe("land-merge.sh", () => {
     assert.equal(await blocked.run(), 2);
   });
 
-  it("exits 2 on a landing that changes nothing", async (t) => {
+  it("builds a test vault that takes no GIT_ variable of the caller", async (t) => {
+    process.env["GIT_DIR"] = join(await scratch(t), "elsewhere");
+    try {
+      const v = await makeVault(t);
+      await access(join(v.root, ".git", "HEAD"));
+    } finally {
+      delete process.env["GIT_DIR"];
+    }
+  });
+
+  it("leaves the vault's FETCH_HEAD alone", async (t) => {
+    const r = await rig(t);
+    const fetchHead = join(r.v.root, ".git", "FETCH_HEAD");
+    await writeFile(fetchHead, "mine\n");
+    assert.equal(await r.run(), 0);
+    assert.equal(await readFile(fetchHead, "utf8"), "mine\n");
+  });
+
+  it("exits 0 on a landing that changes nothing", async (t) => {
     const r = await rig(t);
     const git = (...args: string[]): string => execFileSync("git", ["-C", r.repo.path, ...args], { env: gitEnv({ GIT_AUTHOR_NAME: "local", GIT_AUTHOR_EMAIL: "local@localhost" }), encoding: "utf8" }).trim();
     const main = await r.repo.main();
     const empty = git("commit-tree", `${main}^{tree}`, "-p", main, "-m", "empty");
     git("update-ref", "refs/heads/landing", empty);
-    assert.equal(await exit(merge, [r.v.root, r.repo.path, empty]), 2);
+    assert.equal(await exit(merge, [r.v.root, r.repo.path, empty]), 0);
+    assert.equal(r.v.git("rev-parse", "main").trim(), empty);
   });
 
   it("exits 3 while another writer holds the lock", async (t) => {
@@ -104,6 +124,7 @@ describe("land-merge.sh", () => {
     ["a new name differs only in case", (r) => r.v.put("NEW.md", "mine\n")],
     ["a file is in the way of a new note", (r) => r.v.put("new.md", "mine\n")],
     ["main has moved", (r) => r.v.commit("other.md", "x\n")],
+    ["main was set back", (r) => r.v.git("reset", "-q", "--hard", "HEAD~1")],
   ];
   for (const [name, prepare] of notNow) {
     it(`exits 3 when ${name}`, async (t) => {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { gitEnv } from "../src/land/build.js";
 import { stamp } from "../src/note-edit.js";
 import type { WriteRequest } from "../src/outbox.js";
 import { createSecretScan } from "../src/write-policy.js";
@@ -25,7 +26,7 @@ export async function makeVault(t: TestContext, notes: Record<string, string> = 
   const base = await scratch(t);
   const root = join(base, "vault");
   const remote = join(base, "remote.git");
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "local", GIT_AUTHOR_EMAIL: "local@localhost", GIT_COMMITTER_NAME: "local", GIT_COMMITTER_EMAIL: "local@localhost" };
+  const env = gitEnv({ GIT_AUTHOR_NAME: "local", GIT_AUTHOR_EMAIL: "local@localhost", GIT_COMMITTER_NAME: "local", GIT_COMMITTER_EMAIL: "local@localhost" });
   const git = (...args: string[]): string => execFileSync("git", ["-C", root, ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   await mkdir(root);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote], { env });

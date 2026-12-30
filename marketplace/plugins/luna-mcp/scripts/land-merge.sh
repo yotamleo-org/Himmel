@@ -14,19 +14,21 @@ cd "$1" || exit 2
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 
 gitdir="$(git rev-parse --git-common-dir)" || exit 2
-git fetch -q --no-tags "$repo" landing || exit 2
-[ "$(git rev-parse -q --verify FETCH_HEAD)" = "$commit" ] || exit 2
+git fetch -q --no-tags --no-write-fetch-head "$repo" landing || exit 2
+git cat-file -e "$commit^{commit}" 2>/dev/null || exit 2
 
 exec 9>"$gitdir/vault-writer.lock" || exit 2
 himmel_flock -w 20 9 || exit 3
 
 [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || exit 3
 ! git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 3
+[ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "$commit^1")" ] || exit 3
 
 paths=()
 while IFS= read -r -d '' path; do paths+=("$path"); done < <(git diff --name-only --no-renames -z "$commit^1" "$commit")
-[ "${#paths[@]}" -gt 0 ] || exit 2
-git --literal-pathspecs diff --quiet --no-renames HEAD -- "${paths[@]}" || exit 3
+if [ "${#paths[@]}" -gt 0 ]; then
+    git --literal-pathspecs diff --quiet --no-renames HEAD -- "${paths[@]}" || exit 3
+fi
 
 git diff --name-only --no-renames --diff-filter=A -z "$commit^1" "$commit" | "$node" -e '
 const { readdirSync, readFileSync } = require("node:fs");

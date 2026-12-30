@@ -27,8 +27,8 @@ input schema, limits and caps. The write tools are a second table, `src/core/wri
 
 A write never touches the vault. The service checks it and drops one file into an outbox. **A write
 reaches the vault only through the landing job** (see The landing job); while it is not installed,
-writes stay `waiting`. While more than 50 MiB of requests wait, a new write is refused with
-`outbox_full`: that is the 50 held writes of one key, each with its old and new text at the 512 KiB
+writes stay `waiting`. While the request files that wait take more than 50 MiB (JSON escapes and
+data included), a new write is refused with `outbox_full`: that is about the 50 held writes of one key, each with its old and new text at the 512 KiB
 note limit.
 
 Permission is one field on the key, `writeCollections`, and only `luna` is accepted:
@@ -92,12 +92,13 @@ and nothing in the vault is overwritten.
 Held for a yes: files that steer agents (`CLAUDE`, `AGENTS`, `GEMINI`, `GROK`, `HERMES`, `SKILL`,
 `SOUL`, `MEMORY` in any folder; `hot.md`, `index.md`, `log.md` in the root), `Clippings/`, a write that
 loses more than 30 percent and 500 characters of a note or empties it, and writes beyond 200, or 40
-changed notes, in 24 hours. A run takes 50 writes; a key may have 50 held.
+changed notes, in 24 hours. A run takes 50 writes (a group lands whole, and a larger one alone); a key
+may have 50 held.
 
 ```bash
 luna-land run [--dry-run]     # one run; --dry-run changes no file
 luna-land list                # the groups that wait for a yes
-luna-land show <id>           # what a group would change now, and the hash of that
+luna-land show <id>           # what each write of a group would change now, and the hash of that
 luna-land approve <id> <hash> # lands exactly what was shown, in the next run
 luna-land reject <id>         # lands nothing of the group
 ```
@@ -123,7 +124,8 @@ systemctl --user enable --now luna-land.timer
 ```
 
 Taking back: `git revert -m 1 <landing>` undoes a landing and `git revert <commit>` one write, as long
-as nobody changed the same lines since. `ungrant` stops writing and what is queued. Switching off:
+as nobody changed the same lines since. `ungrant` stops writing and what is queued;
+a landing already waiting for the vault's lock (up to 20 seconds) still goes through. Switching off:
 `systemctl --user disable --now luna-land.timer`; waiting writes then stay in the outbox.
 
 ## How a request is judged
