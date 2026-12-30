@@ -15,6 +15,7 @@ saved_path="$PATH"
 mkdir -p "$work/bin" "$work/codex-bin" || exit 1
 cat > "$work/bin/claude" <<STUB || exit 1
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi

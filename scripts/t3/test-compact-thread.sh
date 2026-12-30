@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the advisor never posts. It wakes an eligible fleet worker when its waking generation changes: a third compaction, over or under its limit, or work with no context recorded. It answers no-action to a legacy OR-A wake only on an exact match. It reads the table once per mode.
+# Promise: the advisor never posts. It wakes an eligible fleet worker on a third compaction, never for its size. It answers no-action to a legacy OR-A wake only on an exact match. It reads the table once per mode.
 set -uo pipefail
 [ "$(uname -s)" = Linux ] || exit 0
 HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
@@ -88,7 +88,7 @@ add_thread cch 'ACME-44-chief' cursor cursor 3 - 1
 add_thread dg 'ACME-45 design grok' grok antigravity_design 3 - 1
 add_thread u2 'ACME-46 codex worker' codex codex_worker 1 - 1
 add_thread nf1 'ACME-47 not in any manifest' codex codex 3 - 1
-add_thread cm1 'ACME-50 cursor worker' cursor cursor 0 - 1
+add_thread cm1 'ACME-50 cursor worker' cursor cursor 3 - 1
 
 doc="$work/himmel/chief.md"
 touch "$doc" "$work/other/chief.md" || exit 1
@@ -111,34 +111,24 @@ scan() { out="$(ct --scan)"; rc=$?; }
 status() { ct --status --thread "$1"; }
 reset_state() { rm -rf "$XDG_STATE_HOME"; }
 records_file() { local f; for f in "$XDG_STATE_HOME"/himmel/t3-compact/*.tsv; do [ -f "$f" ] && printf '%s' "$f"; done; return 0; }
-line() { printf 'WAKE t3-ctx %s %s pth=%s-p1 k=%s action=%s budget_role=%s driver=%s limit=%s' "$1" "$2" "$2" "$3" "$4" "$5" "$6" "$7"; }
-L_C1="$(line ACME-12 c1 0 unmeasured grok_worker cursor 180000)"
-
+line() { printf 'WAKE t3-ctx %s %s pth=%s-p1 k=%s action=%s budget_role=%s driver=%s' "$1" "$2" "$2" "$3" "$4" "$5" "$6"; }
 reset_state
 scan
 eq 'CT1 scan exits 0' 0 "$rc"
-has 'CT1 cursor worker unmeasured' "$L_C1" "$out"
-has 'CT1 claudeAgent unmeasured' "$(line ACME-13 cl1 0 unmeasured claude_worker claudeAgent 400000)" "$out"
-has 'CT1 codex unmeasured' "$(line ACME-14 cx1 0 unmeasured codex_worker codex 258400)" "$out"
-has 'CT1 antigravity unmeasured' "$(line ACME-15 ag1 0 unmeasured antigravity_worker antigravity 500000)" "$out"
-has 'CT1 m1 (earlier reading, latest turn without one) unmeasured' "$(line ACME-16 m1 0 unmeasured codex_worker codex 258400)" "$out"
-eq 'CT1 no executed run: none' "DECISION n1 pth=n1-p1 k=0 instance=cursor none" "$(status n1)"
-eq 'CT1 legacy grok under its limit: none' "DECISION g1 pth=g1-p1 k=0 instance=grok none" "$(status g1)"
-lacks 'CT1 n1 and g1 are never woken' ' n1 pth=' "$out"
-lacks 'CT1 g1 is never woken' ' g1 pth=' "$out"
+for id in c1 cl1 cx1 ag1 m1 n1 g1; do
+    lacks "CT1 $id, never compacted, is not woken" " $id pth=" "$out"
+done
+eq 'CT1 no reading and no compaction: none' "DECISION c1 pth=c1-p1 k=0 instance=cursor none" "$(status c1)"
+eq 'CT1 a large session is not acted on for its size' "DECISION o2 pth=o2-p1 k=2 instance=codex_worker none" "$(status o2)"
 
-EXPECT_T3C='WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400'
-has 'CT2 codex k=3 under its limit (third-compaction)' "$EXPECT_T3C" "$out"
-has 'CT2 claudeAgent k=3 with no reading is R2, not R3' 'WAKE t3-ctx ACME-20 t3cl pth=t3cl-p1 k=3 action=handover reason=third-compaction budget_role=claude_worker driver=claudeAgent limit=400000' "$out"
+EXPECT_T3C='WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex'
+has 'CT2 codex k=3 (third-compaction)' "$EXPECT_T3C" "$out"
+has 'CT2 claudeAgent k=3 with no reading' 'WAKE t3-ctx ACME-20 t3cl pth=t3cl-p1 k=3 action=handover reason=third-compaction budget_role=claude_worker driver=claudeAgent' "$out"
 lacks 'CT2 k=2 under the limit gives no wake' ' k2 pth=' "$out"
 
-has 'CT3 OR-A codex worker o3' 'WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400' "$out"
-legacy="$(bash "$TABLE" --doc "$doc" --over-limit)"
-grep -Eq $'\to3\t' <<< "$legacy" || bad 'CT3 --over-limit also lists o3'
-grep -Eq $'\to2\t' <<< "$legacy" || bad 'CT3 control: --over-limit lists o2'
-lacks 'CT3 control: o2 (k=2) gets no advisor wake' ' o2 pth=' "$out"
-has 'CT3 r3 wakes under the doc-name key' 'WAKE t3-ctx ACME-21 r3 pth=r3-p1 k=3 action=handover reason=third-compaction budget_role=claude_worker driver=claudeAgent limit=400000' "$out"
-! grep -Eq $'\tr3\t' <<< "$legacy" || bad 'CT3 r3 is not listed by --over-limit (no title ticket)'
+has 'CT3 OR-A codex worker o3' 'WAKE t3-ctx ACME-30 o3 pth=o3-p1 k=3 action=handover reason=third-compaction budget_role=codex_worker driver=codex' "$out"
+lacks 'CT3 control: o2 (k=2), however large, gets no advisor wake' ' o2 pth=' "$out"
+has 'CT3 r3 wakes under the doc-name key' 'WAKE t3-ctx ACME-21 r3 pth=r3-p1 k=3 action=handover reason=third-compaction budget_role=claude_worker driver=claudeAgent' "$out"
 
 eq 'CT4 ask row' 'DECISION a1 pth=a1-p1 k=3 instance=codex_worker none reason=not-eligible' "$(status a1)"
 for id in s1 ar1 dup chf crd dfl cch; do
@@ -146,19 +136,16 @@ for id in s1 ar1 dup chf crd dfl cch; do
     lacks "CT4 $id never appears in a scan" " $id pth=" "$out"
 done
 lacks 'CT4 the ask thread is not in a scan' ' a1 pth=' "$out"
-has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity 500000)" "$out"
-has 'CT4 a grok design thread is eligible' "$(line ACME-45 dg 3 'handover reason=third-compaction' grok_worker grok 180000)" "$out"
+has 'CT4 an Antigravity design thread is eligible' "$(line ACME-42 dsg 3 'handover reason=third-compaction' antigravity_worker antigravity)" "$out"
+has 'CT4 a grok design thread is eligible' "$(line ACME-45 dg 3 'handover reason=third-compaction' grok_worker grok)" "$out"
 
 rf="$(records_file)"
-has 'CT5 records hold the unmeasured generation' 'c1 c1-p1 0 unmeasured' "$(cat "$rf")"
+has 'CT5 records hold the third-compaction generation' 't3c t3c-p1 3 handover' "$(cat "$rf")"
 scan
 eq 'CT5 a second scan prints nothing' '' "$out"
-sqlite3 "$T3_CTX_DB" "INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, provider_instance_id, payload_json, thread_id) VALUES ('c1-p2','cursor','cursor','cursor','{}','c1'); UPDATE orchestration_v2_projection_threads SET active_provider_thread_id = 'c1-p2' WHERE thread_id = 'c1'; INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider_thread_id, status, payload_json) VALUES ('c1-r9','c1',9,'c1-p2','completed','{\"startedAt\":\"2026-12-02T00:00:00Z\"}')" || exit 1
-scan
-eq 'CT5 a rotation wakes again' 'WAKE t3-ctx ACME-12 c1 pth=c1-p2 k=0 action=unmeasured budget_role=grok_worker driver=cursor limit=180000' "$out"
 set_k t3c 4
 scan
-has 'CT5 k 3 to 4 wakes' 'WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=4 action=handover reason=third-compaction budget_role=codex_worker driver=codex limit=258400' "$out"
+has 'CT5 k 3 to 4 wakes' 'WAKE t3-ctx ACME-19 t3c pth=t3c-p1 k=4 action=handover reason=third-compaction budget_role=codex_worker driver=codex' "$out"
 set_k t3c 3
 scan
 has 'CT5 k 4 to 3 wakes' "$EXPECT_T3C" "$out"
@@ -168,10 +155,10 @@ eq 'CT5 k 3 to 2 is quiet' '' "$out"
 set_k o3 3
 scan
 eq 'CT5 k 2 back to 3 on the same provider thread is quiet' '' "$out"
-sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-12-03' WHERE thread_id = 'c1'" || exit 1
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-12-03' WHERE thread_id = 't3c'" || exit 1
 scan
 eq 'CT5 a missing row is quiet' '' "$out"
-sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = 'c1'" || exit 1
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = 't3c'" || exit 1
 scan
 eq 'CT5 the row back unchanged is quiet' '' "$out"
 rf="$(records_file)"
@@ -193,16 +180,10 @@ eq 'CT5 one records file per chief doc' 2 "$(find "$XDG_STATE_HOME"/himmel/t3-co
 
 reset_state
 touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
-n=$(calls)
-out="$(bash "$CT" --doc "$doc" --scan 2> /dev/null)"; rc=$?
-eq 'CT6 exit 10 with the switch on' 10 "$rc"
-eq 'CT6 stdout empty' '' "$out"
-eq 'CT6 no table call' "$n" "$(calls)"
-[ ! -e "$XDG_STATE_HOME" ] || bad 'CT6 no records file is created'
-rm -f "$HANDOVER_DIR/.context-defaults-off"
 scan
-eq 'CT6 control: the switch off exits 0' 0 "$rc"
-has 'CT6 control: the c1 line again (c1 rotated to p2 in CT5)' "${L_C1/c1-p1/c1-p2}" "$out"
+eq 'CT6 a leftover switch file changes nothing' 0 "$rc"
+has 'CT6 the third-compaction wake is still given' "$EXPECT_T3C" "$out"
+rm -f "$HANDOVER_DIR/.context-defaults-off"
 
 PROMPT_D2="Summarize for the same worker to continue. Keep verbatim: the ticket key, the branch, the worktree path, the last pushed HEAD, the newest CHECKPOINT line, the RETASK nonce, the worker doc path, open review findings with their ids, and the remaining steps in order. Keep every operator or chief instruction still in force. Drop tool output, file dumps and superseded plans. After compacting, re-read the worker doc and the chief's latest message before acting."
 out="$(bash "$CT" --codex-prompt)"; rc=$?
@@ -214,7 +195,7 @@ eq 'CT7 --codex-prompt takes no other argument' 2 "$?"
 
 reset_state
 out="$(bash "$CT" --doc "$doc" --manifest "$work/fleet2.json" --scan 2> /dev/null)"
-eq 'CT9 a cursor worker only in --manifest wakes' 'WAKE t3-ctx ACME-50 cm1 pth=cm1-p1 k=0 action=unmeasured budget_role=grok_worker driver=cursor limit=180000' "$out"
+eq 'CT9 a cursor worker only in --manifest wakes' 'WAKE t3-ctx ACME-50 cm1 pth=cm1-p1 k=3 action=handover reason=third-compaction budget_role=grok_worker driver=cursor' "$out"
 eq 'CT9 a thread only in the sibling is absent' 'DECISION t3c absent' "$(bash "$CT" --doc "$doc" --manifest "$work/fleet2.json" --status --thread t3c 2> /dev/null)"
 
 reset_state
@@ -232,22 +213,19 @@ scan
 first="$out"
 for id in $(sqlite3 "$T3_CTX_DB" "SELECT thread_id FROM orchestration_v2_projection_threads ORDER BY thread_id"); do
     st="$(status "$id")"
-    act="$(sed -E 's/ reason=[a-z-]+$//' <<< "$st" | awk '{print $NF}')"
+    act="$(awk '{print $NF}' <<< "$st")"
+    act="${act#reason=}"
+    case "$st" in *' handover reason=third-compaction') : ;; *' absent') act=absent ;; *) act=none ;; esac
     w="$(grep -F " $id pth=" <<< "$first" | sed -n 's/.* action=\([a-z]*\).*/\1/p')"
     case "$act" in
-        handover | unmeasured) eq "CT10 $id: scan and status agree" "$act" "$w" ;;
+        third-compaction) eq "CT10 $id: scan and status agree" handover "$w" ;;
         absent) eq "CT10 $id: absent thread is not in a scan" '' "$w" ;;
         *) eq "CT10 $id: none gives no wake" '' "$w" ;;
     esac
 done
 scan
 eq 'CT10 a second scan prints nothing' '' "$out"
-eq 'CT10 --status still shows the decision' 'DECISION c1 pth=c1-p2 k=0 instance=cursor unmeasured' "$(status c1)"
-sqlite3 "$T3_CTX_DB" "INSERT INTO orchestration_v2_projection_provider_turns VALUES ('c1-t9','c1-p2',1,'{\"tokenUsage\":{\"usedTokens\":1000}}',NULL)" || exit 1
-eq 'CT10 a reading arrives: status none' 'DECISION c1 pth=c1-p2 k=0 instance=cursor none' "$(status c1)"
-reset_state
-scan
-lacks 'CT10 a reading arrives: scan has no c1 wake' ' c1 pth=' "$out"
+eq 'CT10 --status still shows the decision' 'DECISION t3c pth=t3c-p1 k=3 instance=codex handover reason=third-compaction' "$(status t3c)"
 
 reset_state
 scan
@@ -282,7 +260,7 @@ eq 'CT13 third compaction' 'DISPOSITION o3 handover reason=third-compaction' "$(
 eq 'CT13 unaffected-instance worker' 'DISPOSITION o4 handover reason=instance' "$(disp o4 o4-p1 codex_worker)"
 eq 'CT13 not-eligible' 'DISPOSITION a1 handover reason=not-eligible' "$(disp a1 a1-p1 codex_worker)"
 eq 'CT13 absent' 'DISPOSITION zz9 handover reason=absent' "$(disp zz9 p1 codex_worker)"
-eq 'CT13 unmeasured' 'DISPOSITION u2 handover reason=unmeasured' "$(disp u2 u2-p1 codex_worker)"
+eq 'CT13 a worker with no reading' 'DISPOSITION u2 no-action' "$(disp u2 u2-p1 codex_worker)"
 [ -z "$(records_file)" ] || bad 'CT13 no run writes the records file'
 out="$(T3_CTX_DB="$work/none.db" bash "$CT" --doc "$doc" --disposition --thread o2 --pth o2-p1 --instance codex_worker 2> /dev/null)"; rc=$?
 eq 'CT13 table exit 3' 3 "$rc"
@@ -290,14 +268,6 @@ eq 'CT13 and empty stdout' '' "$out"
 out="$(bash "$CT" --doc "$work/other/chief.md" --disposition --thread o2 --pth o2-p1 --instance codex_worker 2> /dev/null)"; rc=$?
 eq 'CT13 table exit 4' 4 "$rc"
 eq 'CT13 and empty stdout' '' "$out"
-touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
-n=$(calls)
-out="$(disp o2 o2-p1 codex_worker)"; rc=0
-bash "$CT" --doc "$doc" --disposition --thread o2 --pth o2-p1 --instance codex_worker > /dev/null 2>&1 || rc=$?
-eq 'CT13 the switch: exit 10' 10 "$rc"
-eq 'CT13 the switch: empty stdout' '' "$out"
-eq 'CT13 the switch: no table call' "$n" "$(calls)"
-rm -f "$HANDOVER_DIR/.context-defaults-off"
 sqlite3 "$T3_CTX_DB" "INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, provider_instance_id, payload_json, thread_id) VALUES ('o2-p2','codex','codex','codex','{}','o2'); UPDATE orchestration_v2_projection_threads SET active_provider_thread_id = 'o2-p2' WHERE thread_id = 'o2'" || exit 1
 eq 'CT13 after o2 rotates to plain codex, the original arguments are rotated' 'DISPOSITION o2 handover reason=rotated' "$(disp o2 o2-p1 codex_worker)"
 [ -z "$(records_file)" ] || bad 'CT13 still no records file'

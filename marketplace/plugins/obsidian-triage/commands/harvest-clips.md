@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, Edit, Write, Skill
-description: Autonomous HARVEST pass over Clippings/ — stamp harvested_at on each new clip; github repos go to luna-ingest.
+description: Harvest pass over Clippings/ — stamp harvested_at on each new clip; github repos go to luna-ingest. Use for the pipeline's harvest stage.
 argument-hint: "[vault-path] [--dry-run] [--limit N] [--fetch-budget N] [--firecrawl-thin] [--firecrawl-budget N]"
 ---
 

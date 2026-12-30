@@ -108,6 +108,17 @@ fix_sha() { cat "$FIX"/repo/.claude/skills/*/SKILL.md "$FIX"/repo/.claude/agents
 fix_before="$(fix_sha)"
 metric() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["metrics"][sys.argv[2]])' "$1" "$2"; }
 
+: >"$TMP/calls.log"
+nobill="$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --out "$TMP/nobill" --split open --no-ledger 2>&1)"
+eq "opt-in: without --billed or the variable the run exits 2" "$?" "2"
+has "opt-in: the refusal names --billed" "$nobill" "--billed"
+has "opt-in: the refusal names the variable" "$nobill" "HIMMEL_BILLED_OK=1"
+eq "opt-in: a refused run makes no call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
+env -u HIMMEL_BILLED_OK bash "$RUN" --billed --model haiku --out "$TMP/flag" --split open --no-ledger >/dev/null 2>&1
+eq "opt-in: --billed alone passes the gate" "$?" "0"
+eq "opt-in: --billed alone reaches the model, one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "20"
+: >"$TMP/calls.log"
+
 bash "$RUN" --model haiku --out "$TMP/base" >"$TMP/base.log" 2>&1
 eq "run: the fixture sweep exits 0" "$?" "0"
 eq "run: one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "40"

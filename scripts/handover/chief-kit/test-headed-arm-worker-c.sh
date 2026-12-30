@@ -255,7 +255,7 @@ check "45k6 a worker launched with a pair named records no pair" \
 rc=0
 XDG_STATE_HOME="$bus45/state" HEADED_ARM_WORKER_TARGET="$bus45/headed" HEADED_ARM_WORKER_PROFILES="$bus45/profiles-in.mjs" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_BUS_PAIR=PROJ-45-in \
-  bash "$SCRIPT" --judge --chief HIMMEL-chief-45 PROJ-45-judge "$doc_tier_judge" "$bus45/signal" "$PAST" "$bus45/log" claude-opus-5-5 >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --judge --chief HIMMEL-chief-45 PROJ-45-judge "$doc_tier_judge" "$bus45/signal" "$PAST" "$bus45/log" claude-opus-5-6 >/dev/null 2>&1 || rc=$?
 check "45k7 a judge launched with a pair named records the pair and its role" \
   "$(jq -r '.role + " " + (.pair // "none")' "$bus45/state/himmel/bus/peers/PROJ-45-judge.json" 2>/dev/null || echo missing)" "judge PROJ-45-in"
 rc=0; run45 in PROJ-45-in || rc=$?
@@ -1329,7 +1329,7 @@ for var53 in WORKER_SESSION_REPO HEADED_ARM_REPO; do
 done
 rc53=0
 doc53 "$t3gone53" '> **Tier:** opus — design: fixture'
-out53="$(HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
+out53="$(HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5-6 2>&1)" || rc53=$?
 refused53 d 'judge'
 doc53 "$t3live53"
 real53 "$tmp53/c53e" PROJ-53-e "$override53"
@@ -1481,8 +1481,8 @@ printf '{"schema":"readiness-startup-v1","lane":"native","session_scope":"%s"}\n
 rl_adapter="$(cd "$HERE" && pwd -P)/readiness-tools.mjs"
 rl_mcp="$RL/mcp.json"
 printf '{"mcpServers":{"readiness":{"command":"node","args":["%s","--startup-config","%s/startup.json"]}}}\n' "$rl_adapter" "$rl_att" > "$rl_mcp"
-rl_caller_default=(--model claude-sonnet-5-5 --autocompact 200000 -n PROJ-9999-readiness "load doc and continue")
-rl_tail_default='[--model][claude-sonnet-5-5][--autocompact][200000][-n][PROJ-9999-readiness][load doc and continue]'
+rl_caller_default=(--model claude-sonnet-5-5 --autocompact auto -n PROJ-9999-readiness "load doc and continue")
+rl_tail_default='[--model][claude-sonnet-5-5][--autocompact][auto][-n][PROJ-9999-readiness][load doc and continue]'
 rl_run() {
   local envs=() caller=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
@@ -1559,10 +1559,10 @@ done
 for eff_arg in "--effort medium" "--effort=high"; do
   rm -f "$rl_rec"; rc=0
   read -r -a eff_words <<< "$eff_arg"
-  rl_run -- --model claude-sonnet-5-5 "${eff_words[@]}" --autocompact 200000 -n PROJ-9999-readiness "load doc and continue" >/dev/null 2>&1 || rc=$?
+  rl_run -- --model claude-sonnet-5-5 "${eff_words[@]}" --autocompact auto -n PROJ-9999-readiness "load doc and continue" >/dev/null 2>&1 || rc=$?
   check "readiness accepts '$eff_arg' (exit 0)" "$rc" "0"
   want_eff="[--effort][${eff_arg#--effort }]"; case "$eff_arg" in *=*) want_eff="[--effort=${eff_arg#*=}]" ;; esac
-  check "readiness keeps the caller's '$eff_arg' in place" "$(cat "$rl_rec" 2>/dev/null || true)" "${rl_pre}[--model][claude-sonnet-5-5]${want_eff}[--autocompact][200000][-n][PROJ-9999-readiness][load doc and continue]"
+  check "readiness keeps the caller's '$eff_arg' in place" "$(cat "$rl_rec" 2>/dev/null || true)" "${rl_pre}[--model][claude-sonnet-5-5]${want_eff}[--autocompact][auto][-n][PROJ-9999-readiness][load doc and continue]"
 done
 for bad_eff in "--effort max" "--effort=max" "--effort=" "--effort xhighest"; do
   read -r -a eff_words <<< "$bad_eff"

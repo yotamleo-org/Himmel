@@ -77,7 +77,7 @@ test("concurrent feed requests share one report run, and the result is cached", 
   expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test("a failed report is a terminal error, is not cached, and the next request retries it", async () => {
+test("a failed report is a terminal error, is not run again at once, and a refresh retries it", async () => {
   const count = join(mkdtempSync(join(tmpdir(), "cfgui-cnt-")), "n");
   dirs.push(join(count, ".."));
   const { port } = boot({ CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_SLEEP: "5000", STUB_FEED_COUNT: count }, { feedTimeoutMs: 300 });
@@ -85,6 +85,8 @@ test("a failed report is a terminal error, is not cached, and the next request r
   expect(r.status).toBe(502);
   expect((await r.json()).state).toBe("error");
   expect((await feed(port)).status).toBe(502);
+  expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(1);
+  await fetch(`http://127.0.0.1:${port}/api/feed?refresh=1`, { headers: H });
   expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(2);
 });
 
