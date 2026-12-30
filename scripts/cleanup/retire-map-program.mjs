@@ -45,8 +45,8 @@ function without(before) {
 }
 
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
-const files = places.flatMap((place) => (statSync(place, { throwIfNoEntry: false })?.isDirectory()
-  ? ['settings.json', 'settings.local.json'].map((name) => join(place, '.claude', name)) : [place]));
+// a place is a settings file or a project folder; what is not there or cannot be read is passed over below
+const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
 for (const file of new Set([user, ...files])) {
   try {
     if (without(readFileSync(file, 'utf8')) === null) continue;

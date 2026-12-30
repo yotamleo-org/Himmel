@@ -82,6 +82,13 @@ cp "$W/before" "$W/local.json/.claude/settings.local.json"
 out="$(step "$W/local.json")"
 gone "$(file local.json)" && gone "$W/local.json/.claude/settings.local.json" && pass "the project's local settings file is cleaned too" || fail "local settings: $out"
 
+project shut/inner
+project open
+chmod 000 "$W/shut"
+out="$(step "$W/shut/inner" "$W/open")"; rc=$?
+chmod 700 "$W/shut"
+[ "$rc" -eq 0 ] && gone "$(file open)" && pass "a project that cannot be entered does not stop the next one" || fail "shut project: rc=$rc $out"
+
 project held
 cp "$W/before" "$W/one.json"
 sleep 60 & holder=$!
