@@ -50,6 +50,15 @@ test("the chief can end a wait and change owner without moving a ranked line", (
   expect(bind.body.waits).toBe("forever");
 });
 
+test("a line set to a typed wait shows as waiting for it", () => {
+  const { env, lines } = takeOrder("### In front\n| What |\n|---|\n| Bind |\n| Print |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
+  const [bind, print] = work();
+  lines("state", bind.id, "Bind it", "--runs", "merged:PROJ-1");
+  lines("state", print.id, "Print it", "--runs", "word:operator");
+  expect(work().slice(0, 2).map((r) => [r.state, r.body.waits])).toEqual([["waiting", "merged:PROJ-1"], ["waiting", "word:operator"]]);
+});
+
 test("an order in the database keeps the word a chief wrote before the state sentence", () => {
   const { env } = takeOrder("### In front\n| What | State | Owner |\n|---|---|---|\n| Bind | MERGING: two checks left | printer |\n| Print | NOBODY: not begun | - |\n### Behind\n| What |\n|---|\n| Mail |\n");
   const [bind, print] = readDbFacts(env).rows.filter((r) => r.type === "work");

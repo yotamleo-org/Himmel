@@ -131,6 +131,14 @@ test('two competing imports and the real feed leave one order and the independen
   assert.equal(s.rows('log').length, 2);
 });
 
+test('a helper thread id is taken as owner and after ended:', () => {
+  const s = sandbox(), id = 'thread:delegated-task:command%3Amcp%3Aabc-1';
+  s.ok('shift', '--front', 'Bind', '--by', 't', '--why', 'asked', '--owner', id);
+  const [line] = s.rows('list');
+  s.ok('shift', '--behind', line.id, '--by', 't', '--why', 'later', '--runs', `ended:${id}`);
+  assert.deepEqual([s.rows('list')[0].body.owner, s.rows('list')[0].body.runs], [id, `ended:${id}`]);
+});
+
 test('the command still answers when it is run through a symlinked path', () => {
   const s = sandbox();
   const link = path.join(s.root, 'linked');

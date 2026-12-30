@@ -362,6 +362,15 @@ test('an order with skipped numbers, a note under a table and a heading without 
   assert.match(under.stderr, /out of reach/);
 });
 
+test('a typed wait written back into the order is fed as waiting', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md' }),
+    'order.md': '## In front\n\n| What | Runs / waits for |\n|---|---|\n| One | word:ink |\n| Two | merged:PROJ-1 |\n\n## Behind\n\n| What | Runs / waits for |\n|---|---|\n| Three | now |\n' });
+  s.cli('enable');
+  const fed = s.run();
+  assert.equal(fed.status, 0, fed.stderr);
+  assert.deepEqual(s.rows('work').map((r) => [r.state, r.body.waits]), [['waiting', 'word:ink'], ['waiting', 'merged:PROJ-1'], ['running', '']]);
+});
+
 test('a numbered point without a row is refused by its line', () => {
   const point = pilot(WRITTEN.replace('- Drain first.', '1. Drain first.')).change('cutover');
   assert.match(point.stderr, /numbered point without a row at line 3/);
