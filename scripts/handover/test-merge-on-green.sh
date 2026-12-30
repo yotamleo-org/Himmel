@@ -3577,6 +3577,24 @@ TURN_LOCK="$TURN_LOCK" TURN_OUT="$MOG_SUITE_TMP/turn.out" TURN_FLOCK_LIB="$SCRIP
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$MOG_SUITE_TMP/turn.out" ] && break; sleep 0.5; done
 if [ "$(cat "$MOG_SUITE_TMP/turn.out" 2>/dev/null)" = free ]; then pass; else fail "T2: a dead merge process kept the turn while its child ran"; fi
 
+turn_hold_for 4
+(
+    f=""
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+        f=$(pgrep -f 'flock -w 47 9' | head -n 1)
+        [ -z "$f" ] || break
+        sleep 0.2
+    done
+    [ -n "$f" ] || exit 0
+    h=$(ps -o ppid= -p "$f" | tr -d ' ')
+    m=$(ps -o ppid= -p "$h" | tr -d ' ')
+    [ -z "$m" ] || [ "$m" -le 1 ] || kill -9 "$m"
+) &
+turn_killer=$!
+MERGE_TURN_WAIT=47 MERGE_ON_GREEN_FULL_OUTPUT=1 run_mog 137 "T2: the merge process is killed while it waits for the turn"
+wait "$turn_killer" "$TURN_HOLDER" 2>/dev/null
+if ( . "$SCRIPT_DIR/../lib/flock.sh"; exec 4>>"$TURN_LOCK"; himmel_flock -w 5 4 ); then pass; else fail "T2: a merge killed while waiting left the turn held"; fi
+
 tp_readme='[{"filename":"README.md"}]'
 tp_mint 77 "$GO_SHA"
 turn_go() { STUB_PR_FILES_JSON="$tp_readme" tp_run "$@" -- --go "$TP_GO/77.$GO_SHA"; }
@@ -3602,6 +3620,24 @@ STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_LAND_FROM="$turn_land" STUB_LAND_T
     STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 turn_go 17 "T3: a hold label appearing before the retry → exit 17"
 lk_merges 1 "T3: only the refused merge call"
 rm -f "$HOME/.himmel/state/hold-labels"
+turn_unhold="$MOG_SUITE_TMP/turn-unhold.sh"
+cat >"$turn_unhold" <<'EOF'
+#!/usr/bin/env bash
+victim=$(bash "$MOG_VICTIM_SH")
+mine=" " p=$$
+while [ -n "$p" ] && [ "$p" -gt 1 ]; do mine="$mine$p "; p=$(ps -o ppid= -p "$p" | tr -d ' '); done
+for c in $(pgrep -P "$victim"); do
+    case "$mine" in *" $c "*) continue ;; esac
+    case "$(ps -o args= -p "$c")" in *merge-on-green.sh*) kill -9 "$c" ;; esac
+done
+EOF
+STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_ON_CHECKS_CMD="$turn_unhold" \
+    STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 turn_go 31 "T3: the holder is found dead before the retry → exit 31"
+lk_merges 1 "T3: dead holder: only the refused merge call"
+assert_audit_has "T3: the dead holder is audited" "SKIPPED reason=turn-holder-dead"
+STUB_NWO=other/repo STUB_TRUST_LIST_404=1 tp_run 0 "T3: a pull request of another repository → merged"
+turn_checks 2 "T3: another repository always gets the last look"
+
 turn_land="$MOG_SUITE_TMP/turn-land-go"; mkdir -p "$turn_land"
 { cat "$TP_GO/77.$GO_SHA"; echo; } > "$turn_land/77.$GO_SHA"
 STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_LAND_FROM="$turn_land" STUB_LAND_TO="$TP_GO" STUB_LAND_ON_CHECKS=1 \

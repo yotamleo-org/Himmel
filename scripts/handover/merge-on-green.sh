@@ -610,6 +610,9 @@ if ! himmel_repo=$(printenv HIMMEL_REPO | grep .); then
     audit "REFUSED reason=no-anchor selector=${selector:-<cwd-branch>}"
     exit 19
 fi
+_agit() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 git -C "$himmel_repo" "$@"; }
+MOG_ANCHOR_START=""
+[ ! -e "$himmel_repo/.git" ] || MOG_ANCHOR_START=$(_agit rev-parse HEAD) || MOG_ANCHOR_START=""
 CHECK_CI="$himmel_repo/scripts/check-ci.sh"
 if [ ! -r "$CHECK_CI" ]; then
     echo "merge-on-green: HIMMEL_REPO=$himmel_repo does not resolve to a readable scripts/check-ci.sh ($CHECK_CI) — refusing. Point HIMMEL_REPO at the primary himmel checkout." >&2
@@ -636,20 +639,20 @@ _status_event() {
     bash "$himmel_repo/scripts/handover/chief-kit/worker-jira-status.sh" "$1" --event "$2" --pr "$3" ${4:+--head "$4"} \
         ${nwo:+--repo "$nwo"} >/dev/null 2>&1 || true
 }
-_agit() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 git -C "$himmel_repo" "$@"; }
-MOG_ANCHOR_START=""
-[ ! -e "$himmel_repo/.git" ] || MOG_ANCHOR_START=$(_agit rev-parse HEAD) || MOG_ANCHOR_START=""
-
 MOG_TURN_PID=""
 MOG_TURN_WAITED=0
 _turn_later() {
     echo "merge-on-green: not merging PR #$pr_num now: $1. Nothing was judged; run it again." >&2
     audit "SKIPPED reason=$2 repo=$nwo pr=#$pr_num sha=$sha"
+    if [ -n "${MERGE_INTENT_KEY:-}" ]; then
+        _merge_not_merged_row restart-turn
+        _restart_row turn-later
+    fi
     exit 31
 }
 _turn_take() {
     local dir lock word="" bound="${MERGE_TURN_WAIT:-600}"
-    case "$bound" in ''|*[!0-9]*) bound=600 ;; esac
+    case "$bound" in [1-9]|[1-9][0-9]|[1-5][0-9][0-9]|600) ;; *) bound=600 ;; esac
     if [ -z "${HOME:-}" ] || ! mkdir -p "$HOME/.himmel/state" 2>/dev/null; then
         echo "merge-on-green: no state directory for the merge turn (HOME) — refusing." >&2
         audit "SKIPPED reason=turn-no-state repo=$nwo pr=#$pr_num sha=$sha"
@@ -1538,8 +1541,11 @@ case "$trust_out" in
 esac
 
 _turn_after_wait() {
-    local tip="" moved=0 names list state="" i look_rc=0
-    if [ -e "$himmel_repo/.git" ] && _agit config --get remote.origin.url >/dev/null 2>&1; then
+    local tip="" moved=0 foreign=0 url="" names list state="" i look_rc=0
+    if [ -e "$himmel_repo/.git" ] && url=$(_agit config --get remote.origin.url); then
+        url=${url%/}
+        url=$(printf '%s' "${url%.git}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") ;; *) foreign=1 ;; esac
         tip=$(_agit ls-remote origin HEAD) || tip=""
         tip=${tip%%$'\t'*}
         [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
@@ -1548,7 +1554,7 @@ _turn_after_wait() {
             moved=1
         fi
     fi
-    [ "$MOG_TURN_WAITED" -eq 1 ] || [ "$moved" -eq 1 ] || return 0
+    [ "$MOG_TURN_WAITED" -eq 1 ] || [ "$moved" -eq 1 ] || [ "$foreign" -eq 1 ] || return 0
     if [ "$moved" -eq 1 ]; then
         _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
             || _turn_later "the anchor cannot be fast-forwarded to main" turn-ff-failed
