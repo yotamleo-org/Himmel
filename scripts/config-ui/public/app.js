@@ -6,6 +6,7 @@ import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, se
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
+import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
@@ -113,6 +114,8 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let judgesModel = null, judgesGen = 0;
+const judgesView = { err: false, open: new Set(), texts: new Map() };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
@@ -124,6 +127,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -761,6 +765,37 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+async function loadJudges() {
+  const gen = ++judgesGen;
+  try {
+    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== judgesGen) return;
+    judgesModel = m; judgesView.err = false;
+    judgesView.texts.clear();
+    for (const id of judgesView.open) void loadPaper(id);
+  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
+  if (currentPage.id === "judges") paint();
+}
+async function loadPaper(id) {
+  let text = null;
+  try {
+    const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.ok) text = (await r.json()).text;
+  } catch (_) {}
+  if (text !== null) judgesView.texts.set(id, text);
+  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  if (pre) pre.textContent = text ?? "The paper could not be read.";
+}
+document.addEventListener("toggle", (e) => {
+  const id = e.target.dataset && e.target.dataset.paper;
+  if (!id) return;
+  if (!e.target.open) { judgesView.open.delete(id); return; }
+  judgesView.open.add(id);
+  if (judgesView.texts.has(id)) e.target.querySelector("pre").textContent = judgesView.texts.get(id);
+  else void loadPaper(id);
+}, true);
 function costMount() {
   const main = $("#main");
   sizeBars(main);
