@@ -44,14 +44,16 @@ git init -q -b main "$repo"
 echo one > "$repo/a"; g add a; g commit -qm one
 g switch -qc squashed; echo two > "$repo/b"; g add b; g commit -qm two; squashed="$(g rev-parse HEAD)"
 g switch -q main; echo two > "$repo/b"; g add b; g commit -qm squash
+g switch -qc moved; echo four > "$repo/d"; g add d; g commit -qm four; moved="$(g rev-parse HEAD)"
+g switch -q main; echo five > "$repo/d"; g add d; g commit -qm five
 g switch -qc lost; echo three > "$repo/c"; g add c; g commit -qm three; lost="$(g rev-parse HEAD)"
 g switch -q main
 base="$(g rev-parse HEAD)"
 g update-ref refs/remotes/origin/main "$base"
 
 pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","comments":{"nodes":[%s]}}' "$1" "$1" "$1" "$2"; }
-say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s"}}' "$1" "$2" "$3"; }
-printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
+say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s","login":"%s"}}' "$1" "$2" "$3" "${4:-made}"; }
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(pr 11 '')" \
     "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
     "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
@@ -59,12 +61,15 @@ printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]
     "$(pr 15 "$(say 'Superseded by #9' 2026-03-02T11:59:00Z User)")" \
     "$(pr 16 "$(say 'Closed without a merge: by an app' 2026-03-02T12:00:00Z Bot)")" \
     "$(pr 17 "$(say 'a word much later' 2026-03-09T12:00:00Z User)")" \
-    "$(pr 18 "$(say 'Closed without a merge: of an earlier close' 2026-02-20T12:00:00Z Bot)")" > "$tmp/closed.json"
+    "$(pr 18 "$(say 'Closed without a merge: of an earlier close' 2026-02-20T12:00:00Z Bot)")" \
+    "$(pr 19 "$(say 'This is up to date now' 2026-03-02T11:59:00Z Bot dependabot)")" \
+    "$(pr 20 "$(say 'Superseded by #9' 2026-03-02T10:30:00Z User)")" > "$tmp/closed.json"
 ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"open":{"totalCount":%s},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "${4:-0}" "$3"; }
-printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
+printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(ref main "$base" '')" \
     "$(ref squashed "$squashed" '{"number":3,"state":"MERGED"}')" \
     "$(ref lost "$lost" '')" \
+    "$(ref moved "$moved" '')" \
     "$(ref in-review "$lost" '{"number":4,"state":"OPEN"}' 1)" \
     "$(ref long-lived "$lost" '{"number":2,"state":"MERGED"}' 1)" \
     "$(ref 'a|b' "$lost" '')" \
@@ -77,6 +82,9 @@ has "a bot's words are no reason" "$out" "| #13 |"
 has "a comment from long before the close is no reason" "$out" "| #14 |"
 lacks "a word at the close counts" "$out" "| #15 |"
 has "squashed work reads as on main" "$out" "| squashed | merged #3 | Made | 2026-03-01 ${squashed:0:10} | yes, merging changes nothing |"
+lacks "dependabot's closing words are a reason" "$out" "| #19 |"
+lacks "a named successor counts whenever it was said" "$out" "| #20 |"
+has "a conflict does not say the work is missing" "$out" "| moved | never opened | Made | 2026-03-01 ${moved:0:10} | unknown, conflicts with main |"
 has "work that is not on main" "$out" "| lost | never opened | Made | 2026-03-01 ${lost:0:10} | no, 1 file(s) differ |"
 has "a commit that is not here is not guessed" "$out" "| away | closed #5 | Made | 2026-03-01 0000000000 | unknown, commit not fetched |"
 lacks "a branch with an open pull request is not left over" "$out" "| in-review |"
