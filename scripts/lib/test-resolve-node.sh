@@ -41,6 +41,16 @@ else
     fail "PATH priority: rc=$rc out='$out' (want $tmp/chosen-on-path/node)"
 fi
 rm -rf "$tmp"
+echo "== resolve_node: a node inside the project folder ranks last =="
+tmp="$(mktemp -d)" || exit 1
+make_fake_node "$tmp/project/bin"
+make_fake_node "$tmp/tools"
+for row in "$tmp/project/bin:$tmp/tools|$tmp/tools/node" "$tmp/project/bin|$tmp/project/bin/node"; do
+    dirs="${row%|*}" want="${row#*|}"
+    out="$(PATH="$dirs:$UTILS_DIR" CLAUDE_PROJECT_DIR="$tmp/project" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" resolve_node)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "$want" ]; then pass "project folder on PATH -> '$out'"; else fail "project folder on PATH: rc=$rc out='$out' (want $want)"; fi
+done
+rm -rf "$tmp"
 if [ "${1:-}" = --posix-defaults-only ]; then
     [ "$failures" -eq 0 ] || exit 1
     echo "ALL PASS (POSIX defaults)"

@@ -573,6 +573,25 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("the nightly audit line shows its count under Fleet health and nothing from the report", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => {
+    scratchDir = dir;
+    const nightly = join(dir, "home", ".himmel", "state", "station-checks", "nightly");
+    mkdirSync(nightly, { recursive: true });
+    writeFileSync(join(nightly, "dropped-work.json"), JSON.stringify({ state: "found", count: 2, complete: Math.floor(Date.now() / 1000), report: "private-name" }));
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  await page.goto(`${h.url}&page=status`);
+  await expect(status(page)).toHaveAttribute("data-ready", "true");
+  await openHealth(page);
+  const line = page.locator('[data-note="audit-dropped-work"]');
+  await expect(line).toContainText("Dropped work — 2 items need review");
+  await expect(line).not.toContainText("private-name");
+  expect(problems).toEqual([]);
+});
+
 test("13824: of one live and three dead notices Needs you shows the live one, and the list is not called incomplete", async ({ page }) => {
   await open(page, "jira");
   const row = (id: string, x: object) => JSON.stringify({ op: "add", id, ...READY, text: id, ...x }) + "\n";
@@ -669,6 +688,13 @@ test("lines placed with the shift command stand in front, behind and parked", as
   expect(problems).toEqual([]);
 });
 
+/** A load draws the page more than once and each draw replaces every node: a picture of one box waits until the reads have ended. */
+async function settled(page: Page) {
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await expect(page.locator('[data-source="github"], [data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
+  await page.waitForLoadState("networkidle");
+}
+
 test("the next chief sees the same ranked work after two feeds and a return to the file", async ({ page }) => {
   await open(page, "populated");
   const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
@@ -690,6 +716,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const box = page.locator(".w21-order");
   const check = async (first: string) => {
     await page.reload();
+    await settled(page);
     await expect(box.locator("li b")).toHaveText([first, "Read the log", "Read the notes"]);
     await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
     await expect(box).not.toContainText("private/PROJ-9.md");
@@ -710,6 +737,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const exported = readFileSync(file, "utf8");
   writeFileSync(file, exported.replace("| 1 | Print the month", "| 9 | Print the month"));
   await page.reload();
+  await settled(page);
   await expect(box).toContainText("The record of this order could not be read.");
   await expect(stage(page, "todo")).toHaveText("3");
   await expect(page.locator('[data-source="db"]')).toHaveCount(0);
@@ -749,5 +777,76 @@ test("a reload keeps the version, and a ticket of another version gets its short
   await expect(page.locator(".w21-ladder")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Share a calendar");
   expect(await page.evaluate(() => location.hash)).toContain("v=v1.9.2");
+  expect(problems).toEqual([]);
+});
+
+test("the ticket page shows recorded test runs per ticket and says not proven when none exist", async ({ page }) => {
+  const problems: string[] = [];
+  const { openWriter, transact } = await import(join(__dirname, "../../../state/db.mjs"));
+  const HEAD = "a".repeat(40), SHA_B = "b".repeat(40), LOG_SUM = "c".repeat(64);
+  const isSignIn = (url: string) => url.endsWith("/api/fleet-token");
+  page.on("console", (m) => { if (m.type() === "error" && !isSignIn(m.location().url)) problems.push(`console: ${m.text()}`); });
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+
+  h = await boot({}, {
+    seedState: (dir) => {
+      const seeded = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
+      const db = openWriter(seeded.dbPath);
+      try {
+        transact(db, (tx: any) => {
+          const r1 = tx.append({
+            kind: "row.open", subject: "r-901", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: "row-r-901-0-open",
+            body: {
+              id: "r-901", type: "run",
+              data: {
+                run_id: "run-clean", ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1",
+                started: "2026-12-25T11:00:00.000Z", ended: "2026-12-25T11:02:00.000Z", rc: 0,
+                suites: ["scripts/state/test-state-rows.sh"], results: { "scripts/state/test-state-rows.sh": "PASS" },
+                sha256: LOG_SUM, for: "builder: clean run",
+              },
+            },
+          });
+          tx.append({
+            kind: "row.set", subject: "r-901", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: `row-r-901-${r1.id}-green`,
+            body: { id: "r-901", prev: r1.id, state: "green" },
+          });
+          const r2 = tx.append({
+            kind: "row.open", subject: "r-902", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: "row-r-902-0-open",
+            body: {
+              id: "r-902", type: "run",
+              data: {
+                run_id: "run-dirty-red", ticket: "PROJ-1", commit: SHA_B, dirty: true, place: "vm-2",
+                started: "2026-12-25T10:00:00.000Z", ended: "2026-12-25T10:03:00.000Z", rc: 1,
+                suites: ["scripts/state/test-state-rows.sh"], results: { "scripts/state/test-state-rows.sh": "FAIL" },
+                sha256: LOG_SUM, for: "builder: red trial",
+              },
+            },
+          });
+          tx.append({
+            kind: "row.set", subject: "r-902", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: `row-r-902-${r2.id}-red`,
+            body: { id: "r-902", prev: r2.id, state: "red" },
+          });
+        }, { rows: true });
+      } finally { db.close(); }
+      return seeded.env;
+    },
+  });
+
+  await page.goto(`${h.url}&page=status`);
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => { location.hash = "#/status?t=PROJ-1"; });
+  const pane = page.locator('[data-pane="runs"]');
+  await expect(pane).toBeVisible();
+  await expect(pane.locator('[data-run="run-clean"]')).toContainText("Proven green");
+  await expect(pane.locator('[data-run="run-clean"]')).toContainText("1/1 passed");
+  await expect(pane.locator('[data-run="run-dirty-red"]')).toContainText("Red");
+  await expect(pane.locator('[data-run="run-dirty-red"]')).toContainText("uncommitted or patch");
+
+  await page.evaluate(() => { location.hash = "#/status?t=PROJ-2"; });
+  await expect(page.locator('[data-pane="runs"]')).toContainText("No test runs recorded — not proven.");
   expect(problems).toEqual([]);
 });
