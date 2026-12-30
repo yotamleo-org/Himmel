@@ -7,7 +7,6 @@ lanes-and-trust-suites
 leak-classes
 lint
 node-suites (bitbucket)
-node-suites (ci-orchestrator)
 node-suites (himmel-run)
 node-suites (jira)
 secret-scan
