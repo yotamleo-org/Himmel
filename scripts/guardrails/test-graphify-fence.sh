@@ -1988,6 +1988,11 @@ run_fence deny no "$RW/himmelco" "L18 a vault set through a link is the vault by
     "graphify update $RW/himmelco/inner-vault/n.md" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phicfg" LUNA_VAULT_PATH="$RW/inner-link"
 mkdir -p "$RW/vault2/private"; : > "$RW/vault2/private/x.md"; ln -s "$RW/vault2/private" "$RW/vault2/Clippings"
 ar_classify "$RW/vault2/Clippings" LUNA_VAULT_PATH="$RW/vault2"; ar_row "L20 a clippings folder that leads to a private one is private" luna-personal 0
+mkdir -p "$RW/himmelco/p/q" "$RW/out21/inner" "$RW/out21/p"
+: > "$RW/himmelco/p/.salus"; : > "$RW/himmelco/p/q/x.md"
+ln -s "$RW/out21/inner" "$RW/himmelco/hop"; ln -s "$RW/himmelco/p/q" "$RW/out21/p/q"
+run_fence deny no "$RW/himmelco" "L21 a folder named with .. is judged where it leads" \
+    "graphify update $RW/himmelco/hop/../p/q/x.md" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phicfg"
 L19_WORDS="$(printf 'why %.0s' {1..3000})"
 L19_T0="$(timer_start)"
 run_fence deny no "$HIMMEL" "L19 a long question before a refused folder is still refused" \
