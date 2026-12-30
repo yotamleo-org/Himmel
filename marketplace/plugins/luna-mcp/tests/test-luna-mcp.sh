@@ -64,7 +64,11 @@ for d in src tests systemd; do
   if [ -n "$(find "$HERE/$d" -type f -print -quit 2>/dev/null)" ]; then pass "$d/ has files to scan"; else fail "$d/ is empty"; fi
 done
 
-SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts"
+SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
+
+if [ "$(uname -s)" = Linux ]; then
+  if command -v gitleaks >/dev/null 2>&1; then pass "gitleaks is available for the secret scan"; else fail "gitleaks is not on PATH"; fi
+fi
 
 ts_files() { (cd "$1" && for f in *.ts; do [ -e "$f" ] && [ "$f" != helpers.ts ] && printf '%s\n' "$f"; done | sort); }
 suites_match() { [ "$(ts_files "$1")" = "$(printf '%s\n' "$SUITES" | tr ' ' '\n' | sort)" ]; }
@@ -77,9 +81,6 @@ if suites_match "$tmp/stray"; then pass "control: a complete suite directory mat
 if suites_match "$tmp/stray"; then fail "control: a stray test file outside the glob was not detected"; else pass "control: a stray test file outside the glob is detected"; fi
 if suites_match "$HERE/tests"; then pass "tests/ holds exactly the listed suites, so dist/tests/*.test.js runs all of them"; else fail "tests/ and the suite list differ"; fi
 
-plugin_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/.claude-plugin/plugin.json" | head -1 | cut -d'"' -f4)
-package_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/package.json" | head -1 | cut -d'"' -f4)
-if [ -n "$plugin_version" ] && [ "$plugin_version" = "$package_version" ]; then pass "plugin.json and package.json share version $plugin_version"; else fail "versions differ: plugin '$plugin_version' package '$package_version'"; fi
 if grep -qE '"name"[[:space:]]*:[[:space:]]*"luna-mcp"' "$HERE/.claude-plugin/plugin.json"; then pass "plugin.json names luna-mcp"; else fail "plugin.json does not name luna-mcp"; fi
 
 pin() { grep -qE "\"$1\"[[:space:]]*:[[:space:]]*\"$2\"" "$HERE/package.json"; }
@@ -135,6 +136,20 @@ esac
 for doc in 'luna-mcp-keys' 'luna-mcp-audit' 'systemctl --user' '/luna/health' 'LUNA_MCP_PUBLIC_URL' 'HIMMEL_REPO' 'QMD_HTTP_TOKEN_FILE' 'LUNA_MCP_KEYS_FILE' 'LUNA_MCP_AUDIT_FILE' 'QMD_CONFIG_FILE'; do
   if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
 done
+
+line='InaccessiblePaths=-%t/bus -%t/systemd -%h/.ssh'
+if grep -qxF -- "$line" "$unit"; then pass "unit sets $line"; else fail "unit lacks $line"; fi
+if [ "$(grep '^ReadWritePaths=' "$unit")" = 'ReadWritePaths=%h/.local/state/himmel' ]; then pass "unit leaves only the himmel state folder writable"; else fail "unit opens another writable path"; fi
+
+GIT_RE="[\"'\`]git([\"'\` ]|\$)"
+printf 'execFile("git", ["status"]);\n' > "$planted/git.ts"
+expect_hit "a git command" "$planted/git.ts" "$GIT_RE"
+check_none "the service runs no git" "$GIT_RE" "$HERE/src/server.ts" "$HERE/src/core" "$HERE/src/outbox.ts" "$HERE/src/write-policy.ts" "$HERE/src/note-edit.ts" "$HERE/src/egress.ts"
+
+for doc in 'LUNA_MCP_OUTBOX_DIR' 'LUNA_LAND_DIR' 'create_note' 'replace_note' 'edit_note' 'replace_section' 'append_note' 'set_frontmatter' 'move_note' 'list_writes' 'keys -- grant' 'keys -- ungrant' '--write luna' 'luna-mcp-write' 'landing job' 'gitleaks'; do
+  if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
+done
+check_none "nothing still calls the service read-only" 'A read-only MCP|read-only QMD|Read-only HTTPS' "$HERE/README.md" "$HERE/systemd" "$HERE/.claude-plugin/plugin.json"
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"

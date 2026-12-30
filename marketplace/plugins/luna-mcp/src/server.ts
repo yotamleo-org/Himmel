@@ -5,11 +5,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
-import pkg from "../package.json" with { type: "json" };
+import manifest from "../.claude-plugin/plugin.json" with { type: "json" };
 import { createAudit, defaultAuditFile, type Audit, type AuditInput } from "./audit.js";
-import { bearerGate, checkHostAndOrigin, defaultKeysFile, KeyStore, principalFrom, type AuthTrace, type Principal } from "./auth.js";
+import { bearerGate, canWrite, checkHostAndOrigin, defaultKeysFile, KeyStore, principalFrom, WRITABLE_COLLECTION, type AuthTrace, type Principal } from "./auth.js";
 import { dispatch, fail, type DispatchResult } from "./core/dispatch.js";
 import { OPERATIONS } from "./core/operations.js";
+import { WRITE_OPERATIONS, WRITES_PER_MINUTE } from "./core/write-ops.js";
+import { createOutbox, type Outbox } from "./outbox.js";
+import { createSecretScan, type SecretScan } from "./write-policy.js";
 import { createEgress, PURPOSE, type Egress } from "./egress.js";
 import { createQmdProxy, RateLimiter, type QmdProxy } from "./qmd-proxy.js";
 import { isolatedCollections, loadNamedIndexes } from "./indexes.js";
@@ -28,6 +31,10 @@ export interface AppDeps {
   limiter: RateLimiter;
   newReqId: () => string;
   version: string;
+  outbox: Outbox;
+  scan: SecretScan;
+  writeLimiter: RateLimiter;
+  now: () => number;
 }
 
 export interface App {
@@ -46,6 +53,8 @@ export interface Config {
   port: number;
   searchPerMinute: number;
   searchTimeoutMs: number;
+  outboxDir: string;
+  landDir: string;
 }
 
 export class ConfigError extends Error {}
@@ -57,6 +66,7 @@ const OP_NAME = /^[A-Za-z0-9_]{1,64}$/;
 const SAFE_TOOL = /^[a-z_]{1,32}$/;
 const TOOL_LABEL = /^[A-Za-z0-9_/.-]{1,64}$/;
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_WRITE_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 
 const json = (status: number, body: unknown, extra: Record<string, string> = {}): Response =>
@@ -157,13 +167,15 @@ export function createApp(deps: AppDeps): App {
     return json(status, { ok: false, error: { code, message } });
   };
 
-  const dispatchDeps = { roots: deps.roots, egress: deps.egress, qmd: deps.qmd, isolated: deps.isolated ?? new Map<string, QmdProxy>(), limiter: deps.limiter, audit: deps.audit };
+  const dispatchDeps = { roots: deps.roots, egress: deps.egress, qmd: deps.qmd, isolated: deps.isolated ?? new Map<string, QmdProxy>(), limiter: deps.limiter, audit: deps.audit, outbox: deps.outbox, scan: deps.scan, writeLimiter: deps.writeLimiter, now: deps.now };
+  const bodyLimit = (principal: Principal): number => (canWrite(principal, WRITABLE_COLLECTION) ? MAX_WRITE_BODY_BYTES : MAX_BODY_BYTES);
 
   const factory = ({ authInfo }: { authInfo?: AuthInfo }): McpServer => {
     const principal: Principal | null = authInfo ? principalFrom(authInfo) : null;
     const tracker = authInfo?.extra?.["tracker"] as McpTracker | undefined;
     const server = new McpServer({ name: "luna-mcp", version: deps.version });
-    for (const op of OPERATIONS) {
+    const writes = principal && canWrite(principal, WRITABLE_COLLECTION) ? WRITE_OPERATIONS : [];
+    for (const op of [...OPERATIONS, ...writes]) {
       for (const name of [op.name, ...op.aliases]) {
         server.registerTool(name, { description: op.description, inputSchema: op.input }, async (args: unknown) => {
           if (tracker) tracker.dispatched++;
@@ -175,7 +187,7 @@ export function createApp(deps: AppDeps): App {
     }
     return server;
   };
-  const mcp = createMcpHandler(factory, { maxRequestBodySize: MAX_BODY_BYTES });
+  const mcp = createMcpHandler(factory, { maxRequestBodySize: MAX_WRITE_BODY_BYTES });
 
   async function authenticate(req: Request, reqId: string, tool: string): Promise<{ info: AuthInfo } | { refusal: Response }> {
     const trace: AuthTrace = {};
@@ -190,7 +202,7 @@ export function createApp(deps: AppDeps): App {
   async function handleMcp(req: Request, reqId: string, info: AuthInfo): Promise<Response> {
     const principal = principalFrom(info);
     if (contentTypeOf(req) !== "application/json") return refuse(principal, reqId, "mcp", 415, "unsupported_media_type", "send application/json", "unsupported-media-type");
-    const text = await readLimited(req, MAX_BODY_BYTES);
+    const text = await readLimited(req, bodyLimit(principal));
     if (text === null) return refuse(principal, reqId, "mcp", 413, "payload_too_large", "request body too large", "payload-too-large");
     let message: unknown;
     try {
@@ -261,7 +273,7 @@ export function createApp(deps: AppDeps): App {
       if ("refusal" in auth) return auth.refusal;
       const principal = principalFrom(auth.info);
       if (contentTypeOf(req) !== "application/json") return refuse(principal, reqId, tool, 415, "unsupported_media_type", "send application/json", "unsupported-media-type");
-      const text = await readLimited(req, MAX_BODY_BYTES);
+      const text = await readLimited(req, bodyLimit(principal));
       if (text === null) return refuse(principal, reqId, tool, 413, "payload_too_large", "request body too large", "payload-too-large");
       let args: unknown;
       try {
@@ -332,6 +344,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: positiveInt(env, "LUNA_MCP_PORT", 8190, 0, 65535),
     searchPerMinute: positiveInt(env, "LUNA_MCP_SEARCH_RATE_PER_MIN", 10, 1, 600),
     searchTimeoutMs: positiveInt(env, "LUNA_MCP_SEARCH_TIMEOUT_MS", 45000, 100, 120000),
+    outboxDir: env["LUNA_MCP_OUTBOX_DIR"] || join(env["XDG_STATE_HOME"] || join(env["HOME"] || homedir(), ".local", "state"), "himmel", "luna-mcp-outbox"),
+    landDir: env["LUNA_LAND_DIR"] || join(env["XDG_DATA_HOME"] || join(env["HOME"] || homedir(), ".local", "share"), "himmel-luna-land"),
   };
 }
 
@@ -389,7 +403,11 @@ export async function startServer(env: NodeJS.ProcessEnv): Promise<{ port: numbe
     roots,
     limiter: new RateLimiter(config.searchPerMinute, 60_000, Date.now),
     newReqId: randomUUID,
-    version: pkg.version,
+    version: manifest.version,
+    outbox: createOutbox(config.outboxDir, join(config.landDir, "states.json"), Date.now),
+    scan: createSecretScan(join(roots.get(WRITABLE_COLLECTION) ?? config.landDir, ".gitleaks.toml")),
+    writeLimiter: new RateLimiter(WRITES_PER_MINUTE, 60_000, Date.now),
+    now: Date.now,
   });
   const badRequest = (res: ServerResponse, message: string): void => {
     res.writeHead(400, { "content-type": "application/json" });

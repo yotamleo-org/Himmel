@@ -119,6 +119,20 @@ test('non-Windows resolver preserves PATH order before system fallbacks', () => 
   assert.equal(resolved, '/opt/homebrew/bin/bash');
 });
 
+test('a Bash inside the project folder ranks after every other candidate', () => {
+  const env = { PATH: 'bin:/w/proj/bin:/opt/tools', CLAUDE_PROJECT_DIR: '/w/proj', HOME: '/h/me' };
+  const pick = (usable) => resolveBash({ platform: 'linux', env, isUsable: (candidate) => usable.includes(candidate) });
+  assert.equal(pick(['bin/bash', '/w/proj/bin/bash', '/opt/tools/bash']), '/opt/tools/bash');
+  assert.equal(pick(['/w/proj/bin/bash', '/bin/bash']), '/bin/bash');
+  assert.equal(pick(['/w/proj/bin/bash']), '/w/proj/bin/bash');
+  const home = resolveBash({
+    platform: 'linux',
+    env: { PATH: '/h/me/bin', CLAUDE_PROJECT_DIR: '/h', HOME: '/h/me' },
+    isUsable: (candidate) => candidate === '/h/me/bin/bash' || candidate === '/bin/bash',
+  });
+  assert.equal(home, '/h/me/bin/bash');
+});
+
 test('current platform resolves a concrete Bash executable', () => {
   const resolved = resolveBash();
   assert.ok(resolved);
@@ -3137,7 +3151,7 @@ function collectChainCommandStrings(node, out) {
 function extractNonLifecycleChainMembers(command) {
   const idx = command.indexOf('--chain');
   if (idx === -1) return [];
-  const chainPart = command.slice(idx);
+  const chainPart = command.slice(idx).split("; fi'")[0];
   if (chainPart.startsWith('--chain --lifecycle')) return [];
   const members = [];
   for (const m of chainPart.matchAll(/([A-Za-z0-9_.-]+\.sh)(?![A-Za-z0-9_.-])/g)) {
@@ -3145,6 +3159,11 @@ function extractNonLifecycleChainMembers(command) {
   }
   return members;
 }
+
+test('a wrapped entry names its chain members, and nothing the entry line says after the wrapped command', () => {
+  const wrapped = `sh entry.sh 'if x; then node run --chain "d/a.sh"; else node run --chain "d/b.sh"; fi' || echo "restore entry.sh"`;
+  assert.deepEqual(extractNonLifecycleChainMembers(wrapped), ['a.sh', 'b.sh']);
+});
 
 function enumerateNonLifecycleChainMembers(files) {
   const members = new Set();
