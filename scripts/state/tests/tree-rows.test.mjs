@@ -258,7 +258,7 @@ test('T15 a squash-merged pull request counts as merged, also once the name is g
   s.pass();
   assert.deepEqual([s.branch('p').state, s.branch('p').body.pr], ['pr', '3']);
   const db = D.openWriter(s.dbPath);
-  D.transact(db, (tx) => tx.append({ kind: 'merge.recorded', subject: 'PROJ-1', actor: 'f', actor_role: 'system', trust: 'exec', body: { repo: 'o/r', number: 3, ticket: 'PROJ-1', sha: '1'.repeat(40), contract: 'x' } }), { rows: true });
+  D.transact(db, (tx) => tx.append({ kind: 'merge.recorded', subject: 'PROJ-1', actor: 'f', actor_role: 'system', trust: 'exec', body: { repo: 'o/r', number: 3, ticket: 'PROJ-1', sha: '1'.repeat(40), contract: 'no' } }), { rows: true });
   db.close();
   feed('r3', 3, 'pr.gone', {});
   s.git('branch', '-q', '-D', 'p');
