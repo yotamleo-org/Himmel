@@ -17,7 +17,6 @@ internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
 internals/harness-compat.md
-internals/testing.md
 internals/lane-calibration.md
 evals/review-panel.md
 '
