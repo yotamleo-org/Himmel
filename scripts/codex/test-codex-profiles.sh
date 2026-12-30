@@ -606,6 +606,24 @@ expect_fail "an unresolved required skill stops apply" env T3_CP_REGISTRY="$T/re
 out="$(T3_CP_REGISTRY="$T/require.json" bash "$FCP" --check 2>&1)"; rc=$?
 expect_eq "6 an installed role with an unresolved requirement exits 2" "$rc" 2
 expect_ok "6 installed check names the unresolved requirement" grep -qF "required skill 'absent'" <<<"$out"
+jq '.profiles.auditor.expectedSkills = ["a1", "taste-skill"] |
+    .profiles.other = {fromProfiles:["auditor"],resolve:"role",skillAllow:["a1"],expectedSkills:["a1"]}' "$T/generated.json" > "$T/expected.json"
+export T3_CP_REGISTRY="$T/expected.json"
+mv "$T/plug/c" "$T/away"
+out="$(bash "$FCP" --check 2>/dev/null)"; rc=$?
+expect_eq "a removed plugin leaves only its role unready" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill (install the plugin that supplies them)
+OK codex_other'
+out="$(bash "$FCP" --apply 2>&1)"; rc=$?
+expect_eq "an incomplete role does not prevent installing available skills" "$rc" 0
+expect_ok "apply warns which role and skill are missing" grep -qF "profile 'auditor': missing expected skills: taste-skill" <<<"$out"
+out="$(bash "$FCP" --check --profile auditor 2>/dev/null)"; rc=$?
+expect_eq "the selected incomplete role stays unready after apply" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill (install the plugin that supplies them)'
+expect_fail "an incomplete role cannot generate launch arguments" bash "$FCP" --instance auditor
+expect_ok "the other role can generate launch arguments" bash "$FCP" --instance other
+mv "$T/away" "$T/plug/c"
+expect_ok "restoring the plugin restores the missing skill" bash "$FCP" --apply
+expect_ok "both roles are ready with the plugin" bash "$FCP" --check
+export T3_CP_REGISTRY="$T/generated.json"
 cached="$HIMMEL_AGY_SKILL_CACHE"
 fresh
 export HIMMEL_AGY_SKILL_CACHE="$cached"
