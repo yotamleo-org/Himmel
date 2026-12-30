@@ -2659,7 +2659,7 @@ _c45_refresh() {
     if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$ref" ]; then ref="$idx-wal"; fi
     mt="$(stat -c %Y "$ref" 2>/dev/null || stat -f %m "$ref" 2>/dev/null)" || return 0
     [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
-    status="$(bash "$REPO_ROOT/scripts/luna/qmd-cadence.sh" status 2>/dev/null)" || {
+    status="$(bash "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/qmd-cadence.sh" status 2>/dev/null)" || {
         emit INFO C45-qmd-refresh "could not read the qmd refresh schedule" "bash scripts/luna/qmd-cadence.sh status"
         return 0
     }
