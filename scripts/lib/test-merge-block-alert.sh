@@ -889,6 +889,42 @@ HIMMEL_CONSOLE_LEG=1 MERGE_WATCH_POST_GO=1 run_watch_alert "$CASE" --red octo/de
 run_alert "$CASE" octo/demo 42 "$h" 'required check never reported (check-ci exit 5)'
 eq "T3: an exit-5 report for a watched head does not send another alert" '1 0' "$(count "$CASE/bun.log") $(count "$CASE/alerts.log")"
 
+t3_case t3-watch-then-merge
+HIMMEL_CONSOLE_LEG=1 MERGE_WATCH_POST_GO=1 MBA_T3_RC=1 run_watch_alert "$CASE" --red octo/demo 42 "$h" 'a check failed'
+MBA_T3_RC=1 run_alert "$CASE" octo/demo 42 "$h" 'the merge was refused'
+eq "T3: an unconfirmed watch send and a later merge block page the operator once" 1 "$(count "$CASE/alerts.log")"
+
+t3_case t3-bun-off-path
+mkdir -p "$CASE/home/.bun/bin" "$CASE/tools"
+ln -s "$TMP/bin/bun" "$CASE/home/.bun/bin/bun"
+for tool in bash cat dirname uname git realpath getent cut id; do
+    found=$(PATH=/usr/bin:/bin command -v "$tool") && ln -s "$found" "$CASE/tools/$tool"
+done
+rc=0
+# shellcheck disable=SC1090,SC2030,SC2031  # each case keeps its environment to itself
+( . "$LIB"; unset MERGE_WATCH_ALERT_BRIDGE_ROOT
+  export HOME="$CASE/home" PATH="$CASE/tools" BRIDGE_ROOT="$CASE/bridge" BUN_LOG="$CASE/bun.log"
+  chief_alert_t3 'from a timer' ) || rc=$?
+eq "T3: bun found only under the home directory still reaches the chief" '0 from a timer' "$rc $(cat "$CASE/bun.log")"
+
+t3_case t3-hermetic
+mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
+printf '{}\n' > "$CASE/home/.claude/handover/bridge/consoles/live-chief.json"
+rc=0
+# shellcheck disable=SC1090,SC2030,SC2031  # each case keeps its environment to itself
+( . "$LIB"; unset MERGE_WATCH_ALERT_BRIDGE_ROOT BRIDGE_ROOT HIMMEL_TEST_FIXTURE
+  export HOME="$CASE/home" BUN_LOG="$CASE/bun.log"
+  chief_alert_t3 'from a suite' ) || rc=$?
+eq "T3: a suite with a stub sender and no bridge root never reaches the home bridge" '3 0' "$rc $(count "$CASE/bun.log")"
+
+if [ "$(uname -s)" = Linux ]; then
+    t3_case t3-refused
+    HIMMEL_TEST_FIXTURE=1 HIMMEL_REAL_STATE_ASSUME_STATION=1 HIMMEL_REAL_STATE_EXTRA_ROOTS="$CASE/bridge" \
+        run_alert "$CASE" octo/demo 42 "$h" 'refused'
+    eq "T3: a refused test sends nothing and leaves no lock file" '0 0' \
+        "$(count "$CASE/bun.log") $(find "$CASE/sentinels" -name '*.t3-lock*' 2>/dev/null | wc -l | tr -d ' ')"
+fi
+
 echo
 echo "merge-block-alert: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

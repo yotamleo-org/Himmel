@@ -38,7 +38,7 @@ cmd_chief() {
     # shellcheck source=../../lib/merge-block-alert.sh
     if . "$HERE/../../lib/merge-block-alert.sh"; then
         t3_rc=0
-        MERGE_BLOCK_ALERT_TIMEOUT_SECS=15 chief_alert_t3 "$text" || t3_rc=$?
+        MERGE_BLOCK_ALERT_TIMEOUT_SECS=25 chief_alert_t3 "$text" || t3_rc=$?
     fi
     case "$t3_rc" in
         0) return 0 ;;

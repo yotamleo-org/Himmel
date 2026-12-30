@@ -166,25 +166,35 @@ _mba_bridge_root() {
     printf '%s\n' "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 }
 
-# 0 delivered, 3 no T3 route, 77 refused, 1 delivery failed or is unknown.
-chief_alert_t3() {
-    local root rc=0
-    root=$(_mba_bridge_root) || return 3
-    [ -f "$root/consoles/live-chief.json" ] && command -v bun >/dev/null 2>&1 || return 3
-    printf '%s' "$1" | BRIDGE_ROOT="$root" bun --no-env-file "$_MBA_LIB_DIR/../telegram/live-chief.ts" alert \
-        "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" "${2:-}" >/dev/null 2>&1 || rc=$?
-    case "$rc" in 0|3|77) return "$rc" ;; *) return 1 ;; esac
+# Prints the bridge root when it holds a T3 pointer this process may use. A suite that replaces
+# a sender but names no bridge root gets none: on macOS the test guard would not refuse it.
+_mba_t3_root() {
+    local root
+    if [ -n "${FAILURE_ROUTE_INBOX_SEND:-}${MERGE_BLOCK_ALERT_CMD:-}${HIMMEL_API_ALERT_CMD:-}" ] \
+        && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}${BRIDGE_ROOT:-}" ]; then
+        return 1
+    fi
+    root=$(_mba_bridge_root) && [ -f "$root/consoles/live-chief.json" ] || return 1
+    bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || return 1
+    printf '%s\n' "$root"
 }
 
-_mba_has_t3_pointer() {
-    local root
-    root=$(_mba_bridge_root) && [ -f "$root/consoles/live-chief.json" ]
+# 0 delivered, 3 no T3 route, 77 refused, 1 delivery failed or is unknown.
+chief_alert_t3() {
+    local root bun rc=0
+    root=$(_mba_t3_root) || return 3
+    # shellcheck source=./resolve-bun.sh
+    # shellcheck disable=SC1091
+    bun=$(command -v bun || { . "$_MBA_LIB_DIR/resolve-bun.sh" && resolve_bun; }) || return 3
+    printf '%s' "$1" | BRIDGE_ROOT="$root" "$bun" --no-env-file "$_MBA_LIB_DIR/../telegram/live-chief.ts" alert \
+        "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" "${2:-}" >/dev/null 2>&1 || rc=$?
+    case "$rc" in 0|3|77) return "$rc" ;; *) return 1 ;; esac
 }
 
 _mba_t3_once() (
     local mark="$1"
     [ "${_mba_operator_only:-}" != 1 ] || return 3
-    [ -e "$mark.t3-lock" ] || _mba_has_t3_pointer || return 3
+    [ -e "$mark.t3-lock" ] || _mba_t3_root >/dev/null || return 3
     mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 3
     # shellcheck source=./prim.sh
     # shellcheck disable=SC1091
@@ -193,12 +203,14 @@ _mba_t3_once() (
 )
 
 _mba_t3_locked() {
-    local mark="$1" key="$2" prefix="$3" text="$4" rc=0
+    local mark="$1" key="$2" prefix="$3" text="$4" rc=0 paged="${1%.watch-t3}"
     [ ! -e "$mark" ] || return 0
     chief_alert_t3 "$prefix ${text//$'\n'/ }" "$key" || rc=$?
     case "$rc" in
         0) : > "$mark" 2>/dev/null || true ;;
-        1) if ( set -o noclobber; : > "$mark" ) 2>/dev/null; then _mba_page_operator "$mark" "$text"; fi ;;
+        1)
+            if ( set -o noclobber; : > "$paged" ) 2>/dev/null; then _mba_page_operator "$paged" "$text"; fi
+            if [ -e "$paged" ]; then : > "$mark" 2>/dev/null || true; fi ;;
         *) return 3 ;;
     esac
 }

@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { atomicWrite, defaultRoot } from "./bus";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { gitCleanEnv } from "../lanes/git-clean.mjs";
-import { resolveBash } from "../himmelctl/lib/helpers.js";
+import { BASH_BIN } from "./run";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PART = "[A-Za-z0-9_.%-]+";
@@ -162,7 +162,18 @@ export async function askLiveChief(root: string, cli: T3Cli, skip?: string): Pro
   return refreshLiveChief(root, cli, skip);
 }
 
+async function within<T>(ms: number, work: Promise<T>, late: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<T>(done => { timer = setTimeout(() => done(late()), ms); });
+  return await Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+const pointsAt = (root: string, checkout: string): boolean => {
+  try { return JSON.parse(readFileSync(liveChiefPath(root), "utf8"))?.checkout === checkout; } catch { return false; }
+};
+
 async function sendAlert(root: string, timeout: number, key?: string): Promise<number> {
+  const end = Date.now() + timeout;
   const here = resolve(import.meta.dir, "../..");
   const git = Bun.spawnSync(["git", "-C", here, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
     stdin: "ignore", stdout: "pipe", stderr: "ignore",
@@ -174,21 +185,30 @@ async function sendAlert(root: string, timeout: number, key?: string): Promise<n
   const tool = process.env.T3_SEND_BIN;
   const targets = tool ? ["chief-alert-t3", root, tool] : ["--real", "chief-alert-t3"];
   const guard = join(anchor, "scripts/lib/test-run-guard");
-  if (Bun.spawnSync([resolveBash(), guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
-  const live = await readLiveChief(root, process.env.T3_SEND_PROJECT || anchor);
-  if (!live) return 3;
+  if (Bun.spawnSync([BASH_BIN, guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
+  const project = process.env.T3_SEND_PROJECT || anchor;
+  if (!pointsAt(root, project)) return 3;
   const text = await Bun.stdin.text();
   if (!text.trim()) return 2;
-  const idempotency = key ? ["--idempotency-key", key] : [];
-  const script = join(anchor, "scripts/t3/t3-send.sh");
-  const p = Bun.spawn([resolveBash(), script, ...idempotency, "--refuse-settled", "--refuse-retired", live.chief.thread, "-"], {
-    ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "ignore",
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<number>(done => {
-    timer = setTimeout(() => { killTree(p.pid, s => p.kill(s as NodeJS.Signals)); done(1); }, timeout);
-  });
-  const rc = await Promise.race([p.exited, limit]).finally(() => clearTimeout(timer));
+  const env = { ...process.env };
+  const send = (thread: string): Promise<number> => {
+    const left = Math.max(0, end - Date.now());
+    // t3-send makes up to three capped calls and a 5 s read; they must end before the kill
+    const each = Math.max(1, Math.floor((left / 1000 - 5) / 3));
+    const idempotency = key ? ["--idempotency-key", key] : [];
+    const p = Bun.spawn([BASH_BIN, join(anchor, "scripts/t3/t3-send.sh"), ...idempotency, "--refuse-settled", "--refuse-retired", thread, "-"], {
+      ...SPAWN_OWN_GROUP, env: { ...env, T3_SEND_TIMEOUT: String(each) }, stdin: Buffer.from(text), stdout: "ignore", stderr: "ignore",
+    });
+    return within(left, p.exited, () => { killTree(p.pid, s => p.kill(s as NodeJS.Signals)); return 1; });
+  };
+  const known = (await readLiveChief(root, project))?.chief.thread;
+  let rc = known ? await send(known) : 6;
+  if (rc === 4 || rc === 6) {
+    process.env.T3_SEND_PROJECT = project;
+    const next = await within(end - Date.now() - 8000, refreshLiveChief(root).catch(() => null), () => null);
+    if (!next || next.thread === known) return 3;
+    rc = await send(next.thread);
+  }
   if (rc === 0) return 0;
   if ([2, 4, 6].includes(rc)) return 3;
   return rc === 96 ? 77 : 1;
