@@ -36,5 +36,5 @@ if [ "$bad" -eq 0 ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails: $bad of 6 sites did not verify as free of the bash 3.2 trap shape"
+echo "EVIDENCE-CLAIM fails: $bad of 5 sites did not verify as free of the bash 3.2 trap shape"
 exit 1

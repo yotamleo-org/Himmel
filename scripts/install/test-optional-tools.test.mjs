@@ -25,6 +25,8 @@ const row = (id, provides) => ({
   provides: { plugins: [], skills: [], mcp: [], ...provides },
   default: 'on', sendsDataOffMachine: false, install: { kind: 'user' },
 });
+
+const cli = (script, ...args) => spawnSync(process.execPath, [join(here, script), ...args], { encoding: 'utf8' });
 const fixture = () => ({
   schema: 1,
   core: { plugins: ['base@himmel'], skills: [], mcp: ['qmd'] },

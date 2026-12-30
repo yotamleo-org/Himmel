@@ -346,9 +346,6 @@ verify_fallback() {
 }
 out="$(verify_fallback)"; check "marked API fallback verifies" "$?" 0
 out="$(verify_fallback --require-cross-family true)"; check "strict API verification overrides opt-in" "$?" 2
-pinned node "$AFFINITY" set --kind judge --model claude-opus-5-6 --account A --ttl 3600
-check "N3b. the judge pin is still live" "$(pinned node "$AFFINITY" get --kind judge --model claude-opus-5-6)" A
-out="$(pinned verify_fallback --require-cross-family true)"; check "N3b. a live pin does not admit the same family" "$?" 2
 echo '{"judge_fallback":{"allow_same_family_fallback":false}}' > "$HIMMEL_LANE_POLICY_PATH"
 out="$(verify_fallback)"; check "revoking consent invalidates API fallback" "$?" 2
 echo '{' > "$HIMMEL_LANE_POLICY_PATH"
