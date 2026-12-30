@@ -11,7 +11,7 @@ as its own pull request while the others go on merging.
 ## How a red run is noticed (T3)
 
 No agent watches `main`. The five-minute state feed runs
-`scripts/handover/chief-kit/red-main.sh look`: two GitHub reads per pass, and more
+`scripts/handover/chief-kit/red-main.sh look`: three GitHub reads per pass, and more
 only for a red run it has not seen. The very first look only remembers the runs
 that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 
@@ -35,7 +35,7 @@ that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
   A class seen twice puts its prevention at the front of the work. The third
   `stale-run` (the PR's run was older than a suite `main` gained before the
   merge) goes to the operator: may an old green run still merge?
-- After a red `guard-corpus-full` job (nightly only), `main` counts as green
+- After a red `guard-corpus-full` job (`proofs-nightly.yml`), `main` counts as green
   only once a later run has run that job and passed it.
 
 ## Triage
