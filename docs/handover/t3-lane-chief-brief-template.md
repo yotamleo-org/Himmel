@@ -30,7 +30,7 @@ and from the deterministic tools, not from your own reasoning. So:
   ruling rule binds cleanly. For `delegate_task`, match the `role` to the assignment. Use `implementation`
   for `build` and `design` or `review` for `design`, `spec`, `audit` and `docs`.
 - A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
-  `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
+  `claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
   worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`).
 - Before you brief a worker, critic or judge, read the guide of its model family: the table in
   `{{HIMMEL_DIR}}/docs/internals/prompting-by-family.md`.

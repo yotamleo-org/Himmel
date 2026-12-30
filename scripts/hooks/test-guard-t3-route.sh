@@ -34,7 +34,6 @@ run() {
 
 profile_for() {
     case "$1" in
-        'ROUTE: design'* | 'ROUTE: spec'*) echo claudeAgent_worker-docs ;;
         'ROUTE: judge'*) echo claudeAgent_console-judge ;;
         'ROUTE: audit'*) echo claudeAgent_auditor ;;
         'ROUTE: ui-implement'*) echo claudeAgent_design ;;
@@ -232,7 +231,7 @@ run "delegate_task off-route: Opus for a build is refused" 2 "rule W2" \
 run "N4: kind build with role design is refused" 2 "takes role implementation" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"design","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}}}'
 run "N4: kind design with role implementation is refused" 2 "takes role design or review" \
-    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-docs","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
 run "N4 control: kind audit with role review passes" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: audit","role":"review","target":{"providerInstanceId":"claudeAgent_auditor","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
 run "N4 control: a role with no kind rule (research) is not cross-checked" 0 - \
@@ -243,7 +242,7 @@ run "create_threads: one off-route thread among routed ones is refused, by its n
 expect "create_threads: a refused call records none of its threads as started" [ "$(rows '.event == "t3-launch" and .outcome != "refused"')" = 0 ]
 expect "create_threads: both threads of the refused call are recorded" [ "$(rows '.event == "t3-launch"')" = 2 ]
 run "create_threads control: every thread routed passes" 0 - \
-    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: design","target":{"providerInstanceId":"claudeAgent_worker-docs","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
+    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: design","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
 run "decoy shadowing: delegate_task target instanceId/provider cannot mask providerInstanceId/driverKind grok" 2 "Grok provider uses Grok models (grok-*) only" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design\nreview","role":"design","target":{"instanceId":"antigravity","provider":"antigravity","providerInstanceId":"grok","driverKind":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
 run "decoy shadowing: delegate_task top-level modelSelection cannot mask target grok" 2 "Grok provider uses Grok models (grok-*) only" \
@@ -488,10 +487,10 @@ echo "--- worker profiles per route kind"
 want() {
     case "$1" in
         build | implement | ship-only-resume | proof-run) echo "claudeAgent_worker-impl claude-sonnet-5-6 high" ;;
-        spec | design) echo "claudeAgent_worker-docs claude-opus-5-6 high" ;;
-        plan-writing) echo "claudeAgent_worker-docs claude-sonnet-5-6 medium" ;;
-        docs | docs-leg) echo "claudeAgent_worker-docs claude-sonnet-5-6 high" ;;
-        draft) echo "claudeAgent_worker-docs claude-sonnet-5-6 medium" ;;
+        spec | design) echo "claudeAgent_worker-impl claude-opus-5-6 high" ;;
+        plan-writing) echo "claudeAgent_worker-impl claude-sonnet-5-6 medium" ;;
+        docs | docs-leg) echo "claudeAgent_worker-impl claude-sonnet-5-6 high" ;;
+        draft) echo "claudeAgent_worker-impl claude-sonnet-5-6 medium" ;;
         judge) echo "claudeAgent_console-judge claude-opus-5-6 high" ;;
         audit) echo "claudeAgent_auditor claude-opus-5-6 high" ;;
         critic-plan | review) echo "claudeAgent_lane-review claude-sonnet-5-6 high" ;;
@@ -506,7 +505,7 @@ for k in build implement ship-only-resume proof-run spec design plan-writing doc
     run "P1: bare claudeAgent is refused for $k, naming $inst" 2 "$inst" "$(thread claudeAgent "$m" "$e" "$(msg "$k")" effort)"
     run "P2: $inst is allowed for $k" 0 - "$(thread "$inst" "$m" "$e" "$(msg "$k")" effort)"
 done
-for name in worker-gcp worker-bus worker-eval; do
+for name in worker-gcp worker-bus worker-eval worker-docs; do
     run "P2: the retired claudeAgent_$name is refused, naming its replacement" 2 "no T3 entry any more. Set the instance to claudeAgent_worker-impl" \
         "$(thread "claudeAgent_$name" claude-sonnet-5-6 high "$(msg build)" effort)"
 done
