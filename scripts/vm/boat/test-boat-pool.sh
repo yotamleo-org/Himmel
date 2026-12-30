@@ -3256,6 +3256,21 @@ POLICY
     check "InstaBox first, a finding: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
     check "InstaBox first, a finding: no Boat call" no_calls
     rm "$CASE/home/hit"
+    cp "$CASE/payload/tree.pack" "$CASE/whole.pack"
+    echo changed >>"$CASE/payload/tree.pack"
+    for why in first only; do
+        if [ "$why" = first ]; then places instabox boat; else places instabox; fi
+        (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "InstaBox $why, wrong pack: refused" rc_is 125
+        check "InstaBox $why, wrong pack: reason" said "start refused: gitleaks hit or scan failed"
+        check "InstaBox $why, wrong pack: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+        check "InstaBox $why, wrong pack: no Boat call" no_calls
+    done
+    mv "$CASE/whole.pack" "$CASE/payload/tree.pack"
+    places instabox boat
+    touch "$CASE/home/hit"
+    rm "$CASE/home/hit"
     : >"$F/second"
     : >"$CASE/payload/models.tar"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
@@ -3723,6 +3738,7 @@ one_answer() {
     new_case answer-late-link
     run -- true
     echo fine >"$WT/new.txt"
+    echo fine >"$WT/planted-finding"
     printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in stdin) ! grep -q planted-finding ;;' "dir) ln -sfn planted-finding '$WT/link' ;; esac" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
     PATH="$CASE/bin:$PATH" run -- true
     check "one answer: a link that changed after the first look: refused" rc_is 125

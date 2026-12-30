@@ -1585,7 +1585,7 @@ fanout_worker() {
     while IFS= read -r suite; do
         if [ $((i % got)) -eq "$k" ]; then
             rc=125
-            if [ "$ready" = 1 ] && [ ! -e "$SCRATCH/refused" ] && renew "$id"; then
+            if [ "$ready" = 1 ] && renew "$id" && [ ! -e "$SCRATCH/refused" ]; then
                 runner="$(suite_command "$suite")"
                 # shellcheck disable=SC2086
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
@@ -1667,6 +1667,7 @@ cmd_fanout() {
         i=$((i + 1))
     done <"$SCRATCH/suites"
     [ ! -e "$SCRATCH/recorded" ] || worst=2
+    [ ! -e "$SCRATCH/refused" ] || worst=125
     exit "$worst"
 }
 

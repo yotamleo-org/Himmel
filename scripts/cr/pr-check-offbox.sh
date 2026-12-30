@@ -118,6 +118,7 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -672,7 +673,7 @@ ask() {
         wait "$pool_pid"
         rc=$?
         pool_pid=""
-        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain)
+        said=$(pool_said "$place")
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
@@ -746,7 +747,7 @@ pool_pid=""
 
 if [ "$rc" != 0 ]; then
     said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1)
-    case "$rc" in 2 | 125) said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | grep -v '^started \|^reused ' | tail -n 1) ;; esac
+    case "$rc" in 2 | 125) said=$(pool_said boat) ;; esac
     case "$rc:$said" in
         *:) refuse "the sandbox run ended with exit $rc" ;;
         2:* | 125:*) refuse "$said" ;;

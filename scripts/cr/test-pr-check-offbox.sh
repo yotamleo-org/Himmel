@@ -1069,6 +1069,10 @@ case_order() {
         check "order: $order: a no of the scan is the answer" nothing 75 "start refused: gitleaks hit or scan failed"
         check "order: $order: a no of the scan ends the check" test "$(cat "$STUB/google.calls" "$STUB/boat.calls" | wc -l | tr -d ' ')" = 1
     done
+    : >"$STUB/boat.calls"
+    LIST=(ok)
+    offbox
+    check "order: one list of suites: a no of the scan is the answer" refused "start refused: gitleaks hit or scan failed"
     rm "$STUB/google.does" "$STUB/boat.does"
 }
 only_google() {
