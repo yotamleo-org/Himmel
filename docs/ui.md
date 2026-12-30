@@ -302,6 +302,14 @@ over a closed one: while an open row names a piece, a closed row's `"main": "par
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
 
+Where the state database also holds the order of work, Now opens with that order in place of the three answers: the
+goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
+what is parked, and what needs you. The goal is one sentence, written with
+`node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
+known), what it waits for, and how many of its tickets are on main.
+
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
