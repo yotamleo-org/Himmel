@@ -1201,7 +1201,12 @@ payload_merge() {
 }
 
 config_dir_mutation() {
-    local t w o v seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    config_dir_mutation_read 1 && return 0
+    case "$cmd" in *[\<\>]*) config_dir_mutation_read 0 ;; *) return 1 ;; esac
+}
+
+config_dir_mutation_read() {
+    local cut="$1" t w o v seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
     local cd_dir="" merge=0 tar_x=0 tar_c=0 tar_hit=0 tar_at="" tar_n=0
     local re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
     local -a mv_args
@@ -1260,10 +1265,12 @@ config_dir_mutation() {
         if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
         if [[ "$w" =~ $re_op ]]; then skip_next=1; continue; fi
         if [[ "$w" =~ $re_red ]]; then continue; fi
-        case "$w" in
-            *[\<\>]) skip_next=1; w="${w%%[<>]*}" ;;
-            *[\<\>]*) w="${w%%[<>]*}" ;;
-        esac
+        if [ "$cut" = 1 ]; then
+            case "$w" in
+                *[\<\>]) skip_next=1; w="${w%%[<>]*}" ;;
+                *[\<\>]*) w="${w%%[<>]*}" ;;
+            esac
+        fi
         operand_clean "$w"; o="$OPERAND"
         [ -n "$o" ] && [ "$o" != \\ ] || continue
         if [ -z "$seg_verb" ]; then
