@@ -2,20 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
-# Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
-# refresh-graph-map.sh --name luna ...) and HIMMEL-GraphMap-Himmel (daily
-# 13:20 -> refresh-graph-map.sh --name himmel ...). Unlike pipeline-cadence
-# these runners fire a DETERMINISTIC script (bash refresh-graph-map.sh ...),
-# NOT a claude session — so there is no --settings fragment, no NUL stdin, no
-# auto-approve hook to assert.
-#
-# Strategy (hermetic — mirrors test-pipeline-cadence.sh): replace the
-# scheduler with a fake — crontab via the GRAPHMAP_CRONTAB seam (a state-file
-# crontab supporting -l and - install); point GRAPHMAP_BAT_DIR at a temp dir
-# so the runners (.sh) are inspectable; put a fake `bash` first on PATH so arm
-# resolves the stub, never the real interpreter. HOME/USERPROFILE point at the
-# temp dir so nothing touches the real user profile. The POSIX path is forced
-# with an OSTYPE override.
+# It arms, reads and disarms the graph map tasks against a made-up scheduler.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -224,6 +211,11 @@ assert_contains "cron luna not armed"   "not armed  HIMMEL-GraphMap-Luna"   "$ou
 assert_contains "cron himmel not armed" "not armed  HIMMEL-GraphMap-Himmel" "$out"
 assert_contains "cron ast-luna not armed"   "not armed  HIMMEL-GraphMapAst-Luna"   "$out"
 assert_contains "cron ast-himmel not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
+
+echo "TEST: cron status reads a commented-out line as not armed"
+printf '# 15 * * * * /usr/bin/true # HIMMEL-GraphMapAst-Himmel\n' > "$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "cron a commented-out entry is not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
 
 echo "TEST: cron status ignores an unrelated LunaExtra-suffixed entry"
 printf '5 5 * * * /usr/bin/true # HIMMEL-GraphMapAst-LunaExtra\n' > "$CSTATE/crontab"

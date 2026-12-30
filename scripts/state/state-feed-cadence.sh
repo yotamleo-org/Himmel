@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: test run import, worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -22,6 +22,7 @@ WORKTREE="${STATE_FEED_WORKTREE:-$ROOT/scripts/worktree.sh}"
 PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
+IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
@@ -127,6 +128,14 @@ cmd_run() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-feed
 }
 
+runs_dir() {
+    [ -z "${STATE_FEED_RUNS_DIR:-}" ] || { printf '%s\n' "$STATE_FEED_RUNS_DIR"; return 0; }
+    (
+        . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null && load_dotenv STATE_FEED_RUNS_DIR 2>/dev/null
+        printf '%s\n' "${STATE_FEED_RUNS_DIR:-}"
+    )
+}
+
 plan_args() {
     local plan="${STATE_FEED_PLAN_DIR:-}" mirror="${STATE_FEED_MIRROR_DIR:-}" repo_name d
     if [ -z "$plan" ]; then
@@ -172,7 +181,7 @@ check_worktree_growth() {
 }
 
 cmd_run_hourly() {
-    local repo="" rc=0 prs ttl=1800 report pile=0
+    local repo="" rc=0 prs ttl=1800 report pile=0 runs
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }; repo="$2"; shift 2 ;;
@@ -181,6 +190,8 @@ cmd_run_hourly() {
     done
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR state-feed: cannot resolve the repo" >&2; return 1; }
     mkdir -p "$STATE_DIR" || return 1
+    runs="$(runs_dir)"
+    [ -z "$runs" ] || timeout -k 5 600 node "$IMPORT_RUNS" "$runs" || echo "WARN state-feed: test runs were not imported whole"
     prs="$STATE_DIR/wt-prs"
     if [ -z "$(find "$prs" -size +0 -mmin -$((ttl / 60)) 2>/dev/null)" ]; then
         if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then

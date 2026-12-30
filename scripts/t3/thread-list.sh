@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite)
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --open <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite; --open prints {"instances":{"<provider instance>":["<title> (<threadId>)"]}}, the threads of any project that are not settled)
 #   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
 #   --project   print the project path the list would use and exit 0, with no T3 call
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
@@ -9,7 +9,7 @@
 #              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
 #              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
 #              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
-#              show timed out, or --no-procs skipped the show; a settled thread has no such key)
+#              show timed out, or --no-procs skipped the show; a settled thread has no such key); --census takes T3's record
 #   owned[]:   pid, thread (the thread id, or null when none of the matches below finds exactly one)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
@@ -24,7 +24,7 @@
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq, python3 for the database (sqlite3 also works for process matches). The process half reads /proc (Linux) and is empty elsewhere.
 set -u
-NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; RECORD=""
+NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; OPEN=0; RECORD=""
 case "${1:-}" in
     "") ;;
     --record) if [ "$#" -eq 2 ]; then RECORD="$2"; fi
@@ -34,13 +34,17 @@ case "${1:-}" in
     --project) PRINT_PROJECT=1 ;;
     --census) CENSUS=1; NOPROCS=1
         if [ "$#" -eq 3 ] && [ "$2" = --also ]; then ALSO="$3"; set -- --census; fi ;;
+    --open) OPEN=1; GUARD=1
+        if [ "$#" -eq 2 ]; then WORKING="$2"; fi
+        [ -n "$WORKING" ] || { echo "thread-list: --open needs T3's userdata folder" >&2; exit 2; }
+        set -- --open ;;
     --working|--guard) [ "$1" != --guard ] || GUARD=1
         if [ "$#" -eq 2 ]; then WORKING="$2"; fi
         [ -n "$WORKING" ] || { echo "thread-list: --working needs T3's userdata folder" >&2; exit 2; }
         set -- --working ;;
-    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--record <threadId>]" >&2; exit 2 ;;
+    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--open <userdata folder>|--record <threadId>]" >&2; exit 2 ;;
 esac
-[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--record <threadId>]" >&2; exit 2; }
+[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--open <userdata folder>|--record <threadId>]" >&2; exit 2; }
 if [ -n "${T3_SEND_BIN:-}" ]; then
     BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
 elif [ -x "${T3_ACP_MCP_NODE:-}" ] && [ -r "${T3_ACP_MCP_ENTRYPOINT:-}" ]; then
@@ -66,7 +70,8 @@ die() { echo "thread-list: $(redact_high "$2")" >&2; exit "$1"; }
 if [ "$PRINT_PROJECT" = 1 ]; then printf '%s\n' "$PROJECT"; exit 0; fi
 if [ "$GUARD" = 1 ] && [ -d "$WORKING" ] && [ ! -x "$WORKING" ]; then die 4 "cannot open $WORKING"; fi
 if [ "$GUARD" = 1 ] && [ ! -e "$WORKING/statev2.sqlite" ] && [ ! -L "$WORKING/statev2.sqlite" ]; then
-    echo '{"working":0,"unnamed":0,"instances":{}}'; exit 0
+    if [ "$OPEN" = 1 ]; then echo '{"instances":{}}'; else echo '{"working":0,"unnamed":0,"instances":{}}'; fi
+    exit 0
 fi
 [ -n "$WORKING" ] || command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 if [ "$NOPROCS" = 1 ] && ! command -v "$BIN" >/dev/null 2>&1; then die 3 "the T3 CLI is not installed"; fi
@@ -566,6 +571,10 @@ def census(con, rows):
             "snoozed": later(thread.get("snoozedUntil")),
             "parentThreadId": lineage.get("parentThreadId"),
             "relationshipToParent": lineage.get("relationshipToParent"),
+            "worktreePath": thread.get("worktreePath"),
+            "linkedPullRequests": [{"repository": link.get("repository"), "number": link.get("number")}
+                                   for link in thread.get("pullRequests") or []
+                                   if link.get("source") != "stack-dismissed"],
         })
     return out
 
@@ -647,7 +656,7 @@ def server_runs(userdata):
 
 
 def record(con, tid):
-    row = con.execute("SELECT payload_json FROM orchestration_v2_projection_threads "
+    row = con.execute("SELECT payload_json, project_id FROM orchestration_v2_projection_threads "
                       "WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL", (tid,)).fetchone()
     if row is None:
         return []
@@ -659,9 +668,12 @@ def record(con, tid):
                    if s != "queued" and not (s == "cancelled" and started is None)), None)
     out = {"threadId": tid, "launchedFrom": (thread.get("launchedFrom") or {}).get("threadId"),
            "turnRan": any(started is not None and s in ACTIVE + ("waiting", "completed") for s, started in runs),
-           "queued": any(s == "queued" for s, _ in runs)}
+           "queued": any(s == "queued" for s, _ in runs),
+           "projectId": row[1],
+           "createdBy": thread.get("createdBy"), "creationSource": thread.get("creationSource")}
     if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
         out["settled"] = thread["settledOverride"] == "settled"
+    out["closed"] = is_closed(thread)
     lineage = thread.get("lineage")
     if isinstance(lineage, dict) and "parentThreadId" in lineage:
         out["parentThreadId"] = lineage["parentThreadId"]
@@ -679,13 +691,25 @@ def record(con, tid):
     return [out]
 
 
+def open_threads(con):
+    out = {}
+    for tid, title, _, _, payload in con.execute(
+            THREADS + "WHERE deleted_at IS NULL AND archived_at IS NULL AND " + UNSETTLED + " ORDER BY updated_at DESC, thread_id"):
+        thread = json.loads(payload)
+        selection = thread.get("modelSelection") or {}
+        for name in {thread.get("providerInstanceId"), selection.get("instanceId") or selection.get("provider")} - {None, ""}:
+            out.setdefault(name, []).append("%s (%s)" % (title, tid))
+    return {"instances": out}
+
+
 def main(argv):
     everywhere = argv[1] == "--working"
     if everywhere and not server_runs(argv[2]):
         json.dump(working_sessions([]), sys.stdout)
         return
     one = argv[1] == "--record"
-    db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere or one else (argv[1], argv[2])
+    unsettled = argv[1] == "--open"
+    db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere or one or unsettled else (argv[1], argv[2])
     also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
     mode = argv[4] if len(argv) > 4 else "census"
     if not stat.S_ISREG(os.lstat(db).st_mode):
@@ -694,7 +718,10 @@ def main(argv):
     try:
         con.execute("PRAGMA query_only=ON")
         con.execute("BEGIN")
-        if one:
+        if unsettled:
+            json.dump(open_threads(con), sys.stdout)
+            return
+        elif one:
             json.dump({"threads": record(con, argv[3])}, sys.stdout)
             return
         elif everywhere:
@@ -723,6 +750,11 @@ PY
 }
 if [ -n "$RECORD" ]; then
     LIST="$(census_db --record "$USERDATA" "$RECORD" 2>&1)" || die 4 "$LIST"
+    printf '%s\n' "$(redact_high "$LIST")"
+    exit 0
+fi
+if [ "$OPEN" = 1 ]; then
+    LIST="$(census_db --open "$WORKING" 2>&1)" || die 4 "$LIST"
     printf '%s\n' "$(redact_high "$LIST")"
     exit 0
 fi
@@ -1038,7 +1070,8 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt "$WTFILE
            latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
           + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)
           + (if $census == 1 then {status: ($t.status // null), parentThreadId: ($t.parentThreadId // null), relationshipToParent: ($t.relationshipToParent // null),
-               pendingBackgroundTasks: ($t.pendingBackgroundTasks // [])} else {} end)],
+               pendingBackgroundTasks: ($t.pendingBackgroundTasks // []), linkedPullRequests: ($t.linkedPullRequests // [])} else {} end)
+          + (if $census == 1 and $state != "settled" then {worktreePath: ($t.worktreePath // null)} else {} end)],
      owned: $owned}')" || die 2 "could not build the thread list"
 OUT="$(redact_high "$OUT")"
 printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"

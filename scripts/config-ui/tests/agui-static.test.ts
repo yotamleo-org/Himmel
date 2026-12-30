@@ -1,5 +1,5 @@
 import { test, expect, afterEach, beforeAll } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aguiStaleWarning, rebuildAguiIfStale, startServer } from "../server";
@@ -137,6 +137,20 @@ test("agui_missing_names_first_use: the page a failed first-use build lands on s
   const html = await (await fetch(`${base}/agui/`)).text();
   expect(html).toContain("himmelctl ui");
   expect(html).toMatch(/first use|first time/i);
+});
+
+test("agui_missing_read_only_prefix: a missing dist under a read-only prefix names the read-only prefix, not the build step", async () => {
+  const ro = tmp("agui-ro-web-");
+  mkdirSync(join(ro, "src"), { recursive: true });
+  chmodSync(ro, 0o555);
+  cleanup.push(() => chmodSync(ro, 0o755));
+  const base = bootWeb(join(ro, "dist"), ro);
+  const r = await fetch(`${base}/agui/`);
+  expect(r.status).toBe(404);
+  const html = await r.text();
+  expect(html).toMatch(/read-only/i);
+  expect(html).not.toContain("bun run build");
+  expect(html).not.toContain("himmelctl ui");
 });
 
 test("the API stays token-gated", async () => {
