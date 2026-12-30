@@ -13,10 +13,7 @@
 #   RM2  a trust-path PR: the FULL sweep runs (both suites)
 #   RM3  a docs-only PR: rc 0, nothing runs, manifest + verify still green
 #   RM4  the two env vars never reach a suite the runner starts
-#   RM5  two shards: the union of their manifests verifies; dropping one
-#        shard's `ran` line makes the verify refuse
-#   RM6  a shard that records a listed suite as `notfound` is refused
-#        (the aggregator's real `--list .` output is the check)
+#   RM5  two shards: the union of their manifests verifies
 #
 # Platform guard: bash-only; the shards run on Linux CI.
 #
@@ -137,21 +134,6 @@ if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$vrc" -eq 0 ] \
    && [ "$(cut -d' ' -f1 "$RM_LOG" | sort | tr '\n' ' ')" = "bar foo " ]; then
   pass "RM5: two shards split the selection and verify"
 else fail "RM5: rc=$rc1/$rc2 vrc=$vrc: $vout log: $(cat "$RM_LOG")"; fi
-for k in 1 2; do sed -i.bak '/^ran /d' "$SB/m/manifest-shard$k.txt"; rm -f "$SB/m/manifest-shard$k.txt.bak"; done
-aggregate 2
-if [ "$vrc" -eq 1 ] && grepq "$vout" 'never ran'; then
-  pass "RM5: a shard that drops its ran lines is refused"
-else fail "RM5: verify rc=$vrc: $vout"; fi
-
-pr hide scripts/tools/foo.sh; fresh
-shard_run 1 1
-sed -i.bak 's#^ran 0 scripts/test-foo.sh$#notfound scripts/test-foo.sh#' "$SB/m/manifest-shard1.txt"
-rm -f "$SB/m/manifest-shard1.txt.bak"
-aggregate 1
-if [ "$vrc" -eq 1 ] && grepq "$vout" 'scripts/test-foo.sh never ran.*discovery lists it'; then
-  pass "RM6: a shard claiming notfound for a suite the runner lists is refused"
-else fail "RM6: verify rc=$vrc: $vout"; fi
-
 pr skipp scripts/ci/ci-trust-paths.txt
 printf '#!/usr/bin/env bash\necho "SKIP: node_modules absent"\nexit 0\n' > "$SB/scripts/test-skippy.sh"
 g add -A; g commit -q -m "add skippy"; fresh

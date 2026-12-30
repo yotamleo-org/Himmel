@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as bus from "./bus";
 import { chiefDeliveriesIdle, recordAsk, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, sendWaiting, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
+import { scratchEnv } from "./e2e/scratch";
 import { hasT3Program, liveChiefPath, readLiveChief, projectPath, refreshLiveChief, repliesUnread, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
 const OLD = "11111111-1111-4111-8111-111111111111";
@@ -1699,4 +1700,49 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     });
     expect(got).toEqual(["one", "two"]);
   });
+});
+
+describe.if(process.platform !== "win32")("an alert from a script", () => {
+  const row = (threadId: string, settled = false) => ({ ...thread(threadId, { settled }), status: "idle", latestRunId: "run:1", projectId: "e2e-project" });
+  async function alert(threads: object[], o: { checkout?: string; retired?: string[]; seconds?: number; sendDelayMs?: number; listDelayMs?: number } = {}) {
+    const dir = root();
+    const env = scratchEnv(dir, "1:e2e-fake-token");
+    const checkout = o.checkout ?? env.T3_SEND_PROJECT!;
+    const file = liveChiefPath(join(dir, "bridge"));
+    const pointer = JSON.stringify({ checkout, project: checkout.split("/").at(-1)!.toLowerCase(), thread: OLD, name: "old", since: "2026-12-01T00:00:00Z" });
+    writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads, sendDelayMs: o.sendDelayMs, listDelayMs: o.listDelayMs }));
+    writeFileSync(file, pointer);
+    if (o.retired) writeFileSync(join(dir, "bridge", "consoles", "retired-chiefs.json"), JSON.stringify(o.retired));
+    const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "live-chief.ts"), "alert", String(o.seconds ?? 30), "k"], { cwd: dir, env, stdin: Buffer.from("an alert"), stdout: "ignore", stderr: "ignore" });
+    const rc = await p.exited;
+    if (o.listDelayMs) await Bun.sleep(o.listDelayMs);
+    const log = join(dir, "calls.jsonl");
+    const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+    return { rc, calls, sent: calls.filter((c) => c.verb === "send").map((c) => c.id), kept: existsSync(file) && readFileSync(file, "utf8") === pointer, left: readdirSync(join(dir, "tmp")) };
+  }
+
+  test("after a hand-over it reaches the new chief", async () => {
+    expect(await alert([row(OLD), row(NEW)], { retired: [OLD] })).toMatchObject({ rc: 0, sent: [NEW] });
+  }, 40_000);
+
+  test("a settled chief is passed over for the one that runs", async () => {
+    expect(await alert([row(OLD, true), row(NEW)])).toMatchObject({ rc: 0, sent: [NEW] });
+  }, 40_000);
+
+  test("with no other chief nothing is sent and the caller takes its old path", async () => {
+    expect(await alert([row(OLD, true)])).toMatchObject({ rc: 3, sent: [] });
+  }, 40_000);
+
+  test("the pointer of another checkout is neither used nor replaced", async () => {
+    expect(await alert([row(OLD), row(NEW)], { checkout: "/x/other" })).toMatchObject({ rc: 3, calls: [], kept: true });
+  }, 40_000);
+
+  test("when T3 cannot name the new chief in time, the delivery is unknown and no T3 program is left running", async () => {
+    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 })).toMatchObject({ rc: 1, calls: [] });
+    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 7 })).toMatchObject({ rc: 1, calls: [] });
+  }, 40_000);
+
+  test("a slow send ends by itself before the kill, so it is checked and cleaned up", async () => {
+    expect(await alert([row(OLD)], { seconds: 14, sendDelayMs: 30_000 })).toMatchObject({ rc: 1, left: [] });
+  }, 40_000);
 });

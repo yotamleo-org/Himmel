@@ -103,7 +103,10 @@ want "grilling has the answer format" "$gflat" '➡️ <your recommended answer>
 want "grilling recomputes the frontier" "$gflat" 'Recompute the frontier and ask the next round.'
 want "grilling defers a dependent question" "$gflat" 'belongs to a _later_ round'
 want "grilling never asks for a fact it can look up" "$gflat" "don't ask the user for anything you could look up yourself"
-want "grilling does not block on a lookup" "$gflat" 'ask the rest of the frontier now'
+case "$gflat" in
+  *'ask the rest of the frontier now'*) echo "FAIL - grilling asks on while a fact lookup is open"; fails=$((fails+1)) ;;
+  *) echo "ok - grilling waits for its fact lookups" ;;
+esac
 want "grilling leaves the decisions to the user" "$gflat" 'put each to them and wait'
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi

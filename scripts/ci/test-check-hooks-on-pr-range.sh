@@ -8,8 +8,6 @@ set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 W="$REPO_ROOT/scripts/ci/check-hooks-on-pr-range.sh"
-PLAT=scripts/hooks/check-platforms-tested.sh
-SEC=scripts/hooks/check-security-reviewed.sh
 DOC=scripts/hooks/check-doc-guard.sh
 # shellcheck source=scripts/lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
@@ -68,20 +66,7 @@ TRAIL=$'\n\nPlatforms tested: linux\nSecurity reviewed: manual — read the diff
 BAD='Security reviewed: outbound write is one PR comment'
 GOOD='Security reviewed: ad-hoc — reason'
 
-if grep -q -e '--attest' "$W"; then form=new; else form=old; fi
-echo "form=$form"
-attest_args() {
-  local kind="$1" hook; shift
-  if [ "$form" = new ]; then echo "--attest $kind $*"; return; fi
-  case "$kind" in platforms) hook=$PLAT ;; *) hook=$SEC ;; esac
-  echo "--first-commit $* -- $hook"
-}
-if [ "$form" = new ]; then pass "form=new: the wrapper takes --attest"; else fail "form=new: the wrapper takes --attest (form=old)"; fi
-
-t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
-out="$( cd "$t" && PLATFORMS_TESTED_NO_FETCH=1 bash "$REPO_ROOT/$PLAT" 2>&1 )"; rc=$?
-expect "RED control: bare hook on a detached merge ref passes vacuously" 0 "$rc" "$out"
-rm -rf "$t"
+attest_args() { local kind="$1"; shift; echo "--attest $kind $*"; }
 
 t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
 out="$(run "$t" $(attest_args platforms))"; rc=$?

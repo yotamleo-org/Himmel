@@ -6,10 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"sync"
-	"syscall"
 	"testing"
-	"time"
 )
 
 var glue = []string{" ", " ", " ", " ", "", "  ", "\t", "\n", "; ", " && ", " | ", " \\\n", "'", "\"", " $(", ") ", "`", "=", "/", "${x}", "$'\\x2d", "' ", " << 'E'\n", "\nE\n", " é", "\u00a0"}
@@ -101,47 +98,4 @@ func Random(t *testing.T, s Suite, count int, seed uint64, tools ...string) {
 	}
 	w := NewWorld(t, s)
 	forEach(made, func(i int) { w.same(t, made[i]) })
-}
-
-func used() time.Duration {
-	var total time.Duration
-	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
-		var u syscall.Rusage
-		if syscall.Getrusage(who, &u) == nil {
-			total += time.Duration(u.Utime.Nano() + u.Stime.Nano())
-		}
-	}
-	return total
-}
-
-func Speed(b *testing.B, s Suite, commands map[string][]string) {
-	b.Helper()
-	w := NewWorld(b, s)
-	var mu sync.Mutex
-	for _, kind := range []string{"plain", "long"} {
-		var cases []Case
-		for _, text := range commands[kind] {
-			cases = append(cases, Case{Name: kind, Tool: "Bash", Command: &text})
-		}
-		for _, way := range []string{"script", "go"} {
-			b.Run(kind+"/"+way, func(b *testing.B) {
-				mu.Lock()
-				defer mu.Unlock()
-				before := used()
-				b.ResetTimer()
-				for range b.N {
-					for _, c := range cases {
-						if way == "go" {
-							w.Go(c)
-						} else if w.Shell(b, c, recordWait).Silent {
-							b.Fatal("the script gave no answer")
-						}
-					}
-				}
-				each := float64(b.N * len(cases))
-				b.ReportMetric(float64((used()-before).Microseconds())/each, "cpu-us/command")
-				b.ReportMetric(float64(b.Elapsed().Microseconds())/each, "wall-us/command")
-			})
-		}
-	}
 }
