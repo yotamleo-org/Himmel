@@ -51,7 +51,7 @@ sed "s/^export PHASE_PIN_PROGRAM=.*/export PHASE_PIN_PROGRAM=$sum/" scripts/hook
 mv "$w/pin.stand-in" "$copy/scripts/hooks/lib/phase-pin.sh" || fail "cannot place the stand-in's pin"
 git -C "$copy" init -q || fail "git init of the copy"
 git -C "$copy" add -A || fail "git add of the copy"
-git -C "$copy" -c user.name=ev -c user.email=ev@example.org commit -qm copy --no-verify || fail "cannot commit the copy"
+git -C "$copy" -c user.name=ev -c user.email=evidence@invalid commit -qm copy --no-verify || fail "cannot commit the copy"
 refused="bash scripts/himmel/phase-program.sh off"
 session() { (cd "$copy" && env HOME="$made" CLAUDE_PROJECT_DIR="$copy" "$@"); }
 printf '%s' '{"session_id":"ev","hook_event_name":"SessionStart","source":"startup"}' |
