@@ -140,9 +140,7 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. Without `bun` installed, the second also prints
-`WARN: 'bun' not found — qmd search will be skipped`. That is fine for this trial. No Node on the
-machine? Run
+still clean. No Node on the machine? Run
 `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
 
 ### 6. Install
