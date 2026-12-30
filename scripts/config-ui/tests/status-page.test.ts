@@ -903,7 +903,7 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   const pieces = [piece("on", "PROJ-1", "nobody"), piece("off", null, "waits"), piece("far", null, "nobody", "v9.9.9"), piece("done", null, "main"), piece("gone", null, "letgo")];
   const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }, { title: "Second", keys: ["PROJ-1"] }] };
   const m = { ...fixture.model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
-  await onPage("#/status", async () => Response.json(m), async (host) => {
+  await onPage("#/status?view=breakdown", async () => Response.json(m), async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
