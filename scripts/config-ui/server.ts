@@ -433,10 +433,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const readLiterals = async (): Promise<void> => {
     const epoch = literalsEpoch, turn = ++readsStarted;
-    let raw = "";
-    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
+    let raw = "", failed = false, unread = false;
+    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch (e) { failed = (e as NodeJS.ErrnoException).code !== "ENOENT"; }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    let failed = false, unread = false;
     absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; })));
     if (turn > readsApplied) {
       readsApplied = turn;
@@ -750,7 +749,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
-    const openedSeen = seen.size;
+    const openedSeen = seen.size, openedUnread = keyStoreUnread;
     const reader = inner.getReader();
     const dec = new TextDecoder(), enc = new TextEncoder();
     return new ReadableStream<Uint8Array>({
@@ -759,7 +758,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (next.done) return c.close();
         let chunk = next.value;
         if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent()) {
-          if (!(await awaitList(storing > 0))) {
+          if (!(await awaitList(storing > 0)) || (keyStoreUnread && !openedUnread)) {
             c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
             c.close();
             return reader.cancel();

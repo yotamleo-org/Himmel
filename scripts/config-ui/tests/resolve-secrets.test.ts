@@ -86,6 +86,13 @@ test("the first answer after the start, store read timing out", async () => {
   await masked(await b.preview());
 });
 
+test("an .env that is there but cannot be read gives no answer", async () => {
+  if (process.getuid?.() === 0) return;
+  const b = boot();
+  writeFileSync(join(dir, "root", ".env"), "FIRECRAWL_API_KEY=made-up\n", { mode: 0o000 });
+  expect((await b.preview()).status).toBe(503);
+});
+
 test("a timed-out read does not shrink the list: a value masked once stays masked", async () => {
   let t = Date.now();
   const b = boot(() => t);

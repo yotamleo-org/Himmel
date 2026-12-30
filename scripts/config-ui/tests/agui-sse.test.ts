@@ -423,9 +423,8 @@ async function readOn(reader: ReadableStreamDefaultReader<Uint8Array>, dec: Text
 function keyed(secretTool: string) {
   const h = home(), kr = "kr-only-" + "q7x2".repeat(2), k = stubKeyring(h), bin = join(h, "kbin");
   k.put("FIRECRAWL_API_KEY", kr);
-  renameSync(join(bin, KEYRING_TOOL), join(bin, `${KEYRING_TOOL}.real`));
-  writeFileSync(join(bin, KEYRING_TOOL), `#!/usr/bin/env bash\n[ "$1" = find-generic-password ] && set -- lookup "\${@:2}" && mac=1\n${secretTool}\n[ -n "$mac" ] && set -- find-generic-password "\${@:2}"\nexec "$(dirname "$0")/${KEYRING_TOOL}.real" "$@"\n`);
-  chmodSync(join(bin, KEYRING_TOOL), 0o755);
+  const tool = join(bin, KEYRING_TOOL);
+  writeFileSync(tool, readFileSync(tool, "utf8").replace("\n", () => `\nop=$1; [ "$1" = find-generic-password ] && op=lookup\n${secretTool}\n`));
   if (process.platform === "darwin") stubKeychain(h);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
   const path = journal(h, "-proj", RUN, body);
@@ -446,7 +445,7 @@ async function openRun(port: number) {
 }
 
 test("after a later read fails the live view sends nothing, and answers again once the list is read", async () => {
-  const s = keyed('[ "$1" = lookup ] && [ -e "$KSTUB_STORE.broken" ] && { echo "the store failed" >&2; exit 1; }');
+  const s = keyed('[ "$op" = lookup ] && [ -e "$KSTUB_STORE.broken" ] && { echo "the store failed" >&2; exit 1; }');
   let t = Date.now();
   const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
   const run = await openRun(port);
@@ -468,7 +467,7 @@ test("after a later read fails the live view sends nothing, and answers again on
 });
 
 test("a key changed while the list is being read again is masked in an open stream", async () => {
-  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
   let t = Date.now();
   const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
   const run = await openRun(port);
@@ -484,8 +483,23 @@ test("a key changed while the list is being read again is masked in an open stre
   expect(text).toContain("after ‹redacted› end");
 });
 
+test("an open stream sends nothing more once the key store locks", async () => {
+  const s = keyed("");
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  s.k.lock();
+  t += 10_000;
+  appendFileSync(s.path, lateRecord("after-the-lock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-lock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-lock");
+});
+
 test("a new live view waits for a slow later read before it sends", async () => {
-  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
   let t = Date.now();
   const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t });
   await (await get(port, RUN)).text();
@@ -508,6 +522,16 @@ test("a machine with no keyring: the live view answers and nothing is called unr
   expect(r.status).toBe(200);
   expect(r.headers.get("x-himmel-key-store")).toBe("read");
   expect(parse(await r.text()).at(-1)?.type).toBe("RUN_FINISHED");
+});
+
+test("a keyring that is there but fails its check is called unread, not absent", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), '#!/bin/sh\ncase "$*" in *list) echo "org.freedesktop.secrets 1 x";; *) exit 1;; esac\n');
+  writeFileSync(join(s.h, "kbin", "security"), "#!/bin/sh\nexit 51\n", { mode: 0o755 });
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("unread");
 });
 
 test("a keyring value holding a quote and a backslash is masked in a tool call's arguments", async () => {
