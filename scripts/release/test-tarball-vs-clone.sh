@@ -93,6 +93,7 @@ has "$out" 'did not converge' && ok "T4 reported as a convergence failure" || ba
 run_body instfail STUB_MODE=fail
 [ "$rc" -ne 0 ] && ok "T5 RED: himmelctl install exiting non-zero FAILS the run" || bad "T5 failed install accepted" "rc=$rc"
 has "$out" 'FAIL  (clone|tarball): himmelctl install --scope user' && ok "T5 names the failing install" || bad "T5 failing install not named"
+has "$out" '    \| stub: install failed' && ok "T5 prints the failed install's log" || bad "T5 the failed install's log is lost"
 
 mkdir -p "$tmp/fakebin"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/fakebin/sha256sum"; chmod +x "$tmp/fakebin/sha256sum"
