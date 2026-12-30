@@ -46,7 +46,7 @@ critic_loud_alert() {
 # The change under review, as the name its alert row has.
 _cra_worker() {
     local common repo change id
-    common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$(pwd)/."  # swallow-ok: outside a repository the folder's name is read
+    common="$(git -C "${REVIEW_ROOT:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$(pwd)/."  # swallow-ok: outside a repository the folder's name is read
     repo="$(basename "$(dirname "$common")" | tr -c 'A-Za-z0-9_\n-' '_')"
     change="${CR_TARGET_BRANCH:-${REVIEW_BRANCH:-${CR_TARGET_PR:-unknown}}}"
     id="$(printf '%s' "$change" | cksum | cut -d' ' -f1)"
