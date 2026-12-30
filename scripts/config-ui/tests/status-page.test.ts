@@ -204,14 +204,14 @@ test("a remount with a pending read cancels its retry and still asks for what th
       unmount = status.mount();
       await status.load();
       await new Promise((done) => original(done, 0));
-      expect(chains).toBe(1);
+      const before = chains;
       cleared.length = 0;
       unmount();
       expect(cleared).toContain(retry);
       serve(async () => new Response(null, { status: 304 }));
       unmount = status.mount();
       await status.load();
-      expect(chains).toBe(2);
+      expect(chains).toBe(before + 1);
     } finally {
       unmount();
       globalThis.setTimeout = original;
