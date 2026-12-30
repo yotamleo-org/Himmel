@@ -85,8 +85,9 @@ to fix before it can ship:
 You work in Claude Code as usual. The agent handles git branches, worktrees, and
 PR steps while himmel's checks run automatically along the way:
 
-1. **Give Claude a task or ticket.** If Claude tries to edit `main`, himmel
-   stops it and sends it into its own branch and folder (git worktree).
+1. **Give Claude a task or ticket.** Claude works in its own branch and folder (a
+   git worktree). If it tries to edit your project's original folder, or the branch `main` in
+   any folder, himmel stops it and sends it to its own.
 2. **Claude builds, tests, and commits.** Local git hooks automatically verify
    commit format, ticket reference, and branch safety on every commit and push.
 3. **Run an independent review pass** inside Claude Code:
