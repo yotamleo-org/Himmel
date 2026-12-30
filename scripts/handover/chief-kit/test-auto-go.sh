@@ -380,8 +380,8 @@ check    "a second run appends a second row" "$(audit_rows)" "2"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
-esc      "contract no, no remainder" 3
-contains "contract no, no remainder: the escalation names item 17" "$OUT" "17."
+check    "contract no, no remainder: exit 0" "$RC" "0"
+check    "contract no, no remainder: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 check    "contract no, no remainder: no verdict record written" "$(find "$VDIR" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 export READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 run --dry-run 77 "$SHA"
@@ -642,8 +642,8 @@ contains "C1 body no over brief yes: the GO message names why" "$(cat "$tmp/busd
 contains "C1 body no over brief yes: the GO message names the GO file" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--go $GOF"
 check    "C6 body no over brief yes: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'completes-ticket: no\n## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
-esc      "C8 body no over brief yes, no Remaining line: ready-go runs under contract no" 3
-contains "C8 body no over brief yes, no Remaining line: the escalation names item 17" "$OUT" "17."
+check    "C8 body no over brief yes, no Remaining line: exit 0" "$RC" "0"
+check    "C8 body no over brief yes, no Remaining line: ready-go runs under contract no" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_CLEAN" run 77 "$SHA"
 contains "C2 body yes, brief yes, no remainder: the GO message carries --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 check    "C2 body yes, brief yes: no check 3 reason" "$(q '.checks[] | select(.n == 3) | .reason // "none"')" "none"

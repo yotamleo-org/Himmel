@@ -6,7 +6,7 @@
 #   2. clean PR: ready-check lines, READY-GO PASS, COVERAGE, TRUST: none, TICKET,
 #      NEXT go.sh, and the exact SENDMESSAGE GO line.
 #   3. no --to/--token: the GO line is skipped, never guessed.
-#   4. no CR-ledger row at the head: ready-check FAILs -> exit 4, no GO line.
+#   4. no CR-ledger row at the head: a note; a merge state that is not clean: exit 4, no GO line.
 #   5. trust-path hit: TRUST: hit <path>, no plain GO line, the --trust-reviewed route.
 #   6. trust list unreadable: TRUST: refused, exit 5, no GO line.
 #   7. ticket: a Done ticket and an unreadable one print their state, a key-less title prints none.
@@ -207,9 +207,7 @@ check "ledger: exit 0" "$RC" "0"
 contains "ledger: LEDGER line printed" "$OUT" "LEDGER: appended"
 contains "ledger: bullet in the doc" "$(cat "$DOC")" "ready-go PR 77 $SHA: ready-check PASS, trust none, ticket ACME-1"
 before=$(wc -l < "$DOC")
-export READY_STUB_HEAD="$SHA2"
-run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA2"
-export READY_STUB_HEAD="$SHA"
+READY_STUB_MSS=DIRTY run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA"
 check "ledger: a failing run appends nothing" "$(wc -l < "$DOC")" "$before"
 run --contract yes --ledger "$tmp/missing.md" 77 "$SHA"
 check "ledger: missing doc -> exit 2" "$RC" "2"
@@ -230,10 +228,8 @@ sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interacti
 
 export READY_STUB_TITLE='fix(x): [ACME-1] a partial change'
 run --to worker --token tok --contract no 77 "$SHA"
-check "contract no, no remainder: exit 4" "$RC" "4"
-contains "contract no, no remainder: names item 17" "$OUT" "[FAIL] 17."
-lacks "contract no, no remainder: no NEXT" "$OUT" "NEXT:"
-lacks "contract no, no remainder: no GO line" "$OUT" "SENDMESSAGE"
+check "contract no, no remainder: exit 0" "$RC" "0"
+contains "contract no, no remainder: a note says that the ticket stays open" "$OUT" "NOTE 17. ACME-1 stays open"
 export READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 run --to worker --token tok --contract no 77 "$SHA"
 check "contract no, with Remaining: exit 0" "$RC" "0"

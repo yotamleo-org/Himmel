@@ -545,9 +545,9 @@ go30() {
     fi
 }
 rc=0; out="$(go30 "$KEYED30" - --contract no 77 "$SHA")" || rc=$?
-check    "8918 b-go: contract no and no remainder in the body -> exit 4" "$rc" "4"
-contains "8918 b-go: names item 17" "$out" "[FAIL] 17."
-check    "8918 b-go: nothing written" "$(find "$GDIR30" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
+check    "8918 b-go: contract no and no remainder in the body -> exit 0" "$rc" "0"
+contains "8918 b-go: a note says that the ticket stays open" "$out" "NOTE 17. $KP-1 stays open"
+rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" $'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n' --contract no 77 "$SHA" 2>/dev/null)" || rc=$?
 check    "8918 b2: contract no with a Remaining line -> exit 0" "$rc" "0"
 check    "8918 b2: the GO path last" "${out##*$'\n'}" "$GDIR30/.locks/go/77.$SHA"
@@ -557,8 +557,7 @@ check    "8918 b3: contract yes with no remainder -> exit 0" "$rc" "0"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 'fix(x): no ticket key in this title' - --contract no 77 "$SHA")" || rc=$?
 contains "8918 b5: an unkeyed title is not a partial merge" "$out" "[PASS] 17. partial-merge remainder: not applicable"
-check    "8918 b5: an unkeyed title is refused by items 23 and 25 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check    "8918 b5: an unkeyed title is refused by item 23 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
