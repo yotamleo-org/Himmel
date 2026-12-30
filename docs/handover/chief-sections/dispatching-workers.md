@@ -36,12 +36,11 @@ in place of `manual`). A paraphrase the worker copies faithfully is how a
 non-conforming trailer reaches the pre-push gate.
 
 **Search before you write the brief's Prior art line.** Workers and
-judges inherit that line, and chiefs searched the notes in 19 % of sessions and
-the graph in 7 % (the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
-(tickets and PRs), the same with -c luna (specs, audits, decisions) and
-`bash <primary checkout>/scripts/graphify/worker-graph.sh explain "worker-graph.sh"` (structure). Those quoted words are an
-example: put this ticket's topic and symbol there. A bare
-`qmd` search is refused and a bare `graphify` call fails in a worktree. Cite
+judges inherit that line, and chiefs searched the notes in 19 % of sessions
+(the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
+(tickets and PRs) and the same with -c luna (specs, audits, decisions). Those quoted words are an
+example: put this ticket's topic there. A bare
+`qmd` search is refused. Cite
 pointers with their source, never your conclusion; nothing found is
 `none found (<the query you ran>)`, and a miss is unproven. `chief-template.md` names the
 search under Dispatching a worker. Name the same route in the brief of any
