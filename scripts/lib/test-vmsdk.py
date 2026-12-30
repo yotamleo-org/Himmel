@@ -23,7 +23,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-if __name__ == "__main__" and importlib.util.find_spec("paramiko") is None and shutil.which("uv"):
+if (__name__ == "__main__" and importlib.util.find_spec("paramiko") is None and shutil.which("uv")
+        and "VMSDK_TEST_UNDER_UV" not in os.environ):
+    os.environ["VMSDK_TEST_UNDER_UV"] = "1"
     sys.exit(subprocess.call(
         ["uv", "run", "--no-project", "--python", sys.executable,
          "--with", "paramiko>=3.4,<6", "--with", "python-dotenv>=1.0,<2",
