@@ -34,7 +34,7 @@ case "$1 $2" in
     wf=""
     for a in "$@"; do case "$prev" in --workflow) wf="$a" ;; esac; prev="$a"; done
     case "$wf" in
-      ci.yml) [ "${FAKE_GH_FAIL:-}" = ci ] && { echo "fake-gh: run list failed" >&2; exit 1; }; cat "$FX/runs-ci.json" ;;
+      pr.yml) [ "${FAKE_GH_FAIL:-}" = ci ] && { echo "fake-gh: run list failed" >&2; exit 1; }; cat "$FX/runs-ci.json" ;;
       codeowner-review-gate.yml) [ "${FAKE_GH_FAIL:-}" = gate ] && { echo "fake-gh: run list failed" >&2; exit 1; }; cat "$FX/runs-gate.json" ;;
       *) echo "fake-gh: unsupported workflow '$wf'" >&2; exit 1 ;;
     esac ;;
