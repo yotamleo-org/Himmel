@@ -667,6 +667,17 @@ row_graph_only_arm_never_runs_qmd() {
     assert_eq "graph_only_arm_never_runs_qmd: the keyword watermark is untouched" "$W0" "$(sha_of qmd)"
 }
 
+row_search_only_arm_builds_no_map() {
+    mkcase searchonly; seed_both; cm $((BASE+100)) docs/a.md
+    arm HIMMEL-GraphPublish-Himmel
+    NOW=$((BASE+1000)); tick search
+    assert_eq "search_only_arm_builds_no_map: the tick exits 0" 0 "$TICK_RC"
+    assert_eq "search_only_arm_builds_no_map: the himmel pages were updated once" 1 "$(ncalls 'qmd update -c himmel')"
+    assert_eq "search_only_arm_builds_no_map: the search watermark moves to main" "$(head_sha)" "$(sha_of qmd)"
+    assert_eq "search_only_arm_builds_no_map: no map build and no publishing" 0 "$(( $(ncalls ast) + $(ncalls cadence) ))"
+    assert_eq "search_only_arm_builds_no_map: the map watermark is untouched" "$W0" "$(sha_of graph)"
+}
+
 row_sampler_runs_with_keyword_off() {
     mkcase samplegraph; seed_both
     NOW=$((BASE+1000)); tick graph
@@ -1427,7 +1438,7 @@ for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published
     reindex_lock_live_skips_embed embed_busy_is_skip failed_embed_is_handled no_paid_call \
     no_paid_call_real_ast stamp_untouched no_merge_path_caller third_failure_alerts success_clears \
     hold_neither_alerts_nor_clears twelve_skips_alert alert_once_per_streak unwritable_state_dies clean_exit_clears_tick_alert \
-    graph_only_arm_never_runs_qmd sampler_runs_with_keyword_off no_index_no_sample \
+    graph_only_arm_never_runs_qmd search_only_arm_builds_no_map sampler_runs_with_keyword_off no_index_no_sample \
     sampler_after_keyword_before_graph missing_lag_script_is_error sampler_real_call_line only_real_run_writes_row db_busy_is_skip \
     promote_lock_is_skip deadline_without_signature_is_fail busy_timeout_and_deadline_passed \
     backoff_after_failure backoff_caps_at_an_hour watermark_moved_before_lock_skips slow_graph_floors_hourly load_defers_then_runs primary_off_main_skips \

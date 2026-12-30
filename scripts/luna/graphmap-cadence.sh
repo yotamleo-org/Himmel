@@ -87,7 +87,7 @@
 #       [--vault PATH] [--force] [--dry-run]            (the opt-in Luna rows)
 #   bash scripts/luna/graphmap-cadence.sh status
 #   bash scripts/luna/graphmap-cadence.sh disarm [--luna-only]
-#   bash scripts/luna/graphmap-cadence.sh post-merge graph|both|off [--dry-run]
+#   bash scripts/luna/graphmap-cadence.sh post-merge graph|search|both|off [--dry-run]
 #                                                   (the post-merge tick's own row only)
 #
 # --luna-time/--himmel-time apply ONLY to the semantic rows; the
@@ -100,11 +100,11 @@
 #
 # Exit codes (mirrors pipeline-cadence.sh):
 #   0  done (armed / status printed / disarmed / dry-run)
-#   1  usage / input error (post-merge: a mode other than graph|both|off, or any flag but --dry-run)
+#   1  usage / input error (post-merge: a mode other than graph|search|both|off, or any flag but --dry-run)
 #   2  env unusable (no crontab; unsupported platform; runner missing;
 #      query tool errored; post-merge: graphify not an absolute executable on
 #      PATH, the tick script missing; --rewrite-armed: a post-merge runner whose
-#      mode line is absent, repeated or not graph|both)
+#      mode line is absent, repeated or not graph|search|both)
 #   3  dedup block — HIMMEL-GraphMap-* task(s) already armed; use --force
 #      (never from post-merge, which re-arms its own row in place)
 #   4  scheduler invocation failed (crontab rewrite), post-merge included
@@ -246,7 +246,7 @@ CLAUDE_DIR=""
 usage() {
     cat <<'EOF'
 Usage: graphmap-cadence.sh <arm|status|disarm|converge> [flags]
-       graphmap-cadence.sh post-merge <graph|both|off> [--dry-run]
+       graphmap-cadence.sh post-merge <graph|search|both|off> [--dry-run]
 
 Arm the OS scheduler with the recurring graphify graph cadence for the himmel
 corpus (the Luna corpus only via `arm --luna-only`): a free structural (AST)
@@ -272,10 +272,10 @@ Subcommands:
            only the Luna names from the observability registry (so doctor C24 stops
            expecting them); every himmel row stays armed and registered.
            A full disarm also removes the post-merge tick; --luna-only leaves it.
-  post-merge graph|both|off
+  post-merge graph|search|both|off
            Arm or remove ONLY the post-merge refresh tick (HIMMEL-PostMergeRefresh,
            every minute) and its bare runner: it refreshes the code graph after a
-           merge (graph) and the himmel keyword index too (both). It adds no
+           merge (graph), only the himmel search index (search), or both (both). It adds no
            other row, and arm and arm --force leave it alone. The runner pins the
            arm-time PATH, runs from its own directory, moves its log aside once it
            passes 1 MB (checked before each fire) and
@@ -479,8 +479,8 @@ if [ -n "$API_ACCOUNT" ] && [ "$WITH_LUNA_SEMANTIC" -eq 0 ]; then
 fi
 if [ "$SUBCMD" = post-merge ]; then
     case "$PM_MODE" in
-        graph|both|off) ;;
-        *) echo "ERR graphmap-cadence: post-merge needs a mode: graph, both or off (got '$PM_MODE')" >&2; usage >&2; exit 1 ;;
+        graph|search|both|off) ;;
+        *) echo "ERR graphmap-cadence: post-merge needs a mode: graph, search, both or off (got '$PM_MODE')" >&2; usage >&2; exit 1 ;;
     esac
 fi
 
@@ -946,6 +946,7 @@ post_merge_armed_mode() {
     lines=$(grep -E '^# himmel-post-merge-mode:' "$1" 2>/dev/null || true)
     case "$lines" in
         "# himmel-post-merge-mode: graph") printf 'graph' ;;
+        "# himmel-post-merge-mode: search") printf 'search' ;;
         "# himmel-post-merge-mode: both")  printf 'both' ;;
         *) return 1 ;;
     esac
@@ -1015,8 +1016,8 @@ cmd_post_merge() {
         return 0
     fi
 
-    if ! graphify_bin=$(command -v graphify 2>/dev/null) || [ "${graphify_bin#/}" = "$graphify_bin" ] \
-            || [ ! -f "$graphify_bin" ] || [ ! -x "$graphify_bin" ]; then
+    if [ "$PM_MODE" != search ] && { ! graphify_bin=$(command -v graphify 2>/dev/null) || [ "${graphify_bin#/}" = "$graphify_bin" ] \
+            || [ ! -f "$graphify_bin" ] || [ ! -x "$graphify_bin" ]; }; then
         echo "ERR graphmap-cadence: 'graphify' is not an absolute executable on PATH at arm time, but the post-merge tick runs it at fire time under the scheduler's minimal PATH. Install it on PATH and re-arm." >&2
         exit 2
     fi
@@ -1056,8 +1057,12 @@ cmd_post_merge() {
         exit 4
     fi
     mv -f "$tmp" "$CRON_RUNNER_POST_MERGE"  # prim-ok: publish the pre-chmod-ed runner after cron succeeds, as the sibling runners do
-    observability_register_cadence post-merge-graph "$POST_MERGE_CADENCE_SECS" "$TASK_POST_MERGE" "$POST_MERGE_STALL_SECS"
-    if [ "$PM_MODE" = both ]; then
+    if [ "$PM_MODE" = search ]; then
+        observability_unregister_cadence post-merge-graph ""
+    else
+        observability_register_cadence post-merge-graph "$POST_MERGE_CADENCE_SECS" "$TASK_POST_MERGE" "$POST_MERGE_STALL_SECS"
+    fi
+    if [ "$PM_MODE" != graph ]; then
         observability_register_cadence post-merge-keyword "$POST_MERGE_CADENCE_SECS" "$TASK_POST_MERGE" "$POST_MERGE_STALL_SECS"
     else
         observability_unregister_cadence post-merge-keyword ""
@@ -1237,7 +1242,7 @@ cmd_arm() {
         local rw_name rw_runner rw_tmp rw_n=0 rw_noted=0 pm_mode="" pm_dirs=""
         if [ -f "$CRON_RUNNER_POST_MERGE" ]; then
             if ! pm_mode=$(post_merge_armed_mode "$CRON_RUNNER_POST_MERGE"); then
-                echo "ERR graphmap-cadence: $CRON_RUNNER_POST_MERGE has no single '# himmel-post-merge-mode: graph' or '# himmel-post-merge-mode: both' line: re-arm it with bash scripts/luna/graphmap-cadence.sh post-merge graph (or both); nothing was rewritten" >&2
+                echo "ERR graphmap-cadence: $CRON_RUNNER_POST_MERGE has no single '# himmel-post-merge-mode: graph', 'search' or 'both' line: re-arm it with bash scripts/luna/graphmap-cadence.sh post-merge graph (or search, or both); nothing was rewritten" >&2
                 exit 2
             fi
             pm_dirs=$(post_merge_path_dirs)
@@ -1323,7 +1328,8 @@ cmd_arm() {
     entry_semantic_luna="$LUNA_SEMANTIC_MINUTE */$LUNA_SEMANTIC_EVERY_HOURS * * * $q_runner_semantic_luna # $TASK_SEMANTIC_LUNA"
 
     local hourly_covered=0
-    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_POST_MERGE" ]; then
+    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_POST_MERGE" ] \
+            && [ "$(post_merge_armed_mode "$CRON_RUNNER_POST_MERGE")" != search ]; then
         hourly_covered=1
     fi
 

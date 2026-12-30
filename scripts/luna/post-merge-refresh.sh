@@ -22,7 +22,7 @@ pmr_decide() {
 }
 
 pmr_usage() {
-    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times" >&2
+    echo "usage: post-merge-refresh.sh --halves graph|search|both | --decide <now> <quiet> <max> < times" >&2
     exit 2
 }
 
@@ -38,7 +38,7 @@ case "${1:-}" in
         ;;
     --halves)
         [ $# -eq 2 ] || pmr_usage
-        case "$2" in graph | both) HALVES="$2" ;; *) pmr_usage ;; esac
+        case "$2" in graph | search | both) HALVES="$2" ;; *) pmr_usage ;; esac
         if [ "${PMR_ARMED_PID:-}" != "$PPID" ]; then
             printf 'post-merge-refresh: ERR refused: parent process %s is not the armed runner\n' "$PPID" >&2
             exit 2
@@ -827,11 +827,13 @@ git -C "$PMR_PRIMARY" rev-parse --git-dir >/dev/null 2>&1 || die "$PMR_PRIMARY i
 mkdir -p "$PMR_STATE" || die "cannot create $PMR_STATE"
 
 TICK_FAILED=0
-[ "$HALVES" = both ] && pmr_half keyword
+[ "$HALVES" = graph ] || pmr_half keyword
 pmr_sample
 SAMPLE_RC=$?
-pmr_half graph
-pmr_after
+if [ "$HALVES" != search ]; then
+    pmr_half graph
+    pmr_after
+fi
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
 [ "$TICK_FAILED" = 0 ] || exit 1
 alert_clear post-merge-tick
