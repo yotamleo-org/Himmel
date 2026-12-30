@@ -104,8 +104,10 @@ func (r *run) ported(base string) bool {
 	return ok
 }
 
-// runsNoWords are the programs that run none of their words as a command. Every
-// other program, a wrapper or a shell included, makes the parse unsure.
+// runsNoWords are the programs that run none of their words as a command, but
+// for the options that call refuses below. Every other program, a wrapper, a
+// shell or a task runner included, makes the parse unsure. grep may be ugrep,
+// which has options that start a program.
 var runsNoWords = map[string]bool{
 	"basename": true, "cat": true, "cd": true, "cp": true, "date": true, "dirname": true, "echo": true,
 	"false": true, "git": true, "grep": true, "head": true, "ls": true, "mkdir": true, "mv": true,
@@ -186,15 +188,23 @@ func (p *parsed) call(c *syntax.CallExpr) bool {
 			return false
 		}
 	case "rg":
-		if slices.ContainsFunc(args, func(a string) bool {
-			return strings.HasPrefix(a, "--pre") || strings.HasPrefix(a, "--hostname-bin")
-		}) {
+		if startsAny(args, "--pre", "--hostname-bin") {
+			return false
+		}
+	case "grep":
+		if startsAny(args, "--filter", "--pager", "--view", "--config", "---") {
 			return false
 		}
 	}
 	p.programs = append(p.programs, name)
 	p.words = append(p.words, words...)
 	return true
+}
+
+func startsAny(args []string, starts ...string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		return slices.ContainsFunc(starts, func(s string) bool { return strings.HasPrefix(a, s) })
+	})
 }
 
 // literalWord gives the text of a word that Bash passes on as it is written,
