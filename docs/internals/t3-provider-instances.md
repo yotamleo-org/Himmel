@@ -56,8 +56,8 @@ takes its work, and `guard-t3-route.sh` names it when a launch still uses the ol
   says, and the threads are named (rc 5). When T3's state cannot be read, none is removed.
 - A thread on a removed entry can be read, but not sent to until it is moved to another
   entry, and T3 then says the instance is "disabled for project". Move it to the
-  replacement first. A thread moved after the removal gets a text summary of itself
-  instead of its own session.
+  replacement first. It keeps its own session only if it was moved and sent a message
+  while the old entry still existed; otherwise it starts from a text summary of itself.
 - Back: delete the flag and run the update.
 - `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
   retired profile lacks: settings, tool servers, the worker mark, and the tool servers,
