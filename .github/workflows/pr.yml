@@ -54,7 +54,7 @@ jobs:
         if: ${{ steps.scope.outputs.shell != 'none' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .bash32/bash
+          path: ${{ runner.temp }}/bash32/bash
           key: bash32-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('scripts/ci/check-bash32-parse.sh') }}
       - id: secret-scan__bash32-parse
         name: Every changed .sh parses under bash 3.2
@@ -62,13 +62,14 @@ jobs:
         timeout-minutes: 10
         env:
           SHELL_SCOPE: ${{ steps.scope.outputs.shell }}
+          KEPT: ${{ runner.temp }}/bash32
         run: |
-          bash32="$PWD/.bash32/bash"
+          bash32="$KEPT/bash"
           parser=(--bash "$bash32")
           if ! "$bash32" -c :; then
-            parser=(--build "$PWD/.bash32")
+            parser=(--build "$KEPT")
             tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
-            if [ -f "$tarball" ]; then mkdir -p .bash32 && cp "$tarball" .bash32/; fi
+            if [ -f "$tarball" ]; then mkdir -p "$KEPT" && cp "$tarball" "$KEPT/"; fi
           fi
           if [ "$SHELL_SCOPE" = files ]; then
             cd "$RUNNER_TEMP/scope/tree"
@@ -228,10 +229,10 @@ jobs:
         id: pick
         env:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
-          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" "$(wc -l < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ steps.pick.outputs.go_here }}
         with:
@@ -310,6 +311,7 @@ jobs:
           grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
           if [ "$PART" != others ]; then
             if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
+            bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
             bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi

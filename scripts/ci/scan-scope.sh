@@ -34,7 +34,8 @@ if changed_tree >&2; then
         if [ -s "$out/changed" ]; then secrets=files; else secrets=none; fi
     fi
     if absent "$shell_rules" "$out/touched"; then
-        if absent '.*\.sh' "$out/changed"; then shell=none; else shell=files; fi
+        linked=$(git -C "$tree" ls-files -s -- '*.sh' | grep -c '^120000 ')
+        if absent '.*\.sh' "$out/changed"; then shell=none; elif [ "$linked" = 0 ]; then shell=files; fi
     fi
     if absent "$package_rules" "$out/touched"; then packages=false; fi
 fi

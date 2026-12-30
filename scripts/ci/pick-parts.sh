@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Splits the picked tests of a pull request over runners, sized by plan-shards.sh.
-# Usage: pick-parts.sh <picked list> <number of changed files>, from the top of a checkout
+# Usage, from the top of a checkout: pick-parts.sh <picked list> <number of changed files>; pick-parts.sh --all-run-here <list of shell tests> (exit 1 when the runner leaves one out on this machine)
 # Prints for GITHUB_OUTPUT: picked= and parts= (JSON; "<k>/<n>" for shell tests, "others" for the rest), go= (picked modules), go_here= (those GitHub may start no workflow for).
 set -uo pipefail
-[ "$#" = 2 ] || { echo "usage: pick-parts.sh <picked list> <number of changed files>" >&2; exit 2; }
+[ "$#" = 2 ] || { echo "usage: pick-parts.sh <picked list> <number of changed files> | --all-run-here <list>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
+if [ "$1" = --all-run-here ]; then
+    runs=$(bash "$here/run-shell-tests.sh" --list --only-list "$2" . | sed -n 's/^\[RUN \] //p')
+    left=$(grep -vxF "${runs:-none}" "$2")
+    [ -z "$left" ] || { printf 'red: picked, but the runner leaves it out on this machine: %s\n' "$left" >&2; exit 1; }
+    exit 0
+fi
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons
 path_filter_reads=3000
 
