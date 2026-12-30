@@ -2475,6 +2475,17 @@ test('validateRegistry: purpose and uiProfile shapes', () => {
   assert.ok(validateRegistry(ready).some((e) => e.includes('uiProfile')));
 });
 
+test('validateRegistry: t3Entry and replacedBy shapes', () => {
+  const profile = { enable: [], contextBudget: 1000 };
+  const errors = (old, keep = {}) => validateRegistry({ ...MINI, profiles: { ...MINI.profiles, keep: { ...profile, ...keep }, old: { ...profile, ...old } } });
+  assert.deepEqual(errors({ t3Entry: false, replacedBy: 'keep' }), validateRegistry(MINI));
+  assert.ok(errors({ t3Entry: 'no' }).some((e) => /"old" t3Entry must be a boolean/.test(e)));
+  assert.ok(errors({ replacedBy: 'keep' }).some((e) => /"old" replacedBy needs t3Entry false/.test(e)));
+  for (const [to, keep] of [['gone', {}], ['operator', {}], ['keep', { t3Entry: false }]]) {
+    assert.ok(errors({ t3Entry: false, replacedBy: to }, keep).some((e) => /"old" replacedBy must name a profile that has an entry/.test(e)), to);
+  }
+});
+
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
 
 test('--purposes prints the committed map, tolerates an unvalidated clone, refuses extra args and bad files', (t) => {

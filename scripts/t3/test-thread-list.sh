@@ -380,6 +380,11 @@ mkdir -p "$T/dbsym"; ln -s "$T/db/statev2.sqlite" "$T/dbsym/statev2.sqlite"
 CU="$T/dbsym" expect_rc "D4 a symlinked database is refused" 4 db_census
 CU="$T/nodb" expect_rc "D5 a missing database is refused" 4 db_census
 if [ ! -e "$T/nodb/statev2.sqlite" ]; then ok "D5 a missing database is not created"; else bad "D5 database was created"; fi
+expect_rc "O1 --open answers from the database" 0 bash "$LIST" --open "$T/db"
+expect_jq "O1 --open names the unsettled threads of every project by instance" '[.instances.i[] | capture("[(](?<id>[^()]*)[)]$").id] | sort' '["bg","bg-dead","boom","far","kid","new","par","run","waits"]'
+expect_rc "O2 --open with no database answers" 0 bash "$LIST" --open "$T/nodb"
+expect_jq "O2 --open with no database names no thread" '.instances' '{}'
+CU="$T/dbsym" expect_rc "O3 --open refuses a symlinked database" 4 bash "$LIST" --open "$T/dbsym"
 cat > "$T/record.py" <<'PY'
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])

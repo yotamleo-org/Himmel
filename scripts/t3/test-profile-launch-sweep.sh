@@ -153,6 +153,7 @@ jq -n '
      cell("auditor";"antigravity";"generate";"antigravity_auditor";"read-only";[];[];"6"),
      cell("chief";"antigravity";"hand";"antigravity_chief";"chief";["s-chief"];[];"7"),
      cell("bare";"antigravity";"hand";"antigravity";"bare";[];[];"a"),
+     (cell("lane-impl";"antigravity";"generate";"antigravity_lane-impl";"role-worker";[];[];"2") + {t3Entry:false}),
      (cell("code";"antigravity";"not-applicable";null;null;[];[];"b") | .entryHash=null | .proof="none" | .reason="r-code"),
      cell("design";"codex";"hand";"codex_design";"mcp-browser";["s-design"];[];"c"),
      cell("design-imagegen";"codex";"hand";"codex_design";"mcp-browser";["s-img"];[];"d"),
@@ -188,7 +189,8 @@ expect_eq "fan-out: one thread for the four design cells" "$(calls antigravity_d
 expect_eq "full run starts four threads, chief excluded" "$(ncalls)" 4
 expect_eq "chief needs --operator-chief: no chief thread" "$(calls antigravity_chief)" 0
 expect_eq "sweep model comes from the matrix" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" "gemini-4-hydrogen"
-expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
+expect_eq "a cell with no T3 entry starts no thread" "$(calls antigravity_lane-impl)" 0
+expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 15
 expect_ok "full-set launch matrix: chief reads OPERATOR" grep -q '^| chief/antigravity |.*| OPERATOR |' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: not-applicable carries its reason" grep -q '^| code/antigravity |.*r-code' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: codex cell is not swept" grep -q '^| design/codex |.*not swept' "$T/out/launch-matrix.md"
