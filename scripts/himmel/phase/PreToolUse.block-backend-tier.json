@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:14",
+      "event": "PreToolUse",
+      "matcher": "mcp__plugin_atlassian_atlassian__.*|mcp__claude_ai_Atlassian_MCP__.*",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-backend-tier.sh",
+          "guard": "block-backend-tier",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

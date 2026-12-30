@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
 # Prepare and verify a local resume artifact for a checkpointed T3 worker.
 # Linux-only for Antigravity exports, which require memfd and /proc/self/fd.
-# hop-brief exit codes pass through. Wrapper refusals: 10 opt-out, 11 worker doc,
+# hop-brief exit codes pass through. Wrapper refusals: 11 worker doc,
 # 12 worktree/checkpoint, 13 transcript adapter. Input or setup errors use 2.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-# shellcheck source=../lib/context-defaults-switch.sh
-. "$here/../lib/context-defaults-switch.sh"
-if context_defaults_off; then
-    echo "prepare-t3-resume: context defaults are off" >&2
-    exit 10
-fi
 # shellcheck source=../lib/load-dotenv.sh
 . "$here/../lib/load-dotenv.sh"
 load_dotenv HANDOVER_DIR || exit 2

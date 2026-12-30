@@ -20,6 +20,9 @@
 # TICKET_ID_EXEMPT_AUTHORS=dependabot[bot],dependabot
 # HIMMEL_TRACKER_TEAM_MODE=off
 
+# Status page
+# HIMMEL_STATUS_OPERATOR_VIEW=off
+
 # Code review
 # CR_PROFILE=free,paid
 # CR_CLAUDE_AGENTS=1

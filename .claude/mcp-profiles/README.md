@@ -34,19 +34,30 @@ Secrets are NOT written into the profile. An env var named
 `~/.config/himmel/mcp-secrets/<server>/<VAR>` (override the root with
 `HIMMEL_MCP_SECRETS_DIR`), and the profile starts the server through
 `scripts/mcp/secret-launch.mjs`, which reads those files at launch, refuses a
-group/world-readable one, and injects them into the server's env. Re-run the
-generator after changing a key.
+group/world-readable one, and injects them into the server's env. To change a
+key, change it in the server's entry (`~/.claude.json` or the on-demand
+registry) and re-run the generator.
 
 The generator writes only the profiles named in `profiles.json`. It never
 changes or deletes another `local.<name>.json`: such a profile is yours, and
 it goes on working as long as its secret files are there. Those are stored per
-server, not per profile. For a server that one of these profiles starts on
-your machine (not one reached over http or sse), the generator rewrites the
-files under `mcp-secrets/<server>/` that its own entry needs and deletes every
-other one, so give a server of your own its own name. After changing its key, edit
-the file under `mcp-secrets/<server>/` yourself. When himmel is installed from
-a release archive, an update makes a new folder: copy the profile into it and
-correct the path of `secret-launch.mjs` in the copy.
+server, not per profile.
+
+The generator changes or removes only the key files named in its own list,
+`.generator-written.json` in that root, and removes one when our server entry
+stops naming its variable. The list keeps a checksum of each value the generator
+wrote, and a file stays the generator's only while it matches. A value of your
+own, or a symbolic link, that you put in its place is kept, and the run that
+takes it off the list names it. A list that holds names only counts a file as the
+generator's when it equals the value in the server entry. Every other key file is
+kept, including one written before the list existed or by a run that stopped
+before listing it; to have the generator update a kept file, delete it and
+re-run.
+
+Give a server of your own its own name. After changing its key, edit the file
+under `mcp-secrets/<server>/` yourself. When himmel is installed from a release
+archive, an update makes a new folder: copy the profile into it and correct the
+path of `secret-launch.mjs` in the copy.
 
 `minimal` resolves to **context7-remote** — it is a key in this generator's
 own `PLUGIN_SERVERS` map (above), so it resolves with no machine state, no

@@ -32,7 +32,8 @@ DIGEST (the section "## Failure review"), over the ledger rows of the last 24 h:
 TELEGRAM: one line through the notifier (--notify-cmd, else $FAILURE_REVIEW_NOTIFY_CMD, else
 scripts/luna/vault-stall-alert.sh, the existing operator DM path) when a live run routed something
 or a class appeared that the ledger never saw before. A quiet day sends nothing. A dry run's
-would-be routing does not send: the router keeps no state on a dry run, so it would repeat daily.
+would-be routing does not send, nor does a live run's before the router's go file exists: the router keeps
+no state on either, so it would repeat daily.
 DELIVERY is kept in <state file>.notify.json beside the router state (--state, else
 $HIMMEL_FAILURE_ROUTES_STATE, else ~/.himmel/state/failure-routes.json), under flock, temp then
 rename: {pending, sent}. The router state advances before the send, so the line is saved in pending
@@ -66,7 +67,7 @@ import failure_router  # noqa: E402
 
 HEADING = "## Failure review"
 EXCLUDED = {"traj/claim-unverified": "verify_before_claim", "traj/red-before-green": "red_before_green"}
-ROUTED = ("filed", "commented", "recurred-after-done", "would-file", "would-comment")
+ROUTED = ("filed", "commented", "reopened", "recurred-after-done", "would-file", "would-comment", "would-reopen")
 LIVE_LINE = re.compile(r"^failure-router: (\S+) workers=(\d+) (\S+)(?: (\S+))?$")
 REASON_LINE = re.compile(r"^failure-router: (\S+) reason: (.+)$")
 TOP = 10
@@ -79,11 +80,21 @@ def worker_key(worker):
     return (int(m.group(1)) if m else 0, worker)
 
 
+def names_of(rows):
+    """One name per session, in worker order."""
+    return sorted({r["session"]: failure_router.label_of(r) for r in rows}.values(), key=worker_key)
+
+
+def session_count(by_class):
+    return len({r["session"] for rs in by_class.values() for r in rs})
+
+
 def run_router(a):
     """(rc, decisions, inbox classes). Decisions are dicts {class, workers, decision, ticket}."""
     argv = ["route", "--now", failure_router.iso(a.now)]
     for flag, val in (("--ledger", a.ledger), ("--state", a.state), ("--log", a.log), ("--inbox", a.inbox),
-                      ("--table", a.table), ("--jira-bin", a.jira_bin)):
+                      ("--table", a.table), ("--jira-bin", a.jira_bin),
+                      ("--gh-bin", os.environ.get("FAILURE_REVIEW_GH"))):
         if val:
             argv += [flag, val]
     if not a.live:
@@ -137,17 +148,17 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     if not n:
         out.append("- no failures in the last 24 h")
     else:
-        workers = {r["leg"] for rs in fails.values() for r in rs if r.get("leg")}
-        out.append("- failures: %d rows, %d classes, %d workers" % (n, len(fails), len(workers)))
+        out.append("- failures: %d rows, %d classes, %d workers" % (n, len(fails), session_count(fails)))
     if rc != 0:
         out.append("- router: failed (rc %d), see the cadence log" % rc)
 
     classes = sorted((c for c in fails if not c.startswith("traj/")), key=lambda c: (-len(fails[c]), c))
     out += ["", "### Top classes", ""]
     for c in classes[:TOP]:
-        workers = sorted({r["leg"] for r in fails[c] if r.get("leg")}, key=worker_key)
-        out.append("- %s: %d rows, workers %s (%s)" % (c, len(fails[c]), ", ".join(workers) or "none",
-                                                   "new" if c in new else "recurring"))
+        names = names_of(fails[c])
+        more = " and %d more" % (len(names) - SAMPLE) if len(names) > SAMPLE else ""
+        out.append("- %s: %d rows, workers %s%s (%s)" % (c, len(fails[c]), ", ".join(names[:SAMPLE]), more,
+                                                     "new" if c in new else "recurring"))
     if len(classes) > TOP:
         out.append("- and %d more classes" % (len(classes) - TOP))
     if not classes:
@@ -167,7 +178,14 @@ def build(a, rows, seen_before, rc, decisions, boxed):
         out.append("- routed: none")
     if boxed:
         out.append("- memory-inbox candidates: %s" % ", ".join(boxed))
-    plain = [d for d in skipped if not d.get("reason")]
+    small = [d for d in skipped if d["decision"] == "skipped:under-bar"]
+    if small:
+        out.append("- under the bar, no ticket: %s" % ", ".join("%s (%d workers)" % (d["class"], d["workers"])
+                                                             for d in small))
+    later = [d["class"] for d in skipped if d["decision"] == "skipped:run-limit"]
+    if later:
+        out.append("- waiting for a later run: %s" % ", ".join(later))
+    plain = [d for d in skipped if not d.get("reason") and d not in small and d["class"] not in later]
     if plain:
         out.append("- skipped: %s" % ", ".join("%s (%s)" % (d["class"], d["decision"][8:]) for d in plain))
     if skipped:
@@ -186,12 +204,13 @@ def build(a, rows, seen_before, rc, decisions, boxed):
         route.setdefault(d["class"], d["decision"])
     rows_json = []
     for c in classes:
-        names = sorted({r["leg"] for r in fails[c] if r.get("leg")}, key=worker_key)
+        names = names_of(fails[c])
         rows_json.append({"class": c, "kind": c.split("/")[0], "rows": len(fails[c]), "workers": len(names),
-                          "workers_sample": names[:SAMPLE], "recurring": c not in new, "route": route.get(c)})
+                          "workers_sample": names[:SAMPLE], "recurring": c not in new,
+                          "route": route.get(c) or route.get(failure_router.cause_of(c))})
     data = {"window": {"start": failure_router.iso(since), "end": failure_router.iso(a.now)}, "mode": mode,
             "totals": {"rows": n, "classes": len(fails),
-                       "workers": len({r["leg"] for rs in fails.values() for r in rs if r.get("leg")})},
+                       "workers": session_count(fails)},
             "classes": rows_json,
             "routing": [{"decision": d["decision"], "class": d["class"], "ticket": d.get("ticket"),
                          "workers": d.get("workers")} for d in decisions]}
@@ -261,6 +280,23 @@ def feedback_part(a):
         return "\n### Eval feedback\n\n- unavailable: %s\n" % type(e).__name__
     lines = ["- %s" % eval_feedback.describe(r) for r in recs] or ["- no change and nothing to re-measure"]
     return "\n### Eval feedback\n\n" + "\n".join(lines) + "\n"
+
+
+def closable_part(a):
+    """The tickets a person can close, on a live run only: a dry run makes no Jira call."""
+    project = os.environ.get("JIRA_PROJECT_KEY", "")
+    if not a.live or not failure_router.PROJECT.match(project):
+        return ""
+    ask = argparse.Namespace(now=failure_router.iso(a.now), ledger=a.ledger, state=state_file(a),
+                             log=a.log or os.environ.get(failure_router.LOG_ENV)
+                             or os.path.expanduser("~/.himmel/state/failure-routes.log.jsonl"),
+                             gh_bin=os.environ.get("FAILURE_REVIEW_GH") or "gh")
+    try:
+        lines = failure_router.closable(ask, failure_router.load_table(a.table or failure_router.TABLE), project,
+                                        [a.jira_bin] if a.jira_bin else failure_router.default_jira())
+    except (OSError, ValueError, KeyError) as e:
+        lines = ["- unavailable: %s" % type(e).__name__]
+    return "\n### Can close (a person closes these; this review closes none)\n\n" + "\n".join(lines) + "\n"
 
 
 def state_file(a):
@@ -364,6 +400,7 @@ def main(argv=None):
     a.ledger = ledger
     rc, decisions, boxed = run_router(a)
     section, new, n, k, routed, boxed, data = build(a, rows, set(older), rc, decisions, boxed)
+    section += closable_part(a)
     section += friction_part(a)
     section += feedback_part(a)
     npath = notify_path(a)
@@ -402,12 +439,13 @@ def main(argv=None):
                 pass
         # What this run has to say: its live routing, and the new classes not yet delivered in the window.
         done = (["%s %s%s" % (d["decision"], d["class"], " " + d["ticket"] if d.get("ticket") else "")
-                 for d in routed] + ["inbox %s" % c for c in boxed]) if a.live else []
+                 for d in routed] + ["inbox %s" % c for c in boxed]) \
+            if a.live and os.path.isfile(failure_router.go_path()) else []
         fresh = [c for c in new if c not in sent]
         pending = [p for p in ns["pending"] if p not in done and p not in ["new %s" % c for c in fresh]]
         line = None
         if done or fresh or pending:
-            line = plain_line(day, a.live, n, k, len([d for d in decisions if d["decision"] in ("filed", "would-file")]),
+            line = plain_line(day, a.live, n, k, len([d for d in decisions if d["decision"] == ("filed" if a.live else "would-file")]),
                               pending, fresh, rows, bool(done), os.path.join(a.out_dir, "failure-review-%s.md" % day))
             # Saved as soon as the router returns: a run that dies before or during the send leaves its line.
             ns["pending"] = pending + done + ["new %s" % c for c in fresh]

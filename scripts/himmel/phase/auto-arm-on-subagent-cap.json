@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:0",
+      "event": "PostToolUse",
+      "matcher": "Agent",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/auto-arm-on-subagent-cap.sh",
+          "guard": "auto-arm-on-subagent-cap",
+          "order": 0,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}

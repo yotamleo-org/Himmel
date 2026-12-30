@@ -54,7 +54,7 @@ if [ -n "$WORKDIR" ] && [ ! -d "$WORKDIR" ]; then
 fi
 
 if [ "${ARM_TERMINAL_APP:-}" = "none" ]; then
-    echo "konsole-macos: ARM_TERMINAL_APP=none is not supported here - headed-arm needs a real TTY, so this launcher has no headless mode (arm-resume.sh's crontab arms are the path that does)" >&2
+    echo "konsole-macos: ARM_TERMINAL_APP=none is not supported here - headed-arm needs a real TTY, so this launcher has no headless mode" >&2
     exit 2
 fi
 TERM_APP="$(macos_resolve_term_app konsole-macos)"
@@ -126,7 +126,7 @@ if [ -n "${HEADED_ARM_TMUX_SESSION:-}" ]; then
         echo "konsole-macos: tmux session '$HEADED_ARM_TMUX_SESSION' does not exist (HEADED_ARM_TMUX_SESSION) - no session was launched" >&2
         exit 3
     fi
-    if ! tmux new-window -t "=$HEADED_ARM_TMUX_SESSION:" -n "${TABTITLE:-leg}" "/bin/sh $(printf '%q' "$CMDFILE")"; then
+    if ! tmux new-window -t "=$HEADED_ARM_TMUX_SESSION:" -n "${TABTITLE:-worker}" "/bin/sh $(printf '%q' "$CMDFILE")"; then
         echo "konsole-macos: tmux new-window in session '$HEADED_ARM_TMUX_SESSION' failed - no session was launched" >&2
         exit 3
     fi
