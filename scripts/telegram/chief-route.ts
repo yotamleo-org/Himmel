@@ -322,7 +322,7 @@ export const spawnT3Send = async (threadId: string, text: string, key?: string, 
   };
   try {
     const id = key ? ["--idempotency-key", key] : [];
-    const halt = guard ? ["--halt-if-exists", guard.lockdown, "--halt-if-newer", guard.lockdownSeen, ...(guard.access ? ["--halt-if-newer", guard.access] : []), ...(guard.since ? ["--halt-since", guard.since] : []), ...(guard.repeatOf ? ["--repeat-of", guard.repeatOf] : [])] : [];
+    const halt = guard ? ["--halt-if-exists", guard.lockdown, "--halt-if-newer", guard.lockdownSeen, ...(guard.access ? ["--halt-if-newer", guard.access, "--halt-unless-readable", guard.access] : []), ...(guard.since ? ["--halt-since", guard.since] : []), ...(guard.repeatOf ? ["--repeat-of", guard.repeatOf] : [])] : [];
     const out = await run([...id, ...halt, "--refuse-settled", "--refuse-retired"]);
     if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
     const [err, code] = out;
@@ -335,7 +335,7 @@ export const spawnT3Send = async (threadId: string, text: string, key?: string, 
 
 const lastLinePath = (root: string, thread: string) => join(root, "consoles", "t3-last", `${thread}.json`);
 
-type ThreadLine = { chat: number; message_id?: number; marked?: boolean };
+type ThreadLine = { chat: number; message_id?: number; marked?: boolean; unsure?: boolean };
 type ThreadLines = { lines: ThreadLine[] };
 const LINES_KEPT = 100;
 
@@ -373,6 +373,13 @@ function noteLastLine(root: string, thread: string, chat: number, message?: numb
     };
   } catch (e) { console.error(`[chief-route] last line not recorded: ${e instanceof Error ? e.message : e}`); }
   return () => {};
+}
+
+function flagLine(root: string, thread: string, chat: number, message: number | undefined, unsure: boolean): void {
+  try {
+    const now = readLines(root, thread);
+    if (now) writeLines(root, thread, { lines: now.lines.map(l => (l.chat === chat && l.message_id === message ? { ...l, unsure } : l)) });
+  } catch (e) { console.error(`[chief-route] last line not flagged: ${e instanceof Error ? e.message : e}`); }
 }
 
 export async function ackLastLine(root: string, thread: string, message?: number, chat?: number): Promise<{ chat: number; message_id: number }> {
@@ -572,7 +579,7 @@ export function sendWaiting(root: string, now = Date.now()): void {
   const chosen = new Set<string>();
   const waitsForEarlierCopy = (w: Waiting, thread: string) => w.chosen && !w.held.copy
     && ([...chosen].some(t => t !== thread) || [...checking].some(k => k.root === root && k.turn < w.turn && k.ended !== thread));
-  let open = true;
+  let open = !loadUnread(root);
   const notTaken: Held[] = [];
   for (const w of [...q]) {
     const { thread } = w.held;
@@ -585,6 +592,13 @@ export function sendWaiting(root: string, now = Date.now()): void {
     const replying = (w.busy || w.held.waits) && !w.held.copy && w.held.msg.reply_to_message_id != null;
     if (thread && (w.chosen || replying)) chosen.add(thread);
   }
+}
+
+function alreadyHeld(root: string, key: string): boolean {
+  let names: string[];
+  try { names = readdirSync(heldDir(root)).filter(f => f.endsWith(".json")); }
+  catch { return false; }
+  return names.some(name => { try { return JSON.parse(readFileSync(join(heldDir(root), name), "utf8")).key === key; } catch { return false; } });
 }
 
 async function hold(c: Courier, held: Held, at?: string | null, pointed = false, place?: Place): Promise<void> {
@@ -622,7 +636,9 @@ async function sendTo(c: Courier, held: Held, thread: string, file: string | nul
   if (!mayStillSend(access, msg)) return "revoked" as const;
   const unnote = noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
   const sent = await c.send(thread, text, held.key, undefined, { lockdown: join(c.root, "lockdown"), lockdownSeen: lockdownSeenPath(c.root), access: defaultAccessPath(), since: file ?? undefined, repeatOf });
-  if (!sent.ok && !sent.unsure && !/WRITE_STATE: unknown/.test(sent.detail)) unnote();
+  const unknown = !sent.ok && (sent.unsure || /WRITE_STATE: unknown/.test(sent.detail));
+  if (!sent.ok && !unknown) unnote();
+  else flagLine(c.root, thread, msg.chat_id, msg.message_id, unknown);
   return { sent, bound };
 }
 
@@ -783,6 +799,8 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
   loaded.push({ c, held, file, busy: false, nextAt: 0, pointed: true, chosen: held.chosen, since, turn, over: () => {} });
 }
 
+const unread = new Map<string, { names: string[]; deps: ReplayDeps; turn: number; busy: boolean }>();
+
 const operatorOf = (deps: ReplayDeps) => deps.operator ?? (async () => operatorChatId(await loadAccess()));
 
 async function loadHeld(root: string, names: string[], deps: ReplayDeps, loaded: Waiting[], turn: number): Promise<void> {
@@ -793,9 +811,31 @@ async function loadHeld(root: string, names: string[], deps: ReplayDeps, loaded:
   };
   for (const name of names.filter(f => f.endsWith(".tmp"))) await attempt(name, file => rm(file, { force: true }));
   const chat = await operatorOf(deps)();
-  if (chat === null) { console.error("[chief-route] waiting deliveries left in place: the access list is empty or unreadable"); return; }
+  if (chat === null) {
+    console.error("[chief-route] waiting deliveries left in place: the access list is empty or unreadable");
+    unread.set(root, { names, deps, turn, busy: false });
+    return;
+  }
   for (const name of names.filter(f => f.endsWith(".json"))) await attempt(name, file => loadOne(root, file, deps, loaded, turn + names.indexOf(name)));
   if (stuck.length) await tell(replayCourier(root, deps), chat, `⚠️ left behind in consoles/held, because it could not be read or removed: ${stuck.join(", ")}. The other waiting lines go on.`);
+}
+
+function loadUnread(root: string): boolean {
+  const kept = unread.get(root);
+  if (!kept) return false;
+  if (kept.busy) return true;
+  kept.busy = true;
+  track(working, async () => {
+    if ((await operatorOf(kept.deps)()) === null) { kept.busy = false; return; }
+    const loaded: Waiting[] = [];
+    try { await loadHeld(root, kept.names, kept.deps, loaded, kept.turn); }
+    finally {
+      unread.delete(root);
+      for (const w of loaded) enter(w);
+      sendWaiting(root);
+    }
+  });
+  return true;
 }
 
 export function replayHeld(root: string, deps: ReplayDeps): void {
@@ -902,6 +942,7 @@ export async function routeToConsole(
   const courier: Courier = { root, cli, send: t3Send, reply };
   const line: Msg = { from: msg.from, chat_id: msg.chat_id, ts: msg.ts ?? Math.floor(Date.now() / 1000), message_id: msg.message_id, reply_to_message_id: msg.reply_to_message_id, reply_to_text: msg.reply_to_text };
   const key = `tg:${msg.chat_id}:${msg.message_id ?? randomUUID()}`;
+  if (route.kind === "console" && alreadyHeld(root, key)) return;
 
   const toLive = (body: string, want?: string): Promise<void> => hold(courier, { msg: line, key, body, project: projectPath(), want });
 
@@ -4087,6 +4128,7 @@ if (import.meta.main) {
       if (chats.length > 1) { console.error(`[chief-route] reply: lines came from chats ${chats.join(" and ")}, so name the chat: reply <chat_id> <text>`); process.exit(1); }
       const last = answerable.at(-1);
       if (!last) { console.error("[chief-route] reply: no Telegram line reached this thread, so name the chat: reply <chat_id> <text>"); process.exit(1); }
+      if (last.unsure) { console.error(`[chief-route] reply: the last line from chat ${last.chat} may not have arrived, so name the chat: reply <chat_id> <text>`); process.exit(1); }
       [chat, rest, replyTo] = [String(last.chat), args, last.message_id];
       flags.kind ??= "chief-reply";
     }

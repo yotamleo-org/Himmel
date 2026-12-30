@@ -2995,7 +2995,7 @@ full; a variable, a wildcard or a brace list in a direct call is answered with
 "cannot be parsed". The script itself refuses when the registered primary
 chief is not the one `--from` names, and checks that T3 shows the new thread
 as launched by the primary chief's thread or opened by the operator in T3's web
-app (T3's own record of who created it), not delegated or forked, not settled,
+app, in the primary chief's project (T3's own record), not delegated or forked, not settled,
 with a turn that is running, waiting or completed and a latest turn that did not
 fail; it reads that one thread's record (`thread-list.sh --record`), for at most
 90 seconds. Anything it cannot read is a refusal and nothing is written. A chief

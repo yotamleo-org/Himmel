@@ -139,7 +139,8 @@ been settled it goes to the live chief with the quoted line, and the
 confirmation ends `(<old name> handed over)`. A thread the send cannot find, such as a chief of another project or one T3 no
 longer knows, is never redirected: you are told nothing was sent.
 
-A line that reached a chief which has replied `RETIRED` is also copied to the
+A pass-on retires the old thread for the bridge the same way, without a reply
+from it. A line that reached a chief which has replied `RETIRED` is also copied to the
 successor; when there is no successor yet, you are told only the retired chief
 has it. The bridge checks this again behind every reply to a thread and every
 line it sent to the chief it already knew; the next line does not wait for that

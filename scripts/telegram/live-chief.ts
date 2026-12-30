@@ -47,6 +47,13 @@ export function markRetired(root: string, thread: string): void {
   if (!ids.has(thread)) writeRetired(root, ids.add(thread));
 }
 
+export function handOver(root: string, now: string, was: string): void {
+  const ids = readRetired(root);
+  ids.delete(now);
+  if (was !== now) ids.add(was);
+  writeRetired(root, ids);
+}
+
 function forgetEnded(root: string, list: any[]): void {
   const ids = readRetired(root);
   if (!list.length || !ids.size) return;
@@ -155,7 +162,9 @@ export async function askLiveChief(root: string, cli: T3Cli, skip?: string): Pro
 }
 
 if (import.meta.main) {
-  if (process.argv[2] !== "refresh") { console.error("usage: bun live-chief.ts refresh"); process.exit(1); }
+  const [verb, now, was] = process.argv.slice(2);
+  if (verb === "hand-over" && T3_THREAD_ID.test(now ?? "") && T3_THREAD_ID.test(was ?? "")) { handOver(defaultRoot(), now, was); process.exit(0); }
+  if (verb !== "refresh") { console.error("usage: bun live-chief.ts refresh | hand-over <new thread> <old thread>"); process.exit(1); }
   try {
     const chief = await refreshLiveChief(defaultRoot());
     console.log(chief ? JSON.stringify(chief) : "no live chief");

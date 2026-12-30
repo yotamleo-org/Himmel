@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as bus from "./bus";
 import { chiefDeliveriesIdle, recordAsk, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, sendWaiting, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
-import { hasT3Program, liveChiefPath, readLiveChief, refreshLiveChief, repliesUnread, T3_THREAD_ID, type T3Cli } from "./live-chief";
+import { hasT3Program, liveChiefPath, readLiveChief, projectPath, refreshLiveChief, repliesUnread, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
 const OLD = "11111111-1111-4111-8111-111111111111";
 const NEW = "22222222-2222-4222-8222-222222222222";
@@ -1547,6 +1547,53 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
       await chiefDeliveriesIdle();
     });
     expect(existsSync(join(dir, "sent"))).toBe(false);
+  });
+
+  test("a send that is under way does not arrive when the access list is removed while T3 answers", async () => {
+    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `rm -f "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
+    await withEnv({ ...env, TELEGRAM_ACCESS_PATH: accessList(["7"]) }, async () => {
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, spawnT3Send, { t3: cli });
+      await chiefDeliveriesIdle();
+    });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+  });
+
+  test("after a hand-over the old thread takes no plain line, although it stays pinned", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]); const { sent, send } = sender();
+    const p = Bun.spawn(["bun", join(import.meta.dir, "live-chief.ts"), "hand-over", NEW, OLD], { env: { ...process.env, BRIDGE_ROOT: r } });
+    expect(await p.exited).toBe(0);
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    expect(sent.map((s) => s.thread)).toEqual([NEW]);
+  });
+
+  test("a line delivered again while it is still stored is queued once", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); let tries = 0;
+    const down: T3Send = async () => { tries += 1; return { ok: false, down: true, detail: "down" }; };
+    await route(r, cli, down, plain("one"), { message_id: 40 });
+    await route(r, cli, down, plain("one"), { message_id: 40 });
+    expect(readdirSync(join(r, "consoles", "held")).filter((f) => f.endsWith(".json"))).toHaveLength(1);
+    expect(tries).toBeGreaterThan(0);
+  });
+
+  test("a reply with the words alone asks for the chat when the only waiting line may not have arrived", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    await route(r, cli, async () => ({ ok: false, detail: "WRITE_STATE: unknown" }), plain("one"), { message_id: 40 });
+    const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "reply", "all merged"], { env: { ...process.env, BRIDGE_ROOT: r, T3CODE_THREAD_ID: OLD }, stdout: "pipe", stderr: "pipe" });
+    expect(await p.exited).toBe(1);
+    expect(await new Response(p.stderr).text()).toContain("may not have arrived");
+  });
+
+  test("a line left on disk under an unreadable access list is sent once the list is back", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender(); let chat: number | null = null;
+    mkdirSync(join(r, "consoles", "held"), { recursive: true });
+    writeFileSync(join(r, "consoles", "held", "000000000000001-000001-aaaaaaaa.json"), JSON.stringify({ msg: { from: 7, chat_id: 7, message_id: 41, ts: Math.floor(Date.now() / 1000) }, key: "tg:7:41", body: "kept", project: projectPath() }));
+    makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => chat });
+    await chiefDeliveriesIdle();
+    expect(sent).toEqual([]);
+    chat = 7;
+    sendWaiting(r);
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.thread)).toEqual([OLD]);
   });
 
   for (const [how, mark] of [["is set", "lockdown"], ["is set and lifted", "consoles/lockdown-seen"]]) {

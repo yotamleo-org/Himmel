@@ -79,6 +79,9 @@ follow() {
         case "$name" in *:*) continue ;; esac
         bun "$route" t3-register "$name" "$thread" >/dev/null || printf 'chief-target: warning: Telegram does not know %s; run: bun %q t3-register %q %q\n' "$name" "$route" "$name" "$thread" >&2
     done
+    if [ "$#" -ge 2 ]; then
+        bun "$REPO/scripts/telegram/live-chief.ts" hand-over "$thread" "$2" || printf 'chief-target: warning: Telegram may still write to the old thread; run: bun %q hand-over %q %q\n' "$REPO/scripts/telegram/live-chief.ts" "$thread" "$2" >&2
+    fi
     for name in "$@"; do
         case "$name" in *:*) continue ;; esac
         bun "$route" t3-unregister "$name" >/dev/null || printf 'chief-target: warning: Telegram still knows %s; run: bun %q t3-unregister %q\n' "$name" "$route" "$name" >&2
@@ -328,11 +331,14 @@ do_pass-on() {
         124|137) die 1 "T3 did not answer within $limit s; nothing written" ;;
         *) die 1 "T3's record of thread $thread cannot be read; nothing written" ;;
     esac
-    verdict="$(printf '%s' "$record" | jq -r --arg t "$thread" --arg o "$old_thread" '
+    local old_project
+    old_project="$(timeout -k 5 "$limit" "${reader[@]}" --record "$old_thread" </dev/null | jq -r --arg o "$old_thread" '[.threads[] | select(.threadId == $o)] | .[0].projectId // empty' 2>/dev/null)" || old_project=""  # swallow-ok: an unknown project refuses the operator-opened thread below
+    verdict="$(printf '%s' "$record" | jq -r --arg t "$thread" --arg o "$old_thread" --arg p "$old_project" '
         if (.threads | type) != "array" then "T3 gave no readable record of thread \($t)"
         else ([.threads[] | select(.threadId == $t)] | .[0]) as $r
             | if $r == null then "thread \($t) is unknown to T3"
               elif $r.launchedFrom != $o and ($r.createdBy != "user" or $r.creationSource != "web") then "thread \($t) was not launched by the thread of the primary chief, and T3 does not show that the operator opened it"
+              elif $r.launchedFrom != $o and ($p == "" or ($r.projectId // "") != $p) then "thread \($t) is not shown to be in the project of the primary chief"
               elif ($r | has("parentThreadId") and has("delegated") | not) then "T3 does not show whether thread \($t) has a parent"
               elif $r.parentThreadId != null or $r.delegated != false then "thread \($t) is a delegated or forked thread"
               elif $r.settled != false then "thread \($t) is settled, or T3 does not show that it is not"
