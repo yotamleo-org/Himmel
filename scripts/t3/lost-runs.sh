@@ -37,9 +37,9 @@ kind:
               a parent, as a fork. The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
-  wait        first seen less than 90 seconds ago, T3 may still act
-  after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
-             next-time (over 10 recipients in this run, or another message to the same recipient)
+  wait        first seen less than 90 seconds ago, T3 may still act; for an approval, the parent's own finding is
+  next-time   over 10 recipients in this run, or another message to the same recipient goes first or waits
+  after --wake: woken, could-not-wake, unknown-if-woken (never sent again)
   already-woken: this script told the thread, or for an approval the parent, about it before
   told-queued: the parent of an approval was told, but the message waits until the parent's running turn ends. If that
              turn waits for the child, both stand still
