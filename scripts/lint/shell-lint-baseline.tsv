@@ -452,8 +452,6 @@ scripts/hooks/test-check-pr-lane-isolation.sh	mktemp	1
 scripts/hooks/test-check-pr-mergeable.sh	mktemp	1
 scripts/hooks/test-check-push-target.sh	errexit	1
 scripts/hooks/test-check-push-target.sh	mktemp	1
-scripts/hooks/test-check-template-himmel-plugins.sh	errexit	1
-scripts/hooks/test-check-template-himmel-plugins.sh	mktemp	1
 scripts/hooks/test-check-update-available.sh	errexit	1
 scripts/hooks/test-check-update-available.sh	mktemp	1
 scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1

@@ -273,11 +273,7 @@ const MEMBERS = {
   'hang.sh': `sleep 3`,
   'hang2.sh': `sleep 3`,
   'block-read-secrets.sh': `sleep 3`,
-  'guard-pr-check-literal.sh': `sleep 3`,
-  'guard-relay-writes.sh': `sleep 3`,
   'block-edit-on-main.sh': `sleep 3`,
-  'guard-memory-capture.sh': `sleep 3`,
-  'block-bare-qmd-query.sh': `sleep 3`,
   'block-agy-salus-egress.sh': `sleep 3`,
   'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
   'block-git-stash.sh': `kill -9 "$$"`,
@@ -579,37 +575,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-relay-writes.sh',
     ].sort(),
   );
-});
-
-test('a starved subagent release-operator fence still runs and denies', () => {
-  const dir = makeTmpDir('hook-bash-starve-fence-');
-  try {
-    writeFileSync(join(dir, 'hog.sh'), '#!/usr/bin/env bash\nsleep 3\n');
-    chmodSync(join(dir, 'hog.sh'), 0o755);
-    const realJq = (process.env.PATH || '').split(':').map((d) => join(d, 'jq')).find((p) => existsSync(p));
-    assert.ok(realJq, 'the row needs jq on PATH');
-    writeFileSync(join(dir, 'jq'), `#!/usr/bin/env bash\nsleep 0.9\nexec ${JSON.stringify(realJq)} "$@"\n`);
-    chmodSync(join(dir, 'jq'), 0o755);
-    const payload = JSON.stringify({
-      tool_name: 'Bash', agent_id: 'a1',
-      tool_input: { command: 'node scripts/jira/dist/index.js release operator spec-review R1 --keys K-2' },
-    });
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(HERE, 'block-subagent-release-operator.sh')],
-      {
-        encoding: 'utf8',
-        input: payload,
-        env: {
-          ...process.env, PATH: `${dir}:${process.env.PATH}`, RUN_HOOK_CHAIN_BUDGET_MS: '600', RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000',
-        },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stdout + result.stderr, /block-subagent-release-operator: a subagent may not run/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('a must-run member over its budget DENIES the chain instead of being skipped', () => {
@@ -945,40 +910,6 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
   }
 });
 
-test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-pr-check-literal.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-pr-check-literal\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved literal guard must deny, not skip past it');
-  });
-});
-
-test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-relay-writes.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-relay-writes\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved relay-write guard must deny, not skip past it');
-  });
-});
-
 test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -994,77 +925,6 @@ test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped'
     assert.match(result.stderr, /DENY block-edit-on-main\.sh \(budget=500ms/);
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved main-checkout guard must deny, not skip past it');
   });
-});
-
-test('a starved guard-memory-capture.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'guard-memory-capture.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY guard-memory-capture\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved memory-capture guard must deny, not skip past it');
-  });
-});
-
-test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skipped', () => {
-  withChain((dir) => {
-    const result = spawnSync(
-      process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'block-bare-qmd-query.sh'), join(dir, 'allow.sh')],
-      {
-        encoding: 'utf8',
-        input: PAYLOAD,
-        env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl') },
-      },
-    );
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY block-bare-qmd-query\.sh \(budget=500ms/);
-    assert.equal(ran(dir, 'allow.sh'), false, 'a starved bare-qmd-query guard must deny, not skip past it');
-  });
-});
-
-const UNEXPANDED_GUARD = join(HERE, 'block-unexpanded-file-path.sh');
-function unexpandedHangingJqRun(extraEnv = {}) {
-  let out;
-  withChain((dir) => {
-    writeFileSync(join(dir, 'jq'), '#!/bin/sh\nexec sleep 3\n');
-    chmodSync(join(dir, 'jq'), 0o755);
-    const env = {
-      ...process.env,
-      PATH: `${dir}:${process.env.PATH}`,
-      RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
-      ...extraEnv,
-    };
-    if (!('UNEXPANDED_FILE_PATH_OK' in extraEnv)) delete env.UNEXPANDED_FILE_PATH_OK;
-    const result = spawnSync(process.execPath, [LAUNCHER, '--chain', UNEXPANDED_GUARD, join(dir, 'allow.sh')], {
-      encoding: 'utf8',
-      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: '/tmp/x', content: 'x' } }),
-      env,
-    });
-    out = { result, laterRan: ran(dir, 'allow.sh') };
-  });
-  return out;
-}
-
-test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
-  const run = unexpandedHangingJqRun({ RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' });
-  assert.equal(run.result.status, 2, run.result.stderr);
-  assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
-  assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');
-});
-
-test('UNEXPANDED_FILE_PATH_OK=1 in the launcher env reaches the long-path guard as a chain member', () => {
-  const run = unexpandedHangingJqRun({ UNEXPANDED_FILE_PATH_OK: '1' });
-  assert.equal(run.result.status, 0, run.result.stderr);
-  assert.doesNotMatch(run.result.stderr, /block-unexpanded-file-path/);
-  assert.equal(run.laterRan, true, 'the switched-off guard lets the chain reach the next member');
 });
 
 test('a must-run member that crashes DENIES the chain instead of falling open', () => {

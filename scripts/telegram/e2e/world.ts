@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { FakeTelegram } from "./fake-telegram";
 
@@ -38,7 +38,8 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     } }));
     for (const [name, id] of Object.entries(o.registry ?? {})) writeFileSync(join(consoles, `${name}.t3.json`), JSON.stringify({ thread: id }));
     const pointer = o.pointer === undefined ? thread : o.pointer;
-    if (pointer) writeFileSync(join(consoles, "live-chief.json"), JSON.stringify({ project: basename(REPO).toLowerCase(), thread: pointer, name: CHIEF, since: new Date().toISOString() }));
+    const checkout = realpathSync(REPO);
+    if (pointer) writeFileSync(join(consoles, "live-chief.json"), JSON.stringify({ checkout, project: basename(checkout).toLowerCase(), thread: pointer, name: CHIEF, since: new Date().toISOString() }));
     writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads: [threadRow(thread, true), { ...threadRow(OLD_THREAD, false), settled: !o.otherLive }], real, sendDelayMs: o.sendDelayMs ?? 0 }));
   }
 
