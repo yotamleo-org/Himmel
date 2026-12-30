@@ -30,4 +30,5 @@ echo '{"Package":"p","Action":"pass"}' >> events.jsonl || exit 2
 python3 "$ci/go-suite-manifest.py" --packages packages.json --report events.jsonl --out go.txt 2> go.err || fail "Go writer failed: $(tail -n 1 go.err | sed 's#/[^ ]*/#./#g')"
 echo "Go list:"; cat go.txt
 diff <(echo 'ran 0 gopkg/a_test.go') go.txt || fail "a whole Go report did not give a whole list"
+echo "end of the Go list"
 echo "EVIDENCE-CLAIM holds"
