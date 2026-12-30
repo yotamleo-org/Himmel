@@ -16,7 +16,8 @@ trap 'rm -rf "$work"' EXIT
 
 lint() { SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$@" 2>&1; }
 show() {
-    local text="${1//"$work/"/}"
+    local dir="$work/" text
+    text="${1//"$dir"/}"
     text="${text//"$work"/<work>}"
     printf '%s\n' "${text:-(no output)}" | sed 's/^/  /'
 }
