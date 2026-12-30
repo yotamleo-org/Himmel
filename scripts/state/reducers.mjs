@@ -416,7 +416,7 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
-    if (b.state !== undefined && b.type !== 'line' && b.type !== 'chieforder' && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines, the order of work and imported runs have an initial state');
+    if (b.state !== undefined && !['line', 'chieforder', 'branch', 'worktree'].includes(b.type) && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines, the order of work, branches, work trees and imported runs have an initial state');
     const data = { ...b.data };
     const owner = b.type === 'line' || b.state !== undefined ? data.owner : null;
     if (owner !== null) delete data.owner;

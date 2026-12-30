@@ -341,12 +341,20 @@ seed_config_dir
    assert.strictEqual(fs.readFileSync(path.join(f.dir,rel),'utf8'),'{"concurrent":true}\n');
   });
  }
+ const seeded=mirrorSetup();
+ mirrorRun(seeded);
+ function seededCopy() {
+  const f=setup('mirror');
+  // Keep the source older than .seeded so the mtime shortcut cannot mask a missing fingerprint check.
+  fs.cpSync(seeded.home,f.home,{recursive:true,preserveTimestamps:true});
+  return f;
+ }
  for(const rel of mirrorFiles) {
-  test('helper: copies '+rel,()=>{const f=mirrorSetup();mirrorRun(f);assert.strictEqual(fs.readFileSync(path.join(f.dir,rel),'utf8'),rel.endsWith('.json')?'{}\n':'fixture: '+rel+'\n');});
-  test('helper: changed '+rel+' reseeds with preserved mtimes',()=>{const f=mirrorSetup();mirrorRun(f);const p=path.join(f.home,'.claude',rel),s=fs.statSync(p);fs.writeFileSync(p,rel.endsWith('.json')?'{"changed":true}\n':'changed: '+rel+'\n');fs.utimesSync(p,s.atime,s.mtime);mirrorRun(f);assert.strictEqual(fs.readFileSync(path.join(f.dir,rel),'utf8'),rel.endsWith('.json')?'{"changed":true}\n':'changed: '+rel+'\n');});
+  test('helper: copies '+rel,()=>{assert.strictEqual(fs.readFileSync(path.join(seeded.dir,rel),'utf8'),rel.endsWith('.json')?'{}\n':'fixture: '+rel+'\n');});
+  test('helper: changed '+rel+' reseeds with preserved mtimes',()=>{const f=seededCopy();const p=path.join(f.home,'.claude',rel),s=fs.statSync(p);fs.writeFileSync(p,rel.endsWith('.json')?'{"changed":true}\n':'changed: '+rel+'\n');fs.utimesSync(p,s.atime,s.mtime);mirrorRun(f);assert.strictEqual(fs.readFileSync(path.join(f.dir,rel),'utf8'),rel.endsWith('.json')?'{"changed":true}\n':'changed: '+rel+'\n');});
  }
  for(const rel of mirrorEntries) {
-  test('helper: deleted source removes target '+rel,()=>{const f=mirrorSetup();mirrorRun(f);assert(fs.existsSync(path.join(f.dir,rel)),'target must exist before deletion');fs.rmSync(path.join(f.home,'.claude',rel),{recursive:true});mirrorRun(f);assert(!fs.existsSync(path.join(f.dir,rel)),'stale target '+rel);assert(fs.existsSync(path.join(f.dir,'.seeded')),'deletion reseed completed');});
+  test('helper: deleted source removes target '+rel,()=>{const f=seededCopy();assert(fs.existsSync(path.join(f.dir,rel)),'target must exist before deletion');fs.rmSync(path.join(f.home,'.claude',rel),{recursive:true});mirrorRun(f);assert(!fs.existsSync(path.join(f.dir,rel)),'stale target '+rel);assert(fs.existsSync(path.join(f.dir,'.seeded')),'deletion reseed completed');});
  }
  test('helper: a source changed during copy refuses completion',()=>{const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,true);assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');});
  for(const lane of ['openrouter','deepseek']) {

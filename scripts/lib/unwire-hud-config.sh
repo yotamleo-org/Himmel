@@ -18,7 +18,7 @@ unwire_hud_config() {
     return 0
   fi
   if [ -n "$himmel_root" ]; then
-    local himmel_fwd="${himmel_root//\\//}"
+    local himmel_fwd="$himmel_root"
     local hud_src="${himmel_fwd}/marketplace/plugins/claude-hud/config/himmel-config.json"
     if [ -f "$hud_src" ]; then
       local expected actual
