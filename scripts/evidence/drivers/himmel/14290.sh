@@ -85,4 +85,7 @@ case "$ev_tkt" in *"look first"*) ;; *) fail "same-ticket conflict evidence miss
 [ "$cls_sq" = "LANDED-ELSEWHERE" ] || fail "squashed branch got class $cls_sq instead of LANDED-ELSEWHERE"
 [ "$drop_sq" = "yes" ] || fail "squashed branch missing delete command"
 
+EVIDENCE_REPO="$PWD" bash scripts/evidence/drivers/himmel/14019.sh > "$w/own-run.log" 2>&1 \
+    || { cat "$w/own-run.log"; fail "the joined proof that a session can end its own test run"; }
+echo "4. A session ends its own hanging test run and no other."
 echo "EVIDENCE-CLAIM holds"
