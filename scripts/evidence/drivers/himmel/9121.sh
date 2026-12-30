@@ -18,7 +18,7 @@ printf '# successor\n\n## Results\n\n- 10:30 LIVE - resumed\n' > "$next"
 named() {
     printf '# worker\n\n## Results\n\n- 10:00 WRAPPED - %s %s\n' "$1" "$next" > "$doc"
     out=$(bash -c '. "$1"; worker_named_successor "$2"' _ "$lib" "$doc") || bad="$bad reader-failed"
-    echo "-- \"$1 <doc>\" names: ${out##*/}"
+    echo "-- \"$1 <doc>\" names: ${out##*/} (end)"
 }
 bad=""
 named "PR not merged yet, hand-off to"
