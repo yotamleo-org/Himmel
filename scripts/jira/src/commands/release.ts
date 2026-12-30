@@ -24,6 +24,7 @@ import { defaultRoot } from './mirror.js';
 import { sectorField, sectorOf } from './sector.js';
 import { fetchVersions, setFixVersion } from './versions.js';
 import { checkConsoleOverride } from './intake-gate.js';
+import { chiefCall } from '../release/chief-thread.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
@@ -756,7 +757,8 @@ export function registerRelease(program: Command): void {
       if (o.chiefReason !== undefined) {
         const reason = chiefReasonOf(ctx, o.chiefReason);
         await neverOut(ctx, o.key, ver(o.to));
-        Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
+        const { thread } = chiefCall();
+        Object.assign(evidence, { chief_placement: { reason, ...(thread && { thread }), ts: ctx.now().toISOString() } });
       }
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');
