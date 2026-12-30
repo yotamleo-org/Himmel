@@ -99,6 +99,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
+  "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],

@@ -28,7 +28,7 @@ test("13085: the lines of the database are the order of work, front, behind and 
 test("without a list in the database there is no work to show, not an empty list", () => {
   expect(workOf([], [], asIs, NOW)).toBeNull();
   expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
-  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
 });
 
 test("a row that somebody wrote without any copied list is shown all the same", () => {
@@ -85,6 +85,21 @@ test("the operator's points come in their order, without ticket numbers, and a c
   expect(got.map((a) => [a.id, a.no, a.part, a.now])).toEqual([["c", "2", "Now, when awake", true], ["d", "3", "Now, when awake", true], ["b", "10", "Later", false]]);
   expect(got[0]).toMatchObject({ key: null, text: "Merge the calendar", todo: "Type `run /some/path PROJ-12` and see a file of" });
   expect(got[1].todo).toBe("`login ***`");
+});
+
+test("rows come by place, then rank, and one without either comes last", () => {
+  const w = workOf([
+    list("ledger", 1), row("none", "running"), row("late", "running", { place: "5", rank: "2" }), row("unranked", "running", { place: "5" }),
+    row("first", "running", { place: "5", rank: "1" }), row("front", "running", { place: "1", rank: "9" }),
+  ], [], asIs, NOW)!;
+  expect(ids(w.running)).toEqual(["front", "first", "late", "unranked", "none"]);
+  expect(w.total).toBe(5);
+});
+
+test("a row carries the session on its ticket and its open pull requests, and a pull request no row names is kept apart", () => {
+  const links = { busy: new Set(["PROJ-7"]), prs: [{ number: 41, ticket: "PROJ-7" }, { number: 8100, ticket: null }, { number: 8102, ticket: null }, { number: 9, ticket: "PROJ-2" }] };
+  const w = workOf([list("ledger", 1), row("a", "running", { where: "PROJ-7" }), row("b", "waiting", { where: "PR 8100 8102", wakes: "main:#9000" })], [], asIs, NOW, links)!;
+  expect([w.running[0].busy, w.running[0].prs, w.waiting[0].busy, w.waiting[0].prs, w.waiting[0].wakes, w.offRows]).toEqual([true, [41], false, [8100, 8102], "main:#9000", [9]]);
 });
 
 test("an improvement that runs and was silent for hours is marked silent", () => {

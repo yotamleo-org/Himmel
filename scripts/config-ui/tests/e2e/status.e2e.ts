@@ -54,7 +54,6 @@ function seedJira(dir: string): Record<string, string> {
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
 const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, tone: "warn", text, n: 1, refs: [ref] });
-/** What the route answers for the seeded sources. Used before the route exists. */
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
   const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
@@ -78,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -94,7 +93,6 @@ async function serve(page: Page, mode: Mode) {
     return route.fulfill({ status: part === "ticket" && !more ? 404 : 200, headers, body: JSON.stringify(body) });
   });
 }
-/** One more ticket in the source that decides: a Jira file where there is a copy, else a database row. */
 async function addTicket(mode: Mode) {
   const more: Spec = { key: "PROJ-9", title: "Find an event", status: "In Progress", category: "In Progress", step: "agent/building" };
   if (OWN) served = [...served, more];
@@ -216,7 +214,7 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await open(page, "work");
   await expect(status(page)).toHaveAttribute("data-view", "now");
   await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
-  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(1);
+  await expect(page.locator('[data-block="dropped"] li[data-work]')).toHaveCount(1);
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");
   await view(page, "now");
@@ -428,7 +426,6 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   expect(problems).toEqual([]);
 });
 
-/** The words that a line break cuts in two. */
 const brokenWords = (rows: Locator) => rows.evaluateAll((els) => els.flatMap((el) => {
   const cut: string[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -848,5 +845,72 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
 
   await page.evaluate(() => { location.hash = "#/status?t=PROJ-2"; });
   await expect(page.locator('[data-pane="runs"]')).toContainText("No test runs recorded — not proven.");
+  expect(problems).toEqual([]);
+});
+
+const placePick = (page: Page) => page.getByRole("combobox", { name: "Place", exact: true });
+async function cardsKeepTheirShape(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const seen = await page.evaluate(() => {
+    const sizes = new Set<string>(), bad: string[] = [];
+    for (const area of document.querySelectorAll(".w21-dag,.w21-flat")) {
+      const all = [...area.querySelectorAll<HTMLElement>(".w21-nd,.w21-fan")].map((e) => ({ e, r: e.getBoundingClientRect() }));
+      for (const { e, r } of all) {
+        if (e.matches(".w21-nd")) sizes.add(`${r.width}x${r.height}`);
+        if (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) bad.push(`${e.dataset.ticket} spills`);
+        for (const { e: other, r: b } of all) if (e !== other && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom) bad.push(`${e.dataset.ticket} lies over ${other.dataset.ticket}`);
+      }
+    }
+    return { sizes: [...sizes], bad, sideways: document.documentElement.scrollWidth - innerWidth };
+  });
+  expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
+}
+
+if (!OWN) test("Live draws the rows of the list as tracks between the tickets, and one place filter changes the total", async ({ page }) => {
+  await open(page, "work");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work");
+  await expect(status(page)).toContainText(/% *done · \d+ of \d+ tickets/);
+  await expect(page.locator(".w21-live [data-block]")).toHaveCount(0);
+  await expect(page.locator('.w21-rowg[data-ticket="L4"]')).toContainText("L4 · Place 5 · builder-3");
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
+  await placePick(page).selectOption("5");
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await expect(status(page)).not.toContainText("done ·");
+  await expect(page.locator(".w21-rowg")).toHaveCount(2);
+  await expect(page.locator('[data-band="queue"] .w21-n')).toHaveText("2");
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Waves holds every row of the made-up list in main's cards, with the same total as Live and Now", async ({ page }) => {
+  await open(page, "waves");
+  await view(page, "waves");
+  const cap = page.locator(".w21-cap").first(), card = (key: string) => page.locator(`.w21-nd[data-ticket="${key}"]`);
+  await expect(cap).toContainText("11 rows of open work and 6 tickets on no row in 4 waves");
+  await expect(cap).toContainText("1 loop");
+  await expect(card("L7")).toContainText("PR #14", { timeout: 30_000 });
+  const perWave = (await page.locator("[data-wave] span").allInnerTexts()).map(Number);
+  expect(perWave).toEqual([11, 3, 2, 1]);
+  await expect(page.locator(".w21-waves")).toContainText("not found, so it holds nothing: L99");
+  await expect(card("L6")).toContainText("Waits for a person: Ann");
+  await expect(card("L7")).toContainText("Waits for a test run");
+  await expect(card("PROJ-11")).toContainText("2 rows");
+  expect(await page.locator(".w21-nd").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.ticket).sort())).toEqual(
+    ["L10", "L11", "L2", "L3", "L4", "L5", "L6", "L7", "L9", "PROJ-1", "PROJ-11", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-6", "PROJ-7"]);
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-waves-list.png"), fullPage: true });
+  for (const width of [1440, 390]) await cardsKeepTheirShape(page, width);
+  await placePick(page).selectOption("5");
+  await expect(cap).toContainText("3 rows of open work in");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await placePick(page).selectOption("");
+  const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = Number.parseInt(await page.locator(".w21-rest").innerText(), 10);
+  expect(bands.reduce((a, b) => a + b, rest)).toBe(perWave.reduce((a, b) => a + b, 0));
+  await view(page, "now");
+  await expect(status(page)).toContainText(/11\s*rows of open work/);
+  for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
   expect(problems).toEqual([]);
 });

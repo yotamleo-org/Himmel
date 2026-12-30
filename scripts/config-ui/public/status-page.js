@@ -4,7 +4,7 @@ import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-
 import { ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
-import { nowView, writtenLine } from "./status-now.js";
+import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
@@ -13,7 +13,7 @@ import { workflow } from "./status-workflow.js";
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -72,7 +72,7 @@ function recall(host, was, moved) {
  *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
  */
 export function statusPage(page) {
-  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "" };
+  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, notes: false, more: new Set() };
@@ -132,7 +132,9 @@ export function statusPage(page) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
+      const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
+      if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
+      return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
@@ -184,7 +186,11 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf().owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: totalLine(m.work, ui), tail: [ages] }), now];
+    }
+    if (m.work && ["live", "waves"].includes(ui.view)) {
+      const line = writtenLine(m.work, "ledger", Date.now());
+      ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];

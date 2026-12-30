@@ -8,7 +8,7 @@ import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
+import { ageWords, listCounts, nowView, nowWords, plainTitle } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -297,10 +297,10 @@ test("13271: an address with an unknown version still feeds the bar", async () =
 });
 
 const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
-const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
+const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", wakes: "", place: 0, rank: 0, busy: false, prs: [] as number[], key: null, since: ago(1), ...x });
 const WORK = {
   lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "nobody", who: "", since: ago(9) })],
-  lost: 0, unstarted: [], running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
+  total: 4, offRows: [] as number[], lost: 0, unstarted: [], running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
 };
 const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
 
@@ -383,7 +383,7 @@ test("13885: each block has its count, its rows and the time its source was writ
   };
   const fresh = text({});
   expect(fresh.el.find((e) => !!e.dataset.block).map((b) => [b.dataset.block, b.tags("h2")[0].textContent])).toEqual([
-    ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["merged", "Merged today 1"]]);
+    ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["offrows", "Open pull requests on no row 0"], ["merged", "Merged today 1"]]);
   for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
   expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*nobody has itlast word 9 hours ago/);
   const more_rows = text({ unstarted: [piece("u1", { state: "open" })], running: [piece("s1", { why: "silent" })], lost: 2 });
@@ -403,10 +403,10 @@ test("13885: each block has its count, its rows and the time its source was writ
 test("13885: a long list shows eight rows, and one press shows all", () => {
   const running = Array.from({ length: 11 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
   const drawn = (all: string) => (nowView(withWork({ running }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "running")[0];
-  expect(drawn("").tags("li")).toHaveLength(8);
+  expect(drawn("").tags("li").filter((li) => li.dataset.work)).toHaveLength(8);
   drawn("").tags("button")[0].onclick!();
   expect(went).toEqual([{ all: "running" }]);
-  expect(drawn("running").tags("li")).toHaveLength(11);
+  expect(drawn("running").tags("li").filter((li) => li.dataset.work)).toHaveLength(11);
 });
 
 const sectionOf = (audits: string[], ui: Patch = {}) => {
@@ -755,4 +755,14 @@ test("breakdown: a group of said waits shows a dash in Waiting on when another g
   expect(colsIn(el)).toContain("Waiting on");
   expect(textsIn(rowOf(el, 501), "w21-won")).toEqual(["–"]);
   expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-504"]);
+});
+
+test("the total, the groups and a place filter are the same rows", () => {
+  const work = { running: [piece("r1", { place: 5, busy: true, prs: [41] })], waiting: [piece("w1", { state: "waiting", wakes: "main:#9000", place: 2 })], dropped: [], unstarted: [], faster: [], merged: [], offRows: [9] };
+  expect(listCounts(withWork(work).work, { place: "" })).toEqual({ total: 2, parts: [["running", 1], ["waiting", 1], ["not started", 0], ["without an owner", 0]], busy: 1 });
+  expect(listCounts(withWork(work).work, { place: "5" }).total).toBe(1);
+  const el = nowView(withWork(work), { all: "", place: "" }, () => {}, NOW) as unknown as El;
+  expect(el.marked("block", "running")[0].textContent).toContain("Place 5");
+  expect(el.marked("block", "running")[0].textContent).toContain("A session works on it now");
+  expect(el.marked("block", "offrows")[0].textContent).toContain("#9");
 });
