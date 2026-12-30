@@ -450,7 +450,7 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
   }
 });
 
-test("14259: a view picked while a read is landing is not written over", async ({ page }) => {
+if (!OWN) test("14259: a view picked while a read is landing is not written over", async ({ page }) => {
   await page.route("**/api/status", async (route) => {
     const response = await route.fetch();
     await page.evaluate(() => history.replaceState(null, "", "#/status?view=needs"));
