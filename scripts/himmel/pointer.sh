@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/himmel/pointer.sh - the maintainer pointer: pin a himmel core release by the SHA-256 of each platform binary.
+# scripts/himmel/pointer.sh - the maintainer pointer: pin a himmel core release by the SHA-256 of each platform binary and manifest.
 # standalone-cli: operator — run by a maintainer after a core/v* release to lock or unlock scripts/himmel/runtime.pointer.
 # Usage: pointer.sh lock <version> <SHA256SUMS.bin> [--out <file>] | unlock [--out <file>] | show [<file>]. Platform guard: POSIX bash 3.2+.
 set -uo pipefail
@@ -31,8 +31,12 @@ version=$version"
             [ -n "$digest" ] || continue
             case "$digest" in ''|*[!0-9a-f]*) die "$sums has no digest for himmel-$triple" ;; esac
             [ "${#digest}" -eq 64 ] || die "digest for himmel-$triple is not 64 hex characters"
+            manifest=$(awk -v n="manifest-$triple" '$2 == n { print $1; exit }' "$sums")
+            case "$manifest" in *[!0-9a-f]*) die "invalid digest for manifest-$triple" ;; esac
+            [ "${#manifest}" -eq 64 ] || die "$sums needs a SHA-256 for manifest-$triple"
             body="$body
-sha256.$triple=$digest"
+sha256.$triple=$digest
+manifest.$triple=$manifest"
         done
         printf '%s\n' "$body" | atomic_write "$out" || die "cannot write $out"
         echo "pointer: locked $version in $out"

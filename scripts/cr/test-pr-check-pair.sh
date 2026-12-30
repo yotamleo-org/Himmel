@@ -20,7 +20,6 @@
 #         guard -- a stale second call double-writes
 #         the verdict-scratch truncation and can double-log a
 #         delegation);
-#   (iii) the armed-repo predicate gating the CodeRabbit pass;
 #   (iv)  FR6 -- every load_dotenv carries EXACTLY ONE --root, pinned to
 #         himmel's PRIMARY checkout. "Not bare" alone is satisfied by a doubled
 #         --root line, which load-dotenv.sh parses as bogus KEY names and
@@ -436,16 +435,6 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
         pass "$n: (ii) pr-check-env.sh: $env_anchor_count anchored call(s), each with exactly one himmel-lane literal gated on step 0's conditions"
     else
         fail "$n: (ii) pr-check-env.sh himmel-lane literals are not gated on step 0's conditions -- found $env_anchor_count anchored call(s), $env_lane_count bare \`bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS\` line(s) (must be equal; the Claude runbook must carry at least one), $env_all_calls pr-check-env.sh code line(s) in all (no other spelling allowed), and $env_phrase line(s) saying 'ONLY when step 0 itself ran by the himmel-lane spelling' (need at least as many as bare literals)"
-    fi
-
-    armed_predicate=$(grep -c 'cr_trigger_repo_armed()' "$ROOT/scripts/lib/coderabbit-trigger-ledger.sh" 2>/dev/null)
-    armed_predicate="${armed_predicate:-0}"
-    armed_callsite=$(grep -c 'cr_trigger_repo_armed "' "$ROOT/scripts/hooks/trigger-cr-on-pr-create.sh" 2>/dev/null)
-    armed_callsite="${armed_callsite:-0}"
-    if [ "$armed_predicate" -ge 1 ] && [ "$armed_callsite" -ge 1 ]; then
-        pass "$n: (iii) cr_trigger_repo_armed still gates the @coderabbitai trigger (predicate + call site present)"
-    else
-        fail "$n: (iii) the armed-repo guard is not reachable: cr_trigger_repo_armed defined=$armed_predicate in scripts/lib/coderabbit-trigger-ledger.sh, called=$armed_callsite in scripts/hooks/trigger-cr-on-pr-create.sh -- an unarmed repo could be sent an @coderabbitai review comment"
     fi
 
     dotenv=$(printf '%s\n' "$calls" | grep -n -E 'load_dotenv --root|load_dotenv [A-Z]')

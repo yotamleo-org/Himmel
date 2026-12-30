@@ -690,6 +690,12 @@ p_verdict() {
     if [ "$2" = 0 ]; then has "$1 READY" "$P_OUT" 'READY HIMMEL-11001'; else lacks "$1 no READY" "$P_OUT" 'READY '; fi
     lacks "$1 no UNKNOWN" "$P_OUT" 'UNKNOWN '
 }
+if [ "$(id -u)" = 0 ]; then pass 'P8(f) unreadable blocker SKIP root'; else
+    p_reset; p_mk "$P_MAIN_KEY"; p_mk "$KP-11002"; chmod 000 "$M/$KP-11002.md"
+    p_run --why-ticket "$P_MAIN_KEY"; p_verdict 'P8(f) an unreadable ticket the answer does not need' 0
+    mk "$P_MAIN_KEY" 'To Do' Medium '[]' '["v1.0.1"]' "[\"$KP-11002\"]" fixture 'Writes: scripts/lib/alpha.sh'
+    p_run --why-ticket "$P_MAIN_KEY"; chmod 600 "$M/$KP-11002.md"; p_unknown 'P8(f) an unreadable blocker'
+fi
 p_reset; MK_BARE=1 p_mk HIMMEL-11001 'To Do' 'Nothing is scoped'
 p_run --why-ticket HIMMEL-11001; p_verdict P1 1
 lacks 'P1 no no-scope gate' "$P_OUT" 'no-scope'
