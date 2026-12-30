@@ -3878,10 +3878,11 @@ for fls_i in 1 2 3; do
     flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
     eval "fls_pid$fls_i=$flq_pid"
 done
-fls_ok=1
+fls_ok=1; fls_why=""
 for fls_i in 1 2 3; do
     fls_p="fls_pid$fls_i"
-    wait "${!fls_p}" || fls_ok=0
+    wait "${!fls_p}"; fls_rc=$?
+    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1 | tr '\n' '|')"; }
 done
 fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
 fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
@@ -3891,7 +3892,7 @@ fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
 if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
     pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
 else
-    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null)${fls_why:- out=$(cat "$FLH"/fls-?.out 2>/dev/null)}"
 fi
 if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
     pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
@@ -4395,6 +4396,9 @@ if _part a; then
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
 rs_root="$(himmel_tmp_root)" || rs_root=""
+# shellcheck source=scripts/lib/own-tree.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/own-tree.sh"
 rs_probe() {
     local label="$1" want="$2" rc v a="" b="" c=""
     shift 2
@@ -4409,7 +4413,9 @@ rs_probe() {
         esac
     done
     if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
-    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+    if [ "$want" -ne 0 ] && command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$a"; then
+        pass "--run scratch ($label): a red run's file tree stays"; rm -rf "$a"
+    elif [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
 }
 if [ -z "$rs_root" ]; then
     fail "--run scratch: no disk temp root on this host"

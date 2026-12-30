@@ -13,7 +13,7 @@ import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outsi
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
-  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string;
+  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string; proof?: Base["proof"];
 };
 export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean };
 export type OwedRow = { kind: string; actor?: string; action?: string };
@@ -217,6 +217,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const base = (key: string, step: StepId, i?: Issue): Base => ({
     key, title: i?.title || key, type: i?.type ?? "", priority: i?.priority ?? "", area: i?.sector ?? "", labels: i?.labels ?? [], parent: i?.parent ?? null,
     created: i?.created ?? "", changed: i?.upd ?? "", step, ...(marked.has(key) ? { dropped: true as const } : {}), promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
+    ...(i?.proof ? { proof: i.proof } : {}),
   });
   const tickets: Ticket[] = [], closed: Closed[] = [];
   const add = (b: Base, jira: string, rest: Pick<Ticket, "blockedBy" | "openSubtasks">, note?: string) => {
@@ -245,8 +246,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     return { ...r, ...(state ? { state } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
-  const order: Order | undefined = lines.length ? { title: "The order of work", rows: linesOf(lines, f.plain).map(withState) }
-    : f.jira && f.order ? { ...f.order, rows: f.order.rows.map(withState) } : undefined;
+  const placed = linesOf(lines, f.plain);
+  const order: Order | undefined = placed.length ? { title: "The order of work", rows: placed.map(withState) }
+    : !lines.length && f.order && (f.jira || f.order.unread) ? { ...f.order, rows: f.order.rows.map(withState) } : undefined;
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {
       const i = issues.get(key)!, own = { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [] }, holds = holdsOf.get(key) ?? [];

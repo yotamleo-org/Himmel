@@ -4,12 +4,18 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 writer="$here/go-suite-manifest.py"
-for wf in core controlplane; do
-  yml="$here/../../.github/workflows/$wf.yml"
-  for want in 'go test -race -count=1 -json ./...' 'go list -race -json ./...' "manifest-go-$wf.txt" "name: go-suite-manifest-$wf" '  schedule:'; do
+keeps_list() {
+  local wf="$1" want yml="$here/../../.github/workflows/$1.yml"
+  shift
+  for want in "$@" '  schedule:'; do
     grep -qF -- "$want" "$yml" || { echo "FAIL - $wf.yml keeps no nightly Go list: missing '$want'" >&2; exit 1; }
   done
-done
+}
+# shellcheck disable=SC2016
+keeps_list core 'go test -race -count=1 -json "${packages[@]}"' 'go list -race -json "${packages[@]}"' \
+  'manifest-go-core-${{ matrix.part }}.txt' 'name: go-suite-manifest-core-${{ matrix.part }}'
+keeps_list controlplane 'go test -race -count=1 -json ./...' 'go list -race -json ./...' \
+  manifest-go-controlplane.txt 'name: go-suite-manifest-controlplane'
 echo "ok - core and controlplane keep their Go lists and run at night"
 # shellcheck source=../lib/himmel-tmp.sh
 # shellcheck disable=SC1091

@@ -107,7 +107,7 @@
 # Exit codes: 0 = done (absent items are notes); 2 = aborted
 # (no confirmation), bad flag, or INCOMPLETE — a step that had to run could
 # not, e.g. its tool was unresolvable, or a removal was refused/
-# failed; ANY failed step halts later steps; 3 = a wet run was refused
+# failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
 # because $HOME looks like a live operator profile.
 # "Uninstall complete." is printed only on 0.
 set -uo pipefail
@@ -312,6 +312,7 @@ _ix_tlog=$(m_index hook-timeout-log) || exit 2
 _ix_calocks=$(m_index config-audit-locks) || exit 2
 _ix_htmp=$(m_index himmel-tmp) || exit 2
 _ix_stamps=$(m_index update-built-stamps) || exit 2
+_ix_reap=$(m_index tmp-reap-files) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -2642,9 +2643,16 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
       *)
         _adopter_verdict="$(prov_read_verdict "$_au")" || _adopter_verdict=""
         case "$_adopter_verdict" in
-          restore\ *|"keep already-absent")
-            echo "  WARN: $_adopter_path needs restoring but is outside this directory ($PWD) — re-run uninstall.sh from $_adopter_proj_root" >&2
-            fail_step "[6/8] adopter-scripts: $_adopter_path not restored (wrong cwd — re-run from its project directory)"
+          restore\ *)
+            case "$_adopter_path" in
+              */.claude/commands/*) _adopter_other="${_adopter_path%/.claude/commands/*}" ;;
+              */.gitignore|*/.worktreeinclude) _adopter_other="${_adopter_path%/*}" ;;
+              */scripts/*) _adopter_other="${_adopter_path%/scripts/*}" ;;
+              *) _adopter_other="${_adopter_path%/*}" ;;
+            esac
+            _adopter_cmd="cd $(printf '%q' "$_adopter_other") && $(rerun_command)"
+            echo "  WARN: $_adopter_path belongs to another project and is still to restore — run: $_adopter_cmd" >&2
+            STEPS_INCOMPLETE+=("[6/8] adopter-scripts: $_adopter_path not restored (another project's; run: $_adopter_cmd)")
             ;;
         esac
         continue ;;
@@ -2974,7 +2982,13 @@ else
   _stamps="$(m_path "$_ix_stamps")"
   for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
-  remove_if_empty "$(m_path "$_ix_htmp")"
+  _reap="$(m_path "$_ix_reap")"
+  _htmp="$(m_path "$_ix_htmp")"
+  remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
+  remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+  remove_if_empty "$_htmp/locks"
+  remove_if_empty "$_htmp"
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
@@ -3434,8 +3448,8 @@ if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
       echo "Fix the cause and re-run:"
     fi
     echo "    $(rerun_command)"
-    echo "ANY failed step halts every later one. Re-running"
-    echo "is safe and repairs a half-torn-down machine:"
+    [ -z "$HALTED_AT" ] || echo "ANY failed step halts every later one."
+    echo "Re-running is safe and repairs a half-torn-down machine:"
     echo "it re-adds any marketplace its still-installed plugins need."
   } >&2
   exit 2

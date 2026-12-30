@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# test-preflight-adopter.sh — smoke tests for the standalone check-only adopter
-# preflight: scripts/preflight-adopter.sh + its shared
-# lib scripts/lib/preflight-adopter.sh.
-#
-# Self-contained: scrubs uv/pipx/node/npm/bun off PATH and re-adds stubs per
-# scenario so nothing here depends on (or mutates) the real dev machine's
-# toolchain. scripts/jira/dist/index.js AND scripts/jira/node_modules in THIS
-# worktree are temporarily moved aside (if present) so every scenario starts
-# from a known "absent" baseline, then restored on exit — never left mutated.
-#
-# Covers:
-#   1. standalone, fully clean env -> "0 warnings", exit 0.
-#   2. standalone, pipx present (uv absent) -> clean, exit 0 (F6).
-#   3. standalone, uv+pipx both absent -> WARN, exit 0 (non-strict default).
-#   4. standalone, node present + npm absent -> WARN, exit 0 (non-strict).
-#   5. standalone, jira dist+node_modules absent -> WARN, exit 0 (non-strict).
-#   6. --strict with a WARN present -> exit 1.
-#   7. --strict with a fully clean env -> exit 0.
-#   8. structural: adopt.sh's require_tools() reuses the shared lib functions
-#      (sources scripts/lib/preflight-adopter.sh, calls each preflight_check_*
-#      function) instead of duplicating the check/warn-text logic.
-#   9. F2: preflight_check_jira_dist WARNs + returns 1 when HIMMEL_ROOT unset.
+# Run the standalone preflight against a private tree. Other suites may need
+# the checkout's Jira build even while we simulate a missing build.
 
 set -euo pipefail
 
@@ -35,27 +15,16 @@ adopt="$repo_root/scripts/adopt.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-work=$(mktemp -d)
+work=$(mktemp -d) || fail "cannot create the preflight fixture"
+work=$(cd "$work" && pwd -P) || fail "cannot locate the preflight fixture"
+trap 'rm -rf "$work"' EXIT
 
-real_jira_dist="$repo_root/scripts/jira/dist"
-real_jira_node_modules="$repo_root/scripts/jira/node_modules"
-dist_backup=""
-node_modules_backup=""
-if [ -e "$real_jira_dist" ]; then
-  dist_backup="$work/dist-backup"
-  mv "$real_jira_dist" "$dist_backup"
-fi
-if [ -e "$real_jira_node_modules" ]; then
-  node_modules_backup="$work/node_modules-backup"
-  mv "$real_jira_node_modules" "$node_modules_backup"
-fi
-cleanup() {
-  rm -rf "$real_jira_dist" "$real_jira_node_modules"
-  if [ -n "$dist_backup" ]; then mv "$dist_backup" "$real_jira_dist"; fi
-  if [ -n "$node_modules_backup" ]; then mv "$node_modules_backup" "$real_jira_node_modules"; fi
-  rm -rf "$work"
-}
-trap cleanup EXIT
+tree="$work/tree"; mkdir -p "$tree/scripts/lib"
+cp "$preflight" "$tree/scripts/"
+cp "$lib" "$tree/scripts/lib/"
+preflight="$tree/scripts/preflight-adopter.sh"
+jira_dist="$tree/scripts/jira/dist"
+jira_node_modules="$tree/scripts/jira/node_modules"
 
 export HOME="$work/home"; mkdir -p "$HOME"
 unset TRACKER JIRA_PROJECT_KEY
@@ -74,10 +43,10 @@ PATH="$work/bin" command -v bash >/dev/null 2>&1 \
 
 c1bin="$work/c1bin"; mkdir -p "$c1bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c1bin/uv"; chmod +x "$c1bin/uv"
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$c1bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "clean env: expected exit 0, got $rc"
 grepq "$out" '0 warnings' || fail "clean env: missing '0 warnings' summary (got: $out)"
 if grepq "$out" 'WARN:'; then fail "clean env: unexpected WARN line (got: $out)"; fi
@@ -85,28 +54,28 @@ echo "ok: standalone clean env reports 0 warnings, exit 0"
 
 c2bin="$work/c2bin"; mkdir -p "$c2bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c2bin/pipx"; chmod +x "$c2bin/pipx"
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$c2bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "pipx-only: expected exit 0, got $rc"
 grepq "$out" '0 warnings' || fail "pipx-only: missing '0 warnings' summary (got: $out)"
 if grepq "$out" 'WARN:'; then fail "pipx-only: unexpected WARN line (got: $out)"; fi
 echo "ok: pipx present (uv absent) reports 0 warnings, exit 0"
 
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "uv/pipx gap: non-strict should exit 0, got $rc"
 grepq "$out" "neither 'uv' nor 'pipx' found" || fail "uv/pipx gap: missing WARN text (got: $out)"
 grepq "$out" 'warning(s)' || fail "uv/pipx gap: missing warning-count summary (got: $out)"
 echo "ok: uv+pipx absent WARNs and exits 0 (non-strict)"
 
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$work/bin:$tool_free_path" bash "$preflight" --no-vault 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "--no-vault: expected exit 0, got $rc"
 if grepq "$out" "neither 'uv' nor 'pipx' found"; then fail "--no-vault: uv/pipx WARN must not fire for vault=none (got: $out)"; fi
 grepq "$out" '0 warnings' || fail "--no-vault: missing '0 warnings' summary (got: $out)"
@@ -115,10 +84,10 @@ echo "ok: --no-vault suppresses the uv/pipx WARN"
 c4bin="$work/c4bin"; mkdir -p "$c4bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c4bin/uv";   chmod +x "$c4bin/uv"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c4bin/node"; chmod +x "$c4bin/node"
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$c4bin:$work/bin:$tool_free_path" bash "$preflight" 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "node-without-npm: non-strict should exit 0, got $rc"
 grepq "$out" "'node' found but 'npm' is missing" || fail "node-without-npm: missing WARN text (got: $out)"
 echo "ok: node-without-npm WARNs and exits 0 (non-strict)"
@@ -161,10 +130,10 @@ echo "ok: --strict exits 1 when any WARN is present"
 
 c7bin="$work/c7bin"; mkdir -p "$c7bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$c7bin/uv"; chmod +x "$c7bin/uv"
-mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
-mkdir -p "$real_jira_node_modules"
+mkdir -p "$jira_dist"; : > "$jira_dist/index.js"
+mkdir -p "$jira_node_modules"
 out=$(PATH="$c7bin:$work/bin:$tool_free_path" bash "$preflight" --strict 2>&1); rc=$?
-rm -rf "$real_jira_dist" "$real_jira_node_modules"
+rm -rf "$jira_dist" "$jira_node_modules"
 [ "$rc" -eq 0 ] || fail "--strict with a clean env should exit 0, got $rc"
 grepq "$out" '0 warnings' || fail "--strict clean env: missing '0 warnings' summary (got: $out)"
 echo "ok: --strict exits 0 on a fully clean env"
@@ -184,5 +153,25 @@ out=$(bash -c 'unset HIMMEL_ROOT; source "'"$lib"'"; preflight_check_jira_dist; 
 grepq "$out" 'HIMMEL_ROOT not set' || fail "F2: missing HIMMEL_ROOT-unset WARN text (got: $out)"
 grepq "$out" 'rc=1' || fail "F2: preflight_check_jira_dist should return 1 when HIMMEL_ROOT unset (got: $out)"
 echo "ok: preflight_check_jira_dist WARNs + returns 1 when HIMMEL_ROOT is unset (F2)"
+
+if [ "${PREFLIGHT_SUITE_INNER:-}" != 1 ]; then
+  # shellcheck source=lib/git-clean.sh
+  # shellcheck disable=SC1091
+  . "$repo_root/scripts/lib/git-clean.sh"
+  fake="$work/fake"; mkdir -p "$fake/scripts/lib" "$fake/scripts/jira/dist" "$fake/scripts/jira/node_modules"
+  cp "$repo_root/scripts/test-preflight-adopter.sh" "$repo_root/scripts/preflight-adopter.sh" "$adopt" "$fake/scripts/"
+  cp "$lib" "$repo_root/scripts/lib/hermetic-path.sh" "$repo_root/scripts/lib/git-clean.sh" "$fake/scripts/lib/"
+  echo keep > "$fake/scripts/jira/dist/index.js"
+  echo keep > "$fake/scripts/jira/node_modules/keep"
+  printf '[ -s "%s" ] && [ -s "%s" ] || : > "%s"\n' "$fake/scripts/jira/dist/index.js" \
+    "$fake/scripts/jira/node_modules/keep" "$work/moved" >> "$fake/scripts/lib/preflight-adopter.sh"
+  git_clean -C "$fake" init -q
+  ( cd "$fake" && git_env_scrub && PREFLIGHT_SUITE_INNER=1 TMPDIR="$work" bash scripts/test-preflight-adopter.sh ) > "$work/inner.log" 2>&1 \
+    || fail "untouched folders: the inner run failed: $(cat "$work/inner.log")"
+  [ ! -e "$work/moved" ] || fail "untouched folders: the checkout's jira folders were moved during the run"
+  [ -s "$fake/scripts/jira/dist/index.js" ] && [ -s "$fake/scripts/jira/node_modules/keep" ] \
+    || fail "untouched folders: the checkout's jira folders are changed after the run"
+  echo "ok: the checkout's jira folders are untouched during and after a run"
+fi
 
 echo "PASS"

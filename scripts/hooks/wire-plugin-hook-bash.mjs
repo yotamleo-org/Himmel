@@ -114,7 +114,7 @@ export function assertGuardHooks(text, opsText = readFileSync(OPS_HOOKS_PATH, 'u
   const expected = {
     PreToolUse: GUARD_HOOKS.map(({ matcherFrom, command }) => ({
       matcher: opsMatcher(ops, matcherFrom),
-      hooks: [{ type: 'command', command, timeout: 15 }],
+      hooks: [{ type: 'command', command, timeout: 15, onFailure: 'block' }],
     })),
   };
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
