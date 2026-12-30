@@ -703,7 +703,8 @@ disk_reap() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     USED=$((USED+1))
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
-    if [ "${3:-}" = empty ] && { [ "$ASIDE" = 0 ] || [ -n "$(ls -A "$1" 2>/dev/null)" ]; }; then
+    if [ "$ASIDE" = 1 ] && [ "${3:-}" = empty ] && [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"; return 0; fi
+    if [ "${3:-}" = empty ] && [ "$ASIDE" = 0 ]; then
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
         elif [ ! -e "$1" ]; then printf 'REAP temp-root %s (already gone)\n' "$1"
         elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
