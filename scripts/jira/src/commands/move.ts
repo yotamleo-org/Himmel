@@ -249,7 +249,7 @@ export function registerMove(program: Command): void {
               }
               assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
                 priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
-              assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
+              assertBacklogDecision({ type: srcType, decision: options.decision,
                 priority: options.priority, labels: options.labels });
             }
           } catch (e) {
