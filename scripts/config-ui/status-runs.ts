@@ -29,7 +29,7 @@ function toRun(r: DbRow, plain: (s: string) => string): TestRun {
     started: text(r.body.started) || r.changed,
     ended: text(r.body.ended) || null,
     passed: (suites.length ? suites.map((s) => results[s]) : verdicts).filter((v) => v === "PASS").length,
-    total: Math.max(suites.length, verdicts.length),
+    total: suites.length || verdicts.length,
     log: sha256.slice(0, 8),
   };
 }
