@@ -59,6 +59,7 @@ export type Top = { heading: string | null; front: { title: string; note?: strin
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
+  desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
   work: Work | null;

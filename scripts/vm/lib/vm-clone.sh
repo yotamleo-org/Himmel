@@ -289,8 +289,8 @@ vm_stage_tree() {
     fi
 
     echo "[stage] copying worktree to $remote_dir ..."
-    "$runner" "rm -rf $remote_dir && mkdir -p $remote_dir"
-    if command -v rsync >/dev/null 2>&1 && "$runner" 'command -v rsync >/dev/null 2>&1'; then
+    "$runner" "rm -rf $remote_dir && mkdir -p $remote_dir" || return 1
+    if [ -n "$rsync_e" ] && command -v rsync >/dev/null 2>&1 && "$runner" 'command -v rsync >/dev/null 2>&1'; then
         for _p in "$@" .env.example; do rsync_src+=("$repo/./$_p"); done
         rsync -azR -e "$rsync_e" --exclude '.git' --exclude 'node_modules' --exclude 'dist' \
             "${rsync_excl[@]}" "${rsync_src[@]}" "$rsync_host:$remote_dir/" \

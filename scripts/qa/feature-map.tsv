@@ -24,7 +24,6 @@ scripts/antigravity/	lanes
 scripts/api-lane/	lanes
 scripts/bitbucket/	jira
 scripts/chief/	handover
-scripts/ci-orchestrator/	ci
 scripts/ci/	ci
 scripts/cleanup/	install
 scripts/cloud/	lanes

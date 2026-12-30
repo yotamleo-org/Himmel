@@ -4,10 +4,10 @@
 # is not a running himmel test VM (registry port + loopback NAT forward readback)
 # and logs every command to ~/.himmel/vm/guest-exec.log.
 #
-# Usage: bash scripts/vm/guest-exec.sh <vm> [--sudo] [--timeout N] -- <cmd> [args...]
+# Usage: bash scripts/vm/guest-exec.sh <vm> [--sudo|--stdin] [--timeout N] -- <cmd> [args...]
 set -uo pipefail
 
-usage() { echo "usage: guest-exec.sh <vm> [--sudo] [--timeout N] -- <cmd> [args...]" >&2; exit 2; }
+usage() { echo "usage: guest-exec.sh <vm> [--sudo|--stdin] [--timeout N] -- <cmd> [args...]" >&2; exit 2; }
 
 [ "$#" -ge 3 ] || usage
 vm="$1"; shift

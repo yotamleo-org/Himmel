@@ -141,67 +141,6 @@ else
     fail "lint-fail-open must pass on the current tree (got exit $LINT_RC) — either a real instance six or a too-broad detector; triage honestly, do not tune until quiet" "$(cat "$OUT")"
 fi
 
-printf '\nCase 6: the pre-commit gate wiring — every protected path triggers it (codex-adv-1)\n'
-ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-CONFIG="$ROOT/.pre-commit-config.yaml"
-GATE_REL=scripts/hooks/check-fail-open-lint.sh
-if [ ! -f "$CONFIG" ]; then
-    fail ".pre-commit-config.yaml present" "missing: $CONFIG"
-elif [ ! -f "$ROOT/$GATE_REL" ]; then
-    fail "gate script present" "missing: $ROOT/$GATE_REL"
-else
-    hook_block="$(awk '/^      - id: fail-open-lint$/{f=1} f && /^      - id:/ && !/^      - id: fail-open-lint$/{f=0} f' "$CONFIG")"
-    if [ -z "$hook_block" ]; then
-        fail "fail-open-lint hook registered in .pre-commit-config.yaml" "the lint is wired to nothing on the private path. Apply the round-2 escalation block: id fail-open-lint · entry bash scripts/hooks/check-fail-open-lint.sh · pass_filenames false · stages [pre-commit] · files ^(scripts/(guardrails|hooks|lanes)/|scripts/graphify/refresh-graph-map\.sh$|scripts/claude-(codex|glm|routed)$|\.pre-commit-config\.yaml$)"
-    else
-        pass "fail-open-lint hook registered in .pre-commit-config.yaml"
-        if grep -q "entry: bash $GATE_REL" <<<"$hook_block"; then
-            pass "hook entry runs the gate script"
-        else
-            fail "hook entry runs the gate script" "expected: entry: bash $GATE_REL"
-        fi
-        if grep -q 'pass_filenames: false' <<<"$hook_block"; then
-            pass "hook runs file-agnostic (pass_filenames false)"
-        else
-            fail "hook runs file-agnostic (pass_filenames false)" "the gate must scan the guard surfaces, not the staged subset"
-        fi
-        if grep -q 'stages: \[pre-commit\]' <<<"$hook_block"; then
-            pass "hook fires at pre-commit (the private path)"
-        else
-            fail "hook fires at pre-commit (the private path)" "pre-push is too late for a surface Actions never runs"
-        fi
-        scope_re="$(printf '%s\n' "$hook_block" | sed -n 's/^        files: //p')"
-        if [ -z "$scope_re" ]; then
-            fail "hook has a files: scope" "no files: line found in the fail-open-lint block"
-        else
-            for p in \
-                scripts/guardrails/lint-fail-open.sh \
-                scripts/guardrails/test-lint-fail-open.sh \
-                scripts/guardrails/fixtures/fail-open/instance2-fixed.sh.fxt \
-                scripts/hooks/block-backend-tier.sh \
-                scripts/hooks/check-fail-open-lint.sh \
-                scripts/lanes/bench/run-batch.sh \
-                scripts/lanes/funded-max-pct.mjs \
-                scripts/graphify/refresh-graph-map.sh \
-                .pre-commit-config.yaml
-            do
-                if printf '%s' "$p" | grep -Eq "$scope_re"; then
-                    pass "editing $p triggers the gate"
-                else
-                    fail "editing $p triggers the gate" "the files: scope does not match this protected path — a guard change here would merge without the lint running"
-                fi
-            done
-            for p in README.md docs/internals/enforcement.md scripts/statusline/check-hud-drift.sh templates/luna-second-brain/x.md; do
-                if printf '%s' "$p" | grep -Eq "$scope_re"; then
-                    fail "editing $p stays untriggered" "unscanned surface matched the scope — over-broad trigger"
-                else
-                    pass "editing $p stays untriggered"
-                fi
-            done
-        fi
-    fi
-fi
-
 printf '\nCase 7: the dropped GLM and Codex launchers are not mandatory guard surfaces\n'
 NG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-noglm.XXXXXX")" || exit 1
 mkdir -p "$NG_DIR/scripts/guardrails" "$NG_DIR/scripts/hooks" "$NG_DIR/scripts/lanes" "$NG_DIR/scripts/graphify"

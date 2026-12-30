@@ -181,7 +181,7 @@ FAKE
 chmod +x "$FAKE_QMD"
 
 reset_state() {
-    rm -f "$STATE"/* 2>/dev/null || true
+    rm -f "${STATE:?}"/* 2>/dev/null || true
     : > "$STATE/calls"
 }
 
@@ -1295,6 +1295,13 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index gmail 2>&1) || rc=$?
 assert_rc "canonical-path marker rc 10" 10 "$rc"
 assert_eq_empty "canonical-path marker: qmd never invoked" "$(calls)"
 rm -rf "$HOME/.cache/qmd" "$TMP_ROOT/real"
+
+echo "TEST: the off switch stops the index refresh and its embedding"
+reset_state
+: >"$TMP_ROOT/qmd-off"
+rc=0; out=$(QMD_DAEMON_OFF_FLAG="$TMP_ROOT/qmd-off" bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
+assert_rc "switched off rc 10, so no caller takes it for a refresh" 10 "$rc"
+assert_eq_empty "switched off: qmd never invoked" "$(calls)"
 
 echo "TEST: a remote model in the env is refused rc 10 for gmail and salus before any qmd call"
 for ix in gmail salus; do

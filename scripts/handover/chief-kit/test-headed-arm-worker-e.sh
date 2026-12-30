@@ -1030,10 +1030,10 @@ contains "54e ... naming the mismatch" "$out" "settings env"
 mt_repo_root="$(cd "$HERE/../../.." && pwd)"
 mt_hookw_doc="$tmp/mt-hookw.md"
 printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
-  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_doc"
+  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-infra-destroy.sh' > "$mt_hookw_doc"
 mt_hookw_plain_doc="$tmp/mt-hookw-plain.md"
 printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
-  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_plain_doc"
+  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-infra-destroy.sh' > "$mt_hookw_plain_doc"
 rc=0; out="$(mt_dry "$mt_hookw_doc")" || rc=$?
 check "54f a hook-editing brief on maintainer-hooks launches from the chief's shell with no bypass in it: exit 0" "$rc" "0"
 contains "54f ... and the launch is the maintainer one" "$out" "maintainer: action=hook-edit"

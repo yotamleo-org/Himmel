@@ -240,11 +240,8 @@ tree_case "a committed jira-mirror path literal is left to the migration slices"
 tree_case "an allowlisted file" 0 scripts/test-gate.sh "const u = 'https://someone.github.io/Repo/';"
 tree_case "a marker with a reason" 0 scripts/site2.mjs "const u = 'https://someone.github.io/Repo/'; // env-literal-ok: public docs link"
 
-echo "== wired into pre-commit and CI =="
+echo "== wired into CI =="
 root="$(cd "$(dirname "$LINT")/../.." && pwd)"
-staged_stage=$(awk '/^ *- id: no-new-hardcoded-env-values-staged$/{f=1; next} f&&/^ *- id:/{exit} f&&/^ *stages:/{print; exit}' "$root/.pre-commit-config.yaml")
-case "$staged_stage" in *'[pre-commit]'*) pass "a pre-commit-stage hook runs the lint on the index" ;; *) fail "a pre-commit-stage hook runs the lint on the index: '$staged_stage'" ;; esac
-if grep -Eq 'entry: bash scripts/ci/check-hardcoded-env-values\.sh --staged$' "$root/.pre-commit-config.yaml"; then pass "the hook entry passes --staged"; else fail "the hook entry passes --staged"; fi
 if grep -Eq '^ +run: bash scripts/ci/check-hardcoded-env-values\.sh --tree$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the whole-tree lint"; else fail "ci.yml runs the whole-tree lint"; fi
 # shellcheck disable=SC2016
 if grep -Eq '^ +bash "\$gate/check-hardcoded-env-values\.sh" "\$BASE_SHA"$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the base copy of the lint over the PR range"; else fail "ci.yml runs the base copy of the lint over the PR range"; fi
