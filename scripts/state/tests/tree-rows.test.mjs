@@ -337,7 +337,7 @@ test('T20 a deleted branch whose head is on the second computer main closes as m
   assert.equal(s.branch('later', '--host', 'other', '--state', 'gone').body.end, 'merged');
 });
 
-test('T20 a kept pass writes nothing before the first fill and keeps rows after it', () => {
+test('T23 a kept pass writes nothing before the first fill and keeps rows after it', () => {
   const s = sandbox();
   s.work('a');
   const before = s.events();
@@ -349,7 +349,7 @@ test('T20 a kept pass writes nothing before the first fill and keeps rows after 
   assert.equal(s.branch('b').state, 'underway');
 });
 
-test('T21 waits names what each unmerged branch waits for, ownerless first, and a step moves it on', () => {
+test('T21 waits names what each unmerged branch waits for, ownerless first', () => {
   const s = sandbox();
   const head = s.work('feat/proj-8-thing');
   s.pass();
@@ -360,4 +360,48 @@ test('T21 waits names what each unmerged branch waits for, ownerless first, and 
   fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
   s.pass();
   assert.deepEqual(due().map((w) => [w.name, w.who]), [['feat/proj-8-thing', ''], ['mine', 'thread-a']]);
+});
+
+test('T22 waits follows the state of the branch and the furthest step recorded at its head', () => {
+  const s = sandbox();
+  const cases = [
+    ['under', 'underway', '', [], ['build', '']],
+    ['built', 'built', '', [], ['judge', 'judge']],
+    ['built-passed', 'built', '', ['checks-passed'], ['judge', 'judge']],
+    ['built-refused', 'built', '', ['checks-refused'], ['repair', '']],
+    ['built-repaired', 'built', '', ['checks-refused', 'checks-passed'], ['judge', 'judge']],
+    ['built-reviewed', 'built', '', ['reviewed'], ['upload', '']],
+    ['approved', 'approved', '', [], ['upload', '']],
+    ['approved-passed', 'approved', '', ['checks-passed'], ['upload', '']],
+    ['approved-up', 'approved', '1', [], ['not known', '']],
+    ['open', 'pr', '2', [], ['not known', '']],
+    ['recorded', 'pr', '3', ['recorded'], ['not known', '']],
+    ['ready', 'pr', '4', ['ready'], ['checklist', 'chief']],
+    ['checklist', 'pr', '5', ['ready', 'checklist'], ['go', 'chief']],
+    ['judged', 'pr', '6', ['ready', 'judge'], ['sign', 'chief']],
+    ['chief-read', 'pr', '7', ['chief'], ['sign', 'chief']],
+    ['signed', 'pr', '8', ['judge', 'go-signed'], ['merge', 'agent or chief']],
+    ['signed-recorded', 'pr', '9', ['go-signed', 'recorded'], ['merge', 'agent or chief']],
+    ['signed-late-ready', 'pr', '10', ['go-signed', 'ready'], ['merge', 'agent or chief']],
+    ['by-hand', 'pr', '11', ['go-signed', 'manual-merge'], null],
+    ['landed', 'pr', '12', ['merged'], null],
+  ];
+  const heads = new Map(cases.map(([name]) => [name, s.work(name)]));
+  const seed = path.join(s.root, 'seed.tsv');
+  fs.writeFileSync(seed, cases.map(([name, state, pr]) => [name, heads.get(name), state, '', '', '', pr].join('\t')).join('\n') + '\n');
+  const filled = s.tree('fill', seed, '--repo', s.repo);
+  assert.equal(filled.status, 0, filled.stderr + filled.stdout);
+  for (const [name, , pr, steps] of cases) {
+    for (const step of steps) {
+      const r = s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', pr || '0', heads.get(name), step);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+    }
+  }
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '99', heads.get('open'), 'go-signed').status, 0);
+  const r = s.tree('waits', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  const got = Object.fromEntries(JSON.parse(r.stdout).map((w) => [w.name, [w.wait, w.who]]));
+  delete got.main;
+  assert.deepEqual(got, Object.fromEntries(cases.filter((c) => c[4]).map((c) => [c[0], c[4]])));
+  console.log(s.tree('waits').stdout);
 });
