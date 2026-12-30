@@ -3660,6 +3660,11 @@ out=$(mg_run mgv "$MGV"); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(mg_count "$MGV/graphify-out/graph.json")" = 1 ] && [ ! -f "$MGV/graphify-out/semantic-manifest.json" ]; } \
   && pass "T-merge control: vault shape still plain-promotes (1 node, no semantic manifest)" \
   || fail "T-merge control vault promote (rc=$rc): $out"
+mkdir -p "$MGV/graphify-out/cache"; chmod 700 "$MGV/graphify-out/cache"
+out=$(mg_run mgv "$MGV"); rc=$?
+{ [ "$rc" -eq 0 ] && [ -n "$(find "$MGV/graphify-out/cache" -maxdepth 0 -perm 700)" ]; } \
+  && pass "T-merge a plain refresh keeps a private cache folder private" \
+  || fail "T-merge a plain refresh lost the cache folder mode (rc=$rc): $out"
 
 MGR="$WS/mg-refused"; mg_corpus "$MGR" 30 2
 out=$(mg_run mgr "$MGR"); rc=$?
