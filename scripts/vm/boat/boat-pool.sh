@@ -905,6 +905,7 @@ record_checkout() {
 sync_difference() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" ctl="$DEST-ctl-$$-$RANDOM" answer want changed removed
     tree_local expected "$wt" "$w.paths" >"$w.keep" 2>/dev/null || { log "cannot list the worktree files"; return 1; }
+    { want=$(jq -r 'select(.[1] == "l") | .[2]' "$w.keep") && scan_words "$want"; } >/dev/null 2>&1 || { scan_refused; return 1; }
     rm -rf "$w.ctl" && mkdir -p "$w.ctl" && cp "$w.keep" "$w.ctl/keep" || return 1
     may_send || return 1
     boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
@@ -1137,7 +1138,7 @@ boat_allows() {
     fi
 }
 
-may_send() { [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
+may_send() { [ ! -e "$SCRATCH/refused" ] || return 1; [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
 
 instabox_policy() {
     local dir base changed list
@@ -1165,7 +1166,7 @@ POLICY
 }
 
 SCAN_HEAD=""
-scan_refused() { : >"$SCRATCH/refused"; log "start refused: gitleaks hit or scan failed"; }
+scan_refused() { ! (set -C; : >"$SCRATCH/refused") 2>/dev/null || log "start refused: gitleaks hit or scan failed"; }
 
 scan_rules() {
     local has=""
@@ -1240,12 +1241,12 @@ for i, name in enumerate(names, 1):
 PY
 
 scan_rest() (
-    out="$SCRATCH/rest" dir=""
-    rm -rf "$out" && mkdir "$out" &&
+    dir=""
+    out=$(mktemp -d "$SCRATCH/rest.XXXXXX") &&
         { [ -z "$SCAN_HEAD" ] || git -C "$repo" ls-tree -r -z --full-tree "$SCAN_HEAD"; } | python3 -I -c "$REST_PY" "$1" "$out" ${2:+"$2"} || return 1
     for dir in "$out"/*; do
         [ -d "$dir" ] || return 0
-        [ ! -f "$dir/.gitleaksignore" ] || mv "$dir/.gitleaksignore" "$dir/$SCAN_HEAD.ignorelist" || return 1
+        [ ! -f "$dir/.gitleaksignore" ] || mv -f "$dir/.gitleaksignore" "$(mktemp "$dir/ignorelist.XXXXXX")" || return 1
         cd "$dir" && scan_run dir --redact --no-banner --max-archive-depth 2 --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" . || return 1
     done
 )
@@ -1278,7 +1279,7 @@ instabox_scan_key() {
 }
 
 instabox_scan_tree() {
-    local args=(dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .) scans="$POOL_ROOT/scans"
+    local args=(dir --redact --no-banner --max-archive-depth 2 --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .) scans="$POOL_ROOT/scans"
     (umask 077 && mkdir -p "$scans") && with_lock "$scans/$head.lock" instabox_scan_once "$scans" "${args[@]}"
 }
 
@@ -1450,6 +1451,7 @@ instabox_eligible() {
     [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
     rule=$(instabox_policy 2>/dev/null) ||
         { log "instabox refused: shared guard policy or barred list denied the change or is unavailable (rule: ${rule:-other})"; return 1; }
+    [ -n "$WT" ] || [ ! -e "$SCRATCH/payload/tree.pack" ] || payload_pack 2>/dev/null || { scan_refused; exit 125; }
     [ -n "$WT" ] || { payload_is_head && ! instabox_fenced_change "$base"; } || { log "instabox refused: payload verification failed"; return 1; }
     { scan_rules "$repo" "$main" && scan_words "$@" && instabox_scan_tree && { [ -n "$WT" ] || instabox_payload; }; } >/dev/null 2>&1 ||
         { scan_refused; exit 125; }
@@ -1583,7 +1585,7 @@ fanout_worker() {
     while IFS= read -r suite; do
         if [ $((i % got)) -eq "$k" ]; then
             rc=125
-            if [ "$ready" = 1 ] && renew "$id"; then
+            if [ "$ready" = 1 ] && [ ! -e "$SCRATCH/refused" ] && renew "$id"; then
                 runner="$(suite_command "$suite")"
                 # shellcheck disable=SC2086
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
@@ -1617,7 +1619,7 @@ cmd_fanout() {
     done <"$SUITES"
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
     check_worktree
-    boat_scan >/dev/null 2>&1 || { scan_refused; exit 125; }
+    boat_scan "$(cat "$SCRATCH/suites")" >/dev/null 2>&1 || { scan_refused; exit 125; }
     tidy
     want="$n"
     [ "$want" -le "$WIDTH" ] || want="$WIDTH"

@@ -672,7 +672,7 @@ ask() {
         wait "$pool_pid"
         rc=$?
         pool_pid=""
-        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
+        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain)
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }

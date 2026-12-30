@@ -3105,6 +3105,7 @@ POLICY
     rc=$?
     check "wrong pack: refused" rc_is 125
     check "wrong pack: reason" said "start refused"
+    check "wrong pack: it is the first answer" not_said "instabox refused"
     echo dirty >>"$WT/a.txt"
     run -- true
     check "uncommitted tree" said "clean"
@@ -3639,6 +3640,20 @@ one_answer() {
     echo scripts/t/test-ok.sh >"$CASE/suites"
     pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
     refused_early "fanout"
+    new_case answer-fanout-word
+    echo 'exit 0' >"$WT/scripts/t/planted-finding.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm named || exit 1
+    echo scripts/t/planted-finding.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    refused_early "a suite's name"
+    new_case answer-fanout-late
+    for why in 1 2 3; do echo 'exit 0' >"$WT/scripts/t/s$why.sh"; echo "scripts/t/s$why.sh"; done >"$CASE/suites"
+    printf '%s\n' '#!/usr/bin/env bash' "echo planted-finding >'$WT/late.txt'" >"$F/on-new" && chmod +x "$F/on-new"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    check "one answer: fanout, a late finding: refused" rc_is 125
+    check "one answer: fanout, a late finding: one line" test "$(grep -c 'start refused' "$CASE/err")" = 1
+    check "one answer: fanout, a late finding: nothing sent" not_pushed 'late[.]txt'
+    check "one answer: fanout, a late finding: no suite passes" test "$(grep -c '^\[PASS\]' "$CASE/out")" = 0
     payload_case answer-payload
     echo planted-finding >"$CASE/payload/two.txt"
     payload -- true
@@ -3648,6 +3663,16 @@ one_answer() {
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
     PATH="$CASE/bin:$PATH" payload -- true
     refused_early "archive"
+    new_case answer-committed-archive
+    mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$WT/files.tar" in.txt
+    git -C "$WT" add files.tar && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm archive || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" != dir || " $* " != *" --max-archive-depth "* || ! -f files.tar ]] || ! tar -xOf files.tar | grep -q planted-finding' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    refused_early "a committed archive"
+    payload_case answer-ignore-names
+    echo planted-finding >"$CASE/payload/.ignorelist" && : >"$CASE/payload/.gitleaksignore"
+    payload -- true
+    refused_early "a file beside an ignore list"
     for why in same other extra; do
         payload_case "answer-pack-$why"
         base=$(git -C "$WT" rev-parse HEAD)
@@ -3695,6 +3720,14 @@ one_answer() {
     run -- cat new.txt
     check "one answer: a finding ends a start on a warm machine" rc_is 125
     check "one answer: a finding ends a start on a warm machine: nothing runs" test ! -s "$CASE/out"
+    new_case answer-late-link
+    run -- true
+    echo fine >"$WT/new.txt"
+    printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in stdin) ! grep -q planted-finding ;;' "dir) ln -sfn planted-finding '$WT/link' ;; esac" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    check "one answer: a link that changed after the first look: refused" rc_is 125
+    check "one answer: a link that changed after the first look: reason" said "start refused"
+    check "one answer: a link that changed after the first look: its list is not sent" not_pushed ' keep$'
 }
 
 scans_once() {

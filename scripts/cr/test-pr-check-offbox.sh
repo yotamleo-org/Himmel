@@ -377,7 +377,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; echo "$me-pool: $said" >&2; exit "$rc" ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
@@ -1061,7 +1061,8 @@ case_order() {
     ask google --google-hostkey "$HOSTKEY"
     check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
-    echo "0 125 start refused: gitleaks hit or scan failed" | tee "$STUB/google.does" >"$STUB/boat.does"
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\ngoogle-pool: a later line' >"$STUB/google.does"
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\nboat-pool: a later line' >"$STUB/boat.does"
     for order in google boat-google; do
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
         ask "$order"
