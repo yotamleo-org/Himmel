@@ -33,6 +33,7 @@
 # Usage: bash scripts/ci/test-plan-shards.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+unset EVENT_NAME
 
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
@@ -68,6 +69,7 @@ cat > "$PS/run-shell-tests.sh" <<'STUB'
 printf '%s\n' "$*" >> "${RST_LOG:-/dev/null}"
 printf '%s\n' "${SUITE_TIER_MODE:-}" >> "${RST_TIER_LOG:-/dev/null}"
 printf '%s\n' "${SUITE_MANIFEST:+manifest}" >> "${RST_MANIFEST_LOG:-/dev/null}"
+printf '%s\n' "${SUITE_LEAVE_OUT_LIST:-none}|${SUITE_CHANGED_SINCE:-none}|${SUITE_IMPACTED_FROM_BASE:-none}" >> "${RST_SWEEP_LOG:-/dev/null}"
 [ "${1:-}" = --list ] || exit 1
 case "${STUB_LIST_MODE:-fail}" in fail) exit 1 ;; esac
 [ -z "${STUB_TIER_PR:-}" ] || printf 'selection: tier pr\n'
@@ -269,6 +271,8 @@ run_real_step() {
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"))
 step = next(s for s in doc["jobs"]["plan"]["steps"] if s.get("id") == "shards")
+if step["env"].get("EVENT_NAME") != "${{ github.event_name }}":
+    sys.exit(1)
 open(sys.argv[2], "w").write(step["run"])
 PY
   : > "$real_dir/gho"
@@ -290,6 +294,17 @@ if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger
 : > "$PS/manifest.log"
 if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_MANIFEST_LOG="$PS/manifest.log" run_real_step "" >/dev/null \
    && [ "$(sort -u "$PS/manifest.log")" = manifest ]; then pass "PS24 the plan step lists with a SUITE_MANIFEST, like the shards"; else fail "PS24 plan step failed or no SUITE_MANIFEST: got [$(cat "$PS/manifest.log")] rc $(cat "$real_dir/step.rc")"; fi
+
+for ev in schedule workflow_dispatch; do
+  : > "$PS/tier.log"; : > "$PS/sweep.log"
+  if got=$(EVENT_NAME=$ev STUB_LIST="$PS/all.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_TIER_LOG="$PS/tier.log" RST_SWEEP_LOG="$PS/sweep.log" run_real_step "") \
+     && [ "$got" = 32 ] && [ "$(sort -u "$PS/tier.log")" = all ] \
+     && [ "$(sort -u "$PS/sweep.log")" = 'scripts/ci/full-run-leaves-out.txt|none|none' ]; then
+    pass "PS29 $ev takes a shard plan over the full sweep"
+  else
+    fail "PS29 $ev: shards [$got] tier [$(cat "$PS/tier.log")] env [$(cat "$PS/sweep.log")]"
+  fi
+done
 
 for bad in 0 -3; do
   if STUB_ANSWERS="" bash "$PS/plan-shards.sh" "$bad" . >"$PS/bad.out" 2>"$PS/bad.err"; then rc=0; else rc=$?; fi
