@@ -456,7 +456,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	105
 scripts/graphify/test-refresh-graph-map-resume.sh	24
 scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
@@ -1114,8 +1113,6 @@ scripts/afk/test-suggest-allowlist.sh	0
 scripts/parity/test-guard-conformance.sh	0
 scripts/parity/test-t12-no-bloat-lib.sh	0
 scripts/parity/test-t13a-allowlist.sh	0
-scripts/parity/test-t13b-daemon-prose.sh	12
-scripts/parity/test-t13b-relocation.sh	0
 scripts/parity/test-ws5-invariants.sh	0
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	11
 scripts/qmd/test-ensure-qmd-daemon.sh	163
