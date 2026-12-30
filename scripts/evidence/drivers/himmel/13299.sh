@@ -42,8 +42,11 @@ export HIMMEL_API_LANE="on" HIMMEL_API_ACCOUNT="A"
 export CRYSTALLIZE_BACKEND="claude-api"
 env HOME="$w/h" \
     CRYSTALLIZE_CLAUDE_BIN="$stub" CRYSTALLIZE_PID_DIR="$w/pids" \
-    STUB_MODE=success STUB_SUMMARY="Rewrote: $tok went to the child." \
+    STUB_MODE=success STUB_SUMMARY="Rewrote: $tok went to the child." STUB_TRANSCRIPT_DUMP="$w/seen" \
     bash "$src/scripts/luna/crystallize-note.sh" "$note" "$w/t.jsonl" >/dev/null 2>&1
+grep -Fq "$tok" "$w/seen" && fail "the model was given the token"
+grep -Fq '[nonce]' "$w/seen" || fail "the model got no transcript"
+echo "the model read a transcript with the token hidden"
 grep -F 'Rewrote:' "$note" | sed "s/$tok/TOKEN-STILL-THERE/g"
 grep -Fq "$tok" "$note" && fail "the token is in the rewritten note"
 grep -Fxq 'Rewrote: [nonce] went to the child.' "$note" || fail "the rewritten summary is missing"

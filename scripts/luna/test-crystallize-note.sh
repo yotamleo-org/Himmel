@@ -109,10 +109,16 @@ rm -rf "$SB"
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-hide.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
-write_note "$NOTE"; printf '{}\n' > "$TR"
 tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
+write_note "$NOTE"; printf '{"text":"Sent %s"}\n' "$tok" > "$TR"
 env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Sent $tok to the child." \
+    STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if ! grep -Fq "$tok" "$SB/seen.jsonl" && grep -Fq 'Sent [nonce]' "$SB/seen.jsonl"; then
+    pass "the model reads a transcript with the retask token hidden"
+else
+    fail "the model reads the retask token"
+fi
 if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; then
     pass "a retask token written by the model is hidden"
 else

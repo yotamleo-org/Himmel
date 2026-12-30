@@ -99,7 +99,8 @@ if printf '%s\n' "$note" | grep -Fxq -- "- commit \`abc1234\` \`feat: x\`"; then
 
 tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
 note="$(FINAL_TURN="" COMMITS_RAW="abc1234 relay $tok" FILES_RAW="$tok.txt" FILES_COUNT=1 render_note "Sent $tok to the child.")"
-if ! printf '%s\n' "$note" | grep -Fq "$tok" && printf '%s\n' "$note" | grep -Fxq 'Sent [nonce] to the child.'; then
+if ! printf '%s\n' "$note" | grep -Fq "$tok" && printf '%s\n' "$note" | grep -Fxq 'Sent [nonce] to the child.' &&
+    printf '%s\n' "$note" | grep -Fq '[nonce].txt' && printf '%s\n' "$note" | grep -Fq 'relay [nonce]'; then
     pass "a retask token is hidden in every section"
 else
     fail "a retask token reached the note"

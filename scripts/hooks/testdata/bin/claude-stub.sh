@@ -59,6 +59,10 @@ if [ -n "${CRYSTALLIZE_ENV_DUMP:-}" ]; then
     } > "$CRYSTALLIZE_ENV_DUMP" 2>/dev/null
 fi
 
+if [ -n "${STUB_TRANSCRIPT_DUMP:-}" ]; then
+    cat "${CRYSTALLIZE_TRANSCRIPT:-/dev/null}" > "$STUB_TRANSCRIPT_DUMP" 2>/dev/null
+fi
+
 case "$MODE" in
     fail) exit 7 ;;
     noop) exit 0 ;;

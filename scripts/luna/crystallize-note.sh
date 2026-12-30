@@ -58,10 +58,12 @@ done
 MY_PID="$PID_DIR/$$.pid"
 printf '%s' "$$" > "$MY_PID" 2>/dev/null || true
 SNAP_TMP=""
+TR_TMP=""
 # shellcheck disable=SC2317,SC2329  # invoked via trap
 _cleanup() {
     rm -f "$MY_PID" 2>/dev/null || true
     if [ -n "$SNAP_TMP" ]; then rm -f "$SNAP_TMP" 2>/dev/null || true; fi
+    if [ -n "$TR_TMP" ]; then rm -f "$TR_TMP" 2>/dev/null || true; fi
 }
 trap _cleanup EXIT
 
@@ -93,6 +95,12 @@ _refresh_valid() {
     grep -qF '> [!note]- Raw conversation' "$1" 2>/dev/null || return 1
     return 0
 }
+
+if [ -r "$TRANSCRIPT_PATH" ]; then
+    TR_TMP="$(mktemp "${TMPDIR:-/tmp}/crystallize-tr.XXXXXX" 2>/dev/null)" || exit 0
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null || exit 0
+    TRANSCRIPT_PATH="$TR_TMP"
+fi
 
 if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
