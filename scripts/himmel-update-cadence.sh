@@ -85,7 +85,7 @@ cron_read() {
         *) echo "ERR himmel-update-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" | grep -v '^[[:space:]]*#' || true; }
 cron_arm_edit() {
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; }
 }
@@ -253,7 +253,7 @@ cmd_status() {
     load_state "$platform" || return 1
     if armed_"$platform"; then
         local dup="" n=0
-        [ "$platform" != cron ] || n=$(cron_entry | grep -vc '^[[:space:]]*#')
+        [ "$platform" != cron ] || n=$(cron_entry | grep -c .)
         [ "$n" -le 1 ] || dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($platform)$dup"
         if [ "$platform" = systemd ]; then
