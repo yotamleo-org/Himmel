@@ -773,6 +773,20 @@ test('CE35 beside a key that stays lost, each later change is told once and by i
   assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
 });
 
+test('CE36 a key lost and another one changed in the same save are both told', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const before = s.alerts().length;
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
+  for (let i = 0; i < 3; i++) ok(s.ca('watch'));
+  const told = s.alerts().slice(before).join('\n');
+  assert.match(told, /HANDOVER_DIR/);
+  assert.match(told, /changed: JIRA_EMAIL\)/);
+  assert.equal(s.alerts().length, before + 2);
+});
+
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
