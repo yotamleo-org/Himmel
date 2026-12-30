@@ -58,7 +58,6 @@ changed=(
     scripts/handover/test-merge-on-green.sh
     scripts/himmelctl/test/test-operator-gate.sh
     scripts/hooks/test-block-unresolved-cr-merge.sh
-    scripts/hooks/test-guard-t3-thread-tools.sh
     scripts/hooks/test-stop-chief-idle-guard.sh
     scripts/ledger/test-ceilings-ledger.sh
     scripts/lib/test-afk-sudo.sh
