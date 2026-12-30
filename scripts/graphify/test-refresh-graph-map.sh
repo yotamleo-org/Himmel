@@ -3630,7 +3630,11 @@ MGCACHE="$MGE/graphify-out/cache"; mkdir -p "$MGCACHE/semantic" "$MGCACHE/semant
 printf '%s\n' '{"nodes":[{"id":"cached-one","label":"one","source_file":"tracked.md"}]}' > "$MGCACHE/semantic/tracked.md.json"
 printf '%s\n' '{"nodes":[{"id":"cached-two","label":"two","source_file":"two.md"}]}' > "$MGCACHE/semantic/two.md.json"
 cp "$MGCACHE/semantic/tracked.md.json" "$MGCACHE/semantic-r1/tracked.md.json"
+chmod 700 "$MGCACHE"
 out=$(mg_run mge "$MGE" --merge-into-live); rc=$?
+[ -n "$(find "$MGCACHE" -maxdepth 0 -perm 700)" ] \
+  && pass "T-merge a private cache folder stays private" \
+  || fail "T-merge the cache folder lost its mode (rc=$rc)"
 { [ "$rc" -eq 0 ] && grep -qF 'REFUSED tracked.md' <<<"$out" && [ ! -e "$MGCACHE/semantic/tracked.md.json" ] \
   && [ -s "$MGCACHE/semantic/two.md.json" ] && [ -s "$MGCACHE/semantic-r1/tracked.md.json" ] \
   && [ "$(mg_has "$MGE/graphify-out/graph.json" old-sem-0)" = 1 ]; } \
