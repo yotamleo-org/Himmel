@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-update-cadence.sh — hourly himmel-update.sh --rebuild-stale: rebuild and restart the built parts a moved checkout left behind.
 # Usage: himmel-update-cadence.sh run | arm [--minute M] [--platform systemd|launchd|cron] [--force] [--dry-run] | status [--platform P] | disarm [--platform P] [--dry-run]
-# standalone-cli: operator — armed/disarmed by the operator via its arm/disarm subcommands; cadence-registry wiring lands in Slice 2
+# standalone-cli: operator — armed/disarmed by the operator via its arm/disarm subcommands; offered by the install wizard
 set -uo pipefail
 
 TASK_NAME="HIMMEL-Update"
@@ -260,7 +260,8 @@ cmd_status() {
         echo "not armed  $TASK_NAME ($platform)"
     fi
     if [ -f "$STATE_DIR/last" ]; then
-        echo "  last run   $(cat "$STATE_DIR/last") ($STATE_DIR/last-run.log)"
+        echo "  run log    $STATE_DIR/last-run.log (last write: $(date -r "$STATE_DIR/last" '+%Y-%m-%d %H:%M'))"
+        echo "             last line: [exit $(sed -n 's/.* \(rc=[0-9]*\)$/\1/p' "$STATE_DIR/last")]"
     else
         echo "  last run   none recorded"
     fi
