@@ -162,7 +162,7 @@ core_hookspath() {
 }
 
 core_commit_msg() {
-  local file="${HOOK_ARGS[0]:-}" subject
+  local file="${HOOK_ARGS[0]:-}" subject reverted
   if [ -z "$file" ] || [ ! -f "$file" ]; then
     fail "commit-msg: message file argument missing or unreadable ('$file')"
     return
@@ -170,7 +170,12 @@ core_commit_msg() {
   ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
   subject="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file" | head -n 1)"
   case "$subject" in
-    "Merge "*|"Revert "*) return ;;
+    'Revert "'?*'"')
+      reverted="$(sed -n -E 's/^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$/\1/p' "$file" | head -n 1)"
+      [ -z "$reverted" ] || ! git cat-file -e "$reverted^{commit}" 2>/dev/null || return 0
+      ;;
+  esac
+  case "$subject" in
     "fixup! "*|"squash! "*|"amend! "*) ;;
     *)
       if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'; then
