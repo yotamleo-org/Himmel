@@ -1,6 +1,7 @@
 # Worker shipping gates
 
-1. Commit with the ticket key and the required first-commit attestations.
+1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
+   Commit with the ticket key and the required first-commit attestations.
 2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
    of your worktree (git ignores it). No review round and no judge brief starts without it:
 
@@ -10,13 +11,15 @@
    ## real use
    machine: a rented or separate test machine
    command: <what a person or the system starts>
-   log: <path of a log that contains the head>   (or run: <run id>, with head: <12+ hex>)
+   log: <path of a log that contains the head>
    effect: <one sentence>
-   (or: real use: none, because <reason>)
+   seen: <10+ characters copied from the log that show the effect>
+   (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
    ```
 
-   A run that shows only test suites is not a real use: start the feature itself. `none, because` is for a change
-   that has nothing to start (text, a test only).
+   A help call or a test suite is not a real use: start the feature itself. `none, because` is for a change
+   that has nothing to start: `tests-only`, `text-only` (both for a change that holds text and tests), or
+   `after-merge` with the ticket key under which the real use is owed, when it can only run once it is on main.
    Then run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.

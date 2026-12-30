@@ -32,7 +32,7 @@ spend budget).
   (no flag)      human-readable readout on stdout
   --percent      the integer percent alone, for threshold checks
   --cache-path   the resolved snapshot path (debug / test seam)
-  --warn-at N    handover-nudge threshold, human mode only (default 50):
+  --warn-at N    reminder threshold, human mode only (default 50):
                  1-100 = context-fill percent; >100 = input tokens this turn
 
 exit 0 = fresh   exit 3 = STALE   exit 4 = UNKNOWN
@@ -48,7 +48,7 @@ env:
                                   refused as a frozen HUD snapshot, default 60
   CONTEXT_FILL_TRANSCRIPT        override the resolved transcript path
   CLAUDE_CONFIG_DIR              honoured the same way the HUD honours it
-  CONTEXT_FILL_WARN_AT           handover-nudge threshold, default 50;
+  CONTEXT_FILL_WARN_AT           reminder threshold, default 50;
                                   1-100 = percent, >100 = input tokens this turn
                                   (--warn-at wins over this env var)
 USAGE
@@ -362,13 +362,13 @@ printf '  session: %s | snapshot age: %ss\n' "${session_name:-unnamed}" "$age"
 printf '  NOTE: this is context-window FILL, NOT the <total_tokens> spend budget.\n'
 
 if [ "$WARN_AT_KIND" = "percent" ] && [ "$used_pct" -ge "$WARN_AT" ]; then
-  printf 'context-fill: WARNING - %s%% of the context window used (>= %s%% handover threshold). himmel'"'"'s rule is to hand over to a fresh session at %s%% fill; every later turn re-reads this whole context.\n' \
-    "$used_pct" "$WARN_AT" "$WARN_AT" >&2
+  printf 'context-fill: WARNING - %s%% of the context window used (>= %s%% reminder threshold). Write your state to a summary page; nothing is stopped or restarted for size.\n' \
+    "$used_pct" "$WARN_AT" >&2
 elif [ "$WARN_AT_KIND" = "tokens" ]; then
   if [ -z "$input_tokens_this_turn" ]; then
-    printf 'context-fill: WARNING - cannot evaluate the %s-token handover threshold: this transcript has no complete assistant message.usage input counters.\n' "$WARN_AT" >&2
+    printf 'context-fill: WARNING - cannot evaluate the %s-token reminder threshold: this transcript has no complete assistant message.usage input counters.\n' "$WARN_AT" >&2
   elif [ "$input_tokens_this_turn" -ge "$WARN_AT" ]; then
-    printf 'context-fill: WARNING - %s input tokens this turn (>= %s-token handover threshold). Hand over to a fresh session before the next turn re-reads this input.\n' \
+    printf 'context-fill: WARNING - %s input tokens this turn (>= %s-token reminder threshold). Write your state to a summary page; nothing is stopped or restarted for size.\n' \
       "$input_tokens_this_turn" "$WARN_AT" >&2
   fi
 fi

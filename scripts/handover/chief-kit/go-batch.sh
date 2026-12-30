@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-batch.sh - the chief's one-step GO for every green judged PR.
-# Usage: go-batch.sh --doc <chief doc> --fleet <fleet manifest> [--dry-run] [--jobs <n>]
-# Exit 0 done, 1 nothing judged, 2 usage, 3 refused caller, 11 a GO written but not delivered.
+# It decides per open PR whether a GO can be written now, fast-forwards the primary checkout once,
+# runs go.sh --no-deliver for every GO-able PR in parallel and sends each worker its GO with that
 # git-env-ok: every git call goes through git_clean or cf_git (scripts/lib/git-clean.sh, loaded by close-facts.sh), which scrub GIT_* first
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -211,14 +211,14 @@ if ! PULL=$(cf_git "$ANCHOR" fetch origin +refs/heads/main:refs/remotes/origin/m
 fi
 run_one() {
     local pr="$1" head="$2" c="$3" q="$4" wd="$5" out rc=0
-    out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --worker-doc "$wd" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+    out=$(bash "$GO_BIN" --no-deliver --doc "$DOC" --model go-batch --effort script --contract "$c" --worker-doc "$wd" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
     if [ "$rc" -eq 8 ] && [ -z "$q" ]; then
         q=$(newest_qid "$pr" "$head")
         if [ -z "$q" ]; then
             rc=88; out="trust path: no judge verdict at head"
         else
             rc=0
-            out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --worker-doc "$wd" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+            out=$(bash "$GO_BIN" --no-deliver --doc "$DOC" --model go-batch --effort script --contract "$c" --worker-doc "$wd" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
         fi
     fi
     { printf '%s\n%s\n' "$rc" "${q:-none}"; printf '%s\n' "$out"; } > "$WORK/res.$pr"

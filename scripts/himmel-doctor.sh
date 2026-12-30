@@ -410,6 +410,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qm
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
@@ -458,7 +459,7 @@ forge_keychain_locked() {
 
 check_c9() {
     if [ "$(install_answer 'has("alwaysOn") and .alwaysOn == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
-        emit INFO C9-scheduler "auto-arm scheduler not needed: the install profile chose no always-on machine and no armed jobs"
+        emit INFO C9-scheduler "scheduler not needed: the install profile chose no always-on machine and no armed jobs"
         return
     fi
     # shellcheck source=scripts/lib/scheduler-backend.sh
@@ -467,10 +468,10 @@ check_c9() {
     local os status remedy; os="$(scheduler_backend_os)"; status="$(scheduler_backend_status)"
     remedy="$(scheduler_backend_remediation)"
     case "$status" in
-        ok)       emit OK   C9-scheduler "auto-arm scheduler backend present ($os)" ;;
-        ok-cron)  emit WARN C9-scheduler "auto-arm: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
-        disabled) emit WARN C9-scheduler "auto-arm: 'at' present but atd not running — armed resumes silently won't fire" "$remedy" ;;
-        *)        emit WARN C9-scheduler "auto-arm: no scheduler backend — can't schedule a resume" "$remedy" ;;
+        ok)       emit OK   C9-scheduler "scheduler backend present ($os)" ;;
+        ok-cron)  emit WARN C9-scheduler "scheduler: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
+        disabled) emit WARN C9-scheduler "scheduler: 'at' present but atd not running — jobs scheduled with at silently won't fire" "$remedy" ;;
+        *)        emit WARN C9-scheduler "scheduler: no backend — scheduled jobs can't run" "$remedy" ;;
     esac
 }
 
@@ -1837,6 +1838,12 @@ check_c131_state_ledger() {
     fi
 }
 
+c100_python_error() {
+    local text="${1:-}" last
+    last="$(printf '%s\n' "$text" | awk 'NF { l = $0 } END { print l }' | tr '\t\r' '  ' | cut -c1-300)"
+    printf 'BAD\tpython3 failed: %s\n' "${last:-no error text}"
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -1876,7 +1883,7 @@ check_c100_fleet() {
             read_all=0
             break
         fi
-        picked="$(python3 -I - "$anchor" <<'PY'
+        picked="$(python3 -I - "$anchor" 2>&1 <<'PY'
 import glob, json, os, sys
 anchor = sys.argv[1]
 try:
@@ -1884,7 +1891,9 @@ try:
         control = json.load(stream)
     attempts = control.get('attempts') or {}
     manifest = ''
-    for record in attempts.values() if isinstance(attempts, dict) else []:
+    records = list(attempts.values()) if isinstance(attempts, dict) else []
+    records.reverse()
+    for record in records:
         path = record.get('manifest') if isinstance(record, dict) else None
         if isinstance(path, str) and os.path.isfile(path):
             manifest = path
@@ -1896,7 +1905,8 @@ try:
 except (OSError, ValueError, AttributeError) as error:
     print('BAD\t' + str(error).replace('\n', ' '))
 PY
-)" || picked=$'BAD\tpython3 failed'
+)" || picked="$(c100_python_error "$picked")"
+        picked="${picked##*$'\n'}"
         kind="${picked%%$'\t'*}"; manifest="${picked#*$'\t'}"
         case "$kind" in
             SKIP) continue ;;
@@ -1944,7 +1954,7 @@ for item in data['launched']:
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
-        picked="$(python3 -I -c "$answer_reader" <<< "$out")" || picked=$'BAD\tpython3 failed'
+        picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
@@ -2104,9 +2114,22 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_station_delivery() {
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+}
+
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
+    _c33_station_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -2446,7 +2469,7 @@ check_c40_qmd_vec() {
     local qd_tok qd_auth=()
     qd_tok="$(bash "$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" --token-for "$url" 2>/dev/null)" || qd_tok=""
     [ -n "$qd_tok" ] && qd_auth=(-q --noproxy '*' -g -K -)
-    init="$(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" | "$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$init_timeout" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$init_payload" "$url" 2>/dev/null)"; init_rc=$?
+    init="$("$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$init_timeout" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$init_payload" "$url" 2>/dev/null < <(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" 2>/dev/null))"; init_rc=$?
     case "${init: -3}" in [0-9][0-9][0-9]) init_code="${init: -3}"; init="${init%???}" ;; esac
     if _c40_server_answered "$init" "$init_code"; then _c40_outage_clear; fi
     if [ -z "$init" ] && [ "$init_rc" -eq 28 ]; then
@@ -2520,7 +2543,7 @@ check_c40_qmd_vec() {
     fi
     local body rc start elapsed
     start=$SECONDS
-    body="$(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" | "$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$vec_timeout" -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$vec_payload" "$url" 2>/dev/null)"; rc=$?
+    body="$("$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$vec_timeout" -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$vec_payload" "$url" 2>/dev/null < <(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" 2>/dev/null))"; rc=$?
     elapsed=$((SECONDS - start))
     if [ "$rc" -eq 28 ]; then
         emit WARN C40-qmd-vec "qmd server is up but a vector query timed out after ${vec_timeout}s -- vec search is silently down (keyword search may still work); the embedding backend is hung or cannot load its model" \
@@ -2873,17 +2896,20 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0
+    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
         [ "$n" -gt 0 ] || continue
+        case "$k" in hook-crash|hook-timeout) hooks=$((hooks + n)) ;; esac
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
         emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    elif [ "$hooks" -gt 2 ]; then
+        emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
@@ -3153,6 +3179,50 @@ EOF
     else
         emit INFO C74-config-keys "config-audit check failed (rc=$rc), so the key snapshot was not compared" "bash $ca check"
     fi
+    c74_config_events "$ca" "$envfile"
+}
+
+c74_config_events() {
+    local ca="$1" out row a b c d e db="" age="-" missing=0 drift=0
+    if ! out="$(HIMMEL_CONFIG_AUDIT_ENV_FILE="$2" bash "$ca" drift 2>/dev/null)"; then
+        emit INFO C74-config-drift "config-audit drift failed, so changes without a himmel write on record were not checked" "bash $ca drift"
+        return 0
+    fi
+    while IFS=$'\t' read -r row a b c d e; do
+        case "$row" in
+            DB) db="$a" ;;
+            PASS) age="$a" ;;
+            MISSING)
+                missing=$((missing+1))
+                emit FAIL C74-config-missing "$a is missing: $b" \
+                    "bash $ca list, then the operator restores at their own prompt (or /config restore from Telegram); a deliberate removal: bash $ca accept" ;;
+            DRIFT)
+                drift=$((drift+1))
+                case "$b" in
+                    write-not-applied) b="a himmel write of $d was recorded and never arrived: event $a, $b, at $c ($e)" ;;
+                    *) b="$d changed, no himmel write of it is on record, and nobody acknowledged it: event $a, $b, at $c ($e)" ;;
+                esac
+                emit WARN C74-config-drift "$b" \
+                    "the operator restores it, or takes it as it is at their own prompt: bash $ca accept" ;;
+        esac
+    done <<EOF
+$out
+EOF
+    [ "$missing" -gt 0 ] || emit OK C74-config-missing "no watched config file is missing"
+    case "$db" in
+        ok) [ "$drift" -gt 0 ] || emit OK C74-config-drift "every recorded change of a config file is a himmel write or acknowledged" ;;
+        absent|disabled) ;;
+        *) emit INFO C74-config-drift "the state database is ${db:-silent}, so changes without a himmel write on record were not checked" "see C131-state-db" ;;
+    esac
+    if [ "$age" = - ]; then
+        [ "$db" != ok ] || emit WARN C74-config-watch "the config watcher has never completed a pass, so a change made by hand leaves no event" \
+            "start the Telegram bridge, which runs it every 60 s, or run it once: bash $ca watch"
+    elif [ "$age" -gt 300 ]; then
+        [ "$db" != ok ] || emit WARN C74-config-watch "the last complete pass of the config watcher was $((age / 60)) minutes ago (limit 5), so a newer change left no event" \
+            "check that the Telegram bridge runs; it runs the watcher every 60 s"
+    else
+        emit OK C74-config-watch "the config watcher ran $age s ago"
+    fi
 }
 
 check_c75_keyring() {
@@ -3345,6 +3415,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then
@@ -4414,6 +4494,22 @@ c65_native_hook() {
     done
 }
 
+c65_pack_version_advisory() {
+    local deployed="" current="" payload="$1/himmel-payload" common
+    if [ ! -f "$payload/VERSION" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -n "$common" ] || return 0
+        payload="$common/himmel-payload"
+    fi
+    [ -f "$payload/VERSION" ] || return 0
+    [ -f "$SELF_DIR/precommit-packs/VERSION" ] || return 0
+    deployed="$(sed -n 's/^packs=//p' "$payload/VERSION" | head -n 1 | tr -d ' \r')"
+    current="$(tr -d ' \r\n' < "$SELF_DIR/precommit-packs/VERSION")"
+    [ -n "$deployed" ] && [ "$deployed" != "$current" ] || return 0
+    emit WARN C65-pack-version "adopted pre-commit packs are v$deployed, this himmel ships v$current ($payload)" \
+        "bash \"$SELF_DIR/adopt.sh\" --only-hooks --target \"$REPO_ROOT\""
+}
+
 check_c65_git_gates() {
     local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" native="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
@@ -4443,6 +4539,7 @@ check_c65_git_gates() {
     fi
     hooks_dir="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null)" || hooks_dir=""
     case "$hooks_dir" in /*) ;; *) hooks_dir="$(git -C "$REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; hooks_dir="$REPO_ROOT/$hooks_dir" ;; esac
+    c65_pack_version_advisory "$hooks_dir"
     for h in pre-commit commit-msg pre-push; do
         if [ ! -f "$hooks_dir/$h" ] || [ ! -x "$hooks_dir/$h" ]; then missing="$missing${missing:+, }$h"
         elif grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null && grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then :
@@ -4455,8 +4552,11 @@ check_c65_git_gates() {
     elif [ -n "$missing" ]; then
         emit FAIL C65-git-hooks "git gate hook(s) not installed or not executable in $hooks_dir: $missing — every commit/push skips those gates" \
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
-    elif [ -n "$native" ]; then
+    elif [ -n "$native" ] && [[ ", $native, " == *", pre-commit, "* ]] && ! grep -qF 'himmel-payload/packs/run.sh' "$hooks_dir/pre-commit"; then
         emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
+            "bash $SELF_DIR/adopt.sh --only-hooks --target $REPO_ROOT   # adds the staged secret scan, needs gitleaks"
+    elif [ -n "$native" ]; then
+        emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint hooks do not run" \
             "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"
@@ -5301,21 +5401,46 @@ check_c104_agy_profiles() {
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
-    local names rc p out first
+    local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+    local names entries rc p out first shared=no
     [ -f "$prog" ] || return 0
-    [ -d "$root" ] || return 0
+    if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
+        { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
+            grep -qF '# BEGIN HIMMEL CODEX ROLE SKILLS' "$base/config.toml" 2>/dev/null; }; then
+        shared=yes
+    fi
+    entries='{}'
+    if [ -e "$settings" ] || [ -L "$settings" ]; then
+        if [ ! -f "$settings" ] || ! entries="$(jq -ces 'select(length == 1) | .[0] | objects | [.providerInstances // {} | to_entries[] |
+            select(.value.driver == "codex" and (.key | startswith("codex_"))) |
+            {key, value: ([.value.config.homePath, .value.config.shadowHomePath] |
+                any(type == "string" and length > 0))}] | from_entries' "$settings" 2>/dev/null)"; then
+            emit WARN C107-codex-profiles "cannot read or parse T3 settings: $settings"
+            return 0
+        fi
+    fi
+    [ "$shared" = yes ] || [ "$entries" != '{}' ] || [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        [ -d "$root/$p" ] || continue
+        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
+            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            false) ;;
+            *)
+                if [ -d "$root/$p" ]; then
+                    emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
+                fi
+                [ "$shared" = yes ] || continue ;;
+        esac
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="${out%%$'\n'*}"
+        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
+        first="${first:-${out%%$'\n'*}}"
         case "$rc" in
-            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
+            0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
@@ -6408,6 +6533,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

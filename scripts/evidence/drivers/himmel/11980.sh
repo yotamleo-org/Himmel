@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a judge with no trust class routes to Opus at medium, a trust judge still routes to Opus at high (control), both judge agent files say medium, no proposed Opus-high route row is left but J0 and H7, and the docs-reviewer skill names medium.
 # verify: feature
-# mutate: scripts/lanes/route.mjs:269
+# mutate: scripts/lanes/route.mjs::judge_trust: ask.kind === 'judge' && ask.delta_class === 'trust',
 set -u
 # not-shown: a live dispatch reading the agent file's effort (https://code.claude.com/docs/en/sub-agents), the arm scripts (test-arm-resume-tier.sh covers the resume effort), and the next day's usage records.
 ROOT="${EVIDENCE_REPO:-.}"

@@ -121,6 +121,19 @@ stage_left=""
 for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && stage_left=yes; done
 check "the stage left no staged file behind" "$stage_left" ""
 
+if command -v flock >/dev/null 2>&1; then
+    reset
+    exec 7>>"$tmp/mir/HIMMEL.lock"; flock -n 7
+    refresh 7>&-
+    exec 7>&-
+    check "a held lock prints busy and exits 0" "$(cat "$tmp/rc") $(out)" "0 focus=busy"
+    mkdir -p "$tmp/badlock"; printf '#!/bin/sh\nexit 65\n' > "$tmp/badlock/flock"; chmod +x "$tmp/badlock/flock"
+    PATH="$tmp/badlock:$PATH" refresh
+    check "a lock call that fails is a failed refresh, not busy" "$(cat "$tmp/rc") $(out)" "1 focus=FAILED:lock"
+    contains "and stderr names the lock and the exit code" "$(cat "$tmp/err")" "cannot take $tmp/mir/HIMMEL.lock (lock call exit 65)"
+    check "and --status keeps showing it" "$(bash "$FOCUS" --doc "$DOC" --status)" "focus=FAILED:lock"
+fi
+
 reset
 mv "$REGISTRY" "$tmp/doc/chains.json"
 refresh
@@ -395,7 +408,7 @@ check "a gh health row is still published over a good file" "$(grep -c '^HEALTH 
 cat >"$tmp/bin/drift-bound" <<'EOS'
 #!/usr/bin/env bash
 if [ -r "/proc/$PPID/cmdline" ]; then tr '\0' ' ' < "/proc/$PPID/cmdline"; else ps -ww -o args= -p "$PPID"; fi |
-    awk '{print $4}' > "$DRIFT_BOUND_OUT"
+    awk '{for (i = 1; i + 2 <= NF; i++) if ($i == "-k" && $(i+1) == 2) {print $(i+2); exit}}' > "$DRIFT_BOUND_OUT"
 echo "sdrift=0"
 EOS
 chmod +x "$tmp/bin/drift-bound"

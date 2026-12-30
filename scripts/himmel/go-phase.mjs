@@ -14,11 +14,11 @@ import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
 const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
 const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;
-const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
+export const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
 const WRAPPER = 'command -p sh -c \'exec bash -p "$0" "$@"\' "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
 
-const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
-const CHAINS = { 'PreToolUse Bash': 'shell-chain' };
+export const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
+export const CHAINS = {'PreToolUse Bash': 'shell-chain' };
 const WRAPPED = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ ([\w.-]+) (\d+) '([\s\S]*)'(?: \|\| exit 2)?$/;
 export const REFUSE_UNKNOWN_END = ' || exit 2';
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
@@ -188,8 +188,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   if (args.pin) {
     const entries = Object.entries(out.indexes).filter(([name, index]) => BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain')).map(([name]) => name).sort()
-      .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
-    const computers = perComputer.map((m) => `PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
-    writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\n${computers}PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
+      .map((name) => `export PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
+    const computers = perComputer.map((m) => `export PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
+    writeFileSync(args.pin, `# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=${args.program}\n${computers}export PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
   }
 }

@@ -4,6 +4,7 @@
 # tools: bun
 # not-shown: A real browser painting the Setup page (the Playwright journey, https://playwright.dev), and the Telegram group and login writes on the same page, which keep their own messages.
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
@@ -12,9 +13,10 @@ w="$(mktemp -d "${TMPDIR:?}/ev-6888.XXXXXX")" || fail "no scratch directory" # p
 trap 'rm -rf "$w"' EXIT
 
 cat > "$w/check.ts" <<'EOF'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 const src = process.argv[2];
 const TOKEN = "t".repeat(64);
@@ -24,10 +26,15 @@ const check = (label: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FA
 async function serverSide() {
   const { startServer } = await import(join(src, "scripts/config-ui/server"));
   const dir = mkdtempSync(join(tmpdir(), "ev-6888-srv-"));
-  const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
-  for (const d of [home, root, project]) mkdirSync(d);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project,
-    env: { PATH: dirname(process.execPath), CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home } });
+  const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project"), bin = join(dir, "bin");
+  for (const d of [home, root, project, bin]) mkdirSync(d);
+  symlinkSync("/bin/bash", join(bin, "bash"));
+  const env = { PATH: [dirname(process.execPath), bin].join(delimiter), NODE_ENV: "test", CONFIG_UI_HIMMELCTL: join(src, "scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home };
+  const state = spawnSync("/bin/bash", [join(src, "scripts/lib/himmel-secrets"), "status", "--root", root], { env: Object.assign({}, process.env, env), encoding: "utf8" }).stdout;
+  const off = /^[a-z]+: off$/m.test(state) && env.NODE_ENV === "test";
+  check("the server runs with the system store off", off);
+  if (!off) { rmSync(dir, { recursive: true, force: true }); return; }
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project, env });
   const post = (body: unknown) => fetch(`http://127.0.0.1:${s.port}/api/setup/secret`, {
     method: "POST", headers: { "content-type": "application/json", origin: `http://127.0.0.1:${s.port}`, "x-himmel-token": TOKEN }, body: JSON.stringify(body) });
   const value = "ev-" + crypto.randomUUID();

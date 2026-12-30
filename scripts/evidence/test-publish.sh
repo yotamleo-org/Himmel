@@ -100,8 +100,6 @@ SH
 printf 'head\n' > "$FX/head-marker"
 fg add -A && fg commit -q -m driver
 HEAD40="$(fg rev-parse HEAD)"
-HEAD12="${HEAD40:0:12}"
-TAG="ev-test-1-$HEAD12"
 BLOB="$(fg rev-parse "HEAD:$DRV")"
 fg update-ref refs/remotes/origin/main "$HEAD40"
 export FX_BASE="$BASE40" FX_HEAD="$HEAD40" FX_BLOB="$BLOB" FX_DRIVER="$DRV"
@@ -525,6 +523,7 @@ case "$gtmp" in "TMPDIR=$EVIDENCE_RUN_DIR"/himmel-evidence.*/scratch) pass "(e2)
 clean "(e2)"
 
 reset; mkgh f2; mt_ok f2
+TAG="$(jq -er .tag "$B/manifest.json")" || exit 1
 mkdir -p "$GH/releases/$TAG"; chmod 0755 "$GH/releases" "$GH/releases/$TAG"
 printf '{"pr_view":{"exit":1}}\n' > "$GH/faults.json"
 mkdir -p "$HOME/.config/gh"; printf 'github.com:\n  oauth_token: canary-token\n' > "$HOME/.config/gh/hosts.yml"
@@ -594,6 +593,24 @@ refused "(i) an empty host refuses with host-empty" 1 host-empty
 reset; mkgh j1; mt_ok j1
 tgh
 [ "$RC" -eq 0 ] && [ "$(opcount release_create)" -eq 1 ] && grep '"op":"release_create"' "$GH/calls.jsonl" | grep -q '"prerelease":true' && pass "(j) a missing release gives one release_create with prerelease true" || bad "(j) create (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+original="$B"
+B="$STATE/replacement"
+printf '[]\n' > "$GH/comments.json"
+if node "$CMP" build --ticket TEST-1 --pr 13 --slug "$SLUG" --base "$BASE40" --head "$HEAD40" \
+    --before "$SUITE/m.pristine/before" --after "$SUITE/m.pristine/after" --out "$B" --pin-ref HEAD; then
+    replacement="$(jq -er .tag "$B/manifest.json")" || exit 1
+    tgh
+    if [ "$RC" -eq 0 ] && [ "$(opcount release_create)" -eq 2 ] &&
+        cmp -s "$original/manifest.json" "$GH/releases/$TAG/manifest.json" &&
+        cmp -s "$B/manifest.json" "$GH/releases/$replacement/manifest.json" &&
+        jq -e '.pr == 13' "$B/published.json" >/dev/null; then
+        pass "(j) a replacement PR publishes to the same host without overwriting the first PR"
+    else
+        bad "(j) replacement PR publish (rc=$RC; $OUT)"
+    fi
+else
+    bad "(j) could not compose the replacement PR"
+fi
 reset; mkgh j2; mt_ok j2
 mkdir -p "$GH/releases/$TAG"
 tgh

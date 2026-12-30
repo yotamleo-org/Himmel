@@ -8,6 +8,11 @@ script does not refuse a PR whose own CI is green: it merges with a
 stops all merges: one agent finds the cause, and the repair, or the revert, comes
 as its own pull request while the others go on merging.
 
+After a first failure or timeout, Main Sweep Red requests one rerun of the
+failed jobs. Read the first log while it runs. If the second attempt passes,
+record the intermittent failure for follow-up. If no rerun starts, use the
+first attempt to classify the failure.
+
 - **Test-only red** (a flake, a cap timeout, a fragile case; the code under
   test is fine): quarantine the case and file its ticket at once. The fleet
   keeps merging. A cap timeout with assertions passing, in suites a PR does
@@ -34,7 +39,7 @@ failed job from `gh run view <run> --json jobs`, then its log:
 into a scratch file. The `[FAIL]` row names the suite; the case is in the lines
 under it. The runner prints only the last 100 lines of a failed suite inline,
 so a long suite's failing case is often cut off. The full log is in the run's
-`shell-unit-failed-logs-<os>-shard<n>` artifact
+`shell-unit-failed-logs-<os>-shard<n>-attempt<a>` artifact
 (`gh run download <run> -n <artifact> -D <scratch>`). Write down the suite, the
 case, the pass/fail counts, and whether its own retry passed. Before you call
 it the same fault as another red job, run

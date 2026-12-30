@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Test for scripts/where-are-we/statusline-segment.sh.
-# Hermetic: real provision.mjs (tracked, in-tree) against a FIXTURE ledger;
-# HANDOVER_DIR / rollup-cache-dir / rollup-cmd are temp seams. No git/jira network.
-# Exit: 0 = all pass, 1 = at least one failed.
+# Test for scripts/where-are-we/statusline-segment.sh using fixture handover and rollup seams.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -352,6 +349,30 @@ if [ -n "$REALNODE" ] && { command -v timeout >/dev/null 2>&1 || command -v gtim
     fi
 else
     pass "ledger-slice cache cases -> SKIPPED (no node or no timeout/gtimeout on this host)"
+fi
+
+SL="$DIR/statusline.sh"
+SL_BASE="$TMP/sl-base.sh"
+SL_SEG="$TMP/sl-seg.sh"
+printf '#!/usr/bin/env bash\necho BASE\n' > "$SL_BASE"
+printf '#!/usr/bin/env bash\necho SEG\n' > "$SL_SEG"
+chmod +x "$SL_BASE" "$SL_SEG"
+mkdir -p "$TMP/sltr"
+REAL_TR="$(command -v tr)"
+printf '#!/usr/bin/env bash\necho tr >> "%s/sl-tr.hits"\nexec "%s" "$@"\n' "$TMP" "$REAL_TR" > "$TMP/sltr/tr"
+chmod +x "$TMP/sltr/tr"
+rm -f "$TMP/sl-tr.hits"
+sl_ok=1
+for off_val in "0" "False" "  OFF  " "No"; do
+    sl_out="$(PATH="$TMP/sltr:$PATH" HIMMEL_STATUSLINE_BASE="$SL_BASE" HIMMEL_STATUSLINE_SEGMENT="$SL_SEG" HIMMEL_WHERE_ARE_WE="$off_val" bash "$SL" </dev/null 2>/dev/null)"
+    [ "$sl_out" = "BASE" ] || sl_ok=0
+done
+sl_on="$(PATH="$TMP/sltr:$PATH" HIMMEL_STATUSLINE_BASE="$SL_BASE" HIMMEL_STATUSLINE_SEGMENT="$SL_SEG" HIMMEL_WHERE_ARE_WE="1" bash "$SL" </dev/null 2>/dev/null)"
+[ "$sl_on" = "$(printf 'BASE\nSEG')" ] || sl_ok=0
+if [ "$sl_ok" -eq 1 ] && [ ! -s "$TMP/sl-tr.hits" ]; then
+    pass "statusline.sh on/off check handles mixed-case/whitespace without forking tr"
+else
+    fail "statusline.sh on/off check -> ok=$sl_ok tr_hits=$(wc -l < "$TMP/sl-tr.hits" 2>/dev/null || echo 0)"
 fi
 
 echo "---"
