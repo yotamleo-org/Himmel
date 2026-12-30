@@ -236,6 +236,12 @@ def coderabbit():
 for name, kind in [('github-code', 'code-scanning'), ('github-dependabot', 'dependabot'), ('github-secret', 'secret-scanning')]:
     collect(name, lambda kind=kind: github(kind))
 
+# The list of findings that were looked at; snyk-scan.sh reads and checks the same one.
+def triage():
+    path = Path(os.environ.get('SNYK_SCAN_TRIAGE') or Path(script_dir) / 'snyk-code-triage.tsv')
+    rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
+    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4}
+
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
     files = sorted(Path(snyk_dir).glob('????-??-??.json')) if snyk_dir else []
@@ -252,12 +258,19 @@ def snyk():
         for item in project['vulnerabilities']:
             result.append(row(project.get('displayTargetFile') or project.get('path'), 0, item['id'], item['severity']))
     if data['code_status'] == 'ok':
-        code_rows = []
+        triaged = triage()
+        code_rows, settled = [], 0
         for run in data['code']['runs']:
             for item in run.get('results', []):
                 loc = item['locations'][0]['physicalLocation']
-                code_rows.append(row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
-                                     item['ruleId'], item.get('level', 'warning')))
+                code = row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
+                           item['ruleId'], item.get('level', 'warning'))
+                code['id'] = (item.get('fingerprints') or {}).get('identity')
+                if (code['id'], code['category'], code['file']) in triaged:
+                    settled += 1
+                else:
+                    code_rows.append(code)
+        messages.append(f'OK snyk-code: {len(code_rows)} open rows, {settled} already triaged')
         sources['snyk-code'] = code_rows
     else:
         messages.append('SKIP snyk-code: existing report marks Code off, failed or over quota; baseline retained')
@@ -285,16 +298,29 @@ def inventory(by_source):
     return result
 
 old, current = inventory(previous['sources']), inventory(sources)
-new = sorted(current.keys() - old.keys())
-closed = sorted(old.keys() - current.keys())
+new, closed = current.keys() - old.keys(), old.keys() - current.keys()
+# Code above a finding moves its line: a new row takes the place of the nearest gone row of the same file and rule,
+# unless both carry a scanner's id and the ids differ.
+gone = {}
+for k in closed:
+    gone.setdefault((k[0], k[2]), []).append(k)
+moved = {}
+for k in sorted(new):
+    was = gone.get((k[0], k[2]), [])
+    fits = [o for o in was if len({current[k].get('id'), old[o].get('id')} - {None}) < 2]
+    if fits:
+        moved[k] = min(fits, key=lambda o: abs(o[1] - k[1]))
+        was.remove(moved[k])
+new, closed = sorted(new - moved.keys()), sorted(closed - set(moved.values()))
 # An existing row promoted to High/Critical also deserves an alert.
-escalated = [k for k in current.keys() & old.keys() if RANK[current[k]['severity']] >= 3 and RANK[old[k]['severity']] < RANK[current[k]['severity']]]
+before = {k: old[k] for k in current.keys() & old.keys()} | {k: old[o] for k, o in moved.items()}
+escalated = [k for k, was in before.items() if RANK[current[k]['severity']] >= 3 and RANK[was['severity']] < RANK[current[k]['severity']]]
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'
 reports.mkdir(exist_ok=True, mode=0o700)
 report = reports / (now + '.md')
-lines = [f'# Security audit {now}', '', f'Repository: {repo}', '', f'New: {len(new)}; Closed: {len(closed)}', '', *messages, '']
+lines = [f'# Security audit {now}', '', f'Repository: {repo}', '', f'New: {len(new)}; Closed: {len(closed)}; Moved: {len(moved)}', '', *messages, '']
 for title, identities, table in [('New', new, current), ('Newly closed', closed, old), ('Severity escalations', sorted(escalated), current)]:
     lines.extend(['## ' + title, ''])
     for identity in identities:
