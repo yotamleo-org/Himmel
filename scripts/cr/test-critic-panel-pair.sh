@@ -53,7 +53,7 @@ mkdir -p "$W/basetree" && cp -R "$T/." "$W/basetree/" && cp "$BASE_PANEL" "$W/ba
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
 #!/usr/bin/env bash
-if [ "\${1:-}" = "+%s" ]; then echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
+if [ "\${1:-}" = "+%s" ]; then [ -z "\${FM_TICK:-}" ] || sleep 1.1; echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
 EOS
 chmod +x "$W/bin/date"
 
@@ -616,6 +616,9 @@ new_repo scope; stamp claude-opus-5-5
 run n25b tight "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
 check "QN25: a budget stop leaves a stopped fallback-budget attempt" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
 check "QN25: the result is incomplete unfinished" "$(qj '[pair.result, pair.reason]')" '["incomplete","unfinished"]'
+new_repo scope; stamp claude-opus-5-5
+run n25e tight FM_TICK=1 "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
+check "QN25: a second passing before the first fallback does not skip it" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
 new_repo scope; stamp claude-opus-5-5
 run n25c chain "FM_BEHAV=gemini-api@gemini-4-neon=quota5 gemini-api@gemini-4-flash=auth gemini-api@gemini-4-lite=longq"
 check "QN25: three error attempts each carry their own reason" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","error:auth","error:quota-long"]'

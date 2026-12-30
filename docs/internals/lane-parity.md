@@ -65,6 +65,10 @@ git-hook gates):
   `platforms-tested`, `security-reviewed`, `doc-guard`, `gitleaks`, and the rest
   of the `.pre-commit-config.yaml` gate set.
 
+Only `block-read-secrets` and `block-docker-privesc` are on the lists of the lanes today.
+The programs of the other four stay in the repository with their suites, and no lane starts
+them. A `tested:` cell below shows that the program works in that lane, not that it runs.
+
 **Non-deny hooks -- NOT mapped per-lane.** The four below are the ones most
 often mistaken for deny-guards:
 
@@ -311,10 +315,9 @@ entries of `.claude/settings.json` and the himmel-ops plugin `hooks.json` (Claud
 recorded reason must not be wired; a hook wired on any lane must have a row. A
 guard counts as wired on a lane when any hook entry or tool arm of that lane names
 it in code (a comment does not count). A short list of required
-`(lane, event, tool, guard)` combinations is also checked: the merge guards
-(`guard-merge-compound.sh`, `block-unresolved-cr-merge.sh`) on Bash, `check-write-hold.sh`
-on Edit and Write, and `block-worker-write-fence.sh` on Bash, each on the Claude lane
-and, for the merge guards, the Antigravity lane (its `run_command` arm). A guard moved
+`(lane, event, tool, guard)` combinations is also checked: `block-read-secrets.sh` on Bash
+and Read, `block-destructive-commands.sh` and `block-docker-privesc.sh` on Bash, each on
+the Claude lane, and the first two on the Antigravity lane (its `run_command` arm). A guard moved
 to another tool fails by naming the missing combination. Other guards are checked by
 name only. The other rows are read by people.
 
@@ -353,85 +356,20 @@ record never taints them.
 | web: fetch a URL | has: WebFetch | structural: the Codex CLI reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, its URL argument key is unread without a live thread |
 | skills | has: .claude/skills and the himmel-ops plugin skills | has: the himmel-ops plugin skills and the .agents/skills stubs the agents-skills table in `docs/internals/harness-compat.md` lists | has: the .agents/skills subset the agents-skills table in `docs/internals/harness-compat.md` lists |
 | minerva (spec/plan + critic loop) | has: marketplace/plugins/himmel-ops/skills/minerva with inject-minerva-critic.sh, minerva-spec-gate.sh and minerva-trace-lint.sh | gap-ticketed: marketplace/plugins/himmel-ops/skills/minerva and scripts/codex/: activate Minerva multi-lane spec/plan/critic workflow and closure helpers on Codex | gap-ticketed: scripts/agents-md/ and .agents/skills/: mirror the minerva skill and activate native spec-gate, trace-lint and cross-family critic returns on Antigravity and registered T3 lanes |
-| `guard:allow-thread-resolve.sh` | has | structural: allow-only helper for Claude's permission prompt, it denies nothing | structural: allow-only helper for Claude's permission prompt, it denies nothing |
-| `guard:approval-grant-check.sh` | has | structural: allow-only helper for Claude's permission prompt, it denies nothing | structural: allow-only helper for Claude's permission prompt, it denies nothing |
 | `guard:auto-approve-safe-bash.sh` | has | has | structural: fail-open approver, not a deny-guard; the adapter allows a clean pass by default |
-| `guard:auto-arm-on-cap.sh` | has | has | structural: watchdog on the Claude subscription cap, fail-open by design, no Antigravity analog |
 | `guard:block-agent-native-egress.sh` | has | gap-ticketed: .codex/hooks.json: add block-agent-native-egress.sh to the mcp__.* chain | structural: MCP server agent-native is not on the adapter allowlist |
 | `guard:block-agy-salus-egress.sh` | structural: a salus vault's own .claude/hooks/block-cloud-egress.sh is the Claude session's egress floor | gap-ticketed: a Codex session in a salus vault has no egress floor yet; the Codex lane's salus work owns it | has |
 | `guard:block-antigravity-read-fence.sh` | structural: fences the Antigravity home and oauth token, a path Claude Code does not have | structural: fences the Antigravity home and oauth token, a path Codex does not have | has |
-| `guard:block-backend-tier.sh` | has | has | has |
-| `guard:block-bank-lift-writes.sh` | has | has | has |
-| `guard:block-bare-qmd-query.sh` | has | has | has |
-| `guard:block-busy-loop.sh` | has | gap-ticketed: .codex/hooks.json: add block-busy-loop.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-busy-loop.sh to the run_command chain |
-| `guard:block-chokepoint-env-prefix.sh` | has | has | has |
 | `guard:block-destructive-commands.sh` | has | has | has |
 | `guard:block-docker-privesc.sh` | has | has | has |
-| `guard:block-edit-live-settings.sh` | has | has | has |
-| `guard:block-edit-on-main.sh` | has | has | has |
-| `guard:block-fork-sync-pr.sh` | has | has | has |
-| `guard:block-git-stash.sh` | has | has | has |
+| `guard:block-git-stash.sh` | structural: the deny rules in `.claude/settings.json` refuse `git stash drop` and `git stash clear` there | has | has |
 | `guard:block-graphify-egress.sh` | has | has | has |
-| `guard:block-himmel-config-writes.sh` | has | has | has |
 | `guard:block-infra-destroy.sh` | has | has | has |
-| `guard:block-jira-compound-write.sh` | has | has | has |
-| `guard:block-lesson-enforcement-writes.sh` | has | has | has |
-| `guard:block-merged-pr-commit.sh` | has | has | has |
-| `guard:block-new-comment-edit.sh` | has | gap-ticketed: .codex/hooks.json: add block-new-comment-edit.sh to the Edit, Write and MultiEdit chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-new-comment-edit.sh to the edit_file and write_file arms |
 | `guard:block-read-secrets.sh` | has | has | has |
-| `guard:block-rogue-claude-schedule.sh` | has | has | has |
-| `guard:block-rogue-codex-exec.sh` | has | has | has |
-| `guard:block-station-load-test.sh` | has | has | has |
-| `guard:block-subagent-park.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:block-subagent-release-operator.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:block-t3code-unwatch-open-pr.sh` | has | has | has |
-| `guard:block-tail-pipe-on-gates.sh` | has | has | has |
-| `guard:block-terminal-write-fence.sh` | structural: the auto-mode classifier fences external writes on the Claude lane | has | has |
 | `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-token-shaped-web-query.sh to the search_web chain, which today runs only peer-taint-gate.sh, and to the read_url_content arm once it lands |
-| `guard:block-unbounded-tmp-walk.sh` | has | has | has |
-| `guard:block-unexpanded-file-path.sh` | has | structural: Codex sends no file_path, its edits are apply_patch only | has |
-| `guard:block-unresolved-cr-merge.sh` | has | has | has |
-| `guard:block-vault-sweep.sh` | has | structural: POC, off by default, measured on the Claude lane before another lane gets it | structural: POC, off by default, measured on the Claude lane before another lane gets it |
-| `guard:block-worker-askuserquestion.sh` | has | structural: AskUserQuestion is a Claude tool the other lanes do not have | structural: AskUserQuestion is a Claude tool; the adapter denies an unlisted tool |
-| `guard:block-worker-write-fence.sh` | has | has | has |
-| `guard:block-write-into-main-checkout.sh` | has | has | has |
-| `guard:check-cr-marker-on-pr-create.sh` | has | has | has |
-| `guard:check-write-hold.sh` | has | gap-ticketed: .codex/hooks.json: add check-write-hold.sh to the apply_patch chain, reading the targets from the patch headers | has: on edit_file and write_file, as Claude Code holds only Edit and Write; a shell write is held on neither |
-| `guard:guard-agent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not refuse a blocked model or a tier override: add that check once every Antigravity model has a tier (the open Antigravity model-tier ticket) |
-| `guard:guard-bus-store.sh` | has | has | has |
-| `guard:guard-chief-ctl-role.sh` | has | has | has |
-| `guard:guard-chief-dispatch.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-chief-foreground.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-chief-kill.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-decision-number.sh` | has | structural: Codex sends no file_path, its edits are apply_patch only, so this file_path guard has nothing to read there | has |
-| `guard:guard-identical-denied-retry.sh` | has | has | has |
-| `guard:guard-implementor-dispatch.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-judge-write-scope.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-judge-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-memory-capture.sh` | has | structural: guards the Claude auto-memory store, which the other lanes do not have | structural: guards the Claude auto-memory store, which the other lanes do not have |
-| `guard:guard-merge-compound.sh` | has | has | has |
-| `guard:guard-outside-issue-create.sh` | has | has | has |
-| `guard:guard-pr-check-literal.sh` | has | has | has |
-| `guard:guard-readiness-tools.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-retask-channel.sh` | has | gap-ticketed: .codex/hooks.json: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) |
-| `guard:guard-rm-writes.sh` | has | has | has |
-| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm blocks leaf-session callers (Hydrogen low, Hydrogen medium on an unstepped leaf ROUTE in transcriptPath, Haiku, Luna, or HIMMEL_SESSION_CLASS=leaf) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch), while not inspecting the target Model (the open Antigravity subagent-target ticket) |
-| `guard:guard-t3-route.sh` | has: enforces T3 launch routes and leaf non-delegation across Agent and T3 launch tools when caller identity is present | has: enforces T3 launch routes and leaf non-delegation on mcp__.* and Agent or spawn_agent from Codex pre-tool-use.command.input.model and turn_context | has: enforces T3 launch routes and leaf non-delegation from modelName and opening transcriptPath ROUTE |
-| `guard:guard-t3-thread-tools.sh` | has | has | has |
-| `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm restore-gate env, which an Antigravity T3 thread does not carry |
-| `guard:guard-worker-wakeup.sh` | has | structural: ScheduleWakeup is a Claude tool the other lanes do not have | structural: ScheduleWakeup is a Claude tool; the adapter denies an unlisted tool |
-| `guard:guard-worker-milestone-message.sh` | has | structural: SendMessage and the himmel-bus MCP tool are Claude-session tools the other lanes do not have; a bus send there meets bin/bus's own refusal | structural: SendMessage and the himmel-bus MCP tool are Claude-session tools; the adapter denies an unlisted tool |
-| `guard:inject-minerva-critic.sh` | has | structural: fires on the Claude Skill tool, which the other lanes do not have | structural: fires on the Claude Skill tool, which the other lanes do not have |
 | `guard:mcp-policy.sh` | has | has | has |
-| `guard:orchestrator-inline-guard.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:peer-taint-gate.sh` | has | has | has |
 | `guard:phase-entry.sh` | has | gap-ticketed: .codex/hooks.json: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |
-| `guard:read-clamp.sh` | has | has | has |
-| `guard:record-subagent-state.sh` | has | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions |
-| `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, add the walled-host redirect when it lands |
-| `guard:require-quiet-run.sh` | has | has | has |
-| `guard:steer-t3-tool-calls.sh` | has | structural: the refused ids are Claude Code's own background task ids | structural: the refused ids are Claude Code's own background task ids |
 
 <!-- END cli-lane-parity -->
 

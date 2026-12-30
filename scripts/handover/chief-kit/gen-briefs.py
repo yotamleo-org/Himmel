@@ -13,9 +13,7 @@ session-scratchpad generators.
 workers.json is a list of objects. Required keys per worker: label (N<k>), keys
 (ticket keys, first is the doc's), slug, branch (type/slug), title, desc, why,
 prior, scope, scope_short, commit (prior is optional for a worker whose inherited mode is resume: the brief then reads
-`none found (<the search query>)`). Optional: search_query (the notes query the brief's search directive names
-for the worker to run; default: the title; a leg in an adopted repo gets no jira-himmel search),
-writes (a string copied from the ticket's Writes text;
+`none found (<the title>)`). Optional: writes (a string copied from the ticket's Writes text;
 ONLY this field supplies the brief's Writes paths, never scope or prior. An absolute path under --handover-root (a bucket file)
 stays on the line; any other absolute path is dropped. Missing or empty writes gives
 the line `none named`, which brief-lint passes; the ticket need not name a file. A declared
@@ -342,35 +340,12 @@ def load_trust_res():
         return [re.compile(line.strip()) for line in open(TRUST_PATHS) if line.strip() and not line.startswith('#')]
     except OSError:
         die('cannot read the trust paths from %s; a grant cannot be checked against them' % TRUST_PATHS, 2)
-SEARCH_BAD_RE = re.compile(r'["`<>\\$!\r\n]')
 
 
-def search_query(worker):
-    q = worker.get('search_query')
-    if q is None:
-        q = ' '.join(SEARCH_BAD_RE.sub(' ', worker['title']).split())
-    return q
-
-
-SEARCHING = ('Batch independent searches and reads into one response. '
-         'Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). ')
-
-
-def search_directive(worker, ctx):
+def salus_line(worker, ctx):
     if ctx.get('salus') or (worker.get('wt') and salus_marked(worker['wt'])):
-        return ('This repo is salus-marked (PHI): no notes search, because a query would send text off this machine. '
-                'Your Results carry a `graph-qmd: n/a, salus-marked repo` bullet saying so.')
-    q = search_query(worker)
-    qmd = shlex.quote(ctx['kit'] + '/scripts/lib/qmd-bounded.sh')
-    notes = '`bash %s query -c luna "%s"` (specs, audits and decisions' % (qmd, q)
-    if ctx['adapter']:
-        notes += '; this repo has no Jira mirror, so no ticket search'
-    else:
-        notes = '`bash %s query -c jira-himmel "%s"` (tickets and PRs) and %s' % (qmd, q, notes)
-    notes += ')'
-    return ('Before you design, run %s, and cite what each returned, or write none found with the query you ran. %s'
-            'Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, '
-            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, SEARCHING))
+        return '> This repo is salus-marked (PHI): no notes search, because a query would send text off this machine.\n'
+    return ''
 
 
 TRUST_LINE = "If your diff touches a pattern in `scripts/ci/ci-trust-paths.txt`, say so in READY (trust-reviewed GO)."
@@ -622,7 +597,7 @@ def validate(worker, i, repo):
         worker.setdefault('commit', PROOF_COMMIT)
         worker.setdefault('live_test', {'none': PROOF_LIVE_TEST})
     if resume and not worker.get('prior'):
-        worker['prior'] = 'none found (%s)' % ' '.join(search_query(worker).replace('(', ' ').replace(')', ' ').split())
+        worker['prior'] = 'none found (%s)' % ' '.join(re.sub(r'["`<>\\$!()]', ' ', worker['title']).split())
     if not re.fullmatch(r'N[0-9]{1,5}', worker['label']):
         die('worker #%d: label %r is not N<k> with 1-5 digits (the vault token grammar)' % (i, worker['label']))
     if not isinstance(worker['keys'], list) or not all(re.match(r'^[A-Z]+-\d+$', k) for k in worker['keys']):
@@ -691,12 +666,6 @@ def validate(worker, i, repo):
             die('worker %s: %s names a dropped platform (%r); Windows and WSL are dropped, so only a removal worker may touch them (platform_removal true plus a remove/drop/delete/retire/sweep/clean title)' % (worker['label'], k, m.group(0)))
     if re.search(r'<[^<>\s]+>', worker['prior']) or worker['prior'].strip().lower().rstrip('.') == 'none':
         die('worker %s: prior art must be filled (a bare none or a <placeholder> fails brief-lint)' % worker['label'])
-    if 'search_query' in worker:
-        q = worker['search_query']
-        if not isinstance(q, str) or not q.strip() or SEARCH_BAD_RE.search(q):
-            die('worker %s: search_query must be a non-blank one-line string with no quote, backtick, backslash, dollar sign, exclamation mark or angle bracket (it is pasted inside double quotes into the search directive)' % worker['label'])
-    if not search_query(worker):
-        die('worker %s: the search query is empty; set search_query' % worker['label'])
     if 'grants' in worker:
         validate_grants(worker, repo)
     if 'inherited' in worker:
@@ -2652,8 +2621,7 @@ template_version: 3
 > **Why ({whyhead}: {gets}):** {why}
 
 {handoffblock}> **Prior art:** {prior}
-> {search}
-
+{salusline}
 {partialblock}""", """> **Contract:**
 > 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
 > 2. Do exactly what the ticket asks, smallest correct change. RED first: a failing test row reproducing the defect, shown failing before the fix: run it as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` with nothing appended (no `>`, `2>&1`, `| tail`, `; echo rc`) and Read the log path its ERR line prints. {extra}{envline}
@@ -2681,7 +2649,7 @@ template_version: 3
            whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
            wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
            branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=doc_arg,
-           hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
+           hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], salusline=salus_line(l, ctx),
            extra=l.get('extra', ''), envline=(' ' + ENV_LINE) if l.get('env') else '', commit=l['commit'], judge=JUDGE_LINE if l['judge'] else TRUST_LINE,
            scope=l['scope'], scope_line=' '.join(filter(None, [write_paths(l.get('writes', ''), ctx['hroot'])] + l.get('design_writes', []))),
            minervaline=('\n' + MINERVA_FILES_LINE.format(rounds=minerva_siblings.ROUNDS)) if l.get('design_writes') else '',

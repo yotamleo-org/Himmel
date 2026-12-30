@@ -286,6 +286,7 @@ helper kind.
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
+| Reads one change for faults and answers with a short list of findings or "none". It changes nothing. | `reader` | `opus` | `medium` |
 | The one hard call | `general-purpose` | `fable` | `high` |
 <!-- helper-table:end -->
 

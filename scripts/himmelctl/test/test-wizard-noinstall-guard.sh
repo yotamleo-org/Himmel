@@ -50,6 +50,7 @@ unwire-pretooluse-hooks.sh
 unwire-statusline.sh
 seed-worktree-local.sh
 policy.mjs
+t3-update-compare.sh
 NAMES
 
 extract_script_targets() {

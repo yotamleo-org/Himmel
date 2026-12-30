@@ -14,6 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
+RETRY_HELD_SECONDS=2700
 STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
@@ -153,8 +154,37 @@ heal_refresh() {
     step_done station_heal 0 "cleared: no marker left to heal"
 }
 
+behind_reason() {
+    local why=""
+    case "$1" in
+        *pending*|*config_ui-waiting*) ;;
+        BEHIND:*) why="$(printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | paste -sd, -)" ;;
+    esac
+    [ -z "$why" ] || printf '%s%s\n' "$why" "${2:+ chief $2}"
+}
+
+retry_held() {
+    local ts n why
+    [ -n "$1" ] || return 1
+    read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || return 1
+    case "$ts$n" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$why" = "$1" ] && [ "$n" -ge 2 ] && [ $(($(date +%s) - 10#$ts)) -lt "$RETRY_HELD_SECONDS" ]
+}
+
+retry_note() {
+    local ts n why new
+    new="$(behind_reason "$(cat "$STATION_STATE" 2>/dev/null)" "$1")"
+    if [ -z "$new" ]; then rm -f "$STATE_DIR/state-pulse-retry"; return 0; fi
+    read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || { n=0; why=""; }
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    [ "$why" = "$new" ] || n=0
+    [ "$why" != "$new" ] || [ "${2:-0}" -eq 0 ] || return 0
+    printf '%s %s %s\n' "$(date +%s)" "$((10#$n + 1))" "$new" | atomic_write "$STATE_DIR/state-pulse-retry"
+}
+
 step_station() {
-    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal
+    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal held=0 tried=0
+    local chief="${bucket:+$bucket/$stem}"
     statefile="$STATION_STATE"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
@@ -165,13 +195,17 @@ step_station() {
     behind="$(healable_count "$cur")"
     heal="$(heal_setting)"
     [ "$heal" != on ] || rm -f "$STATE_DIR/station-heal-off-since"
+    [ "$heal" = on ] || chief=""
+    [ "$cur" != ok ] || rm -f "$STATE_DIR/state-pulse-retry"
+    ! retry_held "$(behind_reason "$cur" "$chief")" || held=1
     if [ "$behind" -gt 0 ]; then
         if [ "$heal" != on ]; then
             heal_off "$heal"
         elif [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal "" "no-chief-doc" || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
-        else
+        elif [ "$held" -eq 0 ]; then
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
+            tried=1
         fi
         cur="$(cat "$statefile" 2>/dev/null)"
     fi
@@ -185,12 +219,15 @@ step_station() {
     if [ "$rec" = "$head" ]; then
         case "$cur" in
             BEHIND:*)
+                if [ "$held" -eq 1 ]; then step_skip station_sync "behind-unchanged-retry-later"; return 0; fi
                 : > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
                 step_run station_sync 900 "${sync[@]}" --files "$filelist"
                 rm -f "$filelist"
+                tried=1
                 ;;
             *) step_skip station_sync "origin-main-unchanged" ;;
         esac
+        [ "$tried" -eq 0 ] || retry_note "$chief"
         return 0
     fi
     out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
@@ -198,6 +235,7 @@ step_station() {
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
+    retry_note "$chief" "$held"
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 

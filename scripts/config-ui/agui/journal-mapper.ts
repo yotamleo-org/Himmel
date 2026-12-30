@@ -169,16 +169,16 @@ function confirmedRows(rows: LedgerRow[], text: string): VerdictUpdate[] {
     .map(({ amend: _, ...v }) => v);
 }
 
-export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
+export const journalIds = () => ({ seen: new Set<string>(), firstText: new Map<string, string>() });
+
+export function createJournalMapper(opts: MapperOptions = {}, ids = journalIds()): JournalMapper {
   const stats: MapperStats = { lines: 0, events: 0, ignored: 0, unknown: 0, malformed: 0 };
   let threadId = opts.threadId;
   let runId: string | undefined;
   let review: ReviewState | undefined;
   let tail = "";
-  const seen = new Set<string>();
   const pending = new Map<string, PendingCall>();
   const verdictFiles = new Map<string, string>();
-  const firstText = new Map<string, string>();
   let main: AgentInfo = { id: "main", name: "session", role: "agent" };
   let named = false;
   const agents = new Map<string, AgentInfo>();
@@ -417,13 +417,13 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
         ensureRun(rec, out);
         const id = str(rec.uuid) ?? `${messageId ?? "message"}:${i}`;
         textMessage(rec, out, id, "assistant", str(block.text)!);
-        if (messageId && !firstText.has(messageId)) firstText.set(messageId, id);
+        if (messageId && !ids.firstText.has(messageId)) ids.firstText.set(messageId, id);
         mapped = true;
       } else if (block.type === "tool_use" && str(block.id) && str(block.name)) {
         ensureRun(rec, out);
         const toolCallId = str(block.id)!;
         const toolCallName = BUS_SEND.test(str(block.name)!) ? "mcp__himmel-bus__send" : str(block.name)!;
-        const parentMessageId = messageId ? firstText.get(messageId) : undefined;
+        const parentMessageId = messageId ? ids.firstText.get(messageId) : undefined;
         const ts = epochMs(rec);
         const agent = agentOf(rec);
         out.push({ type: "TOOL_CALL_START", toolCallId, toolCallName, ...(parentMessageId ? { parentMessageId } : {}), ...(messageId ? { apiMessageId: messageId } : {}), agent, ...ts });
@@ -468,7 +468,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     const type = str(rec.type);
     nameFromRecord(rec);
     const uuid = str(rec.uuid);
-    if (uuid && seen.has(uuid)) {
+    if (uuid && ids.seen.has(uuid)) {
       stats.ignored++;
       return;
     }
@@ -488,7 +488,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     else if (type) stats.unknown++;
     else ok = false;
     if (!ok) stats.malformed++;
-    else if (uuid) seen.add(uuid);
+    else if (uuid) ids.seen.add(uuid);
     if (sideRun) {
       sideRun = false;
       finishRun(rec, out, "success");

@@ -240,7 +240,7 @@ printf '%s\n' scripts/hooks/check-lockfile-integrity.sh scripts/hooks/check-uv-l
 audit_case A5 deps_audit "$EF"
 printf '%s\n' scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh > "$EF"
 audit_case A6 plugin_version_bump "$EF"
-tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|scripts/ci-orchestrator|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
+tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
 audit_case A9 node_suites "$EF"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh > "$EF"
 if audit_closure "$EF" | grep -qx 'scripts/lanes/plugin-profiles.mjs'; then

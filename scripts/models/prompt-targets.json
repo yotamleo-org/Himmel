@@ -95,6 +95,7 @@
     ".claude/agents/comment-sicko.md",
     ".claude/agents/haiku-worker.md",
     ".claude/agents/page-reviewer.md",
+    ".claude/agents/reader.md",
     "docs/handover/chief-adhd-brief.md",
     "docs/handover/chief-handoff-template.md",
     "docs/handover/chief-template.md",

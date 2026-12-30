@@ -9,6 +9,7 @@ HOOK="$HOOKS/stop-chief-telegram-reply.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: no jq on PATH"; exit 0; }
 
 pass=0; fail=0
+export NEEDS_YOU_CHIEF_PROBE=false
 ok()   { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
@@ -339,6 +340,33 @@ new_t t8d; u_prompt "look"; a_call "t3 thread show x" c1; u_result "$T3_MSG"; st
 expect_none "T8 a tool result holding a delivery does not count"
 t3_idle t9; mkpayload "$T" false "Needs you: approve"; run_hook
 expect_block "T9 a Needs you: line in the pane does not answer a T3 delivery"
+
+if command -v bun >/dev/null 2>&1; then
+    LIST="$TMP/status"; mkdir -p "$LIST"
+    printf '{"needs":"list.md"}\n' > "$LIST/work-import.json"
+    printf '## Questions\n1. Buy it?\n\n## Done\n' > "$LIST/list.md"
+    export NEEDS_YOU_DIR="$LIST"
+    new_t n1; u_prompt "look"
+    mkpayload "$T" false "Shall I merge it?"; run_hook NEEDS_YOU_CHIEF_PROBE=true
+    expect_block "N1 a chief's question that names no point blocks"
+    mkpayload "$T" false "Needs you 7: merge it?"; run_hook NEEDS_YOU_CHIEF_PROBE=true
+    expect_block "N2 a point that does not stand on the list blocks"
+    mkpayload "$T" false "Needs you 1: buy it?"; run_hook NEEDS_YOU_CHIEF_PROBE=true
+    expect_none "N3 a standing point lets the stop through"
+    mkpayload "$T" false "Shall I merge it?"; run_hook
+    expect_none "N4 a session that is not a chief is let through"
+    mkpayload "$T" true "Shall I merge it?"; run_hook NEEDS_YOU_CHIEF_PROBE=true
+    expect_none "N5 the second stop is let through"
+    t3_idle n6; mkpayload "$T" false "Shall I merge it?"; run_hook NEEDS_YOU_CHIEF_PROBE=true
+    expect_block "N6 both checks give one block line"
+    case "$OUT" in
+        *'Needs you list'*' ALSO: A Telegram line'*) ok "N6 the reason names both" ;;
+        *) bad "N6 the reason does not name both" ;;
+    esac
+    unset NEEDS_YOU_DIR
+else
+    echo "  SKIP N1-N6: no bun on PATH"
+fi
 
 SETTINGS="$REPO/.claude/settings.json"
 NAME="stop-chief-telegram-reply.sh"

@@ -39,7 +39,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 
 ## Daily use & reference
 
-- [state-recovery.md](state-recovery.md) — recover the state database through migration 003.
+- [state-recovery.md](state-recovery.md) — recover the state database through migration 004.
 - [glossary.md](glossary.md) — the one definition site for the handover vocabulary: the words for sessions that run other sessions and hand work on, such as chief, worker and judge.
 - [commands-catalog.md](commands-catalog.md) — every project-local slash command.
 - [tooling-catalog.md](tooling-catalog.md) — every tool, script, and plugin in active use.
@@ -79,7 +79,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## Orchestration & lanes
 
 - [orchestration-patterns.md](orchestration-patterns.md) — coordination doctrine for fan-outs, verify loops, and AFK shifts.
-- [internals/ci-orchestrator.md](internals/ci-orchestrator.md) — the queue/scheduling layer over himmel's scarce CI compute.
 - [internals/ci-image.md](internals/ci-image.md) — the prebuilt GHCR CI tooling image: contents, build, how ci.yml uses it.
 - [internals/ci-merge-flow.md](internals/ci-merge-flow.md) — the CI and merge flow: no update-branch, a red main, quarantine, when a branch merges main in.
 - [internals/lane-parity.md](internals/lane-parity.md) — the living compatibility index across delegation lanes.

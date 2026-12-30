@@ -12,7 +12,7 @@ const finding = (sev: string, id: string, msg: string) => ({ sev, id, msg, remed
 const findings = [
   finding("FAIL", "C65-git-hooks", "git gate hooks are not installed"),
   finding("WARN", "C55-project-mode", "tracker/forge unresolved"),
-  finding("FAIL", "C85-self-heartbeat", "the queue lock self-heartbeat hook is not wired"),
+  finding("FAIL", "C74-himmel-conf", "himmel.conf is not a readable file"),
   finding("WARN", "C7-shipped", "a worktree is behind main"),
   finding("WARN", "C40-qmd-vec", "the search index has a backlog"),
   finding("FAIL", "C44-skill-index", "the skills collection is missing or empty"),
@@ -27,7 +27,7 @@ test("Configure lists only the setup findings", () => {
   const html = configure(verify);
   for (const f of setupFindings) expect(html).toContain(`data-id="doctor:${f.id}"`);
   expect(html).toContain("git gate hooks are not installed");
-  expect(html).toContain("self-heartbeat hook is not wired");
+  expect(html).toContain("himmel.conf is not a readable file");
 });
 
 test("a worktree, search index or skill index check (C7, C40, C44) is absent from Configure", () => {
@@ -76,7 +76,7 @@ test("the setup list is one exported table with a reason per check, and C7 and C
   }
   expect(new Set(ids()).size).toBe(SETUP_CHECKS.length);
   for (const id of ["C7", "C40"]) expect(ids()).not.toContain(id);
-  expect([isSetupCheck("C65-git-hooks"), isSetupCheck("C85-self-heartbeat"), isSetupCheck("C7-shipped"), isSetupCheck("C40-qmd-vec"), isSetupCheck("C74")]).toEqual([true, true, false, false, true]);
+  expect([isSetupCheck("C65-git-hooks"), isSetupCheck("C74-himmel-conf"), isSetupCheck("C7-shipped"), isSetupCheck("C40-qmd-vec"), isSetupCheck("C74")]).toEqual([true, true, false, false, true]);
   expect(isSetupCheck("C44-skill-index")).toBe(false);
   expect(isSetupCheck("C40")).toBe(false);
 });

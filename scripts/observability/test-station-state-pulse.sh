@@ -69,7 +69,7 @@ export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 export HANDOVER_DIR="$W/bucket"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock" "$PULSE_STATE_DIR/state-pulse-retry"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -697,5 +697,55 @@ ln -s "$W/nd-home/no-such-settings" "$W/nd-home/.himmel/himmel.conf"
 fresh; out="$(unset HANDOVER_DIR; HOME="$W/nd-home" PULSE_REPO="$W/nd" bash "$SCRIPT" run 2>&1)"; calls="$(cat "$PULSE_CALLS")"
 contains "51 a lost settings file is not covered by the default folder" "$(cat "$H/owe_spool.json" 2>/dev/null)" "is not inside the handover folder"
 lacks "51 and reads no owed events" "$calls" "owed "
+
+behind() { cp "$PULSE_STATE_DIR/state-pulse-retry" "$W/retry" 2>/dev/null || rm -f "$W/retry"; fresh; [ ! -f "$W/retry" ] || cp "$W/retry" "$PULSE_STATE_DIR/state-pulse-retry"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "${2:-aaa}" > "$W/head"; echo "$1" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins,owe_spool_stale"; contains "52 a first behind run heals" "$calls" "sync --heal"
+behind "BEHIND:plugins"; contains "52 the second with the same reason still does" "$calls" "sync --files"
+behind "BEHIND:plugins,focus_state_stale"
+lacks "52 the third waits: no heal and no sync, whatever the stale markers say" "$calls" "sync "
+check "52 and that is not a failure" "$rc" 0
+contains "52 and the skip is recorded" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
+behind "BEHIND:plugins" bbb; contains "52 a moved origin/main is synced all the same" "$calls" "sync --files"
+behind "BEHIND:jira_cli"; contains "52 a new reason is tried at once" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; why="$(cut -d' ' -f3- "$PULSE_STATE_DIR/state-pulse-retry")"
+printf '%s 2 %s\n' "$(date +%s)" "$why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind ok; behind "BEHIND:plugins"; contains "52 after a recovery the same reason is new again" "$calls" "sync --heal"
+printf '0 2 %s\n' "$why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "52 an old attempt is retried" "$calls" "sync --heal"
+echo garbage > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "52 a damaged retry record runs as before" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"
+behind "BEHIND:plugins"; behind "BEHIND:plugins"
+mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "52 tries with no chief doc do not hold back the first heal" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; why="$(cut -d' ' -f3- "$PULSE_STATE_DIR/state-pulse-retry")"
+held="$(($(date +%s) - 100)) 2 $why"
+echo "$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins" bbb
+check "53 a moved origin/main does not push the end of a hold later" "$(cat "$PULSE_STATE_DIR/state-pulse-retry")" "$held"
+check "53 and that pulse ends normally" "$rc" 0
+contains "53 and it synced the moved origin/main" "$calls" "sync --files"
+echo "0$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "53 a recent time written with a leading zero still holds" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
+cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; : > "$W/bucket/chief-b.md"
+sed 's/chief-a/chief-b/g' "$W/ct.bak" > "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "53 a new chief is not held by the old chief's tries" "$calls" "sync --heal"
+cp "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+echo "0 08 $why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"
+check "53 a count written with a leading zero is read as decimal" "$(cut -d' ' -f2 "$PULSE_STATE_DIR/state-pulse-retry")" 9
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+
+echo '{"station":{"heal":"off"}}' > "$CFG"
+behind "BEHIND:plugins"; behind "BEHIND:plugins"; behind "BEHIND:plugins"
+contains "54 a held sync still reports disabled healing" "$(cat "$H/station_heal.json")" "skipped:station.heal is off"
+rm -f "$CFG"
+behind "BEHIND:plugins"; contains "54 re-enabling healing allows an immediate attempt" "$calls" "sync --heal"
+behind "BEHIND:config_ui-waiting"; behind "BEHIND:config_ui-waiting"; behind "BEHIND:config_ui-waiting"
+contains "55 an owed restart is rechecked on every pulse" "$calls" "sync --files"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

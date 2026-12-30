@@ -678,10 +678,6 @@
         {
           "file": "scripts/hooks/check-commit-msg.sh",
           "anchor": "CONVENTIONAL_RE='^(feat|fix|chore"
-        },
-        {
-          "file": ".pre-commit-config.yaml",
-          "anchor": "id: conventional-commit-msg"
         }
       ],
       "pos": {
@@ -707,15 +703,15 @@
       "lane": "gates",
       "phase": "build",
       "label": "Pre-push gates",
-      "summary": "no-push-to-main, code-review-before-push, pr-mergeable-gate, no-force-push, platforms-tested, security-reviewed",
+      "summary": "gitleaks, shellcheck, artifact-leakage, leak-classes, at the commit",
       "sources": [
         {
           "file": ".pre-commit-config.yaml",
-          "anchor": "id: no-push-to-main"
+          "anchor": "id: gitleaks"
         },
         {
           "file": ".pre-commit-config.yaml",
-          "anchor": "id: security-reviewed"
+          "anchor": "id: leak-classes"
         }
       ],
       "pos": {
@@ -731,7 +727,7 @@
         "name": "Checks on every push",
         "who": "check",
         "place": "an automatic check on the line",
-        "plain": "Before anything leaves the machine: no push or force push to main, the test and safety lines are present, and the pull request could merge.",
+        "plain": "Before anything leaves the machine: no secret, no private text and no stray file is in the commit, and the shell scripts pass their check.",
         "detail": "The checks that run on every push.",
         "stage": "build"
       }
@@ -1043,7 +1039,7 @@
       "sources": [
         {
           "file": "docs/handover/worker-preface.md",
-          "anchor": "A red CI job on your PR is yours to triage"
+          "anchor": "A red check on your pull request"
         }
       ],
       "pos": {
@@ -1073,7 +1069,7 @@
       "sources": [
         {
           "file": "docs/handover/worker-preface.md",
-          "anchor": "Merge only on the chief's"
+          "anchor": "What you hand in"
         }
       ],
       "pos": {
@@ -3435,7 +3431,6 @@
         "10": "e.verify.fail",
         "11": "e.verify.fail",
         "12": "e.verify.trust",
-        "13": "e.verify.fail",
         "16": "e.verify.fail",
         "17": "e.verify.fail",
         "18": "e.verify.fail",

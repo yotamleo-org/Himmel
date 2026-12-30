@@ -25,7 +25,7 @@ Each entry point compares its toolchain files with `refs/remotes/origin/main` an
 | 5 | `gate.sh` | The publish gate. Scans every byte about to be published, five ways, and fails closed. |
 | 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. When `gh pr comment --attach` is available it also uploads `before-after.mp4` as a GitHub attachment and puts that URL in the comment, so the video plays in the comment; otherwise the comment links the release copy. |
 | 7 | `prove.sh` | After merge, re-records at the merge commit and writes the proof artifact the proof ledger accepts. |
-| - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25. |
+| - | `required.sh` | Decides from the changed paths whether a PR needs a proof, and whether a PR comment holds a recording. Read by ready-check check 25 and by the upload check. |
 | - | `verify.py` | The one verifier. Prepublish, the rehearsal and ready-check check 26 all call it, so one driver gets one verdict. See [The unified verifier](#the-unified-verifier). |
 
 The pilot driver is `scripts/evidence/drivers/himmel/12408.sh`. It exercises `required.sh decide` and `match` on fixture files.
@@ -176,36 +176,11 @@ Earlier bundles used the first 12 characters of the head commit. Use their origi
 
 ## Rules in `required.sh`
 
-`required.sh decide` reads the ticket's Proof section and the changed paths and applies these rules in order:
+`required.sh decide` reads the changed paths alone, both names of a rename: a PR that changes only docs, tests or chore files needs no proof, every other PR does. No line in a ticket changes that, and there are no classes to opt out with.
 
-1. An `Evidence: before-after` line together with an `Evidence: none` line is an error.
-2. An `Evidence: none` line needs a reason of 10 or more characters, or it is an error.
-3. `Evidence: before-after` requires evidence.
-4. A PR changing only docs, tests or chore files is exempt.
-5. Otherwise the PR is exempt only when opt-out lines cover every other changed path (both names of a rename). Any path left over requires evidence.
+The proof stands in the PR body under `## Proof`: before and after, or one sentence that names the check that fits. The upload check and ready-check check 25 ask whether that part is filled in, with one reader (`scripts/lib/pr_user_summary.py --proof`). It also takes the older `RED -> GREEN` line, and check 25 takes a recording at the head instead. Whether the proof is the real thing and fits is the judge's question, or the chief's before a GO where no judge is owed; the kinds are in [`shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md#tests).
 
-An opt-out covers paths only when it declares a class and a scope:
-
-```text
-Evidence: none (class: macos; paths: scripts/x/keychain.sh, scripts/x/mac/) — macOS-only keychain path
-```
-
-A path is one exact file, or a directory ending in `/`. Globs are not supported. A ticket may carry several lines, and their scopes add up. A later slice that touches a path outside them needs its own line or a recording.
-
-| Class | Use when |
-|---|---|
-| `docs-only` | Only Markdown changes. Covers only `.md` files. |
-| `test-only` | Only test code changes. Covers only files whose name starts with `test`. |
-| `comment-only` | No behaviour changes. |
-| `vm`, `macos` | The proof needs a VM or macOS. |
-| `nested-bwrap` | The proof needs namespaces or privileges the sandbox lacks. |
-| `live-api` | The proof needs a live or paid API, credentials or the network. |
-| `browser-tui` | The behaviour is a browser page or a full-screen TUI. |
-| `host-tool` | The proof needs a tool or model under the operator's home. |
-
-Unit tests or a test suite passing is not a class, so a line that offers only that exempts no behaviour path. The chief judges the class and reason at GO.
-
-`required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash. Evidence is required by default.
+`required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash.
 
 ## Re-verifying merged drivers
 
@@ -256,7 +231,7 @@ A `broken`, `timeout` or `obsolete-target` driver is triaged, not ignored:
 ## Not supported
 
 - Browser pages and full-screen TUIs.
-- Drivers that need credentials, a network, a VM or tools under the operator's home. These use a scoped `Evidence: none` opt-out.
+- Drivers that need credentials, a network, a VM or tools under the operator's home. The proof is then another check, named in the PR body.
 - macOS. Recording is Linux only.
 - Screen-grabbing a live desktop.
 

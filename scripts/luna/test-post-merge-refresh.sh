@@ -554,11 +554,11 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781|14332)\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781|14332)\.sh$|scripts/lib/(observability-registry|test-observability-registry|test-doctor-luna-checks)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     local doctor='scripts/lib/doctor-luna-checks.sh' rest
-    rest=$(sed -E 's#state/post-merge-refresh([}"]|$)#\1#g' "$REPO_ROOT/$doctor" | grep -e 'post-merge-refresh' -e 'PostMergeRefresh' || true)
+    rest=$(sed -E -e 's#state/post-merge-refresh([}"]|$)#\1#g' -e 's#grep -qs -- .--halves search. "[^"]*/graphmap-cadence/post-merge-refresh\.sh"##' "$REPO_ROOT/$doctor" | grep -e 'post-merge-refresh' -e 'PostMergeRefresh' || true)
     hits=$(printf '%s\n' "$hits" | grep -Fvx "$doctor" || true)
     [ -z "$rest" ] || hits="${hits:+$hits
 }$doctor: $rest"
@@ -665,6 +665,36 @@ row_graph_only_arm_never_runs_qmd() {
     assert_eq "graph_only_arm_never_runs_qmd: no qmd call" 0 "$(ncalls qmd)"
     assert_eq "graph_only_arm_never_runs_qmd: the graph half ran" 1 "$(ncalls ast)"
     assert_eq "graph_only_arm_never_runs_qmd: the keyword watermark is untouched" "$W0" "$(sha_of qmd)"
+}
+
+row_search_only_arm_builds_no_map() {
+    mkcase searchonly; seed_both; cm $((BASE+100)) docs/a.md
+    arm HIMMEL-GraphPublish-Himmel
+    NOW=$((BASE+1000)); tick search
+    assert_eq "search_only_arm_builds_no_map: the tick exits 0" 0 "$TICK_RC"
+    assert_eq "search_only_arm_builds_no_map: the himmel pages were updated once" 1 "$(ncalls 'qmd update -c himmel')"
+    assert_eq "search_only_arm_builds_no_map: the search watermark moves to main" "$(head_sha)" "$(sha_of qmd)"
+    assert_eq "search_only_arm_builds_no_map: no map build and no publishing" 0 "$(( $(ncalls ast) + $(ncalls cadence) ))"
+    assert_eq "search_only_arm_builds_no_map: the map watermark is untouched" "$W0" "$(sha_of graph)"
+}
+
+row_search_only_arm_keeps_its_alarms() {
+    mkcase searchalarm; seed_both; with_origin
+    arm HIMMEL-JiraMirror; arm HIMMEL-GraphPublish-Himmel; arm HIMMEL-Qmd-Reindex
+    mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    : > "$C/jira/T-1.md"; mt "$C/jira/T-1.md" $((BASE+10))
+    local new; new=$(GIT_COMMITTER_DATE="@$((BASE+100)) +0000" g -C "$C/primary" commit-tree "HEAD^{tree}" -p HEAD -m origin)
+    g -C "$C/primary" push -q origin "$new:refs/heads/main"
+    git -C "$C/primary" update-ref refs/remotes/origin/main "$W0"
+    NOW=$((BASE+8000)); tick search
+    assert_eq "search_only_alarms: a merge nobody pulled is fetched" "$new" "$(git -C "$C/primary" rev-parse refs/remotes/origin/main)"
+    assert_eq "search_only_alarms: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+    assert_eq "search_only_alarms: no alarm about a map" 0 "$(( $(nalerts 'fail post-merge-stale-graph ') + $(nalerts 'fail post-merge-stale-published ') ))"
+    assert_eq "search_only_alarms: nothing is published" 0 "$(ncalls cadence)"
+    assert_eq "search_only_alarms: a page that waits for the scheduled search job is no alarm" 0 "$(nalerts 'fail post-merge-stale-search ')"
 }
 
 row_sampler_runs_with_keyword_off() {
@@ -1427,7 +1457,7 @@ for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published
     reindex_lock_live_skips_embed embed_busy_is_skip failed_embed_is_handled no_paid_call \
     no_paid_call_real_ast stamp_untouched no_merge_path_caller third_failure_alerts success_clears \
     hold_neither_alerts_nor_clears twelve_skips_alert alert_once_per_streak unwritable_state_dies clean_exit_clears_tick_alert \
-    graph_only_arm_never_runs_qmd sampler_runs_with_keyword_off no_index_no_sample \
+    graph_only_arm_never_runs_qmd search_only_arm_builds_no_map search_only_arm_keeps_its_alarms sampler_runs_with_keyword_off no_index_no_sample \
     sampler_after_keyword_before_graph missing_lag_script_is_error sampler_real_call_line only_real_run_writes_row db_busy_is_skip \
     promote_lock_is_skip deadline_without_signature_is_fail busy_timeout_and_deadline_passed \
     backoff_after_failure backoff_caps_at_an_hour watermark_moved_before_lock_skips slow_graph_floors_hourly load_defers_then_runs primary_off_main_skips \
