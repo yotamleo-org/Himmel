@@ -45,7 +45,7 @@ machine. himmel also protects your local checkout and the merge step itself:
 
 - **Stops risky commands before they run.** Local hooks catch attempts to read
   secrets (`.env`, SSH or API keys), run destructive shell commands (`rm -rf`,
-  `git reset --hard`, `git clean -f`), or edit `main` directly right at the tool
+  `git reset --hard`, `git clean -f`; these with the optional `himmel-guard` plugin), or edit `main` directly right at the tool
   call — before credentials enter model context or files are lost.
 - **Stops agents from merging broken or unreviewed PRs.** On GitHub (and
   Bitbucket Cloud), himmel refuses a Claude Code merge while your CI is red or

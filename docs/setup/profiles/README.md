@@ -97,7 +97,7 @@ A computer that already has himmel for every project (`user` scope, in
 | Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |
-| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you add them (`adopt.sh --scope user --with-user-rules`, or copy the [template](../user-scope-claude-md-template.md)); a scope move leaves them alone | edit the file; uninstall removes a block the installer added |
+| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you copy the [template](../user-scope-claude-md-template.md) there; on a computer with [an existing machine-wide install](../migrating.md#an-existing-machine-wide-install), `adopt.sh --scope user --with-user-rules` adds them too; a scope move leaves them alone | edit the file; uninstall removes a block the installer added |
 
 ## Move between them
 
