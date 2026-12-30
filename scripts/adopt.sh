@@ -696,7 +696,7 @@ mark_install_pending() {
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  USER_EDITED="$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
+  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
   [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
   if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \

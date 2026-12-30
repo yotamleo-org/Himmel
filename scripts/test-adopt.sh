@@ -210,6 +210,24 @@ grep -qF -e 'HIMMEL:exclude' -e '.claude/settings.local.json' "$ts/.git/info/exc
   && fail "himmel's exclude lines survived uninstall"
 echo "ok: uninstall removes himmel's exclude lines and keeps the user's"
 
+for when in before between; do
+  tu="$work/trial-stopped-$when"; mkdir -p "$tu/.claude"
+  git -C "$tu" init -q -b main
+  git -C "$tu" config user.email t@t; git -C "$tu" config user.name t
+  git -C "$tu" config commit.gpgsign false
+  git -C "$tu" commit -q --allow-empty -m "chore: initial commit"
+  [ "$when" = between ] || printf '{}\n' > "$tu/.claude/settings.json"
+  PATH="$work/failbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tu" >/dev/null 2>&1 \
+    && fail "fixture: a failing plugin step did not stop the install ($when)"
+  edited=.claude/settings.json
+  if [ "$when" = between ]; then edited=.gitignore; printf 'my-private-notes/\n' >> "$tu/$edited"; fi
+  out_tu=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tu" --commit-install 2>&1) \
+    || fail "the repeat failed ($when): $out_tu"
+  [ "$(git -C "$tu" log --oneline | wc -l)" -eq 1 ] || fail "install commit swept in a user's edit made $when the stopped install"
+  grepq "$out_tu" -F "sweep them in): $edited" || fail "the held-back message does not name $edited ($when): $out_tu"
+done
+echo "ok: a user's edit before or between a stopped install and its repeat blocks the auto-commit and is named"
+
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
 ( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"
 [ -f "$fakeClone/scripts/adopt.sh" ] || fail "fixture: scripts/adopt.sh did not land in the fake clone"
