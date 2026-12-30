@@ -1233,7 +1233,7 @@ ci_round=0
 ci_rc=7
 MOG_CI_RAN=1
 trap '_mog_exit_work "$?"' EXIT
-"$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus >/dev/null 2>&1 || true
+"$GH" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus >/dev/null 2>&1 || true
 if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
     ci_rc=0
     look_start=$SECONDS
@@ -1574,7 +1574,7 @@ _turn_after_wait() {
         fi
     fi
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        state=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus) || state=""
+        state=$("$GH" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus) || state=""
         [ "$state" = UNKNOWN ] || break
         "${MERGE_ON_GREEN_SLEEP_CMD:-sleep}" 3
     done
