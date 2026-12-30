@@ -402,5 +402,46 @@ reg six
 check "18 the script fails: registration warns and goes on" "$rc $(has 'registered c1') $(has 'warning: the list of local branches could not be made')" "0 yes yes"
 mv "$tmp/bo.kept" "$BO"
 
+mk "$tmp/rows"
+for b in held gone-thread merged-row; do sb "feat/demo-101-$b"; done
+for b in held gone-thread; do
+    s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"
+    printf 'thread %s\n' "$([ "$b" = held ] && echo thr-a || echo thr-old)" > "$(git -C "$tmp/tree-$b" rev-parse --absolute-git-dir)/himmel-owner"
+done
+rm -f "$root/branch-owners.tsv" "$root/branch-teams.tsv" "$root/branch-owners-proposed.tsv"
+scan
+check "19 no database: the rows change nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv() { HIMMEL_TMP_ROOT="$tmp" HIMMEL_STATE_DB_DIR="$tmp/db" "$@"; }
+dbenv node "$REPO_REAL/scripts/state/himmel-state.mjs" enable >/dev/null
+check "19 the fixture database is there" "$([ -s "$tmp/db/himmel-state.db" ] && echo yes)" yes
+dbenv rep
+check "19 an empty database changes nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv node --input-type=module -e '
+const [, tool, repo, head] = process.argv.slice(1);
+const { sync } = await import(tool);
+sync({ repo, seed: new Map([["feat/demo-101-merged-row", { head, state: "merged" }]]), scan: () => {} });
+' "$tmp" "$R/scripts/state/tree-rows.mjs" "$S" "$(sha feat/demo-101-merged-row)"
+check "19 the row of unshipped work says merged" "$(dbenv node "$R/scripts/state/tree-rows.mjs" list --state merged | cut -f 3 | grep -cx feat/demo-101-merged-row)" 1
+dbenv scan
+check "19 a row whose thread runs owns the branch without a line" "$(row feat/demo-101-held)" "OWNED no"
+check "19 a row whose thread is settled does not" "$(row feat/demo-101-gone-thread)" "NO-OWNER no"
+check "19 a row that says merged does not take unshipped work off the list" "$(row feat/demo-101-merged-row)" "NO-OWNER no"
+sb feat/demo-101-landed
+for b in landed merged-row; do s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"; done
+s remote add origin https://github.com/Acme/Rows.git
+printf '# nwo=Acme/Rows\n# scope=all\nAcme/Rows\tfeat/demo-101-landed\tmerged\t%s\n# complete rows=1\n' "$(sha feat/demo-101-landed)" > "$tmp/pr-cache"
+prc=0; (cd "$S" && GIT_ALLOW_PROTOCOL="file" dbenv bash "$R/scripts/worktree.sh" prune --pr-cache "$tmp/pr-cache" --apply) >"$tmp/prune.out" 2>&1 || prc=$?
+s remote remove origin; publish
+check "19 the clean-up removes the tree whose pull request is merged" "$prc $([ -d "$tmp/tree-landed" ] && echo kept || echo gone)" "0 gone"
+check "19 and keeps the tree and branch whose row alone says merged" "$(s rev-parse -q --verify feat/demo-101-merged-row >/dev/null && echo kept) $([ -d "$tmp/tree-merged-row" ] && echo kept)" "kept kept"
+[ -d "$tmp/tree-landed" ] && cat "$tmp/prune.out"
+touch "$FAKE_GH/threads-down"; rm -f "$(result | sed 's/\.json$/-threads.json/')"
+dbenv rep
+check "19 the threads were never read: a held branch is unchecked" "$(row feat/demo-101-held)" "UNCHECKED no"
+rm -f "$FAKE_GH/threads-down"
+printf 'not a database\n' > "$tmp/db/himmel-state.db"
+dbenv rep
+check "19 an unreadable database changes nothing" "$rc $(row feat/demo-101-held)" "0 NO-OWNER no"
+
 echo
 [ "$fails" -eq 0 ] && echo "test-branch-owners: all rows ok" || { echo "test-branch-owners: $fails FAILED"; exit 1; }

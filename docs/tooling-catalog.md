@@ -494,6 +494,7 @@ The clipper-pipeline stages (harvest, triage, synthesize, archive) are slash **c
 | Tool | What it does |
 |------|-------------|
 | `component-scan.mjs` | gh-API deep repo component scanner for `luna-ingest --deep`. Inventories skills/commands/agents/tools/plugin manifests; upserts a cross-repo-deduped `30-Resources/Components/` library. No clone — gh tree + raw reads only. |
+| `ingest-clip-repos.py` | Selects saved GitHub projects for `/ingest-clip-repos`, checks redirects and skips existing notes and dismissed projects. |
 | `telegram-clip.mjs` | Telegram → `Clippings/` ingestion entry point. Maps one message (text / bare URL / forward) to a Web-Clipper-shaped clip note so `harvest-clips` ingests it; classifies by URL host, preserves sender/ts/msg-id provenance, idempotent per message-id. Pure Node, no runtime deps (the test uses the vendored `js-yaml`). |
 | `roadmap-aggregate.mjs` | Read-only cross-source roadmap-item aggregator for `roadmap-clips`. Scans daily-note action items, `_deferred.md` backlog, synthesis proposals, promotion candidates, and the component inventory; emits a JSON item inventory the skill clusters into a sequenced 60-Maps roadmap. Pure Node, no runtime deps. |
 | `clip-lookup.mjs` (+ `clip-lookup-cli.mjs`, `is-thin-cli.mjs`) | Single source of truth for *"is this URL already harvested (and enriched) in the vault?"* — filesystem-only canonical-URL/status-id match plus a per-type `isThinClipBody` thinness predicate. `telegram-clip.mjs` (`alreadyFiledByUrl`) and `dedup-sweep.mjs` (`indexVault`) derive their URL key from it; `/read-link` and `harvest-clips` shell out to the CLIs. No vault → returns `null` (never throws), so callers degrade to live fetch. Pure Node, no runtime deps. |
@@ -1583,8 +1584,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
-  naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. A push that fails on two runs in a row goes through the same
+  naming hook, file and reason: the live T3 chief first, else a live chief's
+  inbox; Telegram when no chief is live or the T3 send cannot be confirmed. A push that fails on two runs in a row goes through the same
   sink once per episode, saying to pull the remote branch and then push; while
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
@@ -1616,8 +1617,7 @@ no resident poller and no tokens. Pure bash + `gh` +
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
   secret, and commits nothing. A completed repair is reported in one line
-  (hook, files, what changed) to the live chief's inbox, Telegram only when no
-  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  (hook, files, what changed) to the same receivers in the same order (`scripts/luna/vault-stall-chief.sh`, kind
   `cadence:vault-stall-repair`). The cadence skips as `busy` while
   `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
   or another run holds its flock. Each class is

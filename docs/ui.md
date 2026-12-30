@@ -196,7 +196,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   shows tool-call failure and denial rates by model and lane. On **Hook wiring**, measured runs cover agents
   with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
   `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
-  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list), `#/board` (the one per-version page: a drift banner, a version strip, and
+  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list,
+  and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/board` (the one per-version page: a drift banner, a version strip, and
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
@@ -228,6 +229,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
   `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request the judge's newest answer in plain words,
   its open points, and the whole paper one tap away, read from the judge papers' rows in himmel-state;
+  one folded Numbers block counts yes and no by week, the reasons for a no, noes that became a yes on
+  the same commit and the share by judge model, and adds a hand-read table of fault kinds when
+  `~/.himmel/state/config-ui/judge-faults.json` holds one (`{"note": "...", "rows": [{"kind", "share", "catch"}]}`);
   until `himmel-state migrate` has run it says so. The page only reads: `GET /api/judges` and
   `GET /api/judges/paper`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
@@ -297,6 +301,14 @@ row is `letgo` and gives a reason; **part on main** when its row has `"main": "p
 over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The list has a search and filters. Each audit is named with the date its folder name starts with and how
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
+
+Where the state database also holds the order of work, Now opens with that order in place of the three answers: the
+goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
+what is parked, and what needs you. The goal is one sentence, written with
+`node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
+known), what it waits for, and how many of its tickets are on main.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is

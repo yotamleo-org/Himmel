@@ -44,7 +44,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { acquire as igAcquire, record as igRecord } from "./lib/ig-throttle.mjs";
-import { trackClipWrite } from "./lib/clip-queue.mjs";
+import { trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const FETCH_TIMEOUT_MS = 15000;
@@ -432,62 +432,36 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
     return { glyph: "x", message: `${rel} -- failed (write): ${e.message}` };
   }
 
+  const failVerification = (reason, error) => {
+    const undo = undoClipWrite(clipPath, newText, text);
+    return { glyph: "x", message: `${rel} -- failed (${reason}; ${undo})${error ? `: ${error.message}` : ""}` };
+  };
   let diskText;
   try {
     diskText = readFileSync(clipPath, "utf-8");
   } catch (e) {
-    try {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-    } catch (revertErr) {
-      process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-    }
-    return { glyph: "x", message: `${rel} -- failed (post-write read; reverted): ${e.message}` };
+    return failVerification("post-write read", e);
   }
   const post = parseFrontmatter(diskText);
   if (!post.present) {
-    try {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-    } catch (revertErr) {
-      process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-    }
-    return { glyph: "x", message: `${rel} -- failed (post-write parse; reverted)` };
+    return failVerification("post-write parse");
   }
   if (post.body !== newBody) {
-    try {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-    } catch (revertErr) {
-      process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-    }
-    return { glyph: "x", message: `${rel} -- failed (G-3 body-write mismatch; reverted)` };
+    return failVerification("G-3 body-write mismatch");
   }
   if (section) {
     const stripped = post.body.replace(section, "").replace(/\n{3,}/g, "\n\n");
     const origNorm = body.replace(/\n{3,}/g, "\n\n");
     if (!stripped.includes(origNorm.trim().slice(0, 200))) {
-      try {
-        writeFileSync(clipPath, text, { encoding: "utf-8" });
-      } catch (revertErr) {
-        process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-      }
-      return { glyph: "x", message: `${rel} -- failed (G-3 single-section-add; reverted)` };
+      return failVerification("G-3 single-section-add");
     }
   } else if (post.body !== body) {
-    try {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-    } catch (revertErr) {
-      process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-    }
-    return { glyph: "x", message: `${rel} -- failed (G-3 body changed without section; reverted)` };
+    return failVerification("G-3 body changed without section");
   }
   try {
     yaml.load(post.fmRaw);
   } catch (e) {
-    try {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-    } catch (revertErr) {
-      process.stderr.write(`REVERT ALSO FAILED for ${rel}: ${revertErr.message}\n`);
-    }
-    return { glyph: "x", message: `${rel} -- failed (yaml parse; reverted): ${e.message}` };
+    return failVerification("yaml parse", e);
   }
   return { glyph: statusGlyph, message: `${rel} -- ${statusMsg}` };
 }

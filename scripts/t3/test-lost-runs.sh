@@ -598,6 +598,15 @@ def _(w):
     check("a loss note on a declared run means T3 has it", ("lost-run:t3-has-it", []), (w.look("--wake"), w.calls()))
 
 
+@case("the loss note itself was renamed")
+def _(w):
+    w.lost()
+    w.turn("t", note=[{"kind": "shell", "id": "job", "awaited": True}])
+    w.db.execute(f"UPDATE {P}runs SET payload_json = replace(payload_json, 'restartCancelledBackgroundWork', 'renamed')")
+    w.look("--wake")
+    check("exit 3 before a missing run can be woken", (3, "", []), (w.rc, w.out, w.calls()))
+
+
 @case("a loss note on an undeclared run")
 def _(w):
     w.thread("t")
