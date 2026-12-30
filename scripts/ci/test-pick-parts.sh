@@ -52,8 +52,14 @@ if [ "${runners:-0}" -gt 3 ]; then pass "twelve long tests are split ($runners r
 wf=$repo/.github/workflows/pr.yml
 job() { awk -v j="  $1:" '$0 == j { on = 1; print; next } on && /^  [a-z]/ { exit } on' "$wf"; }
 part=$(job part)
-# shellcheck disable=SC2016 # the workflow's own text
-if grep -qF -- '--only-list "$RUNNER_TEMP/shell" --shard "$PART"' <<< "$part" && grep -qF -- '--all-run-here "$RUNNER_TEMP/shell"' <<< "$part" && grep -qF 'fromJSON(needs.pick.outputs.parts)' <<< "$part"; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts"; fi
+cat > "$fx/wanted" << 'TEXT'
+--only-list "$RUNNER_TEMP/shell" --shard "$PART"
+--all-run-here "$RUNNER_TEMP/shell"
+fromJSON(needs.pick.outputs.parts)
+TEXT
+absent=""
+while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"
+if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]'; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
