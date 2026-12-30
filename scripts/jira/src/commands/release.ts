@@ -24,6 +24,7 @@ import { defaultRoot } from './mirror.js';
 import { sectorField, sectorOf } from './sector.js';
 import { fetchVersions, setFixVersion } from './versions.js';
 import { checkConsoleOverride } from './intake-gate.js';
+import { chiefCall, type ChiefCall } from '../release/chief-thread.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
@@ -114,10 +115,10 @@ export function evidenceFence(evidence: Record<string, unknown>): string | undef
   return FENCED.find((k) => k in evidence && !(k === 'remainder' && evidence[k] === false));
 }
 
-function chiefReasonOf(ctx: Ctx, raw: string): string {
+function chiefReasonOf(ctx: Ctx, raw: string, call: ChiefCall): string {
   let reason: string;
   try {
-    reason = checkConsoleOverride(raw);
+    reason = checkConsoleOverride(raw, call);
     operatorFence(ctx);
   } catch (e) {
     throw new RequestRefused(`release request: --chief-reason refused: ${(e as Error).message.replace(/--chief-override/g, '--chief-reason')}`);
@@ -754,9 +755,11 @@ export function registerRelease(program: Command): void {
       }
       const ctx = ctxFor(release, o.mirrorRoot);
       if (o.chiefReason !== undefined) {
-        const reason = chiefReasonOf(ctx, o.chiefReason);
+        const call = chiefCall();
+        const reason = chiefReasonOf(ctx, o.chiefReason, call);
+        const { thread } = call;
         await neverOut(ctx, o.key, ver(o.to));
-        Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
+        Object.assign(evidence, { chief_placement: { reason, ...(thread && { thread }), ts: ctx.now().toISOString() } });
       }
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');
