@@ -62,6 +62,29 @@ mint_token() {
     printf '%s\n' "$path"
 }
 
+fixed_places() {
+    local home
+    home="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')" && [ -n "$home" ] || die 1 "the home folder of this account cannot be told; nothing written"
+    [ "$CP_DIR" -ef "$home/.himmel/state/cp" ] || return 0
+    unset CHIEF_TARGET_THREAD_LIST T3_USERDATA T3_SEND_BIN T3_SEND_PROJECT T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
+    export HOME="$home"
+}
+
+follow() {
+    local chief="$1" thread="$2" name route="$REPO/scripts/telegram/chief-route.ts"
+    shift 2
+    [ "$CP_DIR" -ef "$HOME/.himmel/state/cp" ] || return 0
+    bash "$HERE/row.sh" chief "$thread" >/dev/null || printf 'chief-target: warning: the line still wakes the old thread; run: bash %q chief %q\n' "$HERE/row.sh" "$thread" >&2
+    for name in "$chief" "$thread"; do
+        case "$name" in *:*) continue ;; esac
+        bun "$route" t3-register "$name" "$thread" >/dev/null || printf 'chief-target: warning: Telegram does not know %s; run: bun %q t3-register %q %q\n' "$name" "$route" "$name" "$thread" >&2
+    done
+    for name in "$@"; do
+        case "$name" in *:*) continue ;; esac
+        bun "$route" t3-unregister "$name" >/dev/null || printf 'chief-target: warning: Telegram still knows %s; run: bun %q t3-unregister %q\n' "$name" "$route" "$name" >&2
+    done
+}
+
 do_register() {
     local chief="" nwo="" mode="" thread="" inbox="" doc="" manifest="" primary=0 succ_doc="" succ_tok=""
     while [ "$#" -gt 0 ]; do
@@ -173,6 +196,11 @@ do_register() {
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
     printf 'registered %s epoch=%s mode=%s state=%s press=%s\n' "$chief" "$epoch" "$mode" "$state" "$press"
     [ -z "$token_path" ] || printf 'token_file=%s\n' "$token_path"
+    [ "$mode" = t3 ] && [ "$primary" -eq 1 ] || return 0
+    local own=""
+    # shellcheck source=../../lib/go-gate.sh
+    . "$REPO/scripts/lib/go-gate.sh" && own="$(go_origin_slug "$REPO")" || own=""  # swallow-ok: an unknown repository moves neither the line nor Telegram
+    [ "$(printf '%s' "$own" | tr '[:upper:]' '[:lower:]')" != "$nwo" ] || follow "$chief" "$thread"
 }
 
 do_confirm() {
@@ -304,7 +332,7 @@ do_pass-on() {
         if (.threads | type) != "array" then "T3 gave no readable record of thread \($t)"
         else ([.threads[] | select(.threadId == $t)] | .[0]) as $r
             | if $r == null then "thread \($t) is unknown to T3"
-              elif $r.launchedFrom != $o then "thread \($t) was not launched by the thread of the primary chief"
+              elif $r.launchedFrom != $o and ($r.createdBy != "user" or $r.creationSource != "web") then "thread \($t) was not launched by the thread of the primary chief, and T3 does not show that the operator opened it"
               elif ($r | has("parentThreadId") and has("delegated") | not) then "T3 does not show whether thread \($t) has a parent"
               elif $r.parentThreadId != null or $r.delegated != false then "thread \($t) is a delegated or forked thread"
               elif $r.settled != false then "thread \($t) is settled, or T3 does not show that it is not"
@@ -331,6 +359,7 @@ do_pass-on() {
             registered_at: ($te | todateiso8601), registered_epoch: $te, press: $press, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
     printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/branch-owners.py" "$REPO"
+    follow "$chief" "$thread" "$old" "$old_thread"
 }
 
 branch_list() {
@@ -357,5 +386,6 @@ verb="${1:-}"
 shift
 case "$verb" in register|confirm|retire) ;; pass-on) [ ! -e "$LOCK" ] || { [ -f "$LOCK" ] && [ -r "$LOCK" ] && [ -w "$LOCK" ]; } || die 1 "the lock $LOCK cannot be opened; nothing written" ;; *) usage ;; esac
 mkdir -p "$CP_DIR" || die 1 "cannot create $CP_DIR"
+[ "$verb" != pass-on ] || fixed_places
 with_lock "$LOCK" "do_$verb" "$@" || exit $?
 [ "$verb" != register ] || branch_list "$@"

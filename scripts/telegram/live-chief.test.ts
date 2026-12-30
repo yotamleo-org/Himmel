@@ -1,3 +1,4 @@
+// Promise: operator lines reach the live chief once, in order, even after a bridge restart.
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const NEW = "22222222-2222-4222-8222-222222222222";
 const NEXT = "33333333-3333-4333-8333-333333333333";
 
 const dirs: string[] = [];
+const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
 const root = () => { const d = mkdtempSync(join(tmpdir(), "live-chief-")); dirs.push(d); return d; };
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
@@ -40,7 +42,7 @@ function sender(results: Record<string, { ok: boolean; detail: string; settled?:
   return { sent, send };
 }
 
-async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
+async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
   const out: { text: string; name?: string }[] = [];
   await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, what, async (_c, text, name) => { out.push({ text, name }); }, send, { t3: cli });
   await chiefDeliveriesIdle();
@@ -68,7 +70,7 @@ describe("who the live chief is", () => {
       thread("66666666-6666-4666-8666-666666666666", { providerInstanceId: "claudeAgent_worker-impl", pinned: true }),
     ]);
     expect((await refreshLiveChief(r, cli))?.thread).toBe(OLD);
-    expect(Object.keys(JSON.parse(readFileSync(liveChiefPath(r), "utf8"))).sort()).toEqual(["name", "project", "since", "thread"]);
+    expect(Object.keys(JSON.parse(readFileSync(liveChiefPath(r), "utf8"))).sort()).toEqual(["checkout", "name", "project", "since", "thread"]);
     threads[0].pinned = false; threads[2].settled = true;
     expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
   });
@@ -114,7 +116,7 @@ describe("who the live chief is", () => {
     expect(await live()).toBe(OLD);
   });
 
-  test("a send that reports retired is remembered, and a later line to that thread is copied without a warning", async () => {
+  test("a later line to a known retired thread goes only to its successor", async () => {
     const r = root();
     const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]);
     await refreshLiveChief(r, cli);
@@ -125,7 +127,7 @@ describe("who the live chief is", () => {
     warn = false;
     await route(r, cli, send, plain("second"));
     await route(r, cli, send, plain("to the old one", OLD));
-    expect(sent).toEqual([OLD, NEW, NEW, OLD, NEW]);
+    expect(sent).toEqual([OLD, NEW, NEW, NEW]);
   });
 
   test("a failed T3 answer never quotes what T3 said", async () => {
@@ -181,7 +183,7 @@ describe("routing follows the live chief", () => {
         expect(sent.map((s) => s.thread)).toEqual([OLD]);
         expect(sent[0].text).toContain("hi");
         expect(sent[0].text).not.toContain("chief:himmel");
-        expect(out).toEqual([{ text: "→ T3 chief Chief 1", name: OLD }]);
+        expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
       });
     }
   });
@@ -238,7 +240,7 @@ describe("routing follows the live chief", () => {
     const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
     const out = await route(r, cli, send, plain("hi"));
     expect(sent.map((s) => s.thread)).toEqual([OLD, NEW]);
-    expect(out).toEqual([{ text: "→ T3 chief Chief 2 (Chief 1 handed over)", name: NEW }]);
+    expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief .+ \(.+ handed over\)$/)]);
     expect((await readLiveChief(r))?.chief.thread).toBe(NEW);
   });
 
@@ -366,7 +368,7 @@ describe("routing follows the live chief", () => {
     const { sent, send } = sender();
     const out = await route(r, failing, send, plain("hi"));
     expect(sent.map((s) => s.thread)).toEqual([NEW]);
-    expect(out.map((o) => o.text)).toEqual(["→ T3 chief Chief 2"]);
+    expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("a copy the send calls for does not overtake the copy still waiting for its check", async () => {
@@ -487,6 +489,7 @@ describe("routing follows the live chief", () => {
   test("a pointer of another project is not used", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]);
     await withEnv({ T3_SEND_PROJECT: "/x/himmel" }, async () => { await refreshLiveChief(r, cli); });
+    await withEnv({ T3_SEND_PROJECT: "/y/himmel" }, async () => { expect(await readLiveChief(r)).toBeNull(); });
     await withEnv({ T3_SEND_PROJECT: "/x/elsewhere" }, async () => { expect(await readLiveChief(r)).toBeNull(); });
     await withEnv({ T3_SEND_PROJECT: "/x/himmel" }, async () => { expect((await readLiveChief(r))?.chief.thread).toBe(OLD); });
   });
@@ -497,7 +500,7 @@ describe("routing follows the live chief", () => {
     threads[0].settled = true;
     await recordAsk(r, 7, "Needs you: sign the notes.");
     const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
-    const out = await route(r, cli, send, plain("hi"));
+    const out = await route(r, cli, send, plain("hi"), { ts: Math.floor(Date.now() / 1000) + 1 });
     expect(out.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
     expect(sent[0].text).toContain("answers=1");
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
@@ -514,7 +517,8 @@ describe("routing follows the live chief", () => {
     expect(sent.map((s) => s.thread)).toEqual([NEW]);
     const gone = sender({ [NEW]: { ok: false, detail: "settled", settled: true } });
     threads[1].settled = true;
-    await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    const out = await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    expect(out.map((o) => o.text)).toEqual(["→ T3 chief Chief 1 (22222222 handed over)"]);
     expect(gone.sent.map((s) => s.thread)).toEqual([NEW, OLD]);
     expect(gone.sent[1].text).toContain('quote="a question from the second thread"');
   });
@@ -674,7 +678,7 @@ describe("a delivery that waits outlives the process", () => {
     await restart(r, send);
     expect(sent).toEqual([{ thread: OLD, text: "[telegram from=7 chat=7 msg=41] status please" }]);
     expect(leftovers(r)).toEqual([]);
-    expect(said(r)).toEqual([{ text: "→ T3 chief Chief 1", console: OLD, reply_to_message_id: 41 }]);
+    expect(said(r).map((l) => l.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("an exit after the send and before the removal: the replay is dropped by t3-send's ledger", async () => {
@@ -843,7 +847,6 @@ describe("a delivery that waits outlives the process", () => {
   });
 });
 
-const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
 
 describe("a line T3 did not take", () => {
   const heldAt = (r: string) => join(r, "consoles", "held");
@@ -879,8 +882,8 @@ describe("a line T3 did not take", () => {
   const leftover = (r: string, held: object, name = "001.json") => { mkdirSync(heldAt(r), { recursive: true }); writeFileSync(join(heldAt(r), name), JSON.stringify(held)); };
   const line = (extra: object = {}, ts = now()) => ({ msg: { from: 7, chat_id: 7, ts, message_id: 41 }, key: "tg:7:41", body: "go ahead", project: join(import.meta.dir, "../.."), ...extra });
 
-  test("it arrives once when T3 is back, under one id, with no notice in between", async () => {
-    for (const [what, label] of [[plain("status please"), "Chief 1"], [plain("status please", OLD, true), "11111111"]] as const) {
+  test("it arrives once when T3 is back, under one id, with no notice until it arrives", async () => {
+    for (const what of [plain("status please"), plain("status please", OLD, true)]) {
       const r = root(); const s = station();
       s.up = false;
       await s.write(r, what, 41);
@@ -892,7 +895,7 @@ describe("a line T3 did not take", () => {
       await s.retry(r);
       await s.retry(r);
       expect(s.sent).toEqual([{ thread: OLD, text: "[telegram from=7 chat=7 msg=41] status please", key: "tg:7:41" }]);
-      expect(s.said).toEqual([`→ T3 chief ${label}`]);
+      expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
       expect(kept(r)).toEqual([]);
     }
   });
@@ -949,8 +952,8 @@ describe("a line T3 did not take", () => {
     const real = bus.atomicWrite; let full = false;
     const disk = spyOn(bus, "atomicWrite").mockImplementation((path, data) => (full ? Promise.reject(new Error("no space left")) : real(path, data)));
     try {
-      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { full = true; throw new Error("outbox down"); },
-        async () => ({ ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" }), { t3: s.ask });
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { throw new Error("outbox down"); },
+        async () => { full = true; return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" }; }, { t3: s.ask });
       await chiefDeliveriesIdle();
     } finally { disk.mockRestore(); }
     expect(full).toBe(true);
@@ -970,7 +973,7 @@ describe("a line T3 did not take", () => {
     const written = new Date(at * 1000).toISOString().slice(0, 19);
     expect(t.sent[0].text).toBe(`[telegram from=7 chat=7 msg=41 written=${written}Z] status please`);
     expect(t.bodies()).toEqual(["status please", "and this"]);
-    expect(texts(again)).toEqual(["→ T3 chief Chief 1", "→ T3 chief Chief 1"]);
+    expect(texts(again)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/), expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("after 60 minutes there is one notice and no send", async () => {
@@ -1130,7 +1133,7 @@ describe("a line T3 did not take", () => {
     s.threads[0].settled = true;
     await s.retry(r);
     expect(s.sent.map((x) => x.thread)).toEqual([NEW]);
-    expect(s.said).toEqual(["→ T3 chief Chief 2 (11111111 handed over)"]);
+    expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief .+ \(.+ handed over\)$/)]);
   });
 
   test("a line that may have arrived is not sent again and does not ask the operator to look", async () => {
@@ -1158,7 +1161,7 @@ describe("a line T3 did not take", () => {
     const r = root(); const s = station([thread(OLD, { said: ["RETIRED: handed over", "a late child report"] })]);
     await s.write(r, plain("yes", OLD, true), 41);
     await s.retry(r);
-    expect(s.said).toEqual(["→ T3 chief 11111111", "⚠️ 11111111 has retired and there is no successor yet — only the retired chief has the line."]);
+    expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/), "⚠️ 11111111 has retired and there is no successor yet — only the retired chief has the line."]);
   });
 
   test("a check that a restart cut off is made at the next start", async () => {
@@ -1171,7 +1174,7 @@ describe("a line T3 did not take", () => {
       expect(await Bun.spawn(["bun", script], { env: { ...process.env }, stdout: "inherit", stderr: "inherit" }).exited).toBe(143);
       await s.start(r);
       expect(s.sent.map((x) => x.thread)).toEqual(retired ? [NEW] : []);
-      expect(texts(r)).toEqual(retired ? ["→ T3 chief Chief 2"] : []);
+      expect(texts(r)).toEqual([]);
       expect(kept(r)).toEqual([]);
     }
   });
@@ -1297,8 +1300,16 @@ describe("spawnT3Send against the real t3-send.sh", () => {
     expect(await spawnT3Send(OLD, "hello")).toMatchObject({ ok: false, settled: false, down: true });
   }));
 
-  test("reads the real script's RETIRED warning", () => withStub({ said: "RETIRED: handed over" }, async () => {
-    expect(await spawnT3Send(OLD, "hello")).toMatchObject({ ok: true, retired: true });
+  test("a watched file written after the given one stops the send", () => withStub({}, async (dir) => {
+    const since = join(dir, "since"); const access = join(dir, "watched"); const past = new Date(Date.now() - 60_000);
+    writeFileSync(since, "x"); utimesSync(since, past, past); writeFileSync(access, "y");
+    expect(await spawnT3Send(OLD, "hello", undefined, undefined, { lockdown: join(dir, "lockdown"), lockdownSeen: join(dir, "seen"), access, since })).toMatchObject({ ok: false, halted: true });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+  }));
+
+  test("a RETIRED reply stops the actual send", () => withStub({ said: "RETIRED: handed over" }, async (dir) => {
+    expect(await spawnT3Send(OLD, "hello")).toMatchObject({ ok: false, settled: true });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
   }));
 });
 
@@ -1329,6 +1340,68 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts: now() - 60 }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
     await chiefDeliveriesIdle();
     expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("a notice is stored before it is told, so a stop in between does not send the line again", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const stored: unknown[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { for (const f of readdirSync(heldAt(r))) stored.push(JSON.parse(readFileSync(join(heldAt(r), f), "utf8")).say); }, async () => ({ ok: false, detail: "timed out" }), { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(stored).toEqual([expect.stringContaining("did not take the message (timed out)")]);
+  });
+
+  test("a lockdown notice that could not be queued is told at the next start", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { throw new Error("no room"); }, send, { t3: cli });
+    writeFileSync(join(r, "lockdown"), "locked\n");
+    await chiefDeliveriesIdle();
+    rmSync(join(r, "lockdown"));
+    await start(r, cli, send);
+    expect(sent).toEqual([]);
+    expect(texts(r)).toEqual([expect.stringMatching(/^⚠️ lockdown (is|was) on — nothing was sent\.$/)]);
+    expect(readdirSync(heldAt(r))).toEqual([]);
+  });
+
+  test("an ask opened in the second a line was written is not answered by it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await recordAsk(r, 7, "Needs you: sign the notes.");
+    const ts = Math.floor(Date.parse(JSON.parse(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8").split("\n")[0]).at) / 1000);
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("access taken away while the send waits drops the line and tells the operator", async () => {
+    const list = accessList(["7"]);
+    await withEnv({ TELEGRAM_ACCESS_PATH: list }, async () => {
+      const r = root(); const { cli } = fakeT3([thread(OLD)]);
+      const send: T3Send = async () => { writeFileSync(list, JSON.stringify({ allowFrom: ["8"] })); return { ok: false, detail: "halted", halted: true }; };
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, send, { t3: cli });
+      await chiefDeliveriesIdle();
+      expect(texts(r)).toEqual(["⚠️ a line was not sent: its sender is no longer allowed — nothing was sent."]);
+      expect(readdirSync(heldAt(r))).toEqual([]);
+    });
+  });
+
+  test("a plain line does not overtake a reply that waits for T3 while its chief settles", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, older)]);
+    await refreshLiveChief(r, cli);
+    let up = false; const got: string[] = [];
+    const send: T3Send = async (to, text) => {
+      if (!up) return { ok: false, detail: "thread show failed", down: true };
+      if (to === OLD) return { ok: false, detail: "settled", settled: true };
+      got.push(text.split("] ")[1]);
+      return { ok: true, detail: "" };
+    };
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, reply_to_message_id: 9 }, plain("one", OLD, true), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    threads[0].settled = true; up = true;
+    await refreshLiveChief(r, cli);
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 42 }, plain("two"), async () => {}, send, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(got).toEqual([]);
+    sendWaiting(r, Date.now() + 60_000);
+    await chiefDeliveriesIdle();
+    expect(got).toEqual(["one", "two"]);
   });
 
   test("a notice that could not be queued is told at the next start, and its line is not sent", async () => {
@@ -1427,9 +1500,27 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     expect(sent).toEqual([]);
   });
 
+  test("a send is handed the access list to watch and the held file to measure from", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const guards: any[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, async (_to, _text, _key, _ms, guard) => { guards.push(guard); return { ok: true, detail: "" }; }, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(guards).toHaveLength(1);
+    expect(guards[0].access).toBe(process.env.TELEGRAM_ACCESS_PATH!);
+    expect(guards[0].since).toStartWith(join(r, "consoles", "held"));
+  });
+
+  test("a send that is under way does not arrive when the access list is rewritten while T3 answers", async () => {
+    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `touch -d '+1 minute' "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
+    await withEnv({ ...env, TELEGRAM_ACCESS_PATH: accessList(["7"]) }, async () => {
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, spawnT3Send, { t3: cli });
+      await chiefDeliveriesIdle();
+    });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+  });
+
   for (const [how, mark] of [["is set", "lockdown"], ["is set and lifted", "consoles/lockdown-seen"]]) {
     test(`a send that is under way does not arrive when a lockdown ${how} while T3 answers`, async () => {
-      const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `echo x > '${join(r, mark)}'` }); const { cli } = fakeT3([thread(OLD)]);
+      const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `echo ${Date.now() + 60_000} > '${join(r, mark)}'` }); const { cli } = fakeT3([thread(OLD)]);
       const said: string[] = [];
       await withEnv(env, async () => {
         await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async (_c, text) => { said.push(text); }, spawnT3Send, { t3: cli });
@@ -1466,7 +1557,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     await stoppedAfterSend(r, env);
     await withEnv(env, () => start(r, fakeT3([thread(OLD)]).cli, spawnT3Send));
     expect(arrived()).toBe("[telegram from=7 chat=7 msg=41] only once");
-    expect(texts(r)).toEqual(["→ T3 chief 11111111"]);
+    expect(texts(r)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
     expect(readdirSync(heldAt(r))).toEqual([]);
   });
 

@@ -127,7 +127,7 @@ top-level thread of this project on a chief profile, pinned first, newest next,
 skipping one that has replied `RETIRED`. Pinning picks between two chiefs, but a
 retired one stays retired, pinned or not, until its thread is settled (kept in
 `consoles/retired-chiefs.json`). The answer is kept in `<bridge root>/consoles/live-chief.json`
-(`{project, thread, name, since}`) and refreshed behind your messages, because
+(`{project, checkout, thread, name, since}`) and refreshed behind your messages, because
 T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
 
 With no Konsole chief armed, `/chief <text>`, `/chief chief:<project> <text>`,
@@ -158,8 +158,7 @@ A line that arrives more than a minute after you wrote it also carries
   lifted; you get one line for each.
 - **T3 is down:** a line that T3 did not take waits and is tried again about
   every 15 seconds, for up to 60 minutes from the time you wrote it. You hear
-  nothing in between. If T3 is back in time you get the usual confirmation;
-  otherwise you get one notice and the line is not sent. The lines of one thread
+  nothing unless the line fails. If the time runs out you get one notice. The lines of one thread
   arrive in the order you wrote them. While T3 cannot say who the live chief is,
   later lines wait behind a line that needs that answer. A send that hangs holds
   back the lines of its own thread, and also later lines to the current chief in
@@ -169,9 +168,10 @@ A line that arrives more than a minute after you wrote it also carries
   not sent and you are told, and while the list is empty or unreadable the line
   waits. A line that T3 has not refused and that goes stale while it is queued is
   not sent.
-- **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
-  queued if the chief is busy). With no live chief you get one line saying
-  nothing was sent, and an open ask stays open. A send that times out says it may
+- **Delivery:** T3 starts a turn or queues one if the chief is busy. Once T3 took
+  the line you get `→ T3 chief <name>`, with `(<old name> handed over)` when it
+  went to a successor; a copy to a successor is not announced. With no live chief
+  you get one line saying nothing was sent, and an open ask stays open. A send that times out says it may
   have arrived; the bridge does not send that line again. `/chiefs` says that T3
   did not answer. A station with no `t3` program behaves as
   if there were no T3 chief.
@@ -191,6 +191,8 @@ A line that arrives more than a minute after you wrote it also carries
   line from you, `chief-route.ts reply "<words>"` is enough: it goes to that
   chat, under your last line (one still being sent counts), as a chief reply.
   Words that are only a number are read as a chat id, so name the chat for them.
+  When unmarked lines came from more than one chat, it sends nothing and asks for
+  the chat.
 - **Read, nothing to add:** inside the thread,
   `bun scripts/telegram/chief-route.ts ack <message_id>` marks that message of
   yours with 👍 and sends no text (if Telegram refuses the reaction, the bridge

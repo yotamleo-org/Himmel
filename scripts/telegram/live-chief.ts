@@ -12,7 +12,7 @@ export const T3_THREAD_ID = new RegExp(`^(?=.{1,512}$)(?:${UUID}|mcp:(?:${UUID}|
 const CHIEF_PROFILE = /(^|_)chief$/;
 const T3_CLI_KILL_MS = 90_000;
 
-export type LiveChief = { project: string; thread: string; name: string; since: string };
+export type LiveChief = { project: string; checkout: string; thread: string; name: string; since: string };
 export type T3Cli = (args: string[]) => Promise<string>;
 
 export const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
@@ -80,7 +80,7 @@ export async function readLiveChief(root: string): Promise<{ chief: LiveChief; a
   try {
     const file = liveChiefPath(root);
     const chief = JSON.parse(await readFile(file, "utf8"));
-    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.project !== projectName() || readRetired(root).has(chief.thread)) return null;
+    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.checkout !== projectPath() || chief.project !== projectName() || readRetired(root).has(chief.thread)) return null;
     return { chief, ageMs: Date.now() - (await stat(file)).mtimeMs };
   } catch { return null; }
 }
@@ -124,7 +124,7 @@ async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<Liv
       if ((await readList()).some((x) => x?.threadId === t.threadId && x.settled !== true)) throw e;
       continue;
     }
-    found ??= { project: projectName(), thread: t.threadId, name: String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8) };
+    found ??= { project: basename(project).toLowerCase(), checkout: project, thread: t.threadId, name: String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8) };
   }
   return found;
 }
