@@ -151,7 +151,7 @@ test("three areas hold every page, and each opens its first one", async ({ page 
     await expect(page.locator("#pages [data-open-area]")).toHaveText(["Status", "Configuration", "Telemetry"]);
     for (const id of ["board", "shift", "report"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
     const pages = await pagesByArea(page);
-    expect(pages.status).toEqual(["status", "board"]);
+    expect(pages.status).toEqual(["status", "board", "judges"]);
     expect(pages.configuration).toEqual(["config", "agentsetup"]);
     expect(pages.telemetry).toEqual(expect.arrayContaining(["shift", "report", "fleet", "health"]));
     const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
