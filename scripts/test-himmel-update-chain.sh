@@ -246,7 +246,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[29/29\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[28/28\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"

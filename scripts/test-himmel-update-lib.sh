@@ -143,6 +143,16 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" STEERING_CULL_RUNNER_DIR="$tmp/cad-steer
 check "stale steering-cull cadence nudged (message)" "steering-cull-cadence runners are STALE" "$out"
 check "stale steering-cull cadence nudged (rearm hint)" "bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir" "$out"
 
+mkdir -p "$tmp/cad-clip-stale" "$tmp/clip-rearm/scripts/luna"
+printf '#!/usr/bin/env bash\necho old\n' > "$tmp/cad-clip-stale/clip-relevance-cadence.sh"
+printf '#!/usr/bin/env bash\ntouch %q\n' "$tmp/clip-arm-called" > "$tmp/clip-rearm/scripts/luna/clip-relevance-cadence.sh"
+out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" CLIP_RELEVANCE_RUNNER_DIR="$tmp/cad-clip-stale" \
+  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" \
+  HIMMEL_REARM_ROOT="$tmp/clip-rearm" report_cadence_stale apply 2>&1)
+check "stale clip-relevance cadence nudged (message)" "clip-relevance-cadence runners are STALE" "$out"
+check "stale clip-relevance cadence nudged (rearm hint)" "bash scripts/luna/clip-relevance-cadence.sh arm --force" "$out"
+if [ -e "$tmp/clip-arm-called" ]; then echo "FAIL: update ran clip-relevance arm"; fail=1; fi
+
 mkdir -p "$tmp/cad-malformed"
 printf '#!/bin/sh\n# himmel-cadence-runner-format:\necho bad\n' > "$tmp/cad-malformed/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-malformed" \
@@ -197,7 +207,7 @@ if [ ! -s "$rr/arm.log" ]; then echo "ok: unreadable pipeline settings are not a
 rrp="$tmp/rr-pipeline-full"; mkdir -p "$rrp"
 stampP="$((CADENCE_RUNNER_FORMAT_VERSION - 1))"
 # shellcheck disable=SC2016  # fixture runner text stays literal
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n    cd /v/my-vault || { echo x; }\n    _nightly_step nightly-feeds /t/feed.mjs --vault /v/my-vault --cap 3\n_rc=0; /bin/claude --model m-harvest --permission-mode acceptEdits x ig-media-enrich\\ --limit\\ 7\\ --include-evidence.\\ The\n' "$stampP" > "$rrp/pipeline-harvest.sh"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n    cd /v/my-vault || { echo x; }\n    _nightly_step nightly-feeds /t/feed.mjs --vault /v/my-vault --cap 3\n_rc=0; /bin/claude --model m-harvest --permission-mode acceptEdits x ig-media-enrich\\ --limit\\ 7\\ --include-evidence.\\ Then\\ run\\ /x-media-enrich\\ --limit\\ 8\\ --include-evidence\n' "$stampP" > "$rrp/pipeline-harvest.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n_nightly_step nightly-promote /t/p.mjs /v/my-vault --apply --limit 9 --no-telegram-digest\n_nightly_step nightly-actions /t/a.mjs --vault /v/my-vault --apply --limit 4\n_rc=0; /bin/claude --model m-synth --permission-mode acceptEdits x\n' "$stampP" > "$rrp/pipeline-synthesize.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n_rc=0; /bin/claude --model m-health --permission-mode acceptEdits x\n' "$stampP" > "$rrp/pipeline-health.sh"
 mkdir -p "$tmp/rr-crons"
@@ -207,8 +217,26 @@ out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab" PIPELINE_BAT_DIR="$rrp" HIMMEL_RE
   UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "stale armed pipeline cadence is re-armed (one line)" "pipeline-cadence runners were STALE" "$out"
 check "pipeline re-armed with its own non-default settings, zero-padded 08/09 intact" \
-  "luna/pipeline-cadence arm --force --fetch-health-time 01:45 --harvest-time 09:00 --synth-time 08:08 --health-day WED --health-time 09:30 --harvest-model m-harvest --synth-model m-synth --health-model m-health --feed-cap 3 --promote-limit 9 --actions-limit 4 --ig-limit 7 --vault /v/my-vault" "$(cat "$rr/arm.log")"
+  "luna/pipeline-cadence arm --force --fetch-health-time 01:45 --harvest-time 09:00 --synth-time 08:08 --health-day WED --health-time 09:30 --harvest-model m-harvest --synth-model m-synth --health-model m-health --feed-cap 3 --promote-limit 9 --actions-limit 4 --ig-limit 7 --x-media-limit 8 --vault /v/my-vault" "$(cat "$rr/arm.log")"
 if [ "$(wc -l < "$rr/arm.log")" -eq 1 ]; then echo "ok: unarmed graphmap/qmd/others were not armed"; else echo "FAIL: apply armed an unarmed cadence"; cat "$rr/arm.log"; fail=1; fi
+sed '/ # HIMMEL-Pipeline-/s/^/#2520# /' "$tmp/rr-crons/crontab" > "$tmp/rr-crons/paused"; chmod +x "$tmp/rr-crons/paused"
+: > "$rr/arm.log"
+out=$(PIPELINE_CRONTAB="$tmp/rr-crons/paused" rr_env report_cadence_stale apply 2>&1)
+check "stale job warns before reactivating a paused schedule" "paused on purpose in the crontab" "$out"
+if [ -s "$rr/arm.log" ]; then echo "FAIL: a paused cadence was re-armed"; fail=1; fi
+synth_rearm() {
+  local f
+  for f in harvest synthesize health; do
+    sed "s/^\(# himmel-cadence-runner-format:\).*/\1 $1/" "$rrp/pipeline-$f.sh" > "$tmp/rr-synth.tmp" && cat "$tmp/rr-synth.tmp" > "$rrp/pipeline-$f.sh"
+  done
+  printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 02 * * * /x/h.sh # HIMMEL-Pipeline-Harvest\n%s * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n00 04 * * 0 /x/l.sh # HIMMEL-Pipeline-Health\nEOT\n' "$2" > "$tmp/rr-crons/crontab-synth"
+  chmod +x "$tmp/rr-crons/crontab-synth"
+  PIPELINE_CRONTAB="$tmp/rr-crons/crontab-synth" _pipeline_rearm_args "$rrp" | grep -A1 -x -- --synth-time | tail -1
+}
+check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 34 '00 03')"
+check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 33 '00 03' 2>"$tmp/synth-warning")"
+check "old schedule migration explains how to restore a deliberate 03:00" "03:00 to 03:05.*--synth-time 03:00" "$(cat "$tmp/synth-warning")"
+check "synthesize at an operator-chosen 03:45 is kept" "^03:45$" "$(synth_rearm 30 '45 03')"
 mkdir -p "$tmp/rr-qmd" "$tmp/rr-up" "$tmp/rr-gc"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-qmd/qmd-reindex.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-up/upstream-watch.sh"

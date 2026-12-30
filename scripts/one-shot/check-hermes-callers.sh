@@ -7,7 +7,7 @@ records='^(CHANGELOG\.md|docs/(decisions|release)/[^:]*|docs/migration/renamed-i
 rule_files='^(scripts/lib/approved-user-scope\.json|scripts/lib/user-scope-filter\.test\.mjs|scripts/setup/(test-)?remove-user-scope-wide-rules\.sh|scripts/test-claude-lane-user-scope\.sh):'
 rule="Bash\\(bash [^ ]*scripts/$name/dispatch-trusted\\.sh:\\*\\)"
 fixture="^(scripts/graphify/test-harden-graph\\.sh:[0-9]+:.*\"source_file\": \"scripts/$name/SOUL\\.md\"|scripts/evidence/drivers/himmel/12943\\.sh:[0-9]+:(left=.*find scripts/$name -type f|.*fail .scripts/$name still has files))"
-review="^(scripts/cr/triviality-gate\\.sh:[0-9]+: +scripts/cr/\\*\\|scripts/$name/\\*\\|scripts/lanes/\\*\\) return 0 ;;|scripts/ci/ci-trust-paths\\.txt:[0-9]+:\\^scripts/$name/invoke\\\\\\.sh\\$|scripts/cr/test-triviality-gate\\.sh:[0-9]+:${name}_one=\"diff --git a/scripts/$name/invoke\\.sh b/scripts/$name/invoke\\.sh|scripts/lib/review-paths\\.tsv:[0-9]+:scripts/$name/(invoke|egress-gate)\\.sh|scripts/handover/test-take-back\\.sh:[0-9]+:refused_case ${name}(guard|prog) [^ ]+ [a-z]+)\$"
+review="^(scripts/cr/triviality-gate\\.sh:[0-9]+: +scripts/cr/\\*\\|scripts/$name/\\*\\|scripts/lanes/\\*\\) return 0 ;;|scripts/ci/ci-trust-paths\\.txt:[0-9]+:\\^scripts/$name/invoke\\\\\\.sh\\$|scripts/cr/test-triviality-gate\\.sh:[0-9]+:${name}_one=\"diff --git a/scripts/$name/invoke\\.sh b/scripts/$name/invoke\\.sh|scripts/handover/test-take-back\\.sh:[0-9]+:refused_case ${name}(guard|prog) [^ ]+ [a-z]+)\$"
 scan() {
     grep -vE "$records" | grep -vE "$fixture" | grep -vE "$review" | grep -vE "$rule_files.*$rule"
 }
@@ -24,7 +24,7 @@ if [ -n "$live" ]; then
 else
     echo "PASS: only records, the approved user rule and the review rows name a removed path"
 fi
-if [ "$(printf '%s\n' "$hits" | grep -cE "$review")" = 7 ]; then
+if [ "$(printf '%s\n' "$hits" | grep -cE "$review")" = 5 ]; then
     echo "PASS: the review rows of the removed folder are kept"
 else
     echo "FAIL: a review row of the removed folder is lost"
