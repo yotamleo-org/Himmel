@@ -201,7 +201,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
   `#/workflow` (the development graph and its guided walkthroughs,
-  the same graph as the docs page), `#/cost` (**Claude cost by phase, at list prices** shows the day's Claude costs,
+  the same graph as the docs page), `#/cost` (Cost by phase: the day's dollars with how they were got,
   then each phase of the work and the parts it is made of. A phase row opens to its parts, each with its
   dollars, its share of the phase and a bar; every figure says whether it is counted (read from a ledger or
   the session's own usage), derived (a counted total split by the last tool a call read) or has no price
