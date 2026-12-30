@@ -270,6 +270,25 @@ _gu_strip_heredocs() {
     GU_NOHD=${out%$'\n'}
 }
 
+# Judge the command behind the rtk wrapper: at a command start its word, options and run step are
+# dropped and its file-reading steps count as cat. Sets GU_NO_RTK. Text replacement only.
+guard_drop_rtk() {
+    local s=$1 re start step
+    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else)[[:space:]])'
+    start+='[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+    re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$))?"
+    while [[ $s == *rtk* && $s =~ $re ]]; do
+        case ${BASH_REMATCH[10]} in
+            run) if [[ ${s#*"${BASH_REMATCH[0]}"} == -c* ]]; then step='sh '; else step='sh -c '; fi ;;
+            read | smart | json | log) step='cat ' ;;
+            *) step='' ;;
+        esac
+        s=${s/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}$step"}
+    done
+    # shellcheck disable=SC2034 # the caller reads it
+    GU_NO_RTK=$s
+}
+
 guard_unwrap() {
     local hook=$1 cmd=$2 depth=${GUARD_UNWRAP_DEPTH:-0} s k w e sep render='' seg child first
     local trigger=0 nl=$'\n' err rc cwd_env xrender='' xseg vs='' xkept=${GUARD_UNWRAP_XKEPT:-0} ci=0 noskip
