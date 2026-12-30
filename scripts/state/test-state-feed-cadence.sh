@@ -313,6 +313,9 @@ check "with room on the disks and in memory and no failed backup nothing is rais
 room STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.low" STUB_FAILED=drive-backup.service
 check "a full disk, full memory and a failed backup job are each an alert" 'grep -q "disk-full / is .* % full" "$CADENCE_ALERT_FILE" && grep -q "memory-full only 3 % of the memory is free" "$CADENCE_ALERT_FILE" && grep -q "backup-failed a backup job failed: drive-backup.service" "$CADENCE_ALERT_FILE"'
 
+room -u TMPDIR STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.ok"
+check "the system's scratch folder is looked at without TMPDIR too" 'grep -qF "$(env -u TMPDIR node -p "require(\"os\").tmpdir()") is " "$CADENCE_ALERT_FILE"'
+
 printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/room/systemctl"
 : >"$CADENCE_ALERT_FILE"
 PATH="$TMP/room:$PATH" STATE_FEED_MEMINFO="$TMP/none" STATE_FEED_DISK_LIMIT=101 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >"$TMP/unread.out" 2>&1

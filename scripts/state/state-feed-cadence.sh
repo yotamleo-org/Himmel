@@ -292,11 +292,11 @@ room() {
 }
 
 check_room() {
-    local dir used disk="" unread="" memory units unit list="$STATE_DIR/failed-backups"
-    for dir in / "$HOME" "${TMPDIR:-$HOME}"; do
+    local dir used disk="" unread="" scratch memory units unit list="$STATE_DIR/failed-backups"
+    scratch="$(node -p 'require("os").tmpdir()')" || unread='?'
+    for dir in / "$HOME" ${scratch:+"$scratch"}; do
         used="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')"
         case "$used" in '' | *[!0-9]*) unread='?'; continue ;; esac
-        case ", $disk" in *", $dir is "*) continue ;; esac
         [ "$used" -lt "${STATE_FEED_DISK_LIMIT:-95}" ] || disk="${disk:+$disk, }$dir is $used % full"
     done
     memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (!t || a == "") printf "?"; else if (a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)" || memory='?'

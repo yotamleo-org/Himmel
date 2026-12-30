@@ -54,6 +54,9 @@ assert_eq "C4 another cadence kind goes to Telegram even with a chief live" "0 0
 rc="$(chief_case cadence:vault-stall-repair "$CHIEF_LINE" "vault-stall REPAIRED: x")"
 assert_eq "C5 a stall repair goes to the live chief" \
     "0 1 X-chief|vault-stall REPAIRED: x 0" "$rc $(count "$TMP/inbox.log") $(cat "$TMP/inbox.log") $(count "$TMP/sent.log")"
+rc="$(chief_case cadence:for-you "$CHIEF_LINE" "msg five")"
+assert_eq "C11 a stall that is kept as an alert row goes to the live chief too" \
+    "0 1 X-chief|msg five 0" "$rc $(count "$TMP/inbox.log") $(cat "$TMP/inbox.log") $(count "$TMP/sent.log")"
 rc=0
 bash "$SINK" 2>/dev/null || rc=$?
 assert_eq "C6 empty message: rejected (2)" "2" "$rc"
