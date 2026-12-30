@@ -45,7 +45,7 @@ const hold = (n: number, kind: string) => ({ ticket: `PROJ-${n}`, kind, reviewBy
 const env = { HOME: w, HIMMEL_DENIAL_ACK_DIR: `${w}/acks`, TICKET_STATUS_STATE_DIR: `${w}/state` };
 const jira = { issues: new Map([1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => [`PROJ-${k}`, issue(k, k === 6 || k === 7)])), versions: [{ n: "v1", rel: false, date: "" }], current: "v1" };
 const none = { git: null, t3: [], workers: {}, promises: null, github: null, slug: "o/n", jira };
-const empty = { enabled: true, lastIngest: null, tickets: [], queue: [], openSubtasks: new Map(), partial: new Set(), gone: [] };
+const empty = { enabled: true, lastIngest: null, tickets: [], queue: [], openSubtasks: new Map(), partial: new Set(), rows: [], gone: [] };
 const there = { ...none, sources: src("ok"), specsRead: true, waits: readWaits(env, `${w}/git`),
   db: { ...empty, holds: [hold(1, "gate"), hold(2, "file-collision")], prs: [pr(8), pr(9)], parked: [{ repo: "o/n", name: "8" }], signed: [{ pr: 9, head: "h1" }] },
   questions: [{ actor: "operator", source: "unsigned spec", key: "PROJ-3", title: "", ctx: "", act: "" }], owed: [{ id: "v1", kind: "proof", key: "PROJ-5", actor: "chief", action: "validate-proof", text: "" }] };
