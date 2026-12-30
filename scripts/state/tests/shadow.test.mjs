@@ -85,7 +85,7 @@ function cliAsync(w, args, env = {}) {
     let o = '', e = '';
     proc.stdout.on('data', (d) => { o += d; });
     proc.stderr.on('data', (d) => { e += d; });
-    proc.on('exit', (code, sig) => res({ status: code, signal: sig, stdout: o, stderr: e }));
+    proc.on('close', (code, sig) => res({ status: code, signal: sig, stdout: o, stderr: e }));
   }) };
 }
 const json = (r) => { assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout.trim().split('\n').at(-1)); };

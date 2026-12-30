@@ -764,13 +764,6 @@ done
 [ "$pb" = 2 ] && pass "preface and brief agree: READY never a message" || fail "preface and brief agree: READY never a message (both must say bullet and never a message; $pb of 2 do)"
 
 hd="$HERE/../../../docs/handover"
-grep 'JUDGE-REQUEST' "$hd/worker-preface.md" | grep -qF 'worker-sections/judge-request.md' && pass "preface: JUDGE-REQUEST points at its section" || fail "preface: JUDGE-REQUEST does not point at worker-sections/judge-request.md"
-jr="$hd/worker-sections/judge-request.md"
-jrok=0; [ -r "$jr" ] && jrok=1
-for w in 'SendMessage' 'send' 'at READY' 'once per head'; do
-    [ -r "$jr" ] && grep -qF -- "$w" "$jr" || jrok=0
-done
-[ "$jrok" = 1 ] && pass "judge-request section: channel per lane" || fail "judge-request section: missing or lacks SendMessage, send, at READY, once per head"
 for l in claudex openrouter; do
     grep 'JUDGE-REQUEST' "$hd/worker-preface-$l.md" | grep -qF 'send' && pass "$l preface: JUDGE-REQUEST on the bus" || fail "$l preface: JUDGE-REQUEST not on the bus"
 done

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, OLD_ROOT, PLUGIN, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
+import { ROOT, OLD_ROOT, PLUGIN, SHIPPED, chainOf, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
 
 const { assertWindowsFit } = await import('./wire-plugin-hook-bash.mjs');
 
@@ -91,6 +91,11 @@ const table = [];
 test('every guard before a shell command has a case, in the order readiness first', () => {
   assert.deepEqual(PRE.members.map((m) => m.name).sort(), Object.keys(PRE_CASES).sort());
   assert.equal(PRE.members[0].name, 'guard-readiness-tools');
+});
+test('the shipped chain is a part of the chain tested here, with the same options', () => {
+  const shipped = chainOf(SHIPPED, 'PreToolUse').members;
+  assert.ok(shipped.length > 1);
+  assert.deepEqual(shipped.filter((m) => !PRE.members.some((o) => o.text === m.text)), []);
 });
 for (const { name } of PRE.members) {
   test(`before: ${name}: the chain refuses and passes like its own entry, and a reason given only as JSON is on stderr too`, async () => {
