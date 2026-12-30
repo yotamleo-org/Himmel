@@ -236,7 +236,7 @@ func (m model) word(node *syntax.Word) *Word {
 	if node == nil {
 		return nil
 	}
-	w := &Word{Subs: [][]Statement{}}
+	w := m.bare(node)
 	for n := range syntax.Preorder(node) {
 		switch p := n.(type) {
 		case *syntax.CmdSubst:
@@ -245,6 +245,12 @@ func (m model) word(node *syntax.Word) *Word {
 			w.Subs = append(w.Subs, m.statements(p.Stmts))
 		}
 	}
+	return w
+}
+
+// bare is word without the statements of its substitutions.
+func (m model) bare(node *syntax.Word) *Word {
+	w := &Word{Subs: [][]Statement{}}
 	var raw, enc strings.Builder
 	segs := m.parts(&raw, node.Parts, false)
 	w.Raw = raw.String()

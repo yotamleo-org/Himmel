@@ -120,7 +120,7 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 	}
 	var helpers chain.Helpers
 	defer helpers.Stop()
-	in := guards.Input{Payload: r.call.Member, Env: memberEnv(r.env, *m), Dir: dir, Root: r.opts.Project, Script: m.script, Output: helpers.Output}
+	in := guards.Input{Payload: r.call.Member, Env: memberEnv(r.env, *m), Dir: dir, Root: r.opts.Project, Script: m.script, Output: helpers.Output, Shared: &r.shared}
 	done := make(chan inGo, 1)
 	go func() {
 		var a inGo

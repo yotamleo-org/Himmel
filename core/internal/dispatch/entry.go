@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,10 +16,13 @@ import (
 	"himmel/core/internal/safefs"
 )
 
-// Ran is a check that was started; Fault says that it gave no answer.
+// Ran is a row of the entry's list: a check that was started, or with Left one
+// that its trigger left out. A left-out row keeps its place, because the caller
+// compares the whole list of the index. Fault says that a check gave no answer.
 type Ran struct {
 	Name  string
 	Fault bool
+	Left  bool
 }
 
 type Entry struct {
@@ -76,6 +80,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var e Entry
 	var said held
 	var fault error
+	var command parsed
+	sure := false
+	if slices.ContainsFunc(members, func(m member) bool { return m.index.When != nil }) {
+		command, sure = r.parsedCommand()
+	}
 	for i := range members {
 		m := &members[i]
 		if fault != nil && m.base == grantCheck {
@@ -85,6 +94,10 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			if err := r.lookForApproval(); err != nil {
 				return Entry{}, err
 			}
+		}
+		if sure && m.index.When != nil && !m.index.When.matches(command) && r.ported(m.base) {
+			e.Ran = append(e.Ran, Ran{Name: m.base, Left: true})
+			continue
 		}
 		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
