@@ -1140,7 +1140,14 @@ scan_rules() {
     if [ -n "$has" ]; then git -C "$1" show "$2:.gitleaks.toml"; else printf '[extend]\nuseDefault = true\n'; fi >"$SCRATCH/rules.toml"
 }
 
-scan_words() { printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH"; }
+scan_run() {
+    local out rc=0
+    out=$(gitleaks "$1" --no-color "${@:2}" 2>&1) || rc=$?
+    printf '%s\n' "$out"
+    [ "$rc" = 0 ] && ! grep -Eq ' ERR | WRN skipping' <<<"$out"
+}
+
+scan_words() { printf '%s\n' "$@" | scan_run stdin --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH"; }
 
 IFS= read -r -d '' REST_PY <<'PY' || true
 import hashlib, io, os, sys, tarfile
@@ -1206,7 +1213,7 @@ scan_rest() (
     for dir in "$out"/*; do
         [ -d "$dir" ] || return 0
         [ ! -f "$dir/.gitleaksignore" ] || mv "$dir/.gitleaksignore" "$dir/$SCAN_HEAD.ignorelist" || return 1
-        cd "$dir" && gitleaks dir --redact --no-banner --max-archive-depth 2 --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" . || return 1
+        cd "$dir" && scan_run dir --redact --no-banner --max-archive-depth 2 --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" . || return 1
     done
 )
 
@@ -1269,7 +1276,7 @@ instabox_scan_once() (
     want=$(tr -cd '\0' <"$SCRATCH/differ" | wc -c)
     [ "$(find "$SCRATCH/tree" -type f -print0 | tr -cd '\0' | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
+    cd "$SCRATCH/tree" && scan_run "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
     [ -z "$mark" ] || : >"$mark"
 )
 
@@ -1341,7 +1348,7 @@ payload_is_head() {
 instabox_payload() {
     local objects
     objects=$(git rev-parse --path-format=absolute --git-path objects) || return 1
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" || return 1
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" scan_run git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" || return 1
     scan_rest "$SCRATCH/payload"
 }
 

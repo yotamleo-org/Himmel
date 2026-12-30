@@ -3028,7 +3028,8 @@ POLICY
     printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
     printf '%s=%s\n' head "$unpublished" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' \
-        'if [ "$1" = dir ] && [ -f "${!#}/a.txt" ]; then cat "${!#}/a.txt" >"$HOME/scanned"; [ ! -f "$HOME/hit" ]; fi' >"$CASE/bin/gitleaks"
+        'if [ "$1" = dir ] && [ -f "${!#}/a.txt" ]; then cat "${!#}/a.txt" >"$HOME/scanned"; [ ! -f "$HOME/hit" ]; fi' \
+        'if [ "$1" = git ] && [ -f "$HOME/unread" ]; then echo "1:00PM ERR [git] fatal: Invalid revision range" >&2; fi' >"$CASE/bin/gitleaks"
     fake '.activeSandboxes = 0 | .nextStartDollars = 1'
     (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
     rc=$?
@@ -3056,6 +3057,12 @@ POLICY
     check "unpublished upload: a finding ends the start" rc_is 125
     check "unpublished upload: a finding: reason" said "start refused: gitleaks hit"
     rm "$CASE/home/hit"
+    touch "$CASE/home/unread"
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: commits that could not be read end the start" rc_is 125
+    check "unpublished upload: commits that could not be read: reason" said "start refused: gitleaks hit or scan failed"
+    rm "$CASE/home/unread"
     check "unpublished upload: only one eligible start" test "$(grep -c '^create ' "$F/second")" = 7
     fake '.nextStartDollars = 0'
     jq '.machines = 3' "$F/free" >"$F/usage"
@@ -3474,10 +3481,14 @@ one_answer() {
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
     PATH="$CASE/bin:$PATH" payload -- true
     refused_early "archive"
-    for why in error missing; do
+    for why in error missing skipped unread; do
         new_case "answer-$why"
         printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || exit 126' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
-        [ "$why" = error ] || printf '%s\n' '#!/usr/bin/env bash' 'exit 127' >"$CASE/bin/gitleaks"
+        case "$why" in
+            missing) printf '%s\n' '#!/usr/bin/env bash' 'exit 127' >"$CASE/bin/gitleaks" ;;
+            skipped) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || echo "1:00PM WRN skipping file: permission denied path=x" >&2' >"$CASE/bin/gitleaks" ;;
+            unread) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || echo "1:00PM ERR error=\"stderr is not empty\"" >&2' >"$CASE/bin/gitleaks" ;;
+        esac
         PATH="$CASE/bin:$PATH" run -- true
         refused_early "scan $why"
     done
