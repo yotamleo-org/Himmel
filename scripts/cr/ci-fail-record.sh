@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cr/ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
 # Append the CI failure ledger rows for a red at a PR head: one `fail` row per
-# impacted suite whose manifest `ran` line is nonzero in each named run, and a `round`
+# impacted suite (`unselected` for any other) whose manifest `ran` line is nonzero in each named run, and a `round`
 # row for every earlier failed head of that PR. The run's shell shard manifests and
 # its JS suite manifests are downloaded apart, so a JS red in a run with no shell
 # artifact still gets its row. check-ci.sh calls it the moment a red is known (the
@@ -26,6 +26,9 @@ case "$pr" in ''|*[!0-9]*) usage ;; esac
 for r in "$@"; do case "$r" in ''|*[!0-9]*) usage ;; esac; done
 
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/git-clean.sh
+. "$here/../lib/git-clean.sh" || exit 0
+git_env_scrub
 ledger="${READY_CHECK_FAIL_LEDGER:-${HOME:-/tmp}/.himmel/state/suite-evidence/ci-failures.jsonl}"
 js_art='js-suite-manifest-*'
 js_file='manifest-js-*.txt'
@@ -49,11 +52,24 @@ add() {
 
 n=0
 if [ $# -gt 0 ]; then
+    selected=0
     if [ -n "${CI_FAIL_RECORD_IMPACTED:-}" ]; then
-        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null || : > "$d/imp"  # swallow-ok: an unreadable list records no row
+        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
     else
-        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null 2>/dev/null | grep -v '^$' | sort -u > "$d/imp" || : > "$d/imp"  # swallow-ok: an unreadable list records no row
+        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null > "$d/raw" 2>/dev/null &&
+            sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1  # swallow-ok: an unreadable list records no row
     fi
+    [ "$selected" = 1 ] || : > "$d/imp"
+    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
+    : > "$d/ran" && : > "$d/add" || exit 0
+    if [ -n "$common" ]; then
+        {
+            awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+        } >> "$d/ran"
+    fi
+    git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"  # swallow-ok: advisory; an empty list names the suite
     for run in "$@"; do
         rd 15 api "repos/$nwo/actions/runs/$run" --jq .head_sha > "$d/hs" 2>/dev/null || continue
         [ "$(tr -d '[:space:]' < "$d/hs")" = "$head" ] || continue
@@ -67,24 +83,43 @@ if [ $# -gt 0 ]; then
         fi
         tr -d '\r' < "$d/man" \
             | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/red" || continue  # swallow-ok: advisory
+        : > "$d/log"
+        if [ -s "$d/red" ]; then rd 60 run view "$run" -R "$nwo" --log-failed > "$d/log" 2>/dev/null || : > "$d/log"; fi  # swallow-ok: no log gives no seconds
         while read -r rc s; do
-            grep -Fxq -- "$s" "$d/imp" || continue
-            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" '
-                fromjson? | select(type == "object" and .kind == "fail" and .repo == $r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
+            kind=fail
+            if ! grep -Fxq -- "$s" "$d/imp"; then
+                [ "$selected" = 1 ] || continue
+                kind=unselected
+            fi
+            secs=$(awk -v s="$s" '{for (i = 1; i < NF - 1; i++) if ($i == "[FAIL]" && $(i + 1) == s) {v = $NF; sub(/s\)$/, "", v); if (v ~ /^[0-9]+$/ && v + 0 >= m) {m = v + 0; f = 1}}} END {if (f) print m; else print "null"}' "$d/log") || secs=null
+            left=null
+            if [ -s "$d/ran" ]; then
+                if grep -Fxq -- "$s" "$d/ran"; then left=false; else left=true; fi
+            fi
+            case "$s" in
+                *.sh)
+                    if [ "$left" = true ] && [ "$secs" != null ] && [ "$secs" -lt 20 ] &&
+                        ! awk -F '\t' -v s="$s" '$1 == s && $2 == "run" {found = 1} END {exit !found}' "$d/list" 2>/dev/null; then  # swallow-ok: an unreadable list names the suite
+                        printf '%s\n' "$s" >> "$d/add"
+                    fi ;;
+            esac
+            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --arg k "$kind" '
+                fromjson? | select(type == "object" and .kind == $k and .repo ==$r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
                 continue
             fi
-            add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --argjson c "$rc" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-                '{kind: "fail", ts: $t, repo: $r, pr: $p, head: $h, suite: $s, run: $u, rc: $c}')"
+            add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --argjson c "$rc" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$kind" --argjson secs "$secs" --argjson left "$left" \
+                '{kind: $k, ts: $t, repo: $r, pr: $p, head: $h, suite: $s, run: $u, rc: $c, secs: $secs, left_out: $left}')"
             n=$((n + 1))
         done < "$d/red"
     done
+    sort -u "$d/add" | sed 's/^/ci-fail-record: add to the list: /'
 fi
 
 if [ -r "$ledger" ]; then
     jq -n -R -r --arg r "$nwo" --argjson p "$pr" --arg h "$head" '
         [inputs | fromjson? | select(type == "object" and .repo == $r and .pr == $p)] as $rows
         | ($rows | map(select(.kind == "round") | .head)) as $done
-        | $rows | map(select(.kind == "fail" and .head != $h) | .head) | unique[]
+        | $rows | map(select((.kind == "fail" or .kind == "unselected") and .head != $h) | .head) | unique[]
         | select(. as $x | $done | index($x) | not)' "$ledger" 2>/dev/null | while IFS= read -r old; do  # swallow-ok: an unreadable ledger records no round
         add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$old" --arg n "$head" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{kind: "round", ts: $t, repo: $r, pr: $p, head: $h, next: $n}')"

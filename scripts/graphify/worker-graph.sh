@@ -58,7 +58,10 @@ if [ ! -f "$out/graph.json" ]; then
   exit 2
 fi
 
-built="$(grep -o '"built_at_commit": *"[0-9a-f]*"' "$out/graph.json" | head -1 | sed 's/.*: *"//;s/"$//')"
+built="$(tail -c 4096 "$out/graph.json" 2>/dev/null | grep -o '"built_at_commit": *"[0-9a-f]*"' | head -1 | sed 's/.*: *"//;s/"$//')"
+if [ -z "$built" ]; then
+  built="$(grep -o '"built_at_commit": *"[0-9a-f]*"' "$out/graph.json" | head -1 | sed 's/.*: *"//;s/"$//')"
+fi
 if [ -z "$built" ]; then
   echo "worker-graph: NOTE graph records no built_at_commit; freshness unknown" >&2
 elif ! "${gitc[@]}" cat-file -e "$built^{commit}" 2>/dev/null || ! "${gitc[@]}" merge-base --is-ancestor "$built" HEAD 2>/dev/null; then

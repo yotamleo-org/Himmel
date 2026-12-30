@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: repo-harness.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
 # verify: feature
-# mutate: scripts/testing/repo-harness.sh:115
+# mutate: scripts/testing/repo-harness.sh::case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $(shown "$slug")" ;; esac
 # not-shown: a push to the real GitHub test repository, which the operator creates once (https://github.com/yotamleo-org/Himmel)
 set -u
 

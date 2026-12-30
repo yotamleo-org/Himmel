@@ -31,8 +31,8 @@ export const stationOwnerGranted = () => stationGranted(${JSON.stringify(home)},
 
 export function stationGrant(home, raw = '{"api_lane":{"judge_subscription_fallback_ok":true}}') {
   const config = join(home, STATION_CONFIG);
-  mkdirSync(dirname(config), { recursive: true });
-  writeFileSync(config, raw);
+  mkdirSync(dirname(config), { recursive: true, mode: 0o700 });
+  writeFileSync(config, raw, { mode: 0o600 });
   return config;
 }
 
@@ -67,8 +67,10 @@ os.userInfo = (options) => ({ ...userInfo(options), homedir: ${JSON.stringify(ho
     const allowed = check();
     assert.equal(allowed.status, 0, allowed.stderr);
     assert.equal(allowed.stdout, '');
-    chmodSync(config, 0o666);
-    denied();
+    for (const mode of [0o664, 0o666]) {
+      chmodSync(config, mode);
+      denied();
+    }
     rmSync(config);
     symlinkSync(join(alternate, STATION_CONFIG), config);
     denied();

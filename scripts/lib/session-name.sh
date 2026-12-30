@@ -61,6 +61,42 @@ _session_name_registry() {
     printf '%s\n' "$name"
 }
 
+current_t3_session_id() {
+    local pid="${CLAUDE_PID:-}" tok out sid stat="" rest
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    command -v jq >/dev/null 2>&1 || return 1
+
+    local cmdline_file="${SESSION_NAME_CMDLINE_FILE:-/proc/$pid/cmdline}"
+    if [ -r "$cmdline_file" ]; then
+        while IFS= read -r -d '' tok; do
+            [ "$tok" != "-n" ] || return 1
+        done < "$cmdline_file" 2>/dev/null
+    fi
+
+    local reg="${SESSION_NAME_REGISTRY_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$pid.json}"
+    [ -f "$reg" ] && [ -r "$reg" ] || return 1
+    out=$(jq -r --arg pid "$pid" '
+        if type == "object" and .entrypoint == "t3-code"
+            and (.pid | type) == "number" and (.pid | tostring) == $pid
+            and (.sessionId | type) == "string" and (.sessionId | test("\\A[A-Za-z0-9_-]+\\z"))
+        then "\(.sessionId) \(.procStart // "")"
+        else empty end' "$reg" 2>/dev/null) || return 1
+    [ -n "$out" ] || return 1
+    sid="${out%% *}"
+
+    local stat_file="${SESSION_NAME_PROC_STAT_FILE:-/proc/$pid/stat}"
+    if [ -r "$stat_file" ]; then
+        IFS= read -r stat < "$stat_file" 2>/dev/null || [ -n "$stat" ] || return 1
+        case "$stat" in *')'*) ;; *) return 1 ;; esac
+        rest=${stat##*)}
+        local -a fields
+        read -r -a fields <<<"$rest"
+        [ -n "${fields[19]:-}" ] && [ "${fields[19]}" = "${out#* }" ] || return 1
+    fi
+
+    printf '%s\n' "$sid"
+}
+
 current_session_name() {
     local pid="${CLAUDE_PID:-}"
     [ -n "$pid" ] || return 1

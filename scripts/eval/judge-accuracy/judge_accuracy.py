@@ -96,7 +96,14 @@ CAUSED_BY = re.compile(r"caused-by:\s*#?(\d+|unknown)\b", re.I)
 CITE = re.compile(r"(?:#|/pull/)(\d+)\b")
 
 
-MODEL_ALIAS = {"opus": "claude-opus-5-5"}
+OPUS_56_SINCE = datetime(2026, 12, 21, tzinfo=timezone.utc)
+
+
+def full_model(model, at):
+    """A record's model with the alias `opus` read by the record's date."""
+    if model != "opus":
+        return model
+    return "claude-opus-5-6" if at and at >= OPUS_56_SINCE else "claude-opus-5-5"
 
 
 def queue_path(path=None):
@@ -129,14 +136,15 @@ def parse_verdict(path):
     classes = set()
     for line in re.findall(r"^class: *(.*)$", text, re.M):
         classes.update(c.strip() for c in line.split(","))
+    at = when(header(text, "written-at") or "")
     return {
         "qid": os.path.basename(os.path.dirname(path)), "name": name, "verdict": m.group(1), "head": m.group(2),
         "pr": int(pr) if pr and pr.isdigit() else None,
         "prior": prior if prior in ("GO", "NO-GO") else None,
-        "model": None if model in (None, "", "unknown") else MODEL_ALIAS.get(model, model),
+        "model": None if model in (None, "", "unknown") else full_model(model, at),
         "effort": None if effort in (None, "", "unknown") else effort,
         "classes": sorted(classes - {"", "none", "n/a"}),
-        "at": when(header(text, "written-at") or ""),
+        "at": at,
         "console": name.startswith(("console", "chief")),
         "procedural": m.group(1) == "NO-GO" and PROCEDURAL.search(text) is not None,
     }

@@ -28,8 +28,6 @@
 #                  shapes: G1 keys in parentheses right before a closing quote, G2 SKIP
 #                  or FAIL followed by a key, G3 a quoted message that opens with a key
 #                  and a colon, G4 a trailing comment outside every quote.
-#   code file      review-round, CR-fix and judge-qid wording is refused on a whole-line
-#                  comment (a doc or YAML file is not judged for it).
 #   any file       a ponytail marker (the word and a colon, any case) is refused in diff
 #                  mode outside a whole-file row: the ceiling goes to the ledger.
 
@@ -44,6 +42,9 @@ function is_code(p) {
 }
 function is_js(p) {
     return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/
+}
+function is_yaml(p) {
+    return p ~ /\.(yml|yaml)$/
 }
 function is_test(p) {
     return p ~ testre
@@ -168,12 +169,59 @@ function why(t,   l) {
     return ""
 }
 
-function judge(p, t,   s, r) {
+function history(t,   l) {
+    if (t ~ /(^|[^A-Za-z0-9])PR ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/ || t ~ /(^|[^A-Za-z0-9-])[Pp]r ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/) return "PR number"
+    if (t ~ /(^|[ ([])#[0-9][0-9]+([^A-Za-z0-9]|$)/) return "issue number"
+    l = tolower(t)
+    if (l ~ /(^(#+|\/\/+|\/\*+)[ \t]*|\(|(^|[^a-z0-9])(on|since|as of|until|before|after|ruling|ruled) )20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]([^0-9]|$)/) return "date"
+    gsub(/(^|[^a-z0-9])(am|is|are|was|were|be|being|been|get|gets|got|getting|s|re)( (not|also|only|then|still|[a-z]+ly))? used to([^a-z0-9]|$)/, " ", l)
+    if (l ~ /(^|[^a-z0-9])(used to|formerly|previously|was (renamed|moved|removed|replaced)|operator ruling)([^a-z0-9]|$)/) return "history prose"
+    if (l ~ /(^|[^a-z0-9])(motivating incident|post-incident|(after|since|from) (the|that|an) ([a-z0-9-]+ )?incident|the [a-z0-9-]+ incident|(the|that) incident (was|were|where|showed))([^a-z0-9]|$)/) return "history prose"
+    return ""
+}
+
+function comment_of(p, t,   s, i) {
+    s = ltrim(t)
+    if (whole_line_comment(s)) return s
+    i = comment_start(p, t, is_js(p) ? 2 : 1)
+    if (!i || substr(t, i, 2) ~ /^#[0-9]/) return ""
+    return substr(t, i)
+}
+
+function release_number(p, t,   rest, prev, tok, next2, v, maj, min) {
+    if (rmaj == "" || (p ~ /(^|\/)\.?pre-commit-config[^\/]*\.ya?ml$/ && t ~ /^[ \t]*(-[ \t]+)?rev:/)) return 0
+    rest = " " t
+    gsub(/@[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+[ \t]+#[ \t]*v[0-9]+(\.[0-9]+)*/, "", rest)
+    while (match(rest, /v[0-9]+\.[0-9]+\.[0-9]+/)) {
+        prev = substr(rest, RSTART - 1, 1)
+        tok = substr(rest, RSTART + 1, RLENGTH - 1)
+        next2 = substr(rest, RSTART + RLENGTH, 2)
+        rest = " " substr(rest, RSTART + RLENGTH)
+        if (prev ~ /[A-Za-z0-9_.@]/ || next2 ~ /^([A-Za-z0-9_]|\.[0-9])/) continue
+        split(tok, v, ".")
+        maj = v[1] + 0; min = v[2] + 0
+        if (maj == rmaj && min <= rmin + 1) return 1
+        if (maj == 0 && rmaj > 0 && min >= 1 && min <= 3) return 1
+    }
+    return 0
+}
+function unversioned(p,   i) {
+    for (i = 1; i <= nunver; i++)
+        if (p ~ unverp[i]) return 1
+    return 0
+}
+
+function judge(p, t,   c, r) {
     if (key_refused(p, t)) return "ticket id"
     if (mode == "diff" && !whole_file_row(p) && !vendored(p) && t ~ /[Pp][Oo][Nn][Yy][Tt][Aa][Ii][Ll]:/) return "ponytail marker"
-    if (mode == "tree" || !is_code(p) || whole_file_row(p) || vendored(p)) return ""
-    s = ltrim(t)
-    if (whole_line_comment(s)) return why(s)
+    if (mode == "tree" || !(is_code(p) || is_yaml(p)) || whole_file_row(p) || vendored(p)) return ""
+    c = comment_of(p, t)
+    if (c != "") {
+        r = why(c)
+        if (r == "" && !row_covers(p, t)) r = history(c)
+        if (r != "") return r
+    }
+    if (!is_test(p) && !unversioned(p) && !row_covers(p, t) && release_number(p, t)) return "release number"
     return ""
 }
 
@@ -208,6 +256,10 @@ BEGIN {
     g1re = "\\([^()]*\\)[\"" sq "]"
     if (allow == "") fatal("no rule list given")
     nrow = 0
+    if (release ~ /^[0-9]+\.[0-9]+\.[0-9]+/) {
+        split(release, ver, ".")
+        rmaj = ver[1] + 0; rmin = ver[2] + 0
+    }
     while ((rc = (getline line < allow)) > 0) {
         if (line ~ /^[ \t]*#/ || line ~ /^[ \t]*$/) continue
         split(line, f, "\t")
@@ -219,6 +271,10 @@ BEGIN {
             if (ntest++) fatal("the rule list has more than one test row")
             if (f[2] == "") fatal("the rule list's test row has an empty path pattern")
             testre = f[2]; continue
+        }
+        if (f[1] == "unversioned") {
+            if (f[2] == "") fatal("malformed rule row: " line)
+            nunver++; unverp[nunver] = f[2]; continue
         }
         if (f[1] == "vendor") {
             if (f[2] == "") fatal("malformed rule row: " line)

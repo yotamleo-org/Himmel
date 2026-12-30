@@ -58,8 +58,9 @@ lines = open(ci_yml).read().split("\n")
 CHEAP = {"plan", "ci-quick", "secret-scan", "bwk-awk-mktemp-gate", "unchecked-mktemp-range",
          "commit-lint", "jira-cli-smoke", "claude-startup", "guardrail-matrices",
          "doc-invariants", "lint", "plugin-version-bump", "bun-suites-result", "ci-gate"}
-HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "bun-suites",
-         "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
+HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-suites",
+         "observability-and-himmelctl-suites", "bun-suites",
+         "node-suites", "other-js-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 EXEMPT = {"guard-corpus-full"}
 PR_ONLY = {"plan", "plugin-version-bump"}  # their base condition already names pull_request
 fails = 0
@@ -245,7 +246,7 @@ for g in pr_events:
         if runs(j, g):
             names.setdefault(name_of(j, g), []).append(j)
     for ctx in sorted(required):
-        if ctx.startswith(("codeowner-review-gate", "pr-title-lint")):
+        if ctx.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate")):
             continue
         if ctx == "bun-suites (ubuntu-latest)":
             if not runs("bun-suites", g):
@@ -322,7 +323,7 @@ else:
     ok("G11 every required cheap job runs on a plain push when ci-quick passed every group")
 
 req_jobs = sorted({c.split(" (")[0] for c in required
-                   if not c.startswith(("codeowner-review-gate", "pr-title-lint"))} & set(jobs))
+                   if not c.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate"))} & set(jobs))
 bad13 = []
 for ctx0 in pr_events:
     for j in req_jobs:
@@ -353,13 +354,13 @@ else:
     ok("G12 no job skipped on a pull_request event reports a name the PR 3792 cheap or go run wrote")
 
 bad16 = [j for j in jobs if j.startswith("fail-fast-")]
-for j in ("shell-unit-shard", "bun-suites", "node-suites"):
+for j in ("shell-unit-shard", "bun-suites", "node-suites", "other-js-suites"):
     if jobs.get(j, {}).get("failfast") != "false":
         bad16.append(j + " must let sibling workers finish")
 if bad16:
     bad("G16 " + "; ".join(bad16))
 else:
-    ok("G16 no cancellation twins and all three matrices finish every worker")
+    ok("G16 no cancellation twins and all matrices finish every worker")
 
 bad17 = []
 for i, ln in enumerate(lines, 1):
