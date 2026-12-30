@@ -56,7 +56,7 @@ out=$(python3 "$kit/gen-briefs.py" "$w/workers.json" --base 4ccb59dd6de2eba962c7
     --chief BZ --bucket "$w/bucket" --date 2026-10-08 \
     --repo "$w/repo" --handover-root "$w/handovers" --manifest "$manifest" 2>&1)
 rc=$?
-echo "${out//"$w"/<scratch>}"
+sed -E "s/-[0-9a-f]{8,}/-<token>/g" <<<"${out//"$w"/<scratch>}"
 brief=$(find "$w/bucket" -name "$key-*.md" | head -1)
 if [ "$rc" = 0 ] && [ -f "$brief" ]; then echo "   ok: brief written"; else bad="$bad no-brief"; fi
 if grep -qF 'fleet-manifest.sh add' <<<"$out"; then echo "   ok: manifest line printed"; else bad="$bad no-add-line"; fi
