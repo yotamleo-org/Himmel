@@ -192,7 +192,13 @@ process.exit(claims.every(([, ok]) => ok) ? 0 : 3);
 EOF
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=local GIT_AUTHOR_EMAIL=local@localhost GIT_COMMITTER_NAME=local GIT_COMMITTER_EMAIL=local@localhost
-EV_REPO="$repo" EV_SRC="$src" EV_WORK="$w" node --no-warnings --import "$w/hooks.mjs" "$w/land.mjs" 2> "$w/err"
+built="$w/tree/marketplace/plugins/luna-mcp"
+mkdir -p "$built/dist" "$w/tree/scripts"
+cp -R "$src" "$built/dist/src"
+cp -R "$repo/marketplace/plugins/luna-mcp/scripts" "$built/scripts"
+cp -R "$repo/scripts/lib" "$w/tree/scripts/lib"
+cp "$repo/marketplace/plugins/luna-mcp/package.json" "$built/package.json"
+EV_REPO="$repo" EV_SRC="$built/dist/src" EV_WORK="$w" node --no-warnings --import "$w/hooks.mjs" "$w/land.mjs" 2> "$w/err"
 rc=$?
 [ "$rc" -eq 0 ] || { grep -m 1 -o -E '(Error|ERR_[A-Z_]+)[^/]{0,80}' "$w/err"; fail "the landing did not do as claimed"; }
 echo "EVIDENCE-CLAIM holds"
