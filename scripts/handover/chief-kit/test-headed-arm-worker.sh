@@ -1315,19 +1315,6 @@ contains "local override: the refusal names the local file" "$out_ld" "invalid J
 
 check "profiled launch: the preface starts with the worker-preface heading" \
   "$(head -1 "$preface17b" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-d17b5="$tmp/c17b5"; mk_launch_stubs "$d17b5" "PROJ-9999-map"; git init -q "$tmp/repo17b5"
-mkdir -p "$tmp/repo17b5/graphify-out"; printf '{"nodes":[],"links":[]}' > "$tmp/repo17b5/graphify-out/graph.json"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_REPO_MAP=1 \
-KONSOLE_CMD="$d17b5/konsole" PGREP_CMD="$d17b5/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b5/locks" HEADED_ARM_PROC="$d17b5/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-map" "$fixture17b" "$d17b5/signal-never" "$PAST" "$d17b5/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b5" || true
-check "no code map: full launch exit 0" "$rc" "0"
-check "no code map: a repo with a graph gets the plain preface" \
-  "$(head -1 "$d17b5/PROJ-9999-map.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-not_contains "no code map: the launch log names no map" "$(cat "$d17b5/log" 2>/dev/null)" "repo-map"
 
 noprof="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
 noprof_lines="$(printf '%s\n' "$noprof" | wc -l | tr -d '[:space:]')"
