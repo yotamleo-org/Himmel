@@ -125,11 +125,11 @@ test('GO7 go-step list and get read both queries from one snapshot even when a w
 test('GO8 where answers one ticket: head, its steps, older heads apart, and pre-PR steps with no number', () => {
   const { cli, ok } = sandbox();
   ok('go-step', 'set', 'PROJ-4', '0', A, 'reviewed');
-  ok('go-step', 'set', 'PROJ-4', '0', B, 'judge-no', 'verdict file');
-  ok('go-step', 'set', 'PROJ-4', '0', B, 'judge-yes');
+  ok('go-step', 'set', 'PROJ-4', '0', B, 'checks-refused', 'body');
+  ok('go-step', 'set', 'PROJ-4', '0', B, 'checks-passed');
   const got = JSON.parse(ok('where', 'PROJ-4'));
   assert.equal(got.head, B);
-  assert.deepEqual(got.steps.map((s) => [s.step, s.note]), [['judge-no', 'verdict file'], ['judge-yes', null]]);
+  assert.deepEqual(got.steps.map((s) => [s.step, s.note]), [['checks-refused', 'body'], ['checks-passed', null]]);
   assert.deepEqual(got.older_steps.map((s) => [s.step, s.head_sha]), [['reviewed', A]]);
   assert.deepEqual([got.prs, got.merged, got.runs], [[], [], []]);
   assert.equal(cli('go-step', 'set', 'PROJ-4', '0', B, 'go-signed').status, 1);

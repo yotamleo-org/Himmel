@@ -55,10 +55,7 @@ check "switch on (=1): nothing written" "$(st go-step list | jq -c '[.[] | selec
 HIMMEL_GO_STEP_OFF=0 go_step_record T-4 11 "$SHA" ready
 check "switch =0 still records" "$(st go-step get T-4 11 | jq -r .step)" ready
 
-go_step_record T-5 0 "$SHA" judge-no "verdict file"
-check "a judge answer before the PR keeps its note" "$(st go-step get T-5 0 | jq -r '.step + " " + .note')" "judge-no verdict file"
-
-for f in scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/merge-on-green.sh; do
+for f in scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh; do
   if grep -q 'go_step_record' "$REPO/$f"; then ok "$f calls go_step_record"; else bad "$f calls go_step_record"; fi
 done
 if grep -q 'go_step_record.* go-signed' "$REPO/scripts/handover/chief-kit/go.sh"; then ok "go.sh records go-signed"; else bad "go.sh records go-signed"; fi

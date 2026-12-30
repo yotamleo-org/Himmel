@@ -1261,12 +1261,4 @@ if [ -n "$RESIDUAL_OF" ]; then
             echo "write-verdict: warning - could not stamp $wv_key as a residual of $RESIDUAL_OF; run 'jira edit $wv_key --residual-of $RESIDUAL_OF' by hand" >&2
     done
 fi
-case "$ANSWER" in GO) gs_step=judge-yes ;; NO-GO) gs_step=judge-no ;; *) gs_step="" ;; esac
-if [ -n "$gs_step" ] && [[ "$BRANCH" =~ [Hh][Ii][Mm][Mm][Ee][Ll]-([0-9]+) ]]; then
-    gs_ticket="HIMMEL-${BASH_REMATCH[1]}"
-    # shellcheck source=scripts/lib/go-step-record.sh
-    if . "$_ah_d/../../lib/go-step-record.sh" 2>/dev/null; then  # swallow-ok: recording a step is advisory and never blocks a verdict
-        go_step_record "$gs_ticket" "${PR:-0}" "$HEAD" "$gs_step" "$TARGET"
-    fi
-fi
 printf '%s\n' "$TARGET"
