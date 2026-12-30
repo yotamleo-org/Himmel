@@ -452,7 +452,13 @@ shopt -u nullglob
 : > "$WORK/inv.txt"
 if [ "${#TFILES[@]}" -gt 0 ]; then
   if stat -L -c '%s' / >/dev/null 2>&1; then SFMT=(-L -c '%s %Y %n'); else SFMT=(-L -f '%z %m %N'); fi
-  printf '%s\0' "${TFILES[@]}" | xargs -0 stat "${SFMT[@]}" > "$WORK/inv.txt" || die "cannot read the transcripts' sizes"
+  if ! printf '%s\0' "${TFILES[@]}" | xargs -0 stat "${SFMT[@]}" > "$WORK/inv.txt"; then
+    printf '%s\n' "${TFILES[@]}" | { grep -vxF -f <(cut -d' ' -f3- "$WORK/inv.txt") || [ $? -eq 1 ]; } > "$WORK/unsized.txt" \
+      || die "cannot read the transcripts' sizes"
+    while IFS= read -r f; do
+      if [ -e "$f" ] || { [ -d "${f%/*}" ] && [ ! -x "${f%/*}" ]; }; then die "cannot read the transcripts' sizes: $f"; fi
+    done < "$WORK/unsized.txt"
+  fi
 fi
 # shellcheck disable=SC2016  # jq's own $vars
 jq -nRc --slurpfile ck "$WORK/ck-in.json" --arg root "$PROJECTS" --argjson cap "$MAXUNITS" --argjson single "$([ "$PRINT" = 1 ] || [ -n "$REPO" ] && echo true || echo false)" '

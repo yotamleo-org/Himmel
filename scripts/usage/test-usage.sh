@@ -1888,6 +1888,43 @@ check "deleted file: a file deleted after the list was made and before it was re
   "$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$(dfsum)/$(dfcalls 2026-11-05)"
 dfgrow "$DFP/$LAT.jsonl"
 check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfsum)/$(dfcalls 2026-11-05)"
+
+DF="$M1/dfv"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
+# shellcheck disable=SC2016  # the stub's own $vars
+printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) [ -z "${VANISH:-}" ] || rm -f "$VANISH"; [ -z "${NOSIZE:-}" ] || exit 1 ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v stat)" > "$DF/bin/stat"; chmod +x "$DF/bin/stat"
+m1lg_write "$DF" a
+dfv=0; VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
+check "vanished file: one removed between the listing and the size read is skipped" "0/gone/yes" \
+  "$dfv/$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$([ "$(dfcalls 2026-11-04)" -gt 0 ] && echo yes || echo no)"
+dfv=0; NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
+check "vanished file: a present file whose size cannot be read still fails the run" "failed/yes" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+rm "$DF/bin/stat"
+
+cat > "$DF/vanish.cjs" <<'V'
+const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const open = fs.openSync;
+let seen = 0;
+fs.openSync = (path, ...rest) => {
+  if (String(path) === process.env.VANISH && ++seen === Number(process.env.VANISH_AT)) fs.rmSync(path);
+  return open(path, ...rest);
+};
+syncBuiltinESMExports();
+V
+printf '#!/usr/bin/env bash\ncase "$*" in *"window-pass.mjs window "*) exec "%s" --require "%s" "$@" ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v node)" "$DF/vanish.cjs" "$(command -v node)" > "$DF/bin/node"; chmod +x "$DF/bin/node"
+for case in "session:$LAT:1" "session:$LAT:4" "helper:$LAT/subagents/agent-la:4"; do
+  IFS=: read -r what rel at <<< "$case"
+  DF2="$DF/$what$at"; DFP2="$DF2/projects/slug"; m1lg_write "$DF2" a
+  { arow "$LAT" 2026-11-04T10:00:06.000Z a3 "$OP" 10 1 100 0 0 Agent '{"subagent_type":"general-purpose"}' | jq -c '.message.content[0].id = "toolu_v"'
+    jq -nc '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"toolu_v"}]},toolUseResult:{agentId:"la"}}'; } >> "$DFP2/$LAT.jsonl"
+  echo '{"agentType":"general-purpose","toolUseId":"toolu_v"}' > "$DFP2/$LAT/subagents/agent-la.meta.json"
+  dfv=0; VANISH="$DFP2/$rel.jsonl" VANISH_AT="$at" PATH="$DF/bin:$PATH" m1run "$DF2/store" "$DF2/projects" || dfv=$?
+  check "vanished file: a $what file removed at its open number $at in the window pass is skipped" "0/gone" \
+    "$dfv/$([ -e "$DFP2/$rel.jsonl" ] && echo there || echo gone)"
+done
 }
 
 MAX_SECTIONS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
