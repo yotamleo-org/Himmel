@@ -2,6 +2,8 @@
 // with its own timing when the page is opened without a run id (a static preview needs no server).
 import { HttpAgent } from "@ag-ui/client";
 import fixture from "./fixture.json";
+// @ts-expect-error: plain ES module shared with the chief (no types).
+import { STALE_LINK } from "../../public/nav.js";
 import { makeStamper, turnEnded } from "./reducer";
 
 export const AGUI_URL = (run: string) => `/api/agui/${encodeURIComponent(run)}`;
@@ -39,7 +41,7 @@ function live(run: string, token: string): Source {
           ended = turnEnded(ended, e.type);
           onEvent(stamp(e as Ev));
         },
-        error: (err: unknown) => onFail(String((err as Error)?.message ?? err)),
+        error: (err: unknown) => onFail((err as { status?: number })?.status === 401 ? STALE_LINK : String((err as Error)?.message ?? err)),
         complete: () => { if (ended) onClose?.(); else onFail("the stream closed before the run finished"); },
       });
       return () => { sub.unsubscribe(); agent.abortController.abort(); };

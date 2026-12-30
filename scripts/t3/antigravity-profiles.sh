@@ -435,6 +435,10 @@ run_smoke() {
             if [ -n "$bad" ]; then smoke_line FAIL mcp "not reachable:$bad"; else smoke_line PASS mcp "$n MCP servers reachable"; fi
             [ -z "$skipped" ] || printf 'INFO mcp: optional servers not available:%s\n' "$skipped"
         fi
+        if jq -e --arg p "$p" '.profiles[$p].t3Entry == false' "$REGISTRY" >/dev/null 2>&1; then
+            printf 'INFO instance: %s has no T3 entry (registry)\n' "$id"
+            continue
+        fi
         t="$T3_HOME/userdata/settings.json"
         if [ -f "$t" ] && jq -e --arg i "$id" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false)' "$t" >/dev/null 2>&1; then
             smoke_line PASS instance "$id is an enabled instance in T3's settings"
