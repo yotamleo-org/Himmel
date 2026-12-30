@@ -169,6 +169,10 @@ func envDuration(env []string, name string, def time.Duration) time.Duration {
 	return def
 }
 
+func bashFor(env []string) string {
+	return chain.ResolveBash(envValue(env, "PATH"), envValue(env, "CLAUDE_PROJECT_DIR"), envValue(env, "HOME"))
+}
+
 func envValue(env []string, name string) string {
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
@@ -382,7 +386,7 @@ func (r *run) recordFailure(msg string) string {
 }
 
 func (r *run) dispatch() Decision {
-	r.bash = chain.ResolveBash(envValue(r.opts.Env, "PATH"))
+	r.bash = bashFor(r.opts.Env)
 	if r.bash == "" {
 		return r.failClosed("himmel: no usable Bash interpreter found; refusing to run hooks")
 	}
