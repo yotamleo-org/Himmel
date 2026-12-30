@@ -49,11 +49,11 @@ if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks fr
 
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
-while IFS=$'\t' read -r pattern targets; do
+while IFS=$'\t' read -r pattern targets _; do
     case "$pattern" in '' | '#'*) continue ;; esac
     read -r -a want <<< "$targets"
     for t in "${want[@]}"; do
-        case "$t" in package:* | go:* | *'*'*) continue ;; esac
+        case "$t" in no-test-command | package:* | go:* | *'*'*) continue ;; esac
         case "$tree" in *$'\n'"$t"$'\n'*) ;; *) missing="$missing $t" ;; esac
     done
 done < "$here/pick-tests.tsv"
