@@ -259,13 +259,15 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
 });
 
 test("Workflow counts a blocked start and a proof run from this station's records, and shows the time for each step", async ({ page }) => {
-  await open(page, "populated");
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env });
   const state = join(h.home, ".himmel/state");
   for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
   writeFileSync(join(state, "denial-acks/feat+proj-6-x.page"), "class=SHIP-STEP\nts=1000\n");
   writeFileSync(join(state, "proof-launch/PROJ-4-a-1.json"), '{"key":"PROJ-4","outcome":"launched"}\n');
   writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
-  await page.reload();
+  await page.goto(`${h.url}&page=status`);
   await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
   await page.evaluate(() => { location.hash = "#/status?view=workflow"; });
   await expect(page.locator('.pele-node[data-id="x8"]')).toContainText("1 ticket", { timeout: 30_000 });
