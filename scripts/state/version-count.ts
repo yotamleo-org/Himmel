@@ -19,7 +19,7 @@ const { issues, bad } = await createMirror(dir, project).read();
 if (bad) none(`the Jira copy has ${bad} unreadable issue${bad === 1 ? "" : "s"}`);
 if (!issues.size) none("there is no local Jira copy");
 const versions = `${dir}.versions.tsv`;
-if (!existsSync(versions) || !/^v\d+(\.\d+)*\t(true|false)\b/m.test(readFileSync(versions, "utf8"))) none("the Jira copy has no versions list");
+if (!existsSync(versions) || !/^v1(?!\.0\.0\t)\.\d+\.\d+[a-z]?\t(true|false)\b/m.test(readFileSync(versions, "utf8"))) none("the Jira copy has no versions list");
 if (!lastSync) none("the Jira copy has no sync time");
 if (of !== null && of !== project) none(`the Jira copy was last synced for another project (${of})`);
 if (complete !== "yes") none("the Jira copy is incomplete");
