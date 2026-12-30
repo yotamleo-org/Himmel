@@ -229,6 +229,54 @@ out42=$(INDEX_PATH="$HOME/.claude/qmd-cadence/data/search.db" run_uninstall --ye
 check "RED42 index behind a folder link: exit status" "$rc42" "0"
 check "RED42 index behind a folder link: still reached by its path" "$(_same42 "$HOME/.claude/qmd-cadence/data/search.db")" "same"
 
+echo "==== RED43: linked folders, the audit folder, the search tool link and an empty folder ===="
+_left42() { [ -L "$1" ] && echo left || echo gone; }
+for _c in telegram cadence cache; do
+  new_case "linked-$_c"
+  case "$_c" in
+    telegram) _dl43="$HOME/.claude/channels/telegram" ;;
+    cadence) _dl43="$HOME/.claude/qmd-cadence" ;;
+    cache) _dl43="$HOME/.claude/himmel" ;;
+  esac
+  _index42 "$CASE_DIR/elsewhere/my.db"
+  mkdir -p "$(dirname "$_dl43")"
+  ln -s "$CASE_DIR/elsewhere" "$_dl43"
+  out42=$(INDEX_PATH="$_dl43/my.db" run_uninstall --yes --purge-state --skip-plugins --skip-hooks); rc42=$?
+  check "RED43 linked $_c folder on the index path: exit status" "$rc42" "0"
+  check "RED43 linked $_c folder on the index path: the link stays" "$(_left42 "$_dl43")" "left"
+done
+
+new_case audit-elsewhere
+_old43="$CASE_DIR/audit/backups/20000101T000000Z-0000"
+_index42 "$_old43/index.sqlite"
+touch -t 200001010000 "$_old43"
+printf 'A=1\n' > "$HOME/.himmel/himmel.conf"
+out42=$(HIMMEL_CONFIG_AUDIT_DIR="$CASE_DIR/audit" INDEX_PATH="$_old43/index.sqlite" _run43 --purge-state); rc42=$?
+check "RED43 index in an audit folder set elsewhere: exit status" "$rc42" "0"
+check "RED43 index in an audit folder set elsewhere: the index is untouched" "$(_same42 "$_old43/index.sqlite")" "same"
+
+new_case default-with-env
+_index42 "$HOME/.claude/himmel/real.sqlite"
+mkdir -p "$CASE_DIR/cwd/.qmd"
+ln -s "$HOME/.claude/himmel/real.sqlite" "$CASE_DIR/cwd/.qmd/index.sqlite"
+out42=$(INDEX_PATH="$CASE_DIR/other.db" _run43); rc42=$?
+check "RED43 project index with INDEX_PATH set elsewhere: exit status" "$rc42" "0"
+check "RED43 project index with INDEX_PATH set elsewhere: still reached" "$(_same42 "$CASE_DIR/cwd/.qmd/index.sqlite")" "same"
+
+new_case empty-folder
+mkdir -p "$HOME/.himmel/cache"
+out42=$(INDEX_PATH="$HOME/.himmel/cache/later.sqlite" _run43); rc42=$?
+check "RED43 empty folder the index will be made in: exit status" "$rc42" "0"
+check "RED43 empty folder the index will be made in: stays" "$([ -d "$HOME/.himmel/cache" ] && echo yes || echo no)" "yes"
+
+_seed42 tool-link
+_tl43="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+check "RED43 search tool link: seeded" "$(_left42 "$_tl43")" "left"
+mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/deleted-by-hand"
+out42=$(INDEX_PATH="$_tl43/index.sqlite" run_uninstall --yes "${_args42[@]}"); rc42=$?
+check "RED43 search tool link on the index path: exit status" "$rc42" "0"
+check "RED43 search tool link on the index path: stays" "$(_left42 "$_tl43")" "left"
+
 echo "==== RED42: a moved pin is himmel's, a stamp the user changed is not ===="
 _seed42 pin
 _commit42 two

@@ -608,10 +608,6 @@ index_path_dirs() {
 
 index_start_paths() {
   local d f out="" rc=0
-  if [ -n "${INDEX_PATH:-}" ]; then
-    index_path_dirs "$INDEX_PATH"
-    return
-  fi
   for f in "${HOME:-}/.cache/qmd"/*.sqlite ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME/qmd"/*.sqlite}; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     out=$(index_path_dirs "$f") || rc=2
@@ -642,14 +638,17 @@ dir_holds() {
 
 _INDEX_START=""
 _INDEX_LOST=1
+_INDEX_BY_ENV=0
 index_path_inside() {
-  local dir="$1" d dirs="" rc="$_INDEX_LOST"
+  local dir="$1" d dirs="" rc="$_INDEX_LOST" by_env=1
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
   while IFS= read -r d; do
     [ -n "$d" ] || continue
-    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then return 0; fi
+    [ "$d" != = ] || { by_env=0; continue; }
+    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then _INDEX_BY_ENV=$by_env; return 0; fi
   done <<EOD || rc=2
 $dirs
+=
 $_INDEX_START
 EOD
   return "$rc"
@@ -660,7 +659,7 @@ keep_for_index() {
   local rc=0
   index_path_inside "$1" || rc=$?
   case "$rc" in
-    0) if [ -n "${INDEX_PATH:-}" ]; then
+    0) if [ "$_INDEX_BY_ENV" -eq 1 ]; then
          echo "  kept: $1 (INDEX_PATH leads into it, and your search index is never deleted)"
        else
          echo "  kept: $1 (your search index is reached through it, and is never deleted)"
@@ -1844,7 +1843,9 @@ else
       fail_step "[2/8] telegram pairing + bridge state: refused a suspicious path ('$_dir')"
       continue
     fi
-    if [ -L "$_dir" ]; then
+    if [ -L "$_dir" ] && keep_for_index "$_dir"; then
+      :
+    elif [ -L "$_dir" ]; then
       if guarded run rm -f -- "$_dir"; then
         if [ "$DRY_RUN" -eq 0 ]; then
           echo "  removed symlink (link only): $_dir"
@@ -2045,7 +2046,9 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
     fail_step "[3/8] scheduled jobs: refused a suspicious path ('$_cad_dir')"
     continue
   fi
-  if [ -L "$_cad_dir" ]; then
+  if [ -L "$_cad_dir" ] && keep_for_index "$_cad_dir"; then
+    :
+  elif [ -L "$_cad_dir" ]; then
     if guarded run rm -f -- "$_cad_dir"; then
       [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $_cad_dir"
     else
@@ -2891,6 +2894,8 @@ elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
 elif [ ! -e "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ]; then
   echo "  absent, skipping: $HIMMEL_CACHE_DIR"
+elif keep_for_index "$HIMMEL_CACHE_DIR"; then
+  :
 elif [ -L "$HIMMEL_CACHE_DIR" ]; then
   if guarded run rm -f -- "$HIMMEL_CACHE_DIR"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $HIMMEL_CACHE_DIR"
@@ -2898,8 +2903,6 @@ elif [ -L "$HIMMEL_CACHE_DIR" ]; then
     echo "  ERROR: failed to remove $HIMMEL_CACHE_DIR — residue remains; remove it manually." >&2
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
-elif keep_for_index "$HIMMEL_CACHE_DIR"; then
-  :
 else
   for _cache_file in install-profile.json state.json \
     himmel-update-check-last himmel-update-check-first himmel-latest-release himmel-latest-release.fail; do
@@ -3043,7 +3046,9 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   else
     _ca_id=""
     _ca_rc=0
-    index_path_inside "$_cab" || _ca_rc=$?
+    _ca_live="$_cab"
+    [ -z "${HIMMEL_CONFIG_AUDIT_DIR:-}" ] || _ca_live="$HIMMEL_CONFIG_AUDIT_DIR/backups"
+    index_path_inside "$_ca_live" || _ca_rc=$?
     [ "$DRY_RUN" -eq 1 ] || [ "$_ca_rc" -ne 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
     if guarded run rm -f -- "$_cf"; then
       if [ "$DRY_RUN" -eq 0 ]; then
