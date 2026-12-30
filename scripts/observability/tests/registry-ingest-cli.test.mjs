@@ -56,6 +56,7 @@ test('scheduled ingest on the default registry', async t => {
     return [...line.slice('ExecStart='.length).matchAll(/"([^"]+)"|([^\s"]+)/g)].map(m => m[1] ?? m[2]);
   };
   const command = argv('linux');
+  assert.equal(command[0], process.execPath);
   assert.deepEqual(argv('darwin'), command);
 
   const adopted = Object.keys(ledgers).map(id =>

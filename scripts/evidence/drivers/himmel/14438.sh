@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: the statechart signal test's wait gets the stand-in program's process number when the number is written one second late, and the vendored file list records the sum of that test.
-# mutate: marketplace/plugins/pstack/vendor-hashes.json:326
+# mutate: marketplace/plugins/pstack/vendor-hashes.json::"vendored": "0de94616a505
 # not-shown: the statechart command, TLC and Java (the wait and the stand-in program are taken from the test file and run alone), the other repaired waits, and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 

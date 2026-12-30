@@ -52,14 +52,18 @@ its subagent children too.
 The `design` and `creative` instances of each harness (`claudeAgent_design`, `codex_design`,
 `codex_creative`, `antigravity_design`, `antigravity_creative`) are for UI, visuals and media.
 A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` or plain
-`codex`; `claudeAgent_worker-impl` is for builds and lacks the `lean-skills` planning skills
-on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
+`codex`; `claudeAgent_worker-impl` is for builds. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
 `guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in
 `scripts/lanes/routing-table.json` lists the instances each `ROUTE:` kind may run on. A launch of
 one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
 line does not lift that. Another named profile off the list passes with a `REASON:` line.
+
+An old thread on a retired entry (`"t3Entry": false` in the profile's registry) is moved
+to the replacement entry before it is woken: T3's refusal says "disabled for project" and
+names no replacement. Moved after the entry is gone, it starts from a summary of itself
+([`t3-provider-instances.md`](../../internals/t3-provider-instances.md), "Retired entries").
 
 ### A T3 worker's size: its provider compacts it
 

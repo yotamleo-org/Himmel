@@ -176,7 +176,7 @@ check_eq "a scratch path blocks too" 3 "$PUB_RC"
 echo "publish: the scan blocks a planted secret-shaped string"
 if command -v gitleaks >/dev/null 2>&1; then
     make_src "$SRC" "$SEED_SHA"
-    TOKEN="$(printf '%s%s' 'gh''p_' 'R4nd0mStr1ngW1thEntr0pyXq9Lk2Mn8Pz5T')"
+    TOKEN="ghp_$(printf 'R4nd0mStr1ng%.0s' 1 2 3)"
     printf '# report\ntoken %s here\n' "$TOKEN" > "$SRC/GRAPH_REPORT.md"
     : > "$CADENCE_ALERT_FILE"
     run_publish "$SRC"
@@ -203,7 +203,7 @@ make_adopter() {
     rm -rf "$d"
     git clone --quiet --no-local --single-branch --branch main "$b" "$d" || return 1
     mkdir -p "$d/scripts/guardrails" "$d/scripts/lib" "$d/scripts/graphify" "$d/scripts/himmelctl/lib"
-    for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+    for f in himmel-update.sh guardrails/lib.sh guardrails/phi_list_paths.py lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
              lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh graphify/check-graph-freshness.sh \
              graphify/semantic-update.sh graphify/semantic-merge.py himmelctl/lib/graph-choices.js; do
         cp "$HERE/$f" "$d/scripts/$f" || return 1
