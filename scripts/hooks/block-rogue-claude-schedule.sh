@@ -81,7 +81,7 @@ esac
 
 cmd_lc=$(printf '%s' "$cmd" | tr '[:upper:]\n\r' '[:lower:]  ')
 
-SANCTIONED_ARM_RE='arm-resume\.sh|pipeline-cadence\.sh|schedule-resume\.sh'
+SANCTIONED_ARM_RE='pipeline-cadence\.sh|schedule-resume\.sh'
 if [[ $cmd_lc =~ $SANCTIONED_ARM_RE ]]; then
     exit 0
 fi
@@ -121,11 +121,8 @@ if is_scheduler_create "$cmd_lc" && launches_claude "$cmd_lc"; then
         echo "    OUTSIDE the repo — wasting the run and registering a stray System32"
         echo "    project."
         echo ""
-        echo "    Use the sanctioned tool, which sets cwd, pre-trusts it, dedups and"
-        echo "    self-cleans:"
-        echo "        bash scripts/handover/arm-resume.sh --time <HH:MM|smart|auto> \\"
-        echo "             --handover <path> [--worktree <type/slug>]"
-        echo "    or, for the recurring clip-pipeline cadence:"
+        echo "    For a one-off later run, have the session schedule a T3 Code task."
+        echo "    For the recurring clip-pipeline cadence:"
         echo "        bash scripts/luna/pipeline-cadence.sh arm"
         echo ""
         echo "    To bypass intentionally, set ROGUE_SCHEDULE_OK=1 in the shell that"

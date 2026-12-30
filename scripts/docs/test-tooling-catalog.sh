@@ -80,12 +80,11 @@ else
     bad "edited: fixture" "could not build the fixture"
 fi
 
-if d=$(fixture ownraise); then
-    python3 -I -c 'import json, sys
+if d=$(fixture ownraise) && python3 -I -c'import json, sys
 p = sys.argv[1]
 data = json.load(open(p, encoding="utf-8"))
 data["version"] = "999.0.0"
-json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/plugins/lean-skills/.claude-plugin/plugin.json"
+json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/plugins/lean-skills/.claude-plugin/plugin.json"; then
     if err=$(bash "$GEN" --check --root "$d" 2>&1 >/dev/null); then
         ok "own raise: a raised number of an own plugin leaves the page current"
     else

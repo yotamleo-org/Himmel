@@ -156,14 +156,6 @@ scripts/handover/chief/test-chief-b.sh	271
 scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	20
 scripts/handover/chief/test-chief.sh	241
-scripts/handover/test-arm-resume-1879.sh	216
-scripts/handover/test-arm-resume-bus-rebind.sh	21
-scripts/handover/test-arm-resume-context.sh	38
-scripts/handover/test-arm-resume-cron.sh	41
-scripts/handover/test-arm-resume-fast.sh	345
-scripts/handover/test-arm-resume-identity.sh	40
-scripts/handover/test-arm-resume-proxy.sh	21
-scripts/handover/test-arm-resume-queue-lock.sh	87
 scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-generate-morning-briefing.sh	37
 scripts/handover/test-handover-root-dotenv.sh	10

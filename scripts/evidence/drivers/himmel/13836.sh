@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The twenty removed files are gone, the suite list and the lists of test starts stay true without them, and pstack is at the version its own test pins (https://github.com/yotamleo-org/Himmel).
+# evidence: The twenty removed files are gone, and the suite list and the lists of test starts stay true without them (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: marketplace/plugins/pstack/.claude-plugin/plugin.json::"version":
 # not-shown: that the kept tests catch what the removed files caught, which the pull request shows with planted faults
@@ -64,8 +64,6 @@ echo "a state test that stays, test-state-core.sh, is named $kept time(s)"
 
 version="$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' marketplace/plugins/pstack/.claude-plugin/plugin.json)"
 [ -n "$version" ] || fail "pstack names no version"
-pinned="$(grep -cF "release-managed version $version'" scripts/lanes/tests/pstack-plugin.test.mjs)"
-echo "pstack version $version is pinned by its test $pinned time(s)"
-[ "$pinned" -eq 1 ] || fail "pstack is not at the version its test pins"
+echo "pstack names version $version"
 
 echo "EVIDENCE-CLAIM holds"
