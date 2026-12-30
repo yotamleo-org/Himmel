@@ -1,0 +1,10 @@
+{"plain": {
+  "files": {
+    "work/open/a.txt": "x\n",
+    "work/private/.salus": "",
+    "work/private/b.txt": "x\n",
+    "listed/c.txt": "x\n",
+    "house/.config/himmel/phi/phi-roots": "# list\n@ROOT@/listed\n"
+  },
+  "links": {"work/through": "@ROOT@/listed"}
+}}
