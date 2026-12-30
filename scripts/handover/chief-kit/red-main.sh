@@ -46,7 +46,7 @@ tell() {
 failed_checks() {
     local run="$1" attempt="$2" d concl name id os log suites suite rc
     d="$(tmpdir)" || return 1
-    "$GH_READ_BIN" api "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate \
+    "$GH_READ_BIN" api "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=30" --paginate \
         --jq '.jobs[] | [.conclusion // "none", .name, .id] | @tsv' > "$d/jobs" || { rm -rf "$d"; return 1; }
     : > "$d/suites"; : > "$d/plain"
     while IFS=$'\t' read -r concl name id; do
@@ -100,7 +100,7 @@ guard_passed() {
     ids="$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=50" \
         --jq ".workflow_runs[] | select(.id >= $1) | .id")" || return 2
     for id in $ids; do
-        concl="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --paginate \
+        concl="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$id/jobs?per_page=30" --paginate \
             --jq '.jobs[] | select(.name == "guard-corpus-full") | .conclusion // "none"')" || return 2
         case "$concl" in ''|skipped|cancelled) ;; success) return 0 ;; *) return 1 ;; esac
     done

@@ -59,7 +59,7 @@ run() {
         n=$((n + 1))
         jobs="$jobs${jobs:+,}{\"conclusion\":\"failure\",\"name\":\"$j\",\"id\":$id$n}"
     done
-    printf '{"jobs":[%s]}\n' "$jobs" > "$W/gh/actions_runs_${id}_attempts_1_jobs_per_page_100"
+    printf '{"jobs":[%s]}\n' "$jobs" > "$W/gh/actions_runs_${id}_attempts_1_jobs_per_page_30"
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
@@ -118,10 +118,10 @@ red look
 yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 2 ]'
 run 9 late
 listed ci_yml 9
-mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_100" "$W/jobs"
+mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
 red look
 yes "a run that cannot be read fails the pass" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ]'
-mv "$W/jobs" "$W/gh/actions_runs_9_attempts_1_jobs_per_page_100"
+mv "$W/jobs" "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30"
 red look
 yes "and is looked at again" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says late'
 
@@ -144,7 +144,7 @@ run 33 docs-result docs-lint
 red event 33
 yes "a result job with no child job of its own stays" 'says "docs-lint, docs-result"'
 run 44
-printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_100"
+printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_30"
 red event 44
 yes "a job cut off by its time limit is named without its aggregate" 'says ": shell-unit-shard (ubuntu-latest, 1)" && ! says "shell-unit (ubuntu"'
 
@@ -244,7 +244,7 @@ yes "the repository is looked up once and kept" '[ "$(wc -l < "$W/gh/lookups" | 
 
 sched() {
     printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_ci_yml_runs_branch_main_event_schedule_status_completed_per_page_50"
-    printf '{"jobs":[{"name":"guard-corpus-full","conclusion":"%s","id":1}]}\n' "$2" > "$W/gh/actions_runs_${1}_jobs_per_page_100"
+    printf '{"jobs":[{"name":"guard-corpus-full","conclusion":"%s","id":1}]}\n' "$2" > "$W/gh/actions_runs_${1}_jobs_per_page_30"
 }
 fresh
 run 50 guard-corpus-full
