@@ -33,11 +33,9 @@ folder, and every command works unchanged in bash, zsh and fish.
 
 Step 1, once per machine: install himmel, if you have not done so here yet. The helpers read
 your station through the installed himmel, so without the install parts 1 and 4 show `could
-not read this part's status`. The install asks nothing. More in [install.md](install.md).
-
-```bash
-node scripts/himmelctl/bin.js install --scope user
-```
+not read this part's status`. A computer that already has himmel for every project needs
+nothing here. Otherwise install it into a project of your own, as
+[Getting started](../getting-started.md) shows. More in [install.md](install.md).
 
 <a id="part-1"></a>
 
