@@ -784,4 +784,30 @@ check "RED37h: uninstall exit status" "$rc37h" "0"
 check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
 unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37j rc37j out37h rc37h
 
+echo "==== RED38: a user's own qmd moved aside at install comes back under --purge-state, and only there ===="
+for mode38 in keep purge; do
+  new_case "red38$mode38"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  GLOBAL38="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+  mkdir -p "$GLOBAL38.pre-fork-backup"
+  printf 'the users own\n' > "$GLOBAL38.pre-fork-backup/marker.txt"
+  ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL38"
+  ( prov_begin --writer install.sh -- seed-red38 >/dev/null
+    prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false --field 'backup_name="qmd.pre-fork-backup"' >/dev/null
+    prov_end ok >/dev/null )
+  flag38=""; [ "$mode38" = purge ] && flag38="--purge-state"
+  run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null
+  if [ "$mode38" = purge ]; then
+    check "RED38: the user's qmd is back at the global path" "$(cat "$GLOBAL38/marker.txt" 2>/dev/null)" "the users own"
+    check "RED38: it is a folder again, not himmel's link" "$([ -L "$GLOBAL38" ] && echo link || echo folder)" "folder"
+    check "RED38: nothing is left under the backup name" "$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"
+  else
+    check "RED38: without --purge-state the copy stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: without --purge-state the link stays" "$(readlink "$GLOBAL38")" "$CASE_QMD_FORK_DIR"
+  fi
+done
+unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
+
 uninstall_prov_finish

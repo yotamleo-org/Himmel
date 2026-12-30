@@ -252,8 +252,9 @@ _qmd_ensure_global_link() {
     return 1
   fi
   if [ -n "$backup" ]; then
-    echo "  Note: previous @tobilu/qmd install preserved at $backup - remove it once the fork install is confirmed."
+    echo "  Note: previous @tobilu/qmd install preserved at $backup - uninstall.sh --purge-state puts it back when it removes the search tool."
   fi
+  _QMD_BACKUP="$backup"
   return 0
 }
 
@@ -461,14 +462,17 @@ qmd_install() {
 
   local _qmd_link_created=1
   _qmd_global_points_to_fork && _qmd_link_created=0
+  _QMD_BACKUP=""
   if ! _qmd_ensure_global_link; then
     echo "  WARNING: qmd fork built but could not be linked at $global_dir." >&2
     return 1
   fi
   if [ "$_qmd_link_created" = 1 ]; then
+    local aside="${_QMD_BACKUP:-$global_dir.pre-fork-backup}"
+    if [ -d "$aside" ] && [ ! -L "$aside" ]; then aside="${aside##*/}"; else aside=""; fi
     _qmd_prov_record "qmd global symlink" create symlink "$global_dir" \
       --post-text "$fork_dir" --scope machine --class code \
-      --row qmd-fork --writer qmd-bin.sh --field preexisted=false
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false --field "backup_name=\"$aside\""
   fi
 
   if qmd_cmd --version >/dev/null 2>&1; then

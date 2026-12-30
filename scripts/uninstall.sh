@@ -3440,6 +3440,25 @@ qmd_stop_server() {
   done
 }
 
+qmd_put_back_own() {
+  local u="$1" path="$2" name aside
+  name=$(printf '%s' "$u" | jq -r '.fields.backup_name // empty')
+  case "$name" in
+    */*) return 0 ;;
+    "${path##*/}".pre-fork-backup|"${path##*/}".pre-fork-backup.[0-9]*) ;;
+    *) return 0 ;;
+  esac
+  aside="${path%/*}/$name"
+  [ -d "$aside" ] && [ ! -L "$aside" ] || return 0
+  ! keep_for_index "$aside" || return 0
+  if guarded run mv -- "$aside" "$path"; then
+    [ "$DRY_RUN" -eq 0 ] && echo "  restored: $path (your own qmd, moved aside at install)"
+  else
+    echo "  WARN: could not put your own qmd back; it is at $aside" >&2
+    fail_step "qmd-fork ledger restore: $path"
+  fi
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3485,6 +3504,7 @@ qmd_unwire_global_symlink() {
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
+    qmd_put_back_own "$u" "$path"
   else
     echo "  WARN: could not remove $path" >&2
     fail_step "qmd-fork ledger remove: $path"
