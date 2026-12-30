@@ -874,8 +874,7 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (was === fp) { oldLosses = ps; beside = { set: knownBeside(live, snap, ps), all }; return []; }
   pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
-  beside = { set: knownBeside(live, snap, ps), all };
-  lossTold = true;
+  lossTold = true; // the known set moves at the next pass, when this alert has arrived: a retry must name the same changes
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   pass.alerts = 1;
   console.log("ALERT\t" + fp + "\t" + clean(text));
