@@ -162,7 +162,7 @@ commit on a branch. Stage only the paths the plan wrote or merged, plus
 on `main`.
 
 ```bash
-git -C "$VAULT" diff --cached --quiet -- . ':(exclude)scripts/'{setup,upgrade,test-upgrade,test-vault-git,test-vault-sweeper,vault-autosync,Test-SalusOverlay,lib/Salus-Overlay}.ps1 \
+git -C "$VAULT" diff --cached --quiet -- :/ ':(exclude)scripts/'{setup,upgrade,test-upgrade,test-vault-git,test-vault-sweeper,vault-autosync,Test-SalusOverlay,lib/Salus-Overlay}.ps1 \
   && git -C "$VAULT" diff --cached --quiet --diff-filter=d -- scripts/{setup,upgrade,test-upgrade,test-vault-git,test-vault-sweeper,vault-autosync,Test-SalusOverlay,lib/Salus-Overlay}.ps1 \
   && git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
   && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
