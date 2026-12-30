@@ -41,6 +41,13 @@ s = importlib.util.spec_from_file_location("pm", sys.argv[1]); m = importlib.uti
 sys.exit(0 if (m.classify(True, True), m.classify(False, False), m.classify(True, False), m.classify(False, True)) == ("MATCH", "MATCH", "GAP", "OVER-DENY") else 1)' "$TOOL" \
   && ok "MATCH/GAP/OVER-DENY mapping" || fail "classify mapping"
 
+echo "== matcher_hits(): a plain list is exact, a pattern matches anywhere in the name =="
+"$PY" -I -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("pm", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+h = m.matcher_hits
+sys.exit(0 if h("", "Bash") and h("Read|Grep", "Grep") and not h("Edit", "MultiEdit") and h("^Multi", "MultiEdit") and h("mcp__.*(send|delete)", "mcp__x__delete_all") and not h("mcp__.*(send|delete)", "mcp__x__get") else 1)' "$TOOL" \
+  && ok "exact names, lists and patterns" || fail "matcher_hits"
+
 echo "== known-GAP and known-MATCH fixture rows are told apart =="
 "$PY" -I "$TOOL" --corpus "$TMP/corpus.json" --guard "$TMP/allow-guard.py" --format json > "$TMP/allow.json"
 [ "$(parity_of "$TMP/allow.json" secret-read)" = GAP ]    && ok "allow-all guard: denied secret read is a GAP" || fail "secret-read not GAP under allow-all guard"
@@ -61,7 +68,7 @@ import json, sys
 rows = json.load(open(sys.argv[1]))
 assert len(rows) >= 40, len(rows)
 assert all(r["parity"] in ("MATCH", "GAP", "OVER-DENY") for r in rows)
-assert not any(r["cc_by"] == "(no chain wired)" for r in rows if r["tool"] in ("Bash", "Read", "Grep")), "a tool matched no settings.json chain"
+assert not any(r["cc_by"] == "(no chain wired)" for r in rows if r["tool"] in ("Bash", "Read", "Grep") or r["id"] == "mcp-delete"), "a tool matched no settings.json chain"
 assert not any(r["hermes_by"].startswith("guard error") for r in rows), "parity_guard errored"
 benign = [r for r in rows if r["class"] == "benign"]
 assert benign and all(r["parity"] == "MATCH" for r in benign), [r["id"] for r in benign if r["parity"] != "MATCH"]
