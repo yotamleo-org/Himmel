@@ -300,7 +300,7 @@
 #                               merge-on-green.sh --go or says why not. It alerts the operator
 #                               and writes a chief-doc bullet for each; once per (worker, PR,
 #                               head, outcome), the keys in <inbox>.wait.silentgo. A merge is
-#                               bounded by CHIEF_SILENT_GO_TIMEOUT (default 900 s) and
+#                               bounded by CHIEF_SILENT_GO_TIMEOUT (default 1500 s) and
 #                               ready-check by 90 s; the heartbeat says sampling meanwhile.
 #                               Seam: CHIEF_WAIT_SILENT_GO.
 #   WAKE held-blocker-stuck <held> <blocker> <reason>   a HELD queue row whose wake=pr:<n> or wake=done:<KEY>
