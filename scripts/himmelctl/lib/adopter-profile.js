@@ -411,14 +411,16 @@ function hardeningChecklistLines(platform) {
   const p = platform || process.platform;
   const lines = [];
   lines.push('');
-  lines.push('── always-on machine hardening — CHECKLIST ONLY, himmelctl ran NONE of this ──');
+  lines.push('── always-on / unattended runs — himmelctl runs NO OS hardening steps ──');
   lines.push('');
-  lines.push('These are machine-wide, need an elevated shell, and `himmelctl uninstall`');
-  lines.push('cannot undo them. Run them by hand once you have read them.');
   const applicable = HARDENING_CHECKLIST.filter((s) => s.platform === p);
   if (applicable.length === 0) {
-    lines.push('');
-    lines.push(`  (no hardening steps are published for platform '${p}' yet)`);
+    lines.push(`No OS-level machine-hardening checklist is published for '${p}'.`);
+    lines.push('What you can configure for unattended runs today:');
+    lines.push('  - scheduler backend (crontab on Linux and macOS): docs/setup/new-machine.md#4c-scheduler-backend');
+    lines.push('  - scheduled cadences (pipeline, qmd, graphmap, …): docs/cadences.md');
+    lines.push('  - AFK shifts, handovers, and unattended workflow rules: docs/handover/afk-mode.md');
+    lines.push('  - Telegram bridge user-unit persistence (Linux systemd --user + linger): docs/setup/new-machine.md#86-telegram-bridge-onboarding');
     lines.push('');
     return lines;
   }
@@ -430,7 +432,6 @@ function hardeningChecklistLines(platform) {
     for (const c of step.commands) lines.push(`         ${c}`);
   }
   lines.push('');
-  lines.push('');
   return lines;
 }
 
@@ -438,7 +439,7 @@ function hardeningPointerLines() {
   return [
     '',
     'always-on hardening: skipped (you answered alwaysOn=no).',
-    '  If you later run this machine unattended, re-run the install and answer yes to the always-on question to print the checklist (docs/setup/new-machine.md).',
+    '  himmel publishes no OS hardening checklist. For unattended runs, configure the scheduler backend (docs/setup/new-machine.md#4c-scheduler-backend), cadences (docs/cadences.md), and AFK mode (docs/handover/afk-mode.md).',
     '',
   ];
 }
@@ -447,7 +448,7 @@ function hardeningNotAskedLines() {
   return [
     '',
     'always-on hardening: not asked (this flow does not ask the always-on question).',
-    '  If this machine runs unattended, re-run the install and answer yes to the always-on question to print the checklist (docs/setup/new-machine.md).',
+    '  himmel publishes no OS hardening checklist. For unattended runs, see docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md.',
     '',
   ];
 }
@@ -816,7 +817,7 @@ function buildSummary(answers, laneRows, opts) {
       : 'cross-model CR floor — NOT satisfied: no codex/hermes opt-in, so the /pr-check review panel runs Claude-only (opt in via the lanes question, --with-codex, or --with-hermes; see docs/configuration.md CR_REQUIRE_CROSS_MODEL)');
 
   if (answers.alwaysOn) {
-    manual.push({ what: 'always-on machine hardening', how: 'run the checklist printed above (himmelctl executed none of it)', note: '' });
+    manual.push({ what: 'always-on / unattended setup', how: 'no OS hardening checklist is published; configure scheduler, cadences, and AFK mode per docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md', note: '' });
   }
 
   const retryInstall = 'resolve the issue, then run `himmelctl install` again';

@@ -233,7 +233,11 @@ function cmdGoStep([, op, ...args], flags) {
   if (op !== 'set' || !ticket || !/^[0-9]+$/.test(pr ?? '') || !head_sha || !step || rest.length) usage(GO_USAGE);
   const { R, db } = open(false);
   if (!db) throw new StateDbError('missing', 'no database');
-  const result = D.transact(db, (tx) => { D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note }, { ...OPR, source_key: flags.sourceKey }); }, { rows: true });
+  const result = D.transact(db, (tx) => {
+    const ready = step === 'ready' && flags.sourceKey === `go-ready-${pr}-${head_sha}`;
+    const detail = note ?? (ready ? D.readyRunNote(tx, ticket, head_sha) : undefined);
+    D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note: detail }, { ...OPR, source_key: flags.sourceKey });
+  }, { rows: true });
   reconcileHint(R, db);
   out(JSON.stringify(result.ids[0] === undefined ? { duplicate: true } : { event_id: result.ids[0] }));
   return 0;

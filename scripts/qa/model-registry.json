@@ -921,26 +921,26 @@
         }
       ],
       "synced": {
-        "commit": "1e5a3e0fc325c6c92ddb1d263bff01418de0b145",
+        "commit": "e873777a6bab9124d8386af5174184406c94d1fc",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
-            "blob": "1cc697a32c3a761d590abd90753f91e672f33ec9"
+            "blob": "a02f9bbc6df45bca83986c64e22dcd42ae79f6c1"
           },
           {
             "path": "scripts/state/ingest.mjs",
-            "blob": "b9544306da9a320aaa1dd02a0533e9fa73a02263"
+            "blob": "d6ec4099a534a5309e31d4d9cf8963b16242a1bb"
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "e568c81c9907e34c1cdd2aff446bda4546a1c675"
+            "blob": "d32a262fc1a7c36a7690f8076c1f80adb75dda48"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "763355156d3622b093fc743de1b63de60d855d73"
+            "blob": "2a6054616683275c619fedfe31b5dfbb722b1e1d"
           }
         ],
-        "note": "re-matched to the code at 1e5a3e0fc325"
+        "note": "re-read at e873777a6b: observe.sh changed one line in norm_path, same result on Linux, read window and spool untouched; ingest.mjs, db.mjs and reducers.mjs as matched before: a refused moved database is an abort or a re-read the window refuses as stale"
       },
       "replay": [
         {
