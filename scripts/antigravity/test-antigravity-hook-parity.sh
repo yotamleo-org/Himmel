@@ -82,7 +82,6 @@ const claudeBashExempt = {
   "block-subagent-release-operator.sh": "Relies on Claude agent_id payload field omitted by Antigravity (C-1215)",
   "block-subagent-park.sh": "Relies on Claude agent_id and Monitor/run_in_background fields omitted by Antigravity (C-1215)",
   "block-agent-native-egress.sh": "Plugin-local guard; Antigravity MCP allowlist denies agent-native-dispatch",
-  "block-busy-loop.sh": "Plugin-local guard outside scripts/hooks/",
   "block-vault-sweep.sh": "Plugin-local guard outside scripts/hooks/"
 };
 const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
