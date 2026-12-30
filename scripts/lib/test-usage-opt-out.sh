@@ -59,7 +59,9 @@ running_workers() {
 fresh_run() { R="$(mktemp -d "$W/run.XXXXXX")" || exit 1; running_workers "$1"; }
 printf '%s\n' '#!/usr/bin/env bash' "cat '$W/ps.data'" > "$W/ps"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$W/failing"
-chmod +x "$W/ps" "$W/failing"
+mkdir "$W/clock"
+printf '%s\n' '#!/usr/bin/env bash' "[ \"\$*\" != +%s ] || { echo $NOW; exit 0; }" "exec '$(command -v date)' \"\$@\"" > "$W/clock/date"
+chmod +x "$W/ps" "$W/failing" "$W/clock/date"
 
 verdict() {
   env FLEET_PS_CMD="$W/ps" FLEET_PROC="$P" HIMMEL_FLEET_SLOTS="$R/slots" CADENCE_USAGE_STATUS_CMD="$W/failing" \
@@ -141,6 +143,11 @@ CEILINGS
   printf '%s\n' '#!/usr/bin/env bash' "cp '$R/full.json' '$R/cache.json'" > "$R/fills-up"; chmod +x "$R/fills-up"
   want=PROCEED; [ "$state" != with ] || want=SKIPPED-BANK
   check "opt-out $state: the week fills up while the check runs" "$want" "$(launch CADENCE_USAGE_STATUS_CMD="$R/fills-up")"
+  for part in .5 .000; do
+    fresh_run 0; cache "$ME" 10 100 7200 "$(jq -n --argjson t "$NOW" --arg part "$part" '$t | todate | sub("Z$"; $part + "Z")')"
+    want=BANK-STALE; [ "$state" != with ] || { want=PROCEED; [ "$part" = .000 ] || want=SKIPPED-BANK; }
+    check "opt-out $state: 100, old, the clock reads the reset's second, reset written with $part" "$want" "$(launch PATH="$W/clock:$PATH")"
+  done
   for used in 95 100; do
     fresh_run 0; cache "$ME" 10 "$used" 0 "$AHEAD"
     want=BANK-UNKNOWN; [ "$state" != with ] || { want=PROCEED; [ "$used" = 95 ] || want=SKIPPED-BANK; }

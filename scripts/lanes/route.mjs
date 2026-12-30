@@ -916,9 +916,10 @@ function withOptOut(registry, statuses, env = process.env) {
   const line = saidOptOutWins ? '' : optOutWinsLine(fundedMaxPctForBank('claude', env));
   if (line) process.stderr.write(`route: ${line}`);
   saidOptOutWins = true;
+  const note = state === 'spent' ? ' (100% used on the current account)' : '';
   const out = new Map(statuses);
   for (const { lane, quota } of resolveBankTargets(registry, null, ['claude']).withBank) {
-    if (resolveActiveAccessPath(quota).ok) out.set(lane, { ...out.get(lane), guardState: state });
+    if (resolveActiveAccessPath(quota).ok) out.set(lane, { ...out.get(lane), guardState: state, note });
   }
   return out;
 }
@@ -938,7 +939,7 @@ const hasLiveSpare = (table, kind) => table.rows.some((r) => r.kinds.includes(ki
 function noteSpentLanes(registry, snapshot, statuses) {
   for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
     const status = statuses.get(lane);
-    if (status?.guardState === 'spent' && snapshot.lanes[lane]) snapshot.lanes[lane].note = spentNote(status.detail, fundedMaxPctForBank(bank, process.env), resolveActiveAccessPath(quota).path?.windows);
+    if (status?.guardState === 'spent' && snapshot.lanes[lane]) snapshot.lanes[lane].note = status.note ?? spentNote(status.detail, fundedMaxPctForBank(bank, process.env), resolveActiveAccessPath(quota).path?.windows);
   }
 }
 

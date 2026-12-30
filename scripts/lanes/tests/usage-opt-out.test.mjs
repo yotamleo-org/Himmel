@@ -111,6 +111,18 @@ for (const [state, optOut] of Object.entries(OPT_OUTS)) {
     assert.match(run('bun', join(LANES, 'usage-status.ts')).stdout, state === 'with' ? /^opus .*weekly used=100%/m : /^opus .*weekly used=20%/m);
   });
 
+  test(`opt-out ${state}: a refusal at 100 beside a 95 names no lane limit`, { skip: bunMissing }, () => {
+    const cache = JSON.parse(reading(ME, 100, 95));
+    cache.five_hour.resets_at = null;
+    const run = station(optOut, JSON.stringify(cache), {}, { LANE_FUNDED_MAX_PCT: '90' });
+    for (const answer of [JSON.parse(run(process.execPath, ...ASK).stdout), JSON.parse(run(process.execPath, ...VERIFY).stdout).route]) {
+      const next = answer.next ?? '';
+      if (state === 'with') assert.match(next, /100% used on the current account/);
+      else assert.doesNotMatch(next, /current account/);
+      if (state === 'with') assert.doesNotMatch(next, /95%|limit 90%/);
+    }
+  });
+
   test(`opt-out ${state}: a failed refresh after a switch: router`, () => {
     const bin = makeTmpDir('usage-opt-out-bin-');
     writeFileSync(join(bin, 'bun'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });

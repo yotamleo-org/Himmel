@@ -225,8 +225,8 @@ _opt_out_used_up() {
       def num: if type == "number" then . elif type == "string" then (try tonumber catch 0) else 0 end;
       def epoch: if type == "number" then (if . > 0 then . else null end) elif type != "string" then null
         elif test("\\A[0-9]+\\z") then tonumber
-        else [try (capture("\\A(?<day>[0-9-]{10})[T ](?<time>[0-9:]{8})([.][0-9]+)?(?<sign>Z|[+-])(?<h>[0-9]{2})?:?(?<m>[0-9]{2})?\\z")
-          | (.day + "T" + .time + "Z" | fromdateiso8601)
+        else [try (capture("\\A(?<day>[0-9-]{10})[T ](?<time>[0-9:]{8})([.](?<part>[0-9]+))?(?<sign>Z|[+-])(?<h>[0-9]{2})?:?(?<m>[0-9]{2})?\\z")
+          | (.day + "T" + .time + "Z" | fromdateiso8601) + (if (.part // "0" | tonumber) > 0 then 1 else 0 end)
             - ((.h // "0" | tonumber) * 60 + (.m // "0" | tonumber)) * (if .sign == "-" then -60 else 60 end)) catch null][0] end;
       .account == $account and any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
         and ((.resets_at | epoch) as $at | $at == null or $at > $now))' "$CACHE" >/dev/null 2>&1
