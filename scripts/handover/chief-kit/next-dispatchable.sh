@@ -3701,13 +3701,13 @@ def pool_budget_line():
             raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
         budget = json.loads(r.stdout)
         caps, blocked = budget['caps'], list(budget['blocked'])
-        if len(parked) >= caps['parked_pr']:
+        if caps['parked_pr'] is not None and len(parked) >= caps['parked_pr']:
             blocked.append('parked-over-cap' if budget['over_cap']['parked'] else 'parked-full')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         return '# pool-budget unknown: %s' % printable(e)
     sys.stderr.write(r.stderr)
-    return '# pool-budget build=%s/%d parked=%s/%d%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'],
-                                                         '?' if pr_unknown else len(parked), caps['parked_pr'], ' blocked=' + ','.join(blocked) if blocked else '')
+    return '# pool-budget build=%s/%s parked=%s/%s%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'] or '-',
+                                                         '?' if pr_unknown else len(parked), caps['parked_pr'] or '-', ' blocked=' + ','.join(blocked) if blocked else '')
 
 if pool_only:
     rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
