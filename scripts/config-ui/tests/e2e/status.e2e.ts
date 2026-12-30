@@ -661,6 +661,25 @@ test("lines placed with the shift command stand in front, behind and parked", as
   expect(problems).toEqual([]);
 });
 
+test("a line with a typed wait reads as waiting in the work rows", async ({ page }) => {
+  await open(page, "populated");
+  const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
+    { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  writeFileSync(join(scratchDir, "work-import.json"), JSON.stringify({ order: "order.md", needs: "needs.md" }));
+  writeFileSync(join(scratchDir, "order.md"), "### In front\n| What | Owner |\n|---|---|\n| Read the report | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Read the notes | |\n");
+  writeFileSync(join(scratchDir, "needs.md"), "# Now\n1. Read the log\n");
+  run("import-work.mjs", scratchDir);
+  run("lines.mjs", "cutover", scratchDir, "--by", "chief-t", "--owner", "desk");
+  run("lines.mjs", "shift", "--front", "Print the report", "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1");
+  await page.reload();
+  await view(page, "now");
+  const row = (text: string) => page.locator('[data-block="faster"] li', { hasText: text });
+  await expect(row("Print the report").locator(":scope > span > span")).toHaveText("waiting");
+  await expect(row("Print the report").locator("details p")).toContainText("Waits for: word:operator");
+  await expect(row("Read the report").locator(":scope > span > span")).toHaveText("running");
+  expect(problems).toEqual([]);
+});
+
 test("the next chief sees the same ranked work after two feeds and a return to the file", async ({ page }) => {
   await open(page, "populated");
   const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
