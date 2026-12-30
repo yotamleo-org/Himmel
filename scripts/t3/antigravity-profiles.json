@@ -192,7 +192,12 @@
       "purpose": "Code builds, Minerva software specs/plans, critics & research",
       "resolve": "role",
       "fromProfiles": [
-        "worker-impl"
+        "worker-impl",
+        "lane-impl",
+        "lane-content"
+      ],
+      "allowPluginSkills": [
+        "obsidian-triage@himmel"
       ],
       "skillAllow": [
         "handover",
@@ -269,7 +274,8 @@
       "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "design-reference": {
       "generated": true,
@@ -289,7 +295,8 @@
       "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "design-trial": {
       "generated": true,
@@ -309,7 +316,8 @@
       "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "code-ui": {
       "generated": true,
@@ -368,7 +376,9 @@
       ],
       "catalogMcpServers": [],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker"
     },
     "worker-eval": {
       "generated": true,
@@ -408,7 +418,9 @@
         "himmel-bus"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker-bus"
     },
     "worker-docs": {
       "generated": true,
@@ -448,7 +460,9 @@
         "himmel-bus"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker-bus"
     },
     "worker-bus": {
       "generated": true,
@@ -528,7 +542,9 @@
         "himmel-bus"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker-bus"
     },
     "worker-e2e": {
       "generated": true,
@@ -609,7 +625,9 @@
         "himmel-bus"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker-bus"
     },
     "lane-content": {
       "generated": true,
@@ -649,7 +667,9 @@
       ],
       "catalogMcpServers": [],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker"
     }
   }
 }

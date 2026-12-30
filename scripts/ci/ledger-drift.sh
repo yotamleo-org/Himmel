@@ -72,6 +72,10 @@ if [ -n "$renew" ]; then
     echo "ledger-drift: renew: $renew is a directory, the input ledger or the repository's ledger, which are never written over" >&2
     exit 2
   fi
+  if [ -d "$ledger" ]; then
+    echo "ledger-drift: renew: the ledger cannot be read" >&2
+    exit 2
+  fi
 fi
 case "$shards" in 0) ;; ''|*[!0-9]*|0*) usage ;; esac
 case "$runs" in ''|*[!0-9]*|0*) usage ;; esac
