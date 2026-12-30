@@ -1413,7 +1413,7 @@ case_key_jobs() {
     check "key-jobs: no machine, key suites alone: the run does not count" nothing 75 "no result from a test machine (instabox: no machine is left)"
     check "key-jobs: no machine: it is said" grep -qxF "OFFBOX not run at instabox: no machine is left" "$CASE/err"
     printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
-    echo "0 125 no machine is left" >"$STUB/boat.does"
+    : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
     ask google
     check "key-jobs: no machine beside other jobs: cut, not a pass" says daily cut -
     printf 'key\t%s\n' "$daily" >"$CASE/jobs"
