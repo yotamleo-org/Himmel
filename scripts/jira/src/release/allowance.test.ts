@@ -333,6 +333,13 @@ describe('readAllowance', () => {
     expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', usd: '55.500000', proofs: ['ACME-3', 'ACME-4'], topups: [later.id] });
   });
 
+  it('a top-up later in the same second as a base without milliseconds still adds', () => {
+    declared();
+    put('R1', { kind: 'allowance', version: VERSION, usd: '60.000000', proofs: ['ACME-1'], ts: '2026-11-26T10:00:05Z' });
+    put('R1', { kind: 'allowance-top-up', version: VERSION, usd: '10.000000', proof: 'ACME-2', ts: '2026-11-26T10:00:05.500Z' });
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', usd: '70.000000', proofs: ['ACME-1', 'ACME-2'] });
+  });
+
   it('a top-up with no base counts on its own; another version\'s rows never count', () => {
     declared();
     topup('12.000000', 'ACME-2');

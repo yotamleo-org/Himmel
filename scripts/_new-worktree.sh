@@ -19,6 +19,11 @@ fi
 # shellcheck source=lib/branch-shipped.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/branch-shipped.sh"
+if [ -r "$SCRIPT_DIR/lib/own-tree.sh" ]; then
+    # shellcheck source=lib/own-tree.sh
+    # shellcheck disable=SC1091
+    . "$SCRIPT_DIR/lib/own-tree.sh"
+fi
 
 usage() {
     echo "Usage: $0 <branch-name> [--no-install] [--no-fetch] [--verbose]" >&2
@@ -102,6 +107,17 @@ run() {
     fi
 }
 
+add_worktree() {
+    local made=0
+    if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "${WORKTREE_PATH%/*}" 2>/dev/null &&
+        own_tree_create "$WORKTREE_PATH"; then
+        made=1
+    fi
+    run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" "$@" && return 0
+    [ "$made" -eq 0 ] || rmdir "$WORKTREE_PATH" 2>/dev/null || true
+    return 1
+}
+
 post_create() {
     bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$PRIMARY_WORKTREE" "$WORKTREE_PATH" >>"$LOG" 2>&1 ||
         echo "WARN new-worktree: the himmel local keys were not seeded into $WORKTREE_PATH (log: $LOG)" >&2
@@ -170,19 +186,32 @@ fi
 wt_ceiling_check() {
     bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" check --primary "$PRIMARY_WORKTREE" --label new-worktree || exit 1
 }
+lock_for_one_read() {
+    command -v himmel_flock >/dev/null 2>&1 || return 0
+    exec 9>"$COMMON_DIR_ABS/himmel-worktree-create.lock"
+    # prim-ok: the wait is bounded (HIMMEL_WORKTREE_LOCK_TIMEOUT, default 120 s) and the caller releases it after one read
+    if ! himmel_flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
+        echo "ERR new-worktree: timed out waiting for the worktree creation lock — refusing" >&2
+        exit 1
+    fi
+}
+lock_for_one_read
 if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then wt_ceiling_check; fi
+exec 9>&-
 
 if [ "$RESUME" -eq 1 ]; then
     STALE=0
     HANDBACK=0
     _reg_cur=""
     _reg_path=""
+    lock_for_one_read
     while IFS= read -r _reg_line; do
         case "$_reg_line" in
             "worktree "*) _reg_cur="${_reg_line#worktree }" ;;
             "branch refs/heads/$BRANCH") _reg_path="$_reg_cur" ;;
         esac
     done < <(git -C "$PRIMARY_WORKTREE" worktree list --porcelain)
+    exec 9>&-
     if [ -e "$WORKTREE_PATH" ]; then
         if [ ! -L "$WORKTREE_PATH" ] && [ -n "$_reg_path" ] && [ "$_reg_path" -ef "$WORKTREE_PATH" ] &&
             [ "$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel 2>/dev/null)" -ef "$WORKTREE_PATH" ] &&
@@ -257,9 +286,9 @@ if [ "$RESUME" -eq 1 ]; then
     wt_ceiling_check
     _add_ok=1
     if [ "$RESUME_STATE" = "only-origin" ]; then
-        run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" -b "$BRANCH" "$O" || _add_ok=0
+        add_worktree -b "$BRANCH" "$O" || _add_ok=0
     else
-        run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" "$BRANCH" || _add_ok=0
+        add_worktree "$BRANCH" || _add_ok=0
     fi
     [ "$_add_ok" -eq 1 ] || resume_refuse add-failed "worktree add failed (log: $LOG); nothing created"
     exec 9>&-
@@ -333,7 +362,7 @@ if command -v himmel_flock >/dev/null 2>&1; then
     fi
 fi
 wt_ceiling_check
-if ! run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" -b "$BRANCH" "$BASE_REF"; then
+if ! add_worktree -b "$BRANCH" "$BASE_REF"; then
     echo "ERR new-worktree: worktree add failed (log: $LOG)" >&2
     exit 1
 fi

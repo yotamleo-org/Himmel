@@ -219,27 +219,9 @@ shell scripts use when they only know about one root:
   state repo) is unsupported — two writable roots drift and the resolver
   reads only `HANDOVER_DIR`.
 
-Consumed by `scripts/handover/auto-commit.sh`,
-`scripts/handover/arm-resume.sh`, `setup.sh`'s step 6, and
+Consumed by `scripts/handover/auto-commit.sh`, `setup.sh`'s step 6, and
 `docs/handover/afk-mode.md` Phase 1 (plans-root resolution).
 
-`arm-resume.sh --automerge` opt-in wires `ARMAUTOMERGE=1` and
-`CR_MERGE_GATE_OK=1` into the relaunched session's environment, so a scheduled
-chain's `merge` auto-ship step can actually reach `merge-on-green.sh`; omitted (both
-vars absent) by default.
-
-<!-- mem:242a7f8d6a74 -->
-**The live-worker guard is scoped to the bridge root, not the caller**
-(#1551).
-Before scheduling the launch, `arm-resume.sh` census-checks for live lane workers and
-refuses to schedule the launch (`rc=10`) while any are running or unprobeable — but that
-census reads a SHARED bridge root with no per-session scoping, so a second,
-unrelated concurrent dependency chain's workers can block a scheduled launch that has nothing to
-do with them. `ARM_WITH_LIVE_WORKERS=1` bypasses the refusal (and the
-worker-reconciliation/list failure cases that hit the same code path) —
-trace the blocking pid up to its root process before reaching for the
-override; a proven-ownership override is auditable, a habitual one defeats
-the guard on the day it is actually right.
 
 Scripts, commands, and skills must NOT hardcode `./handovers/`.
 Source `scripts/lib/handover-path.sh` and call `handover_root`

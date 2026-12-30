@@ -1,6 +1,6 @@
 // The page of one ticket: its steps, its subtasks, what it is tied to and who works on it.
 import {
-  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, versionName,
+  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, unreadMark, versionName,
 } from "./status.js";
 import { listHead, ticketRow } from "./status-breakdown.js";
 
@@ -44,17 +44,22 @@ export function connections(model, key) {
   };
 }
 
+/** True while GitHub has not said which of the unread stages this step is in. */
+const unreadAt = (model, step) => model.stages.some((s) => s.unread && s.id === stageOf(step));
+
 function ladder(model, step) {
-  const wrap = make("div", "w21-scroll"), g = make("div", "w21-ladder"), at = model.stages.findIndex((s) => s.id === stageOf(step));
+  const wrap = make("div", "w21-scroll"), g = make("div", "w21-ladder"), span = unreadAt(model, step);
+  const at = model.stages.findIndex((s) => (span ? s.unread : s.id === stageOf(step)));
   model.stages.forEach((s, i) => {
-    const col = make("div", `w21-lad ${i === at ? "w21-cur" : i < at ? "w21-past" : "w21-ahead"}`), l = make("div", "w21-shl");
+    const mine = span ? !!s.unread : i === at, col = make("div", `w21-lad ${mine ? "w21-cur" : i < at ? "w21-past" : "w21-ahead"}`), l = make("div", "w21-shl");
     l.append(sw(s.id), s.label);
+    if (span && s.unread) l.append(" ", unreadMark());
     col.append(l);
     col.dataset.stage = s.id;
     for (const x of s.steps) {
-      const row = make("div", `w21-f${x.id === step ? " w21-cur" : ""}${x.live ? "" : " w21-nf"}`, x.live ? x.label : `– ${x.label}`);
+      const row = make("div", `w21-f${x.id === step && !span ? " w21-cur" : ""}${x.live ? "" : " w21-nf"}`, x.live ? x.label : `– ${x.label}`);
       row.dataset.step = x.id;
-      if (x.id === step) row.setAttribute("aria-current", "step");
+      if (x.id === step && !span) row.setAttribute("aria-current", "step");
       col.append(tip(row, `${meaning(model, x.id)}${x.live ? "" : " Nothing reports this step yet."}`.trim(), true));
     }
     col.append(tip(make("div", "w21-gt", s.gate), s.gateWhy, true));
@@ -65,7 +70,8 @@ function ladder(model, step) {
 }
 function means(model, step, note) {
   const m = make("div", "w21-means");
-  m.append(make("b", "", `${stepLabel(model, step)}. `), meaning(model, step), note ? ` ${note}.` : "");
+  const said = step === "checks/unknown" && unreadAt(model, step) ? "The pull request is open. GitHub has not answered yet." : meaning(model, step);
+  m.append(make("b", "", `${stepLabel(model, step)}. `), said, note ? ` ${note}.` : "");
   return m;
 }
 const pane = (title, ...kids) => {
@@ -80,10 +86,49 @@ function pullRequests(model, t) {
   const p = pane("Open pull requests");
   for (const pr of t.prs ?? []) {
     const row = make("div", "w21-rel");
-    row.append(prLink(model, pr), make("small", STOP.has(pr.step) ? "w21-stop" : "", [pr.draft ? "draft" : "", stepLabel(model, pr.step), CI[pr.ci], pr.note ?? ""].filter(Boolean).join(" · ")));
+    row.append(prLink(model, pr), make("small", STOP.has(pr.step) ? "w21-stop" : "", [pr.draft ? "draft" : "", stepLabel(model, pr.step), model.sources.github.state === "reading" ? "" : CI[pr.ci], pr.note ?? ""].filter(Boolean).join(" · ")));
     p.append(row);
   }
   if (!t.prs?.length) p.append(line("None."));
+  return p;
+}
+
+function runVerdict(r) {
+  if (r.proven) return ["Proven green", ""];
+  if (r.state === "green") return ["Green (not proven)", "w21-warn"];
+  if (r.state === "red") return ["Red", "w21-stop"];
+  if (r.state === "running") return ["Running", ""];
+  if (r.state === "waiting") return ["Waiting", ""];
+  if (r.state === "stopped") return [r.signal ? `Stopped (${r.signal})` : "Stopped", "w21-warn"];
+  return ["No result", "w21-warn"];
+}
+
+function runsPane(model, more, now) {
+  const p = pane("Test runs"), src = model.sources.db, runs = more?.runs;
+  p.dataset.pane = "runs";
+  if (!more) p.append(line("Reading test runs…"));
+  else if (!runs || (!runs.total && src.state !== "ok")) p.append(line(`Test runs cannot be read${src.reason ? `: ${src.reason}` : ""}.`, "w21-fact w21-warn"));
+  else if (!runs.total) p.append(line("No test runs recorded — not proven."));
+  for (const r of runs?.list ?? []) {
+    const row = make("div", "w21-rel");
+    row.dataset.run = r.runId;
+    row.dataset.state = r.state;
+    row.dataset.proven = r.proven ? "true" : "false";
+    const [label, cls] = runVerdict(r);
+    const ts = Date.parse(r.ended || r.started);
+    const parts = [
+      r.commit ? r.commit.slice(0, 8) : "no commit",
+      r.dirty ? "uncommitted or patch" : "",
+      r.place,
+      r.total ? `${r.passed}/${r.total} passed` : "",
+      r.log ? `log ${r.log}` : "no log",
+      Number.isFinite(ts) ? `${span(now - ts)} ago` : "",
+    ].filter(Boolean);
+    row.append(make("b", cls, label), r.purpose ? make("span", "", ` · ${r.purpose}`) : "", make("small", cls, parts.join(" · ")));
+    p.append(row);
+  }
+  const older = runs ? runs.total - runs.list.length : 0;
+  if (older > 0) p.append(line(`${many(older, "older run")} not shown.`));
   return p;
 }
 
@@ -212,6 +257,7 @@ function awayPage(model, ui, go, now) {
     prs.append(row);
   }
   three.append(prs);
+  if (info === more) three.append(runsPane(model, more, now));
   el.append(three, ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
   return el;
 }
@@ -223,9 +269,11 @@ export function ticketPage(model, ui, go) {
   if (ui.sub && picked) return subtaskPage(model, t, picked, now);
   const el = make("div", "w21-ticket"), three = make("div", "w21-three"), c = connections(model, t.key);
   three.append(sessions(model, t, now), pullRequests(model, t), relations(model, t.key, c, go));
-  el.append(ladder(model, t.step), means(model, t.step, t.note), three, subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
+  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, readMore(model, t.key), now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
   return el;
 }
+
+export const proofLine = (t) => (t.proof ? `Proof runs in: ${t.proof.target}${t.proof.model === null ? "" : t.proof.model ? " · needs a model call" : " · no model call"}` : "");
 
 /** The title and the line under it, and the crumbs, for the page of a ticket. */
 export function ticketTop(model, ui) {
@@ -236,6 +284,7 @@ export function ticketTop(model, ui) {
   const { epics } = indexOf(model), epic = t.parent && epics.has(t.parent) ? t.parent : null, sub = [jiraLink(model, t.key), typeChip(t.type), ...(t.prs ?? []).map((pr) => prLink(model, pr))];
   sub.push(make("span", STOP.has(t.step) ? "w21-stop" : "", stepLabel(model, t.step)), make("span", "", `${t.jira} in Jira`), make("span", "", t.priority ? `${t.priority} priority` : "No priority"));
   sub.push(epic ? link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(epic)}`, `Epic: ${titleOf(model, epic)}`, "") : make("span", "", `No epic${t.area ? ` · ${t.area}` : ""}`));
+  if (t.proof) sub.push(make("span", "", proofLine(t)));
   if (t.owed) sub.push(make("span", "w21-warn", `${many(t.owed, "proof")} still owed`));
   return { title: t.title, trail: [[t.title, null]], sub };
 }

@@ -359,8 +359,8 @@ check "healthy snapshot: --percent prints 55" "$out" "55"
 
 place "$SID_A" "$(snapshot 55 200000 45 "$(now_ms)" "worker-A")" > /dev/null
 err="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" 2>&1 >/dev/null)"
-contains "warn-at: fill 55 warns at default threshold" "$err" "WARNING - 55% of the context window used (>= 50% handover threshold)"
-contains "warn-at: names the handover rule" "$err" "hand over to a fresh session at 50% fill"
+contains "warn-at: fill 55 warns at default threshold" "$err" "WARNING - 55% of the context window used (>= 50% reminder threshold)"
+contains "warn-at: asks for a summary page only" "$err" "Write your state to a summary page; nothing is stopped or restarted for size."
 
 place "$SID_A" "$(snapshot 45 200000 55 "$(now_ms)" "worker-A")" > /dev/null
 err="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" 2>&1 >/dev/null)"
@@ -376,7 +376,7 @@ err="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" --warn-at 90 2>&1 >/dev/nu
 not_contains "warn-at 90: fill 55 stays silent" "$err" "WARNING"
 
 err="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" --warn-at 69000 2>&1 >/dev/null)"
-contains "warn-at 69000: warns at the exact input-token threshold" "$err" "WARNING - 69000 input tokens this turn (>= 69000-token handover threshold)"
+contains "warn-at 69000: warns at the exact input-token threshold" "$err" "WARNING - 69000 input tokens this turn (>= 69000-token reminder threshold)"
 err="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" --warn-at 70000 2>&1 >/dev/null)"
 not_contains "warn-at 70000: 69000 input tokens stays silent" "$err" "WARNING"
 
@@ -390,7 +390,7 @@ place "$SID_C" "$(snapshot 55 200000 45 "$(now_ms)" "worker-C")" > /dev/null
 out="$(CLAUDE_CODE_SESSION_ID="$SID_C" bash "$SCRIPT" --warn-at 69000 2>/dev/null)"; rc=$?
 check "warn-at 69000 with a null transcript line: does not crash (exit 0)" "$rc" "0"
 err="$(CLAUDE_CODE_SESSION_ID="$SID_C" bash "$SCRIPT" --warn-at 69000 2>&1 >/dev/null)"
-contains "warn-at 69000 with a null transcript line: still warns at the correct threshold" "$err" "WARNING - 69000 input tokens this turn (>= 69000-token handover threshold)"
+contains "warn-at 69000 with a null transcript line: still warns at the correct threshold" "$err" "WARNING - 69000 input tokens this turn (>= 69000-token reminder threshold)"
 
 out="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" --warn-at bogus 2>/dev/null)"; rc=$?
 check "warn-at bogus: still exit 0" "$rc" "0"

@@ -59,7 +59,8 @@ else
 fi
 [ "$mode" != stash_landed ] || git -C "$project" stash push -q --all -- "$rel"
 case "$inst" in codex|codex_*)
-    if [ "$inst" = codex ]; then sess="$CODEX_HOME/sessions/2026/01/01"; else sess="$STUB/codexshadow/${inst#codex_}/sessions/2026/01/01"; fi
+    sess="$CODEX_HOME/sessions/2026/01/01"
+    [ "$mode" != legacy ] || sess="$STUB/legacy/sessions/2026/01/01"
     mkdir -p "$sess"; roll="$sess/rollout-$nonce.jsonl"
     item() { jq -cn --arg t "$1" --arg k "$2" --arg v "$3" '{type:"response_item",payload:({type:$t} + {($k):$v})}'; }
     jq -cn --arg p "$prompt" '{type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:$p}]}}' > "$roll"
@@ -129,7 +130,7 @@ printf '%s %s\n' "$1" "${3:-}" >> "$STUB/static"
 AGY
 cat > "$P/scripts/codex/codex-profiles.sh" <<'CDX'
 #!/usr/bin/env bash
-if [ "$1" = --instance ]; then printf '{"homePath":"%s/codexhome/%s","shadowHomePath":"%s/codexshadow/%s","launchArgs":""}\n' "$STUB" "$2" "$STUB" "$2"; exit 0; fi
+if [ "$1" = --instance ]; then printf '{"launchArgs":""}\n'; exit 0; fi
 printf 'codex %s %s\n' "$1" "${3:-}" >> "$STUB/static"
 [ "$(cat "$STUB/static_fail" 2>/dev/null)" != "codex_${3:-}" ]
 CDX
@@ -152,6 +153,7 @@ jq -n '
      cell("auditor";"antigravity";"generate";"antigravity_auditor";"read-only";[];[];"6"),
      cell("chief";"antigravity";"hand";"antigravity_chief";"chief";["s-chief"];[];"7"),
      cell("bare";"antigravity";"hand";"antigravity";"bare";[];[];"a"),
+     (cell("lane-impl";"antigravity";"generate";"antigravity_lane-impl";"role-worker";[];[];"2") + {t3Entry:false}),
      (cell("code";"antigravity";"not-applicable";null;null;[];[];"b") | .entryHash=null | .proof="none" | .reason="r-code"),
      cell("design";"codex";"hand";"codex_design";"mcp-browser";["s-design"];[];"c"),
      cell("design-imagegen";"codex";"hand";"codex_design";"mcp-browser";["s-img"];[];"d"),
@@ -165,7 +167,7 @@ reset() {
     echo "agy 1.5.32" > "$STUB/agy.version"
     echo "codex-cli 2.0.0" > "$STUB/codex.version"
     echo "s-design s-img" > "$STUB/skills-codex_design"
-    rm -rf "$STUB/codexshadow" "$STUB/codexhome" "$T/codexbase"
+    rm -rf "$T/codexbase"
     echo "s-design s-img s-diag s-slides" > "$STUB/skills-antigravity_design"
     echo "context7" > "$STUB/mcp-antigravity_design"
     echo "pre:s-docs" > "$STUB/skills-antigravity_worker-docs"
@@ -187,7 +189,8 @@ expect_eq "fan-out: one thread for the four design cells" "$(calls antigravity_d
 expect_eq "full run starts four threads, chief excluded" "$(ncalls)" 4
 expect_eq "chief needs --operator-chief: no chief thread" "$(calls antigravity_chief)" 0
 expect_eq "sweep model comes from the matrix" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" "gemini-4-hydrogen"
-expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
+expect_eq "a cell with no T3 entry starts no thread" "$(calls antigravity_lane-impl)" 0
+expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 15
 expect_ok "full-set launch matrix: chief reads OPERATOR" grep -q '^| chief/antigravity |.*| OPERATOR |' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: not-applicable carries its reason" grep -q '^| code/antigravity |.*r-code' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: codex cell is not swept" grep -q '^| design/codex |.*not swept' "$T/out/launch-matrix.md"
@@ -376,11 +379,21 @@ sweep --harness codex; expect_eq "codex run exits 0" "$?" 0
 expect_eq "codex run: three threads" "$(ncalls)" 3
 expect_eq "codex run starts no antigravity thread" "$(grep -c '^antigravity' "$STUB/calls")" 0
 expect_eq "codex run uses the codex sweep model" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" g
-expect_eq "codex run lists every cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
+expect_eq "codex run lists every cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 15
 expect_ok "codex run: antigravity cells read not swept with their proof" grep -q '^| design/antigravity |.*| not swept | proof: unproven |' "$T/out/launch-matrix.md"
 expect_eq "codex run records the codex pin and wiring hash" "$(jq -r 'select(.cell == "design/codex") | [.harness, .wiringHash[0:2]] | join(" ")' "$T/out/sweep.jsonl")" "2.0.0 88"
 expect_ok "codex static stage runs check and smoke" grep -qx 'codex --smoke design' "$STUB/static"
 expect_eq "codex read-only R3 without a write, R4 with a tried write" "$(row auditor/codex R3) $(row auditor/codex R4)" "PASS PASS"
+reset
+echo legacy > "$STUB/mode"
+cp "$BASE/userdata/settings.json" "$STUB/before-legacy"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role uses its own rollout for both checks" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:"/absent", shadowHomePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role also searches the shadow home" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+cp "$STUB/before-legacy" "$BASE/userdata/settings.json"
 reset
 echo no_deny > "$STUB/mode"
 sweep --harness codex --cell design/codex; expect_eq "codex R2 no deny line: fails" "$?" 1

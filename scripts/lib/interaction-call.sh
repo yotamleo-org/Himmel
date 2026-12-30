@@ -4,7 +4,7 @@
 # Sourced, never run; never classifies, reads a log or writes refs. Platform guard: POSIX bash 3.2+.
 
 # shellcheck disable=SC2034,SC2016,SC2030,SC2031  # IC_ outputs are read by the sourcing merge paths; the shim text expands in the shim, not here
-_IC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+_IC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=himmel-tmp.sh
 . "$_IC_DIR/himmel-tmp.sh" || return 2
 # shellcheck source=handover-path.sh
@@ -141,7 +141,7 @@ interaction_phase() {
 
 _ic_anchor() {
     if [ -n "${HIMMEL_INTERACTION_ANCHOR:-}" ]; then printf '%s' "$HIMMEL_INTERACTION_ANCHOR"; return; fi
-    (cd "$_IC_DIR/../.." && pwd -P)
+    (cd -P "$_IC_DIR/../.." && pwd -P)
 }
 _ic_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$(_ic_anchor)" "$@"; }
 

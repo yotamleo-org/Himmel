@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a mutation target named by text resolves to its one line after unrelated lines move, and the impacted-suites selector runs the target check for an edit to a target file
 # verify: feature
-# mutate: scripts/evidence/record.sh:377
+# mutate: scripts/evidence/record.sh::mutate-resolve.awk" "
 # not-shown: record.sh --mode verify end-to-end orchestration and the whole-tree target check, which need nested bubblewrap (https://github.com/containers/bubblewrap) and are proved by test-record.sh and test-mutate-targets.sh
 set -uo pipefail
 

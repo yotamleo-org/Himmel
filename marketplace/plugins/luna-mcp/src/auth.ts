@@ -27,18 +27,22 @@ const isHttpsUrl = (s: string): boolean => {
   }
 };
 
+export const WRITABLE_COLLECTION = "luna";
+export const KEY_ID = /^[A-Za-z0-9_-]{3,64}$/;
+
 const RecordSchema = z.object({
-  keyId: z.string().regex(/^[A-Za-z0-9_-]{3,64}$/),
+  keyId: z.string().regex(KEY_ID),
   hash: z.string().regex(/^[0-9a-f]{64}$/),
   principal: z.string().min(1).max(64),
   egressProvider: z.enum(PROVIDERS),
   resource: z.string().refine(isHttpsUrl),
   roles: z.array(z.enum(SUPPORTED_ROLES)).min(1),
   allowedCollections: z.array(z.string().regex(COLLECTION_NAME)).min(1),
+  writeCollections: z.array(z.string()).optional(),
   createdAt: z.string().optional(),
   expiresAt: z.string().refine((s) => Number.isFinite(Date.parse(s))),
   revoked: z.boolean(),
-});
+}).refine((r) => (r.writeCollections ?? []).every((c) => c === WRITABLE_COLLECTION && r.allowedCollections.includes(c)));
 
 const EnvelopeSchema = z.object({ version: z.literal(1), keys: z.array(z.unknown()) });
 
@@ -51,6 +55,16 @@ export interface Principal {
   roles: readonly string[];
   allowedCollections: readonly string[];
   allowHandoversRead: boolean;
+  writeCollections?: readonly string[];
+}
+
+export const canWrite = (p: Principal, collection: string): boolean => p.writeCollections?.includes(collection) ?? false;
+
+export function keyState(keys: readonly KeyRecord[], keyId: string, now: number): "active" | "expired" | "revoked" | "unknown" {
+  const key = keys.find((k) => k.keyId === keyId);
+  if (!key) return "unknown";
+  if (key.revoked) return "revoked";
+  return Date.parse(key.expiresAt) <= now ? "expired" : "active";
 }
 
 export interface AuthTrace {
@@ -130,6 +144,7 @@ function principalOf(key: KeyRecord): Principal {
     roles: [...key.roles],
     allowedCollections: [...key.allowedCollections],
     allowHandoversRead: false,
+    ...(key.writeCollections?.length ? { writeCollections: [...key.writeCollections] } : {}),
   };
 }
 

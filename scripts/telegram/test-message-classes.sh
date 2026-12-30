@@ -42,7 +42,7 @@ EMIT = re.compile(r"cadence-alert\.sh[\"']?\s+fail\s+(\S+)")
 slug = lambda w: re.sub(r"[^A-Za-z0-9_-]", "_", w)
 
 a = sys.argv[1:]
-opt = {"--table": None, "--repo": None, "--overlay": None, "--emitters-file": None, "--only": None, "--doc": None}
+opt = {"--new": None, "--table": None, "--repo": None, "--overlay": None, "--emitters-file": None, "--only": None, "--doc": None}
 while a:
     k = a.pop(0)
     opt[k] = a.pop(0)
@@ -287,16 +287,47 @@ def sent_kinds(rel, text):
             yield w
 
 
+def skipped(rel):
+    base = os.path.basename(rel)
+    if base.startswith(("test-", "testlib")) or ".test." in base or "/tests/" in "/" + rel or "/fixtures/" in "/" + rel:
+        return True
+    return not (rel.endswith((".sh", ".bash", ".py", ".ts", ".mjs", ".js")) or "." not in base)
+
+
+# --new <dir>: the entries the added files named on stdin still lack; table and doc are those under <dir>.
+if opt["--new"]:
+    import json as _json
+    doc = open(opt["--doc"], encoding="utf-8").read()
+    found, named = [], set()
+    for rel in sys.stdin.read().split("\n"):
+        if not rel or skipped(rel):
+            continue
+        code = code_text(os.path.join(opt["--new"], rel))
+        sent = [literal(w) for w in sent_kinds(rel, code)] if rel.startswith(("scripts/", "marketplace/")) else []
+        sent += ["cadence:" + slug(w.strip("\"'")) for w in CALL.findall(code) if w.strip("\"'") and not any(c in w for c in "<$\u2026")]
+        if None in sent and rel not in VARIABLE_SITES:
+            found.append(["variable", rel, "", ""])
+        for k in sorted(set(k for k in sent if k)):
+            row = resolve(k)
+            cls = row["class"] if row else "escalate"
+            if k in named:
+                continue
+            named.add(k)
+            if row is None:
+                found.append(["kind", rel, k, cls])
+            name = row["kind"] if row else k
+            if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(name), re.escape(cls)), doc, re.M):
+                found.append(["doc", rel, name, cls])
+    print(_json.dumps(found))
+    sys.exit(0)
+
 if want("kinds"):
     rels = set(tracked("kinds", "scripts", "marketplace"))
     if opt["--overlay"]:
         for top, _, names in os.walk(opt["--overlay"]):
             rels.update(os.path.relpath(os.path.join(top, n), opt["--overlay"]) for n in names)
     for rel in sorted(rels):
-        base = os.path.basename(rel)
-        if base.startswith(("test-", "testlib")) or ".test." in base or "/tests/" in "/" + rel or "/fixtures/" in "/" + rel:
-            continue
-        if not (rel.endswith((".sh", ".bash", ".py", ".ts", ".mjs", ".js")) or "." not in base):
+        if skipped(rel):
             continue
         p = find(rel)
         if p is None:
@@ -362,6 +393,13 @@ if want("on-alert"):
 print("\n".join(errs))
 sys.exit(1 if errs else 0)
 PY
+
+if [ "${1:-}" = --list-new-files ]; then
+    [ "$#" -eq 2 ] || exit 2
+    python3 -I "$T/lint.py" --repo "$2" --only none --new "$2" \
+        --table "$2/scripts/telegram/message-classes.json" --doc "$2/docs/internals/telegram-bridge.md"
+    exit $?
+fi
 
 cat > "$T/samples.ts" <<'TS'
 import { readFileSync } from "node:fs";
