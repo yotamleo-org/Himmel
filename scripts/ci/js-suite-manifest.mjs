@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // scripts/ci/js-suite-manifest.mjs — turns each JS/TS runner's own report into
-// the per-file lines item 19 reads, beside the shell shard manifest:
+// per-file lines, beside the shell shard manifest:
 //   ran <rc> <repo-relative path>    skip <repo-relative path>
 //
 //   js-suite-manifest.mjs --out <file> --report <node|bun|vitest> <report-file> <cwd> [--report ...]

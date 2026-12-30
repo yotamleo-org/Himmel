@@ -32,7 +32,7 @@ listed_sum=$(cksum < "$work/tree/scripts/ci/final-check-scans.txt")
 record() {
     [ -n "${2:-}" ] || rm -f "$work/ledger"
     out=$(cd "$work/repo" && PATH="$work/bin:$PATH" HEAD_SHA=$head RED="$1" READY_CHECK_FAIL_LEDGER="$work/ledger" \
-        CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
+        CI_FAIL_RECORD_IMPACTED="${selection-$work/imp}" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
     rc=$?
     [ "$rc" = 0 ] || no "exit $rc: $out"
     [ "$(cksum < "$work/tree/scripts/ci/final-check-scans.txt")" = "$listed_sum" ] || no "the scan list was changed"
@@ -56,6 +56,22 @@ says slowlisted || no "a long row under 20 s that was left out is not named: $ou
 rm -r "$work/repo/.git/cr-prepublish"
 record "short:3"
 if says short; then no "named without any record of a final check at this head"; fi
+row short '.left_out == null' || no "no receipt should leave the final check unknown"
+
+mkdir -p "$work/repo/.git/fast-local" || exit 1
+printf 'scripts/t/test-quick.sh\tpass\t0\t1\t2\t3\n' > "$work/repo/.git/fast-local/$head.tsv" || exit 1
+record "short:3"
+row short '.left_out == null' || no "a standalone quick run counted as a final check"
+if says short; then no "named after only a quick run: $out"; fi
+record "quick:3"
+row quick '.left_out == false' || no "a suite the quick run ran is not known as run: $out"
+
+printf 'exit 0\n' > "$work/tree/scripts/cr/impacted-suites.sh" || exit 1
+selection="" record "short:3"
+row short '.kind == "unselected"' || no "an empty automatic selection lost the red"
+printf 'exit 1\n' > "$work/tree/scripts/cr/impacted-suites.sh" || exit 1
+selection="" record "short:3"
+[ ! -s "$work/ledger" ] || no "a failed automatic selection recorded a row"
 
 : > "$work/imp"
 record "short:3"
@@ -64,7 +80,8 @@ printf '%s\n' scripts/t/test-short.sh > "$work/imp"
 record "short:3" keep
 row short '.kind == "fail"' || no "a replay with a corrected selection lost the fail row: $(cat "$work/ledger")"
 record "short:3" keep
-[ "$(jq -s 'map(select(.suite == "scripts/t/test-short.sh")) | length' "$work/ledger")" = 2 ] || no "a second replay added a row again: $(cat "$work/ledger")"
+count=$(jq -s 'map(select(.suite == "scripts/t/test-short.sh")) | length' "$work/ledger")
+[ "$count" = 2 ] || no "expected 2 rows after replay, got $count: $(cat "$work/ledger")"
 rm "$work/imp"
 record "short:3"
 if row short 'true'; then no "a red was recorded though the selection could not be read"; fi
@@ -72,8 +89,10 @@ if row short 'true'; then no "a red was recorded though the selection could not 
 printf '%s\n' scripts/t/test-impacted.sh > "$work/imp"
 mkdir -p "$work/repo/.git/cr-prepublish-google/fix"
 printf '%s scripts/t/test-away.sh 0 google\n' "$head" > "$work/repo/.git/cr-prepublish-google/fix/topic"
-record "away:3"
+record "away:3 quick:3 short:3"
 row away '.left_out == false' || no "a suite a test machine ran counts as left out: $out"
+row quick '.left_out == false' || no "a quick suite counts as left out: $out"
+says short || no "a remote final check did not name the missing scan: $out"
 if says away; then no "a suite a test machine ran is named"; fi
 
 rm -r "$work/repo/.git/cr-prepublish-google"

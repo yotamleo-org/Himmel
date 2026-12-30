@@ -79,7 +79,6 @@ export type ObservabilityConfig = {
     codex_sessions_dir?: string;
     glm_ledger_path?: string;
   };
-  graphify_repos?: Array<{ corpus: string; repo_path: string; default_branch?: string }>;
   sessions?: { stale_after_seconds?: number };
 };
 
@@ -107,7 +106,6 @@ type Cached<T> = {
 export type ExporterCache = {
   luna?: Cached<{ samples: string[] }>;
   lunaGit?: Cached<GitDivergenceResult>;
-  shippedGraphAge?: Record<string, Cached<ShippedGraphAgeResult>>;
 };
 
 export type RenderMetricsOptions = {
@@ -128,8 +126,6 @@ export type RenderMetricsOptions = {
   gitRunner?: GitRunner;
   pidLivenessRunner?: PidLivenessRunner;
   localHost?: string;
-  graphAgeRunner?: ShippedGraphAgeRunner;
-  graphAgeBudgetMs?: number;
   cache?: ExporterCache;
 };
 
@@ -1062,150 +1058,6 @@ async function lunaGitMetrics(
   }
 }
 
-export type ShippedGraphAgeResult = { epochSeconds: number } | null;
-export type ShippedGraphAgeRunner = (repoPath: string, ref: string) => Promise<ShippedGraphAgeResult>;
-
-const SHIPPED_GRAPH_PATH = "graphify-out/graph.json";
-const DEFAULT_SHIPPED_GRAPH_REF = "main";
-
-export async function readShippedGraphCommitTime(repoPath: string, ref: string = DEFAULT_SHIPPED_GRAPH_REF, run: GitCommandRunner = runGitCommand): Promise<ShippedGraphAgeResult> {
-  const res = await run(["log", "-1", "--format=%ct", ref, "--", SHIPPED_GRAPH_PATH], repoPath, GIT_QUERY_TIMEOUT_MS);
-  if (res.exitCode !== 0) {
-    const detail = (res.stderr.trim() || res.stdout.trim() || "no output").slice(0, 200);
-    throw new Error(`git log -1 ${ref} -- ${SHIPPED_GRAPH_PATH} exited ${res.exitCode}: ${detail}`);
-  }
-  const out = res.stdout.trim();
-  if (!out) return null;
-  const epochSeconds = Number(out);
-  if (!Number.isFinite(epochSeconds)) {
-    throw new Error(`git log produced a non-numeric commit time: ${out.slice(0, 80)}`);
-  }
-  return { epochSeconds };
-}
-
-function shippedGraphAgeOmitComment(corpus: string, reason: string): string {
-  return `# graphify_shipped_graph_age_seconds omitted (corpus=${corpus}): ${reason.replace(/\s+/g, " ").trim() || "shipped-graph query failed"}`;
-}
-
-type GraphifyRepoEntry = { corpus: string; repo_path: string; default_branch?: string };
-
-function validateGraphifyRepos(raw: unknown): { valid: GraphifyRepoEntry[]; comments: string[] } {
-  if (raw === undefined) return { valid: [], comments: [] };
-  if (!Array.isArray(raw)) {
-    return { valid: [], comments: ["# graphify_shipped_graph_age_seconds omitted: config.graphify_repos is not an array"] };
-  }
-  const comments: string[] = [];
-  const seenCorpus = new Set<string>();
-  const valid: GraphifyRepoEntry[] = [];
-  raw.forEach((entry, i) => {
-    if (!entry || typeof entry !== "object") {
-      comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] is not an object`);
-      return;
-    }
-    const e = entry as Record<string, unknown>;
-    const corpus = typeof e.corpus === "string" ? e.corpus.trim() : "";
-    const repo_path = typeof e.repo_path === "string" ? e.repo_path.trim() : "";
-    const default_branch = typeof e.default_branch === "string" && e.default_branch.trim() ? e.default_branch.trim() : undefined;
-    if (!corpus || !repo_path) {
-      comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] needs non-empty string corpus + repo_path`);
-      return;
-    }
-    if (/[\r\n]/.test(corpus)) {
-      comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] corpus contains a line break (newline or carriage return) that would inject a new Prometheus exposition line in a comment`);
-      return;
-    }
-    if (seenCorpus.has(corpus)) {
-      comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] duplicate corpus="${corpus}" (first occurrence wins)`);
-      return;
-    }
-    seenCorpus.add(corpus);
-    valid.push({ corpus, repo_path, default_branch });
-  });
-  return { valid, comments };
-}
-
-const DEFAULT_SHIPPED_GRAPH_AGE_BUDGET_MS = 8000;
-
-const BUDGET_EXCEEDED = Symbol("shipped-graph-age budget exceeded");
-
-async function raceBudget<T>(promise: Promise<T>, budgetMs: number): Promise<T | typeof BUDGET_EXCEEDED> {
-  if (budgetMs <= 0) return BUDGET_EXCEEDED;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<typeof BUDGET_EXCEEDED>((resolve) => {
-        timer = setTimeout(() => resolve(BUDGET_EXCEEDED), budgetMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-async function shippedGraphAgeMetrics(
-  config: ObservabilityConfig,
-  opts: Required<Pick<RenderMetricsOptions, "nowMs" | "cache">> & { graphAgeRunner?: ShippedGraphAgeRunner; budgetMs?: number },
-): Promise<{ lines: string[]; comments: string[] }> {
-  const { valid: repos, comments: validationComments } = validateGraphifyRepos(config.graphify_repos);
-  if (repos.length === 0) return { lines: [], comments: validationComments };
-
-  const runner = opts.graphAgeRunner ?? readShippedGraphCommitTime;
-  const cacheMap = opts.cache.shippedGraphAge ?? (opts.cache.shippedGraphAge = {});
-  const budgetMs = opts.budgetMs ?? DEFAULT_SHIPPED_GRAPH_AGE_BUDGET_MS;
-  const started = performance.now();
-
-  const perRepo = await Promise.all(repos.map(async (entry) => {
-    const { corpus, repo_path, default_branch } = entry;
-    const ref = default_branch ?? DEFAULT_SHIPPED_GRAPH_REF;
-    const cacheKey = `${repo_path}\0${ref}`;
-    const cached = cacheMap[cacheKey];
-    if (cached && opts.nowMs - cached.fetchedAtMs < CACHE_TTL_MS) {
-      return { corpus, ref, ok: true as const, result: cached.value };
-    }
-    const remainingMs = Math.max(0, budgetMs - (performance.now() - started));
-    try {
-      const outcome = await raceBudget(runner(repo_path, ref), remainingMs);
-      if (outcome === BUDGET_EXCEEDED) {
-        return { corpus, ref, ok: false as const, message: `exceeded the ${budgetMs}ms shipped-graph query budget` };
-      }
-      cacheMap[cacheKey] = { key: cacheKey, fetchedAtMs: opts.nowMs, value: outcome };
-      return { corpus, ref, ok: true as const, result: outcome };
-    } catch (e) {
-      delete cacheMap[cacheKey];
-      const message = e instanceof Error && e.message ? e.message : "shipped-graph query failed";
-      return { corpus, ref, ok: false as const, message };
-    }
-  }));
-
-  const ageSamples: string[] = [];
-  const tsSamples: string[] = [];
-  const comments: string[] = [...validationComments];
-
-  for (const entry of perRepo) {
-    if (!entry.ok) {
-      comments.push(shippedGraphAgeOmitComment(entry.corpus, entry.message));
-      continue;
-    }
-    if (entry.result === null) {
-      comments.push(shippedGraphAgeOmitComment(entry.corpus, `${SHIPPED_GRAPH_PATH} has no commit history on ${entry.ref} in this repo (never tracked, or wrong default_branch)`));
-      continue;
-    }
-    const ageSeconds = Math.max(0, opts.nowMs / 1000 - entry.result.epochSeconds);
-    ageSamples.push(sample("graphify_shipped_graph_age_seconds", { corpus: entry.corpus }, ageSeconds));
-    tsSamples.push(sample("graphify_shipped_graph_commit_timestamp", { corpus: entry.corpus }, entry.result.epochSeconds));
-  }
-
-  const lines: string[] = [];
-  addFamily(lines, "graphify_shipped_graph_age_seconds",
-    "Seconds since the last commit touching the tracked graphify-out/graph.json — the SHIPPED graph's real age, from git commit time, NOT file mtime (a pulled checkout's mtime is checkout time, always reading FRESH regardless of content age).",
-    "gauge", ageSamples);
-  addFamily(lines, "graphify_shipped_graph_commit_timestamp",
-    "Epoch seconds of the last commit touching the tracked graphify-out/graph.json.",
-    "gauge", tsSamples);
-  return { lines, comments };
-}
-
 function quotaMetrics(
   cfg: ObservabilityConfig,
   env: Record<string, string | undefined>,
@@ -1519,10 +1371,6 @@ export async function renderMetrics(options: RenderMetricsOptions = {}): Promise
   const lunaGit = await lunaGitMetrics(cfg, { nowMs, cache, gitRunner: options.gitRunner });
   lines.push(...lunaGit.comments);
   lines.push(...lunaGit.lines);
-
-  const shippedGraph = await shippedGraphAgeMetrics(cfg, { nowMs, cache, graphAgeRunner: options.graphAgeRunner, budgetMs: options.graphAgeBudgetMs });
-  lines.push(...shippedGraph.comments);
-  lines.push(...shippedGraph.lines);
 
   const quota = quotaMetrics(cfg, env, quotaPath, lanesPath, options.platform ?? process.platform, nowMs);
   lines.push(...quota.comments);
