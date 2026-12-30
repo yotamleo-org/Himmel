@@ -724,7 +724,7 @@ pmr_watch() {
     local marker="$PMR_STATE/pages.ok" d dirs rc unread
     pmr_fetch
     [ "$HALVES" = search ] || pmr_watch_graph
-    if pmr_armed HIMMEL-Qmd-Reindex; then
+    if [ "$HALVES" != search ] && pmr_armed HIMMEL-Qmd-Reindex; then
         pmr_stamp_sync
         rc=2
         if dirs=$(pmr_page_dirs) && [ -z "$dirs" ]; then rc=1

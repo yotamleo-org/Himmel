@@ -680,10 +680,12 @@ row_search_only_arm_builds_no_map() {
 
 row_search_only_arm_keeps_its_alarms() {
     mkcase searchalarm; seed_both; with_origin
-    arm HIMMEL-JiraMirror; arm HIMMEL-GraphPublish-Himmel
+    arm HIMMEL-JiraMirror; arm HIMMEL-GraphPublish-Himmel; arm HIMMEL-Qmd-Reindex
     mkdir -p "$C/jira"
     printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
     : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    : > "$C/jira/T-1.md"; mt "$C/jira/T-1.md" $((BASE+10))
     local new; new=$(GIT_COMMITTER_DATE="@$((BASE+100)) +0000" g -C "$C/primary" commit-tree "HEAD^{tree}" -p HEAD -m origin)
     g -C "$C/primary" push -q origin "$new:refs/heads/main"
     git -C "$C/primary" update-ref refs/remotes/origin/main "$W0"
@@ -692,6 +694,7 @@ row_search_only_arm_keeps_its_alarms() {
     assert_eq "search_only_alarms: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
     assert_eq "search_only_alarms: no alarm about a map" 0 "$(( $(nalerts 'fail post-merge-stale-graph ') + $(nalerts 'fail post-merge-stale-published ') ))"
     assert_eq "search_only_alarms: nothing is published" 0 "$(ncalls cadence)"
+    assert_eq "search_only_alarms: a page that waits for the scheduled search job is no alarm" 0 "$(nalerts 'fail post-merge-stale-search ')"
 }
 
 row_sampler_runs_with_keyword_off() {
