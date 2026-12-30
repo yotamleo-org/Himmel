@@ -212,8 +212,7 @@ test("no value from any of the files reaches the route's answer or the page", as
   const s = startServer({ onIdle: () => {}, port: 0, token, env: { ...env, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js") } });
   try {
     const get = () => fetch(`http://127.0.0.1:${s.port}/api/tool-inventory`, { headers: { "X-Himmel-Token": token } });
-    let res = await get();
-    for (let i = 0; i < 100 && res.status === 503; i++) { await Bun.sleep(50); res = await get(); }
+    const res = await get();
     expect(res.status).toBe(200);
     const inventory = await res.json();
     expect(inventory.sources.find((x: any) => x.id === "clis")).toMatchObject({ state: "absent" });

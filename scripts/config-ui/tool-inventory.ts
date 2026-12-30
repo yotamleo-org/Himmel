@@ -1,10 +1,3 @@
-// tool-inventory.ts — the read-only station scan behind GET /api/tool-inventory (build spec 0.4 c).
-// It lists which tools the station has: settings hooks, plugins and their items, project and user .claude/,
-// MCP server KEYS (never an env value, arg or URL), Codex and Antigravity servers included, the CLIs on
-// PATH and the size of rtk's history.db.
-// Each source is {state: ok|absent|error, found}: a missing file is absent with found null, never 0.
-// Nothing here writes; the only process it runs is `<cli> --version`. answeredInventory also asks each
-// on server with an address whether it answers, sending no credential; it starts no server.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
