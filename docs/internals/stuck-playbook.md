@@ -877,6 +877,18 @@ race is deterministic and will revert the same files again.
 
 ---
 
+## Symptom: a hook you changed is refused in your own session
+
+`run-hook-with-bash: DENY <hook> — on-disk content no longer matches the git-committed version pinned at
+session start`. Either your branch changed a hook or a file it loads, or the worktree moved to an older commit
+while the session ran.
+
+Stop. If the refusal offers an in-session repair, run exactly one of its commands
+on its own. Otherwise preserve your changes and tell the chief which files changed.
+For signed work the registered chief can start a separate hook-editing thread or
+request the operator's approval by phone. See "Maintainer threads" in
+[enforcement](enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices).
+
 ## Why this is a playbook, not a `CLAUDE.md` rule
 
 Root `CLAUDE.md` is **state, not a prompt** — frame-shaping invariants only, paid

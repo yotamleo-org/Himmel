@@ -35,17 +35,6 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-busy-loop.sh\"",
-            "timeout": 15,
-            "onFailure": "block"
-          }
-        ]
-      },
-      {
         "matcher": "WebSearch|WebFetch",
         "hooks": [
           {
