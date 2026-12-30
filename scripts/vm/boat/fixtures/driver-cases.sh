@@ -603,11 +603,20 @@ stale-state-copy-and-restore)
     boat restore
     ok "no reconcile record: exit 2" rc_is 2
     gate rec reconcile trial yes 2026-12-20T11:00:00Z '{"scope": {"account": "acct_1"}, "loss_date": "2026-12-20T10:00:00Z"}'
+    # Ubuntu 24.04's mv has no --exchange, even on a filesystem that supports it.
+    cat >"$CASE/stubs/mv" <<'EOF'
+#!/bin/sh
+for arg do
+    [ "$arg" != --exchange ] || exit 1
+done
+exec /usr/bin/mv "$@"
+EOF
+    chmod +x "$CASE/stubs/mv"
     boat restore
     ok "restored" rc_is 0
     ok "restore makes no call" no_requests
     ok "history rebuilt" grep -q '"a1"' "$CASE/state/starts.jsonl"
-    ok "old state kept" test -n "$(find "$CASE" -maxdepth 1 -name 'state.kept-*')"
+    ok "old state kept" cmp "$CASE/stale/meta.json" "$CASE"/state.kept-*/meta.json
     ok "no marker published" test ! -e "$CASE/state/restore.marker"
     boat recover
     ok "recover proceeds" rc_is 0 ;;
