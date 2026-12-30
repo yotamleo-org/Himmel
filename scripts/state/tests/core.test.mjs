@@ -177,7 +177,7 @@ test('SC5 verifyChain names the first bad row', () => {
   const { db } = opened();
   const fence = enable(db);
   M.write(db, Array.from({ length: 8 }, (_, i) => ev('ticket.record', `PROJ-${i}`, { key: `PROJ-${i}`, state: 'live', record_present: 1 })), { fence });
-  assert.equal(count(db, 'SELECT count(*) c FROM events'), 12);
+  assert.equal(count(db, 'SELECT count(*) c FROM events'), 13);
   const clean = M.verifyChain(db);
   assert.equal(clean.ok, true);
   assert.equal(clean.firstBad, null);
@@ -438,7 +438,7 @@ test('SC13 disabled, wrong generation, bad-call; nothing created without a file'
   assert.throws(() => M.openWriter(nofile));
   assert.equal(fs.existsSync(nofile), false);
   const { db: wdb } = opened();
-  wdb.exec("UPDATE meta SET value='4' WHERE key='writer_min_version'");
+  wdb.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(String(M.SCHEMA_MAX + 1));
   assert.throws(() => lifecycle(wdb, ev('state.cache-reset', 'state', { reason: 'x' })), codeOf('schema-too-new'));
 });
 
@@ -448,7 +448,7 @@ test('SC14 schema floor and pending migration', () => {
   const w = () => M.write(db, [ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', record_present: 1 })], { fence });
   db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(M.SCHEMA_MAX + 1));
   assert.equal(w().skipped, undefined);
-  db.exec("UPDATE meta SET value='4' WHERE key='writer_min_version'");
+  db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(String(M.SCHEMA_MAX + 1));
   assert.throws(w, codeOf('schema-too-new'));
   db.exec("UPDATE meta SET value='1' WHERE key IN ('schema_version','writer_min_version')");
   const dir = fs.mkdtempSync(path.join(SCRATCH, 'mig.'));
