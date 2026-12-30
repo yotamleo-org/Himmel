@@ -10,5 +10,6 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
 [ -f scripts/config-ui/tests/status-waves.test.ts ] || fail "no test of the Waves view"
-(cd scripts/config-ui && bun test tests/status-waves.test.ts tests/status-work.test.ts 2>&1) || fail "a test of the Waves view or of the list does not hold"
+grep -q 'export { cardsOf }' scripts/config-ui/public/status-waves.js || fail "the Waves view has no cards for the rows of the list"
+(cd scripts/config-ui && bun test tests/status-waves.test.ts tests/status-work.test.ts tests/status-items.test.ts 2>&1) || fail "a test of the Waves view or of the list does not hold"
 echo "EVIDENCE-CLAIM holds"
