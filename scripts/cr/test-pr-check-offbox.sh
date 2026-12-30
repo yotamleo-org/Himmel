@@ -1266,6 +1266,20 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"'
     check "limit-cut: a suite that did not start" says ok2 cut - "not finished before the limit"
     check "limit-cut: a file that was cut" says good.test.mjs cut - "not finished before the limit"
     check "limit-cut: a job that did not start" says commands cut - "not finished before the limit"
+    jobs_are ok ok2 slow flake skip
+    answer_here 'cut=true
+body() { [ "$1" = shell ] || return 0; echo "[PASS] scripts/t/test-ok.sh (1s)"; echo "[FAIL] scripts/t/test-ok2.sh (rc=1, 3s)"; echo "[FAIL] scripts/t/test-slow.sh (rc=137, 9s)"; echo "[RETRY] scripts/t/test-flake.sh failed (rc=4); re-running it once"; }
+manifest() { echo "ran 0 scripts/t/test-ok.sh"; echo "ran 1 scripts/t/test-ok2.sh"; echo "ran 137 scripts/t/test-slow.sh"; }
+last() { :; }'
+    check "limit-cut: in a log cut in the middle the finished suite passes" says ok pass 0
+    check "limit-cut: there a suite that failed before the cut is red" says ok2 red 1
+    check "limit-cut: there a suite ended by the limit itself has no result" says slow cut - "not finished before the limit"
+    check "limit-cut: there a suite that failed and was in its second try is red" says flake red 4 "it failed once, and its second try was cut"
+    check "limit-cut: there a suite without a line has no result" says skip cut - "not finished before the limit"
+    answer_here 'cut=true
+first() { printf "OFFBOX-LOG %s %s %s %s\n" 9999 "$head" "$1" "$2"; }
+last() { :; }'
+    check "limit-cut: a cut log of another run gives no pass" says ok cut - "not finished before the limit"
 }
 case_order() {
     stand_in_pools 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"'

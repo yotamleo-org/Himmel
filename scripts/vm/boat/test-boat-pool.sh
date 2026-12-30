@@ -951,6 +951,13 @@ check "wake without GNU timeout: the command runs" rc_is 0
 check "wake without GNU timeout: the resume reached Boat" calls_are resume 1
 check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id' bx_fake1
 
+new_case hung-cli
+mkdir "$CASE/tools"
+printf '#!/bin/sh\necho "$3" >>"%s"\nshift 3\nexec "$@"\n' "$CASE/limits.log" >"$CASE/tools/timeout" && chmod +x "$CASE/tools/timeout"
+PATH="$CASE/tools:$PATH" run --timeout 77 -- true
+check "hung CLI: the command runs" rc_is 0
+check "hung CLI: the remote command also has a limit on this computer" grep -qx 137 "$CASE/limits.log"
+
 new_case wake-lost
 pool acquire --billed
 remote_state stopped

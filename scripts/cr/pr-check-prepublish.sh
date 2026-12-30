@@ -198,8 +198,16 @@ github_runs() {
         bash scripts/ci/run-shell-tests.sh --list . < /dev/null > "$tmp/github" 2> /dev/null || : > "$tmp/github"
     grep -qxF -- "[RUN ] $1" "$tmp/github"
 }
+end_machine() {
+    local n=0
+    kill "$machine_pid" 2> /dev/null
+    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n + 1)); done
+    kill -KILL "$machine_pid" 2> /dev/null
+    wait "$machine_pid" 2> /dev/null
+    machine_pid=""
+}
 run_tests() {
-    local rc=0 waited=0 name verdict code why
+    local rc=0 waited=0 name verdict code why=""
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
@@ -208,12 +216,12 @@ run_tests() {
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
         --boat-secs 440 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
-    while kill -0 "$machine_pid" 2> /dev/null && ! grep -qE '^boat-pool: (started|reused) ' "$tmp/machine"; do
-        if [ "$waited" -ge 60 ]; then
-            kill "$machine_pid" 2> /dev/null
-            wait "$machine_pid" 2> /dev/null
-            machine_pid=""
-            left_to_github "no machine was free within a minute ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
+    while kill -0 "$machine_pid" 2> /dev/null; do
+        if [ "$waited" -ge 600 ]; then why="the rented machine gave no answer within ten minutes"
+        elif [ "$waited" -ge 60 ] && ! grep -qE '^boat-pool: (started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
+        if [ -n "$why" ]; then
+            end_machine
+            left_to_github "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
         sleep 1
