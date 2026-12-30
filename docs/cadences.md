@@ -67,6 +67,15 @@ no Claude session, no network). It also accepts `run`. `himmel-doctor` warns whe
 the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
 [setup/session-history.md](setup/session-history.md).
 
+`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not in the registry
+either. It reads himmel's own commits and makes proposals only for a project that has a
+`targetStatus` in `scripts/jira/reconcile-config.json` (today `HIMMEL`). Switch it on by hand:
+`arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit N]` (default Monday 07:00 local,
+10,000 tickets; a run that reaches the limit warns). It runs `reconcile-backlog.mjs --dry-run`,
+changes no ticket and calls no model, and writes `reconcile-<date>.jsonl` and `latest.jsonl`
+under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.jsonl`;
+`status` shows the exit code of the last run.
+
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
