@@ -15,7 +15,7 @@ export HOME="$w/home"
 cat >"$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-    *log-failed*) for s in $RED; do printf 'job\tstep\t2026-01-01T00:00:00Z [FAIL] scripts/t/test-%s.sh (rc=1, 30s)\n' "$s"; done ;;
+    *log-failed*) for s in $RED; do printf 'job\tstep\t2026-01-01T00:00:00Z [FAIL] scripts/t/test-%s.sh (rc=1, 3s)\n' "$s"; done ;;
     *api*) echo "$HEAD_SHA" ;;
     *"run download"*shell-unit*)
         while [ "$1" != -D ]; do shift; done
