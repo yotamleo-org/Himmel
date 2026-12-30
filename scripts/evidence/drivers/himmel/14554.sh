@@ -2,7 +2,7 @@
 # evidence: With the hold file present and empty, the first video with sound is let through and named in it, every other one is held, and without the file nothing is held.
 # not-shown: the generated runner with 40 clips and the 1200 s budget (the two edited suites show it), and a live night, which needs the merge and a re-armed station
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::    return bool(names) and names[0] != clip
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::    return names[:1] != [clip]
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -31,6 +31,11 @@ assert not xm._sound_held("a.md"), "the named clip was held"
 assert xm._sound_held("b.md"), "a second clip was let through"
 print("   b.md held")
 assert hold.read_text().strip() == "a.md", "the name was overwritten"
+real, reads = pathlib.Path.read_text, iter(["a.md\n", ""])
+pathlib.Path.read_text = lambda self, *a, **k: next(reads)
+assert xm._sound_held("b.md"), "a hold emptied between the two reads let a clip through"
+pathlib.Path.read_text = real
+print("   b.md held while the hold is emptied under it")
 hold.unlink()
 assert not xm._sound_held("b.md"), "held after the file was removed"
 assert not hold.exists(), "the removed file came back"

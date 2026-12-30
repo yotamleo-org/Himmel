@@ -391,7 +391,8 @@ VH="$tmp/vault-hold"; make_x_vault "$VH" 6601 "$VIDEO_MEDIA"
 run_tool "$VH" >"$tmp/hold1.out" 2>&1
 grep -q '^### Transcript$' "$VH/Clippings/clip.md" && a=ok || a=no
 assert "hold: the first video with sound is written" ok "$a"
-grep -qxF "$(cd "$VH/Clippings" && pwd -P)/clip.md" "$hold" && a=ok || a=no
+full="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$VH/Clippings/clip.md" | tr -d '\r')"
+[ "$(tr -d '\r' < "$hold")" = "$full" ] && a=ok || a=no
 assert "hold: the first clip is named in the file by its full path" ok "$a"
 VH2="$tmp/vault-hold2"; make_x_vault "$VH2" 6602 "$VIDEO_MEDIA"
 run_tool "$VH2" >"$tmp/hold2.out" 2>&1

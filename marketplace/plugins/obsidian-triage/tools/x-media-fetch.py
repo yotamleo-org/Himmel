@@ -1873,7 +1873,7 @@ def _sound_held(clip: str) -> bool:
         names = [n for n in hold.read_text(encoding="utf-8").split("\n") if n.strip()]
     except FileNotFoundError:
         return False
-    return bool(names) and names[0] != clip
+    return names[:1] != [clip]
 
 
 def _release_sound_hold(clip: Path):
