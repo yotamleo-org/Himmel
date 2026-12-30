@@ -1569,7 +1569,7 @@ _turn_after_wait() {
                 || _turn_later "the trust list cannot be read" turn-list-unread
             list=$(printf '%s\n' "$list" | grep -vE '^[[:space:]]*(#|$)')
             i=0
-            printf '%s\n' "$names" | grep -qE -f <(printf '%s\n' "$list") || i=$?
+            grep -qE -f <(printf '%s\n' "$list") <<<"$names" || i=$?
             [ "$i" -eq 1 ] || _turn_later "a trust-listed file changed on main while this run waited" turn-gate-code-old
         fi
     fi
