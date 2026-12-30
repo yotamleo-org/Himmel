@@ -1,8 +1,8 @@
 # Getting Started
 
-Try himmel on a spare project: ask Claude to edit a file on `main`, watch
-himmel refuse, work in a separate folder (a Git worktree) and undo the
-install. To work on himmel itself, follow
+Audience: newcomer. Try himmel on a spare project: ask Claude to edit a file
+on `main`, watch himmel refuse, work in a separate folder (a Git worktree) and
+undo the install. To work on himmel itself, follow
 [setup/new-machine.md](setup/new-machine.md#4-himmel-repo) instead.
 
 The ten steps below are the same sequence as the
@@ -372,7 +372,7 @@ session (or a teammate) resumes with full context; see below.
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
 > `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> this repo's bucket of the store you chose. Where a note lands and how
+> your notes folder. Where a note lands and how
 > `/handover-resume` reads it are in
 > [the daily-loop handover step](daily-loop.md#10-handover).
 
