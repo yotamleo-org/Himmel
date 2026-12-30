@@ -210,6 +210,34 @@ test('a failed hint update reports the installed database', () => {
   assert.ok(fs.existsSync(f.dbPath));
 });
 
+test('a writer left open across a restore is refused and the restored store keeps its writes', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const b = f.cli(['backup', 'verified', f.ledger]);
+  assert.equal(b.status, 0, b.stderr);
+  const { file, hash } = JSON.parse(b.stdout);
+  const aside = path.join(f.root, 'aside');
+  fs.mkdirSync(aside);
+  for (const s of ['', '-wal', '-shm']) if (fs.existsSync(f.dbPath + s)) fs.renameSync(f.dbPath + s, path.join(aside, 'himmel-state.db' + s));
+  const who = { actor: 'chief-test', role: 'chief' };
+  const check = () => {};
+  const open = (db, text) => M.writeRow(db, 'open', { ...who, type: 'question', level: 1, data: { text } }, { check });
+  const refused = (fn) => assert.throws(fn, (e) => e.code === 'database-moved');
+  refused(() => open(f.db, 'while the destination is empty'));
+  const r = f.cli(['restore', file, f.ledger, hash]);
+  assert.equal(r.status, 0, r.stderr);
+  const fresh = M.openWriter(f.dbPath);
+  open(fresh, 'fresh 1');
+  refused(() => open(f.db, 'stale row'));
+  refused(() => M.write(f.db, [ev('hold.gone', 's/n1', { slug: 's', name: 'n1' })], { fence: f.fence }));
+  refused(() => M.acquireLease(f.db, 'run-2'));
+  f.db.close();
+  open(fresh, 'fresh 2');
+  assert.deepEqual(fresh.prepare('SELECT body FROM rows ORDER BY event_id').all().map((x) => JSON.parse(x.body).text), ['fresh 1', 'fresh 2']);
+  assert.ok(M.verifyChain(fresh).ok);
+  fresh.close();
+});
+
 test('restore rejects a shortened ledger, a changed copy and an occupied destination', () => {
   const f = fixture();
   assert.equal(f.cli(['export', f.ledger]).status, 0);

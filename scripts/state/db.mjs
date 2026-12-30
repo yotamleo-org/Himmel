@@ -258,6 +258,14 @@ export function seam(point) {
 }
 
 
+const writerFiles = new WeakMap();
+const fileId = (p) => { const st = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false }); return st && `${st.dev}:${st.ino}`; };
+
+function refuseMovedDatabase(db) {
+  const file = writerFiles.get(db);
+  if (file && fileId(file.path) !== file.id) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; nothing was written; start the client again`);
+}
+
 export function openWriter(dbPath, { create = false } = {}) {
   if (!checkDbFiles(dbPath)) {
     if (!create) throw new StateDbError('bad-call', `no database at ${dbPath}`);
@@ -273,6 +281,7 @@ export function openWriter(dbPath, { create = false } = {}) {
   db.exec('PRAGMA synchronous=FULL');
   db.exec('PRAGMA foreign_keys=ON');
   db.exec('PRAGMA recursive_triggers=ON');
+  writerFiles.set(db, { path: dbPath, id: fileId(dbPath) });
   return db;
 }
 
@@ -347,6 +356,7 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
       db.exec("DELETE FROM cache_meta WHERE key='lease'");
       if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed during migration');
     }
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
     return { applied };
   } catch (e) {
@@ -519,6 +529,7 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
     seam('before-commit');
     const t2 = performance.now();
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
     const t3 = performance.now();
     seam('after-commit');
@@ -774,6 +785,7 @@ function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
     const state = readState(db);
     gateSchema(state, schemaDir);
     fn(state);
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
   } catch (e) { rollback(db); throw wrap(e); }
 }
