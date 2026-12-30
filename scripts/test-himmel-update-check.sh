@@ -911,8 +911,7 @@ run_cui() {
     cui_log=$(cat "$CUI_LOG")
 }
 
-# Bun 1.3 refuses a lock file in format 2, and an update builds the page with the Bun the user has.
-assert_contains "config_ui lock file: in the format an older Bun reads too" '"lockfileVersion": 1,' \
+assert_contains "config_ui lock file: format 1, because Bun 1.3 refuses format 2 and the page is built with the Bun the user has" '"lockfileVersion": 1,' \
     "$(cat "$(dirname "$SCRIPT")/config-ui/agui-web/bun.lock")"
 
 make_cui_repo scripts/config-ui/agui-web/index.html
