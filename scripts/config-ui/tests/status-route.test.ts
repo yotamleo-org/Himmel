@@ -368,6 +368,13 @@ test("a large answer is compressed when the browser accepts it, and not otherwis
   expect(zipped.headers.get("content-security-policy")).toBe(plain.headers.get("content-security-policy"));
 });
 
+test("the time to merged comes from the state database and the merged history", async () => {
+  const b = boot(), created = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  addEvents(b.dir, ({ pr }: any) => [["pr.seen", "o/n#101", pr("o/n", 101, "proj-1-open-on-today", { created_at: created })]]);
+  addEvents(b.dir, () => [["pr.gone", "o/n#101", { repo: "o/n", number: 101 }]]);
+  expect((await b.model()).shipped).toEqual({ minutes: 120, changes: 1 });
+});
+
 test("the Jira address is sent without an account, and a private value in a title is masked", async () => {
   const secret = "s3cr3t-value-0123456789", { model, src, dir } = boot({ env: { JIRA_BASE_URL: "https://me:pass@jira.example.com/base/?x=1", SOME_API_TOKEN: "s3cr3t-value-0123456789" } });
   const file = join(src!.mirror, "PROJ-3.md");

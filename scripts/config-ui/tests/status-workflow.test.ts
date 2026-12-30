@@ -52,6 +52,6 @@ test("a time stands only where the record measured one", () => {
   const took = (root: El) => steps(root).map((s) => s.all().find((e) => e.className === "w21-took")!.textContent);
   expect(new Set(took(draw()))).toEqual(new Set(["Time today: not measured."]));
   const measured = took(draw({ shipped: { minutes: 25, changes: 12 } }));
-  expect(measured.at(-1)).toBe("Upload to merged: typically 25 minutes, from 12 changes merged in the last 24 hours.");
+  expect(measured.at(-1)).toBe("From upload until Himmel saw it merged: typically 25 minutes, over 12 changes of the last 24 hours.");
   expect(new Set(measured.slice(0, -1))).toEqual(new Set(["Time today: not measured."]));
 });

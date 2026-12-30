@@ -173,8 +173,8 @@ test("children and waiting tickets of another version are in outside", () => {
 test("the time from upload to merged is the middle value of the changes merged in the last day", () => {
   const at = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
   const gone = (number: number, created: number, left: number, repo = "Example/Repo") => ({ repo, branch: `b${number}`, number, created: at(created), left: at(left) });
-  const merged = (...numbers: number[]) => new Map([["PROJ-1", numbers.map((number) => ({ number, day: "2026-01-01", title: "t" }))]]);
-  const f = world([{ k: 1 }], { git: merged(1, 2, 3, 4, 6), db: db({ gone: [gone(1, 2, 1), gone(2, 5, 2), gone(3, 12, 2), gone(4, 90, 40), gone(5, 9, 1), gone(6, 8, 1, "Other/Repo")] }) });
+  const merged = (number: number, day = "2026-01-15") => ({ number, day, title: "t" });
+  const f = world([{ k: 1 }], { recent: [...[1, 2, 3, 4, 6].map((n) => merged(n)), merged(7, "2026-01-10")], db: db({ gone: [gone(1, 2, 1), gone(2, 5, 2), gone(3, 12, 2), gone(4, 90, 40), gone(5, 9, 1), gone(6, 8, 1, "Other/Repo"), gone(7, 200, 1)] }) });
   expect(build(f).model.shipped).toEqual({ minutes: 180, changes: 3 });
   expect(build(world([{ k: 1 }])).model.shipped).toBeNull();
 });

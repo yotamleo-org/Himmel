@@ -291,7 +291,7 @@ export function statusPage(page) {
       compose();
       draw();
     };
-    if (has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
+    if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
   }
   async function readTicket(key) {

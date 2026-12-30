@@ -167,7 +167,7 @@ function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): 
 const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if (list) list.push(v); else of.set(k, [v]); };
 
 function shippedOf(f: Facts, now: number): StatusModel["shipped"] {
-  const merged = new Set([...(f.git?.values() ?? [])].flat().map((m) => m.number));
+  const merged = new Set((f.recent ?? []).filter((m) => m.day >= localDay(now - 86_400_000)).map((m) => m.number));
   const took = (f.db?.gone ?? []).filter((g) => same(g.repo, f.slug) && merged.has(g.number!) && now - Date.parse(g.left ?? "") < 86_400_000)
     .map((g) => (Date.parse(g.left!) - Date.parse(g.created ?? "")) / 60_000).filter((m) => m >= 0).sort((a, b) => a - b);
   const half = took.length >> 1;

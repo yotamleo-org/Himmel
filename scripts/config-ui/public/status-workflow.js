@@ -10,10 +10,10 @@ const LINE = [
   ["judge", "Judge", "Another agent says whether the change does what the ticket asks and whether its proof shows that."],
   ["upload", "Upload", "The agent runs a short check and uploads the change to GitHub as a pull request."],
   ["checks", "GitHub’s checks", "GitHub runs three safety scans and the tests of the changed files."],
-  ["merge", "Merge", "A program adds the change to main once no check is red or still running; a change to safety checks first waits for the chief."],
+  ["merge", "Merge", "A program adds the change to main once GitHub’s checks have passed; a change to safety checks waits for the chief first, and one from outside or from a robot for your approval."],
 ];
 const BESIDE = [
-  ["The whole test set", "GitHub runs every test on main after every tenth merge, and once a night if main has changed."],
+  ["The full test run", "GitHub runs the full test run on main after every tenth merge, and once a night if main has changed."],
   ["A red main", "If that run fails, one agent is put on the repair while other changes keep merging."],
   ["A new version", "The chief tags a version only where a whole test run has passed."],
 ];
@@ -26,7 +26,7 @@ const standing = (p) => (p.draft ? ["upload", "Draft"]
           : p.ci === "running" ? ["checks", "Checks running"]
             : ["checks", p.ci === "none" ? "No checks yet" : "Checks not known"]);
 
-const took = (s) => (s ? `Upload to merged: typically ${span(s.minutes * 60_000)}, from ${many(s.changes, "change")} merged in the last 24 hours.` : "");
+const took = (s) => (s ? `From upload until Himmel saw it merged: typically ${span(s.minutes * 60_000)}, over ${many(s.changes, "change")} of the last 24 hours.` : "");
 
 function openAt(model, id) {
   const groups = new Map();
