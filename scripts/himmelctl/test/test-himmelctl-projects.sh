@@ -381,4 +381,15 @@ remove_cmd "$linked" "$linked" > "$work/u.log" 2>&1 && fail "u: remove through a
 grep -q 'is a symlink' "$work/u.log" || fail "u: the refusal does not name the symlink: $(cat "$work/u.log")"
 ok "u: a linked .claude folder is refused and the outside file is untouched"
 
+mp="$work/mp"; new_repo "$mp"; mkdir -p "$mp/.claude" || fail "v: cannot create $mp"
+mp_shared="$mp/.claude/settings.json"
+printf '{"extraKnownMarketplaces":{"himmel":{"source":{"source":"github","repo":"example/himmel"}}}}\n' > "$mp_shared"
+rows=$(station_rows "$mp") || fail "v: list mode failed"
+jq -e --arg w "$mp_shared" 'map([.kind, .key, .where]) == [["marketplace", "himmel", $w]]' <<< "$rows" >/dev/null \
+  || fail "v: want the one marketplace row of the shared file: $rows"
+mp_sha=$(sha "$mp_shared")
+remove_cmd "$mp" "$mp" > "$work/v.log" 2>&1 || { cat "$work/v.log" >&2; fail "v: projects remove on a marketplace-only sandbox failed"; }
+[ "$(sha "$mp_shared")" = "$mp_sha" ] || fail "v: projects remove changed the shared marketplace entry"
+ok "v: a marketplace entry alone is listed; projects remove accepts the project and leaves the entry"
+
 echo "PASS: test-himmelctl-projects.sh"

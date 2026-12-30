@@ -555,6 +555,31 @@ base_fx 30 60; sr_sid; XPR=7011; sr_st "$SRCUR" 7011 "$(hh 7011)" "x1.$((SRE + 1
 xe would-refuse blocked-retry:gate-timeout shadow "~$SRSID/INTERACTION/-" partial - - - call x1
 V "CB27 empty floor entry whose status line has a hash" "SHADOW INCOMPLETE"
 
+echo "== SR1 shadow-report over a refused base check =="
+sr_stopped() {
+  local p=$1 h
+  h=$(hh "$p"); sr_eval sweep "s$p" "$p" "$h" call
+  rl "$((SRGAT + 1))" sweep "s$p" "$p" "$h" outcome - not-merged interaction-refused - -
+}
+sr_retry_refused() {
+  local p=$1 verdicts=${2:-} h c
+  h=$(hh "$p"); sr_eval pr-merge "pm$p" "$p" "$h" call; c=$((SRGAT + 1))
+  rl "$((c + 2))" pr-merge "pm$p" "$p" "$h" outcome - merged - "${verdicts:-uncertain@$c}" "$h"
+  sr_gh "$p" "$((c + 1))" "$h"
+}
+base_fx 30 60; sr_stopped 7100
+V "SR1 a stopped sweep run" "SHADOW PASS"
+check "SR1 a stopped sweep run gives no INCOMPLETE line" "$(grep -c INCOMPLETE <<< "$OUT")" 0
+base_fx 30 60; sr_stopped 7100; sr_eval sweep t7100 7100 "$(hh 7100)" call
+rl "$((SRGAT + 3))" sweep t7100 7100 "$(hh 7100)" outcome - merged - "uncertain@$((SRGAT + 1))" "$(hh 7100)"; sr_gh 7100 "$((SRGAT + 2))" "$(hh 7100)"
+V "SR1 a stopped sweep run and a later run that merged" "SHADOW PASS"
+check "SR1 the later merge gives no INCOMPLETE line" "$(grep -c INCOMPLETE <<< "$OUT")" 0
+base_fx 30 60; sr_retry_refused 7200
+V "SR1 a refused retry after attempt 1 merged despite HTTP 502" "SHADOW PASS"
+check "SR1 the refused retry gives no INCOMPLETE line" "$(grep -c INCOMPLETE <<< "$OUT")" 0
+base_fx 30 60; sr_retry_refused 7200 -,-
+V "SR1 control: the same run with no command on record" "SHADOW INCOMPLETE"
+
 echo "== CB28 reason categories =="
 cat28() { check "CB28 $1 / $2 -> $3" "$(interaction_reason_category "$1" "$2")" "$3"; }
 cat28 pass - pass; cat28 skip - pass; cat28 merged - pass; cat28 moved - moved

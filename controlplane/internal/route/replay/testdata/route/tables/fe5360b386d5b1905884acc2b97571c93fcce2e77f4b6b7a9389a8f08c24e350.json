@@ -1,0 +1,14 @@
+{
+ "rows": [
+  {
+   "id": "X1",
+   "kinds": [
+    "review"
+   ],
+   "today": {
+    "class": "review"
+   }
+  }
+ ],
+ "version": "2026-12-01.1"
+}

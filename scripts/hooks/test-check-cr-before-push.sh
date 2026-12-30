@@ -1639,6 +1639,19 @@ else
     fail "M1: expected >=2 timeout-wrapped git-fetch calls (fork fetch + origin re-fetch), got ${call_count:-0}" "log: $(cat "$M1_LOG" 2>/dev/null) / out: $out"
 fi
 
+echo "TEST: M1b — a timeout binary under a folder name with a space still runs both fetches"
+M1B_BIN="$TMP_ROOT/m1b bin"
+mkdir -p "$M1B_BIN"
+cp "$M1_BIN/timeout" "$M1B_BIN/timeout"
+: > "$M1_LOG"
+out=$(cd "$ATT" && PATH="$M1B_BIN:$PATH" bash "$HOOK" "$P1_FORK_URL" "$P1_FORK_URL" <<< "refs/heads/feat/sneaky $sneaky_sha refs/heads/feat/sneaky $Z40" 2>&1) || true
+call_count=$(grep -c "git fetch" "$M1_LOG" 2>/dev/null || true)
+if [ "${call_count:-0}" -ge 2 ]; then
+    pass "M1b: both fetches ran through the timeout binary under a path with a space"
+else
+    fail "M1b: expected >=2 timeout-wrapped git-fetch calls, got ${call_count:-0}" "log: $(cat "$M1_LOG" 2>/dev/null) / out: $out"
+fi
+
 echo "TEST: round-7 (J1277R F1) -- weak lane REFUSED when a genuine-but-stale forged base's tail reverts a fix that landed on origin after it (handover-only tail)"
 F1RH_ORIGIN="$TMP_ROOT/f1rh-real-origin.git"
 git init -q --bare -b main "$F1RH_ORIGIN"
@@ -2319,6 +2332,7 @@ done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
 printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
 while IFS= read -r dep; do
+    [ ! -e "$REPO/scripts/$dep" ] || continue
     mkdir -p "$REPO/scripts/${dep%/*}"
     echo 'exit 0' > "$REPO/scripts/$dep"
 done < <(awk '/^(tree|base) / {print $2;for(i=4;i<=NF;i++)print $i}' "$REPO/scripts/cr/pr-check-prepublish.sh")

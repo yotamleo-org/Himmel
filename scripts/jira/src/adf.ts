@@ -97,6 +97,8 @@ const isSectionLine = (line: string): boolean => {
   return SECTIONS.some((s) => s.toLowerCase() === w);
 };
 
+const isEvidenceLine = (line: string): boolean => /^\s*[*_`]*(?:Runs|Called by|Real run)[*_`]*:/i.test(line);
+
 export function markdownToAdf(md: string): AdfDoc {
   const lines = md.split('\n');
   const blocks: AdfBlock[] = [];
@@ -188,6 +190,7 @@ export function markdownToAdf(md: string): AdfDoc {
       lines[i].trim() &&
       !fenceOpen(lines[i]) &&
       !isSectionLine(lines[i]) &&
+      !isEvidenceLine(lines[i]) &&
       !/^( {0,3}#{1,6}[ \t]|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[i])
     ) {
       paraLines.push(lines[i]);

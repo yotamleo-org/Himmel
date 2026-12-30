@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -52,6 +52,8 @@ const ledgerVerify = vi.hoisted(() => ({ real: false }));
 
 const cappedCalls = vi.hoisted(() => [] as string[][]);
 
+const slowBuild = vi.hoisted(() => ({ ms: 0 }));
+
 const cappedSpawn = vi.hoisted(() => ({ fn: null as null | ((args: string[], options: unknown) => string), options: [] as unknown[], attempts: [] as string[][] }));
 
 vi.mock('node:child_process', async (orig) => {
@@ -63,6 +65,7 @@ vi.mock('node:child_process', async (orig) => {
       return m.execFileSync('git', ['-C', sourceFixture.primary, ...args.slice(2)], a[2]);
     }
     if (args?.[1] === 'ledger-verify' && !ledgerVerify.real) return '' as never;
+    if (slowBuild.ms && args?.[0]?.endsWith('testlib-capped-fold.ts')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slowBuild.ms);
     if (args?.[1] === 'capped-fold') cappedSpawn.attempts.push([...args]);
     if (cappedSpawn.fn && args?.[1] === 'capped-fold' && args.includes('--keys')) { cappedSpawn.options.push(a[2]); cappedCalls.push([...args]); return cappedSpawn.fn([...args], a[2]) as never; }
     const r = m.execFileSync(...a);
@@ -1224,9 +1227,37 @@ describe('signed minerva specs', () => {
   const bunLookup = spawnSync('which', ['bun'], { encoding: 'utf8' });
   const realBun = bunLookup.status === 0 ? bunLookup.stdout.trim() : '';
   type CappedFixture = { spec: string; plan: string; verdicts: string[]; ledgerPath: string; specsRoot: string };
-  function cappedFixture(cleanKind?: 'spec' | 'plan', invalidLint = false, rounds = 5, citation?: string, criticLine?: string): CappedFixture {
+  type CappedArgs = [cleanKind?: 'spec' | 'plan', invalidLint?: boolean, rounds?: number, citation?: string, criticLine?: string];
+  const cappedKey = ([cleanKind, invalidLint = false, rounds = 5, citation, criticLine]: CappedArgs) => JSON.stringify([cleanKind, invalidLint, rounds, citation, criticLine]);
+  const sharedCapped = new Map<string, { scratch: string; pristine: string; built: string }>();
+  const cappedVariants: CappedArgs[] = [[], ['spec'], ['plan'], [undefined, true], [undefined, false, 4], [undefined, false, 5, 'branch-only/source.ts'],
+    [undefined, false, 5, undefined, '- R1: F1, F2 fixed'], [undefined, false, 5, undefined, '- R1-F1: fixed']];
+  const sharedBases: string[] = [];
+  for (const args of cappedVariants) beforeAll(() => {
+    if (!realBun) return;
+    const base = mkdtempSync(join(tmpdir(), 'capped-shared-'));
+    sharedBases.push(base);
+    const scratch = join(base, 'live'); mkdirSync(scratch);
+    const built = buildCapped(scratch, ...args);
+    cpSync(scratch, join(base, 'pristine'), { recursive: true, preserveTimestamps: true });
+    sharedCapped.set(cappedKey(args), { scratch, pristine: join(base, 'pristine'), built });
+  });
+  afterAll(() => { for (const base of sharedBases) rmSync(base, { recursive: true, force: true }); });
+
+  function cappedFixture(...args: CappedArgs): CappedFixture {
+    const shared = sharedCapped.get(cappedKey(args));
+    let built: string;
+    if (shared) {
+      rmSync(shared.scratch, { recursive: true, force: true });
+      cpSync(shared.pristine, shared.scratch, { recursive: true, preserveTimestamps: true });
+      built = shared.built;
+    } else built = buildCapped(mkdtempSync(join(root, 'capped-')), ...args);
+    const f = JSON.parse(built) as CappedFixture;
+    f.verdicts = f.verdicts.slice(-2);
+    return f;
+  }
+  function buildCapped(scratchRoot: string, cleanKind?: 'spec' | 'plan', invalidLint = false, rounds = 5, citation?: string, criticLine?: string): string {
     if (!realBun) throw new Error('capped fixture requires Bun on PATH; install the pinned .bun-version');
-    const scratchRoot = mkdtempSync(join(root, 'capped-'));
     const specText = '---\ntickets: ACME-10205\n---\n# ACME-10205 fixture\n\nKey: ACME-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n'
       + (citation ? `\n## Fact ownership\n\n| Fact | Existing surfaces | Owner after | Non-owners |\n|---|---|---|---|\n| source | \`${citation}\` | source | n/a |\n` : '')
       + (criticLine ? `\n## Critic rounds\n\n${criticLine}\n` : '');
@@ -1238,11 +1269,9 @@ describe('signed minerva specs', () => {
           { path: 'specs/designs/page.html', text: '<p>fixture</p>\n' }],
       }))),
     };
-    const f = JSON.parse(execFileSync(realBun, [join(candidateRoot, 'scripts/telegram/testlib-capped-fold.ts')], {
+    return execFileSync(realBun, [join(candidateRoot, 'scripts/telegram/testlib-capped-fold.ts')], {
       input: JSON.stringify(request), encoding: 'utf8', timeout: 15000,
-    })) as CappedFixture;
-    f.verdicts = f.verdicts.slice(-2);
-    return f;
+    });
   }
   const cappedSign = (api: 'spec' | 'spec-review', f: CappedFixture, extra: Record<string, unknown> = {}) => {
     const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, ...extra };
@@ -1427,6 +1456,7 @@ const quote = 'start this ticket over from scratch';
 writeFileSync(decision, 'ACME-10205 '+quote+'\\n');
 const seconds = Math.floor(Date.now()/1000)+2.140625;
 utimesSync(decision, seconds, seconds);
+writeFileSync(join(dirname(decision), 'rulings-in-force.jsonl'), JSON.stringify({ id: 990, reserved: true, taken: Math.floor(seconds*1000) })+'\\n');
 process.env.HIMMEL_CONSOLE='1';
 await roundReset(f.specsRoot, 'ACME-10205', { decision:'990', quote });
 for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-(spec|plan)-r[1-5]\\.md$/.test(n)).sort() : []) {
@@ -1451,6 +1481,15 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
       decision: join(f.specsRoot, 'decisions', 'verbatim-decision-990-fixture.txt') };
     return paths[role];
   }
+
+  it('a slow fixture child spends none of a capped case time limit', () => {
+    slowBuild.ms = 6000;
+    try {
+      expect(existsSync(cappedFixture().spec)).toBe(true);
+    } finally {
+      slowBuild.ms = 0;
+    }
+  });
 
   it('capped fixture requires bun', () => {
     const bin = join(root, 'ordinary-tools');
@@ -1502,7 +1541,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
   });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
-    ['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'].map(fault => [api, fault] as const)))('capped carry decision selection/mtime/alias stale: %s %s', (api, fault) => {
+    ['bytes', 'removed', 'selection', 'mtime', 'file-alias', 'directory-alias'].map(fault => [api, fault] as const)))('capped carry decision content/selection/alias stale, file time alone not: %s %s', (api, fault) => {
     declared();
     const f = decisionFixture();
     const row = cappedSign(api, f);
@@ -1514,11 +1553,31 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const bytes = readFileSync(f.decision);
     if (fault === 'bytes') { chmodSync(f.decision, 0o644); writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
+    if (fault === 'removed') unlinkSync(f.decision);
     if (fault === 'selection') writeFileSync(join(dirname(f.decision), 'verbatim-decision-990-second.txt'), bytes);
     if (fault === 'mtime') { utimesSync(f.decision, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision)).toEqual(bytes); }
     if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision, moved); symlinkSync(moved, f.decision); }
     if (fault === 'directory-alias') { const moved = join(dirname(f.specsRoot), 'same-decisions'); renameSync(dirname(f.decision), moved); symlinkSync(moved, dirname(f.decision)); }
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`${fault === 'mtime' ? 'SPEC ok' : 'SPEC-STALE'} ACME-10205 ${f.spec} ${row.id}`]);
+  });
+
+  it.each(['spec', 'spec-review'] as const)('capped carry survives a branch switch that rewrites the decision file: %s', api => {
+    declared();
+    const f = decisionFixture();
+    const row = cappedSign(api, f);
+    const repo = dirname(f.specsRoot);
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-q', '-b', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'empty');
+    git('branch', 'other');
+    git('add', '-A', '-f', 'specs');
+    git('commit', '-q', '-m', 'state');
+    const before = statSync(f.decision).mtimeMs;
+    git('checkout', '-q', 'other');
+    expect(existsSync(f.decision)).toBe(false);
+    git('checkout', '-q', 'main');
+    expect(statSync(f.decision).mtimeMs).not.toBe(before);
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each(['spec', 'spec-review'] as const)('capped carry recording checkout removed: %s', api => {
@@ -1903,6 +1962,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const refusal = api === 'spec' && ['spec', 'plan', 'return'].includes(role)
         ? /the spec, plan or a verdict file changed while it was checked/
         : /capped evidence (changed|selection changed)/;
+      if (role === 'mtime') { const row = cappedSign(api, f); expect(changedUnderLocks).toBe(1); expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]); return; }
       expect(() => cappedSign(api, f)).toThrow(refusal);
       expect(changedUnderLocks).toBe(1);
       noCappedRows();
@@ -2415,7 +2475,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(check(keys)).toEqual(ok);
     });
 
-    it.each(['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'])('capped carry v2 group decision selection, mtime and alias fault is the only cause of the stale read: %s (E3)', fault => {
+    it.each(['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'])('capped carry v2 group decision content, selection and alias faults are stale, a file time alone is not: %s (E3)', fault => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!;
       const decisionTime = Math.floor(Date.now() / 1000) + 2.140625;
       utimesSync(f.decision!, decisionTime, decisionTime);
@@ -2432,7 +2492,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       if (fault === 'directory-alias') { const moved = join(dirname(f.specsRoot), 'same-decisions'); renameSync(dirname(f.decision!), moved); symlinkSync(moved, dirname(f.decision!)); }
       for (const pin of proof.pins) if ('path' in pin && pin.role !== 'decision') expect(sha(pin.path), `${pin.role} unchanged`).toBe(pin.sha256);
       expect(readFileSync(f.ledgerPath, 'utf8')).toBe(ledger);
-      expect(check(keys)).toEqual(staleLines(keys, f, row.id));
+      expect(check(keys)).toEqual(fault === 'mtime' ? okLines(keys, f, row.id) : staleLines(keys, f, row.id));
     });
 
     it('capped carry v2 re-signs a schema-2 group record only by superseding it and keeping every key (E4)', () => {
@@ -2480,19 +2540,24 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       noCappedRows();
     });
 
-    it('capped carry v2 one key a v1 verifier accepts is stored as schema 1, byte for byte what the verifier printed, with one --key attempt and no --keys (E11, E15)', () => {
-      const f = cappedFixture(); const done = v2Hermetic(f as V2Fixture);
-      const row = cappedSign('spec', f);
-      const attempts = cappedSpawn.attempts.map(a => [...a]);
-      expect(attempts, 'the whole attempt list of the signing, before the comparison child runs').toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
-      expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'ACME-10205' });
-      const printed = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
-      expect(JSON.stringify(row.capped_carry)).toBe(printed.trim());
-      expect(cappedSpawn.attempts.slice(0, 1)).toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
-      expect(attemptFlags().slice(0, 1)).toEqual(['--key']);
-      expect(attemptFlags().includes('--keys')).toBe(false);
-      expect(check(['ACME-10205'])).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
-      done();
+    describe('on a fixture under the test root', () => {
+      let underRoot: CappedFixture;
+      beforeEach(() => { underRoot = JSON.parse(buildCapped(mkdtempSync(join(root, 'capped-')))) as CappedFixture; underRoot.verdicts = underRoot.verdicts.slice(-2); });
+
+      it('capped carry v2 one key a v1 verifier accepts is stored as schema 1, byte for byte what the verifier printed, with one --key attempt and no --keys (E11, E15)', () => {
+        const f = underRoot; const done = v2Hermetic(f as V2Fixture);
+        const row = cappedSign('spec', f);
+        const attempts = cappedSpawn.attempts.map(a => [...a]);
+        expect(attempts, 'the whole attempt list of the signing, before the comparison child runs').toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
+        expect(row.capped_carry).toMatchObject({ schema: 1, mode: 'capped-carry', key: 'ACME-10205' });
+        const printed = execFileSync(realBun, [expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]], { encoding: 'utf8', timeout: 15000 });
+        expect(JSON.stringify(row.capped_carry)).toBe(printed.trim());
+        expect(cappedSpawn.attempts.slice(0, 1)).toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
+        expect(attemptFlags().slice(0, 1)).toEqual(['--key']);
+        expect(attemptFlags().includes('--keys')).toBe(false);
+        expect(check(['ACME-10205'])).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
+        done();
+      });
     });
 
     it('capped carry v2 known-single refusedCap: v1 refuses, v2 accepts, one schema-2 record, SPEC ok, the artifact tree unchanged (E12, R1, R2)', () => {
@@ -2651,6 +2716,114 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(() => v2Sign(f)).toThrow(expected);
       expect(attemptFlags()).toEqual(['--keys']);
       noCappedRows();
+    });
+
+    describe('--read-return: a signature names a later return on another paper', () => {
+      const chiefCtx = () => sctx({ ...specEnv(), HIMMEL_CONSOLE: '1' });
+      const entry = (path: string) => `${path}=${sha(path)}`;
+      function later() {
+        const f = v2Build({ builder: 'group' });
+        const paper = join(dirname(f.spec), `${f.anchor}-later.md`); writeFileSync(paper, 'a later version\n');
+        const plan = join(dirname(f.plan), `${f.anchor}-later-plan.md`); writeFileSync(plan, 'a later plan\n');
+        const put = (stem: string, kind: 'spec' | 'plan', text: string, round = 6) => { const path = `${stem}.critic-${kind}-r${round}.md`; writeFileSync(path, text); return path; };
+        const spec = put(paper, 'spec', `Reviewed: spec ${sha(paper)}\n\nSPEC FINDINGS 4\n`);
+        const planned = put(plan, 'plan', `Reviewed: spec ${sha(paper)}, plan ${sha(plan)}\n\nPLAN FINDINGS 3\n`);
+        return { f, paper, plan, put, spec, planned };
+      }
+      type Later = ReturnType<typeof later>;
+      const sign = (f: V2Fixture, named: string[], extra: Record<string, unknown> = {}, c: Ctx = chiefCtx()) =>
+        v2Sign(f, { readReturns: named, verbatim: `approve ${named.join(' ')}`, ...extra }, c);
+
+      it('the command signs, pins and prints every named return with its last line, and the signature stands', async () => {
+        const l = later(); const keys = l.f.keys!;
+        writeFileSync(l.planned, `- **Reviewed:** spec \`${sha(l.paper)}\`, plan \`${sha(l.plan)}\`\n\nPLAN FINDINGS 3\n`);
+        const named = [entry(l.spec), entry(l.planned)];
+        expect(() => v2Sign(l.f), 'without the option it refuses as before').toThrow(/ambiguous or unaccounted latest return/);
+        expect(() => specSign.signCheck({ keys, spec: l.f.spec, plan: l.f.plan, verdicts: l.f.verdicts }), 'sign-check refuses, so sign-launch starts no signer').toThrow(/ambiguous or unaccounted latest return/);
+        vi.stubEnv('HIMMEL_CONSOLE', '1');
+        writeFileSync(join(root, 'verbatim.txt'), `approve 1-5\nread ${named.join('\nread ')}\n`);
+        const out: string[] = []; const kept = readFileSync(l.spec);
+        const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); if (s.includes(' signed for ')) unlinkSync(l.spec); });
+        try {
+          await cli('operator', 'spec', 'R1', '--keys', keys.join(','), '--spec', l.f.spec, '--plan', l.f.plan, '--verdict', l.f.verdicts[0], '--verdict', l.f.verdicts[1],
+            '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'), '--read-return', named[0], '--read-return', named[1]);
+        } finally { log.mockRestore(); }
+        expect(existsSync(l.spec), 'the return was gone before its line was printed').toBe(false); writeFileSync(l.spec, kept);
+        const row = readOperatorRecords('spec', specEnv())[0];
+        expect(out.filter(x => x.startsWith('RETURN-READ'))).toEqual([`RETURN-READ ${row.id} ${named[0]}: SPEC FINDINGS 4`, `RETURN-READ ${row.id} ${named[1]}: PLAN FINDINGS 3`]);
+        expect(row.capped_carry!.pins).toEqual(expect.arrayContaining([l.spec, l.planned].map(path => ({ role: 'history', path, sha256: sha(path) }))));
+        expect(check(keys)).toEqual(okLines(keys, l.f, row.id));
+      });
+
+      it('the signature goes stale when a named return changes or is gone, and when another return arrives', () => {
+        const l = later(); const keys = l.f.keys!; const row = sign(l.f, [entry(l.spec), entry(l.planned)]);
+        const ok = okLines(keys, l.f, row.id); const stale = staleLines(keys, l.f, row.id);
+        for (const path of [l.spec, l.planned]) {
+          const kept = readFileSync(path);
+          writeFileSync(path, `${kept.toString()}\n`); expect(check(keys), 'rewritten').toEqual(stale);
+          unlinkSync(path); expect(check(keys), 'removed').toEqual(stale);
+          writeFileSync(path, kept); expect(check(keys), 'restored').toEqual(ok);
+        }
+        const next = l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC CLEAN\n`, 7);
+        expect(check(keys), 'another return').toEqual(stale);
+        unlinkSync(next); expect(check(keys)).toEqual(ok);
+      });
+
+      const only = (l: Later, path: string) => { for (const p of [l.spec, l.planned]) if (p !== path) unlinkSync(p); return [entry(path)]; };
+      const own = /read the paper being signed; its findings need an answer/; const latest = /sign with the latest round/; const unclear = /does not say which paper it read/; const foreign = /is no critic return of/; const unfinished = /has no verdict of its kind in its last line/;
+      const refused: [string, (l: Later) => string[], RegExp][] = [
+        ['only one of two is named', l => [entry(l.spec)], /unaccounted latest return: .*later-plan\.md\.critic-plan-r6\.md/],
+        ['another hash', l => [entry(l.spec), `${l.planned}=${OTHER}`], /has another hash/],
+        ['a missing file', l => [entry(l.spec), entry(l.planned), `${l.paper}.critic-spec-r9.md=${OTHER}`], /capped-fold: .*critic-spec-r9\.md/],
+        ['no hash', l => [l.spec], /takes <absolute path>=<sha256>/],
+        ['a return to the signed spec', l => only(l, l.put(l.f.spec, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC FINDINGS 1\n`)), latest],
+        ['a return to the signed plan', l => only(l, l.put(l.f.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\n`)), latest],
+        ['a signed return itself', l => [entry(l.f.verdicts[0])], own],
+        ['a return that read the signed spec under another name', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).toUpperCase()}\n\nSPEC FINDINGS 1\n`)), own],
+        ['a return that read the signed spec, with marks inside its hash', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 32)}**${sha(l.f.spec).slice(32)}**\n\nSPEC FINDINGS 1\n`)), own],
+        ['a return that read the signed plan under another name', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan)}\n\nPLAN FINDINGS 1\n`)), own],
+        ['a byte copy of the signed paper', l => { cpSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
+        ['a link to the signed paper', l => { unlinkSync(l.paper); symlinkSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
+        ['a 12-character prefix', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['no Reviewed line', l => only(l, l.put(l.paper, 'spec', 'SPEC FINDINGS 1\n')), unclear],
+        ['two Reviewed lines', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\nReviewed: spec ${OTHER}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold as a list item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n- **Reviewed**: spec ${OTHER.slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold with underscores', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n__Reviewed:__ spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line as a numbered item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n1. Reviewed: spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a plan return that names no plan', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a spec return with a full later spec and a 12-character signed plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a spec return with a 12-character signed spec and a full later plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 12)}, plan ${sha(l.plan)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a plan return with a 12-character signed plan and a full patch', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan).slice(0, 12)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return with a full spec and a full patch', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return that names the spec twice', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a return with more after its hashes', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return that ends in other text', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\nmore to follow\n`)), unfinished],
+        ['a spec return that is not finished', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC review not finished\n`)), unfinished],
+        ['a plan return with the verdict of a spec', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nSPEC FINDINGS 1\n`)), unfinished],
+        ['a return whose paper is gone', l => { const named = only(l, l.spec); unlinkSync(l.paper); return named; }, unclear],
+        ['a return for another ticket', l => { const path = join(dirname(l.f.spec), 'ACME-99999-x.md'); writeFileSync(path, 'x\n'); return [entry(l.put(path, 'spec', `Reviewed: spec ${sha(path)}\n\nSPEC CLEAN\n`))]; }, foreign],
+        ['a return in another folder', l => { const dir = join(l.f.specsRoot, 'elsewhere'); mkdirSync(dir); const path = join(dir, basename(l.spec)); cpSync(l.spec, path); return [entry(path)]; }, foreign],
+        ['a file that is no return', l => [entry(l.paper)], foreign],
+      ];
+      it.each(refused)('refuses and writes no record: %s', (_what, arrange, expected) => {
+        const l = later(); const named = arrange(l);
+        expect(() => sign(l.f, named)).toThrow(expected);
+        noCappedRows();
+      });
+
+      it('refuses a worker, a signature of the operator, a text without the hash and a signature without open findings', () => {
+        const l = later(); const named = [entry(l.spec), entry(l.planned)];
+        const chiefOnly = /--read-return needs a chief signature and HIMMEL_CONSOLE=1/;
+        expect(() => sign(l.f, named, {}, sctx()), 'no chief marker').toThrow(chiefOnly);
+        expect(() => sign(l.f, named, {}, sctx({ ...specEnv(), HIMMEL_CONSOLE: '1', HIMMEL_CONSOLE_LEG: '1' })), 'a worker with the chief marker').toThrow(/a chief act on an operator decision; refused/);
+        expect(() => sign(l.f, named, { signer: 'operator', words: 'yes', alert: () => 0 }), 'the operator').toThrow(chiefOnly);
+        expect(() => sign(l.f, named, { verbatim: `approve ${named[0]}` }), 'one hash is not in the text').toThrow(/does not hold the sha256 of the named return .*later-plan/);
+        expect(attemptFlags(), 'none of these reached the verifier').toEqual([]);
+        const p = spec(); const clean = [verdict(p, 'spec', 'SPEC CLEAN'), verdict(p, 'plan', 'PLAN CLEAN')];
+        expect(() => signSpec(chiefCtx(), { keys: ['K-1'], spec: p, verdicts: clean, decision: '387', verbatim: named[0], policy: CHIEF_DEFAULT, readReturns: [named[0]] }))
+          .toThrow(/--read-return is only for a signature that carries open findings/);
+        noCappedRows();
+      });
     });
 
     it('capped carry v2 reads schema-1 and schema-2 records by their own code, and an unknown schema reads stale (E16)', () => {
@@ -3063,6 +3236,13 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(out.lines).toEqual([`SPEC-NEEDS-OPERATOR K-1 ${p} ${r.id} ${m.id}`]);
       expect(out.ok).toBe(false);
       expect(out.answer.get('K-1')).toEqual({ missing: `K-1 needs the operator's own signature (${m.id}); the chief's signature ${r.id} does not count` });
+    });
+
+    it('the signer records of one second come oldest first, with and without milliseconds', () => {
+      declared();
+      const late = signer(['K-1'], 'chief', '1171', '2026-10-22T10:00:00.500Z');
+      const early = signer(['K-1'], 'operator', '1170', '2026-10-22T10:00:00Z');
+      expect(readSignerState(specEnv(), mirror([['K-1', 'Task']])).records.map((r) => r.id)).toEqual([early.id, late.id]);
     });
 
     it('a chief-signed parent row read by its sub-task, with a mark on the parent: the sub-task reads SPEC-NEEDS-OPERATOR naming that mark (I1)', () => {

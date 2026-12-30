@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A user can create, list, edit and remove their own promises from the command line, the store is plain JSON, and a store holding a promise with an empty title is refused with exit 2 instead of being read.
 # verify: feature
-# mutate: scripts/lib/user-promises.mjs:35
+# mutate: scripts/lib/user-promises.mjs::if (!nonEmpty(rec.title)) fail(`promise ${rec.id}.title must be a non-empty string`);
 # not-shown: the web view of user promises, which is a later slice, and the real home-directory store, which the driver never touches (https://github.com/yotamleo-org/Himmel)
 set -u
 

@@ -805,7 +805,8 @@ stale_stamp="$work/build-stamp"
 stale_pf="$xdg/qmd/mcp.pid"
 
 stale_case() {
-  rm -f "$state/alive" "$state/qmd-argv.log" "$state/ps-flip" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
+  state="$(mktemp -d "$work/stale.XXXXXX")" || fail "cannot isolate the fake daemon's state"
+  rm -f "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
   rm -rf "$xdg/qmd/recycle.lock"
   start_fake_daemon "$1"
   old_pid="$fake_pid"

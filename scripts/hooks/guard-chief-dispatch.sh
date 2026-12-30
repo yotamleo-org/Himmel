@@ -240,11 +240,8 @@ mid-flight loses the work outright.
 
 Do this instead:
   1. Write a mission doc into the handover state repo.
-  2. Arm a detached session against it:
-       bash scripts/handover/arm-resume.sh --time smart --handover <path-to-mission-doc>
-     (--time smart is the usage-aware slot: relaunch ASAP once the bank has headroom, else at
-     the binding window's reset; the handover file's resume_cwd: frontmatter sets the working
-     directory.)
+  2. Start a T3 Code thread against it (t3_thread_launch, or delegate_task for a child):
+     name the mission doc in its first message. The thread outlives this session.
 
 Genuinely read-only work has two structural options, neither spoofable by prompt text (a
 prompt-text read-only claim is NOT a carve-out here — three CR rounds proved it leaks):

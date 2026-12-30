@@ -32,7 +32,7 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-JOBS="ci-quick lint lanes-and-trust-suites bun-suites security-scan shell-unit-shard guard-corpus-full"
+JOBS="ci-quick lint lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites security-scan shell-unit-shard guard-corpus-full"
 PRIVILEGED="ci-quick shell-unit-shard guard-corpus-full"
 SELF_HOSTED="shell-unit-shard"
 FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'"
@@ -91,7 +91,7 @@ for key in pkg '"pkg"' "'pkg'"; do
     ok "K8 equivalent quoted values and $key key are accepted"
   else bad "K8 equivalent quoted values and $key key are rejected"; fi
 done
-for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
+for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" \
   "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
   if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
   else bad "K8 Bun parts missing $line"; fi

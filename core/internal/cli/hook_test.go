@@ -94,8 +94,19 @@ func TestHookLoginHomeIgnoresEnv(t *testing.T) {
 func TestHookLoginHomeWins(t *testing.T) {
 	home, spoof := t.TempDir(), t.TempDir()
 	base := filepath.Join(home, ".himmel")
-	current := filepath.Join(base, "runtime", "current")
-	if err := os.MkdirAll(current, 0o700); err != nil {
+	active := filepath.Join(base, "runtime", "active")
+	if err := os.MkdirAll(filepath.Dir(active), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(t.TempDir(), "himmel")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(program, active); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := filepath.EvalSymlinks(filepath.Dir(program))
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(spoof, ".himmel"), 0o700); err != nil {
@@ -108,7 +119,7 @@ func TestHookLoginHomeWins(t *testing.T) {
 	}
 	t.Setenv("HOME", spoof)
 	o, err := parseHook([]string{"--harness", "claude", "--event", "PreToolUse"}, []string{"HOME=" + spoof, "CLAUDE_PROJECT_DIR=/p"}, home)
-	if err != nil || o.Home != home || o.Project != current || o.Config.Project != "/p" ||
+	if err != nil || o.Home != home || o.Project != runtime || o.Config.Project != "/p" ||
 		o.Config.ConfigPath != filepath.Join(base, "config.json") || o.StateDir != filepath.Join(base, "state", "integrity") {
 		t.Fatalf("spoofed HOME displaced the login home: %+v %v", o, err)
 	}
@@ -116,7 +127,7 @@ func TestHookLoginHomeWins(t *testing.T) {
 
 func TestHookEnvHomeStampSelectsNothing(t *testing.T) {
 	home, spoof := t.TempDir(), t.TempDir()
-	if err := os.MkdirAll(filepath.Join(spoof, ".himmel", "runtime", "current"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(spoof, ".himmel", "runtime", "active"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(spoof, ".himmel", "installed"), nil, 0o600); err != nil {
@@ -212,12 +223,16 @@ func TestConfigResolve(t *testing.T) {
 func TestReleaseRuntimeUnderSymlinkedHome(t *testing.T) {
 	root := t.TempDir()
 	real := filepath.Join(root, "real")
-	release := filepath.Join(real, ".himmel", "runtime", "v1")
+	release := filepath.Join(real, ".himmel", "runtime", "store", "v1")
 	if err := os.MkdirAll(release, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(root, "link")
-	for _, pair := range [][2]string{{release, filepath.Join(real, ".himmel", "runtime", "current")}, {real, link}} {
+	program := filepath.Join(release, "himmel")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{{program, filepath.Join(real, ".himmel", "runtime", "active")}, {real, link}} {
 		if err := os.Symlink(pair[0], pair[1]); err != nil {
 			t.Fatal(err)
 		}
