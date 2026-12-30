@@ -38,6 +38,15 @@
 #
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
+_ht_dir="${BASH_SOURCE[0]%/*}"
+if [ -r "$_ht_dir/own-tree.sh" ]; then
+    # shellcheck source=scripts/lib/own-tree.sh
+    . "$_ht_dir/own-tree.sh"
+else
+    own_tree_done() { rm -rf -- "$1"; }
+fi
+unset _ht_dir
+
 himmel_tmp_home_root() {
     local home
     home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
@@ -45,6 +54,13 @@ himmel_tmp_home_root() {
     [ -n "$home" ] || home="${HOME:-}"
     [ -n "$home" ] || return 1
     printf '%s\n' "${home%/}/himmel_tmp"
+}
+
+himmel_tmp_system() {
+    case "$1/" in
+        /tmp/* | /var/tmp/* | /dev/shm/* | /private/tmp/* | /private/var/tmp/* | /var/folders/* | /private/var/folders/*) return 0 ;;
+    esac
+    return 1
 }
 
 himmel_suite_lock_dir() {
@@ -122,6 +138,9 @@ himmel_tmp_mkdir() {
     real="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
     himmel_tmp_ram "$real" && return 1
     dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
+    if [ "${2:-}" = tree ] && command -v own_tree_swap >/dev/null 2>&1; then
+        own_tree_swap "$dir" || return 1
+    fi
     printf '%s\n' "$dir"
 }
 

@@ -18,6 +18,7 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     exit 1
 fi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
+unset TICK_NO_SCAN
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
 KP=HIMMEL
 TAB=$'\t'
@@ -145,6 +146,31 @@ check 'T14 RED: a smaller caller deadline reaches the snapshot read unchanged' 4
 rm -f "$base".*
 NEXT_DISPATCH_DEADLINE=400 TQ_MIN=600 tick_q > /dev/null; settle
 check 'T14: a caller deadline over the cap is cut to 270' 270 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
+rm -f "$base".*
+
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nm=pool; case " $* " in *" --resume-only "*) m=resume ;; esac\necho "start $m" >> "$TQ_ARGS.order"\nsleep 2\necho "end $m" >> "$TQ_ARGS.order"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
+order() { tr '\n' ' ' < "$TQ_ARGS.order" | sed 's/ $//'; }
+rm -f "$base".* "$TS"/tick-resume-*; : > "$TQ_ARGS.order"
+TICK_SECTION_WAIT=0 TQ_WAIT=60 TQ_MIN=600 tick_q > /dev/null || fail 'T15: tick failed'
+for l in "$TS"/tick-{pool,resume}-*.lock; do
+    [ ! -e "$l" ] || flock -w 60 "$l" true || fail 'T15: scan did not finish'
+done
+t15="$(order)"
+case "$t15" in
+    'start resume end resume start pool end pool'|'start pool end pool start resume end resume')
+        pass 'T15 RED: the resume scan and the pool scan never run at the same time' ;;
+    *) fail "T15: overlapping or missing scans ($t15)" ;;
+esac
+
+rm -f "$base".* "$TS"/tick-resume-*; : > "$TQ_ARGS.order"; seed "$QF/expected.txt"
+t16="$(TICK_NO_SCAN=1 TQ_WAIT=60 TQ_MIN=0 tick_q --emit-fp)" || fail 'T16: tick failed'
+sleep 1
+for l in "$TS"/tick-{pool,resume}-*.lock; do
+    [ ! -e "$l" ] || flock -w 60 "$l" true || fail 'T16: scan did not finish'
+done
+check 'T16 RED: TICK_NO_SCAN=1 starts no scan' '' "$(order)"
+check 'T16: and still serves the last snapshot' "$(cat "$QF/expected.txt")" "$(after_fp "$t16")"
 rm -f "$base".*
 
 printf '\n%d failure(s)\n' "$fails"

@@ -3,8 +3,8 @@
 #
 # auto-action.sh is the privileged half of the remote auto-action surface: the
 # trusted bridge invokes it (argv array) to resolve a ticket|path to a resume
-# handover and shell arm-resume.sh. These tests stub the arm command
-# (AUTO_ACTION_ARM_CMD) so no real scheduler job is ever created, and use a
+# handover and wake the chief's T3 thread. These tests stub the send and thread
+# commands (AUTO_ACTION_SEND_CMD, AUTO_ACTION_THREAD_CMD) so nothing is ever sent, and use a
 # fixture HANDOVER_DIR so resolution is deterministic.
 set -uo pipefail
 
@@ -59,15 +59,27 @@ type: handover
 b
 EOF
 
-ARM_STUB="$TMP/arm-stub.sh"
+ARM_STUB="$TMP/send-stub.sh"
 cat > "$ARM_STUB" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" > "$ARM_ARGS_FILE"
+flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
+case "$2" in */auto-action-msg.*) ;; *) echo "not the message file: $2" >&2; exit 9 ;; esac
+{ printf 'thread=%s\nflag=%s\n' "$1" "$flag"; cat "$2"; } > "$ARM_ARGS_FILE"
+echo "${ARM_STUB_OUT-sent $1 (chief)}"
 exit "${ARM_STUB_RC:-0}"
 EOF
-chmod +x "$ARM_STUB"
-export AUTO_ACTION_ARM_CMD="bash $ARM_STUB"
-export ARM_ARGS_FILE="$TMP/arm-args"
+THREAD_STUB="$TMP/thread-stub.sh"
+cat > "$THREAD_STUB" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$THREAD_ARGS_FILE"
+[ -z "${THREAD_NONE:-}" ] || exit 3
+if [ -n "${THREAD_BROKEN:-}" ] && [ "${1:-}" = --doc ]; then exit 4; fi
+if [ -n "${THREAD_TWO:-}" ] && [ "${1:-}" = --doc ]; then echo "chief-thread: more than one active T3 chief matches" >&2; exit 3; fi
+echo thr-chief
+EOF
+chmod +x "$ARM_STUB" "$THREAD_STUB"
+export AUTO_ACTION_SEND_CMD="bash $ARM_STUB" AUTO_ACTION_THREAD_CMD="bash $THREAD_STUB"
+export ARM_ARGS_FILE="$TMP/arm-args" THREAD_ARGS_FILE="$TMP/thread-args"
 
 run() { ARM_STUB_RC="${ARM_STUB_RC:-0}" bash "$AA" "$@" 2>"$TMP/err"; }
 
@@ -83,9 +95,11 @@ out=$(run arm-resume ACME-777 smart); rc=$?
 assert_rc "T3 ticket resolves (case-insensitive)" 0 "$rc"
 assert_contains "T3 echoes resolved basename" "resolved=2026-06-20-acme-777-resume.md" "$out"
 args=$(cat "$ARM_ARGS_FILE" 2>/dev/null)
-assert_contains "T3 arm got --handover resolved path" "2026-06-20-acme-777-resume.md" "$args"
-assert_contains "T3 arm got --time smart" "--time smart" "$args"
-assert_not_contains "T3 smart does not ride --long-gap" "--long-gap" "$args"
+assert_contains "T3 the wake names the resolved handover" "2026-06-20-acme-777-resume.md" "$args"
+assert_contains "T3 the wake goes to the chief thread" "thread=thr-chief" "$args"
+assert_contains "T3 a settled thread is refused by the send" "flag=--refuse-settled" "$args"
+assert_contains "T3 the thread is looked up by the handover doc" "--doc" "$(cat "$THREAD_ARGS_FILE")"
+assert_not_contains "T3 nothing is scheduled" "--long-gap" "$args"
 
 out=$(run arm-resume ACME-888 smart); rc=$?
 assert_rc "T4 specs/ excluded → no handover" 3 "$rc"
@@ -105,20 +119,42 @@ out=$(run arm-resume "$OUTSIDE" smart); rc=$?
 assert_rc "T8 path outside handover_root rejected" 3 "$rc"
 
 INSIDE="$HANDOVER_DIR/yotam/himmel/2026-06-20-acme-777-resume.md"
-out=$(run arm-resume "$INSIDE" 02:00); rc=$?
+out=$(run arm-resume "$INSIDE" smart); rc=$?
 assert_rc "T9 valid in-root path arms" 0 "$rc"
-args9=$(cat "$ARM_ARGS_FILE")
-assert_contains "T9 arm got --time 02:00" "--time 02:00" "$args9"
-assert_contains "T9 explicit HH:MM rides --long-gap" "--long-gap" "$args9"
+rm -f "$ARM_ARGS_FILE"
+out=$(run arm-resume "$INSIDE" 02:00); rc=$?
+assert_rc "T9b a clock time is refused" 1 "$rc"
+assert_contains "T9c in a plain sentence" "cannot wait for 02:00" "$(cat "$TMP/err")"
+assert_not_contains "T9d and nothing is sent" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
 
-out=$(ARM_STUB_RC=3 run arm-resume ACME-777 smart); rc=$?
-assert_rc "T10 already-armed maps to rc 5" 5 "$rc"
+out=$(ARM_STUB_OUT="ALREADY_SENT thr-chief (chief)" run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10 an already-sent wake maps to rc 5" 5 "$rc"
+out=$(THREAD_NONE=1 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10b no registered chief thread maps to rc 6" 6 "$rc"
+: > "$ARM_ARGS_FILE"
+out=$(THREAD_TWO=1 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10c two chiefs for one handover map to rc 6" 6 "$rc"
+assert_not_contains "T10d and the primary chief is not sent it instead" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
+
+: > "$ARM_ARGS_FILE"
+out=$(THREAD_BROKEN=1 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10g an unreadable registry maps to rc 6" 6 "$rc"
+assert_not_contains "T10h and the primary chief is not sent it" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
+out=$(ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10e a silent success of the sender is not reported as sent" 6 "$rc"
+out=$(ARM_STUB_RC=137 ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
+assert_contains "T10f a killed sender reads may have been sent" "may have been sent" "$(cat "$TMP/err")"
 
 out=$(ARM_STUB_RC=2 run arm-resume ACME-777 smart); rc=$?
-assert_rc "T11 arm failure maps to rc 6" 6 "$rc"
+assert_rc "T11 send failure maps to rc 6" 6 "$rc"
 
 out=$(ARM_STUB_RC=9 run arm-resume ACME-777 smart); rc=$?
-assert_rc "T11b long-gap refusal (rc 9) maps to rc 6" 6 "$rc"
+assert_rc "T11b any other send failure maps to rc 6" 6 "$rc"
+out=$(ARM_STUB_RC=6 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T11c a settled thread maps to rc 6" 6 "$rc"
+assert_contains "T11d and says so" "settled; nothing sent" "$(cat "$TMP/err")"
+out=$(ARM_STUB_RC=1 ARM_STUB_OUT="WRITE_STATE: unknown" run arm-resume ACME-777 smart); rc=$?
+assert_contains "T11e an unknown outcome is not called a failure to send" "may have been sent" "$(cat "$TMP/err")"
 
 MERGE_STUB="$TMP/merge-stub.sh"
 cat > "$MERGE_STUB" <<'EOF'

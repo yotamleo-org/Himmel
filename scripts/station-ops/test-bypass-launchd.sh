@@ -1342,7 +1342,7 @@ BRIEF="$B/ACME-10561-Y10561a-unwire-write-hold-2026-11-22.md"
 printf -- '---\ndescription: "x"\n---\n# brief\n' > "$BRIEF"
 start
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-22AY-recovery-chief effort=xhigh \
-    flags=WORKER_SESSION_CONTEXT_HANDOFF_OK,HIMMEL_HOOK_INTEGRITY_BYPASS_OK,SUBAGENT_PARK_GUARD_DISABLE,HIMMEL_BILLED_OK,SKIP_SECURITY_REVIEW \
+    flags=HERMES_EXTERNAL_WRITES_OK,HIMMEL_HOOK_INTEGRITY_BYPASS_OK,SUBAGENT_PARK_GUARD_DISABLE,HIMMEL_BILLED_OK,SKIP_SECURITY_REVIEW \
     decision=12345 api_account=auto "recommend=no:$(printf 'x%.0s' $(seq 60))" > "$Q/w.req"
 wait_for "$Q/daemon.log" "ASK ACME-10561-Y10561a"
 wait_for "$D/sent" "brief sha"
@@ -1350,7 +1350,7 @@ ASK=$(last_ask)
 n=$(printf '%s' "$ASK" | LC_ALL=C wc -c | tr -d ' ')
 assert_eq "RED 10735: five long flags, a decision, the API lane and a 60-character NO stay at most 400 bytes (it was $n)" "yes" "$([ "$n" -le 400 ] && echo yes)"
 assert_eq "RED 10735: line 1 still leads with the code" "yes" "$(grep -qE '^go [A-Z2-9]{6} → launch' <<<"${ASK%%$'\n'*}" && echo yes)"
-assert_contains "10735: the flag line names all five flags" "WORKER_SESSION_CONTEXT_HANDOFF_OK, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, SUBAGENT_PARK_GUARD_DISABLE, HIMMEL_BILLED_OK, SKIP_SECURITY_REVIEW" "$ASK"
+assert_contains "10735: the flag line names all five flags" "HERMES_EXTERNAL_WRITES_OK, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, SUBAGENT_PARK_GUARD_DISABLE, HIMMEL_BILLED_OK, SKIP_SECURITY_REVIEW" "$ASK"
 assert_contains "10735: the tag line names the decision, the paid run and the API account" "DECISION 12345 · PAID RUN · API account auto" "$ASK"
 stop
 
@@ -2127,7 +2127,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 deep:high" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 

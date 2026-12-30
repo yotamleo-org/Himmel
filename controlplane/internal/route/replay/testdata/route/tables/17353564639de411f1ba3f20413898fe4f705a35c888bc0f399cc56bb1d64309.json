@@ -1,0 +1,32 @@
+{
+ "rows": [
+  {
+   "id": "F-J1",
+   "kinds": [
+    "judge"
+   ],
+   "today": {
+    "class": "judge"
+   }
+  },
+  {
+   "id": "H1",
+   "kinds": [
+    "extract"
+   ],
+   "today": {
+    "class": "leaf"
+   }
+  },
+  {
+   "id": "E1",
+   "kinds": [
+    "edit-list"
+   ],
+   "today": {
+    "class": "leaf-high"
+   }
+  }
+ ],
+ "version": "2026-11-28.1"
+}

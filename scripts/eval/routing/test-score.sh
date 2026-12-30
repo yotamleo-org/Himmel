@@ -108,6 +108,21 @@ fix_sha() { cat "$FIX"/repo/.claude/skills/*/SKILL.md "$FIX"/repo/.claude/agents
 fix_before="$(fix_sha)"
 metric() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["metrics"][sys.argv[2]])' "$1" "$2"; }
 
+: >"$TMP/calls.log"
+nobill="$(env -u HIMMEL_BILLED_OK bash "$RUN" --model haiku --out "$TMP/nobill" --split open --no-ledger 2>&1)"
+eq "opt-in: without --billed or the variable the run exits 2" "$?" "2"
+has "opt-in: the refusal names --billed" "$nobill" "--billed"
+has "opt-in: the refusal names the variable" "$nobill" "HIMMEL_BILLED_OK=1"
+eq "opt-in: a refused run makes no call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
+STUB_ERROR=1 STUB_LOG="$TMP/err.calls" bash "$RUN" --model haiku --out "$TMP/err" --split open --no-ledger >/dev/null 2>&1 &
+err_pid=$!
+env -u HIMMEL_BILLED_OK bash "$RUN" --billed --model haiku --out "$TMP/flag" --split open --no-ledger >/dev/null 2>&1
+eq "opt-in: --billed alone passes the gate" "$?" "0"
+eq "opt-in: --billed alone reaches the model, one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "20"
+: >"$TMP/calls.log"
+
+STUB_LOG="$TMP/seeded.calls" bash "$RUN" --model haiku --out "$TMP/seeded" --seed-broken brew-coffee,water-plants --no-ledger >/dev/null 2>&1 &
+seeded_pid=$!
 bash "$RUN" --model haiku --out "$TMP/base" >"$TMP/base.log" 2>&1
 eq "run: the fixture sweep exits 0" "$?" "0"
 eq "run: one call per case" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "40"
@@ -136,6 +151,8 @@ print(len(r), r[0]["eval"], r[0]["model"], r[0]["cases"]["s19"], r[0]["ci_method
     "1 routing haiku {'exact': 0, 'false_pick': 1} wilson"
 
 : >"$TMP/calls.log"
+STUB_ERROR=1 STUB_LOG="$TMP/errs.calls" bash "$RUN" --model haiku --out "$TMP/errs" --split sealed --no-ledger >"$TMP/errs.log" 2>&1 &
+errs_pid=$!
 bash "$RUN" --model haiku --out "$TMP/base" --no-ledger >/dev/null 2>&1
 eq "resume: a finished run exits 0" "$?" "0"
 eq "resume: a finished run makes no call" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
@@ -157,10 +174,11 @@ eq "ceiling: two calls made before the stop" "$(find "$TMP/ceil" -name '[os][0-9
 : >"$TMP/calls.log"
 eq "preflight: a bank refusal stops the run" "$(STUB_BANK=1 bash "$RUN" --model haiku --out "$TMP/bank" --no-ledger >/dev/null 2>&1; echo $?)" "3"
 eq "preflight: no call after a bank refusal" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
-eq "errored calls: exit 4" "$(STUB_ERROR=1 bash "$RUN" --model haiku --out "$TMP/err" --split open --no-ledger >/dev/null 2>&1; echo $?)" "4"
+wait "$err_pid"
+eq "errored calls: exit 4" "$?" "4"
 eq "errored calls: every case unscored, none kept" "$(metric "$TMP/err/results.json" unscored)" "20"
 eq "errored calls: their spend is in the cost" "$(metric "$TMP/err/results.json" cost_usd)" "0.02"
-STUB_ERROR=1 bash "$RUN" --model haiku --out "$TMP/errs" --split sealed --no-ledger >"$TMP/errs.log" 2>&1
+wait "$errs_pid"
 eq "errored calls: a sealed unscored case is counted, never named" "$(python3 -c 'import json,sys
 d = json.load(open(sys.argv[1])); print(d["metrics"]["unscored"], len(d["unscored"]))' "$TMP/errs/results.json") $(grep -c 'UNSCORED s' "$TMP/errs.log")" "20 0 0"
 eq "no cost: a call with no cost stops the run" "$(STUB_NOCOST=1 bash "$RUN" --model haiku --out "$TMP/nocost" --no-ledger >/dev/null 2>&1; echo $?)" "3"
@@ -171,7 +189,7 @@ eq "lock: an out another run holds is refused" "$(bash "$RUN" --model haiku --ou
 eq "lock: no call on a held out" "$(wc -l <"$TMP/calls.log" | tr -d ' ')" "0"
 eq "lock: a finished run releases its out" "$(find "$TMP/base" -maxdepth 1 -name .lock | wc -l | tr -d ' ')" "0"
 
-bash "$RUN" --model haiku --out "$TMP/seeded" --seed-broken brew-coffee,water-plants --no-ledger >/dev/null 2>&1
+wait "$seeded_pid"
 eq "control: the seeded sweep exits 0" "$?" "0"
 drop="$(python3 -c 'import json,sys
 b, s = (json.load(open(p))["metrics"]["sealed.accuracy"] for p in sys.argv[1:])

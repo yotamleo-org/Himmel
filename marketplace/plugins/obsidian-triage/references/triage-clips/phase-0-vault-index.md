@@ -11,4 +11,4 @@ For a vault with N notes and K unprocessed clips, the Phase 4 (Related Notes) li
 4. Read `<vault>/_CLAUDE.md` (if present) and capture its **Folder Map** section — a dict of `<folder-name> → <purpose>`. This drives the Phase 5 daily-note fallback AND the Phase 6 promotion routing.
 5. Read `<vault>/index.md` (if present) for vault context.
 
-**Soft ceiling**: if `wc -l < /tmp/vault-notes.txt` > 1000, log a warning and set `LINK_GRAPH_SKIP=1`. Phase 4 then writes a `<!-- triage: vault too large (>1000 notes) for full link-graph scan; install claude-obsidian and use wiki-query for richer suggestions -->` comment instead of inferring Related Notes.
+**Soft ceiling**: if `wc -l < /tmp/vault-notes.txt` > 1000, log a warning and set `LINK_GRAPH_SKIP=1`. Phase 4 then writes a `<!-- triage: vault too large (>1000 notes) for full link-graph scan -->` comment instead of inferring Related Notes.

@@ -66,6 +66,14 @@ for each file and setting it would write. A preview leaves nothing to undo.
 
 ## Install
 
+For a project without a `.pre-commit-config.yaml`, install **gitleaks** before
+your first commit. The native hooks scan staged changes, check commit messages
+and protect branches. Run `bash ~/himmel/scripts/adopt.sh --only-hooks` in the
+project to install or refresh those hooks alone. If the project already uses
+pre-commit, its configuration stays yours. Add the
+[Himmel hooks](../../.pre-commit-hooks.yaml) you want to that configuration.
+See the [pack guide](../../scripts/precommit-packs/README.md) for options.
+
 ```bash
 node ~/himmel/scripts/himmelctl/bin.js install --scope project   # or --scope user
 ```
@@ -424,6 +432,17 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 `inject-initiative` (SessionStart) is wired by `scripts/setup.sh` and `adopt --scope user`, not by `himmelctl install`, so it is not skipped for you: on a machine that wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
 
 `bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
+
+## Antigravity stays vanilla outside himmel
+
+A fresh install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
+or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 instances (`antigravity_chief`,
+`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault and an adopted repo have
+no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
+of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
+T3 account folder, until you opt out. To opt in for every Antigravity session on the
+machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
+`--disable-global`, which removes only himmel's entry and leaves your own hooks.
 
 ## Lifecycle
 

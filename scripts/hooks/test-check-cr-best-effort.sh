@@ -72,6 +72,49 @@ mkdir -p "$dir"
 out=$(run "$dir"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "case 6 -> exit 2"; else fail "case 6 -> expected 2 got $rc" "$out"; fi
 
+gate_repo() {
+    repo="$tmp/$1"
+    mkdir -p "$repo/docs" && git -C "$repo" init -q
+}
+gate() { git -C "$repo" add -A && ( cd "$repo" && bash "$GUARD" 2>&1 ); }
+bad='wait for CodeRabbit before the push'
+
+echo "== Case 7: gate mode names a file with a space and one with a leading dash =="
+gate_repo odd
+printf '%s\n' "$bad" > "$repo/docs/a b.md"
+printf '%s\n' "$bad" > "$repo/docs/-c.md"
+out=$(gate); rc=$?
+if [ "$rc" -eq 1 ]; then pass "case 7 -> exit 1"; else fail "case 7 -> expected 1 got $rc" "$out"; fi
+case "$out" in *"docs/a b.md:1 "*) pass "case 7 -> the file with a space" ;; *) fail "case 7 -> space file not named" "$out" ;; esac
+case "$out" in *"docs/-c.md:1 "*) pass "case 7 -> the file with a leading dash" ;; *) fail "case 7 -> dash file not named" "$out" ;; esac
+
+echo "== Case 8: gate mode refuses a name with a line break -> exit 2 =="
+gate_repo newline
+printf 'clean\n' > "$repo/docs/a
+b.md"
+out=$(gate); rc=$?
+if [ "$rc" -eq 2 ]; then pass "case 8 -> exit 2"; else fail "case 8 -> expected 2 got $rc" "$out"; fi
+
+echo "== Case 9: nothing in scope -> exit 2; only excluded files in scope -> exit 0 =="
+gate_repo empty
+printf 'x\n' > "$repo/other.txt"
+out=$(gate); rc=$?
+if [ "$rc" -eq 2 ]; then pass "case 9 -> empty list exit 2"; else fail "case 9 -> expected 2 got $rc" "$out"; fi
+mkdir -p "$repo/docs/fixtures"
+printf '%s\n' "$bad" > "$repo/docs/fixtures/old.md"
+out=$(gate </dev/null); rc=$?
+if [ "$rc" -eq 0 ]; then pass "case 9 -> excluded only exit 0"; else fail "case 9 -> expected 0 got $rc" "$out"; fi
+
+echo "== Case 10: a relative call with CDPATH set still loads its library -> exit 0 =="
+gate_repo cdpath
+mkdir -p "$repo/scripts/hooks" "$repo/scripts/lib"
+cp "$GUARD" "$repo/scripts/hooks/"
+cp "$(dirname "$GUARD")/../lib/prim.sh" "$repo/scripts/lib/"
+printf 'clean\n' > "$repo/docs/a.md"
+git -C "$repo" add -A
+out=$(cd "$repo/scripts" && CDPATH=. bash hooks/check-cr-best-effort.sh 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "case 10 -> exit 0"; else fail "case 10 -> expected 0 got $rc" "$out"; fi
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

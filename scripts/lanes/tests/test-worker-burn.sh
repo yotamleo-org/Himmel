@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/tests/test-worker-burn.sh - suite for scripts/lanes/worker-burn.sh.
-# Drives the real script against the checked-in 20-line
-# transcript fixture, whose expected numbers are hand-computable from the file
-# itself - see fixtures/leg-burn-sample.jsonl:
-#   msg_A  text row + tool_use row, usage 3 + 1000 + 200 = 1203 ctx, 50 out
-#   msg_B  text only,               usage 1 + 2000 +   0 = 2001 ctx, 100 out
-#   msg_C  two tool_use rows,       usage 0 +  500 +  50 =  550 ctx, 25 out
-#   msg_D  text only,               usage 0 +  100 +   0 =  100 ctx, 10 out
-#   => calls 4, ctx 3854, avg 963, first 1203, out 185, compactions 2,
-#      text-only 2 (B and D; A is NOT text-only - its tool_use is in a
-#      SECOND row under the same message id, which is exactly the trap this
-#      suite exists to pin).
-#
-#   price-weighted fields (weights: cache-read 0.1, cache-create
-#   1.25, input 1, output 5):
-#     cache-read sum  = 1000+2000+500+100 = 3600 -> "3.6k"
-#     cache-create sum = 200+0+50+0       =  250 -> "250"
-#     input sum         = 3+1+0+0         =    4 -> "4"
-#     cost-eq = 4*1 + 3600*0.1 + 250*1.25 + 185*5
-#             = 4 + 360 + 312.5 + 925 = 1601.5 -> "1.6k"
-#     floor-share = first-turn(1203) * calls(4) / cache-read(3600) * 100
-#                 = 133.7%
-#     cache-health = cache-read(3600) / (input(4) + cache-read(3600)) * 100
-#                  = 99.88901...% -> 99.9%
-#     compaction-rewarm: 2 compact_boundary markers; the first NEW message
-#     after each is msg_C (ctx 550) then msg_D (ctx 100), mean 325 * 2 = 650
-#
-# Platform guard: it drives worker-burn.sh; see that script's header.
+# scripts/lanes/tests/test-worker-burn.sh — suite for scripts/lanes/worker-burn.sh against checked-in and temp transcript fixtures.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -119,6 +92,73 @@ printf '%s\n' '{"type":"custom-title","customTitle":"empty-worker","sessionId":"
 out6=$(bash "$BURN" "$TMP/empty.jsonl" 2>&1); rc6=$?
 eq "a transcript with no assistant calls exits 3, not 0" "$rc6" "3"
 has "and says the arm never ran" "$out6" "the arm never ran"
+
+printf '%s\n' \
+    '{"type":"custom-title","customTitle":"empty-fields-worker","sessionId":"e1"}' \
+    '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"hi"}],"usage":{}}}' \
+    > "$TMP/empty-fields.jsonl"
+mkdir -p "$TMP/cutspy"
+REAL_CUT="$(command -v cut)"
+printf '#!/usr/bin/env bash\necho cut >> "%s/cut.hits"\nexec "%s" "$@"\n' "$TMP" "$REAL_CUT" > "$TMP/cutspy/cut"
+chmod +x "$TMP/cutspy/cut"
+rm -f "$TMP/cut.hits"
+out_ef=$(PATH="$TMP/cutspy:$PATH" bash "$BURN" "$TMP/empty-fields.jsonl"); rc_ef=$?
+eq "empty usage/model fields parse cleanly with rc 0" "$rc_ef" "0"
+has "empty usage/model keeps calls=1 and unknown model" "$out_ef" "calls=1 avg-ctx=0 first-turn=0 out=0 compactions=0 text-only=1 cache-read=0 cache-create=0 input=0"
+eq "summary split does not fork cut" "$(wc -l < "$TMP/cut.hits" 2>/dev/null | tr -d '[:space:]')" ""
+
+mkdir -p "$TMP/mproj/a"
+cp "$FIXTURE" "$TMP/mproj/a/older-name.jsonl"
+printf '%s\n' \
+    '{"type":"custom-title","customTitle":"leg-burn-fixture-legN000","sessionId":"s2"}' \
+    '{"type":"assistant","message":{"id":"m9","model":"claude-sonnet-5-6","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":3}}}' \
+    > "$TMP/mproj/a/zzz-newer-name.jsonl"
+touch -t 202601010000 "$TMP/mproj/a/zzz-newer-name.jsonl"
+touch -t 202606010000 "$TMP/mproj/a/older-name.jsonl"
+out_mt=$(WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000); rc_mt=$?
+eq "newest-mtime transcript wins even when older filename" "$rc_mt" "0"
+has "older-name.jsonl (newer mtime) selected" "$out_mt" "older-name.jsonl: calls=4"
+
+mkdir -p "$TMP/nopy"
+for _t in bash jq awk grep sed date stat tr basename dirname cat; do
+    _p="$(command -v "$_t" 2>/dev/null || true)"
+    [ -n "$_p" ] && ln -sf "$_p" "$TMP/nopy/$_t"
+done
+out_nopy=$(PATH="$TMP/nopy" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000); rc_nopy=$?
+eq "non-python3 fallback resolves session name cleanly" "$rc_nopy" "0"
+has "non-python3 fallback picks same newest-mtime file" "$out_nopy" "older-name.jsonl: calls=4"
+
+mkdir -p "$TMP/badpy"
+printf '#!/bin/sh\necho "%s"\necho hit >> "%s"\nexit 1\n' "$FIXTURE" "$TMP/badpy.hits" > "$TMP/badpy/python3"
+chmod +x "$TMP/badpy/python3"
+rm -f "$TMP/badpy.hits"
+out_badpy=$(PATH="$TMP/badpy:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1); rc_badpy=$?
+eq "the failing python3 is the one that ran" "$(grep -c hit "$TMP/badpy.hits" 2>/dev/null)" "1"
+PATH="$TMP/badpy:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" no-such-session >/dev/null 2>&1
+eq "a failing python3 leaves no path behind when nothing matches" "$?" "2"
+eq "a python3 that fails still resolves the session name" "$rc_badpy" "0"
+has "a failing python3 falls back to the same newest-mtime file" "$out_badpy" "older-name.jsonl: calls=4"
+
+REAL_PY="$(command -v python3)"
+if [ -n "$REAL_PY" ]; then
+mkdir -p "$TMP/nommap"
+cat > "$TMP/nommap/python3" <<'SH'
+#!/usr/bin/env bash
+exec "$REAL_PY" -I -c "import mmap
+def refuse(*a, **k):
+    open('$MARK', 'w').close()
+    raise OSError
+mmap.mmap = refuse
+$3" "$4" "$5"
+SH
+chmod +x "$TMP/nommap/python3"
+rm -f "$TMP/nommap.hit"
+out_nommap=$(MARK="$TMP/nommap.hit" REAL_PY="$REAL_PY" PATH="$TMP/nommap:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1)
+eq "the refused map was reached" "$([ -e "$TMP/nommap.hit" ] && echo yes || echo no)" "yes"
+has "a file system that refuses mmap still resolves the session name" "$out_nommap" "older-name.jsonl: calls=4"
+else
+    echo "SKIP: python3 not installed (mmap rows)"
+fi
 
 echo "---"
 echo "$PASS passed, $FAIL failed"

@@ -183,7 +183,7 @@
         ]
       },
       {
-        "matcher": "mcp__t3-code__t3_background_wait|mcp__t3-code__t3_thread_send",
+        "matcher": "mcp__t3-code__t3_background_wait",
         "hooks": [
           {
             "type": "command",
