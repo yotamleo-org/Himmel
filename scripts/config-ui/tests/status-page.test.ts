@@ -905,7 +905,7 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   const drops = dropsFor(order.rows, pieces);
   expect(drops.under(order.rows[0])).toEqual(["Dropped: Piece on (nobody on it)"]);
   expect((drops.rest as unknown as El[]).map((li) => li.dataset.work)).toEqual(["off"]);
-  const m = { ...model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  const m = { ...model, version: null, order, work: { ...WORK, audit: { missing: 0, pieces } } };
   expect(listsDropped(m, {})).toBe(true);
   expect(listsDropped(m, { q: "piece" })).toBe(false);
   const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
