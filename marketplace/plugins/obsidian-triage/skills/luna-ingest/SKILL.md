@@ -33,7 +33,7 @@ Parse:
   - `https://bitbucket.org/<ws>/<repo>` (+ `/`, `/src/<branch>/...`) — routes to the **Bitbucket branch**
   - `https://bitbucket.org/<ws>/<repo>/pull-requests/<n>` — Bitbucket PR branch
   - `https://bitbucket.org/<ws>/<repo>/issues/<n>` — Bitbucket issue branch
-- `--vault <path>` — luna vault root. Default: `$HOME/Documents/luna`. Refuse with rc=2 if the dir does not exist or is not an Obsidian vault (no `.obsidian/` dir).
+- `--vault <path>` — luna vault root. Default: `$HOME/Documents/luna`. Refuse with rc=2 if the dir does not exist or is not a Luna vault (no `.obsidian/` dir).
 - `--dest <category>` — vault destination category override. Default: `30-Resources/Tech`. Validate against the vault's PARA folders (`00-Inbox`, `10-Projects/*`, `20-Areas/*`, `30-Resources/Tech`, `30-Resources/Concepts`, `30-Resources/Components`). Anything else → rc=2.
 - `--limit <N>` — max 1-hop refs to follow. Default `250` (capture all refs by default — the prior `[1,25]` clamp left high-fanout awesome-lists partial and silently dropped sources). No upper clamp; reject `< 1` with rc=1. `250` is a generous safety ceiling for unattended `harvest-clips` dispatch (which passes no `--limit`), not a quality cap — the largest list we have hit is 188 refs. Pass `--limit <N>` to bound a noisy meta-list downward. The rate-limit contract (api_failure verdict + rc=4 resume) is the backstop if a pathological list exceeds the gh-api hourly budget.
 - `--dry-run` — print what would be written + verdicts, touch no files. rc=0.

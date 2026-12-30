@@ -32,9 +32,9 @@
 # Bash 3.2 compatible.
 
 # Fixed, never read from the environment (see the integrity note above).
-HIMMEL_RELEASES_API="https://api.github.com/repos/yotamleo/Himmel/releases/latest"
+HIMMEL_RELEASES_API="https://api.github.com/repos/yotamleo-org/Himmel/releases/latest"  # env-literal-ok: local settings must not redirect update checks
 # shellcheck disable=SC2034  # read by the callers that source this file
-HIMMEL_RELEASES_PAGE="https://github.com/yotamleo/Himmel/releases"
+HIMMEL_RELEASES_PAGE="https://github.com/yotamleo-org/Himmel/releases"  # env-literal-ok: direct users only to official Himmel downloads
 
 release_tag_parts() {
     local v="${1#v}"

@@ -160,6 +160,8 @@ already use: `.salus` root markers and the
 (`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
 plus vault/state roots from env or config — never hardcoded absolute paths.
 The matrix defines *policy*; membership resolution stays with the guards.
+`graphify-fence.sh` judges a folder as written and as the filesystem resolves
+it, and every answer must allow.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
@@ -468,14 +470,19 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   bypasses it: salus is protected by living in its own local-only index.
 - `openai-chatgpt` (Dots) and `xai-grokbot` (Grokbot), the operator's external
   personal assistants, may read through the audited qmd MCP read service for the
-  purpose `luna-mcp-read`, and for nothing else. Each of the seven non-salus qmd
+  purpose `luna-mcp-read`; the only other purpose open to either is the Grokbot
+  write rows below. Each of the seven non-salus qmd
   corpora (`luna-clippings`, `luna-personal`, `himmel-code`, `operator-repos`,
   `jira-mirror`, `roadmap-plan`, `skill-index`) has its own literal `allow+log`
   row per provider, 14 in all (the `gmail` corpus below adds a fifteenth and
   `salus` a sixteenth, both for Grokbot only), so the service must append a
   ledger line per call.
-  The purpose is read only: no write purpose is declared, and a write row waits
-  for the stage that exercises it. `himmel-code × <provider> × *` is an explicit
+  That purpose is read only. Writing has its own purpose, `luna-mcp-write`, with
+  two literal `allow+log` rows, `luna-personal` and `luna-clippings`, both for
+  `xai-grokbot` only: the assistant may write notes, each write is logged and
+  lands only through the landing job. Every other corpus, `openai-chatgpt` on
+  every corpus and `salus` on its hard row stay denied for it, and the service
+  accepts a literal row only. `himmel-code × <provider> × *` is an explicit
   deny placed right after that provider's `luna-mcp-read` allow and ahead of the
   `himmel-code × * × *` wildcard allow, the same shape as the `jina` rows, so the
   wildcard cannot open `inference`, `extraction` or any other purpose for them.

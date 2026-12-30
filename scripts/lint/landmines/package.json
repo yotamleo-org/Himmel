@@ -1,8 +1,8 @@
 {
   "private": true,
   "dependencies": {
-    "@babel/parser": "8.1.5",
+    "@babel/parser": "8.1.9",
     "@interfere/landmines": "0.1.1",
-    "oxlint": "1.96.0"
+    "oxlint": "1.99.0"
   }
 }
