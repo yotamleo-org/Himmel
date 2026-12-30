@@ -30,8 +30,8 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
-certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+tests, has it read and judged, passes the check before the
+upload (`pr-check-prepublish.sh check`; no push or PR without it), then
 pushes and opens the PR. It reports to the chief at each milestone: live, a
 question, ready, blocked, wrapped. When the chief gives it a GO it merges and
 ends. The merge closes the ticket only when the PR's completion contract is yes
@@ -285,6 +285,7 @@ The chief's own helper subagents (`Agent` dispatches inside the chief session)
 follow the same policy: raise *effort* before tier, and name the model per
 helper kind.
 
+<!-- helper-table:start -->
 | Helper kind | Agent | Model | Effort |
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
@@ -298,6 +299,10 @@ helper kind.
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
 | The one hard call | `general-purpose` | `fable` | `high` |
+<!-- helper-table:end -->
+
+The table is the output of `node scripts/lanes/route.mjs table --helper-doc`: write it again when an agent file or a
+router row changes.
 
 ## See also
 

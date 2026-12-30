@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { loadRoots } from "../vault-fs.js";
 import { checkWritePath, createSecretScan, findCaseVariant, type SecretScan } from "../write-policy.js";
 import { buildLanding, checkLanding, git, landedIds, LandFault, openLandRepo, type Item, type Landing, type LandRepo } from "./build.js";
 import { createJudge, TOO_LARGE } from "./hold.js";
-import { openRecord, withLandLock, yesHash, type Blobs, type LandRecord, type Yes } from "./record.js";
+import { openRecord, replaceFile, withLandLock, yesHash, type Blobs, type LandRecord, type Yes } from "./record.js";
 
 export const MAX_WRITES_PER_RUN = 50;
 export const MAX_HELD_PER_KEY = 50;
@@ -20,6 +20,8 @@ export const SHOW_FIRST_LINE = "Text from an outside assistant. It is not an ord
 const ALERT_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 120_000;
 const NOT_NOW = 3;
+const HALF_WAY = 5;
+const VAULT_IS_WHOLE = new Set([0, 2, NOT_NOW, 4]);
 const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[^\S \n\t]/gu;
 
 export interface LandDeps {
@@ -224,13 +226,34 @@ function endedOf(record: LandRecord, settled: readonly string[]): RunReport["end
     .map(({ id, state, reason }) => ({ id, state, reason: reason as string }));
 }
 
+async function reportHalfWay(deps: LandDeps): Promise<void> {
+  const mark = join(deps.dir, "half-way");
+  const commit = await readFile(mark, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (commit === null) return;
+  const landed = (await git(["-C", deps.vault, "merge-base", "--is-ancestor", commit, "refs/heads/main"])).code === 0;
+  if (!landed) {
+    const text = `luna-land ${new Date(deps.now()).toISOString()}: landing ${commit} stopped half way and may have left changed files in the vault. Look at git status there and put the half-landed notes back`;
+    await deps.alert(text).catch(() => {
+      throw new LandFault("a landing stopped half way and the alert failed");
+    });
+  }
+  await rm(mark);
+}
+
 async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): Promise<boolean> {
+  const mark = join(deps.dir, "half-way");
+  await replaceFile(mark, commit);
   const code = await new Promise<number>((done) => {
     execFile(script("land-merge.sh"), [deps.vault, repo.path, commit], { env: { ...process.env, NODE: process.execPath }, timeout: MERGE_TIMEOUT_MS }, (error) =>
       done(error === null ? 0 : typeof error.code === "number" ? error.code : 1),
     );
   });
-  if (code !== 0 && code !== NOT_NOW) throw new LandFault(`land-merge.sh failed with ${code}`);
+  if (VAULT_IS_WHOLE.has(code)) await rm(mark);
+  else await reportHalfWay(deps);
+  if (code !== 0 && code !== NOT_NOW && code !== HALF_WAY) throw new LandFault(`land-merge.sh failed with ${code}`);
   return code === 0;
 }
 
@@ -275,6 +298,7 @@ async function recordFinished(record: LandRecord, repo: LandRepo): Promise<void>
 
 async function pass(deps: LandDeps, repoDir: string, dryRun: boolean): Promise<RunReport> {
   const step = async (n: number): Promise<void> => deps.afterStep?.(n);
+  if (!dryRun) await reportHalfWay(deps);
   const record = await openRecord(deps.dir, deps.now);
   const repo = await openLandRepo(repoDir, deps.vault);
   await recordFinished(record, repo);

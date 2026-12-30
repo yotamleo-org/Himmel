@@ -19,6 +19,74 @@ test('server pins stable SDK v2 without the v1 monolith', () => {
   expect('@modelcontextprotocol/sdk' in pkg.dependencies).toBe(false)
 })
 
+async function permissionAnswers(updates: unknown[]) {
+  const state = mkdtempSync(join(tmpdir(), 'telegram-himmel-answers-'))
+  writeFileSync(join(state, 'access.json'), JSON.stringify({
+    dmPolicy: 'allowlist',
+    allowFrom: ['111'],
+    groups: { '-100500': { requireMention: true, allowFrom: [] } },
+  }))
+  const preload = join(state, 'preload.mjs')
+  writeFileSync(preload, `
+    import { Bot } from ${JSON.stringify(Bun.resolveSync('grammy', pluginDir))}
+    Bot.prototype.start = async function (opts) {
+      this.api.config.use(async () => ({ ok: true, result: true }))
+      this.botInfo = { id: 999, is_bot: true, first_name: 'b', username: 'madeup_bot' }
+      opts.onStart(this.botInfo)
+      for (const u of ${JSON.stringify(updates)}) await this.handleUpdate(u)
+      process.stderr.write('FED\\n')
+    }
+  `)
+  const proxy = 'http://127.0.0.1:9'
+  const child = Bun.spawn([process.execPath, '--preload', preload, 'server.ts'], {
+    cwd: pluginDir, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
+    env: {
+      ...process.env,
+      TELEGRAM_STATE_DIR: state,
+      TELEGRAM_BOT_TOKEN: '123:DUMMY',
+      TELEGRAM_OWN_POLLER: '1',
+      TELEGRAM_ACCESS_MODE: '',
+      HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy,
+      https_proxy: proxy, http_proxy: proxy, all_proxy: proxy,
+      NO_PROXY: '', no_proxy: '',
+    },
+  })
+  try {
+    const stdout = new Response(child.stdout).text()
+    let stderr = ''
+    for await (const chunk of child.stderr.pipeThrough(new TextDecoderStream())) {
+      stderr += chunk
+      if (stderr.includes('FED')) child.stdin.end()
+    }
+    expect(stderr).toContain('FED')
+    return (await stdout).split('\n').filter(Boolean).map(l => JSON.parse(l))
+      .filter(m => m.method === 'notifications/claude/channel/permission')
+      .map(m => m.params)
+  } finally {
+    child.kill()
+    rmSync(state, { recursive: true, force: true })
+  }
+}
+
+const groupText = (fromId: number, body: string) => {
+  const chat = { id: -100500, type: 'supergroup', title: 'made up' }
+  return {
+    update_id: 1,
+    message: {
+      message_id: 11, date: 0, chat, from: { id: fromId, is_bot: false, first_name: 'm' }, text: body,
+      reply_to_message: { message_id: 1, date: 0, chat, from: { id: 999, is_bot: true, first_name: 'b', username: 'madeup_bot' }, text: 'x' },
+    },
+  }
+}
+
+test('Telegram question handling gets its missing cases', async () => {
+  expect(await permissionAnswers([groupText(222, 'yes abcde')])).toEqual([])
+})
+
+test('Telegram question handling keeps the answer that stays as it is', async () => {
+  expect(await permissionAnswers([groupText(111, 'yes abcde')])).toEqual([{ request_id: 'abcde', behavior: 'allow' }])
+})
+
 test('stdio initialize, tools/list, call errors, notifications and EOF shutdown', async () => {
   const state = mkdtempSync(join(tmpdir(), 'telegram-himmel-stdio-'))
   writeFileSync(join(state, 'access.json'), JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['4242'] }))

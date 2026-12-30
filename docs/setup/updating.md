@@ -90,7 +90,12 @@ bash ~/himmel/scripts/himmel-update.sh --versions
 ```
 
 `--check` reports the chain without pulling (on a release channel the fetch
-includes tags). On a tarball or
+includes tags). It prints a list, "what a real run goes through", built from the
+same lists of steps the real run walks, with the closing checks named after
+them. The plugin line gives two numbers:
+plugins installed, and how many are behind the version in the checkout as it is
+before the pull. Codex plugins outside the default set are named with their
+installed and checkout versions; the update does not refresh them. On a tarball or
 package install it compares the `VERSION` file with the latest release tag
 instead. For a project-scope install, also preview what re-running the install
 would change in the project:
@@ -510,13 +515,16 @@ calls it only for a plugin that is behind or due:
   only when it is turned on, has no saved options in `pluginConfigs` and its
   installed manifest declares no `userConfig` (a secret option lives in the
   system's credential store, and an uninstall deletes it); else it is reported
-  `still behind`. With the install directory already gone the manifest cannot be
-  read. A plugin you turn off after a failed reinstall stays off. A failed install is tried
+  `still behind`. A manifest that exists but cannot be read or parsed counts as
+  unsafe to reinstall. With the install directory already gone, a turned-on plugin
+  gets `install` alone, which restores it and keeps saved options. A plugin you turn off after a failed reinstall stays off. A failed install is tried
   twice. If that moves it, it counts as updated; if
   both installs fail it counts as failed; otherwise it is reported `still behind`.
   A plugin that failed or is still behind is retried only after the TTL; one
   that was uninstalled and not installed again is retried on every run. The step ends with one line:
   `<c> current, <u> updated, <b> still behind, <f> failed, <d> deferred (TTL)`.
+  A retry record that cannot be read is left as it was. The record has no lock: two
+  updates running at the same time can lose one run's rows.
 - The update chain also prunes `@himmel` registry entries for deleted paths and for
   linked worktrees of a plugin that keeps a user-scope install, and keeps the newest
   10 `installed_plugins.json.bak-*` backups.
@@ -752,7 +760,7 @@ Set it two ways, checked in this order (first one set wins):
 2. **`channel` in your install profile**:
    `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/install-profile.json`, the same
    cache `himmelctl install` writes its answers to. `himmelctl install`
-   defaults a **new** adopter's profile to `channel: stable`; it never
+   defaults a **new** adopter's profile to `channel: pre`; it never
    overwrites a profile that already has a `channel` value.
 
 Neither set → the channel is unset and the pull step is unchanged plain
@@ -812,7 +820,7 @@ To actually update such an install, use the route it came from. A release
 tarball install with the versioned layout keeps each release apart (each one
 in `~/.local/share/himmel/<version>/`, with `current` pointing at the live one;
 `himmelctl update` updates it: it downloads the latest
-release, verifies its sha256 (and its attestation when `gh` is installed and
+release (a pre-release too, as long as no newer full version exists), verifies its sha256 (and its attestation when `gh` is installed and
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`

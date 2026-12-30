@@ -10,7 +10,7 @@ import { AGENT, type Outbox, type WriteRequest } from "../outbox.js";
 import { Denied, frontmatterVerdict, parseRelPath, READ_CAP_BYTES, readVerified, SCAN_BYTES } from "../paths.js";
 import type { RateLimiter } from "../qmd-proxy.js";
 import { sha256Of } from "../vault-fs.js";
-import { checkWritePath, findCaseVariant, newControlCharacters, ScanUnavailable, type SecretScan } from "../write-policy.js";
+import { checkWritePath, findCaseVariant, foldName, newControlCharacters, ScanUnavailable, type SecretScan } from "../write-policy.js";
 import { authorize, clip, CollectionName, deniedToOpError, DocPath, OpError, type Access, type Authorized, type OpDeps, type OperationDef } from "./operations.js";
 
 export const WRITES_PER_MINUTE = 30;
@@ -80,7 +80,7 @@ function clashes(segments: readonly string[], other: string): boolean {
   const theirs = other.split("/");
   const shared = Math.min(segments.length, theirs.length);
   for (let i = 0; i < shared; i++) {
-    if (segments[i] !== theirs[i]) return segments[i]?.toLowerCase() === theirs[i]?.toLowerCase();
+    if (segments[i] !== theirs[i]) return foldName(segments[i] as string) === foldName(theirs[i] as string);
   }
   return true;
 }

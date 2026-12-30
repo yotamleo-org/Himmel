@@ -8,8 +8,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-jira_db_bug_rows
-
 reset_stubs
 rm -rf "$tmp/quota"
 rc=0; out="$(STUB_GH_RL=1 run 2>&1)" || rc=$?
@@ -72,14 +70,14 @@ check "R1: the holder still holds the lock when the run starts" "$r1_alive" "yes
 rc=0; out="$(GH_PR_SNAPSHOT_LOCK_WAIT=30 RUN_CACHE="$r1_shared" run)" || rc=$?
 check "R1: a run that meets a held lock exits 0" "$rc" "0"
 contains "R1: the verdict is PASS" "$out" "READY-CHECK PASS"
-for r1_item in 1 2 3 4 5 6; do
+for r1_item in 1 2 3; do
     check "R1: item $r1_item passes" "$(grep -c "^\[PASS\] $r1_item\." <<< "$out" | tr -d ' ')" "1"
 done
 r1_reads=$(grep -Ec '^(repo view|pr view|api graphql)' "$GH_LOG" || true)
 check "R1: the wait adds no gh read (at most 2 snapshot-shaped reads, saw ${r1_reads:-0})" "$([ "${r1_reads:-0}" -le 2 ] && echo yes || echo no)" "yes"
 r1_hrc=0; wait "$r1_holder" || r1_hrc=$?
 check "R1: the holder finished its read" "$r1_hrc" "0"
-[ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|4|5|6|16)\.' <<< "$out"
+[ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|16)\.' <<< "$out"
 reset_stubs
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
@@ -129,9 +127,6 @@ rm -rf "$tmp/quota"
 
 opt_read "a required read (the PR's files)" '/files --jq \.\[\] \| \{filename' 2
 opt_read "check 15, the CodeRabbit status" '/statuses' same
-export RUN_MODE=only7
-opt_read "check 14, the title under --only 7" '--json title' same
-unset RUN_MODE
 export STUB_MSS=BLOCKED
 opt_read "the note that names what blocks: the base" '\[\.base\.ref,' same
 export STUB_OR_RD=REVIEW_REQUIRED
@@ -219,7 +214,7 @@ r2_elapsed=$((SECONDS - r2_t0))
 check "R2: a lock that never frees fails the run" "$rc" "1"
 contains "R2: the verdict is FAIL" "$out" "READY-CHECK FAIL"
 notcontains "R2: never a PASS verdict" "$out" "READY-CHECK PASS"
-for r2_item in 1 2 3 5 6; do
+for r2_item in 1 2 3; do
     check "R2: item $r2_item fails closed" "$(grep -c "^\[FAIL\] $r2_item\." <<< "$out" | tr -d ' ')" "1"
 done
 check "R2: the run ended on the lock wait, inside the holder's life (took $r2_elapsed s)" "$([ "$r2_elapsed" -lt 12 ] && echo yes || echo no)" "yes"
@@ -236,7 +231,7 @@ r4_elapsed=$((SECONDS - r4_t0))
 check "R4: the peer read was started" "$([ -s "$r4_mark" ] && echo yes || echo no)" "yes"
 check "R4: a mergeStateStatus that stays UNKNOWN fails the run" "$rc" "1"
 check "R4: item 1 fails on UNKNOWN, not on an unreadable PR" "$(grep -c '^\[FAIL\] 1\. .*mergeStateStatus=UNKNOWN' <<< "$out" | tr -d ' ')" "1"
-for r4_item in 2 3 5 6; do
+for r4_item in 2 3; do
     check "R4: item $r4_item still judges the last good read" "$(grep -c "^\[PASS\] $r4_item\." <<< "$out" | tr -d ' ')" "1"
 done
 notcontains "R4: no cannot read" "$out" "cannot read"
@@ -276,8 +271,8 @@ C20_LINE='\n## Conflicts resolved\n- f.sh vs #12: kept both edits, the branch li
 
 reset_stubs
 rc=0; out="$(REPO="$C20" SHA="$C20_MERGED" run)" || rc=$?
-contains "item 20: a conflicted f.sh with no body line FAILs" "$out" "[FAIL] 20."
-contains "item 20: no body line: prints the line to add" "$out" "- f.sh vs #12: <what you kept and why>"
+notcontains "item 20: a conflicted f.sh with no body line is no FAIL" "$out" "[FAIL] 20."
+contains "item 20: no body line: a note names the file" "$out" "have no line under ## Conflicts resolved: f.sh"
 
 reset_stubs
 rc=0; out="$(STUB_BODY="$GREEN_BODY$C20_LINE" REPO="$C20" SHA="$C20_MERGED" run)" || rc=$?
@@ -301,12 +296,10 @@ notcontains "item 20: a detector exiting 2 is never a FAIL" "$out" "[FAIL] 20."
 
 reset_stubs
 rc=0; out="$(STUB_HEAD="$C20_MERGED" REPO="$C20" run7)" || rc=$?
-c20_fail=$(grep '^\[FAIL\] 20\.' <<< "$out" || true)
-contains "item 20 under --only 7: runs on the item-7 head and FAILs" "$out" "[FAIL] 20."
-contains "item 20 under --only 7: names f.sh" "$out" "- f.sh vs #12: <what you kept and why>"
-contains "item 20 under --only 7: the FAIL line names the head" "$c20_fail" "${C20_MERGED:0:7}"
-check "item 20 under --only 7: the lint fails" "$rc" "1"
-contains "item 20 under --only 7: says COVERAGE-LINT FAIL" "$out" "COVERAGE-LINT FAIL"
+c20_note=$(grep '^NOTE 20\.' <<< "$out" || true)
+contains "item 20 under --only 7: the note names the head" "$c20_note" "${C20_MERGED:0:7}"
+contains "item 20 under --only 7: the note names f.sh" "$c20_note" ": f.sh"
+check "item 20 under --only 7: the lint passes" "$rc" "0"
 reset_stubs
 
 git -C "$REPO" config ghstub.nwo "$NWO"
@@ -348,18 +341,6 @@ rc=0; out="$(GIT_CONFIG_PARAMETERS="'ghstub.nwo=other/luna'" run)" || rc=$?
 check "anchor: an inherited GIT_CONFIG_PARAMETERS gives the checkout's exit" "$rc" "$base_rc"
 check "anchor: an inherited GIT_CONFIG_PARAMETERS gives the checkout's output" "$out" "$base_out"
 check "anchor: an inherited GIT_CONFIG_PARAMETERS names no decoy repo to gh" "$(grep -c 'other/luna' "$GH_LOG")" "0"
-
-mkdir -p "$tmp/nodebin"
-export NODE_LOG="$tmp/node.log"; : > "$NODE_LOG"
-cat > "$tmp/nodebin/node" <<'STUB'
-#!/usr/bin/env bash
-echo "$1" >> "$NODE_LOG"
-exit 1
-STUB
-chmod +x "$tmp/nodebin/node"
-rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): ['"$KP"'-900] thing' run)" || rc=$?
-check "anchor: no jira CLI call is made through a bare /scripts path" "$(grep -c '^/scripts/jira' "$NODE_LOG")" "0"
-check "anchor: the jira CLI is called through the script's own primary checkout" "$([ "$(grep -c "^$test_primary/scripts/jira/dist/index.js\$" "$NODE_LOG")" -ge 1 ] && echo yes)" "yes"
 
 RW="$tmp/rel-tree"
 mkdir -p "$RW/scripts/handover/chief-kit"

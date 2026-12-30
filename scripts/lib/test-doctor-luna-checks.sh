@@ -105,6 +105,15 @@ rm -f "$PIPELINE_BAT_DIR"/*.sh
 installed
 
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"
+export CLIP_RELEVANCE_RUNNER_DIR="$W/clip" CLIP_RELEVANCE_CRONTAB="$PIPELINE_CRONTAB"
+mkdir -p "$CLIP_RELEVANCE_RUNNER_DIR"
+job clip-relevance "$(hours 24)" "$(hours 24)" 4 failed claude-rc-4
+contains "3 an old status beside no clip-relevance job is not a FAIL" "$(doctor C135)" "INFO C135-luna-clip-relevance: not switched on here"
+printf '00 03 * * 0 x # HIMMEL-ClipRelevance\n' > "$CRON_OUT"
+contains "3 a clip-relevance job armed only in the crontab is judged" "$(doctor C135)" "FAIL C135-luna-clip-relevance"
+rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"
+: > "$CLIP_RELEVANCE_RUNNER_DIR/clip-relevance-cadence.sh"
+installed
 contains "3 no clip-relevance file is INFO" "$(doctor C135)" "INFO C135-luna-clip-relevance"
 job clip-relevance "$(hours 24)" "$(hours 24)" 0 ok
 contains "3 a run a day ago is OK" "$(doctor C135)" "OK   C135-luna-clip-relevance"
