@@ -8,25 +8,18 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.172] — 2026-12-30
+
+### Changed
+- The force-push and push-target checks find their own folder the same way whatever folder search path (CDPATH) the shell exports.
+- The push-guard suite skips its end-to-end part only when the connection to github.com fails; a refusal from the other side still runs it, and GitHub's own run never skips it.
+
 ## [0.4.171] — 2026-12-30
 
-### Changed
-- The push-guard suite skips its end-to-end part only when the connection to github.com fails; a refusal from the other side still runs it.
-
-## [0.4.169] — 2026-12-30
-
-### Changed
-- The push-guard suite names its end-to-end part as skipped when github.com cannot be reached; GitHub's own run never skips it.
-
-## [0.4.168] — 2026-12-30
-
-### Changed
-- The push-target check finds its own folder the same way whatever folder search path (CDPATH) the shell exports.
-
-## [0.4.167] — 2026-12-30
-
-### Changed
-- The force-push check finds its own folder the same way whatever folder search path (CDPATH) the shell exports.
+### Fixed
+- One file the secret scan refuses no longer stops the whole autosync. `scripts/vault-autosync.sh` leaves the files the scan names unstaged (both sides of a rename git still sees as one), scans the rest again, commits and pushes it, and alerts through `LUNA_VAULT_ALERT_CMD` on every run until those files get in. A scan that cannot run, or whose report cannot be read, commits nothing. A run that leaves a file out still ends with 1.
+- `.gitleaks.toml` allows a bare Himmel ticket number (`HIMMEL`, a hyphen, digits). The same number with anything added is still scanned.
+- The setup and troubleshooting pages say what the autosync does with a file the secret scan refuses.
 
 ## [0.4.166] — 2026-12-29
 

@@ -21,6 +21,7 @@
       }
     },
     "codex": {
+      "t3Entry": false,
       "emit": true,
       "version": "0.180.0",
       "sweepModel": "gpt-6-luna",
@@ -99,7 +100,7 @@
     "design-a11y": {
       "antigravity": {
         "state": "generate",
-        "resolve": "addon"
+        "resolve": "addon", "t3Entry": false
       },
       "codex": {
         "state": "generate",
@@ -129,7 +130,7 @@
     "design-reference": {
       "antigravity": {
         "state": "generate",
-        "resolve": "addon"
+        "resolve": "addon", "t3Entry": false
       },
       "codex": {
         "state": "generate",
@@ -139,7 +140,7 @@
     "design-trial": {
       "antigravity": {
         "state": "generate",
-        "resolve": "addon"
+        "resolve": "addon", "t3Entry": false
       },
       "codex": {
         "state": "generate",
@@ -169,7 +170,7 @@
     "lane-impl": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
@@ -189,7 +190,7 @@
     "worker-eval": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
       },
       "codex": {
         "state": "generate",
@@ -199,7 +200,7 @@
     "worker-docs": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
       },
       "codex": {
         "state": "generate",
@@ -219,7 +220,7 @@
     "worker-vm": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
       },
       "codex": {
         "state": "generate",
@@ -229,7 +230,7 @@
     "worker-gcp": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker-bus"
       },
       "codex": {
         "state": "generate",
@@ -269,7 +270,7 @@
     "lane-content": {
       "antigravity": {
         "state": "generate",
-        "resolve": "role"
+        "resolve": "role", "t3Entry": false, "replacedBy": "worker"
       },
       "codex": {
         "state": "generate",
