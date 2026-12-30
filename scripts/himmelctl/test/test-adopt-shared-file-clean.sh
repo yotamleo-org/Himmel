@@ -26,6 +26,8 @@ work_raw=$(mktemp -d "${TMPDIR:-/tmp}/adopt-shared-clean.XXXXXX") || die "mktemp
 trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || die "canon $work_raw"
 
+init_station() {
+work="$work/$1"
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || die "mkdir $HOME"
 export USERPROFILE="$HOME"
@@ -43,6 +45,7 @@ git config --global user.name t
 git config --global user.email t@example.invalid
 git config --global init.defaultBranch main
 printf '{}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+}
 
 core_bin="$work/core-bin"; node_dir="$work/node-bin"; stub_bin="$work/graphify-bin"
 extra_tools=(); command -v getent >/dev/null 2>&1 && extra_tools=(getent)
@@ -119,6 +122,7 @@ adopted_passes() {
   [ "$rc" = 0 ] && pass "$1: launch-guard-p --adopted passes" || fail "$1: launch-guard-p --adopted passes" "rc=$rc $err"
 }
 
+user_settings() {
 user_file="$CLAUDE_CONFIG_DIR/settings.json"
 
 S1="$work/fresh"; new_repo "$S1"
@@ -159,7 +163,9 @@ S1b="$work/seeded"; new_repo "$S1b"
 adopt_into "$S1b" --profile core
 [ "$(sha "$user_file")" = "$user_seeded" ] && pass "guard: a seeded user file (himmel-ops, himmel's marketplace, a third-party plugin) is byte-identical after the adopt" || fail "guard: a seeded user file is byte-identical after the adopt" "$(jq -c . "$user_file")"
 printf '{}\n' > "$user_file"
+}
 
+shared_settings() {
 fx="$fixture_dir/main-adopt-all.settings.json"
 [ -s "$fx" ] || die "case two fixture missing: $fx"
 fxok=1
@@ -185,6 +191,9 @@ adopt_into "$S3" --profile core
 jq -e '(.mcpServers.graphify // null) == null' "$S3/.mcp.json" >/dev/null 2>&1 && pass "three: no himmel graphify server in .mcp.json" || fail "three: no himmel graphify server in .mcp.json" "$(cat "$S3/.mcp.json" 2>&1)"
 jq -e '.mcpServers.other.command == "other-mcp"' "$S3/.mcp.json" >/dev/null 2>&1 && pass "three: another server in .mcp.json stays" || fail "three: another server in .mcp.json stays"
 
+}
+
+graph_and_install() {
 S3b="$work/graph"; new_repo "$S3b"
 rm -f "$HIMMEL_MCP_ONDEMAND_FILE"
 ( cd "$S3b" && "${noclaude[@]}" PATH="$stub_bin:$PATH" bash "$adopt" --scope project --target "$S3b" --profile all --luna-target "$work/vault3b" --with-graphify ) > "$work/adopt3b.log" 2>&1 \
@@ -226,5 +235,21 @@ jq -e --arg v "$V5" '.env.LUNA_VAULT_PATH == $v' "$LO5" >/dev/null 2>&1 \
 grep -qxF "LUNA_VAULT_PATH=$V5" "$HOME/.himmel/himmel.conf" 2>/dev/null \
   && pass "five: himmel.conf records the chosen vault" || fail "five: himmel.conf records the chosen vault" "$(cat "$HOME/.himmel/himmel.conf" 2>&1)"
 
+}
+
+groups=(user_settings shared_settings graph_and_install)
+pids=()
+for group in "${groups[@]}"; do
+  (
+    init_station "$group"
+    "$group"
+    exit "$fails"
+  ) > "$work/$group.log" 2>&1 &
+  pids+=("$!")
+done
+for i in "${!groups[@]}"; do
+  wait "${pids[$i]}" || fails=$((fails + $?))
+  cat "$work/${groups[$i]}.log" || exit 1
+done
 echo
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails check(s) failed"; exit 1; }
