@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
@@ -121,6 +121,43 @@ class Source<T> {
     const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
     return { state: this.state, ...(this.reason ? { reason: this.reason } : {}), ...(at ? { at } : {}), stale: old };
   }
+}
+
+function newDroppedWork(kinds?: Record<string, { new: number }>): string {
+  const parts: string[] = [];
+  let total = 0;
+  for (const kind of ["working copies", "missing work", "unowned", "stalled", "unreferenced commits"]) {
+    const n = kinds?.[kind]?.new;
+    if (n === undefined || !Number.isSafeInteger(n) || n < 0) return "";
+    total += n;
+    if (n) parts.push(n + " " + kind);
+  }
+  return ", " + total + " new" + (parts.length ? ": " + parts.join(", ") : "");
+}
+
+/** Only emit known labels and counts. Reports can include private locations. */
+export function auditNotes(dir: string, now: number, workers = join(import.meta.dir, "../audits")): StatusModel["notes"] {
+  const notes: StatusModel["notes"] = [];
+  for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
+    const file = join(dir, name + ".json");
+    let text = "the last check was incomplete";
+    let tone: "bad" | "info" = "bad";
+    try {
+      if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
+      const { state, count, complete, report } = JSON.parse(readFileSync(file, "utf8"));
+      const age = now - complete * 1000;
+      if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
+      else if (state === "ok" && count === 0) continue;
+      else if (state === "unset") { text = "not set up"; tone = "info"; }
+      else if (state === "found" && Number.isSafeInteger(count) && count > 0) {
+        text = count + (count === 1 ? " item needs review" : " items need review");
+        if (name === "dropped-work") text += newDroppedWork(report?.kinds);
+      }
+      if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
+    } catch { text = "the report could not be read"; }
+    notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
+  }
+  return notes;
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
@@ -275,7 +312,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const key = JSON.stringify([asked ?? null, stamps()]);
     if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => { if (reading) drop(); return buildStatus(f, version, o.now()); }) };
+    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+      if (reading) drop();
+      const result = buildStatus(f, version, o.now());
+      result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
+      return result;
+    }) };
     run.out.catch(drop);
     return (shared = run).out;
   };
