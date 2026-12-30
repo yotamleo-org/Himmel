@@ -2008,7 +2008,7 @@ CM_ID=claudeAgent_x-worker-impl-design-motion
 why="animate the status page under the build worker limits"
 out="$(bash "$RGEN" --apply --compose worker-impl,design-motion --reason "$why" --settings-file "$CM" 2>&1)"; rc=$?
 expect_eq "Cm a made profile gets an entry: rc 0" "$rc" 0
-[ "$rc" = 0 ] || printf '%s\n' "$out" | tail -n 5
+[ "$rc" = 0 ] || printf '%s\n' "$out" | grep -v '^ *at ' | head -n 25 | sed 's/^/     why: /'
 expect_eq "Cm exactly that entry is written" "$(jq -r '.providerInstances | keys | join(" ")' "$CM")" "$CM_ID"
 expect_eq "Cm it carries the worker mark" "$(env_of "$CM" "$CM_ID" HIMMEL_CONSOLE_LEG)" t3
 cm_before="$(cksum < "$CM")"
