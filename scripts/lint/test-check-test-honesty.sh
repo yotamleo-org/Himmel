@@ -1544,6 +1544,54 @@ EOS
     assert_eq "ci-scope-branches an empty trigger list runs the full surface" "argc=0 argv=" "$CI_CALLS"
 }
 
+case_one_install_per_commit() {
+    local files=() n out rc
+    if ! command -v pre-commit >/dev/null 2>&1; then
+        if [ -n "${CI:-}" ]; then
+            fail "one-install-per-commit (pre-commit not found)"
+        else
+            echo "SKIP one-install-per-commit: pre-commit not on PATH"
+        fi
+        return
+    fi
+    mk_repo || { fail "one-install-per-commit (no temp repo)"; return; }
+    {
+        printf 'repos:\n  - repo: local\n    hooks:\n'
+        awk '/^[[:space:]]*-[[:space:]]+(id|repo):/ { inhook = ($0 ~ /id:[[:space:]]*test-honesty-ratchet[[:space:]]*$/) } inhook' \
+            "$REPO_ROOT/.pre-commit-config.yaml"
+    } > "$REPO/.pre-commit-config.yaml"
+    for n in $(seq 1 24); do
+        put "a/p$n.test.mjs" 'import { it } from "node:test"; it("ok", () => {});'
+        files+=("a/p$n.test.mjs")
+    done
+    git -C "$REPO" add -A
+    mkfifo "$REPO/second.fifo" || { fail "one-install-per-commit (mkfifo)"; return; }
+    stand_in "$REPO" bun "if ! mkdir '$REPO/installing' 2>/dev/null; then
+  echo x 1<> '$REPO/second.fifo'
+  echo 'error: EEXIST: failed copying files from cache' >&2
+  exit 1
+fi
+read -r -t 10 _ <> '$REPO/second.fifo'
+$(install_body)
+rmdir '$REPO/installing'" record
+
+    precommit_gate() {
+        out=$(cd "$REPO" && env -u PRE_COMMIT_NO_CONCURRENCY PRE_COMMIT_HOME="$REPO/pchome" \
+            OXLINT_FAIL_CLOSED=1 PATH="$REPO/bin:$PATH" \
+            pre-commit run test-honesty-ratchet --verbose --color never --files "${files[@]}" 2>&1 </dev/null)
+        rc=$?
+    }
+    precommit_gate
+    assert_eq "one-install-per-commit exits 0" 0 "$rc"
+    assert_eq "one-install-per-commit installs once" 1 "$(calls_count)"
+    assert_has "one-install-per-commit one copy lints every file" "${CLEAN_PREFIX}24 files)" "$out"
+
+    put a/p7.test.mjs $'import { it } from "vitest";\nit("x", async () => {\n  await Bun.sleep(5);\n});'
+    precommit_gate
+    assert_eq "one-install-per-commit a finding still refuses" 1 "$rc"
+    assert_has "one-install-per-commit prints the finding" "a/p7.test.mjs:3:" "$out"
+}
+
 case_i3_real_marker_untouched() {
     local now
     if [ -f "$REAL_MARKER" ]; then
@@ -1588,6 +1636,7 @@ case_triggers_and_usage
 case_i8_precommit_equals_triggers
 case_seeded_config_keys_live
 case_ci_scope_branches
+case_one_install_per_commit
 case_i3_real_marker_untouched
 
 echo ""
