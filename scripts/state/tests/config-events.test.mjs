@@ -808,7 +808,7 @@ test('CE41 a change told beside a lost key is not named again when the next chan
 
 test('CE42 a key lost beside a renamed one with the same value is one alert, and later changes do not name either again', () => {
   const s = written();
-  fs.writeFileSync(s.conf, 'AAA=1\nBBB=1\nJIRA_EMAIL=a\n');
+  fs.writeFileSync(s.conf, 'HANDOVER_DIR=1\nLUNA_VAULT_PATH=1\nJIRA_EMAIL=a\n');
   ok(s.ca('watch'));
   assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
   const next = (body) => {
@@ -817,13 +817,13 @@ test('CE42 a key lost beside a renamed one with the same value is one alert, and
     for (let i = 0; i < 4; i++) ok(s.ca('watch'));
     return s.alerts().slice(before);
   };
-  const loss = next('CCC=1\nJIRA_EMAIL=a\n');
+  const loss = next('CR_PROFILE=1\nJIRA_EMAIL=a\n');
   assert.equal(loss.length, 1, loss.join('\n'));
-  assert.match(loss[0], /lost keys: BBB \(renamed: AAA to CCC\)/);
-  const later = next('CCC=1\nDDD=2\nJIRA_EMAIL=a\n');
+  assert.match(loss[0], /lost keys: LUNA_VAULT_PATH \(renamed: HANDOVER_DIR to CR_PROFILE\)/);
+  const later = next('CR_PROFILE=1\nHIMMEL_AFK=2\nJIRA_EMAIL=a\n');
   assert.equal(later.length, 1, later.join('\n'));
-  assert.match(later[0], /added: DDD/);
-  assert.doesNotMatch(later[0], /AAA|BBB|CCC/);
+  assert.match(later[0], /added: HIMMEL_AFK/);
+  assert.doesNotMatch(later[0], /HANDOVER_DIR|LUNA_VAULT_PATH|CR_PROFILE/);
 });
 
 test('CE37 without a database a rename beside a lost key is said once, and the key stays lost', () => {
