@@ -290,6 +290,10 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   only to start a hook worker.
 - **Always last.** The run deletes and re-adds the entry, so it is the last key of `providerInstances`. A
   driver-only `claudeAgent` target can then never resolve to it as the first fit.
+- **Who starts and settles the thread.** The operator can select the instance in T3.
+  The registered chief can start a thread for signed work or request approval by phone.
+  The chief settles the thread after the pull request merges. See
+  "Maintainer threads" in [enforcement](enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices).
 - **New worktree only.** Start every thread on this instance on New worktree, never the primary checkout:
   the hook-integrity bypass is honoured only in a linked worktree.
 

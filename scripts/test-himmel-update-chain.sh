@@ -300,7 +300,7 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust|report_running_sessions)$/) print l
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"

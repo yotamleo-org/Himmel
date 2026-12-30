@@ -247,6 +247,8 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
+- Your search index, always, and the qmd search tool (with `--purge-state` the
+  uninstaller may ask whether to remove the tool).
 - The himmel download, its `.env`, your worktrees and handover notes (the
   state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
