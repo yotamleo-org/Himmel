@@ -2822,9 +2822,11 @@ warm_rows() {
     check "no options: machine 13 and start 71 are admitted" rc_is 0
     clock $((T0 + 1700))
     fake '.starts.day.used = .starts.day.limit'
-    edit_state ".sandboxes |= map(if .config != \"held\" then .busy = {pid: $$, since: $T0, until: ($T0 + 1800)} else . end)"
     OWN_DEFAULTS=1 run -- true
-    check "no options: the run waits, and the machine is still warm" said "reused bx_fake1 (0 starts)"
+    check "no options: a machine idle for 1700 s is still warm" said "reused bx_fake1 (0 starts)"
+    edit_state ".sandboxes |= map(if .config != \"held\" then .busy = {pid: $$, since: ($T0 + 1700), until: ($T0 + 1800)} else . end)"
+    OWN_DEFAULTS=1 run -- true
+    check "no options: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
 }
 
 second_service() {
