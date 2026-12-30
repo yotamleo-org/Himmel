@@ -68,6 +68,9 @@ fence_row "an unclosed fence before a closed one never hides a BLOCKED" '## Resu
 # shellcheck disable=SC2016  # literal code fences
 fence_row "a heading inside a closed fence does not end Results" '## Results\n\n- 09:00 LIVE - go\n```\n## Summary\n```\n- 10:00 BLOCKED - x\n' BLOCKED
 fence_row "a heading after an unclosed fence still ends Results" '## Results\n\n- 10:00 BLOCKED - x\n```\n\n## Resume\n\n- wait for the WRAPPED bullet\n' BLOCKED
+# shellcheck disable=SC2016  # literal code fences
+fence_row "a Results heading only inside a closed fence: the doc is read whole" '# t\n\n```\n## Results\n```\n\n## Notes\n\n- 10:00 BLOCKED - x\n' BLOCKED
+fence_row "a misspaced Results heading is no section: the doc is read whole" '# t\n\n##  Results\n\n- 10:00 BLOCKED - x\n' BLOCKED
 ACT="$W/actionable.md"
 printf '# t\n\n## Results\n\n- 10:00 BLOCKED - need a ruling\n\n## Resume\n\n- READY is what to write later\n' > "$ACT"
 check "a later section's bullet is not counted as actionable" "$(bash -c '. "$1" && worker_actionable_status "$2"' _ "$HELPER" "$ACT")" "BLOCKED#1" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
