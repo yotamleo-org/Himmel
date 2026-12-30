@@ -855,10 +855,9 @@ launch chain alone measures 0.6-3s under load, the same
 silent-no-run class as earlier timeout incidents. himmel-ops therefore declares `timeout: 3`
 on every SessionEnd entry, and every SessionEnd hook full-body detaches
 so the parent returns well inside the clamp — gate:
-`scripts/hooks/test-session-end-timeout-budget.sh`. The plugin cache is
-version-keyed, so a `hooks.json` change to SessionEnd needs a
-`.claude-plugin/plugin.json` version bump to reach an installed codex (every PR that
-changes a plugin bumps its version, so it arrives with that PR), plus the
+`scripts/hooks/test-session-end-timeout-budget.sh`. A changed `hooks.json`
+reaches an installed codex with the next update, also when the plugin's number
+is unchanged: the installer compares the files of Codex's copy. It needs the
 one-time hook re-trust the Trap above already describes.
 
 ### 2. Instruction file — CLAUDE.md is invisible; AGENTS.md must carry the rules
