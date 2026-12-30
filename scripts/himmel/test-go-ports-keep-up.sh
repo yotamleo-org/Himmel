@@ -105,10 +105,10 @@ rc=$?
 
 own="$(mktemp "${TMPDIR:-/tmp}/go-ports-list.XXXXXX")" || exit 1 # prim-ok: a single file, removed below
 trap 'rm -f "$own"' EXIT
-sed 's|^[0-9a-f]\{64\}\( [0-9a-f]\{40\} scripts/hooks/block-bare-qmd-query\.sh\)$|0000000000000000000000000000000000000000000000000000000000000000\1|' \
+sed 's|^[0-9a-f]\{64\}\( [0-9a-f]\{40\} scripts/hooks/block-read-secrets\.sh\)$|0000000000000000000000000000000000000000000000000000000000000000\1|' \
     "$root/core/internal/guards/ported.sha256" > "$own" || exit 1
 out="$(GO_PORTS_LIST="$own" compare)"
-if [ $? = 1 ] && grep -q '^FAIL block-bare-qmd-query\.sh: scripts/hooks/block-bare-qmd-query\.sh' <<<"$out"; then
+if [ $? = 1 ] && grep -q '^FAIL block-read-secrets\.sh: scripts/hooks/block-read-secrets\.sh' <<<"$out"; then
     echo "ok   a chain's port that is behind turns this red"
 else
     echo "FAIL a chain's port that is behind did not turn this red"
