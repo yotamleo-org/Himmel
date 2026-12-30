@@ -123,6 +123,8 @@ if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
 else
     pass "pr.yml leaves the Go tests to their own workflow"
 fi
+cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+case "$cheap" in *final-check-scans.txt*"gen-tooling-catalog.sh --check"*check-test-honesty.sh*) pass "every pull request runs the short checks of the whole tree" ;; *) fail "pr.yml lost the short checks of the whole tree" ;; esac
 for module in core controlplane; do
     if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
         && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
