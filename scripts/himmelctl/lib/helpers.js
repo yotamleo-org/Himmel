@@ -44,9 +44,8 @@ function optInFlags(answers, { repoRoot, env = process.env, scope } = {}) {
     });
     jira = jira || fs.existsSync(path.join(repoRoot, 'scripts', 'jira', 'dist', 'index.js'));
   }
-  const starterNo = a.profile === 'starter' && a.qmd === false;
-  if (starterNo) qmd = false;
-  const bun = qmd && a.qmd === true;
+  if (a.profile === 'starter' && a.qmd === false) qmd = false;
+  const bun = a.qmd === true;
   return [...(qmd ? ['--with-qmd'] : []), ...(bun ? ['--with-bun'] : []), ...(jira ? ['--with-jira'] : []), ...(guard ? ['--with-guard-plugin'] : [])];
 }
 
