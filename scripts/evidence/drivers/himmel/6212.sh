@@ -9,7 +9,7 @@ WG="$PWD/scripts/graphify/worker-graph.sh"
 MI="$PWD/scripts/graphify/map-index.py"
 [ -f "$WG" ] || { echo "setup: missing $WG"; exit 2; }
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-6212.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: standalone evidence driver
+w="$(mktemp -d "${TMPDIR:?}/ev-6212.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: standalone evidence driver
 trap 'rm -rf "$w"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export HOME="$w/home" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
