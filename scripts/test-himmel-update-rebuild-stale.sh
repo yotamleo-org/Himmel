@@ -14,7 +14,7 @@ trap 'rm -rf "$TMP"' EXIT
 unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
     HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_AUTOSTASH HIMMEL_UPDATE_LOG_DIR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO \
     HIMMELCTL_CACHE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR HIMMEL_MARKETPLACE_JSON HIMMEL_INSTALLED_PLUGINS_JSON \
-    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS
+    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS HIMMEL_RS_OWN_GROUP
 export USERPROFILE=''
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -187,7 +187,10 @@ run_rs RS_SEE_LOCK="$RS_BASE/seen-lock"
 assert_eq "rebuild: write lock held during the build" "yes" "$([ -s "$RS_BASE/seen-lock" ] && echo yes || echo no)"
 assert_eq "rebuild: write lock freed afterwards" "no" "$([ -e "$RS_HOME/.himmel/state/config-ui/write.lock" ] && echo yes || echo no)"
 
-assert_eq "rebuild: write lock names the process group, so a surviving build keeps it" "4321" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
+assert_eq "rebuild: an inherited process group is not recorded" "" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
+make_rs_repo
+run_rs RS_SEE_LOCK="$RS_BASE/seen-lock" HIMMEL_RS_OWN_GROUP=4321
+assert_eq "rebuild: write lock names its own process group, so a surviving build keeps it" "4321" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
 
 echo "Test 6: a failing bundle build is reported, the other components still run, rc 1"
 make_rs_repo
