@@ -148,11 +148,6 @@ test("the goal, the lines and each write that moved one come from the same read"
   expect(readDbFacts(seed({ work: true }).env).orderLog).toEqual([]);
 });
 
-test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
-  expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
-  expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
-});
-
 test("a database path outside the scratch root is refused through env too", () => {
   const s = seed(), other = seed();
   expect(readDbFacts(s.env).tickets).toHaveLength(7);

@@ -31,6 +31,11 @@ test("without a list in the database there is no work to show, not an empty list
   expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
 });
 
+test("14116: an order without any copied list still opens the first view", () => {
+  const line: DbRow = { id: "l-1", type: "line", state: "front", owner: "lead", changed: ago(1), body: { what: "first", rank: 1 } };
+  expect(workOf([line], [], asIs, NOW)).not.toBeNull();
+});
+
 test("a list that could not be read carries since when", () => {
   const broken = { ...list("needs", 9), body: { text: "needs", written: ago(9), failed: ago(2) } };
   expect(workOf([broken, list("ledger", 1)], [], asIs, NOW)!.failed).toEqual({ needs: ago(2) });

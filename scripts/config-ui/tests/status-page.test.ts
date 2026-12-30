@@ -440,7 +440,7 @@ test("the order of work opens the first view in words, in place of the three ans
   expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
   expect(part("you").dataset.waits).toBe("1");
   expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
-  expect(part("parked").textContent).toBe("Parked until you sayTeam calendar");
+  expect(part("parked").textContent).toBe("ParkedTeam calendar");
   part("you").tags("button")[0].onclick!();
   expect(went).toEqual([{ view: "needs" }]);
 });

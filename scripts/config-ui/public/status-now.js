@@ -214,7 +214,7 @@ function topBlock(m, go, now) {
     ...(old?.className.includes("w21-warn") ? [old] : []), ...(m.asks.length ? [openList(go)] : []));
   if (asked.ready) you.dataset.waits = "1";
   part("moved", "Moved back in the last two days", ...(top.moved.length ? [names(top.moved), make("small", "", "Nothing is lost. They come after what is in front.")] : [make("p", "", "Nothing.")]));
-  if (top.parked.length) part("parked", "Parked until you say", names(top.parked));
+  if (top.parked.length) part("parked", "Parked", names(top.parked));
   return box;
 }
 

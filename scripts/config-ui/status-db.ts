@@ -70,6 +70,13 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
   return { rows: visible, orderUnread: !order.length };
 }
 
+/** The writes of the database's lines. While a file owns the order they describe an order that is no longer the live one. */
+function movesOf(db: Db): OrderWrite[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) return [];
+  return rowLog(db, { type: "line" }) as OrderWrite[];
+}
+
 export const RECORD_LIMIT = 50;
 /** A pull request as the database names it: owner/name#12. */
 export const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
@@ -105,7 +112,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       ...visibleRows(db, root, onFile),
-      orderLog: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length ? rowLog(db, { type: "line" }) as OrderWrite[] : [],
+      orderLog: movesOf(db),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),

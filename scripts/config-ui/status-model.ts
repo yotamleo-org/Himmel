@@ -293,11 +293,18 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     return rest.includes("in review") ? "in review" : rest.includes("being built") ? "being built" : rest.every((s) => s === "waits") ? "waits"
       : rest.length < states.length || rest.includes("part on main") ? "part on main" : undefined;
   };
+  /** What a row waits for when its line names nothing: the open tickets that block its own, else a hold. */
+  const blockedOn = (keys: string[]) => {
+    const open = [...new Set(keys.flatMap((k) => issues.get(k)?.blockedBy.filter(isOpenKey) ?? []))];
+    if (open.length) return `${open.join(", ")} to be on main`;
+    return keys.some((k) => holdsOf.has(k)) ? "a hold on the ticket" : undefined;
+  };
   /** Every row says a state. A row stays when its tickets say nothing, so the numbers on the page are the record's. */
   const withState = <T extends { keys: string[]; wait?: string; typed?: OrderState }>({ typed, wait, ...r }: T) => {
     const states = r.keys.map(orderState).filter((s) => s !== null), merged = states.filter((s) => s === "merged").length;
     const state = rowState(states) ?? (r.keys.length && !states.length ? "let go" : wait ? "waits" : typed ?? "not known");
-    return { ...r, state, ...(wait && state !== "merged" && state !== "let go" ? { wait } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
+    const on = wait ?? (state === "waits" ? blockedOn(r.keys) : undefined);
+    return { ...r, state, ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);

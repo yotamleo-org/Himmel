@@ -427,7 +427,7 @@ test("13085: a row with no ticket stays in its place with its title, its state n
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
     { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
-    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6", "PROJ-8"] },
+    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", wait: "PROJ-21 to be on main", keys: ["PROJ-6", "PROJ-8"] },
   ] });
 });
 
