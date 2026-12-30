@@ -778,7 +778,7 @@ test("a check that finds nothing new leaves the cards of Needs you as they are",
 });
 
 test("the Status page lists the order of work with a title, a state and a link per ticket", async () => {
-  const order = { title: "What hurts most, in this order", rows: [{ title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }] };
+  const order = { title: "What hurts most, in this order", rows: [{ title: "Counting is wrong", state: "review", keys: ["PROJ-2", "PROJ-4"] }] };
   await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} });
     const unmount = status.mount();

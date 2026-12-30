@@ -3,7 +3,10 @@ import { btn, fmt, list, make, pick, press } from "./status.js";
 import { field } from "./status-breakdown.js";
 import { ageWords, block, more, writtenLine } from "./status-now.js";
 
-const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being worked on", "being worked on"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
+/** The states of a ticket, for the dropped work and for the order of work. */
+export const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being built", "being built"], review: ["In review", "in review"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], unknown: ["Not known", "not known"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
+/** Shown as a filter only when a piece is in it. */
+const RARE = ["review", "unknown"];
 const NOTED = { main: "On main with ", letgo: "Let go: " };
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 const TICKET_ONLY = ["step", "promise", "group", "type", "prio", "jira", "label", "area", "blocked", "owed"];
@@ -62,7 +65,7 @@ export function droppedBlock(work, ui, go, now) {
   const chip = (id, label, n) => press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ ds: id })), state === id);
   const bar = make("div", "w21-filters");
   bar.append(
-    field("State", "", chip("", "All", open.length), ...Object.entries(STATES).map(([id, [label]]) => chip(id, label, once(pieces.filter((p) => p.state === id)).length))),
+    field("State", "", chip("", "All", open.length), ...Object.entries(STATES).map(([id, [label]]) => [id, label, once(pieces.filter((p) => p.state === id)).length]).filter(([id, , n]) => n || !RARE.includes(id)).map(([id, label, n]) => chip(id, label, n))),
     field("Find a piece of work", "w21-fld-find", searchOf(ui, go)),
     field("Worth", "w21-fld-sel w21-fld-sm", pick("Worth", [["", "Any"], ...["5", "4", "3", "2", "1"].map((w) => [w, `${w} of 5`])], ui.dw, (dw) => go({ dw }))),
     ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], da, (next) => go({ da: next })))] : []),

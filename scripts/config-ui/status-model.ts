@@ -9,6 +9,8 @@ import { liveRows, operatorItems } from "./status-asks";
 import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
 import { needsOf, workOf } from "./status-work";
+import { ORDER, verdict } from "./status-dropped";
+import { waitWords } from "./status-work";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { recordLines, wayOf } from "./status-way";
@@ -243,7 +245,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const i = p.ticket ? issues.get(p.ticket) : undefined;
     p.version = !f.jira ? null : i ? versionFor(i) ?? i.fv.at(-1)! : p.version && totals.has(p.version) ? p.version : NO_VERSION;
   }
-  const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
   for (const p of prs) if (p.ticket) push(prsOf, p.ticket, p);
   for (const h of db?.holds ?? []) push(holdsOf, h.ticket, h.kind);
@@ -261,25 +262,68 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   };
   const recordOf = recordsOf(f);
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
-  /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
-  const orderState = (key: string): OrderState | "unknown" | null => {
-    const i = issues.get(key);
-    if (!i) return "unknown";
-    const own = sessions.get(key) ?? [];
-    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
-    if (step === "done/dropped") return null;
-    if (step === "done/merged") return "merged";
-    if (/^(review|checks|go)\//.test(step)) return "in review";
-    if (step.startsWith("agent/")) return "being built";
-    return step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
+  const own = new Map<string, DbRow[]>(), piecesOf = new Map<string, Piece[]>(), LIVE = ["open", "claimed", "running", "waiting"];
+  for (const r of db?.rows ?? []) {
+    if (r.type !== "work" || r.body.kind === "improve" || r.body.kind === "cap") continue;
+    // Joined by the field for the place only. A closed row that names several tickets says nothing about any one of them.
+    const keys = [...new Set(String(r.body.where ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])];
+    if (keys.length === 1 || LIVE.includes(r.state)) for (const k of keys) push(own, k, r);
+  }
+  for (const p of work?.audit?.pieces ?? []) if (p.ticket) push(piecesOf, p.ticket, p);
+  /** One state for a ticket, for the order of work and for the dropped work. why = what it waits for, why it was let go, or the source that was not read. */
+  const ticketState = (key: string): { state: OrderState; why?: string } => {
+    const i = issues.get(key), rows = own.get(key) ?? [], pieces = piecesOf.get(key) ?? [], v = verdict(rows);
+    const bucket = i ? bucketOf(i) : undefined;
+    const letGo = () => (v.state === "letgo" ? v.note : pieces.find((p) => p.state === "letgo")?.note);
+    if (bucket === "wont") return { state: "letgo", why: plain(letGo() || `closed in Jira as ${i!.res || i!.sn}`) };
+    if (bucket === "done") return { state: "main" };
+    const said = new Set<OrderState>([...(rows.length ? [v.state] : []), ...pieces.map((p) => p.state)]);
+    const open = prsOf.get(key) ?? [], live = sessions.get(key) ?? [], building = live.some((s) => s.kind === "build");
+    const waiting = rows.find((r) => r.state === "waiting"), waitFor = waiting ? plain(waitWords(waiting)) : "";
+    const onMain = !!f.git?.get(key)?.length || said.has("main");
+    const rest = open.length > 0 || building || said.has("part") || said.has("working") || said.has("waits") || !!openChildren.get(key) || !!db?.partial.has(key)
+      || rows.some((r) => LIVE.includes(r.state)) || (pieces.length > 1 && pieces.some((p) => p.state === "nobody"));
+    const partly = { state: "part" as const, ...(waitFor ? { why: waitFor } : {}) };
+    if (onMain) return rest ? partly : { state: "main" };
+    if (open.length) return { state: "review" };
+    if (said.size === 1 && said.has("letgo")) return { state: "letgo", why: plain(letGo() ?? "") };
+    if (said.has("part")) return partly;
+    if (building || said.has("working")) return { state: "working" };
+    if (said.has("waits")) return { state: "waits", why: waitFor || pieces.find((p) => p.waits)?.waits || "nothing is named" };
+    if (i) {
+      const blockers = i.blockedBy.filter(isOpenKey), holds = holdsOf.get(key) ?? [];
+      const step = stepOf(i, { prs: [], sessions: live, openBlockers: blockers, held: holds.length > 0 });
+      if (/^(review|checks|go)\//.test(step)) return { state: "review" };
+      if (step.startsWith("agent/")) return { state: "working" };
+      if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds) };
+    }
+    // A piece of dropped work carries its own record of nobody having it.
+    if (i && said.has("nobody")) return { state: "nobody" };
+    const unread = (["jira", "db", "git", "github", "t3"] as const).find((id) => f.sources[id].state !== "ok");
+    return { state: "unknown", ...(unread ? { why: `${SOURCE_NAMES[unread]} could not be read` } : {}) };
   };
-  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined =>
-    states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built"
-      : states.every((s) => s === "merged" || s === "waits") ? "waits" : undefined;
-  /** A row stays when its tickets say nothing, so the numbers on the page are the record's. */
+  for (const [key, pieces] of piecesOf) {
+    // Several pieces of one ticket are its parts and keep their own states.
+    if (pieces.length !== 1) continue;
+    const p = pieces[0], { state, why } = ticketState(key);
+    if (state === p.state) continue;
+    p.note = state === "letgo" ? why ?? "" : state === "main" ? "Its ticket is on main." : "";
+    if (state === "main" || state === "letgo") p.waits = p.next = "";
+    else if (state === "waits" || state === "part") p.waits = why ?? p.waits;
+    p.state = state;
+  }
+  work?.audit?.pieces.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.worth ?? 0) - (a.worth ?? 0) || a.key.localeCompare(b.key));
+  const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
+  /** The state of a row is the state of its open tickets; a ticket that was let go is not counted. */
   const withState = <T extends { keys: string[] }>(r: T) => {
-    const states = r.keys.map(orderState).filter((s) => s !== null), state = states.length ? rowState(states) : undefined;
-    return { ...r, ...(state ? { state } : {}) };
+    const all = r.keys.map(ticketState);
+    if (!all.length) return { ...r, state: "unknown" as const, why: "the line names no ticket" };
+    const counted = all.filter((s) => s.state !== "letgo");
+    if (!counted.length) return { ...r, state: "letgo" as const, ...(all[0].why ? { why: all[0].why } : {}) };
+    const open = counted.filter((s) => s.state !== "main"), of = counted.length, done = of - open.length;
+    const state = (["review", "working", "part", "waits", "nobody", "unknown"] as const).find((x) => open.some((s) => s.state === x)) ?? "main";
+    const why = open.find((s) => s.why)?.why;
+    return { ...r, state, done, of, ...(why ? { why } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);

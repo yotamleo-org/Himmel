@@ -5,7 +5,7 @@ import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { deskMessages, live } from "./status-live.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
-import { droppedBlock } from "./status-dropped.js";
+import { droppedBlock, STATES } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
@@ -165,9 +165,11 @@ export function statusPage(page) {
       }
       const item = make("li"), name = make("div");
       name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
+      if (row.of) name.append(make("small", "", `${row.done} of ${row.of} on main`));
+      if (row.why) name.append(make("small", "", `${row.state === "waits" ? "Waits for: " : row.state === "letgo" ? "Let go: " : ""}${row.why}`));
       item.append(name);
       if (row.state) {
-        const state = make("span", "", row.state);
+        const state = make("span", "", STATES[row.state][1]);
         state.dataset.state = row.state;
         item.append(state);
       }

@@ -420,8 +420,8 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
 });
 
-test("13085: a row with no ticket stays in its place with its title and no state word", async () => {
-  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", undefined], ["Loading is slow", "being built"]]);
+test("13085: a row with no ticket stays in its place with its title and reads as not known", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "review"], ["Filed nowhere yet", "unknown"], ["Loading is slow", "working"]]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {

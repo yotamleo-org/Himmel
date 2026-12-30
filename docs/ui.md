@@ -286,8 +286,15 @@ time of the first failed read. The page then says which of them could not be rea
 list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
 rows the page opens on Breakdown.
 
+Above its table, **Breakdown** shows the recorded order of work. Every line shows one state (on main, part on main, in
+review, being built, waits, nobody on it, let go or not known), how many of its tickets are on main, and what the open
+rest waits for. A ticket's state comes from Jira, the merged and open pull requests, the running sessions and the rows of
+the work list whose `where` field names it. A ticket closed in Jira as won't do is not counted; a line with only such
+tickets stays and reads **let go**. Where a source was not read and nothing else tells, the line reads **not known** and
+names the source. A ticket with one piece of dropped work has the same state in both places.
+
 Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
-something, by state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go. **All**
+something, by state: nobody on it, being built, in review, has an owner and waits, part on main, not known, on main, or let go. **All**
 leaves the let-go pieces out. The pieces of one ticket count once; a ticket whose pieces have different states stands
 under each of those states and once under **All**. **Live** and **Breakdown** have a **Dropped work** filter.
 A piece gets its state only from the rows whose `piece` field names it as `<audit folder>#<first column>` (several are

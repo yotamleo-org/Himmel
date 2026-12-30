@@ -2,7 +2,7 @@
 import type { DbRow } from "./status-db";
 import type { Piece, PieceState, Work } from "./status-types";
 
-const ORDER: PieceState[] = ["nobody", "part", "waits", "working", "main", "letgo"];
+export const ORDER: PieceState[] = ["nobody", "part", "waits", "working", "review", "unknown", "main", "letgo"];
 const LIVE = ["open", "claimed", "running", "waiting"];
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
@@ -11,7 +11,7 @@ const who = (r: DbRow) => r.owner ?? text(r.body.who);
 type Verdict = { state: PieceState; row?: DbRow; note?: string };
 
 /** An open row wins over a closed one, and only a named change or a given reason takes a piece out of the open part. */
-function verdict(rows: DbRow[]): Verdict {
+export function verdict(rows: DbRow[]): Verdict {
   const live = rows.filter((r) => LIVE.includes(r.state)), part = rows.find((r) => r.body.main === "part");
   if (live.length) {
     const running = live.find((r) => r.state === "running" || r.state === "claimed"), waiting = live.find((r) => r.state === "waiting" && who(r));

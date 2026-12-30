@@ -45,15 +45,16 @@ export type NotReady = { id: string; key: string | null; text: string; reason: s
 export type After = { key: string } | { pr: number } | { ref: string };
 /** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. stage = the word the chief wrote for a line of the order. */
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
-export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
+export type PieceState = "nobody" | "working" | "review" | "waits" | "part" | "unknown" | "main" | "letgo";
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
 export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
 /** lists: each source of the rows and when it was last written. failed: since when a source could not be read. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
-export type OrderState = "waits" | "being built" | "in review" | "merged";
+/** A ticket and a row of the order have the same states as a piece of dropped work. */
+export type OrderState = PieceState;
 export type OrderPlace = "front" | "behind" | "parked";
-export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+export type Order = { title: string; rows: { title: string; state?: OrderState; done?: number; of?: number; why?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 export type StatusModel = {
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;

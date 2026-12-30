@@ -31,6 +31,14 @@ function wakesOf(s: string) {
   return { after, tags };
 }
 
+/** What a row of the work list waits for, in the list's own words; "" where it names nothing. */
+export function waitWords(row: DbRow): string {
+  const waits = text(row.body.waits);
+  if (waits) return waits;
+  const { after, tags } = wakesOf(text(row.body.wakes));
+  return [...after.map((a) => ("pr" in a ? `#${a.pr}` : "key" in a ? a.key : a.ref)), ...tags].join(", ");
+}
+
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
 export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null };
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");

@@ -77,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "waves" | "dropped" | "pieces" | "work" | "ordered" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -108,12 +108,16 @@ async function open(page: Page, mode: Mode) {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => {
     scratchDir = dir;
-    const { env, root } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" }));
+    const { env, root } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" || mode === "ordered" ? "pieces" : mode], { encoding: "utf8" }));
     seeded = env;
     dbRoot = root;
-    if (mode !== "jira" && mode !== "dropped") return env;
+    if (mode !== "jira" && mode !== "dropped" && mode !== "ordered") return env;
     const jira = seedJira(dir);
     if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
+    if (mode === "ordered") {
+      for (const n of [32, 33, 34, 36]) writeIssue(dir, { key: `PROJ-${n}`, title: `Ticket ${n}`, status: "To Do", step: "todo/ready" });
+      writeIssue(dir, { key: "PROJ-40", title: "Fax the calendar", status: "Won't Do", category: "Done", step: "done/dropped" });
+    }
     return { ...env, ...jira };
   } });
   if (OWN) await serve(page, mode);
@@ -154,7 +158,7 @@ if (!OWN) test("Dropped work shows every piece of the audit in one state, counts
   await open(page, "pieces");
   const block = page.locator('[data-block="pieces"]'), rows = block.locator("li"), chip = (name: string) => block.getByRole("button", { name, exact: true });
   await expect(block.locator("h2")).toHaveText("Dropped work 7");
-  const counts = ["Nobody on it · 3", "Being worked on · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1"];
+  const counts = ["Nobody on it · 3", "Being built · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1"];
   for (const name of ["All · 7", "Let go · 1", ...counts]) await expect(chip(name)).toBeVisible();
   expect(counts.reduce((n, c) => n + Number(c.split("· ")[1]), 0)).toBe(7);
   await expect(rows).toHaveCount(7);
@@ -727,6 +731,25 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
     await expect(status(page)).not.toContainText("Nothing needs you");
     await shot("needs-failed");
   }
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("14220: every line of the order shows a state and what it waits for, the same as among the dropped work", async ({ page }) => {
+  await open(page, "ordered");
+  const lines: [string, string][] = [["On main", "PROJ-5"], ["In review", "PROJ-2"], ["Built", "PROJ-32"], ["Waits", "PROJ-33"], ["Part", "PROJ-34"], ["Silent ticket", "PROJ-2,PROJ-7"], ["Never built", "PROJ-40"], ["Unread", "PROJ-7"]];
+  for (const [what, keys] of lines) execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", "--behind", what, "--tickets", keys, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  await page.reload();
+  const line = (what: string) => page.locator(".w21-order li").filter({ has: page.locator("b", { hasText: what }) });
+  await expect(page.locator(".w21-order li")).toHaveCount(lines.length);
+  await expect(page.locator(".w21-order span[data-state]")).toHaveText(["on main", "in review", "being built", "waits", "part on main", "in review", "let go", "not known"]);
+  await expect(line("Waits")).toContainText("Waits for: the palette");
+  await expect(line("Silent ticket")).toContainText("0 of 2 on main");
+  await expect(line("Never built")).toContainText("Let go: closed in Jira as Won't Do");
+  await expect(line("Unread")).toContainText("could not be read");
+  if (process.env.E2E_SHOTS) await page.locator(".w21-order").screenshot({ path: join(process.env.E2E_SHOTS, "order-states.png") });
+  await view(page, "now");
+  for (const [piece, word] of [["Repeat an event each week", "being built"], ["Colour by calendar", "waits"], ["Search the events", "part on main"]])
+    await expect(page.locator('[data-block="pieces"] li').filter({ hasText: piece })).toContainText(word);
   expect(problems).toEqual([]);
 });
 
