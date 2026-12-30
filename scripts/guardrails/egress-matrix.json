@@ -65,7 +65,7 @@
     "grok-harness": { "region": "US", "note": "The xAI Grok harness (T3 driver `grok`, xAI Grok agent sessions). The id is deliberately not `grok`: hermes resolves `--provider grok` to its xai API provider, so a `grok` salus allow would let `invoke.sh --provider grok` reach xAI through the hermes lane. Receives whatever its session reads or writes. Distinct from xai-grokbot, the external assistant that reaches the qmd MCP read service: no xai-grokbot cell carries over. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" },
     "copilot-cli": { "region": "US", "note": "The GitHub Copilot CLI harness (lane id copilot-cli, dispatched through scripts/copilot/dispatch-copilot.sh). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" }
   },
-  "purposes": ["extraction", "embedding", "rerank", "query-expansion", "inference", "vision-embedding", "enrichment", "stt", "tts", "ticketing", "catalog-fetch", "peer-message", "luna-mcp-read", "training"],
+  "purposes": ["extraction", "embedding", "rerank", "query-expansion", "inference", "vision-embedding", "enrichment", "stt", "tts", "ticketing", "catalog-fetch", "peer-message", "luna-mcp-read", "luna-mcp-write", "training"],
   "rules": [
     {
       "corpus": "salus", "provider": "local-ollama", "purpose": "*",
@@ -545,7 +545,12 @@
     {
       "corpus": "luna-clippings", "provider": "xai-grokbot", "purpose": "luna-mcp-read",
       "verdict": "allow+log",
-      "why": "Operator-ratified read policy: the xai-grokbot assistant may search and read luna-clippings through the audited qmd MCP read service, scoped per key by the service's allowed collections. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Read only: no write purpose is declared. Every other purpose stays default-deny."
+      "why": "Operator-ratified read policy: the xai-grokbot assistant may search and read luna-clippings through the audited qmd MCP read service, scoped per key by the service's allowed collections. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Writing has its own luna-mcp-write row. Every other purpose stays default-deny."
+    },
+    {
+      "corpus": "luna-clippings", "provider": "xai-grokbot", "purpose": "luna-mcp-write",
+      "verdict": "allow+log",
+      "why": "The assistant may write notes into luna-clippings through the audited notes service. Each write is logged and lands only through the landing job."
     },
     {
       "corpus": "luna-personal", "provider": "openai-chatgpt", "purpose": "luna-mcp-read",
@@ -555,7 +560,12 @@
     {
       "corpus": "luna-personal", "provider": "xai-grokbot", "purpose": "luna-mcp-read",
       "verdict": "allow+log",
-      "why": "Operator-ratified read policy: the xai-grokbot assistant may search and read luna-personal through the audited qmd MCP read service, scoped per key by the service's allowed collections. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Read only: no write purpose is declared. Every other purpose stays default-deny."
+      "why": "Operator-ratified read policy: the xai-grokbot assistant may search and read luna-personal through the audited qmd MCP read service, scoped per key by the service's allowed collections. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Writing has its own luna-mcp-write row. Every other purpose stays default-deny."
+    },
+    {
+      "corpus": "luna-personal", "provider": "xai-grokbot", "purpose": "luna-mcp-write",
+      "verdict": "allow+log",
+      "why": "The assistant may write notes into luna-personal through the audited notes service. Each write is logged and lands only through the landing job."
     },
     {
       "corpus": "himmel-code", "provider": "openai-chatgpt", "purpose": "luna-mcp-read",

@@ -24,7 +24,8 @@ ABSENT=""
 for r in board.mjs fleet.mjs close-wrapped-worker.sh; do [ -f "$CK/$r" ] || ABSENT="$ABSENT $r"; done
 
 if [ "${1:-}" = --one ]; then
-    kind="${2%%$'\t'*}"; doc="${2#*$'\t'}"; base="$(basename "$doc")"
+    kind="${2%%$'\t'*}"; doc="${2#*$'\t'}"; base="${doc##*/}"
+    if [ -n "${3:-}" ]; then exec > "$3/$kind-$base.tsv" || exit 1; fi
     stub="${DRA_TICK_STUB:-}"
     case "$kind" in
     tick-chief)
@@ -110,6 +111,7 @@ export HIMMEL_FAILURE_ROUTES_LOG="$W/routes.jsonl" SUITE_FLAKE_LEDGER="$W/flake.
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$W/eval-runs.jsonl"
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export BOARD_TRANSCRIPTS="$W/tx" CR_LEDGER="$W/no-cr" BOARD_MIRROR="$W/no-mirror"
+export BOARD_KNOWN_FINDINGS="$W/no-known-findings"
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export WORKER_SESSION_JIRA_STATUS=0
 export DRA_TICK_STUB="$W/bin/tickstub" DRA_TMP="$W/out" DRA_READERS="$READERS"
@@ -247,7 +249,7 @@ case "$summary" in
 esac
 
 M1A="$W/m1a"; mkdir -p "$M1A/bin" "$M1A/mirror"
-m1a_read() { bash "$0" --one "$1"$'\t'"$2" 2>/dev/null | cut -f3 | tr '\n' '|'; }
+m1a_read() { cut -f3 "$M1A/$1-${2##*/}.tsv" | tr '\n' '|'; }
 m1a_docs="$(awk -F'\t' '$1 == "console" && $3 != "" { print $2 }' "$EXPECT" | head -4)"
 m1a_n=0
 for f in $m1a_docs; do
@@ -256,6 +258,13 @@ for f in $m1a_docs; do
     cp "$B/$f" "$M1A/w$m1a_n.md"
 done
 if [ "$m1a_n" -ge 1 ]; then pass "m1a: $m1a_n generated chief docs with workers have an old and a workers twin"; else fail "m1a: no generated chief doc carries workers"; fi
+{
+    for ((i = 1; i <= m1a_n; i++)); do
+        for kind in tick-chief board-chief fleet-chief; do
+            printf '%s\t%s\n' "$kind" "$M1A/w$i.md" "$kind" "$M1A/l$i.md"
+        done
+    done
+} | xargs -r -d '\n' -P "$JOBS" -I{} bash "$0" --one {} "$M1A" 2>/dev/null || fail "m1a: twin readers failed"
 for kind in tick-chief board-chief fleet-chief; do
     nonempty=0; offdiff=1
     i=1
