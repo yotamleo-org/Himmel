@@ -29,6 +29,9 @@ printf '%s\n' \
     'sys.exit(0 if (vm.user, vm.password, vm.port) == ("builder", "made-up", 2233) else 1)' \
     > "$tmp/drive.py" || fail "cannot write the driver"
 
-python3 -I "$tmp/drive.py" "$repo" || fail "the clone is not described by its source VM's entry"
+out="$(python3 -I "$tmp/drive.py" "$repo" 2>&1)"
+rc=$?
+printf '%s\n' "${out##*$'\n'}"
+[ "$rc" = 0 ] || fail "the clone is not described by its source VM's entry"
 
 echo "EVIDENCE-CLAIM holds"
