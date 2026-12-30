@@ -195,11 +195,9 @@ lock_for_one_read() {
         exit 1
     fi
 }
-if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then
-    lock_for_one_read
-    wt_ceiling_check
-    exec 9>&-
-fi
+lock_for_one_read
+if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then wt_ceiling_check; fi
+exec 9>&-
 
 if [ "$RESUME" -eq 1 ]; then
     STALE=0

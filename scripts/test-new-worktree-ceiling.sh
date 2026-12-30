@@ -136,7 +136,9 @@ cat > "$SHIMDIR/git" <<SHIM
 #!/bin/sh
 case " \$* " in
     *" worktree add "*) [ -n "\${GIT_SHIM_SLOW_ADD:-}" ] && sleep "\$GIT_SHIM_SLOW_ADD" ;;
-    *" worktree list "*) [ "\${GIT_SHIM_FAIL_LIST:-}" = 1 ] && { echo "fatal: shim" >&2; exit 128; } ;;
+    *" worktree list "*)
+        [ "\${GIT_SHIM_FAIL_LIST:-}" = 1 ] && { echo "fatal: shim" >&2; exit 128; }
+        [ -n "\${GIT_SHIM_LOCKED_LIST:-}" ] && flock -n "\$GIT_SHIM_LOCKED_LIST" true && { echo "fatal: shim: listed without the creation lock" >&2; exit 128; } ;;
 esac
 exec "$REAL_GIT" "\$@"
 SHIM
@@ -293,7 +295,7 @@ over_a_half_record() {
 resume_it() { ( cd "$REPO" && REUSE_MERGED_BRANCH_OK=1 bash "$NEW_WT" "$1" --resume --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
 
 NAME="a creator takes the lock before it reads the records: a half-written one does not refuse it"
-NAME_RESUME="--resume of a tree that is there lists under the lock: a half-written record does not refuse it"
+NAME_RESUME="--resume of a tree that is there lists the trees while it holds the creation lock"
 if ! command -v flock >/dev/null 2>&1; then
     printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME"
     printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME_RESUME"
@@ -306,7 +308,7 @@ if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-half" ]; then
 else
     _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
-rc=0; over_a_half_record resume_it fix/nwc-half || rc=$?
+rc=0; GIT_SHIM_LOCKED_LIST="$REPO/.git/himmel-worktree-create.lock" PATH="$SHIMDIR:$PATH" resume_it fix/nwc-half || rc=$?
 if [ "$rc" -eq 0 ] && grep -q '^RESUMED ' "$TMPBASE/out"; then
     _pass "$NAME_RESUME"
 else
