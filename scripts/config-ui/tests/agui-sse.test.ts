@@ -7,7 +7,7 @@ import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import { journalStream, resolveJournal } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
-import { stubKeychain, stubKeyring } from "./keyring-stub";
+import { KEYRING_TOOL, stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const FIX = join(import.meta.dir, "fixtures", "agui");
@@ -404,12 +404,13 @@ async function readOn(reader: ReadableStreamDefaultReader<Uint8Array>, dec: Text
 function keyed(secretTool: string) {
   const h = home(), kr = "kr-only-" + "q7x2".repeat(2), k = stubKeyring(h), bin = join(h, "kbin");
   k.put("FIRECRAWL_API_KEY", kr);
-  renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
-  writeFileSync(join(bin, "secret-tool"), `#!/usr/bin/env bash\n${secretTool}\nexec "$(dirname "$0")/secret-tool.real" "$@"\n`);
-  chmodSync(join(bin, "secret-tool"), 0o755);
+  renameSync(join(bin, KEYRING_TOOL), join(bin, `${KEYRING_TOOL}.real`));
+  writeFileSync(join(bin, KEYRING_TOOL), `#!/usr/bin/env bash\n[ "$1" = find-generic-password ] && set -- lookup "\${@:2}" && mac=1\n${secretTool}\n[ -n "$mac" ] && set -- find-generic-password "\${@:2}"\nexec "$(dirname "$0")/${KEYRING_TOOL}.real" "$@"\n`);
+  chmodSync(join(bin, KEYRING_TOOL), 0o755);
+  if (process.platform === "darwin") stubKeychain(h);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
   const path = journal(h, "-proj", RUN, body);
-  const env = { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" };
+  const env = { ...k.env, HOME: h, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" };
   return { h, kr, k, path, env };
 }
 const NOT_CURRENT = "the key list could not be read again; nothing is sent";
@@ -482,6 +483,7 @@ test("a new live view waits for a slow later read before it sends", async () => 
 test("a machine with no keyring: the live view answers and nothing is called unread", async () => {
   const s = keyed("");
   writeFileSync(join(s.h, "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
+  rmSync(join(s.h, "Library", "Keychains", "login.keychain-db"), { force: true });
   const { port } = boot(s.h, { root: s.h, env: s.env });
   const r = await get(port, RUN);
   expect(r.status).toBe(200);
