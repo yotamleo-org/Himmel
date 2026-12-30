@@ -214,7 +214,8 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
     case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
-        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+        (cd "$folder" && find . -name .git -prune -o -type f ! -path ./bin/goroot/go.env -exec sha256sum {} + | sort
+            [ ! -f bin/goroot/go.env ] || sed "s|/kept-[^/]*/|/kept/|" bin/goroot/go.env)
     done >"$machine/installed"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
