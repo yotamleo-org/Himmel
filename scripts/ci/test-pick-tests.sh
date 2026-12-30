@@ -76,7 +76,7 @@ while IFS=$'\t' read -r pattern targets _; do
 done < "$here/pick-tests.tsv"
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
-if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
+if awk '/^  [a-z-]+:$/ { job = $1 } job != "pick:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
 else
     pass "pr.yml leaves the Go tests to their own workflow"

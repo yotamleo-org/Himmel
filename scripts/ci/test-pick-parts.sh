@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# selector: tree-scan
+# Promise: every picked test of a pull request reaches a runner, and a long pick is split over several.
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+repo=$(cd "$here/../.." && pwd) || exit 1
+fx=$(mktemp -d -t pick-parts.XXXXXX) || exit 1
+trap 'rm -rf "$fx"' EXIT
+failures=0
+unset CI_MAX_SHARDS SUITE_DURATIONS
+pass() { printf '  PASS  %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
+is() { if [ "$got" = "$2" ]; then pass "$1"; else fail "$1: want '$2' got '$got'"; fi; }
+parts() { printf '%s\n' "$@" > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" "${count:-5}" 2> "$fx/err" | tr '\n' ' '); }
+parts scripts/ci/test-pick-tests.sh
+is "one short test takes one runner" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= go_here= '
+parts package:scripts/jira go:core
+is "a package goes apart, Go to its own workflow" 'picked=["package:scripts/jira"] parts=["others"] go=core go_here= '
+count=3001 parts go:core
+is "in a change GitHub's path filter may not read to its end, Go runs here" 'picked=[] parts=[] go=core go_here=core '
+parts go:nowhere
+is "a module without a workflow is refused" ""
+: > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" 1 | tr '\n' ' ')
+is "nothing picked, no runner" 'picked=[] parts=[] go= go_here= '
+long=()
+while IFS=$'\t' read -r suite seconds; do
+    case "$suite" in '#'* | '') continue ;; esac
+    if [ "$seconds" -ge 100 ] && [ -f "$repo/$suite" ]; then long+=("$suite"); fi
+    [ "${#long[@]}" -lt 12 ] || break
+done < "$here/suite-durations.tsv"
+parts "${long[@]}"
+runners=$(sed -n 's/.* parts=\(\[.*\]\) go=.*/\1/p' <<< "$got" | jq 'length')
+if [ "${runners:-0}" -gt 3 ]; then pass "twelve long tests are split ($runners runners)"; else fail "twelve long tests took ${runners:-no} runners"; fi
+
+wf=$repo/.github/workflows/pr.yml
+job() { awk -v j="  $1:" '$0 == j { on = 1; print; next } on && /^  [a-z]/ { exit } on' "$wf"; }
+part=$(job part)
+# shellcheck disable=SC2016 # the workflow's own text
+if grep -qF -- '--only-list "$RUNNER_TEMP/shell" --shard "$PART"' <<< "$part" && grep -qF 'fromJSON(needs.pick.outputs.parts)' <<< "$part"; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts"; fi
+gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
+verdict() { PICK=$1 PART=$2 PARTS=$3 bash -e -c "$gate"; }
+if verdict success success '["1/1"]' && verdict success skipped '[]'; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
+for bad in 'failure skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]'; do
+    read -r a b c <<< "$bad"
+    if verdict "$a" "$b" "$c"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi
+done
+
+[ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

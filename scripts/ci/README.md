@@ -33,7 +33,10 @@ applicable and is not counted; a run that left no record counts as no verdict.
 ## Trigger
 
 A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`, and
-`tests`, one job that runs what `scripts/ci/pick-tests.sh` names for the changed files.
+`tests`, which runs what `scripts/ci/pick-tests.sh` names for the changed files, split over several runners
+when the list is long (`pick-parts.sh`). The scans read the changed files only (`scan-scope.sh`): the whole tree
+when a scan's own rules change, and in every full run on main. The package checks run when a lock file or
+a `package.json` changes; a new weakness in an unchanged package shows in the full run on main.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
