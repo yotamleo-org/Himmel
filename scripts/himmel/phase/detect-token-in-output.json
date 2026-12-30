@@ -2,9 +2,9 @@
   "format": 1,
   "groups": [
     {
-      "id": "claude:PostToolUse:11",
+      "id": "claude:PostToolUse:0",
       "event": "PostToolUse",
-      "matcher": "*",
+      "matcher": "Bash|Read",
       "harnesses": [
         "claude"
       ],

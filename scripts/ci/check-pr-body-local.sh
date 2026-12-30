@@ -26,12 +26,20 @@ python3 -I "$here/../lib/pr_user_summary.py" "$2" || summary_rc=$?
 . "$here/../lib/review-default-base.sh" || exit 2
 base=$(cr_default_base_ref) || { echo 'Cannot resolve the local origin default branch' >&2; exit 2; }
 changed=$(git diff --no-renames --name-only "$base...HEAD") || exit 2
-needs=$(printf '%s\n' "$changed" | bash "$here/../lib/attest-trailers.sh" needs) || exit 2
 note_rc=0
 python3 -I "$here/../lib/release_note.py" check "$2" <(printf '%s\n' "$changed") "$here/../release/audience.json" || note_rc=$?
 [ "$note_rc" -le 1 ] || { echo 'cannot run the release-note check' >&2; exit 2; }
 [ "$note_rc" -eq 0 ] || bad=1
-python3 -I - "$2" "$needs" <<'PY' || bad=1
+if [ -n "$changed" ]; then
+    need=$(bash "$here/../evidence/required.sh" decide --changed <(printf '%s\n' "$changed")) || exit 2
+    if [ "$need" = 'evidence: required' ]; then
+        proof_rc=0
+        python3 -I "$here/../lib/pr_user_summary.py" --proof "$2" || proof_rc=$?
+        [ "$proof_rc" -le 1 ] || { echo 'cannot run the proof check' >&2; exit 2; }
+        [ "$proof_rc" -eq 0 ] || { echo "the body shows no proof: under '## Proof' write what the real thing did before and after, or one sentence that names the check that fits and why"; bad=1; }
+    fi
+fi
+python3 -I - "$2" <<'PY' || bad=1
 import re
 import sys
 from pathlib import Path
@@ -41,33 +49,6 @@ faults = []
 if re.search(r"\{\{[^{}\n]+\}\}|<(?:summary\s+[^>\n]+|(?:ask|key|ticket|n|proof|describe|insert|one line)\b[^>\n]*)>|\b(?:TODO|TBD)\b", body, re.I):
     faults.append("the body still holds a placeholder of the template")
 
-body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S)
-section = fence = ""
-proof = False
-for raw in body.splitlines():
-    if raw.expandtabs(4).startswith("    "):
-        continue
-    line = raw.strip()
-    delimiter = re.match(r"^(`{3,}|~{3,})", line)
-    if fence:
-        if line.startswith(fence) and not line.strip(fence[0]):
-            fence = ""
-        continue
-    if delimiter:
-        fence = delimiter[1]
-        continue
-    if line.startswith(">"):
-        continue
-    if re.fullmatch(r"#{1,6}\s+(.+)", line):
-        section = line
-        continue
-    inline = re.match(r"\bRED\s*(?:->|→)\s*GREEN\b\s*[:–—-]?\s*(.*)", line)
-    if inline:
-        proof |= bool(re.search(r"\w", inline[1]))
-    elif re.fullmatch(r"## RED\s*(?:->|→)\s*GREEN", section) and re.search(r"\w", line):
-        proof = True
-if "security" in sys.argv[2].splitlines() and not proof:
-    faults.append("a change of code needs a line 'RED -> GREEN: <test> failed before the change, passes after it'")
 print("\n".join(faults), end="\n" if faults else "")
 sys.exit(bool(faults))
 PY

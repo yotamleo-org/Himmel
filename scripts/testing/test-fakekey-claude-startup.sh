@@ -25,9 +25,6 @@ REPO="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=scripts/testing/fakekey-claude.sh
 . "$HERE/fakekey-claude.sh"
 
-command -v claude >/dev/null 2>&1 || { echo "SKIP: no claude CLI on PATH"; exit 77; }
-command -v node >/dev/null 2>&1 || { echo "SKIP: no node on PATH"; exit 77; }
-
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
@@ -36,6 +33,53 @@ grepq() { grep -qE -- "$2" "$1" 2>/dev/null; }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/fakekey-startup.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
+WORK=$(CDPATH='' cd -P -- "$WORK" && pwd -P) || exit 1
+
+echo "== U path builder (no claude CLI needed) =="
+U_BUN="$WORK/u-bun-home"
+U_NOBUN="$WORK/u-nobun-home"
+U_EMPTY="$WORK/u-empty-path"
+mkdir -p "$U_BUN/.bun/bin" "$U_NOBUN" "$U_EMPTY"
+printf '#!/usr/bin/env bash\necho stub-bun\n' >"$U_BUN/.bun/bin/bun"
+chmod +x "$U_BUN/.bun/bin/bun"
+if type fakekey_build_path >/dev/null 2>&1; then
+  u1_path=$(HOME="$U_BUN" PATH="$U_BUN/.bun/bin:$U_EMPTY" fakekey_build_path /usr/bin/claude /usr/bin/node)
+  case ":$u1_path:" in
+    *":$U_BUN/.bun/bin:"*) pass "U1 fakekey_build_path keeps HOME/.bun/bin when bun is on PATH there" ;;
+    *) fail "U1 fakekey_build_path dropped HOME/.bun/bin from PATH ($u1_path)" ;;
+  esac
+  u2_path=$(HOME="$U_BUN" PATH="$U_EMPTY" fakekey_build_path /usr/bin/claude /usr/bin/node)
+  case ":$u2_path:" in
+    *":$U_BUN/.bun/bin:"*) pass "U2 fakekey_build_path finds HOME/.bun/bin/bun when bun is off PATH" ;;
+    *) fail "U2 fakekey_build_path missed HOME/.bun/bin/bun ($u2_path)" ;;
+  esac
+  u3_path=$(HOME="$U_NOBUN" PATH="$U_EMPTY" fakekey_build_path /usr/bin/claude /usr/bin/node)
+  case ":$u3_path:" in
+    *".bun/bin"*) fail "U3 fakekey_build_path added .bun/bin when no bun exists ($u3_path)" ;;
+    *) pass "U3 fakekey_build_path adds no .bun/bin when bun is absent" ;;
+  esac
+  U_REL="$WORK/u-rel-proj"
+  U_DECOY="$WORK/u-cdpath-decoy"
+  mkdir -p "$U_REL/node_modules/.bin" "$U_DECOY/node_modules/.bin"
+  printf '#!/usr/bin/env bash\necho stub-bun\n' >"$U_REL/node_modules/.bin/bun"
+  chmod +x "$U_REL/node_modules/.bin/bun"
+  u4_path=$(cd "$U_REL" && HOME="$U_NOBUN" PATH="./node_modules/.bin:$U_EMPTY" fakekey_build_path /usr/bin/claude /usr/bin/node)
+  case ":$u4_path:" in
+    *":$U_REL/node_modules/.bin:"*) pass "U4 fakekey_build_path resolves relative PATH bun dir to absolute" ;;
+    *) fail "U4 fakekey_build_path dropped relative PATH bun dir ($u4_path)" ;;
+  esac
+  u5_path=$(cd "$U_REL" && CDPATH="$U_DECOY" HOME="$U_NOBUN" PATH="node_modules/.bin:$U_EMPTY" fakekey_build_path /usr/bin/claude /usr/bin/node)
+  case ":$u5_path:" in
+    *"$U_DECOY"*) fail "U5 fakekey_build_path followed CDPATH instead of cwd ($u5_path)" ;;
+    *":$U_REL/node_modules/.bin:"*) pass "U5 fakekey_build_path ignores exported CDPATH on bare relative PATH entry" ;;
+    *) fail "U5 fakekey_build_path dropped bare relative PATH bun dir under CDPATH ($u5_path)" ;;
+  esac
+else
+  fail "U1 fakekey_build_path missing: sandbox PATH drops home-folder bun"
+fi
+
+command -v claude >/dev/null 2>&1 || { echo "SKIP: no claude CLI on PATH (startup cases not run)"; [ "$failures" = 0 ] && exit 77; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "SKIP: no node on PATH (startup cases not run)"; [ "$failures" = 0 ] && exit 77; exit 1; }
 
 if ! fakekey_sandbox_available; then
   echo "FAIL: unshare -rn with loopback is unavailable here, and the harness refuses to run unsandboxed."
@@ -122,6 +166,19 @@ if [ -f "$MARK/hook-env.txt" ] && grepq "$MARK/hook-env.txt" "^ANTHROPIC_API_KEY
 else fail "S2 hook env lacks the fake key / scratch config dir"; fi
 # shellcheck disable=SC2015
 [ -n "$LOG" ] && grepq "$LOG" 'Registered [1-9][0-9]* hooks from' && pass "S2 debug log: plugin hooks registered" || fail "S2 no 'Registered N hooks' line"
+
+echo "== S2b home-folder bun reaches the sandbox PATH =="
+BUN_HOME="$WORK/bun-home"
+mkdir -p "$BUN_HOME/.bun/bin" "$WORK/bun-mark"
+printf '#!/usr/bin/env bash\necho stub-bun\n' >"$BUN_HOME/.bun/bin/bun"
+chmod +x "$BUN_HOME/.bun/bin/bun"
+HOME="$BUN_HOME" PATH="$BUN_HOME/.bun/bin:$PATH" FAKEKEY_EXTRA_ENV="FAKEKEY_MARKER_DIR=$WORK/bun-mark" \
+  fakekey_run "$WORK/bun-run" --mcp-config "$WORK/mcp-good.json" --strict-mcp-config --plugin-dir "$PLUGIN"
+bun_hook_path=$(sed -n 's/^PATH=//p' "$WORK/bun-mark/hook-env.txt" 2>/dev/null | head -1)
+case ":$bun_hook_path:" in
+  *":$BUN_HOME/.bun/bin:"*) pass "S2b bun in HOME/.bun/bin is on the sandbox PATH" ;;
+  *) fail "S2b bun in HOME/.bun/bin missing from sandbox PATH (PATH=${bun_hook_path:-missing})" ;;
+esac
 
 echo "== S3 profile resolution =="
 off=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).enabledPlugins;for(const[k,v]of Object.entries(m))if(v===false)console.log(k)' "$PROFILE_CFG")

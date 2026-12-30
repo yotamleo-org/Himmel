@@ -30,3 +30,6 @@ snyk-weekly
 standing-table-nightly
 jira-live
 install-daily
+Core
+Control plane
+config-ui e2e

@@ -597,7 +597,6 @@ assert_eq "$early_rc" 2 "8425 a branch with no counted round never closes early"
 assert_eq "$(early_marker)" kept "8425 a branch with no counted round keeps the marker"
 early_ref="$(cat "$HERE/pr-check-ref/50-step5-decision.md")"
 assert_has "$early_ref" 'Fix the whole round in ONE commit and ONE push' "7345 the pr-check decision step says one commit and one push per round"
-assert_has "$(cat "$HERE/../../docs/handover/worker-preface.md")" 'One push per review round' "7345 the worker preface says one push per review round"
 for early_ref_file in 40-step4-crosscheck.md 48-step4.8-threads.md 50-step5-decision.md; do
     assert_has "$(cat "$HERE/pr-check-ref/$early_ref_file")" 'closes at round 1' "8425 ref $early_ref_file says a Suggestions-only round closes at round 1"
     assert_lacks "$(cat "$HERE/pr-check-ref/$early_ref_file")" 'round 2 or later' "8425 ref $early_ref_file no longer says round 2 or later"

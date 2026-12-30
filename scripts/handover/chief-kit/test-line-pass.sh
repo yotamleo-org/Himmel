@@ -102,9 +102,24 @@ ok "L2 no second row and no second send" '[ "$(fx count)" = 1 ] && [ "$(sends)" 
 
 echo "# L10 sixteen minutes later"
 at 16
-ok "L10 one STALE line" '[ "$(sends)" = 2 ] && grep -q "LINE STALE 1 READY unsigned: #7, oldest 1[56] min" "$W/sends"'
-at 17
-ok "L10 not two" '[ "$(sends)" = 2 ]'
+ok "L10 a READY that still waits is not told again" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && grep -q "waiting=1" "$W/out"'
+
+echo "# L12 merge-hold"
+mkdir -p "$HOME/.himmel/state/cp"
+printf '{"v":1,"chiefs":{"c":{"nwo":"example/repo","mode":"t3","state":"active","primary":true,"doc":"%s"}}}\n' "$W/doc.md" > "$HOME/.himmel/state/cp/chief-target.json"
+for hold in 7 "#8, 7" DEMO-7 all; do
+    printf '# chief\n\n## Live state\n- merge-hold: %s\n\n## Results\n' "$hold" > "$W/doc.md"
+    pass_run
+    ok "L12 merge-hold: $hold is no row" '[ "$rc" = 0 ] && grep -q "waiting=0" "$W/out"'
+done
+printf '# chief\n\n## Live state\nmerge-hold: 70\n\n## Results\nmerge-hold: 7\n' > "$W/doc.md"
+pass_run --dry-run
+ok "L12 another PR's hold, or one outside Live state, holds nothing" 'grep -q "waiting=1" "$W/out"'
+printf '# chief\n\n## Live state\nmerge-hold: all\n' > "$W/doc.md"
+sed -i.bak 's|example/repo|example/other|' "$HOME/.himmel/state/cp/chief-target.json"
+pass_run --dry-run
+ok "L12 the hold of another repository's chief holds nothing" 'grep -q "waiting=1" "$W/out"'
+rm -f "$HOME/.himmel/state/cp/chief-target.json"
 
 echo "# L4 a new head on the same PR"
 H2="$(commit two)"; fx pr 7 "$H2"
@@ -120,6 +135,21 @@ fx step 7 "$H2" go-signed
 rm -f "$W/sends"
 pass_run
 ok "L5 a signed head is not waiting" '[ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
+
+echo "# L13 merged at a later head than the one the database holds"
+H13="$(commit thirteen)"; fx pr 7 "$H13"; fx step 7 "$H13" ready
+pass_run --dry-run
+ok "L13 it waits before the merge" 'grep -q "waiting=1" "$W/out"'
+fx pr 70 "$H13"; fx step 70 "$H13" merged
+pass_run --dry-run
+ok "L13 the merge of another PR changes nothing" 'grep -q "waiting=1" "$W/out"'
+fx pr 9 "$H13"; fx step 9 "$H13" ready
+pass_run --dry-run
+ok "L13 a second PR waits before its merge" 'grep -q "waiting=2" "$W/out"'
+fx step 9 2222222222222222222222222222222222222222 merged
+pass_run --dry-run
+ok "L13 a merged PR is no row" 'grep -q "waiting=1" "$W/out"'
+fx step 7 "$H13" go-signed
 
 echo "# L5 the signed step carries another ticket than the branch"
 H5="$(commit five)"; fx pr 7 "$H5"; fx step 7 "$H5" ready
