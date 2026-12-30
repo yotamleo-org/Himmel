@@ -156,6 +156,9 @@ publish() {
     mkdir -p "$pub/scripts/himmel"
     if [ -n "$1" ]; then
         printf 'locked=1\nversion=%s\nsha256.%s=%s\n' "$1" "$triple" "$2" > "$pub/scripts/himmel/runtime.pointer"
+        if [ -f "$rel/$1.manifest" ]; then
+            printf 'manifest.%s=%s\n' "$triple" "$(cat "$rel/$1.manifest")" >> "$pub/scripts/himmel/runtime.pointer"
+        fi
     else
         echo "$2" >> "$pub/note.txt"
     fi
@@ -178,7 +181,7 @@ pg add -A && pg commit -q -m base && pg push -q origin main 2>/dev/null
 git clone -q "$upd_origin" "$co" 2>/dev/null
 for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
     lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh lib/prim.sh \
-    himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh; do
+    himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh himmel/runtime-release.py; do
     mkdir -p "$co/scripts/$(dirname "$f")"
     cp "$HERE/../$f" "$co/scripts/$f"
 done

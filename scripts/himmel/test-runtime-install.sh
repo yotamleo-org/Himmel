@@ -30,7 +30,7 @@ installed_hook() (
     unset HIMMEL_RUNTIME_HOME HIMMEL_RUNTIME_TRIPLE HIMMEL_CONFIG_DIR
     base=$work/home/.himmel
     proj=$work/project
-    guard=scripts/hooks/block-unbounded-tmp-walk.sh
+    guard=scripts/hooks/block-destructive-commands.sh
     python3 scripts/himmel/runtime-release.py pack "$stage" || fail "build release"
     HOME="$work/home" git init -q "$proj" || exit 1
     mkdir -p "$proj/.git/himmel" "$base/projects/demo" "$base/bin" || exit 1
@@ -66,24 +66,15 @@ installed_hook() (
     [ "$rc" = 0 ] || fail "allow"
     HOME="$work/home" bash "$guard" < "$work/input" || fail "today refused pwd"
     echo 'ok - installed hook allows pwd'
-    call 'find ~/himmel_tmp' two
+    call 'git reset --hard HEAD' two
     HOME="$work/home" bash "$guard" < "$work/input" 2>"$work/today"
     today=$?
-    [ "$today" = 2 ] || fail "today allowed a walk"
-    [ "$rc" = 42 ] || fail "installed hook allowed a walk"
-    grep -qF 'block-unbounded-tmp-walk: refused' "$work/today" || fail "unexpected refusal"
+    [ "$today" = 2 ] || fail "today allowed a hard reset"
+    [ "$rc" = 42 ] || fail "installed hook allowed a hard reset"
+    grep -qF 'block-destructive-commands: destructive command refused' "$work/today" || fail "unexpected refusal"
     jq -e --rawfile reason "$work/today" '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($reason | rtrimstr("\n")))' "$work/out" >/dev/null || fail "same refusal reason"
     echo 'ok - installed hook denies with the same reason'
-    agent=scripts/hooks/guard-agent-model.sh
-    jq -nc --arg cwd "$proj" '{session_id:"judge",cwd:$cwd,tool_name:"Agent",tool_input:{subagent_type:"judge",model:"sonnet",prompt:"ROUTE: judge"}}' > "$work/input" || exit 1
-    HOME="$work/home" bash "$agent" < "$work/input" > "$work/decision" 2>"$work/today"
-    today=$?
-    [ "$today" = 2 ] || fail "today allowed a judge on Sonnet"
-    grep -qF 'agent-model-deny:' "$work/today" || fail "unexpected judge refusal"
-    run_hook
-    [ "$rc" = 42 ] || fail "installed hook allowed a judge on Sonnet"
-    jq -e --rawfile reason "$work/today" '.hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains($reason | rtrimstr("\n")))' "$work/out" >/dev/null || fail "different agent-model-deny reason"
-    echo 'ok - installed hook denies a judge on Sonnet with the same reason'
+    agent=scripts/hooks/block-read-secrets.sh
     for path in manifest.json scripts registry; do
         mv "$stage/$path" "$work/held" || exit 1
         archive_release
