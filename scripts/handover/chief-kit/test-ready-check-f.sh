@@ -259,7 +259,7 @@ contains "19 B6g: an item 19 bound with a leading zero permits carry" "$(line17 
 git -C "$S17R" checkout -q "$S17_H1"
 
 if [ -z "$_TIMEOUT_BIN" ]; then
-echo "ok - 19 T8c and T8d killed-mid-read rows skipped: no GNU timeout on this host"
+echo "SKIP 19 T8c and T8d killed-mid-read rows: no GNU timeout on this host"
 else
 S17_TO_PID="$tmp/s17-term-timeout.pid"
 printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_PID" "$_TIMEOUT_BIN" "$SCRIPT" > "$tmp/s17-term-wrap.sh"
