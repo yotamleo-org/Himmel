@@ -114,6 +114,18 @@ test("GET /api/agent-setup serves the scan; any other method is refused", async 
     expect(ok.status).toBe(200);
     const body = await ok.json();
     expect(row(body.rows, "skill", "stray-skill")).toMatchObject({ verdict: "unapproved" });
+    const source = (file: string) => JSON.parse(readFileSync(join(REPO, "scripts/lanes", file), "utf8"));
+    const table = source("routing-table.json");
+    const { routes, profiles } = body.catalog;
+    expect(routes.map((r: any) => [r.rule, r.kind])).toEqual(table.rows.flatMap((r: any) =>
+      r.refusal ? [] : r.kinds.map((kind: string) => [r.id, kind])));
+    expect(profiles.map((p: any) => p.name).sort()).toEqual(Object.keys(source("plugin-profiles.json").profiles).sort());
+    expect(routes.find((r: any) => r.kind === "audit")).toMatchObject({
+      agent: "auditor", profiles: ["auditor"], model: expect.stringMatching(/\S/), effort: "medium",
+    });
+    expect(profiles.find((p: any) => p.name === "auditor")).toMatchObject({ readOnly: true, gate: false });
+    expect(profiles.find((p: any) => p.name === "worker-impl")).toMatchObject({ readOnly: false, gate: true });
+    expect(JSON.stringify(body.catalog)).not.toContain("Bash(");
     expect(JSON.stringify(body)).not.toContain(SECRET);
     const post = await fetch(`http://127.0.0.1:${s.port}/api/agent-setup`, { method: "POST", headers: { ...h, Origin: `http://127.0.0.1:${s.port}` }, body: "{}" });
     expect([403, 405]).toContain(post.status);

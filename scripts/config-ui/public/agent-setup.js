@@ -21,17 +21,41 @@ function table(harness, rows) {
     `<tbody>${body}</tbody></table></div></section>`;
 }
 
+function boundaries(p) {
+  if (p.inherited) return "Operator settings";
+  return [p.readOnly && "Read-only", p.gate && "Worker gates", p.chief && "Chief gates",
+    p.vm && "VM launch", p.workflowsDisabled && "Workflows disabled"].filter(Boolean).join(", ") || "Standard";
+}
+
+function roleCatalog(catalog) {
+  const heading = `<div class="card-h"><h2>Roles &amp; Profiles</h2></div>`;
+  if (!catalog) return `<section class="card">${heading}<p class="sub">The role catalog is unavailable.</p></section>`;
+  const { routes, profiles } = catalog;
+  const roles = routes.map((r) =>
+    `<tr><td>${esc(r.kind)} <span class="mute">${esc(r.rule)}</span></td><td>${esc(r.agent || "Dynamic")}</td>` +
+    `<td>${esc(r.model || "Unavailable")}</td><td>${esc(r.effort || "Caller")}</td>` +
+    `<td>${esc(r.profiles.join(", ") || "Unrestricted")}</td><td>${esc(r.review || "—")}</td></tr>`).join("");
+  const permissions = profiles.map((p) => {
+    const kinds = [...new Set(routes.filter((r) => r.profiles.includes(p.name)).map((r) => r.kind))];
+    return `<tr><td>${esc(p.name)}</td><td>${esc(kinds.join(", ") || "—")}</td><td>${esc(boundaries(p))}</td></tr>`;
+  }).join("");
+  return `<section class="card">${heading}<p class="sub">The role sets the default model and effort. The assigned agent can use any listed Claude profile. Actual assignments depend on availability.</p>` +
+    `<details><summary>Role routes (${routes.length})</summary><div class="tw"><table class="tbl" aria-label="Role routes"><thead><tr><th>Role and rule</th><th>Assigned agent</th><th>Model</th><th>Effort</th><th>Claude profiles</th><th>Review</th></tr></thead><tbody>${roles}</tbody></table></div></details>` +
+    `<details><summary>Profile permissions (${profiles.length})</summary><div class="tw"><table class="tbl" aria-label="Profile permissions"><thead><tr><th>Profile</th><th>Explicitly listed for</th><th>Permission flags</th></tr></thead><tbody>${permissions}</tbody></table></div></details></section>`;
+}
+
 export function renderAgentSetup(model) {
   const head = `<section class="card"><div class="card-h"><h2>Agent setup</h2></div>` +
     `<p class="sub">How this machine's user-scope agent setup differs from what himmel approves. This page only reads: himmel changes nothing here, and a fix is yours to make.</p></section>`;
   if (!model) return head + `<p class="sub">loading…</p>`;
-  if (model.state === "error") return head + `<p class="sub">The scan could not read the machine's setup just now.</p>`;
+  const catalog = roleCatalog(model.catalog);
+  if (model.state === "error") return head + catalog + `<p class="sub">The scan could not read the machine's setup just now.</p>`;
   const harnesses = [...new Set(model.rows.map((r) => r.harness))];
   const tables = harnesses.map((h) => table(h, model.rows.filter((r) => r.harness === h))).join("");
   const none = model.rows.length ? "" : `<p class="sub">${esc(model.reason || (model.sources.some((s) => s.state === "error") ? "Nothing could be read from a source that failed; see What was read below." : "Nothing was found in the user scope."))}</p>`;
   const bad = model.rows.filter((r) => r.verdict === "unapproved").length;
   const sum = model.rows.length ? `<p class="sub" id="agent-setup-sum">${bad ? `${bad} unapproved item${bad === 1 ? "" : "s"}` : model.sources.some((s) => s.state === "error") ? "No unapproved items among what could be read" : "No unapproved items"} across ${harnesses.length} harness${harnesses.length === 1 ? "" : "es"}.</p>` : "";
-  return head + sum + none + tables +
+  return head + sum + none + catalog + tables +
     `<section class="card"><div class="card-h"><h2>What was read</h2></div><ul class="plain">${model.sources.map(srcLine).join("")}</ul>` +
     `<p class="foot">scanned ${esc(model.scanned_at)}</p></section>`;
 }

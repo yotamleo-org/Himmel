@@ -2,7 +2,7 @@
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
@@ -26,6 +26,36 @@ const heads = (region: string) => `#${region} .bhead`;
 const titles = (page: Page, region: string) => page.locator(`${heads(region)} .bt`).allTextContents();
 const head = (page: Page, title: string) => page.locator(`#inventory .bhead`, { has: page.locator(".bt", { hasText: new RegExp(`^${title}$`) }) });
 const ALL = BUNDLES.map((b) => b.title);
+
+test("Configuration shows the assigned agent, route defaults and profile permissions without private fields", async ({ page }) => {
+  const canary = "private-fixture-value";
+  const source = join(__dirname, "../../../lanes");
+  const registry = JSON.parse(readFileSync(join(source, "plugin-profiles.json"), "utf8"));
+  registry.profiles["fixture-profile"] = { env: { PRIVATE_VALUE: canary } };
+  await openConfig(page, {}, { seedState(dir) {
+    const target = join(dir, "no-repo", "scripts", "lanes");
+    mkdirSync(target, { recursive: true });
+    for (const file of ["routing-table.json", "lanes.json"]) copyFileSync(join(source, file), join(target, file));
+    writeFileSync(join(target, "plugin-profiles.json"), JSON.stringify(registry));
+    return { PRIVATE_VALUE: canary };
+  } });
+  const response = page.waitForResponse("**/api/agent-setup");
+  await openPage(page, "agentsetup");
+  const body = await (await response).json();
+  expect(JSON.stringify(body)).not.toContain(canary);
+  await expect(page.getByRole("heading", { name: "Roles & Profiles" })).toBeVisible();
+  await page.locator("summary", { hasText: "Role routes" }).click();
+  const audit = page.getByRole("table", { name: "Role routes" }).getByRole("row").filter({ hasText: /^audit / });
+  await expect(audit).toContainText("auditor");
+  await expect(audit).toContainText(body.catalog.routes.find((r: any) => r.kind === "audit").model);
+  await expect(audit).toContainText("medium");
+  await page.locator("summary", { hasText: "Profile permissions" }).click();
+  const profiles = page.getByRole("table", { name: "Profile permissions" });
+  await expect(profiles.locator("tbody tr")).toHaveCount(Object.keys(registry.profiles).length);
+  await expect(profiles.getByText("fixture-profile")).toBeVisible();
+  await expect(profiles.getByRole("row").filter({ hasText: /^auditor/ })).toContainText("Read-only");
+  expect(await page.locator("body").textContent()).not.toContain(canary);
+});
 
 test("1. Inventory renders as bundles in table order", async ({ page }) => {
   await open(page);
