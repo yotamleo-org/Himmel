@@ -502,3 +502,14 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   expect(await wide()).toBe(0);
   expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
 });
+
+test("the Judges page shows the whole paper for a tap made as the page repaints", async ({ page }) => {
+  h = await boot({}, { seedState: stub });
+  await page.goto(h.url + "&page=judges");
+  await expect(page.locator("#main article.jp")).toHaveCount(2);
+  await page.evaluate(() => {
+    (document.querySelector("#main article.jp summary") as HTMLElement).click();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  await expect(page.locator("#main article.jp").first().locator("pre")).toContainText("the whole paper");
+});

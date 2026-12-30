@@ -788,6 +788,10 @@ async function loadPaper(id) {
   const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
+document.addEventListener("click", (e) => {
+  const d = e.target.closest?.("details[data-paper] > summary")?.parentNode;
+  if (d) judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+});
 document.addEventListener("toggle", (e) => {
   if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
   const id = e.target.dataset && e.target.dataset.paper;
