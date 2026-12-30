@@ -1275,8 +1275,8 @@ instabox_eligible() {
     texts="$branch $texts"
     named="$texts"
     if [ -z "$branch" ] && ! git -C "$repo" merge-base --is-ancestor "$head" "$main"; then
-        names=$(awk '!/^[(]/ { print $1 }' <<<"$aliases") || return 1
-        named="$named $names" texts="$texts $aliases"
+        names=$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname:short)' refs/heads refs/remotes) || return 1
+        named="$named $names" texts="$texts $names $aliases"
     fi
     ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$named" | sed -n '1s/.*-//p')
     if ! published_head "$repo" "$head"; then
