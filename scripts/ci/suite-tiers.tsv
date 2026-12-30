@@ -37,7 +37,6 @@ marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	local	behaviour s
 marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-evidence-kind-cli.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-evidence-substrate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-firecrawl-thin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -63,7 +62,6 @@ marketplace/plugins/obsidian-triage/tests/test-ig-media-enrich.sh	local	behaviou
 marketplace/plugins/obsidian-triage/tests/test-ig-scrapling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-ig-throttle.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-luna-ingest-skill.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-luna-upgrade-skill.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-migrate-clip-lifecycle.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-repo-security-scan.sh	pr	guard
@@ -77,8 +75,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	local	behaviou
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	pr	static-gate
@@ -145,6 +141,7 @@ scripts/ci/test-jira-cli-smoke.sh	pr	trust-path
 scripts/ci/test-jira-live-workflow.sh	pr	trust-path
 scripts/ci/test-knockout-gate.sh	pr	trust-path
 scripts/ci/test-ledger-drift.sh	pr	trust-path
+scripts/ci/test-lint-changed.sh	pr	trust-path
 scripts/ci/test-lockfile-advisory-floor.sh	pr	trust-path
 scripts/ci/test-macos-breakage.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-issue.sh	pr	trust-path
