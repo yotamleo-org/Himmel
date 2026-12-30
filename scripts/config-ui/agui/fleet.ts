@@ -382,7 +382,11 @@ function countsOf(db: Database, scope: string | null, env: Record<string, string
 }
 
 const STORE_TTL_MS = 4_000, STORE_BUSY_MS = 3_000, STORE_KEEP = 4;
-export type ProviderLinks = { bound: { instance: string; thread: string }[]; natives: { native: string; thread: string }[] };
+export type ProviderLinks = {
+  bound: { instance: string; thread: string }[];
+  natives: { native: string; thread: string }[];
+  sessions: { sid: string; thread: string | null }[];
+};
 const BOUND_QUERY = `SELECT s.provider_instance_id AS instance, b.thread_id AS thread FROM orchestration_v2_projection_provider_sessions s
   JOIN orchestration_v2_projection_provider_session_bindings b ON b.provider_session_id = s.provider_session_id
   WHERE s.status <> 'stopped' AND s.provider_instance_id IS NOT NULL AND b.thread_id IS NOT NULL`;
@@ -391,9 +395,13 @@ const NATIVE_QUERY = `SELECT json_extract(p.payload_json, '$.nativeThreadRef.nat
   FROM orchestration_v2_projection_provider_threads p
   LEFT JOIN orchestration_v2_projection_provider_threads up ON up.provider_thread_id = json_extract(p.payload_json, '$.forkedFrom.providerThreadId')
   WHERE p.driver = 'codex' AND p.thread_id IS NOT NULL`;
+const SESSION_QUERY = `SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS sid,
+    CASE WHEN COUNT(DISTINCT thread_id) = 1 THEN MIN(thread_id) END AS thread
+  FROM orchestration_v2_projection_provider_threads
+  WHERE driver = 'claudeAgent' AND thread_id IS NOT NULL AND sid <> '' GROUP BY sid`;
 function linksOf(db: Database): ProviderLinks {
   const all = <T>(sql: string): T[] => { try { return db.query(sql).all() as T[]; } catch { return []; } };
-  return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY) };
+  return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY), sessions: all(SESSION_QUERY) };
 }
 type StoreRead = { rows: LineageRow[]; counts: T3Counts | null; links: ProviderLinks };
 type Store = { db: Database; ino: number; at: number; version: number | null; read: StoreRead | null; reads: number };
@@ -645,7 +653,17 @@ async function loadedNatives(deps: OwnedDeps, pids: number[]): Promise<Set<strin
   return out;
 }
 
-export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: ProviderLinks = { bound: [], natives: [] }): Promise<OwnedPid[]> {
+function sessionIdOf(argv: string[]): string {
+  for (const flag of ["--session-id", "--resume"]) {
+    const i = argv.findIndex((a) => a === flag || a.startsWith(flag + "="));
+    if (i < 0) continue;
+    const id = argv[i] === flag ? argv[i + 1] ?? "" : argv[i].slice(flag.length + 1);
+    if (/^[0-9A-Za-z][0-9A-Za-z-]*$/.test(id)) return id;
+  }
+  return "";
+}
+
+export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: ProviderLinks = { bound: [], natives: [], sessions: [] }): Promise<OwnedPid[]> {
   const linux = deps.platform !== "darwin";
   const reg = await registryOf(deps);
   const bare = threads.filter((t) => !t.worktree);
@@ -721,6 +739,8 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
     linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
   const own = new Map<number, string | null>();
   const sessionLookups = new Map<string, Promise<string | null>>();
+  const sessionOwners = new Map(links.sessions.map(({ sid, thread }) => [sid, thread]));
+  const bareIds = new Set(bare.map((t) => t.id));
   await mapLimit([...owned.keys()], 16, async (pid) => {
     const chain = await ancestors(pid);
     let thread: string | null = null;
@@ -733,10 +753,13 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
     if (!thread && bare.length) {
       let sid = "";
       for (const cur of chain) {
-        sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
+        sid = sessionIdOf(await argvOf(cur));
         if (sid) break;
       }
-      if (sid) {
+      const owner = sessionOwners.get(sid);
+      if (owner !== undefined) {
+        if (owner && bareIds.has(owner)) thread = owner;
+      } else if (sid) {
         let lookup = sessionLookups.get(sid);
         if (!lookup) {
           lookup = sessionThread(deps, sid, bare);
