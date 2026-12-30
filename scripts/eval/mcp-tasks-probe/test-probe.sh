@@ -57,12 +57,12 @@ has "extension client: completed task carries the result" "$(cat "$TMP/ext.out")
 has "extension server capability declared" "$(head -1 "$TMP/ext.out")" '"io.modelcontextprotocol/tasks"'
 
 for act in accept decline cancel; do
-  { init_line '{"elicitation":{}}'; call_line 2 probe_elicit; sleep 1
+  { init_line '{"elicitation":{}}'; call_line 2 probe_elicit
     printf '{"jsonrpc":"2.0","id":"probe-elicit-1","result":{"action":"%s"}}\n' "$act"; } | run_server "e-$act" 5000
   has "elicit $act: recorded" "$(row "e-$act")" "elicit=$act"
 done
-{ init_line '{"elicitation":{}}'; call_line 2 probe_elicit; sleep 3; } | run_server park 1000
-has "silent client: parked" "$(row park)" "elicit=parked"
+{ init_line '{"elicitation":{}}'; call_line 2 probe_elicit; } | run_server park 1000
+has "silent client: parked" "$(grep -q '"ev":"elicit_timeout"' "$TMP/park.log" && row park)" "elicit=parked"
 
 if [ -s "$FIX/claude-initialize.json" ]; then
   { cat "$FIX/claude-initialize.json"; printf '\n'; } | run_server real 1000

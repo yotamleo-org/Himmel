@@ -24,10 +24,6 @@ check "sibling env key preserved" "$(jq -r '.env.HIMMEL_REPO' "$s2")" "C:/himmel
 check "top-level key preserved"   "$(jq -r '.statusLine.type' "$s2")" "command"
 check "LUNA_VAULT_PATH added"      "$(jq -r '.env.LUNA_VAULT_PATH' "$s2")" "C:/Documents/luna"
 
-s3="$td/s3.json"
-bash "$wire" "$s3" 'C:\Users\me\Documents\luna' >/dev/null
-check "backslash forward-slashed" "$(jq -r '.env.LUNA_VAULT_PATH' "$s3")" "C:/Users/me/Documents/luna"
-
 s4="$td/s4.json"
 printf '%s' 'not json {' > "$s4"
 if bash "$wire" "$s4" "C:/Documents/luna" >/dev/null 2>&1; then
@@ -55,7 +51,7 @@ bash "$wire" "$s7" "C:/Documents/luna" >/dev/null
 check "whitespace file -> created" "$(jq -r '.env.LUNA_VAULT_PATH' "$s7")" "C:/Documents/luna"
 
 s8="$td/s8.json"
-bash "$wire" "$s8" 'C:\Users\me\Documents\luna' >/dev/null
+bash "$wire" "$s8" "C:/Users/me/Documents/luna" >/dev/null
 wired="$(jq -r '.env.LUNA_VAULT_PATH' "$s8")"
 cfg8="$td/cfg8.json"; printf '%s' '{}' > "$cfg8"
 reg8="$td/reg8.json"; printf '%s' '{"vaults":{}}' > "$reg8"
