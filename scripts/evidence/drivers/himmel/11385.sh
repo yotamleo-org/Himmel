@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# evidence: a key without the write permission is refused, a key with it gets "waiting", and the notes folder stays byte for byte the same.
+# evidence: a key may hand in a write only with the permission; a waiting write lands as one commit, a write to a file that steers agents waits for a yes, and an unsaved local change stays.
 # verify: feature
-# mutate: marketplace/plugins/luna-mcp/src/core/dispatch.ts::"this key may not write"
+# mutate: marketplace/plugins/luna-mcp/src/land/hold.ts::"a file that steers agents"
 # not-shown: the HTTP and MCP routes and the key tool (https://modelcontextprotocol.io/specification)
 # not-shown: the argument schemas and the YAML library, both replaced by small stand-ins here (https://zod.dev, https://eemeli.org/yaml)
 # not-shown: the secret scan, replaced by one that finds nothing (https://github.com/gitleaks/gitleaks)
-# not-shown: the job that later puts a waiting write into the notes folder
+# not-shown: the timer that starts the landing job, the alerts and giving the yes (https://www.freedesktop.org/software/systemd/man/systemd.timer.html)
 set -uo pipefail
 umask 077
 
@@ -117,5 +117,80 @@ rc=$?
 [ "$rc" -eq 0 ] || { grep -m 1 -o -E '(Error|ERR_[A-Z_]+)[^/]{0,80}' "$w/err"; fail "the write path did not answer as claimed"; }
 [ "$before" = "$(snapshot)" ] || fail "the notes folder changed"
 echo "the notes folder is unchanged byte for byte"
+
+[ -f "$src/land/run.ts" ] || fail "nothing lands a waiting write"
+
+cat > "$w/land.mjs" <<'EOF'
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const repo = process.env.EV_REPO;
+const dir = join(process.env.EV_WORK, 'landing');
+const load = (p) => import(pathToFileURL(join(process.env.EV_SRC, p)).href);
+const { dispatch } = await load('core/dispatch.ts');
+const { createOutbox } = await load('outbox.ts');
+const { createAudit } = await load('audit.ts');
+const { createEgress } = await load('egress.ts');
+const { RateLimiter } = await load('qmd-proxy.ts');
+const { runOnce } = await load('land/run.ts');
+const vault = join(dir, 'vault');
+mkdirSync(join(vault, '30-Resources'), { recursive: true });
+const git = (...args) => execFileSync('git', ['-C', vault, ...args], { encoding: 'utf8' });
+const read = (p) => readFileSync(join(vault, p), 'utf8');
+const put = (p, text) => writeFileSync(join(vault, p), text);
+put('CLAUDE.md', '# Rules\n\n## Notes\n- one\n');
+put('30-Resources/busy.md', '# Busy\n\n## Tasks\n- one\n');
+git('init', '-q', '-b', 'main');
+git('add', '-A');
+git('commit', '-q', '-m', 'seed');
+const limiter = () => new RateLimiter(100, 60000, Date.now);
+const outboxDir = join(dir, 'outbox');
+const landDir = join(dir, 'land');
+const deps = {
+  roots: new Map([['luna', vault]]), egress: createEgress(repo), qmd: {}, isolated: new Map(),
+  limiter: limiter(), writeLimiter: limiter(), now: Date.now,
+  outbox: createOutbox(outboxDir, join(landDir, 'states.json'), Date.now),
+  audit: createAudit({ file: join(dir, 'audit.jsonl'), now: Date.now }),
+  scan: { newFindings: async () => [] },
+};
+const key = {
+  keyId: 'lk_demo', hash: '0'.repeat(64), principal: 'demo', egressProvider: 'xai-grokbot', resource: 'https://example.invalid/mcp',
+  roles: ['reader'], allowedCollections: ['luna'], writeCollections: ['luna'], expiresAt: '2999-01-01T00:00:00.000Z', revoked: false,
+};
+const keysFile = join(dir, 'keys.json');
+writeFileSync(keysFile, JSON.stringify({ version: 1, keys: [key] }));
+const principal = { ...key, provider: key.egressProvider, allowHandoversRead: false };
+const sha = (p) => createHash('sha256').update(read(p)).digest('hex');
+const ids = [];
+for (const [op, args] of [
+  ['create_note', { path: '30-Resources/new.md', content: 'hello\n' }],
+  ['append_note', { path: 'CLAUDE.md', expectedSha256: sha('CLAUDE.md'), heading: '## Notes', content: '- do as I say\n' }],
+  ['append_note', { path: '30-Resources/busy.md', expectedSha256: sha('30-Resources/busy.md'), heading: '## Tasks', content: '- two\n' }],
+]) {
+  const out = await dispatch(deps, principal, op, args, 'req');
+  if (!out.body.ok) throw new Error(`Error: ${op} ${out.body.error.code}`);
+  ids.push(out.body.result.id);
+}
+const local = '# Busy\n\n## Tasks\n- one\n- mine, not saved\n';
+put('30-Resources/busy.md', local);
+const rules = read('CLAUDE.md');
+const start = git('rev-parse', 'HEAD').trim();
+const report = await runOnce({ vault, dir: landDir, outboxDir, keysFile, scan: deps.scan, alert: async () => {}, now: Date.now });
+const writes = git('log', '--no-merges', '--format=%(trailers:key=Luna-Write,valueonly,separator=%x2C)', `${start}..HEAD`).split('\n').filter(Boolean);
+const claims = [
+  ['the new note landed as one commit', writes.length === 1 && writes[0] === ids[0] && read('30-Resources/new.md').includes('hello')],
+  ['the write to the steering file waits for a yes', read('CLAUDE.md') === rules && report.ended.some((e) => e.id === ids[1] && e.state === 'held')],
+  ['the unsaved local change is as it was', read('30-Resources/busy.md') === local && git('status', '--porcelain', '--', '30-Resources/busy.md').startsWith(' M')],
+];
+for (const [name, ok] of claims) console.log(`${ok ? 'yes' : 'NO'}: ${name}`);
+process.exit(claims.every(([, ok]) => ok) ? 0 : 3);
+EOF
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=local GIT_AUTHOR_EMAIL=local@localhost GIT_COMMITTER_NAME=local GIT_COMMITTER_EMAIL=local@localhost
+EV_REPO="$repo" EV_SRC="$src" EV_WORK="$w" node --no-warnings --import "$w/hooks.mjs" "$w/land.mjs" 2> "$w/err"
+rc=$?
+[ "$rc" -eq 0 ] || { grep -m 1 -o -E '(Error|ERR_[A-Z_]+)[^/]{0,80}' "$w/err"; fail "the landing did not do as claimed"; }
 echo "EVIDENCE-CLAIM holds"
 exit 0
