@@ -154,11 +154,20 @@ release is declared (`jira release state <R>` prints a status other than
 - **A RULING is a `RULING <id> <req> …` line printed by `rm-run`** for a
   request you wrote. `REFUSED <req>: <why>` is an engine refusal: the request is
   closed, so fix the cause (a missing sector, an uncovered authority) and file it
-  again, which opens a new request id. The door rules or refuses; it never
-  holds a request. `REFUSED <req>: the judge returned no decision` and `HELD <req>: <why>`
-  are the parked judge's results (the first leaves the request claimed for the next
-  `rm-run`; `HELD` means nothing was ruled): a version-repair request
-  is set aside as held and leaves the queue, and any other request stays claimed. A held one
+  again, which opens a new request id. `REFUSED <req>: the judge returned no decision`
+  is the parked judge's result and leaves the request claimed for the next `rm-run`.
+  `HELD <req>: <why>` is the door's line: nothing was ruled, and the request stays
+  open. It comes when there is no live read, when a REVERSION's ticket was moved
+  elsewhere, and when a finished move could not be recorded. The first ends by itself,
+  the last with its cause. For a ticket moved elsewhere, withdraw the request with
+  `jira release withdraw` and file a new one from where the ticket is now;
+  `--chief-reason` works only on that new request, and places the ticket when Jira
+  shows no version besides the two the request names. A request into a version
+  that is not current still stays open while Jira shows that version alone, unless
+  a standing operator ruling already placed the ticket there and none holds it in
+  the old version (between two later versions that ruling must have made this very
+  move); then the run closes it and cites that ruling. A version-repair request
+  is set aside as held and leaves the queue, and any other request stays claimed. A held repair
   shows in the repair's held list until an operator record answers it or the
   key's Fix Version changes again, and then a repair run withdraws it; you can
   also withdraw it with `jira release withdraw`. `PENDING <id>` is a ruling Jira did not fully take. If
