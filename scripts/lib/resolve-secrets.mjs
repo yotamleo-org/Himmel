@@ -85,6 +85,11 @@ export function keyringUnlocked(root, env) {
   return /^keyring: unlocked$/m.test(stdout);
 }
 
+export function keyringState(root, env) {
+  const { stdout } = run(['status', '--root', root, 'HIMMEL_UI_LOGIN'], undefined, env);
+  return /^keyring: (\S+)$/m.exec(stdout)?.[1] ?? '';
+}
+
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */
 export function putSecret(root, name, value, env) {
   return run(['put', '--root', root, '--stdin', name], value, env).status === 0;
