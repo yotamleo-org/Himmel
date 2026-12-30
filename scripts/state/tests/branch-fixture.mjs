@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedStatusDb } from './status-fixture.mjs';
 
-const TREE_ROWS = fileURLToPath(new URL('../tree-rows.mjs', import.meta.url));
+const TREE_ROWS = new URL('../tree-rows.mjs', import.meta.url);
 
 // name, days since its last commit, seed state, pull request, owner thread
 export const BRANCHES = [
@@ -48,7 +48,9 @@ export function seedBranches(scratch, { fill = true, now = new Date() } = {}) {
   if (fill) {
     const seed = path.join(scratch, 'branch-seed.tsv');
     fs.writeFileSync(seed, `${lines.join('\n')}\n`);
-    execFileSync(process.execPath.endsWith('bun') ? 'node' : process.execPath, [TREE_ROWS, 'fill', seed, '--repo', repo], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+    // the writer itself, in a child so it sees this environment; the made-up rows need no secret scan, and a runner may lack the scanner
+    const fillIt = `import { readSeed, sync } from ${JSON.stringify(TREE_ROWS.href)}; sync({ repo: ${JSON.stringify(repo)}, seed: readSeed(${JSON.stringify(seed)}), key: 'PROJ', scan: () => {} });`;
+    execFileSync('node', ['--input-type=module', '-e', fillIt], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   }
   return seeded;
 }
