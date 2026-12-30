@@ -3,7 +3,7 @@
 // holder is not running, and only by the one taker that holds the reclaim guard for that lock.
 import { execFileSync } from 'node:child_process';
 import {
-  closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync,
+  closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync,
   readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 
@@ -13,7 +13,7 @@ const holderPid = (lock) => {
 const recordHolder = (lock, pid = process.pid) => {
   try { writeFileSync(`${lock}.pid`, `${pid}\n`, { mode: 0o600 }); } catch { }
 };
-function inspectPidFile(file, holder) {
+function inspectPidFile(file, { holder, restoreWrite = false } = {}) {
   const writing = holder !== undefined;
   let fd;
   try {
@@ -33,6 +33,8 @@ function inspectPidFile(file, holder) {
     if (writing) {
       ftruncateSync(fd);
       writeSync(fd, `${holder}\n`, 0);
+    } else if (restoreWrite && !(current.mode & 0o200)) {
+      fchmodSync(fd, (current.mode & 0o7777) | 0o200);
     }
     return { pid, stat: current };
   } catch (e) {
@@ -85,7 +87,7 @@ function removeSidecar(lock, spareForeignFile) {
 const lockId = (lock) => { const s = statSync(lock); return `${s.ino}-${Math.floor(s.mtimeMs)}`; };
 function saveHolder(lock, holder = process.pid, spareForeignFile) {
   if (!spareForeignFile) return recordHolder(lock, holder);
-  try { inspectPidFile(`${lock}.pid`, holder); } catch (e) { releaseDirLock(lock); throw e; }
+  try { inspectPidFile(`${lock}.pid`, { holder }); } catch (e) { releaseDirLock(lock); throw e; }
 }
 function takeGuard(stem, options) {
   const spent = [];
@@ -118,7 +120,8 @@ function reclaim(lock, options, onReclaim) {
     const unkeyed = `${lock}.reclaim`;
     const oldGuard = isCrashedLock(lockFacts(unkeyed, options), options.crashAfterS) ? [unkeyed] : [];
     if (lockId(lock) !== seen) return false;
-    if (!removeSidecar(lock, options.spareForeignFile)) return false;
+    if (options.spareForeignFile) inspectPidFile(`${lock}.pid`, { restoreWrite: true });
+    else removeSidecar(lock, false);
     rmdirSync(lock);
     onReclaim?.(f);
     removeGuards([...held.spent, ...oldGuard], options.spareForeignFile);

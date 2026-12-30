@@ -1683,7 +1683,7 @@ test('credit recovery distinguishes a reused PID from a live lock holder', () =>
   assert.match(readFileSync(pidFile, 'utf8'), new RegExp(`^(?!${process.pid}\\n)[1-9]\\d*\\n$`));
 });
 
-test('credit recovery replaces a read-only PID sidecar beside a stale lock', () => {
+test('credit recovery reuses a read-only PID sidecar beside a stale lock', () => {
   const { f, ledger } = layout();
   staleLock(ledger);
   const pidFile = `${ledger}.pid`;
@@ -1691,7 +1691,34 @@ test('credit recovery replaces a read-only PID sidecar beside a stale lock', () 
   chmodSync(pidFile, 0o400);
   assert.equal(f.call('status').verdict, 'PROCEED');
   assert.equal(existsSync(ledger), false);
+  assert.equal(statSync(pidFile).mode & 0o200, 0o200);
   assert.match(readFileSync(pidFile, 'utf8'), /^(?!99999999\n)[1-9]\d*\n$/);
+});
+
+test('credit recovery preserves a file moved into the ledger sidecar path while recovering a read-only PID', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const sidecar = `${ledger}.pid`;
+  writeFileSync(sidecar, '99999999\n');
+  chmodSync(sidecar, 0o400);
+  const record = at('other.json');
+  const contents = '{"existing":true}\n';
+  writeFileSync(record, contents);
+  const preload = at('replace.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const { fchmodSync, unlinkSync } = fs;
+const replace = () => fs.renameSync(${JSON.stringify(record)}, ${JSON.stringify(sidecar)});
+fs.fchmodSync = (fd, ...args) => { replace(); return fchmodSync(fd, ...args); };
+fs.unlinkSync = (path, ...args) => {
+  if (path === ${JSON.stringify(sidecar)}) replace();
+  return unlinkSync(path, ...args);
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(sidecar, 'utf8'), contents);
+  assert.equal(readFileSync(f.paths.state, 'utf8'), LEDGER);
+  assert.equal(JSON.parse(r.stdout).reason, 'lock-path-in-use');
 });
 
 import './api-affinity.test.mjs';
