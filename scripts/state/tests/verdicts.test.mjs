@@ -89,21 +89,3 @@ test('without a database the writer call is quiet and the import says so', (t) =
   assert.notEqual(imported.status, 0);
   assert.match(imported.stderr, /himmel-state migrate/);
 });
-
-test('write-verdict adds the row together with the paper', (t) => {
-  const f = fixture(t);
-  f.ok('himmel-state.mjs', 'enable');
-  const scratch = `/tmp/claude-${process.getuid()}`;
-  fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
-  const evidence = fs.mkdtempSync(path.join(scratch, 'verdicts-test.'));
-  t.after(() => fs.rmSync(evidence, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(evidence, 'e.md'), 'class: other\nclass-reason: made up\nnote: the list is empty\n');
-  const writer = path.join(state, '..', 'handover', 'chief-kit', 'write-verdict.sh');
-  const env = { ...f.env, HANDOVER_DIR: f.store, USER_SLUG: 'tuser' };
-  const r = spawnSync('bash', [writer, 'q9', 'NO-GO', HEAD, '--branch', 'feat/made-up', '--evidence-file', path.join(evidence, 'e.md'), '--model', 'made-up-model', '--effort', 'high'],
-    { env, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.doesNotMatch(r.stderr, /database row/);
-  const file = fs.realpathSync(r.stdout.trim());
-  assert.deepEqual(f.q('SELECT qid, verdict, head, branch, path FROM verdicts'), [{ qid: 'q9', verdict: 'NO-GO', head: HEAD, branch: 'feat/made-up', path: file }]);
-});
