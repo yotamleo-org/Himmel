@@ -398,11 +398,24 @@ go_branch_records() {
     }' 2>/dev/null || return 2
 }
 
+_go_branch_candidates() {
+    local nul
+    nul=$(set -o pipefail; printf '%s\n' "$1" | awk 'length' | tr '\n' '\0' | xargs -0 cat 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || nul=1
+    [ "$nul" -eq 0 ] || { printf '%s\n' "$1"; return 0; }
+    printf '%s\n' "$1" | want="branch: $2" LC_ALL=C awk 'length {
+        f = $0; n = 0; hit = 0
+        while ((r = (getline l < f)) > 0) { n++; gsub(/\r/, "", l); if (l == ENVIRON["want"]) hit = 1 }
+        close(f)
+        if (r < 0 || !n || hit) print f
+    }'
+}
+
 go_import_branch_nogos() (
     local files f snap hdr line q name dest target digest import_tmp="" mac
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
+    files=$(_go_branch_candidates "$files" "$3") || exit 2
     trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
     while IFS= read -r f; do
         [ -n "$f" ] || continue

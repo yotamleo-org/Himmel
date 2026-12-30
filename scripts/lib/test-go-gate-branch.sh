@@ -207,5 +207,49 @@ gone_after_count() (
 )
 many "$tmp/two" 2
 refuses gone_after_count
+narrow_store() {
+    local i
+    mkdir -p "$tmp/$1/mine"
+    # shellcheck disable=SC2016
+    put "$1" mine judge "$(printf '## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/narrow\n\nEvidence.' "$head")"
+    for ((i = 0; i < $2; i++)); do
+        mkdir -p "$tmp/$1/q$i"
+        printf '## Verdict\n\n**GO** x.\n\nbranch: feat/other\n\nEvidence.\n' > "$tmp/$1/q$i/j.md"
+    done
+}
+opened() (
+    eval "real_$(declare -f go_verdict_snapshot)"
+    # shellcheck disable=SC2329
+    go_verdict_snapshot() { echo x >> "$tmp/opened"; real_go_verdict_snapshot "$@"; }
+    : > "$tmp/opened"
+    go_import_branch_nogos "$1" 11 feat/narrow scope >/dev/null || exit 1
+    wc -l < "$tmp/opened"
+)
+narrow_store n2 2
+narrow_store n12 12
+few=$(opened "$tmp/n2")
+many_opened=$(opened "$tmp/n12")
+[ "$few" -eq "$many_opened" ]
+[ -f "$tmp/n12/mine/import-pr11-judge.md" ]
+refused_beside() {
+    local rc=0
+    go_import_branch_nogos "$tmp/n2" 12 feat/narrow scope "" "$1"$'\n'"$tmp/n2/mine/judge.md" 2>/dev/null || rc=$?
+    [ "$rc" = 2 ]
+}
+: > "$tmp/n2/q0/empty.md"
+refused_beside "$tmp/n2/q0/empty.md"
+printf '## Verdict\n\n**GO** x.\n\nbranch: feat/other\0\n' > "$tmp/n2/q0/nul.md"
+refused_beside "$tmp/n2/q0/nul.md"
+refused_beside "$tmp/n2/q0/gone.md"
+if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$tmp/n2/q1/j.md"
+    refused_beside "$tmp/n2/q1/j.md"
+    chmod 600 "$tmp/n2/q1/j.md"
+fi
+printf '## Verdict\r\n\r\n**GO** x.\r\n\r\nbranch: feat/a.b\r\n' > "$tmp/n2/q0/crlf.md"
+printf '## Verdict\n\n**GO** x.\n\nbran\rch: feat/a.b' > "$tmp/n2/q0/midcr.md"
+printf '## Verdict\n\n**GO** x.\n\nbranch: feat/axb\n' > "$tmp/n2/q0/near.md"
+kept=$(_go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n' feat/a.b)
+[ "$kept" = "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md" ]
 echo 'branch veto imported once and verified'
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
