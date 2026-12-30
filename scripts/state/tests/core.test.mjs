@@ -240,6 +240,7 @@ function buildAllKinds(db) {
       ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', leg: 'L', doc: '/d', record_present: 1 }, { ts: at(9) }),
       ev('ticket.proof_meta.set', 'PROJ-1', { needs_model_call: true }),
       ev('pr.go_step', 'PROJ-1', { number: 7, head_sha: 'a'.repeat(40), step: 'ready' }),
+      ev('version.count', 'v1.0.0', { version: 'v1.0.0', at: T0, came_in: 3, done: 1, open: 2 }),
       hold('r1', 10), hold('r2', 9), ev('ticket.hold-released', 'PROJ-1', { ticket: 'PROJ-1' }, { ts: at(11) }),
       { ...hold('r3', 12), subject: 'PROJ-2', body: { ticket: 'PROJ-2', kind: 'gate', reason: 'r3', owner: 'o', set_at: at(12), review_by: at(23), review_synthetic: 1, on: 'PROJ-1', thread: 't', until_date: '2026-12-02' } },
       ev('pr.seen', 'o/n#7', prRow('o/n', 7, 'proj-1-x', { head: 'a'.repeat(40) }), { ts: at(9, 5) }),
@@ -301,11 +302,11 @@ function buildAllKinds(db) {
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 39 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 40 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
-  assert.deepEqual([...kinds].sort(), [...KINDS, 'config.write', 'config.drift', 'config.ack'].sort());
+  assert.deepEqual([...kinds].sort(), [...KINDS, 'version.count', 'config.write', 'config.drift', 'config.ack'].sort());
   const dstRoot = newRoot();
   const dst = M.openWriter(dstRoot.dbPath, { create: true });
   dst.exec('BEGIN');
