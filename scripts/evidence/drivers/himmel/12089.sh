@@ -19,7 +19,7 @@ chmod 700 "$HOME/.config/himmel"
 (umask 077 && printf 'ab%.0s' {1..32} > "$HOME/.config/himmel/go-hmac.key") || setup "no fixture key"
 
 {
-    printf 'set -uo pipefail\nRESULT=0\nmark_fail() { RESULT=1; }\n'
+    printf 'set -uo pipefail\nRESULT=0\nmark_fail() { RESULT=1; }\npr_fetch() { return 1; }\n'
     printf 'SELF_DIR=%q\nanchor_primary() { printf %%s %q; }\n' "$root/scripts/handover/chief-kit" "$w/repo"
     printf 'PR=777 SHA=%s\n' "$(printf 'a%.0s' {1..40})"
     printf 'snapshot=%q\n' "[{\"headRefName\":\"$branch\"}]"
