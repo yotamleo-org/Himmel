@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Hermetic: uname, curl and brew are stubs, HOME is a scratch directory.
+# Promise: each platform installs from its own channel at a checked release tag, and an older copy that shadows the new one is reported.
 set -uo pipefail
 
 SUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-higgsfield.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/install-higgsfield-test.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$(dirname "$SUT")/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir install-higgsfield)" || exit 1
 trap 'rm -rf "$T"' EXIT
 FAIL=0
 check() { if [ "$2" = "$3" ]; then echo "  PASS: $1"; else echo "  FAIL: $1 (want '$2', got '$3')"; FAIL=1; fi; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # install-higgsfield.sh — install or upgrade the Higgsfield CLI for this user: Homebrew on macOS, upstream's install.sh at its release tag into ~/.local on Linux.
 # Usage: bash install-higgsfield.sh
+# standalone-cli: operator — first install on a machine; the nightly drift run upgrades it through scripts/upstreams.json
 set -uo pipefail
 
 # shellcheck source=../lib/prim.sh
