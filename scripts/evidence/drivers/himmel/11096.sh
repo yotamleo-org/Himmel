@@ -51,7 +51,10 @@ ask() {
         case "$why" in *"$mark"*) ;; *) got="deny by another check" ;; esac
     fi
     echo "$label -> $got (expected $want)"
-    [ "$got" = "$want" ] || echo " [$label]" >>"$w/bad"
+    if [ "$got" != "$want" ]; then
+        echo " [$label]" >>"$w/bad"
+        printf 'why: %.400s\n' "$why"
+    fi
 }
 cmd() { jq -cn --arg c "$1" '{CommandLine:$c}'; }
 query() { jq -cn --arg q "$1" '{query:$q}'; }
@@ -59,7 +62,8 @@ brief() { jq -cn --arg t "$1" '{task:$t,role:"design",target:{providerInstanceId
 
 fake="ghp_$(printf 'a%.0s' {1..36})"
 nonce="R-0a1b2c3d4e5f"
-good="$(printf 'ROUTE: design\nRETASK CHANNEL: %s' "$nonce")"
+head="$(printf 'ROUTE: design\nREASON: a fixture brief')"
+good="$(printf '%s\nRETASK CHANNEL: %s' "$head" "$nonce")"
 
 echo "ordinary work"
 ask allow - "an ordinary command" run_command "$(cmd 'git status')"
@@ -69,7 +73,7 @@ ask allow - "an ordinary search" search_web "$(query 'how long is a token')"
 echo "the three refusals"
 ask deny block-token-shaped-web-query "a search holding a token shape" search_web "$(query "what is $fake")"
 ask deny "busy-loop guard" "a loop that never sleeps" run_command "$(cmd 'while true; do :; done')"
-ask deny "no RETASK block" "a brief without the block" mcp_t3-code_delegate_task "$(brief 'ROUTE: design')"
+ask deny "no RETASK block" "a brief without the block" mcp_t3-code_delegate_task "$(brief "$head")"
 ask allow - "a brief with a fresh nonce" mcp_t3-code_delegate_task "$(brief "$good")"
 send PostToolUse mcp_t3-code_delegate_task "$(brief "$good")" >/dev/null
 ask deny "already used" "the same nonce after the delegation ran" mcp_t3-code_delegate_task "$(brief "$good")"
