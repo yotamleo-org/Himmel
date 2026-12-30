@@ -15,7 +15,7 @@ adopt="$repo_root/scripts/adopt.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/preflight-adopter.XXXXXX") || fail "cannot create the preflight fixture"
+work=$(mktemp -d) || fail "cannot create the preflight fixture"
 work=$(cd "$work" && pwd -P) || fail "cannot locate the preflight fixture"
 trap 'rm -rf "$work"' EXIT
 
