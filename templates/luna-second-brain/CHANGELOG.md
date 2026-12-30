@@ -8,11 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.172] — 2026-12-30
+## [0.4.174] — 2026-12-30
 
 ### Changed
 - The force-push and push-target checks find their own folder the same way whatever folder search path (CDPATH) the shell exports.
-- The push-guard suite skips its end-to-end part only when the connection to github.com fails; a refusal from the other side still runs it, and GitHub's own run never skips it.
+- The push-guard suite's end-to-end part keeps only the template's local hooks, so it needs no download and runs without a network, and it pushes with CDPATH exported.
 
 ## [0.4.171] — 2026-12-30
 

@@ -132,23 +132,18 @@ assert_has "A11 explains" "Direct push to 'main' is not allowed" "$out"
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"
-elif [ "${GITHUB_ACTIONS:-}" != true ] &&
-    grep -qE "Could not resolve (host|proxy)|Couldn't connect|Failed to connect|Connection timed out|Resolving timed out" \
-        <<< "$(GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/pre-commit/pre-commit-hooks HEAD 2>&1)"; then
-    echo "SKIP: Part B: github.com cannot be reached, so setup.sh cannot fetch the hooks"
 else
     VAULT="$TMP_ROOT/vault"
     REMOTE="$TMP_ROOT/remote.git"
     cp -R "$TEMPLATE_ROOT" "$VAULT"
+    { printf 'repos:\n'; sed -n '/^  - repo: local/,$p' "$TEMPLATE_ROOT/.pre-commit-config.yaml"; } > "$VAULT/.pre-commit-config.yaml"
     setup_out=$( cd "$VAULT" && bash scripts/setup.sh 2>&1 ); setup_rc=$?
     assert_eq "B setup.sh rc=0" "0" "$setup_rc"
     [ "$setup_rc" -eq 0 ] || echo "$setup_out" | tail -20
-    { printf 'repos:\n'; sed -n '/^  - repo: local/,$p' "$TEMPLATE_ROOT/.pre-commit-config.yaml"; } > "$VAULT/.pre-commit-config.yaml"
-    git -C "$VAULT" add .pre-commit-config.yaml
     git init -q --bare "$REMOTE"
     git -C "$VAULT" remote add origin "$REMOTE"
     rhead() { git --git-dir="$REMOTE" rev-parse --verify --quiet "refs/heads/$1" 2>/dev/null || echo none; }
-    push() { git -C "$VAULT" push "$@" 2>&1; }
+    push() { CDPATH=. git -C "$VAULT" push "$@" 2>&1; }
 
     if [ -f "$VAULT/.single-writer" ]; then pass "B vault has the .single-writer marker"; else fail "B vault has the .single-writer marker"; fi
     rc=0; out=$(push origin main) || rc=$?

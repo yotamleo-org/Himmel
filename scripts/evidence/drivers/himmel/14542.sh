@@ -26,7 +26,7 @@ step() {
 }
 
 results() {
-    local how="$1" commit message branch main why=no
+    local how="$1" commit message branch main why=no rewritten forced force_why=no
     proj="$w/$how/proj"
     local remote="$w/$how/remote.git"
     mkdir -p "$w/$how" || fail "fixture folders"
@@ -42,10 +42,13 @@ results() {
     step "$how" push -q "$remote" HEAD:refs/heads/feat/x; branch=$?
     step "$how" push -q "$remote" HEAD:refs/heads/main; main=$?
     grep -qF "Direct push to 'main' is not allowed" "$w/out" && why=yes
-    line="commit $commit, message $message, branch push $branch, main push $main, main named $why"
+    rewritten="$(git -C "$proj" commit-tree "HEAD^{tree}" -m "chore: [#1] rewritten")" || fail "fixture repository"
+    step "$how" push -q --force "$remote" "$rewritten:refs/heads/main"; forced=$?
+    grep -qF "Force-push to 'main' is not allowed" "$w/out" && force_why=yes
+    line="commit $commit, message $message, branch push $branch, main push $main, main named $why, forced push $forced, force named $force_why"
 }
 
-want="commit 0, message 1, branch push 0, main push 1, main named yes"
+want="commit 0, message 1, branch push 0, main push 1, main named yes, forced push 1, force named yes"
 results without
 plain="$line"
 results with

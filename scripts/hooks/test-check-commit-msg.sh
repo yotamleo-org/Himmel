@@ -356,20 +356,20 @@ mkdir -p "$R/rel/hooks" "$R/rel/lib"
 cp "$SCRIPT" "$R/rel/hooks/"
 cp "$HOOKS/../lib/load-dotenv.sh" "$HOOKS/../lib/project-mode.sh" "$R/rel/lib/"
 expect_rel() {
-  local name="$1" want="$2" message="$3" rc=0 out
+  local name="$1" want="$2" message="$3" says="${4:-}" rc=0 out
   printf '%s\n' "$message" > "$MSG"
   out=$( ( cd "$R" && env -u TICKET_ID_REQUIRED -u TICKET_ID_PATTERN \
       -u TICKET_ID_EXEMPT_AUTHORS -u TICKET_ID_AUTHOR -u TICKET_ID_TRUSTED_AUTHOR -u JIRA_PROJECT_KEY \
       CDPATH=. bash rel/hooks/check-commit-msg.sh "$MSG" ) 2>&1 ) || rc=$?
   case "$rc:$out" in
     *project-mode.sh*) ;;
-    "$want":*) printf '  PASS  %s\n' "$name"; return 0 ;;
+    "$want":*"$says"*) printf '  PASS  %s\n' "$name"; return 0 ;;
   esac
   printf '  FAIL  %s (rc=%s, want %s, output: %s)\n' "$name" "$rc" "$want" "$out"
   failures=$((failures + 1))
 }
 expect_rel "relative call, CDPATH exported, a ticketed message passes" 0 "chore: [#12] wire the thing"
-expect_rel "relative call, CDPATH exported, a ticketless message is refused for the ticket" 1 "chore: no ticket id here"
+expect_rel "relative call, CDPATH exported, a ticketless message is refused for the ticket" 1 "chore: no ticket id here" "no ticket reference matched"
 
 expect_flag_rc() {
   local name="$1" want="$2" message="$3"
