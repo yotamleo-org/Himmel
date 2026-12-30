@@ -269,29 +269,6 @@ test("after a locked store, a later read that fails still says the store was not
   expect(failed.headers.get("x-himmel-key-store")).toBe("unread");
 });
 
-test("an answer to a caller who is not signed in says nothing about the key store", async () => {
-  const b = boot();
-  const signed = await b.get("/api/projects");
-  expect(signed.headers.get("x-himmel-key-store")).toBe("read");
-  const origin = new URL(signed.url).origin;
-  const open = await fetch(`${origin}/api/login`, { method: "POST", body: "{}", headers: { Origin: origin, "Content-Type": "application/json" } });
-  expect(open.headers.get("x-himmel-key-store")).toBeNull();
-});
-
-storing("a slow older read does not undo what a newer read said about the key store", async () => {
-  let t = Date.now();
-  const b = boot(() => t);
-  const { previewId } = await (await b.preview()).json() as { previewId: string };
-  t += 6_000;
-  b.h.slow("6");
-  expect((await b.get("/api/projects")).status).toBe(200);
-  await until(() => !existsSync(`${b.k.store}.slow`));
-  writeFileSync(`${b.k.store}.locked`, "");
-  expect((await b.run(previewId)).status).toBe(200);
-  await sleep(7_000);
-  expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
-});
-
 for (const file of ["public/app.js", "agui-web/src/main.tsx"]) {
   test(`${file}: the unread notice stays when a later answer says the store was read`, async () => {
     const src = readFileSync(join(import.meta.dir, "..", file), "utf8");
@@ -497,4 +474,27 @@ storing("a brief that starts with data: has a stored value masked on a line that
   expect(text).toContain("a first line");
   expect(text).toContain(MASK);
   expect(text).not.toContain(SECRET);
+});
+
+test("an answer to a caller who is not signed in says nothing about the key store", async () => {
+  const b = boot();
+  const signed = await b.get("/api/projects");
+  expect(signed.headers.get("x-himmel-key-store")).toBe("read");
+  const origin = new URL(signed.url).origin;
+  const open = await fetch(`${origin}/api/login`, { method: "POST", body: "{}", headers: { Origin: origin, "Content-Type": "application/json" } });
+  expect(open.headers.get("x-himmel-key-store")).toBeNull();
+});
+
+storing("a slow older read does not undo what a newer read said about the key store", async () => {
+  let t = Date.now();
+  const b = boot(() => t);
+  const { previewId } = await (await b.preview()).json() as { previewId: string };
+  t += 6_000;
+  b.h.slow("6");
+  expect((await b.get("/api/projects")).status).toBe(200);
+  await until(() => !existsSync(`${b.k.store}.slow`));
+  writeFileSync(`${b.k.store}.locked`, "");
+  expect((await b.run(previewId)).status).toBe(200);
+  await sleep(7_000);
+  expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
 });
