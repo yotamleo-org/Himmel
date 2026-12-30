@@ -69,7 +69,7 @@ fixture() {
 snapshot() { ( cd "$X" && find home proj ! -type d -exec cksum {} + | LC_ALL=C sort -k3 && find home proj -type d | LC_ALL=C sort ); }
 install() {
   local scope="$1" ver="$2"; shift 2
-  ( cd "$X/proj" && STUB_VERSION="$ver" "${noclaude[@]}" node "$wizard" install --scope "$scope" "$@" </dev/null ) > "$work/install.log" 2>&1
+  ( cd "$X/proj" && STUB_VERSION="$ver" "${noclaude[@]}" node "$wizard" install --scope "$scope" --without-search "$@" </dev/null ) > "$work/install.log" 2>&1
 }
 
 lacks() { grep -q "$1" "$work/install.log"; [ $? -eq 1 ] && [ -s "$work/install.log" ]; }
