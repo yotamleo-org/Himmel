@@ -44,7 +44,6 @@ register-state.sh
 graph-choices-cadence.sh
 cadence-alert.sh
 api-credit-state.mjs
-bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh
 unwire-pretooluse-hooks.sh

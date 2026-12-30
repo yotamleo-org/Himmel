@@ -2070,7 +2070,7 @@ test('report pass: R5 — a refused call names the report calls after the base d
       assertRefusedWithReportLine(fx, res, call.tool_name);
       assert.ok(res.stderr.indexOf('DENY ') < res.stderr.indexOf(D5_LEAD), res.stderr);
       assert.ok(res.stderr.includes(`bash ${appendScript(fx)} '${fx.doc}' 'BLOCKED — `), res.stderr);
-      assert.ok(res.stderr.includes('bypass queue'), res.stderr);
+      assert.ok(res.stderr.includes('ask your chief to start you again'), res.stderr);
     }
   });
 });

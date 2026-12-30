@@ -576,9 +576,8 @@ The update refreshes four services itself, so there is no manual follow-up:
   terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
   warns in yellow and prints that exact command. A failed `sudo` is a
   `failed` row and a warning, not a failed update.
-- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
-  service manager whenever its script changed, as before; a failed restart is
-  a red `failed` row.
+- **old start service**. An update stops and removes `himmel-bypass-launchd.service`
+  (on a Mac its LaunchAgent) where an earlier version installed it: himmel no longer has the program it ran.
 - **memory watcher** (`--only cgroup_watch`, Linux with systemd only). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
@@ -935,7 +934,7 @@ unconditional rather than drift-driven:
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last

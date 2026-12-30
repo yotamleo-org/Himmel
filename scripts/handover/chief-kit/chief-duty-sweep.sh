@@ -674,15 +674,6 @@ if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
     fi
 fi
 
-launcher_note() {
-    local cause
-    if [ -e "$bucket/bypass-queue/.hold" ]; then
-        cause=$(sed -n 's/^cause=//p' "$bucket/bypass-queue/.hold" 2>/dev/null | head -n 1)  # swallow-ok: an unreadable hold file still names the hold, without its cause
-        printf '; bypass launcher STALE hold (%s)' "$cause"
-    elif [ -e "$bucket/bypass-queue/stop" ]; then
-        printf '; bypass launcher stop file'
-    fi
-}
 held=""; held_ok=0
 if held=$(bash "$HERE/orphan-pr-check.sh" --held --doc "$doc" 2>/dev/null); then held_ok=1; else unread "holds"; fi  # swallow-ok: a failed hold read is named as unread
 
@@ -728,9 +719,9 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             else
                 case "$omark" in
                     WRAPPED|HALTED|MERGED)
-                        blocker="owner ended ($omark) with the PR open$(launcher_note)" ;;
+                        blocker="owner ended ($omark) with the PR open" ;;
                     PARKED-*)
-                        blocker="owner parked ($omark)$(launcher_note)" ;;
+                        blocker="owner parked ($omark)" ;;
                     *)
                         if printf '%s' "$lb" | grep -qi 'operator'; then blocker="an operator ask"
                         elif [ "$omark" = LIVE ]; then blocker="worker idle (last marker LIVE)"

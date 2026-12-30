@@ -352,9 +352,8 @@ template_version: 3
 >    quoting 1418 and giving its reason; the chief never skips the file.
 >    **A billed call the auto-mode classifier refuses** (`HIMMEL_BILLED_OK=1`) can never be approved
 >    from the phone: wrap at once with a resume brief and send your chief its absolute path with the
->    refused line, never a paste line for the operator. The chief files it with
->    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
->    (`docs/internals/bypass-launch-route.md`). A refused API-lane call without that flag may already
+>    refused line, never a paste line for the operator. Only the operator
+>    can run a billed command, in a terminal of their own. A refused API-lane call without that flag may already
 >    have a phone card pending: tell your chief and file no second ask.
 >    **Nothing is filed on a repo we do not own before a duplicate search.** Run
 >    `bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>"`,

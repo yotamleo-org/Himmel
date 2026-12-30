@@ -53,7 +53,7 @@ row "TR3: a demoted trust-owned suite is a miss" 1 \
 
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
 
-demote scripts/testing/test-mock-consult-sandbox.sh "$tmp/skipped.tsv"
+demote scripts/testing/test-mock-hook-smoke.sh "$tmp/skipped.tsv"
 row "TR5a: a demoted standing-skip suite still replays clean" 0 "tier-replay: PASS" --tiers "$tmp/skipped.tsv"
 floor5=$(floor "$tmp/out")
 if [ -n "$floor1" ] && [ "$floor5" = "$((floor1 - 1))" ]; then

@@ -719,10 +719,6 @@ world
 printf '[{"id":13,"name":"CI","event":"pull_request","status":"in_progress","conclusion":null,"created_at":"2026-11-25T10:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
 stall_pair 61
 has "stalled-pr: a CI run in progress names CI" "waiting on CI running" "$OUT"
-world; set_tail "- 10:05 PARKED-USAGE — weekly budget"
-mkdir -p "$B/bypass-queue"; printf 'cause=HEAD changed\n' > "$B/bypass-queue/.hold"
-stall_pair 61
-has "stalled-pr: a parked owner with a STALE bypass hold names the launcher" "bypass launcher STALE hold" "$OUT"
 world
 printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 stall_pair 61

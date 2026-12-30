@@ -274,7 +274,7 @@ Partial merge `owed → proof by YYYY-MM-DD` steps preserve the actual proof act
 without storing a deadline, list as executable proof rows, and leave the ticket To Do, except
 that a ticket already `In Progress` stays `In Progress` while the owner is `proof by`
 (`ticket-status.sh`, rule D5d). Chief
-steps use the closed list `sign the spec` (or run `sign-launch.sh launch --keys <KEY>`), `sign the GO`, `sign the release`,
+steps use the closed list `sign the spec`, `sign the GO`, `sign the release`,
 `signature`, `chief signature`, `release operator step`, or `station step a worker
 is refused`. Code remains `Remaining:` work. Operator staging stays operator-owned.
 

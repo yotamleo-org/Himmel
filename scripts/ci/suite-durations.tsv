@@ -1428,7 +1428,6 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 scripts/hooks/test-block-subagent-release-operator.sh	1
 scripts/hooks/test-read-clamp-failure.sh	1
 scripts/hooks/test-record-read-clamp.sh	6
-scripts/station-ops/test-bypass-launchd.sh	241
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
 marketplace/plugins/obsidian-triage/tests/test-feed-clip.sh	14
@@ -1469,7 +1468,6 @@ scripts/handover/chief-kit/test-waiting-ask-drift.sh	1
 scripts/handover/chief-kit/test-worktrees-parallel.sh	18
 scripts/handover/chief/test-chief-digest.sh	20
 scripts/handover/test-hop-brief.sh	8
-scripts/himmelctl/test/test-himmelctl-bypass.sh	1
 scripts/himmelctl/test/test-himmelctl-projects.sh	134
 scripts/himmelctl/test/test-jira-token-probe.sh	14
 scripts/hooks/test-antigravity-adapter-e2e.sh	405
@@ -1496,7 +1494,6 @@ scripts/luna/test-clip-relevance-cadence.sh	2
 scripts/luna/test-clip-relevance-collect.sh	1
 scripts/luna/test-post-merge-refresh.sh	56
 scripts/remote-setup/test-remote-setup-guide.sh	2
-scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0
 scripts/t3/test-provider-instances.sh	106
 scripts/t3/test-relay-bind.sh	161
@@ -1640,7 +1637,6 @@ scripts/state/test-state-core.sh	18
 scripts/state/test-state-ingest.sh	68
 scripts/state/test-state-observe-foreground.sh	17
 scripts/state/test-state-shadow.sh	115
-scripts/station-ops/test-bypass-secret-sync.sh	24
 scripts/station-ops/test-periodic-state.sh	33
 scripts/station-ops/test-policy-parity.sh	225
 scripts/t3/test-antigravity-profiles.sh	82

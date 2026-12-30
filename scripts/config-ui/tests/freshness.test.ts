@@ -328,7 +328,6 @@ test("renderHealth shows the update banner only while a component is stale", asy
   const on = renderHealth(null, { freshness: fr(true) });
   expect(on).toContain('data-act="rebuild-stale"');
   expect(on).toContain("Rebuild needed for Config UI.");
-  expect(on).toContain("bypass launcher");
   expect(on).toContain("update plugins");
   expect(renderHealth(null, { freshness: fr(false) })).not.toContain("rebuild-stale");
 });

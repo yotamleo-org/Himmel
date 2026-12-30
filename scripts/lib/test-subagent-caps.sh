@@ -14,7 +14,6 @@ export HEADED_ARM_CPUSLICE=off
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 LIB="$HERE/subagent-caps.sh"
-LAUNCHER="$ROOT/scripts/lanes/worker-claude-launcher.sh"
 
 . "$HERE/fixture-tempdir.sh" || exit 1
 TMP=$(fixture_mktemp_dir) || exit 1
@@ -82,37 +81,6 @@ got=$(env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_
 check "helper: subagent_caps_export exports 2 and 20" "$got" "2 20"
 
 echo ""
-echo "=== 2. worker-claude-launcher.sh ==="
-STUB="$TMP/claude-stub"
-cat > "$STUB" <<'EOF'
-#!/usr/bin/env bash
-env | grep -E '^(CLAUDE_CODE_MAX_|TMPDIR=|CLAUDE_CODE_TMPDIR=)' > "$STUB_OUT.env"
-printf '%s\n' "$@" > "$STUB_OUT.argv"
-EOF
-chmod 755 "$STUB"
-run_launcher() {
-    local out="$1"; shift
-    env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
-        -u WORKER_SESSION_PROFILE_SETTINGS -u WORKER_SESSION_PROFILE_PREFACE -u WORKER_SESSION_PROFILE_MCP_CONFIG \
-        -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES -u WORKER_SESSION_PROFILE_READINESS -u WORKER_SESSION_RENDER_ARGV \
-        -u WORKER_SESSION_ID -u WORKER_SESSION_REMOTE_CONTROL \
-        WORKER_SESSION_CLAUDE_BIN="$STUB" STUB_OUT="$out" bash "$LAUNCHER" "$@"
-}
-run_launcher "$TMP/w1" --model claude-sonnet-5-5 --autocompact auto -n W1 "load doc and continue"
-w1env="$(cat "$TMP/w1.env" 2>/dev/null)"
-has "worker: the session gets the spawn depth" "$w1env" "$DEPTH"
-has "worker: the session gets the concurrency cap" "$w1env" "$CONC"
-has "worker: the session's TMPDIR is under the temp root" "$w1env" "$SESS"
-has "worker: the session keeps claude's own scratch in /tmp" "$w1env" "$CCTMP"
-check "worker: a Sonnet argv reaches claude unchanged" "$(tr '\n' ' ' < "$TMP/w1.argv")" "--model claude-sonnet-5-5 --autocompact auto -n W1 load doc and continue "
-run_launcher "$TMP/w2" --model haiku --autocompact auto -n W2 "load doc and continue"
-check "worker: a Haiku argv reaches claude unchanged (G8: no Agent withdrawal)" \
-    "$(tr '\n' ' ' < "$TMP/w2.argv")" "--model haiku --autocompact auto -n W2 load doc and continue "
-has "worker: the Haiku session gets the caps too" "$(cat "$TMP/w2.env" 2>/dev/null)" "$DEPTH"
-run_launcher "$TMP/w3" --model claude-haiku-5-5 -n W3 "load doc and continue"
-lacks "worker: the full Haiku id keeps the Agent tool" "$(tr '\n' ' ' < "$TMP/w3.argv")" "--disallowedTools"
-
-echo ""
 echo "=== 5. every launch env line in a launch site carries the caps ==="
 site_check() {
     grep -q 'lib/subagent-caps\.sh' "$1" || { echo "no source of lib/subagent-caps.sh"; return 1; }
@@ -134,8 +102,6 @@ for s in $SITES; do
     why="$(site_check "$ROOT/$s")"; src=$?
     check "sites: $s sets the caps on every launch env line${why:+ ($why)}" "$src" "0"
 done
-lw="$(cat "$LAUNCHER")"
-has "sites: worker-claude-launcher.sh sources the helper" "$lw" 'subagent-caps.sh'
 FX="$TMP/fixture-site.sh"
 printf '#!/usr/bin/env bash\nenv -u CLAUDE_PID CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude -n x "load doc"\n' > "$FX"
 site_check "$FX" > /dev/null; check "sites: a fixture launch site without the helper FAILS the check" "$?" "1"

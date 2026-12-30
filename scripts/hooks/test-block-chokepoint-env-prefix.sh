@@ -104,11 +104,6 @@ assert_deny "USAGE_LIFT_FILE= on usage-preflight.sh" "$(j "USAGE_LIFT_FILE=/tmp/
 assert_deny "HIMMEL_FLEET_CAP= on usage-preflight.sh" "$(j "HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh")"
 assert_deny "HIMMEL_POLICY_FOLLOWS_HOME= on usage-preflight.sh" "$(j "HIMMEL_POLICY_FOLLOWS_HOME=1 HOME=/tmp/h bash scripts/lib/usage-preflight.sh")"
 
-assert_deny "HEADED_ARM_WORKER_PREFLIGHT= on headed-arm-worker.sh" "$(j "HEADED_ARM_WORKER_PREFLIGHT=/tmp/p.sh bash scripts/handover/chief-kit/headed-arm-worker.sh --dry-run")"
-assert_deny "HEADED_ARM_ALLOW_TICKET_DUP= on headed-arm-worker.sh" "$(j "HEADED_ARM_ALLOW_TICKET_DUP=1 bash scripts/handover/chief-kit/headed-arm-worker.sh --dry-run")"
-assert_deny "HIMMEL_FLEET_CAP= on headed-arm-worker.sh"            "$(j "HIMMEL_FLEET_CAP=99 bash scripts/handover/chief-kit/headed-arm-worker.sh --dry-run")"
-assert_deny "HIMMEL_POLICY_FOLLOWS_HOME= on headed-arm-worker.sh"  "$(j "HIMMEL_POLICY_FOLLOWS_HOME=1 HOME=/tmp/h bash scripts/handover/chief-kit/headed-arm-worker.sh --dry-run")"
-assert_deny "UNGUARDED_LAUNCH_OK= on headed-arm-worker.sh by absolute path" "$(j "UNGUARDED_LAUNCH_OK=1 bash $REPO_ROOT/scripts/handover/chief-kit/headed-arm-worker.sh x")"
 
 assert_deny "env wrapper on $MERGE_ON_GREEN"            "$(j "env ${MOG_VAR}=x bash $MERGE_ON_GREEN")"
 assert_deny "env -u PATH wrapper (flag consumes value)" "$(j "env -u PATH ${MOG_VAR}=x bash $MERGE_ON_GREEN")"

@@ -5,8 +5,6 @@
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/ci/test-dev-contract.sh scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
-^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
-^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
 # a package without a test command of its own
 ^marketplace/plugins/(obsidian-triage/tools|telegram-himmel)$	no-test-command
 ^scripts/(config-ui/agui-web|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command

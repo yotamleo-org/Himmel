@@ -66,5 +66,4 @@ jobs:
             scripts/lib/test-worktree-ceiling.sh
             scripts/state/test-state-core.sh
             scripts/state/test-state-ingest.sh
-            scripts/station-ops/test-bypass-launchd.sh
         run: bash scripts/ci/run-tree-invariant-suites.sh

@@ -1397,8 +1397,7 @@ CFG="$HOME/.himmel/config.json"
 for p in LC DC SC; do
     case "$p" in SC) kind=send ;; *) kind=launch ;; esac
     printf '{"t3":{"maintainer_hooks_require_telegram":true}}\n' > "$CFG"
-    run_as chief "C7: the flag true refuses the chief ($p)" 2 "kind=t3-maintainer-$kind" "${!p}"
-    [ "$p" != LC ] || run_as chief "C7: the refusal names the --check pre-check" 2 'bypass-launchd.sh --check --request' "${!p}"
+    run_as chief "C7: the flag true refuses the chief ($p)" 2 "Only the operator can open it again" "${!p}"
     run_as worker "C7: the flag does not change a non-chief verdict ($p)" 2 'maintainer' "${!p}"
     for open in '{"t3":{"maintainer_hooks_require_telegram":false}}' '{"t3":{"maintainer_hooks_require_telegram":null}}' '{"t3":{}}' '{"other":1}' '{"t3":null}'; do
         printf '%s\n' "$open" > "$CFG"

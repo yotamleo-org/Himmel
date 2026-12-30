@@ -614,14 +614,6 @@ environment; the switch passes to successor chiefs through the environment.
   (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
   (`WARN: tab launch`), on
   macOS, for chief launches, and when `HIMMEL_CONSOLE_NAME` is unset.
-- A bypass-granted launch from the bypass launch service (or its hand-started
-  daemon) joins an existing host window as a tab, with the granted
-  flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
-  creates the host window: with none open it opens a window of its own, which
-  is never recorded and never adopted by a later launch or chief.
-  `himmelctl bypass on` records tabs for the service by default; run it with
-  `HIMMEL_WORKER_SESSION_TABS=0` to record none, and the service's launches then
-  open windows of their own.
 - The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
   `HIMMEL-` windows matching it.
 - Limits: the tick's dead-window sweep does not close a host window. A host

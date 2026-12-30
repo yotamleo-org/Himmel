@@ -126,7 +126,6 @@ scripts/release/test-audience.sh	run	1
 scripts/setup/test-worktree-plugin-install-lint.sh	long	44	over 5 seconds
 scripts/state/test-state-core.sh	long	14	over 5 seconds
 scripts/state/test-state-ingest.sh	long	57	over 5 seconds
-scripts/station-ops/test-bypass-launchd.sh	long	366	over 5 seconds
 scripts/t3/test-antigravity-design-manifest.sh	run	0
 scripts/t3/test-message-channels.sh	run	0
 scripts/telegram/test-message-classes.sh	long	34	over 5 seconds

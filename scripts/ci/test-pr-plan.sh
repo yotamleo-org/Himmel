@@ -227,7 +227,7 @@ tests_under() {
 }
 EF="$SB/entries.txt"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh scripts/testing/test-claude-mock-turn.sh \
-  scripts/testing/test-mock-consult-sandbox.sh scripts/testing/test-mock-hook-smoke.sh \
+  scripts/testing/test-mock-hook-smoke.sh \
   scripts/testing/test-mock-hook-live-turn.sh > "$EF"
 printf '%s\n' scripts/hooks/check-guardrail-matrices.sh > "$EF"
 audit_case A2 guardrail_matrices "$EF"

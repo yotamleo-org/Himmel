@@ -199,7 +199,7 @@ report` and check for non-zero rows and a PROVEN collection line.
 
 `switches [--json]` lists the on/off switches in one place: cron jobs, the two
 code map pause markers, workflow guards, policy values, the write holds, merge
-stops, the CI runner, the bypass launcher and the stop files. Each row has an
+stops, the CI runner and the stop files. Each row has an
 id, a state, since when, the reason, the owner (chief or operator), where it
 lives and the way back. A guard row shows the configured value only.
 
