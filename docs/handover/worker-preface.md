@@ -91,8 +91,6 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. Never retry a denied `gh pr create` /
   `gh pr comment` / `git push` verbatim; `[Out-of-Place Publication]`: no retry. [prose]
-- A "running low on memory" task kill is unproven: read `/proc/pressure/memory` and
-  cgroup `memory.events`; all-zero → run the suite foreground, `BLOCKED` with numbers. [prose]
 - **Never pipe into a gate script.** [enforced: block-tail-pipe-on-gates]
 - **Never bare `git stash`.** [enforced: block-git-stash]
 - **A station is never load tested**: use a stubbed clock, a simulated slow tick or CI. [prose]
@@ -109,7 +107,8 @@ else the layer `worker-sections/shell-and-tests.md` names.
 Failing-first, pasted, only for a bug fix, a guard row or a scan.
 `bash scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each suite local or CI. Run the local ones,
 each as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`. Destructive or load commands: test VM only.
-Restore, sandbox and replay rules: same page.
+Nobody plans a sign-in on a test machine, of whatever service, and nobody asks the operator for one. Model tests there use the one OpenRouter test key (InstaBox key store, `--model-key`; never in a guest, never read). [prose]
+Restore, sandbox, replay and "running low on memory" (`/proc/pressure/memory`, `memory.events`) rules: same page.
 
 ## Shipping
 
@@ -171,9 +170,8 @@ subtree clean** with
 `CLOSABLE:` line; on `WITHHELD:` TaskStop only what it lists as still running,
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
-**Session size.** Nothing of ours compacts, stops or restarts you for your
-context fill: your session compacts at your provider's own summary point. See
-`worker-sections/context-guard.md`.
+**Session size.** Nothing of ours compacts, stops or restarts you for
+context fill: `worker-sections/context-guard.md`.
 
 ## How your turns end
 

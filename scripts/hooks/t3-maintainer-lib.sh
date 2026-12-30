@@ -126,11 +126,11 @@ def send_rule(con, key):
         to = next((holders[tid] for tid in above(key) if tid in holders), to)
         if to["id"] == sender:
             to = None
-    reason, fenced = None, False
+    reason = None
     for line in (args.get("message") or "").split("\n"):
-        if re.match(r" {0,3}(```|~~~)", line):
-            fenced = not fenced
-        elif not fenced and line.startswith("REASON:") and len(line[7:].strip()) >= 10:
+        if re.match(r"[\s*+\-0-9.)]*(?:```|~~~)", line):
+            break
+        if line.startswith("REASON:") and len(line[7:].strip()) >= 10:
             reason = line[7:].strip()
             break
     return {"rule": rule, "title": me["title"], "epoch": epoch, "now": now, "silent_minutes": silent, "waiting": waiting, "to": to, "reason": reason}
@@ -458,13 +458,21 @@ def ruled(bucket, number, key):
     if live[number].get("kind") == "disposition" and set(tickets) <= closed:
         return False
     return key in tickets
+def when(r):
+    return r["ts"] if "." in r["ts"] else r["ts"][:-1] + ".000Z"
 def operator_only(ticket, at, marks):
     own = [m for m in marks if ticket in m.get("keys", [])]
-    station = [m for m in marks if "keys" not in m and m["ts"] <= at]
+    station = [m for m in marks if "keys" not in m and when(m) <= at]
     return any(m.get("signer") != "chief" for m in own[-1:] + station[-1:])
+def is_declared(folder):
+    try:
+        names = os.listdir(folder)
+    except NotADirectoryError:
+        return False
+    return "release.json" in names and bool(os.stat(folder + "/release.json"))
 def signed(bucket, work, key):
     root = bucket + "/release/"
-    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if os.path.exists(root + d + "/release.json")}
+    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if is_declared(root + d)}
     named = [r for r in declared[work[2:work.rindex("-")]] if r["id"] == work]
     every = [r for d in declared.values() for r in d]
     if len(named) != 1 or any(r.get("supersedes") == work for r in every):
@@ -476,12 +484,12 @@ def signed(bucket, work, key):
         return False
     if r["plan_path"] is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
         return False
-    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=lambda m: m["ts"])
+    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=when)
     by_operator = r.get("operator_keys", []) if r.get("signer") == "operator" else []
     tickets = set(r["keys"]) - set(by_operator)
     if r.get("signer") != "operator":
         tickets |= {k for m in marks for k in m.get("keys", [])}
-    held = sorted(k for k in tickets if operator_only(k, r["ts"], marks))
+    held = sorted(k for k in tickets if operator_only(k, when(r), marks))
     print("".join(held[:1]))
     return not held
 def work(bucket, name, key):
