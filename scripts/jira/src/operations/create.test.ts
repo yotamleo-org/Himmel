@@ -98,7 +98,7 @@ describe('runCreate', () => {
   });
 
   it('check mode runs every check and writes nothing', async () => {
-    await expect(runCreate(task(), { check: true })).resolves.toEqual({ disposition: 'checked', backlog: true });
+    await expect(runCreate(task(), { check: true })).resolves.toEqual({ disposition: 'checked' });
     expect(mutations()).toEqual([]);
   });
 
