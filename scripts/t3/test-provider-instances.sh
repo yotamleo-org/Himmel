@@ -2045,7 +2045,7 @@ RT="$T/retired"; mkdir -p "$RT"
 rt_seed() {
     jq -n '{providerInstances:{
         "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,usageAccess:"allowed",config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
-        "claudeAgent_worker-docs":{driver:"claudeAgent",enabled:true,usageAccess:"other",config:{launchArgs:"--settings /x/0123456789ab/worker-docs.json"}},
+        "claudeAgent_worker-docs":{driver:"claudeAgent",enabled:true,usageAccess:"denied",config:{launchArgs:"--settings /x/0123456789ab/worker-docs.json"}},
         "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
         "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
         "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},

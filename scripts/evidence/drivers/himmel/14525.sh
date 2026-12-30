@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: of an entry for every profile, an update removes exactly the three folded Claude ones and nine unused Antigravity ones; the open-thread list answers; the folds add no right
+# evidence: of an entry for every profile, an update removes exactly the four folded Claude ones and nine unused Antigravity ones; the open-thread list answers; the folds add no right
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::[ "${pair%%:*}" != codex ] || continue
 # not-shown: T3's own database, a scratch one stands in; what the installed plugins bring, every plugin here is an empty folder (https://github.com/yotamleo-org/Himmel)
