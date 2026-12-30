@@ -36,8 +36,8 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-JOBS="ci-quick lint lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites security-scan shell-unit-shard guard-corpus-full"
-PRIVILEGED="ci-quick shell-unit-shard guard-corpus-full"
+JOBS="ci-quick lint lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites security-scan shell-unit-shard"
+PRIVILEGED="ci-quick shell-unit-shard"
 SELF_HOSTED="shell-unit-shard"
 FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'"
 ROUTES=" || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on'"
@@ -262,8 +262,8 @@ while IFS= read -r -d $'\036' step; do
   else
     bad "K10 namespace step $n is red although a sandbox opens"
   fi
-done < <(k10_steps "$CI_YML")
-if [ "$n" -eq 4 ]; then ok "K10 ci.yml has the four namespace steps"; else bad "K10 ci.yml has $n namespace steps, not 4"; fi
+done < <(k10_steps "$CI_YML"; k10_steps "$WF_DIR/proofs-nightly.yml")
+if [ "$n" -eq 4 ]; then ok "K10 ci.yml and proofs-nightly.yml have the four namespace steps"; else bad "K10 ci.yml and proofs-nightly.yml have $n namespace steps, not 4"; fi
 rm -rf "$k10_tmp"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
