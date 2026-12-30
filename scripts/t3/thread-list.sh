@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+echo broken by this change; exit 7
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
 # Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --open <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite; --open prints {"instances":{"<provider instance>":["<title> (<threadId>)"]}}, the threads of any project that are not settled)
