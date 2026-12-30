@@ -30,6 +30,7 @@ cat >"$KBIN/secret-tool" <<'STUB'
 #!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$KR_LOG"
 if [ "$1" = store ]; then cat >/dev/null; exit 0; fi
+[ "$1" != search ] || exit 0
 exit 1
 STUB
 cat >"$KBIN/busctl" <<'STUB'

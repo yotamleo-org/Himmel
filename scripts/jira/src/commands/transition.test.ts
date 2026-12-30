@@ -123,6 +123,27 @@ async function run(...args: string[]) {
 
 const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
 
+describe('Done evidence for a ticket that runs', () => {
+  const doc = (text: string) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+  it('refuses before writing, then posts once when a comment supplies the real run', async () => {
+    let evidence = false;
+    const writes: string[] = [];
+    const req = vi.fn(async (method: string, path: string) => {
+      if (method !== 'GET') writes.push(method);
+      if (path.endsWith('/transitions')) return { transitions: [FINISH] };
+      if (path.endsWith('fields=description')) return { fields: { description: doc('Runs: audit') } };
+      if (path.includes('/comment')) return { comments: [{ body: doc('Called by: cron') }, ...(evidence ? [{ body: doc('Real run: 3 rows') }] : [])] };
+      return { fields: { status: { name: 'Done', statusCategory: { key: 'done' } }, labels: [] } };
+    }) as typeof request;
+    const close = () => transitionIssue('ACME-1', 'Done', { version: false }, req);
+    await expect(close()).rejects.toThrow('"Real run:"');
+    expect(writes).toEqual([]);
+    evidence = true;
+    await expect(close()).resolves.toMatchObject({ name: 'Finish' });
+    expect(writes).toEqual(['POST']);
+  });
+});
+
 describe('confirmed Done recovery', () => {
   it('reads Done after a lost POST response, then retries without another mutation', async () => {
     let done = false;

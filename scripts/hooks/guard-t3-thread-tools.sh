@@ -2,6 +2,7 @@
 # guard-t3-thread-tools.sh: PreToolUse check on the T3 Code tools; JSON on stdin, exit 0 allows, exit 2 refuses with the reason on stderr.
 # The rules stand in docs/internals/enforcement.md, section guard-t3-thread-tools.sh.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-thread-tools.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
 T3_SETTINGS="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"
@@ -107,6 +108,22 @@ if [ "${tool#"$p"}" = tool_call ]; then
         refuse "$tool (rule t3-tool-call-lib-missing)" "scripts/hooks/lib/t3-tool-call.sh is missing or unreadable, so the call it wraps cannot be judged." t3-tool-call-lib-missing
     fi
     t3_tool_call_unwrap "$p" || refuse "$tool (rule bad-tool-call)" "$T3_UNWRAP_WHY" bad-tool-call
+fi
+
+if [ "${tool#"$p"}" = request_secret ] && [ -n "${T3CODE_THREAD_ID:-}" ] \
+    && ! jq -e '.tool_input | type == "object" and (.value | type == "string" and length > 0)' <<<"$input" >/dev/null 2>&1; then
+    lib="${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh"
+    # shellcheck source=scripts/hooks/t3-maintainer-lib.sh
+    # shellcheck disable=SC1091
+    if { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+        parent=$(t3m_child_parent "$T3CODE_THREAD_ID")
+        case $? in
+            0) refuse "$tool (rule child-secret-card)" "This is a child thread: nobody watches it, so a secret card waits unseen. Send your parent thread $parent one message with t3_thread_send saying what is needed and for what; the chief opens the card. Then end the turn; the answer wakes you." child-secret-card ;;
+            2) t3m_log_unknown guard-t3-thread-tools ;;
+        esac
+    else
+        echo "guard-t3-thread-tools: t3-maintainer-lib.sh missing; the child secret-card check did not run" >&2
+    fi
 fi
 
 case "${tool#"$p"}" in
@@ -304,6 +321,27 @@ chief_verified() {
     t3m_caller_is_chief "$(chief_nearest_ok)" "$caller_sid" "$guard_dir/../.."
 }
 
+linked_gate() {
+    local env shown said why head="a thread whose instance cannot be told" rule=thread-instance-unknown
+    env=$(jq -r '.tool_input.environmentId | strings | select(test("\\A[!-~]*\\z"))' <<<"$input" 2>/dev/null) || env="" # swallow-ok: an undecodable id has no entry
+    shown=$(jq -ac '.tool_input.environmentId' <<<"$input" 2>/dev/null | cut -c1-200) # swallow-ok: only shown in the refusal
+    if [ "$t3_tool" != t3_thread_send ]; then said=local
+    elif ! chief_verified; then said=not-chief
+    else said=$(t3m_ask_linked "$env" "$@"); fi
+    case "$said" in
+        worker) return 0 ;;
+        not-chief) head="a thread on another computer" rule=linked-chief-only why="only the registered chief may write to a thread there" ;;
+        maintainer) head="a thread on a maintainer instance" rule=maintainer-thread why="the thread runs on a maintainer instance there" ;;
+        unknown) why="that computer does not know the thread or its profile" ;;
+        unreadable) why="its answer cannot be read" ;;
+        other-data) why="its SSH session reads a T3 data folder that is not that environment's. Set T3CODE_HOME there for SSH sessions as for the T3 service, or correct the entry under .t3.linked_computers" ;;
+        no-entry) why="\$HOME/.himmel/config.json has no usable entry for it under .t3.linked_computers" ;;
+        local) why="$t3_tool is judged on this computer only" ;;
+        *) why="it cannot be reached: no answer in time, or ssh ended with an error" ;;
+    esac
+    refuse "$tool naming $head (rule $rule)" "environmentId $shown names another computer, and $why. To give that computer work, start a new task there: delegate_task with its id as target.environmentId." "$rule"
+}
+
 thread_exempt=0 inherit_tool=0 self_tool=0 sched_raw=""
 case "$t3_tool" in
     t3_thread_read | t3_thread_wait | t3_thread_list | t3_thread_search | t3_worktree_status | t3_worktree_list | task_status | list_thread_pull_requests | list_thread_issues | t3_thread_interrupt | task_cancel) thread_exempt=1 ;;
@@ -317,12 +355,15 @@ case "$t3_tool" in
     schedule_task) sched_raw=$(jq -c '.tool_input | objects | .scheduledTaskId | select(. != null and . != "")' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
     run_scheduled_task_now) sched_raw=$(jq -c '.tool_input | objects | .taskId // empty' <<<"$input" 2>/dev/null) || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed ;; # swallow-ok: a failed walk refuses
 esac
-thread_ids=""
+thread_ids="" own_env="" linked_ids=()
 if [ "$thread_exempt" = 0 ]; then
-    thread_ids=$(jq -r '
-        def walk_pairs: if type == "object" then to_entries[] | {key, value}, (.value | walk_pairs) elif type == "array" then .[] | walk_pairs else empty end;
-        [.tool_input // {} | walk_pairs][] | select(.key | ascii_downcase | gsub("_"; "") | IN("threadid", "targetthreadid")) | select(.value != null)
-        | (if (.value | type) == "string" then "s\t" else "n\t" end) + (.value | tojson)' <<<"$input" 2>/dev/null) \
+    [ "$lib_ok" = 0 ] || own_env=$(t3m_own_environment)
+    thread_ids=$(jq -r --arg own "$own_env" --arg t "$t3_tool" '
+        def walk_pairs($top): if type == "object" then to_entries[] | {key, value, top: $top}, (.value | walk_pairs(false)) elif type == "array" then .[] | walk_pairs(false) else empty end;
+        (.tool_input | if type == "object" then .environmentId else null end) as $env
+        | ($env != null and ($env == "" or $env != $own) and ($t | IN("t3_thread_send", "t3_queue", "t3_pending_request", "t3_thread_update", "t3_thread_organize", "t3_thread_transfer", "t3_thread_configure", "link_pull_request"))) as $linked
+        | [.tool_input // {} | walk_pairs(true)][] | select(.key | ascii_downcase | gsub("_"; "") | IN("threadid", "targetthreadid")) | select(.value != null)
+        | (if $linked and .top then "linked\t" elif (.value | type) == "string" then "s\t" else "n\t" end) + (.value | tojson)' <<<"$input" 2>/dev/null) \
         || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
 fi
 needs_lib=0
@@ -395,6 +436,11 @@ if [ "$needs_lib" = 1 ]; then
     if [ -n "$thread_ids" ]; then
         while IFS=$'\t' read -r tkind tval; do
             [ -n "$tkind" ] || continue
+            if [ "$tkind" = linked ]; then
+                tid=$(jq -rn --argjson v "$tval" '$v | strings | select(test("\\A[!-~]*\\z"))' 2>/dev/null) || tid="" # swallow-ok: an undecodable id is malformed
+                linked_ids+=("$tid")
+                continue
+            fi
             verdict=uncertain tinst="" found=""
             if [ "$tkind" = s ]; then
                 tid=$(jq -rn --argjson v "$tval" '$v' 2>/dev/null) || tid="" # swallow-ok: an undecodable id stays uncertain
@@ -426,6 +472,10 @@ if [ "$needs_lib" = 1 ]; then
                     fi ;;
             esac
         done <<<"$thread_ids"
+        if [ "${#linked_ids[@]}" != 0 ]; then
+            t3m_any_maintainer; vr=$?
+            [ "$vr" = 1 ] || linked_gate "${linked_ids[@]}"
+        fi
     fi
 
     if [ -n "$sched_raw" ]; then

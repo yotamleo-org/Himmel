@@ -41,7 +41,7 @@ def check_t3_thread:
 
 usage() {
     cat <<'USAGE'
-usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pending] [--lockless] [--arm 200k|400k]
+usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pending] [--lockless]
        fleet-manifest.sh remove <manifest> <worker doc | label>...
        fleet-manifest.sh list   <manifest>
        fleet-manifest.sh watch  <manifest> add|set <pr> [--repo <owner/name>] [--head <sha>] [--comments <n>] [--reviews <n>] [--state open|closed|merged]
@@ -540,7 +540,7 @@ case "$verb" in
     *) usage >&2; exit 2 ;;
 esac
 
-lane=unknown; lockless=false; lane_given=false; arm=""; pending=false
+lane=unknown; lockless=false; lane_given=false; pending=false
 thread=""; kind=""; notice=""
 if [ "$verb" = add ]; then
     docs_only=""
@@ -559,12 +559,8 @@ if [ "$verb" = add ]; then
                 t3_option "$1" "$2" || exit 2
                 shift 2 ;;
             --arm)
-                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
-                case "$2" in
-                    200k|400k) arm="$2" ;;
-                    *) echo "fleet-manifest: --arm must be 200k or 400k: $2" >&2; exit 2 ;;
-                esac
-                shift 2 ;;
+                echo "fleet-manifest: --arm was removed with the compaction size experiment" >&2
+                exit 2 ;;
             *)
                 case "$1" in
                     *$'\n'*) echo "fleet-manifest: worker doc must not contain a newline: $1" >&2; exit 2 ;;
@@ -641,22 +637,21 @@ for arg in "$@"; do
         esac
     elif [ "$verb" = add ]; then
         label="$(worker_label "$arg")"
-        conflict="$(printf '%s\n' "$cur" | jq -r --arg wk "$wk" --arg d "$arg" --arg ln "$lane" --argjson lg "$lane_given" --argjson ll "$lockless" --arg ar "$arm" \
-            '[.[$wk][] | select(.doc == $d) | select(($lg and ((.lane // "unknown") != $ln)) or ($ll and (.lockless != true)) or ($ar != "" and (.arm // "") != "" and .arm != $ar))] | length')" || exit 1
+        conflict="$(printf '%s\n' "$cur" | jq -r --arg wk "$wk" --arg d "$arg" --arg ln "$lane" --argjson lg "$lane_given" --argjson ll "$lockless" \
+            '[.[$wk][] | select(.doc == $d) | select(($lg and ((.lane // "unknown") != $ln)) or ($ll and (.lockless != true)))] | length')" || exit 1
         if [ "$conflict" -gt 0 ]; then
-            echo "fleet-manifest: $arg is already listed with a different lane/lockless/arm; remove it first, then add it again: $arg" >&2
+            echo "fleet-manifest: $arg is already listed with a different lane/lockless; remove it first, then add it again: $arg" >&2
             exit 1
         fi
         row_pending=$pending
         case "$fresh_docs" in *$'\n'"$arg"$'\n'*) row_pending=true ;; esac
-        cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg d "$arg" --arg l "$label" --arg t "$now" --arg ln "$lane" --argjson ll "$lockless" --arg ar "$arm" --argjson pending "$row_pending" \
+        cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg d "$arg" --arg l "$label" --arg t "$now" --arg ln "$lane" --argjson ll "$lockless" --argjson pending "$row_pending" \
             --arg th "$thread" --arg k "$kind" --arg n "$notice" \
             "$JQ_T3"'check_t3_thread
             | if any(.[$wk][]; .doc == $d) then
-                .[$wk] |= map(if .doc == $d then . + t3_fields
-                    + (if $ar != "" and (.arm // "") == "" then {arm: $ar} else {} end) else . end)
+                .[$wk] |= map(if .doc == $d then . + t3_fields else . end)
               else .[$wk] += [{doc: $d, label: $l, added: $t, lane: $ln} + t3_fields
-                  + (if $ll then {lockless: true} else {} end) + (if $ar != "" then {arm: $ar} else {} end)
+                  + (if $ll then {lockless: true} else {} end)
                   + (if $pending then {registration:"pending"} else {} end)]
               end')" || exit 1
     else

@@ -148,6 +148,14 @@ END {
 }
 '
 
+render_notes() {
+    echo
+    echo "## [Unreleased]"
+    git log --invert-grep --grep='^chore(release): .*list the new release notes under Unreleased' \
+        --format='%x1e%b' "$1" \
+        | python3 -I "$SCRIPT_DIR/lib/release_note.py" render
+}
+
 render() {
     local heading="$1" range="${2:-}"
     echo
@@ -250,11 +258,15 @@ generate() {
             echo "gen-changelog: ERROR: docs/release/$ver-notes.md fails 'gen-release-notes.sh --check'; fix it before generating" >&2
             exit 1
         fi
-        echo
-        echo "## [Unreleased]"
-        notes_section "$ver" "$ROOT/docs/release/$ver-notes.md"
+        if [ -n "$(notes_date "$ROOT/docs/release/$ver-notes.md")" ]; then
+            echo
+            echo "## [Unreleased]"
+            notes_section "$ver" "$ROOT/docs/release/$ver-notes.md"
+        else
+            render_notes "${tags[0]}..HEAD"
+        fi
     else
-        render "## [Unreleased]" "${tags[0]}..HEAD"
+        render_notes "${tags[0]}..HEAD"
     fi
     local i=0
     while [ "$i" -lt "${#tags[@]}" ]; do

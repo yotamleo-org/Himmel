@@ -244,7 +244,7 @@ if (cmd === 'elig') {
         '',
         '| # | Row | Result |',
         '|---|---|---|',
-        `| 1 | Before driver at base ${m.base} ends EVIDENCE-CLAIM fails, exit 1 (recorded ${day(m.sides.before)}, copied from the manifest) | MET |`,
+        `| 1 | Before driver at base ${m.base} ends EVIDENCE-CLAIM ${m.sides.before.claim === 'holds' ? 'holds, exit 0, with the same output as After' : 'fails, exit 1'} (recorded ${day(m.sides.before)}, copied from the manifest) | MET |`,
         `| 2 | After driver at head ${m.head} ends EVIDENCE-CLAIM holds, exit 0 (recorded ${day(m.sides.after)}, copied from the manifest) | MET |`,
         '| 3 | After driver at the merge commit ends EVIDENCE-CLAIM holds, exit 0 (executed by prove.sh) | ' + met + ' |',
         '| 4 | Leak gate on the published bundle (copied from published.json) | MET |',
