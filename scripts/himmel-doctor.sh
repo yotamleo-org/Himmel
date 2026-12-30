@@ -2785,6 +2785,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0

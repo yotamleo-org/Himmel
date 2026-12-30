@@ -36,6 +36,8 @@ critic_loud_alert() {
         [ "$by_row" = 0 ] || return 0
     else
         echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
+        # the row may have left the words out for a secret in them, so this inbox gets none either
+        [ "$by_row" = 0 ] || text="a change got no review ($class)"
     fi
     _cra_route_chief "$(printf '%s' "$text" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
@@ -43,12 +45,14 @@ critic_loud_alert() {
 
 # The change under review, as the name its alert row has.
 _cra_worker() {
-    local repo change
-    repo="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr -c 'A-Za-z0-9_\n-' '_')"  # swallow-ok: outside a repository the folder's name is read
+    local common repo change id
+    common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$(pwd)/."  # swallow-ok: outside a repository the folder's name is read
+    repo="$(basename "$(dirname "$common")" | tr -c 'A-Za-z0-9_\n-' '_')"
     change="${CR_TARGET_BRANCH:-${REVIEW_BRANCH:-${CR_TARGET_PR:-unknown}}}"
+    id="$(printf '%s' "$change" | cksum | cut -d' ' -f1)"
     case "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" in
-        *salus*) printf 'critic-review/private-%s' "$(printf '%s' "$change" | cksum | cut -d' ' -f1)" ;;
-        *) printf 'critic-review/%s-%s' "$repo" "$(printf '%s' "$change" | tr -c 'A-Za-z0-9_-' '_')" ;;
+        *salus*) printf 'critic-review/private-%s' "$id" ;;
+        *) printf 'critic-review/%s-%s-%s' "$repo" "$(printf '%s' "$change" | tr -c 'A-Za-z0-9_-' '_')" "$id" ;;
     esac
 }
 

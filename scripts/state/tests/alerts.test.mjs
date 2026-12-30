@@ -184,7 +184,7 @@ test('AL12 a change that got no review is a line for the chief, once per cause, 
   const s = sandbox();
   for (const n of [1, 1, 2]) run(s, missed(n), n);
   assert.deepEqual([s.telegram(), s.inbox().length], [[], 1]);
-  assert.match(s.inbox()[0], /^critic-review\/[\w-]+-fix_1: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
+  assert.match(s.inbox()[0], /^critic-review\/[\w-]+-fix_1-\d+: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
   assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 1 got no review'], ['open', 1, 'PR 2 got no review']]);
   run(s, 'critic_alert_over', 2);
   assert.deepEqual(s.rows().map((r) => r.state), ['open', 'done']);
@@ -251,7 +251,7 @@ test('AL15 a sender that tells every report gets each one, and the row counts th
 
 test('AL16 two findings of one check are two rows, and a caller that asks hears that a telling failed', () => {
   const s = sandbox(), out = s.at('doctor.log');
-  fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: /one/.env is missing', 'FAIL C74-config-missing: /two/.env is missing', 'FAIL C118-sudo-chat: 3 members'));
+  fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: /1/.env is missing', 'FAIL C74-config-missing: /2/.env is missing', 'FAIL C118-sudo-chat: 3 members'));
   fs.writeFileSync(s.at('down'), '');
   const strict = () => spawnSync('bash', [SINK, 'findings', 'himmel-doctor', out], { env: { ...s.env, CADENCE_ALERT_EXIT_ON_SEND_FAIL: '1' } }).status;
   assert.equal(strict(), 1);

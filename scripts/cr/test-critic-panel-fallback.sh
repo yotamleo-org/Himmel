@@ -887,12 +887,15 @@ check "24g: overlay floor null: no Claude critic" "$(grep -c '^claude ' "$tmp/ca
 check "24g: overlay floor null: no alert" "$(n_lines "$tmp/alerts24g")" "0"
 # The alert about a missing review is over with the review of that change, with a floor or without one, and not with another change's.
 over_run() { # <name> <args of floor_run...>
-    _or_br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr -c 'A-Za-z0-9_\n-' '_')"
+    _or_br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
     rm -rf "$tmp/sent24"; mkdir -p "$tmp/sent24"
-    : > "$tmp/sent24/critic-review_${_or_br:-unknown}.row"; : > "$tmp/sent24/critic-review_unknown.row"; : > "$tmp/sent24/critic-review_another.row"
+    for _or_c in "${_or_br:-unknown}" unknown another; do
+        : > "$tmp/sent24/$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH="$_or_c" _cra_worker | tr '/' '_').row"
+    done
+    _or_other="$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH=another _cra_worker | tr '/' '_').row"
     floor_run "$@" CADENCE_ALERT_FILE="$tmp/alerts24.log" CADENCE_ALERT_DEDUPE_DIR="$tmp/sent24"
     _or_left="$(find "$tmp/sent24" -type f | wc -l | tr -d ' ')"
-    [ -e "$tmp/sent24/critic-review_another.row" ] || _or_left="closed another change's"
+    [ -e "$tmp/sent24/$_or_other" ] || _or_left="closed another change's"
 }
 over_run s1 CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
 _or_all="$_or_left"

@@ -22,9 +22,9 @@ const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n
 
 /** The words of a text without its paths, hashes and numbers, so the same fault in another file is the same cause. An exit code stays. */
 export function causeOf(text, paths = false) {
-  const words = (paths ? flat(text) : flat(text).replace(/(?:[\w.~@-]*\/)+[\w.@-]+(?::\d+)?/g, '')).replace(/\b(?=[a-f]*\d)[0-9a-f]{7,}\b/g, '')
+  const kept = [], words = flat(text).replace(/(?:[\w.~@-]*\/)+[\w.@-]+(?::\d+)?/g, (p) => (paths ? `<${'x'.repeat(kept.push(p.replace(/:\d+$/, '')))}>` : '')).replace(/\b(?=[a-f]*\d)[0-9a-f]{7,}\b/g, '')
     .replace(/\brc[-= ]?\d+|(?<![A-Za-z\d])\d+/g, (m) => (m.startsWith('rc') ? m : 'n'));
-  return cut([...new Set(words.split(/[;:,]\s+/).map(flat).filter(Boolean))].join('; '), 300);
+  return cut([...new Set(words.split(/[;:,]\s+/).map(flat).filter(Boolean))].join('; ').replace(/<(x+)>/g, (m, x) => kept[x.length - 1] ?? m), 300);
 }
 
 /** A check can fail for several things at once, so the cause is the check and what it says, with the file it names. */
