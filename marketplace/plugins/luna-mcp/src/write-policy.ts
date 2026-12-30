@@ -39,7 +39,7 @@ export async function checkWritePath(root: string, segments: readonly string[], 
   }
 }
 
-export const foldName = (name: string): string => name.normalize("NFC").toLowerCase();
+export const foldName = (name: string): string => name.normalize("NFD").replaceAll("\u017f", "s").normalize("NFC").toLowerCase();
 
 export async function findCaseVariant(root: string, segments: readonly string[]): Promise<string | null> {
   let dir = root;

@@ -10,7 +10,7 @@
 # --attest: the trailers `Platforms tested:` / `Security reviewed:` must be carried
 # by some non-merge commit of the PR's range, read by scripts/lib/attest-trailers.sh
 # (`range <base> <tip> --only <kind>`), the one reader the pre-push hooks and
-# ready-check item 5 call too. A merge commit never attests; a PR-body line, a
+# this script call too. A merge commit never attests; a PR-body line, a
 # `[skip …]` marker and the env bypasses count here as they do in ready-check:
 # not at all (they clear the author's push only). A bot PR author (dependabot) is
 # exempt, as in commit-lint. The helper's exit code is this script's: 0 attested,

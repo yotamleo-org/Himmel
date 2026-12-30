@@ -921,7 +921,7 @@
         }
       ],
       "synced": {
-        "commit": "e873777a6bab9124d8386af5174184406c94d1fc",
+        "commit": "b43ce62ad16f48c6597e95ab744b058dec5c22ce",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -933,14 +933,14 @@
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "d32a262fc1a7c36a7690f8076c1f80adb75dda48"
+            "blob": "00544ab2b454bb252a4616d1f9af750afa029453"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "2a6054616683275c619fedfe31b5dfbb722b1e1d"
+            "blob": "ee48a411040c87ee769d42253abde0c246f18b55"
           }
         ],
-        "note": "re-read at e873777a6b: observe.sh changed one line in norm_path, same result on Linux, read window and spool untouched; ingest.mjs, db.mjs and reducers.mjs as matched before: a refused moved database is an abort or a re-read the window refuses as stale"
+        "note": "branch re-read on main 96b4d22092: db.mjs adds a read-only query and step reads; reducers.mjs adds step names allowed without a pull request number; pr.seen, pr.gone and the ingest path are unchanged"
       },
       "replay": [
         {

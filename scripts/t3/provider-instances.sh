@@ -190,11 +190,15 @@ else
 fi
 
 NOENTRY='{}'
+RETIRED='{}'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+    [ "${pair%%:*}" != codex ] || continue
+    RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
@@ -475,7 +479,37 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
+sum12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12; }
+
+put_list() {
+    local p="$1" src="$2" body="$3" hash dir out
+    hash="$(printf '%s\n' "$body" | sum12)"
+    [ "${#hash}" = 12 ] || return 1
+    dir="${src%/*/*}/mcp-$hash"
+    out="$dir/$p.mcp.json"
+    mkdir -p "$dir" && chmod 700 "$dir" || return 1
+    if ! { printf '%s\n' "$body" > "$out.tmp.$$" && chmod 600 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out"; }; then
+        rm -f "$out.tmp.$$"
+        return 1
+    fi
+    printf '%s' "$out"
+}
+
+bus_free() {
+    local p="$1" src="$2" has=false body
+    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
+    fi
+    if [ "$has" != '"true"' ]; then
+        printf '%s' "$src"
+        return 0
+    fi
+    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+    put_list "$p" "$src" "$body"
+}
+
 SUM_READ="$(cksum < "$FILE")"
+FULL='{}'
 GEN='{}'
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
@@ -499,9 +533,15 @@ for p in $PROFILES; do
     fi
     mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || die 2 "profile '$p' mcp-config did not resolve"
     case "$sp$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
+    full="$mp"
+    mp="$(bus_free "$p" "$mp")" || die 2 "profile '$p': cannot write its T3 server list (nothing written)"
     args="--settings $sp"
     [ -n "$mp" ] && args="$args --mcp-config $mp --strict-mcp-config"
     GEN="$(printf '%s' "$GEN" | jq --arg p "$p" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    if [ "$mp" != "$full" ]; then
+        FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$p" --arg lean "$args" --arg full "--settings $sp --mcp-config $full --strict-mcp-config" \
+            '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+    fi
 done
 MAINT_ARGS=""
 if [ "$MAINT" = 1 ]; then
@@ -509,6 +549,7 @@ if [ "$MAINT" = 1 ]; then
     { [ "$msp_rc" = 0 ] && [ -n "$msp" ]; } || die 2 "maintainer-hooks did not resolve to a settings file (nothing written)"
     mmp="$("$RESOLVER" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null)" || die 2 "maintainer-hooks mcp-config did not resolve (nothing written)"
     case "$msp$mmp" in *[[:space:]]*) die 2 "maintainer-hooks resolved to a path with whitespace; launchArgs would split it" ;; esac
+    mmp="$(bus_free maintainer-hooks "$mmp")" || die 2 "maintainer-hooks: cannot write its T3 server list (nothing written)"
     MAINT_ARGS="--settings $msp"
     [ -z "$mmp" ] || MAINT_ARGS="$MAINT_ARGS --mcp-config $mmp --strict-mcp-config"
 fi
@@ -587,10 +628,28 @@ while IFS=$'\t' read -r kind rid; do
 done <<EOF
 $RELAY_PLAN
 EOF
-NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
+for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select($full[.] == null)'); do
+    lean="$(printf '%s' "$NEW" | jq -r --arg i "$rid" '.providerInstances[$i] | objects | .config.launchArgs // ""')" || die 2 "jq failed"
+    slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
+    [ -n "$slim" ] || continue
+    p="${slim##*/}"; p="${p%.mcp.json}"
+    sum="${slim%/*}"; sum="${sum##*/mcp-}"
+    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ] \
+        || [ ! -f "$slim" ] || [ "$(sum12 < "$slim")" != "$sum" ] \
+        || ! body="$(jq -c --slurpfile cur "$mp" '($cur[0].mcpServers // error("no list")) as $c
+            | if $c["himmel-bus"] then .mcpServers["himmel-bus"] = $c["himmel-bus"] else . end' "$slim" 2>/dev/null)" \
+        || ! mp="$(put_list "$p" "$slim" "$body")"; then
+        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no usable list for profile '$p', or its stored list does not match its sum" >&2
+        COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
+        continue
+    fi
+    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean%%"$slim"*}$mp${lean#*"$slim"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+done
+NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
     .providerInstances[$id + "_relay"] =
-      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
+      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")
+       | if $full[$id] != null and .config.launchArgs == $full[$id].lean then .config.launchArgs = $full[$id].full else . end))')" \
     || die 2 "relay merge failed"
 
 NEW="$(printf '%s' "$NEW" | jq --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
@@ -702,7 +761,7 @@ DROP_JQ='def config_written($h; $p):
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
     || die 2 "cannot list the environment a Claude entry gets"
-FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
 KEPT=0

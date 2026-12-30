@@ -41,6 +41,8 @@ own_leftovers() {
   printf 'abc\n' > "$HOME/.himmel/state/config-ui-built-tree"
   mkdir -p "$HOME/himmel_tmp/locks"
   : > "$HOME/.himmel/tmp-reap.log"
+  mkdir -p "$HOME/.himmel/tmp-reap.log.d" || exit 1
+  : > "$HOME/.himmel/tmp-reap.log.d/run.aB123456.gz" || exit 1
   : > "$HOME/.himmel/state/tmp-reap-last.json"
   : > "$HOME/.himmel/state/tmp-reap.go"
   : > "$HOME/.himmel/state/tmp-reap.passes"
@@ -64,6 +66,7 @@ if install_and_uninstall own_leftovers; then
   gone "a: the update stamp of the config UI is removed" "$HOME/.himmel/state/config-ui-built-tree"
   gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
   gone "a: the reaper's log is removed" "$HOME/.himmel/tmp-reap.log"
+  gone "a: the reaper's archives and empty folder are removed" "$HOME/.himmel/tmp-reap.log.d"
   gone "a: the reaper's last-run stamp is removed" "$HOME/.himmel/state/tmp-reap-last.json"
   gone "a: the reaper's permission is removed" "$HOME/.himmel/state/tmp-reap.go"
   gone "a: the reaper's pass count is removed" "$HOME/.himmel/state/tmp-reap.passes"
@@ -80,6 +83,8 @@ foreign_files() {
   printf 'mine\n' > "$HOME/himmel_tmp/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/state/mine-built-tree"
   printf 'mine\n' > "$HOME/himmel_tmp/locks/mine.lock"
+  printf 'mine\n' > "$HOME/.himmel/tmp-reap.log.d/run.my-notes.gz"
+  ln -s run.my-notes.gz "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 }
 new_case
 if install_and_uninstall foreign_files; then
@@ -91,16 +96,22 @@ if install_and_uninstall foreign_files; then
   there "b: a file of the user's named like a stamp stays" "$HOME/.himmel/state/mine-built-tree"
   there "b: the lock folder keeps a foreign file" "$HOME/himmel_tmp/locks/mine.lock"
   gone "b: the reaper's lock file beside it still goes" "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
+  gone "b: the reaper's archive beside other files goes" "$HOME/.himmel/tmp-reap.log.d/run.aB123456.gz"
+  there "b: a user's file in the archive folder stays" "$HOME/.himmel/tmp-reap.log.d/run.my-notes.gz"
+  there "b: a link named like an archive stays" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
 linked_parent() {
   mkdir -p "$X/home/proj/elsewhere/afk"
   mv "$X/home/proj/scripts" "$X/scripts-aside"
   ln -s elsewhere "$X/home/proj/scripts"
+  : > "$X/home/proj/elsewhere/run.12345678.gz"
+  ln -s "$X/home/proj/elsewhere" "$HOME/.himmel/tmp-reap.log.d" || exit 1
 }
 new_case
 if install_and_uninstall linked_parent; then
   there "d: an empty folder reached through a link stays" "$X/home/proj/elsewhere/afk"
+  there "d: uninstall leaves a linked archive folder alone" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
 
 lost_record() {

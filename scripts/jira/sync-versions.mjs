@@ -6,7 +6,7 @@
 //      same name (tag), released=true, the release date, and (for a
 //      pre-release) a description that says so. Draft releases are skipped.
 //   2. Every merged PR's merge commit is mapped to the FIRST tag that contains
-//      it; that version is added to every [<PROJECT>-N] key in the PR title.
+//      it, the tag of a hidden (draft) release included; that version is added to every [<PROJECT>-N] key in the PR title.
 //      A PR whose merge commit is in no tag is left alone.
 //
 // Idempotent: an existing version is never re-created, a fixVersion a ticket
@@ -98,9 +98,12 @@ export function parseKeyFile(text) {
   return keys;
 }
 
+const isPre = (release) => release.isPrerelease || release.tagName.includes('-');
+
 export function versionSpec(release) {
-  const kind = release.isPrerelease ? 'pre-release' : 'release';
-  const title = !release.isPrerelease && release.name && release.name !== release.tagName
+  const pre = isPre(release);
+  const kind = pre ? 'pre-release' : 'release';
+  const title = !pre && release.name && release.name !== release.tagName
     ? ` - ${release.name.replace(/^v[\w.-]+\s+[—-]\s+/, '')}`
     : '';
   return {
@@ -210,9 +213,10 @@ export async function runSync(opts, deps) {
   const releases = await deps.loadReleases();
   const prs = await deps.loadPrs();
   const tagOrder = releases
-    .filter((r) => !r.isDraft && r.publishedAt)
-    .sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
-    .map((r) => r.tagName);
+    .map((r) => ({ tag: r.tagName, pre: isPre(r), at: r.isDraft ? r.createdAt : r.publishedAt }))
+    .filter((r) => r.at)
+    .sort((a, b) => a.at.localeCompare(b.at) || Number(b.pre) - Number(a.pre))
+    .map((r) => r.tag);
 
   const reachByTag = new Map();
   const missingTags = [];
@@ -329,7 +333,7 @@ function loadReleases(repo) {
     JSON.parse(
       sh('gh', [
         'release', 'list', '--repo', repo, '--limit', String(RELEASE_LIMIT),
-        '--json', 'tagName,name,isPrerelease,isDraft,publishedAt',
+        '--json', 'tagName,name,isPrerelease,isDraft,publishedAt,createdAt',
       ]),
     ),
     RELEASE_LIMIT,

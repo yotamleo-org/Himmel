@@ -120,10 +120,9 @@ Restore, sandbox, replay and "running low on memory" (`/proc/pressure/memory`, `
   `Security reviewed: <token>`, tokens: `check-security-reviewed.sh`).
   Never `git commit --amend`: use the stuck playbook. [enforced: security-reviewed]
 - **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. [Shipping gates](worker-sections/ship-gates.md); `JUDGE-REQUEST`: `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`; its exit code decides READY. [prose]
-- **Lint `## Ticket coverage` before `READY`:**
+- **Lint the pull request text before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
-  `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). A newer
-  ticket comment than your launch needs a `TICKET-SEEN <id>` doc line, or it fails. [prose]
+  `COVERAGE-LINT PASS` (the user summary is there and plain). Read newer ticket comments yourself. [prose]
 - **A red CI job on your PR is yours to triage; tell the chief only if not the
   PR's fault** (once: `MAIN-RED <job> <failing case> caused-by: #<pr>|unknown`).
   `suite-coverage.sh`, loaded-budget rule: `worker-sections/ci-red.md`. [prose]

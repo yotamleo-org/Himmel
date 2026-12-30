@@ -71,7 +71,7 @@
 #                      left unchanged, and the PR body's remainder (a `Remaining:`
 #                      line or the deferred lines under `## Ticket coverage`) is
 #                      posted to it as a comment, never Done; a body with
-#                      neither is refused, exit 26)
+#                      neither merges with a note)
 #   --go GOFILE        the chief's GO file, <handover root>/.locks/go/<pr>.<head>.
 #                      A chief worker MUST pass it, so the merge command itself names
 #                      the review it relies on; it must be the file for THIS PR at
@@ -266,9 +266,7 @@
 #       non-empty), or whose HEAD cannot be compared with the PR head. Checked
 #       right after the PR metadata read, before any gate, on --dry-run too.
 #   26  partial-merge remainder: a contract=no merge (no --jira-transition, or the brief says
-#       completes-ticket: no) of a ticket-tagged PR whose body has no `Remaining:` line and no
-#       `<ask>: deferred -> <KEY>` line under `## Ticket coverage`, or whose every ask is deferred to
-#       other tickets (this merge then completes the ticket), or whose `owed -> chief` line names a
+#       completes-ticket: no) of a ticket-tagged PR whose `owed -> chief` line names a
 #       relative repo path, or whose body or the anchor's pr_remainder.py answer cannot be read, or
 #       an owed line the owed ledger can never record (a unit separator, or a due date that is not
 #       YYYY-MM-DD), or an anchor without ts_owed_chief_steps or ts_owed_refused, or an owe spool or status log that cannot be written, or owed
@@ -2144,7 +2142,6 @@ _merge_contract() {
     fi
     [ "$brief" != no ] || MERGE_ROW_CONTRACT=no
     case "$GO_CONTRACT" in yes|no) MERGE_ROW_CONTRACT=$GO_CONTRACT ;; esac
-    MERGE_ROW_BRIEF="$brief"
 }
 
 
@@ -2191,18 +2188,9 @@ _partial_remainder_gate() {
                 audit "REFUSED reason=partial-remainder-unreadable repo=$nwo pr=#$pr_num key=$partial_key"
                 _partial_refuse 26
             elif [ "${partial_ans%%$'\t'*}" = none ]; then
-                echo "merge-on-green: PR #$pr_num is a partial merge of $partial_key (contract=no) but its body has no \`Remaining:\` line and no \`<ask>: deferred -> <KEY>\` line under \`## Ticket coverage\` — refusing. Add one of them to the PR body (gh pr edit $pr_num --body-file <file>)." >&2
-                audit "REFUSED reason=partial-remainder-missing repo=$nwo pr=#$pr_num key=$partial_key"
-                _partial_refuse 26
+                echo "merge-on-green: note: $partial_key stays open, and the body of PR #$pr_num does not say what is left of it (a \`Remaining:\` line would)." >&2
             elif [ "${partial_ans%%$'\t'*}" = handed-off ]; then
-                partial_handed=$(printf '%s' "$partial_ans" | cut -f2)
-                if [ "$MERGE_ROW_BRIEF" = no ]; then
-                    echo "merge-on-green: PR #$pr_num is a partial merge of $partial_key (contract=no) but every remaining ask is deferred to $partial_handed, so this merge completes $partial_key — refusing. The brief ($WORKER_SESSION_DOC) says \`Completes ticket: no\`: the chief changes it to yes and re-issues the GO, or record what stays on $partial_key with a \`Remaining:\` line or an owed → line (gh pr edit $pr_num --body-file <file>)." >&2
-                else
-                    echo "merge-on-green: PR #$pr_num is a partial merge of $partial_key (contract=no) but every remaining ask is deferred to $partial_handed, so this merge completes $partial_key — refusing. Re-run with --jira-transition (this merge completes $partial_key), or record what stays on $partial_key with a \`Remaining:\` line or an owed → line (gh pr edit $pr_num --body-file <file>)." >&2
-                fi
-                audit "REFUSED reason=partial-remainder-handed-off repo=$nwo pr=#$pr_num key=$partial_key handed=$partial_handed"
-                _partial_refuse 26
+                echo "merge-on-green: note: $partial_key stays open (contract=no), but every remaining ask is on $(printf '%s' "$partial_ans" | cut -f2): --jira-transition would complete it." >&2
             fi
             partial_paths_rc=3
             if declare -F ts_owed_chief_steps >/dev/null; then
@@ -2264,6 +2252,7 @@ _partial_remainder_gate() {
                 fi
             fi
             MERGE_ROW_REMAINDER="${partial_ans%%$'\t'*}"
+            case "$MERGE_ROW_REMAINDER" in none|handed-off) MERGE_ROW_REMAINDER="" ;; esac
             if [ "$MERGE_ROW_REMAINDER" = owed ]; then
                 MERGE_ROW_OWED=$(printf '%s' "$partial_ans" | cut -f2)
                 MERGE_ROW_OWED_DUE=$(printf '%s' "$partial_ans" | cut -f3)

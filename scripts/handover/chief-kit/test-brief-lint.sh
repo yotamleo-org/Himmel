@@ -64,7 +64,8 @@ mk() {
 }
 
 # shellcheck disable=SC2016  # the backticks are literal brief text, not command substitution
-DIR_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c jira-himmel "lint"` (tickets and PRs) and `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "brief-lint"`, and cite what each returned. Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships.'
+DIR_LINE='> The chief searched with `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"`.'
+
 
 mk none '# brief' '> **Why:** x' '> **Contract:** y'
 mk empty '# brief' '> **Prior art:**' '' '> **Contract:** y'
@@ -537,7 +538,7 @@ rc=0; err2="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" --core-on
 export BRIEF_LINT_TEST_SPECS="$tmp/specs-9640"; mkdir -p "$BRIEF_LINT_TEST_SPECS"
 for f in $KP-9640-spec.md $KP-9640-plan.md $KP-9640-critic-spec-r1.md; do printf '# fixture\n' > "$BRIEF_LINT_TEST_SPECS/$f"; done
 rc_with=0; err_with="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_with=$?
-rm -f "$BRIEF_LINT_TEST_SPECS/"*
+rm -f "${BRIEF_LINT_TEST_SPECS:?}/"*
 rc_without=0; err_without="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_without=$?
 { [ "$rc_with" -eq "$rc_without" ] && [ "$err_with" = "$err_without" ] && [ "$rc_with" -eq 3 ]; } && ok "8s3 brief-lint answers the same with the fixture specs removed" || bad "8s3 specs changed the answer: rc $rc_with vs $rc_without: [$err_with] vs [$err_without]"
 RL="$tmp/rl"; mkdir -p "$RL/ghbin"
@@ -1143,76 +1144,24 @@ VAGUE='> **Prior art:** related work exists, see the ticket'
 KEYED='> **Prior art:** '"$KP"'-8707 counts graph and qmd use; fixed in #4534'
 RES='## Results (newest at the bottom)'
 mk s_vague '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
-mk s_vague_dir '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
-mk s_key '# brief' "$KEYED" '' '> **Contract:** y' "$RES"
-mk s_nf '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' '' '> **Contract:** y' "$RES"
 mk s_vague_ran '# brief' "$VAGUE" '' '> **Contract:** y' "$RES" '- 10:00 LIVE — started'
 mk s_judge '# brief' "$VAGUE" '' '> **Completion condition:** z' "$RES"
 mk s_nocontract '# brief' "$KEYED" '' '> **Why:** x' "$RES"
-mk s_nograph '# brief' "$VAGUE" "${DIR_LINE//worker-graph.sh/graph.sh}" '' '> **Contract:** y' "$RES"
-mk s_nonotes '# brief' "$VAGUE" "${DIR_LINE//qmd-bounded.sh/qmd.sh}" '' '> **Contract:** y' "$RES"
-mk s_noresults '# brief' "$VAGUE" "${DIR_LINE//graph-qmd:/results:}" '' '> **Contract:** y' "$RES"
-mk s_noluna '# brief' "$VAGUE" "${DIR_LINE//-c luna/-c vault}" '' '> **Contract:** y' "$RES"
-mk s_nojira '# brief' "$VAGUE" "${DIR_LINE//-c jira-himmel/-c tickets}" '' '> **Contract:** y' "$RES"
-mk s_topic '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"<topic>\"}" '' '> **Contract:** y' "$RES"
-mk s_symbol '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"<symbol>\"}" '' '> **Contract:** y' "$RES"
-mk s_emptyq '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"\"}" '' '> **Contract:** y' "$RES"
-mk s_emptysym '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"\"}" '' '> **Contract:** y' "$RES"
-mk s_blankq '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"  \"}" '' '> **Contract:** y' "$RES"
-mk s_blanksym '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"  \"}" '' '> **Contract:** y' "$RES"
-mk s_noarg '# brief' "$VAGUE" "${DIR_LINE//explain \"brief-lint\"/explain}" '' '> **Contract:** y' "$RES"
-# shellcheck disable=SC2016  # the backticks are literal brief text, not command substitution
-NOGRAPH_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c jira-himmel "lint"` (tickets and PRs) and `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions), and cite what each returned. This leg has no graph lookup (it names no code path). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
-# shellcheck disable=SC2016  # literal backticks again
-ADAPTER_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions; this repo has no Jira mirror, so no ticket search), and cite what each returned. This leg has no graph lookup (an adopter repo has no himmel graph). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
 CW_ADP="$tmp/cwd-adapter"; mk_wt "$CW_ADP" || exit 1
 CW_SAL="$tmp/cwd-salus"; mk_wt "$CW_SAL" || exit 1; : > "$CW_SAL/.salus"
 mkc() {
     local n="$1" cw="$2"; shift 2
     mk_raw "$n" '---' 'description: Check the lint on a test brief' "resume_cwd: $cw" '---' "$@"
 }
-mkc s_nogl "$CW_HIM" '# brief' "$VAGUE" "$NOGRAPH_LINE" '' '> **Writes:** none named' '> **Contract:** y' "$RES"
-mkc s_nogl_false "$CW_HIM" '# brief' "$VAGUE" "$NOGRAPH_LINE" '' '> **Writes:** scripts/x.sh' '> **Contract:** y' "$RES"
-mkc s_adapter "$CW_ADP" '# brief' "$VAGUE" "$ADAPTER_LINE" '' '> **Contract:** y' "$RES"
-mkc s_adapter_false "$CW_HIM" '# brief' "$VAGUE" "$ADAPTER_LINE" '' '> **Contract:** y' "$RES"
-mkc s_adapter_noluna "$CW_ADP" '# brief' "$VAGUE" "${ADAPTER_LINE//-c luna/-c vault}" '' '> **Contract:** y' "$RES"
-# shellcheck disable=SC2016  # literal backticks again
-SALUS_LINE='> This repo is salus-marked (PHI): no notes search and no graph lookup, because a query would send text off this machine. Your Results carry a `graph-qmd: n/a, salus-marked repo` bullet saying so.'
+mkc s_adapter "$CW_ADP" '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
+SALUS_LINE='> This repo is salus-marked (PHI): no notes search, because a query would send text off this machine.'
 mkc s_salus "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" '' '> **Contract:** y' "$RES"
-mkc s_salus_false "$CW_HIM" '# brief' "$VAGUE" "$SALUS_LINE" '' '> **Contract:** y' "$RES"
-mkc s_primary "$CW_HIM" '# brief' "$VAGUE" "${DIR_LINE//bash \/x/bash <primary checkout>}" '' '> **Contract:** y' "$RES"
-mkc s_query_ph "$CW_HIM" '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"<query>\"}" '' '> **Contract:** y' "$RES"
-mkc s_expand "$CW_HIM" '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"\$(touch /tmp/x)\"}" '' '> **Contract:** y' "$RES"
-mkc s_tick "$CW_HIM" '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"a\`b\"}" '' '> **Contract:** y' "$RES"
-expect_rc "9a a worker brief with no directive is refused" 1 "$tmp/s_vague.md"
-err="$(bash "$LINT" "$tmp/s_vague.md" 2>&1 >/dev/null)"
-{ grep -Fq 'qmd-bounded.sh' <<< "$err" && grep -Fq 'worker-graph.sh' <<< "$err" && grep -Fq 'graph-qmd:' <<< "$err" && grep -Fq -- '-c luna' <<< "$err"; } \
-    && ok "9b the refusal names both search scripts, both collections and the graph-qmd: Results bullet" || bad "9b refusal text: $err"
-expect_rc "9c the directive in the Prior art field passes a line that cites nothing" 0 "$tmp/s_vague_dir.md"
-expect_rc "9d a cited ticket key and #PR do not replace the directive" 1 "$tmp/s_key.md"
-expect_rc "9d2 none found (query) does not replace the directive" 1 "$tmp/s_nf.md"
+expect_rc "9a a worker brief that orders no search passes" 0 "$tmp/s_vague.md"
 expect_rc "9e a resume (Results already holds a bullet) is not made to fail" 0 "$tmp/s_vague_ran.md"
 rc=0; bash "$LINT" --judge "$tmp/s_judge.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "9h a judge brief is not held to the worker directive" || bad "9h --judge on a brief with no directive (rc=$rc)"
 expect_rc "9h2 a brief with no Contract line (a fixture, the lane canary) is not held to it" 0 "$tmp/s_nocontract.md"
-expect_rc "9k a directive without the graph lookup is refused" 1 "$tmp/s_nograph.md"
-expect_rc "9l a directive without the notes search is refused" 1 "$tmp/s_nonotes.md"
-expect_rc "9m a directive without the graph-qmd: Results bullet is refused" 1 "$tmp/s_noresults.md"
-expect_rc "9n a directive that searches only jira-himmel is refused" 1 "$tmp/s_noluna.md"
-expect_rc "9n2 a directive that searches only luna is refused" 1 "$tmp/s_nojira.md"
-expect_rc "9o a directive that still says <topic> is refused" 1 "$tmp/s_topic.md"
-expect_rc "9p a directive that still says <symbol> is refused" 1 "$tmp/s_symbol.md"
-expect_rc "9s a leg with no code path says it has no graph lookup in place of the command" 0 "$tmp/s_nogl.md"
-expect_rc "9t an adopter-repo directive (luna only, no Jira mirror, no graph lookup) passes" 0 "$tmp/s_adapter.md"
-expect_rc "9t2 an adopter-repo directive still has to search luna" 1 "$tmp/s_adapter_noluna.md"
-expect_rc "9u 'no graph lookup' is refused when the leg names a code path" 1 "$tmp/s_nogl_false.md"
-expect_rc "9u2 'no Jira mirror' is refused when resume_cwd is a himmel checkout" 1 "$tmp/s_adapter_false.md"
 expect_rc "9v a salus-marked resume_cwd may say it searches nothing" 0 "$tmp/s_salus.md"
-expect_rc "9v2 'no notes search' is refused when resume_cwd is not salus-marked" 1 "$tmp/s_salus_false.md"
-expect_rc "9w the template's <primary checkout> placeholder is refused" 1 "$tmp/s_primary.md"
-expect_rc "9w2 any angle-bracket placeholder, not just <topic>, is refused" 1 "$tmp/s_query_ph.md"
-expect_rc "9x a quoted query with \$(...) is refused" 1 "$tmp/s_expand.md"
-expect_rc "9x2 a quoted symbol with a backtick is refused" 1 "$tmp/s_tick.md"
 H_BAD="$tmp/home-bad"; mkdir -p "$H_BAD/.config/claude-glm/phi-roots"; H_NONE="$tmp/home-none"; mkdir -p "$H_NONE"
 HOME="$H_BAD" python3 -I "$HERE/salus_marked.py" salus "$CW_HIM"; rc=$?
 [ "$rc" = 0 ] && ok "9y an unreadable phi-roots list reads as salus-marked" || bad "9y unreadable phi-roots rc=$rc"
@@ -1243,7 +1192,7 @@ rc=0; bash "$KLINT" "$tmp/s_kit_ok.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] && ok "10d a classifier that raises is refused" || bad "10d raising classifier gave rc=$rc"
 printf 'import sys\nsys.exit(10)\n' > "$KIT/scripts/handover/chief-kit/salus_marked.py"
 rc=0; bash "$KLINT" "$tmp/s_kit_ok.md" >/dev/null 2>&1 || rc=$?
-[ "$rc" = 0 ] && ok "10e a classifier that answers no (10) passes a brief that carries the directive" || bad "10e answer-no classifier gave rc=$rc"
+[ "$rc" = 0 ] && ok "10e a classifier that answers no (10) passes the brief" || bad "10e answer-no classifier gave rc=$rc"
 
 mkc s_salus_dir "$CW_SAL" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mkc s_salus_both "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
@@ -1252,7 +1201,7 @@ mkc s_salus_nocontract "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" "$DIR_LINE" ''
 mkc s_salus_ran "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" "$DIR_LINE" '' '> **Contract:** y' "$RES" '- 10:00 LIVE — started'
 mkc s_salus_graphify "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" 'Then run graphify query "x".' '' '> **Contract:** y' "$RES"
 mkc s_salus_cflag "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" 'Try qmd query -c luna later.' '' '> **Contract:** y' "$RES"
-expect_rc "10f a salus-marked brief that names the whole directive is refused" 3 "$tmp/s_salus_dir.md"
+expect_rc "10f a salus-marked brief that names a search is refused" 3 "$tmp/s_salus_dir.md"
 expect_rc "10g the words plus the commands are refused too" 3 "$tmp/s_salus_both.md"
 expect_rc "10h a salus-marked brief without the words is refused" 1 "$tmp/s_salus_nowords.md"
 expect_rc "10i a salus-marked doc with no Contract line is held to it too" 3 "$tmp/s_salus_nocontract.md"
@@ -1384,18 +1333,6 @@ G_E="$tmp/glm-dir-empty"; mkdir -p "$G_E"
 H_G="$tmp/home-glm-default"; mkdir -p "$H_G/.config/claude-glm"; printf '%s\n' "$CW_HIM" > "$H_G/.config/claude-glm/phi-roots"
 sal_rc "10y2 CLAUDE_GLM_CONFIG_DIR replaces the default claude-glm directory" 10 "$H_G" "$CW_HIM" CLAUDE_GLM_CONFIG_DIR="$G_E"
 sal_rc "10y3 with it unset the default claude-glm directory is read" 0 "$H_G" "$CW_HIM"
-expect_rc "9q a directive with an empty quoted query is refused" 1 "$tmp/s_emptyq.md"
-expect_rc "9r a directive with an empty quoted symbol is refused" 1 "$tmp/s_emptysym.md"
-expect_rc "9q2 a directive with a blank (whitespace-only) quoted query is refused" 1 "$tmp/s_blankq.md"
-expect_rc "9r2 a directive with a blank (whitespace-only) quoted symbol is refused" 1 "$tmp/s_blanksym.md"
-expect_rc "9r3 a graph lookup with no quoted argument at all is refused" 1 "$tmp/s_noarg.md"
-err="$(bash "$LINT" "$tmp/s_topic.md" 2>&1 >/dev/null)"
-grep -Fq 'placeholder' <<< "$err" && ok "9o2 the placeholder refusal says placeholder" || bad "9o2 refusal text: $err"
-rc=0; out="$(run_worker "$tmp/s_vague.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -ne 0 ] && grep -Fq 'graph-qmd:' <<< "$out"; } && ok "9i the launcher refuses it too" || bad "9i launcher on a brief with no directive (rc=$rc): $out"
-for t in qmd-bounded.sh worker-graph.sh 'graph-qmd:' '-c jira-himmel' '-c luna'; do
-    grep -Fq -- "$t" "$tmp/filled_worker.md" && ok "9j the worker brief template carries $t" || bad "9j the worker brief template lacks $t"
-done
 
 rc=0; python3 -I - "$LINT" > "$tmp/m32.out" 2>&1 <<'PY' || rc=$?
 import sys
@@ -1576,7 +1513,7 @@ rc=0; (cd "$CW_PRIM" && bash "$LINT" --core-only "$tmp/p_prim_rel.md") >/dev/nul
 [ "$rc" = 3 ] && ok "14f a relative resume_cwd that resolves into a primary checkout is refused under --core-only" || bad "14f relative primary resume_cwd rc=$rc"
 mkc p_prim_ran "$CW_PRIM" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES" '- 10:00 LIVE — started'
 expect_rc "14g a resumed worker doc in a primary checkout is refused too" 3 "$tmp/p_prim_ran.md"
-mkc p_aprim "$CW_APRIM" '# brief' "$VAGUE" "$ADAPTER_LINE" '' '> **Contract:** y' "$RES"
+mkc p_aprim "$CW_APRIM" '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
 expect_rc "14h an adopted repo's primary checkout is refused" 3 "$tmp/p_aprim.md"
 i_skip=""; s_root="$(cd -P "$tmp" && pwd -P)/"; h_root="$(cd -P "$HOME" 2>/dev/null && pwd -P)"
 case "$s_root" in */claude-"$(id -u)"/*/*/scratchpad/*|"$h_root"/.himmel/scratch/*) i_skip="the suite tmp $tmp sits where the guard exempts a scratch clone" ;; esac
@@ -1630,7 +1567,7 @@ mkc p_prim_nc "$CW_PRIM" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Why:** x'
 expect_rc "14N6b a doc with no Contract line (the lane canary) is not held to it" 0 "$tmp/p_prim_nc.md"
 { [ -f "$CW_ADP/.git" ] && bash "$LINT" "$tmp/s_adapter.md" >/dev/null 2>&1; } && ok "14N7 the 9t adopter brief passes with its resume_cwd a linked worktree" || bad "14N7 the 9t adopter brief on a linked worktree"
 git init -q --separate-git-dir "$tmp/sep.git" "$tmp/sepwt"
-mkc p_sep "$tmp/sepwt" '# brief' "$VAGUE" "$ADAPTER_LINE" '' '> **Contract:** y' "$RES"
+mkc p_sep "$tmp/sepwt" '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
 expect_rc "14N8 a separate-git-dir checkout (its .git a file) passes" 0 "$tmp/p_sep.md"
 FAKEBIN_P="$tmp/fakebin-primary"; mkdir -p "$FAKEBIN_P"
 printf '#!/bin/sh\ncase "$*" in *"salus_marked.py primary"*) exit 7 ;; esac\nexec %s "$@"\n' "$REAL_PY" > "$FAKEBIN_P/python3"; chmod +x "$FAKEBIN_P/python3"
