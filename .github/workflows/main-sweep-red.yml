@@ -5,10 +5,9 @@ name: Main Sweep Red
 # and close it only after a later sweep ran and passed every job it recorded
 # (scripts/ci/main-sweep-red-issue.sh).
 #
-# Why a workflow_run reporter and not a step inside ci.yml: a step there needs a
-# `needs:` edge on every CI job (brittle: ci-orchestrator's CODE_MATRIX_JOBS
-# lockstep, and a new job silently dropping out of the report), and it would
-# mean a `main-sweep` job on every PR/nightly run. workflow_run sees the whole
+# A step inside ci.yml would need a `needs:` edge on every CI job. A new job
+# could silently drop out of the report. It would also add a `main-sweep`
+# job to every PR and nightly run. workflow_run sees the whole
 # run's conclusion and job list from outside, adds no required context to any
 # PR, and never gates a merge.
 #
@@ -19,6 +18,8 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+    branches: [main]
+  push:
     branches: [main]
 
 permissions:
@@ -74,3 +75,18 @@ jobs:
             gh api --paginate "$run/jobs" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- \(.name) (\(.conclusion))"' || echo "- job names unreadable"
           } >> "$GITHUB_STEP_SUMMARY"
           gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
+
+  refused-ci:
+    if: github.event_name == 'push'
+    concurrency:
+      group: main-sweep-red
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open or refresh the main-red issue when GitHub refuses ci.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/ci/main-sweep-red-issue.sh --refused "$GITHUB_SHA"

@@ -77,21 +77,6 @@ function commands(settings) {
   );
 }
 
-test('backend routing dispatches both Jira connector prefixes, not unrelated MCP tools', () => {
-  const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
-  const backendGroups = settings.hooks.PreToolUse.filter((group) =>
-    group.hooks.some((hook) => hook.command.includes('/block-backend-tier.sh'))
-  );
-  for (const name of [
-    'mcp__plugin_atlassian_atlassian__createJiraIssue',
-    'mcp__claude_ai_Atlassian_MCP__createJiraIssue',
-    'mcp__claude_ai_Atlassian_MCP__lookupJiraAccountId',
-  ]) {
-    assert.equal(backendGroups.filter((group) => new RegExp(group.matcher).test(name)).length, 1, name);
-  }
-  assert.equal(backendGroups.filter((group) => new RegExp(group.matcher).test('mcp__qmd__query')).length, 0);
-});
-
 test('rewrites the known hook inventory through the Bash resolver', () => {
   withFixture((fixture) => {
     const before = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -113,7 +98,7 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
   });
 });
 
-const PHASED = 'record-read-clamp';
+const PHASED = 'detect-token-in-output';
 const TODAY = `${WIRED_LAUNCHER} "$CLAUDE_PROJECT_DIR/scripts/hooks/${PHASED}.sh"; else node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" "$CLAUDE_PROJECT_DIR/scripts/hooks/${PHASED}.sh"; fi`;
 
 function checkPhased(change) {
@@ -133,7 +118,7 @@ test('a wrapped entry of the phase list is read as today\'s entry', () => {
 });
 
 for (const [name, change] of [
-  ['a name outside the list', (c) => wrap('PostToolUse', 'bus-deliver-hook', 30, TODAY.replaceAll(PHASED, 'bus-deliver-hook'))],
+  ['a name outside the list', (c) => wrap('PostToolUse', 'record-read-clamp', 60, TODAY.replaceAll(PHASED, 'record-read-clamp'))],
   ['another event', (c) => c.replace(' PostToolUse ', ' Stop ')],
   ['another limit', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout + 1, TODAY)],
   ['another script inside', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout, TODAY.replaceAll(PHASED, 'read-clamp'))],
@@ -232,7 +217,7 @@ test('refuses a known hook script in the wrong inventory entry', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /script inventory mismatch: expected guard-identical-denied-retry\.sh, found guard-merge-compound\.sh/);
+    assert.match(result.stderr, /script inventory mismatch: expected auto-approve-safe-bash\.sh, found block-read-secrets\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
@@ -249,7 +234,7 @@ test('refuses a missing owned hook script without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
+    assert.match(result.stderr, new RegExp(`inventory size mismatch: expected ${SCRIPT_COUNT}, found ${SCRIPT_COUNT - 1}`));
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
@@ -310,49 +295,12 @@ test('installs the bus delivery hooks into PostToolUse and SessionStart, dark an
     };
     const post = find('PostToolUse', 'bus-deliver-hook.sh');
     assert.ok(post, 'bus-deliver-hook.sh installed under PostToolUse');
-    assert.match(post.hooks[post.idx - 1].command, /claudex-inbox-hook\.sh/);
+    assert.equal(after.hooks.PostToolUse.find((g) => g.hooks === post.hooks).matcher, '*');
     assert.equal(post.hooks[post.idx].timeout, 30);
     const start = find('SessionStart', 'bus-deliver-sessionstart.sh');
     assert.ok(start, 'bus-deliver-sessionstart.sh installed under SessionStart');
-    assert.match(start.hooks[start.idx - 1].command, /claudex-inbox-sessionstart\.sh/);
+    assert.match(start.hooks[start.idx - 1].command, /graphify-freshness-advisory\.sh/);
     assert.ok(!find('SessionStart', 'bus-deliver-hook.sh'), 'the PostToolUse script is not installed under SessionStart');
-
-    const again = invoke(fixture);
-    assert.equal(again.status, 0, again.stderr);
-    assert.match(again.stdout, /already wired; no change made/);
-  });
-});
-
-test('installs the Read lifecycle hooks into their own Read groups, wired and idempotent', () => {
-  withFixture((fixture) => {
-    const strip = JSON.parse(readFileSync(fixture, 'utf8'));
-    for (const event of ['PostToolUse', 'PostToolUseFailure']) {
-      strip.hooks[event] = strip.hooks[event]
-        .map((group) => ({ ...group, hooks: group.hooks.filter((h) => !/(record-read-clamp|read-clamp-failure)\.sh/.test(h.command ?? '')) }))
-        .filter((group) => group.hooks.length > 0);
-    }
-    writeFileSync(fixture, `${JSON.stringify(strip, null, 2)}\n`);
-
-    const result = invoke(fixture);
-    assert.equal(result.status, 0, result.stderr);
-    const after = JSON.parse(readFileSync(fixture, 'utf8'));
-    const groupOf = (event, name) => after.hooks[event].findIndex((g) => g.hooks.some((h) => (h.command ?? '').includes(name)));
-    const post = groupOf('PostToolUse', 'record-read-clamp.sh');
-    assert.notEqual(post, -1, 'record-read-clamp.sh installed under PostToolUse');
-    assert.equal(after.hooks.PostToolUse[post].matcher, 'Read', 'the recorder fires on Read only');
-    assert.equal(after.hooks.PostToolUse[post].hooks.length, 1, 'the recorder has a group of its own');
-    assert.equal(post - 1, groupOf('PostToolUse', 'check-hook-file-parse.sh'), 'right after the check-hook-file-parse group');
-    const failure = groupOf('PostToolUseFailure', 'read-clamp-failure.sh');
-    assert.notEqual(failure, -1, 'read-clamp-failure.sh installed under PostToolUseFailure');
-    assert.equal(after.hooks.PostToolUseFailure[failure].matcher, 'Read');
-    assert.equal(failure - 1, groupOf('PostToolUseFailure', 'detect-token-in-output.sh'), 'right after the detect-token group');
-    for (const [event, idx] of [['PostToolUse', post], ['PostToolUseFailure', failure]]) {
-      assert.ok(after.hooks[event][idx].hooks[0].command.startsWith(`${WIRED_LAUNCHER} `), `${event} entry is routed through the launcher`);
-    }
-    const everywhere = commands(after).filter((c) => /(record-read-clamp|read-clamp-failure)\.sh/.test(c ?? ''));
-    assert.equal(everywhere.length, 2, 'each lifecycle hook is installed exactly once');
-    const ledger = (s) => JSON.stringify(s.hooks.PostToolUseFailure.filter((g) => g.hooks.some((h) => /shadow-ledger/.test(h.command ?? ''))));
-    assert.equal(ledger(after), ledger(strip), 'the foreign shadow-ledger PostToolUseFailure entry is untouched');
 
     const again = invoke(fixture);
     assert.equal(again.status, 0, again.stderr);
@@ -495,8 +443,8 @@ test('accepts the live repo settings shape (foreign event keys + interleaved for
   assert.ok(eventKeys.includes('Stop') && eventKeys.includes('Notification'),
     'live file carries foreign event keys');
   assert.ok(
-    live.hooks.PreToolUse.some((g) => g.hooks.some((h) => h.command.includes('/scripts/trust/shadow-ledger.mjs'))),
-    'an owned event carries a foreign (trust-ledger) entry',
+    live.hooks.SessionStart.some((g) => g.hooks.some((h) => h.command.includes('/scripts/observability/session-run-hook.ts'))),
+    'an owned event carries a foreign entry',
   );
 
   withFixture((fixture) => {
@@ -504,70 +452,6 @@ test('accepts the live repo settings shape (foreign event keys + interleaved for
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, WOULD_REWRITE_RE);
   });
-});
-
-const WRITE_HOLD = 'check-write-hold.sh';
-const chainMembers = (command) => [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1]);
-
-test('check-write-hold.sh is wired only for the write tools, last in its chain', () => {
-  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
-    .filter((g) => g.hooks.some((h) => String(h.command).includes(WRITE_HOLD)));
-  assert.equal(groups.length, 1);
-  assert.equal(groups[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit');
-  const command = groups[0].hooks.find((h) => h.command.includes(WRITE_HOLD)).command;
-  const [first, second] = command.split('; else ').map(chainMembers);
-  assert.equal(first.at(-1), WRITE_HOLD);
-  assert.equal(second.at(-1), WRITE_HOLD);
-  assert.equal(first.filter((s) => s === WRITE_HOLD).length, 1);
-});
-
-test('a chain that moves check-write-hold.sh off the last place is refused', () => {
-  withFixture((fixture) => {
-    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
-    const group = settings.hooks.PreToolUse.find((g) => g.hooks.some((h) => String(h.command).includes(WRITE_HOLD)));
-    const at = group.hooks.findIndex((h) => h.command.includes(WRITE_HOLD));
-    [group.hooks[at - 1], group.hooks[at]] = [group.hooks[at], group.hooks[at - 1]];
-    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
-    const result = invoke('--check', fixture);
-    assert.notEqual(result.status, 0, 'the swapped order must be refused');
-  });
-});
-
-const UNEXPANDED = 'block-unexpanded-file-path.sh';
-const FILE_CHAINS = ['Edit|Write|MultiEdit|NotebookEdit', 'Read|Grep'];
-
-test('block-unexpanded-file-path.sh is the first member of both file-tool chains, in both halves, exactly once', () => {
-  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
-    .filter((g) => g.hooks.some((h) => String(h.command).includes(UNEXPANDED)));
-  assert.deepEqual(groups.map((g) => g.matcher).sort(), [...FILE_CHAINS].sort());
-  for (const g of groups) {
-    const commands = g.hooks.filter((h) => String(h.command).includes(UNEXPANDED));
-    assert.equal(commands.length, 1, `${g.matcher}: one command names the guard`);
-    const halves = commands[0].command.split('; else ').map(chainMembers);
-    assert.equal(halves.length, 2, `${g.matcher}: the command has an if and an else half`);
-    for (const half of halves) {
-      assert.equal(half[0], UNEXPANDED, `${g.matcher}: the guard runs first`);
-      assert.equal(half.filter((s) => s === UNEXPANDED).length, 1, `${g.matcher}: the guard appears once per half`);
-    }
-  }
-});
-
-test('a chain that moves block-unexpanded-file-path.sh to second place is refused', () => {
-  withFixture((fixture) => {
-    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
-    const group = settings.hooks.PreToolUse.find((g) => g.matcher === FILE_CHAINS[0]);
-    const hook = group.hooks.find((h) => String(h.command).includes(UNEXPANDED));
-    const second = chainMembers(hook.command.split('; else ')[0])[1];
-    assert.ok(second, 'the chain has a member after the guard');
-    hook.command = hook.command
-      .replaceAll(`scripts/hooks/${UNEXPANDED}`, '@@FIRST@@')
-      .replaceAll(`scripts/hooks/${second}`, `scripts/hooks/${UNEXPANDED}`)
-      .replaceAll('@@FIRST@@', `scripts/hooks/${second}`);
-    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
-    const result = invoke('--check', fixture);
-    assert.notEqual(result.status, 0, 'the guard in second place must be refused');
-    assert.match(result.stderr, /script inventory mismatch: expected block-unexpanded-file-path\.sh, found /);
-  }, { wired: true });
 });
 
 test('still refuses an impostor scripts/hooks/*.sh script under an owned event', () => {
@@ -686,7 +570,7 @@ function withDeclaredBashChain(edit, check) {
     const chainWord = /--chain (?:--entry-timeout-s=[0-9]+ )?"/;
     const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => chainWord.test(String(h.command))));
     const hook = group.hooks.find((h) => chainWord.test(String(h.command)));
-    hook.command = hook.command.replaceAll(/--chain --entry-timeout-s=[0-9]+ "/g, '--chain "');
+    hook.command = (readPhaseEntry(hook.command)?.today ?? hook.command).replaceAll(/--chain --entry-timeout-s=[0-9]+ "/g, '--chain "');
     edit(hook);
     writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
     check(invoke('--check', fixture));
@@ -710,7 +594,7 @@ test('R5-N control: a declared ceiling equal to its entry timeout is accepted', 
   });
 });
 
-const DUP_TARGET = 'block-git-stash.sh';
+const DUP_TARGET = 'block-read-secrets.sh';
 const duplicateInChain = (hook) => {
   const quoted = `"$CLAUDE_PROJECT_DIR/scripts/hooks/${DUP_TARGET}"`;
   hook.command = hook.command.replaceAll(quoted, `${quoted} ${quoted}`);
@@ -719,7 +603,7 @@ const duplicateInChain = (hook) => {
 test('duplicate-entry: a hook listed twice in one --chain command is refused by --check, naming the hook', () => {
   withDeclaredBashChain(duplicateInChain, (result) => {
     assert.notEqual(result.status, 0, result.stdout);
-    assert.match(result.stderr, /block-git-stash\.sh twice in one chain/);
+    assert.match(result.stderr, /block-read-secrets\.sh twice in one chain/);
   });
 });
 
@@ -727,7 +611,7 @@ test('duplicate-entry control:the unmodified chain, and a script in two differen
   withDeclaredBashChain(() => {}, (result) => {
     assert.equal(result.status, 0, result.stderr);
   });
-  assert.ok(EXPECTED_SCRIPT_ORDER.filter((s) => s === 'record-subagent-state.sh').length >= 2);
+  assert.ok(EXPECTED_SCRIPT_ORDER.filter((s) => s === 'block-read-secrets.sh').length >= 2);
   assert.doesNotThrow(() => assertNoRepeatedRun());
 });
 

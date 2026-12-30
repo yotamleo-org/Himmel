@@ -30,8 +30,8 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
-certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+tests, has it read and judged, passes the check before the
+upload (`pr-check-prepublish.sh check`; no push or PR without it), then
 pushes and opens the PR. It reports to the chief at each milestone: live, a
 question, ready, blocked, wrapped. When the chief gives it a GO it merges and
 ends. The merge closes the ticket only when the PR's completion contract is yes
@@ -59,7 +59,7 @@ checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
 check, and `go.sh` reads the holds again itself (a held or operator label, a
-`merge-hold:` line) and refuses the GO while one stands (not for a `--fix-main-red` or `--repo` GO, where the chief checks them itself). A brief that keeps the merge for the chief is no hold: the
+`merge-hold:` line) and refuses the GO while one stands (not for a `--fix-main-red`, `--take-back` or `--repo` GO, where the chief checks them itself). A brief that keeps the merge for the chief is no hold: the
 chief signs and merges that PR itself.
 A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
@@ -285,6 +285,7 @@ The chief's own helper subagents (`Agent` dispatches inside the chief session)
 follow the same policy: raise *effort* before tier, and name the model per
 helper kind.
 
+<!-- helper-table:start -->
 | Helper kind | Agent | Model | Effort |
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
@@ -297,7 +298,12 @@ helper kind.
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
+| Reads one change for faults and answers with a short list of findings or "none". It changes nothing. | `reader` | `opus` | `medium` |
 | The one hard call | `general-purpose` | `fable` | `high` |
+<!-- helper-table:end -->
+
+The table is the output of `node scripts/lanes/route.mjs table --helper-doc`: write it again when an agent file or a
+router row changes.
 
 ## See also
 

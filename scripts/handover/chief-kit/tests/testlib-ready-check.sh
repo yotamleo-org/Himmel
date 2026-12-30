@@ -487,7 +487,7 @@ run() {
         mkdir -p "$mirror"
         while [[ "$mt" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; do
             mk=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
-            [ -f "$mirror/$mk.md" ] || printf '## Proof\n\nEvidence: none (class: comment-only; paths: scripts/, .github/, marketplace/, .coderabbit.yaml, .shellcheckrc, package.json) — ready-check fixture: no recordable path\n' > "$mirror/$mk.md"
+            [ -f "$mirror/$mk.md" ] || printf '## Proof\n\nready-check fixture: run the suite\n' > "$mirror/$mk.md"
             mt=${mt#*"${BASH_REMATCH[0]}"}
         done
     fi
@@ -576,12 +576,6 @@ o_day() { python3 -I -c 'import sys, time; print(time.strftime("%Y-%m-%d", time.
 
 seed_descendant() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "${2:-${SEED_BRANCH:-b}}" "$SHA" "$1" >> "$LEDGER"
-}
-
-BO_COV='## Ticket coverage\n- ask one: done\n\n'
-BO_GOOD="${BO_COV}bug-origin: #12 test-gap — two scripts each correct alone\n"
-jira_db_bug_rows() {
-printf ''"$KP"'-900\tTo Do\t\t\tBug\n'"$KP"'-901\tTo Do\t\t\tTask\n'"$KP"'-902\tTo Do\t\tREADY-CHECK FAIL COVERAGE-LINT FAIL\tBug\n' >> "$JIRA_DB"
 }
 
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"

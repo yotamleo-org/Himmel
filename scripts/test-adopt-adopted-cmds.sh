@@ -233,6 +233,8 @@ if [ "$(uname -s)" = "Linux" ]; then
   : > "$work/systemctl.calls"
   bhome="$work/bhome"; mkdir -p "$bhome"
   out=$(boot_adopt "$bhome") || fail "boot-unit adopt exited non-zero: $out"
+  grepq "$out" 'qmd install failed' || fail "stub did not exercise the failed fork install"
+  if grepq "$out" 'Local search uses'; then fail "failed fork install advertised local models"; fi
   [ -f "$bhome/units/qmd-daemon.service" ] || fail "RED: adopt with qmd present did not write qmd-daemon.service"
   grep -Fxq -- '--user enable qmd-daemon.service' "$work/systemctl.calls" \
     || fail "RED: adopt did not enable qmd-daemon.service"
@@ -252,6 +254,8 @@ if [ "$(uname -s)" = "Linux" ]; then
   [ ! -e "$ohome/units/qmd-daemon.service" ] || fail "negative control: qmd-daemon.off set but a boot unit was written"
   [ ! -s "$work/systemctl.calls" ] || fail "negative control: qmd-daemon.off set but systemctl was called"
   grepq "$out" 'qmd boot unit: skipped' || fail "off-flag adopt did not say the boot unit was skipped"
+  out=$(boot_adopt "$ohome" --dry-run) || fail "off-flag dry run failed: $out"
+  if grepq "$out" -F -- '--install-boot-unit'; then fail "disabled boot step appeared in dry run"; fi
   echo "ok: qmd-daemon.off skips the boot unit and never calls systemctl"
 
   fhome2="$work/bfail"; mkdir -p "$fhome2"
@@ -297,4 +301,6 @@ out=$(boot_adopt "$mhome2") || fail "macOS-shaped boot-unit adopt exited non-zer
 [ ! -e "$mhome2/units/qmd-daemon.service" ] && [ ! -s "$work/systemctl.calls" ] \
   || fail "a non-Linux adopt wrote a boot unit or called systemctl"
 echo "ok: a non-Linux adopt skips the boot unit"
+out=$(boot_adopt "$mhome2" --dry-run) || fail "non-Linux dry run failed: $out"
+if grepq "$out" -F -- '--install-boot-unit'; then fail "non-Linux dry run planned a boot unit"; fi
 echo "PASS"

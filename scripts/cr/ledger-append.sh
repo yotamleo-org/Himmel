@@ -1001,6 +1001,19 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     return s?Object.assign({},o,s):o;
   };
 
+  const recorded=(o)=>effective(o,o.branch||"");
+  const conflict=(prior)=>{
+    const current=recorded(prior);
+    const arg=(s)=>/^[a-zA-Z0-9._/-]+$/.test(s)?s:"'"+String(s).replace(/'/g,"'\\''")+"'";
+    const target="--head "+arg(current.head)+" --id "+arg(prior.finding_id)
+      +(prior.branch?" --branch "+arg(prior.branch):"")
+      +" --artifact "+arg(prior.artifact||"diff")+" --perspective "+arg(prior.perspective||"off");
+    process.stderr.write("ledger-append.sh: finding "+arg(prior.finding_id)+" is ALREADY recorded at head "+arg(prior.head)
+      +" with different content - NOTHING was written for this point.\n"
+      +"  Use a new ID for a separate point. To correct the recorded point only, use:\n"
+      +"    ledger-append.sh amend "+target+" --set '<key>=<value>' --reason '<why>'\n");
+  };
+
   const suggestionCheck=(rows,q)=>{
     const auth=require(e.AMEND_AUTH);
     const sevRank={crit:3,critical:3,imp:2,important:2,sug:1,suggestion:1};
@@ -1194,7 +1207,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         if(earlier.reason_code&&!reasonCodeError(earlier.reason_code,String(spec.verdict))) rec.reason_code=earlier.reason_code;
       }
 
-      const priorMatches=parsed.filter(o=>keyRow(o)||keyRow(effective(o,spec.branch)));
+      const priorMatches=parsed.filter(o=>keyRow(o)||keyRow(recorded(o)));
       if(priorMatches.length>1){
         process.stderr.write("ledger-append.sh: finding "+sid+" matches "+priorMatches.length
           +" distinct existing rows (a legacy short-head + full-head pair) - refusing to guess which one to update.\n"
@@ -1205,7 +1218,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       }
       const prior=priorMatches.pop();
       if(prior){
-        const priorEff=effective(prior,spec.branch);
+        const priorEff=recorded(prior);
         // Only ignore text when the
         // INCOMING record (rec) omits it - unconditionally dropping text on
         // BOTH sides let a genuinely DIFFERENT finding that reuses an id
@@ -1225,6 +1238,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         const compareFingerprint=("fingerprint" in priorEff)&&("fingerprint" in rec);
         const compareDispositionSeverity=("disposition_severity" in priorEff)&&("disposition_severity" in rec);
         const norm=(o)=>{const c={...o}; delete c.ts; delete c.station_id; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
+        if(rec.round&&rec.round===prior.round&&rec.text&&!rec.verdict&&priorEff.head===prior.head&&norm(prior)===norm(rec)) continue;
         if(norm(priorEff)!==norm(rec)){
           const priorWithVerdict={...priorEff,verdict:rec.verdict};
           if(rec.reason) priorWithVerdict.reason=rec.reason;
@@ -1245,11 +1259,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
             process.stderr.write("ledger-append.sh: appended verdict amend for "+sid+" at "+shead.slice(0,8)+"\n");
             continue;
           }
-          process.stderr.write("ledger-append.sh: finding "+sid+" is ALREADY recorded at head "+shead
-            +" with different content - NOTHING was written (the ledger dedups on head+finding_id).\n"
-            +"  Correct it with the amend verb, which appends an auditable supersede record:\n"
-            +"    ledger-append.sh amend --head "+shead+" --id "+sid
-            +" --set <key>=<value> --reason \"<why>\"\n");
+          conflict(prior);
           anyFail=true; continue;
         }
         // identical content: quiet no-op success, same as the single-row path.
@@ -1527,7 +1537,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     // wrong. Two distinct matches is a data-integrity anomaly the write path
     // must never guess through - refuse loudly and name both rows, same
     // posture as every other ambiguous-write refusal in this script.
-    const priorMatches=parsed.filter(o=>key(o)||key(effective(o)));
+    const priorMatches=parsed.filter(o=>key(o)||key(recorded(o)));
     if(priorMatches.length>1){
       process.stderr.write("ledger-append.sh: finding "+e.ID+" matches "+priorMatches.length
         +" distinct existing rows (a legacy short-head + full-head pair) - refusing to guess which one to update.\n"
@@ -1538,7 +1548,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     }
     const prior=priorMatches.pop();
     if(prior){
-      const priorEff=effective(prior);
+      const priorEff=recorded(prior);
       // See the matching comment in the
       // --batch-file block above - ignore text only when rec (the incoming
       // write) omits it, never unconditionally.
@@ -1568,11 +1578,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
           process.stderr.write("ledger-append.sh: appended verdict amend for "+e.ID+" at "+e.HEAD_.slice(0,8)+"\n");
           process.exit(0);
         }
-        process.stderr.write("ledger-append.sh: finding "+e.ID+" is ALREADY recorded at head "+e.HEAD_
-          +" with different content - NOTHING was written (the ledger dedups on head+finding_id).\n"
-          +"  Correct it with the amend verb, which appends an auditable supersede record:\n"
-          +"    ledger-append.sh amend --head "+e.HEAD_+" --id "+e.ID
-          +" --set <key>=<value> --reason \"<why>\"\n");
+        conflict(prior);
         process.exit(3);
       }
       process.exit(0);

@@ -68,7 +68,15 @@ function fixture(name, obj = BASE, { withWriter = true } = {}) {
   return p;
 }
 
-const run = (args, file) => spawnSync(process.execPath, [SCRIPT, ...args, file], { encoding: 'utf8' });
+const run = (args, file) => spawnSync(process.execPath, [SCRIPT, ...(args.length ? args : ['--on']), file], { encoding: 'utf8' });
+
+test('a call without --on writes nothing: an older update program still makes that call', () => {
+  const f = fixture('bare');
+  const original = fs.readFileSync(f, 'utf8');
+  const r = spawnSync(process.execPath, [SCRIPT, f], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(f, 'utf8'), original);
+});
 
 describe('reversibility — install then remove round-trips byte for byte', () => {
   test('install then --off restores the file exactly', () => {

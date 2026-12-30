@@ -1,10 +1,11 @@
+// Promise: Fleet and the run stream agree on which journals are unique and inside the project roots.
 import { test, expect, afterEach } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
-import { journalStream, resolveJournal } from "../agui/sse.ts";
+import { journalStream, resolveJournal, resolveJournals } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
@@ -39,6 +40,24 @@ function boot(h: string, extra: Extra = {}) {
   cleanup.push(() => s.stop());
   return s;
 }
+test("one census keeps distinct runs, aliases, collisions and escaped journals separate", async () => {
+  const h = home(), other = RUN.replace(/^0/, "1"), escaped = RUN.replace(/^0/, "2");
+  const unique = journal(h, "a", RUN, ""), second = journal(h, "b", other, "");
+  const outside = join(h, "outside");
+  writeFileSync(outside, "");
+  symlinkSync(outside, join(h, ".claude/projects/a", escaped + ".jsonl"));
+  symlinkSync(unique, join(h, ".claude/projects/b", RUN + ".jsonl"));
+  const runs = [RUN, other, escaped, RUN, "../bad", null];
+  const first = await resolveJournals(h, runs);
+  expect(first.size).toBe(2);
+  expect(first.get(RUN)).toEqual({ path: unique });
+  expect(first.get(other)).toEqual({ path: second });
+  journal(h, "a", other, "");
+  const next = await resolveJournals(h, runs);
+  expect(next.get(other)).toEqual({ status: 409 });
+  expect(next.get(RUN)).toEqual({ path: unique });
+});
+
 const get = (port: number, run: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", ...headers }, signal });
 
@@ -122,6 +141,42 @@ test("a run link to a custom config session opens with no Fleet poll first", asy
 test("a run id outside every live root still 404s after the census retry", async () => {
   const s = customRoot(true);
   expect((await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5c")).status).toBe(404);
+});
+
+test("a failing fleet census returns 503 instead of no such run for an undiscovered run", async () => {
+  const s = customRoot(true);
+  const originalPgrep = readFileSync(s.pgrep, "utf8");
+  writeFileSync(s.pgrep, "#!/bin/sh\nexit 2\n");
+  chmodSync(s.pgrep, 0o755);
+  const failed = await get(s.port, FLEET.worker.run);
+  expect(failed.status).toBe(503);
+  const body = await failed.text();
+  expect(body).toContain("census");
+  expect(body).not.toContain("no such run");
+  writeFileSync(s.pgrep, originalPgrep);
+  chmodSync(s.pgrep, 0o755);
+  const recovered = await get(s.port, FLEET.worker.run);
+  expect(recovered.status).toBe(200);
+  await recovered.body?.cancel();
+});
+
+test("a degraded fleet census returns 503 for an undiscovered run while a confirmed miss stays 404", async () => {
+  const s = customRoot(true);
+  const cmdline = join(s.dir, "proc", String(FLEET.worker.pid), "cmdline");
+  chmodSync(cmdline, 0o000);
+  cleanup.push(() => chmodSync(cmdline, 0o644));
+  const degraded = await get(s.port, FLEET.worker.run);
+  expect(degraded.status).toBe(503);
+  const body = await degraded.text();
+  expect(body).toContain("degraded");
+  expect(body).not.toContain("no such run");
+  const nativeRun = await get(s.port, FLEET.console.run);
+  expect(nativeRun.status).toBe(200);
+  await nativeRun.body?.cancel();
+  chmodSync(cmdline, 0o644);
+  const miss = await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5d");
+  expect(miss.status).toBe(404);
+  expect(await miss.text()).toBe("no such run");
 });
 
 test("a custom config projects symlink escaping the root is not served on the retry either", async () => {

@@ -9,7 +9,17 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 VM_DIR="$REPO_ROOT/scripts/vm"
 REGISTRY="$REPO_ROOT/scripts/lib/vms.json"
 VERIFY_HOME="${HIMMEL_VERIFY_HOME:-$HOME/.himmel/verify}"
-BASE_SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+. "$REPO_ROOT/scripts/lib/vm-mode.sh"
+BASE_SNAPSHOT=""
+pool_require() {
+    [ -z "$BASE_SNAPSHOT" ] || return 0
+    vm_pool_load
+    if [ -n "$VM_POOL_ERROR" ]; then
+        echo "t3-lifecycle-vm.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2
+        return 2
+    fi
+    BASE_SNAPSHOT="$VM_POOL_SNAPSHOT"
+}
 VANILLA="${HIMMEL_VERIFY_VANILLA_SNAPSHOT:-vanilla}"
 TART_CAP=2
 CANARY_KEYS="JIRA_API_TOKEN ANTHROPIC_API_KEY OPENROUTER_API_KEY TELEGRAM_BOT_TOKEN GITHUB_TOKEN"
@@ -98,10 +108,11 @@ vm_declared_arch() {
 
 pool_names() {
     local n
+    pool_require || return 2
     vbox list vms 2>/dev/null | sed -n 's/^"\(.*\)" {.*$/\1/p' | sort -u | while IFS= read -r n; do
         case "$n" in
-            ubuntu_new | himmel-ci-* | himmel-peer* | *win*) continue ;;
-            himmel-ar-[0-9]*) echo "$n" ;;
+            ubuntu_new | "${VM_POOL_SOURCE:-ubuntu_new}" | himmel-ci-* | himmel-peer* | *win*) continue ;;
+            "$VM_POOL_PREFIX"[0-9]*) echo "$n" ;;
             himmel-*) vm_declared_arch "$n" && echo "$n" ;;
         esac
     done
@@ -109,6 +120,7 @@ pool_names() {
 
 free_candidates() {
     local status n tier
+    pool_require || return 2
     status="$(lease status 2>/dev/null)" || { say "vm-lease status unreadable: refusing to guess a free VM"; return 3; }
     for tier in arch other; do
         while IFS= read -r n; do
@@ -121,8 +133,8 @@ free_candidates() {
 
 pick_vm() {
     local want="${1:-}" status first
-    if [ -n "$want" ]; then
-        [ "$want" != ubuntu_new ] || { say "refusing ubuntu_new: the golden image is never a verify target"; return 3; }
+    if [ -n "$want" ]; then pool_require || return 2
+        case "$want" in ubuntu_new | "${VM_POOL_SOURCE:-ubuntu_new}") say "refusing $want: the golden image is never a verify target"; return 3 ;; esac
         status="$(lease status 2>/dev/null)" || { say "vm-lease status unreadable: refusing to guess a free VM"; return 3; }
         ! grep -q "^$want " <<<"$status" || { say "$want is leased by another session"; return 3; }
         echo "$want"
@@ -196,7 +208,7 @@ slot_close() {
 slot_open() {
     local lockfile old name
     case "$1" in
-        himmel-ar-[0-9]*) name="himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        "${VM_POOL_PREFIX:-himmel-ar-}"[0-9]*) name="himmel-vm-ar-${1#"${VM_POOL_PREFIX:-himmel-ar-}"}.lock" ;;
         *) name="himmel-vm-$1.lock" ;;
     esac
     if ! lockfile="$(slot_lock_file "$name")" || ! old="$(slot_old_lock_file "$name")"; then
@@ -251,6 +263,7 @@ be_acquire() {
         tart_guard
         return
     fi
+    pool_require || return 2
     if [ -n "${WANT_VM:-}" ]; then list="$(pick_vm "$WANT_VM")" || return 3; else list="$(free_candidates)" || return 3; fi
     while IFS= read -r n; do
         [ -n "$n" ] || continue
@@ -319,6 +332,7 @@ lx_up() {
 }
 
 lx_bring_up() {
+    pool_require || return 2
     case "$BASE_SNAPSHOT $VANILLA" in *auth*) say "refusing base snapshot '$BASE_SNAPSHOT' / vanilla '$VANILLA': an -auth- image is never a clean room"; return 4 ;; esac
     local cut=0
     load_vm_clone || return 4
@@ -515,9 +529,17 @@ inventory_run() {
 }
 
 inv_offenders() {
-    local out rows
+    local out rows log="${2:-}" p left=""
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
     rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" "$INV_ALLOW_PKGS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
+    while IFS= read -r p; do
+        if [[ "$p" =~ ^(/(home/[^/]+|root))/(\.himmel/qmd-fork(/|$)|\.bun/install/global/node_modules/@tobilu/qmd$) ]] && [ -n "$log" ] \
+            && grep -q -F -- "kept: ${BASH_REMATCH[1]}/.himmel/qmd-fork (" "$log" \
+            && { [[ "$p" == */.himmel/qmd-fork* ]] || awk -F'\t' -v p="$p" -v t="${BASH_REMATCH[1]}/.himmel/qmd-fork" \
+                '$1 == "l" && $4 == p && ($5 == t || $5 == t "/") { found = 1 } END { exit !found }' "$1/inv-uninstalled/home.meta"; }; then continue; fi
+        left="$left$p"$'\n'
+    done <<<"$rows"
+    rows="$left"
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }
@@ -544,7 +566,7 @@ verdict() {
         offenders="$(mac_leftovers)" || return 4
     else
         inventory uninstalled "$inv" || { say "uninstalled inventory failed"; return 4; }
-        offenders="$(inv_offenders "$inv")" || return 4
+        offenders="$(inv_offenders "$inv" "${LOG_DIR:+$LOG_DIR/uninstall.log}")" || return 4
     fi
     if seed_settings_kept >&2; then
         offenders="$(grep -v -E '/\.claude/settings\.json$' <<<"$offenders" || true)"
@@ -677,6 +699,7 @@ t3_main() {
         esac
         shift
     done
+    pool_require || return 2
     if [ "$pickonly" -eq 1 ]; then pick_vm "$WANT_VM"; return; fi
     case "$platform" in linux-arch | macos-tart) ;; *) say "--platform must be linux-arch or macos-tart"; return 2 ;; esac
     case "$path" in fresh | upgrade | both) ;; *) say "--path must be fresh, upgrade or both"; return 2 ;; esac

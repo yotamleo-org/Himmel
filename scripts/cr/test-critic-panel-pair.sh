@@ -53,7 +53,7 @@ mkdir -p "$W/basetree" && cp -R "$T/." "$W/basetree/" && cp "$BASE_PANEL" "$W/ba
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
 #!/usr/bin/env bash
-if [ "\${1:-}" = "+%s" ]; then echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
+if [ "\${1:-}" = "+%s" ]; then [ -z "\${FM_TICK:-}" ] || sleep 1.1; echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
 EOS
 chmod +x "$W/bin/date"
 
@@ -617,6 +617,9 @@ run n25b tight "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-fl
 check "QN25: a budget stop leaves a stopped fallback-budget attempt" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
 check "QN25: the result is incomplete unfinished" "$(qj '[pair.result, pair.reason]')" '["incomplete","unfinished"]'
 new_repo scope; stamp claude-opus-5-5
+run n25e tight FM_TICK=1 "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
+check "QN25: a second passing before the first fallback does not skip it" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
+new_repo scope; stamp claude-opus-5-5
 run n25c chain "FM_BEHAV=gemini-api@gemini-4-neon=quota5 gemini-api@gemini-4-flash=auth gemini-api@gemini-4-lite=longq"
 check "QN25: three error attempts each carry their own reason" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","error:auth","error:quota-long"]'
 check "QN25: the result is degraded members-failed" "$(qj '[pair.result, pair.reason]')" '["degraded","members-failed"]'
@@ -752,6 +755,17 @@ new_repo docs; stamp claude-opus-5-5
 run n30d both HIMMEL_REPO="$W/anchor"
 check "QN30: with a malformed standby list no reviewer runs" "$rc|$(caplist n30d)" "9|"
 has "QN30: the stop names the malformed list" "$(cat "$W/err-n30d")" "standby must be an array"
+
+new_repo scope; stamp claude-opus-5-5
+review_file codex "$CRIT40"
+run n31a both "FM_VMODE=confirm" CR_REVIEW_ROUND=1
+id31="$(qj 'r.filter((o) => o.kind === "finding" && o.head === H && o.model === "codex").pop().finding_id')"
+CR_LEDGER="$LEDGER" bash "$LAREAL" amend --branch feat/x --head "$H" --id "$id31" --set verdict=agreed --reason 'checked: the check is missing' >/dev/null 2>&1 \
+    || { echo "FAIL - QN31 fixture answer"; fails=$((fails + 1)); }
+run n31b both "FM_VMODE=refute" CR_REVIEW_ROUND=1
+check "QN31: the same round read again records cleanly" "$rc" "0"
+check "QN31: an answered point is not sent to the verifier" "$(qj '(pair.verify || []).reduce((n, v) => n + v.sent, 0)')" "0"
+check "QN31: the booked answer is not written over" "$(qj 'r.filter((o) => o.kind === "amend" && o.set && o.set.verdict).map((o) => o.set.verdict)')" '["agreed"]'
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all rows passed"

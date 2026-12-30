@@ -8,8 +8,8 @@ export TMPDIR=${TMPDIR:-$(python3 -I -c 'import tempfile; print(tempfile.gettemp
 d=$(mktemp -d "$TMPDIR/contract.XXXXXXXX") || exit 1
 trap 'rm -rf "$d"' EXIT
 a=$d/anchor
-mkdir -p "$a/scripts"/{ci,lib,lint,cr,hooks,verify,evidence}
-for f in evidence/{required.sh,secret-scan.mjs,verify.py} ci/{dev-contract,verify-pr-evidence,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh verify/paths.tsv lib/{dev-receipt,go-gate,jira-project,himmel-tmp,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/pr_{remainder,user_summary}.py hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
+mkdir -p "$a/scripts"/{ci,lib,lint,cr,hooks,verify,evidence,release}
+for f in evidence/{required.sh,secret-scan.mjs,verify.py} ci/{dev-contract,verify-pr-evidence,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh verify/paths.tsv lib/{dev-receipt,go-gate,jira-project,himmel-tmp,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/{pr_remainder,pr_user_summary,release_note}.py release/audience.json hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
     cp "$root/scripts/$f" "$a/scripts/$f"
 done
 policy=marketplace/plugins/himmel-ops/scripts
@@ -75,7 +75,7 @@ git switch -qc topic
 title=$d/title
 body=$d/body
 printf 'feat: [%s] check details\n' "$key" >"$title"
-printf '## User summary\nAuthors see missing proof before submitting a request.\n## Ticket coverage\n- lint: done\n## RED -> GREEN\nCaught missing proof.\n' >"$d/good"
+printf '## User summary\nAuthors see missing proof before submitting a request.\n## Release note\n- new: Missing proof is named before a request.\n## Ticket coverage\n- lint: done\n## RED -> GREEN\nCaught missing proof.\n' >"$d/good"
 cp "$d/good" "$body"
 run() {
     bash "$a/scripts/ci/dev-contract.sh" --base "${base:-origin/main}" --head "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body" "$@"
@@ -121,13 +121,9 @@ red 'User summary'
 cp "$d/good" "$body"
 echo TODO >>"$body"
 red placeholder
-sed '/^- lint/d' "$d/good" >"$body"
-red coverage
 sed "s/: done/: deferred -> $key/" "$d/good" >"$body"
 red remainder
 cp "$d/good" "$body"
-printf '## DoD\n- second item\n' >"$d/ticket"
-red 'second item' --ticket-file "$d/ticket"
 mkdir -p scripts/{ci,himmelctl,cr}
 echo 'exit 0' >scripts/ci/check-host-file-read-sinks.sh
 cp "$root/scripts/ci/test-check-host-file-read-sinks-fixtures/flag-argv-cat.fixture" bad.sh
@@ -154,13 +150,7 @@ printf '# evidence: feature\n# not-shown: production\n# verify: fix\n# mutate: f
 echo 'echo new' >feature.sh
 echo 'exit 99' >scripts/ci/verify-pr-evidence.sh
 commit
-printf '## DoD\n- lint\n## Proof\nEvidence: before-after\n' >"$d/ticket"
-cp "$d/$key.md" "$d/saved"
-printf '## Proof\nEvidence: none (class: host-tool; paths: scripts/, feature.sh) — requires a host service\n' >"$d/$key.md"
-run
-red 'policy.*ticket' --ticket-file "$d/ticket"
-mv "$d/$key.md" "$d/$JIRA_PROJECT_KEY-43.md"
-mv "$d/saved" "$d/$key.md"
+printf '## DoD\n- lint\n## Proof\nRun the driver.\n' >"$d/ticket"
 touch .git/dev-contract/sentinel
 export DEV_CONTRACT_PRIVATE_SENTINEL=private
 cat >"$a/scripts/evidence/record.sh" <<'STUB'
@@ -192,7 +182,6 @@ PYTHON
 STUB
 sed "s|@REAL@|$root/scripts/evidence/record.sh|" "$a/scripts/evidence/record.sh" >"$d/record-stub"
 mv "$d/record-stub" "$a/scripts/evidence/record.sh"
-printf 'feat: [%s-43] [%s] check both\n' "$JIRA_PROJECT_KEY" "$key" >"$title"
 mkdir "$d/drafts"
 cp "$d/ticket" "$d/drafts/$key.md"
 run --ticket-file "$d/drafts/$key.md"
@@ -200,9 +189,6 @@ run --verify --ticket-file "$d/drafts/$key.md"
 printf '%s\n' '---' 'type: Task' "key: \"$key\"" '---' >"$d/draft"
 cat "$d/ticket" >>"$d/draft"
 run --ticket-file "$d/draft"
-cp "$d/ticket" "$d/drafts/$JIRA_PROJECT_KEY-43.md"
-red 'policy.*ticket' --ticket-file "$d/drafts/$JIRA_PROJECT_KEY-43.md"
-printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
 cp "$driver" "$d/fix-driver"

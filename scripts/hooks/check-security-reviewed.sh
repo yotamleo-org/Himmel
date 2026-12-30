@@ -11,7 +11,7 @@
 # Gate: if the diff vs main touches any non-docs code path, require either
 #   1. a `Security reviewed: <token>` line in at least one non-merge commit
 #      body of the branch (scripts/lib/attest-trailers.sh, the one reader
-#      the CI commit-message check and ready-check item 5 call too), OR
+#      the CI commit-message check calls too), OR
 #   2. an explicit push-time bypass.
 # A trailer carried only by a merge commit, or written in the PR body,
 # counts at no gate.

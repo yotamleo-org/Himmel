@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, OLD_ROOT, PLUGIN, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
+import { ROOT, OLD_ROOT, PLUGIN, SHIPPED, chainOf, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
 
 const { assertWindowsFit } = await import('./wire-plugin-hook-bash.mjs');
 
@@ -91,6 +91,11 @@ const table = [];
 test('every guard before a shell command has a case, in the order readiness first', () => {
   assert.deepEqual(PRE.members.map((m) => m.name).sort(), Object.keys(PRE_CASES).sort());
   assert.equal(PRE.members[0].name, 'guard-readiness-tools');
+});
+test('the shipped chain is a part of the chain tested here, with the same options', () => {
+  const shipped = chainOf(SHIPPED, 'PreToolUse').members;
+  assert.ok(shipped.length > 1);
+  assert.deepEqual(shipped.filter((m) => !PRE.members.some((o) => o.text === m.text)), []);
 });
 for (const { name } of PRE.members) {
   test(`before: ${name}: the chain refuses and passes like its own entry, and a reason given only as JSON is on stderr too`, async () => {
@@ -187,7 +192,7 @@ test('before: without a node the chain refuses, in readiness mode and outside it
   const payload = { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project };
   assert.equal((await run(PRE.command(), payload, { dir, ...t, env: { ...t.env, HIMMEL_READINESS: '1' } })).status, 2);
   const r = await run(PRE.command(), payload, { dir, ...t });
-  assert.deepEqual([r.status, r.stdout, /node was not found.*by hand in a terminal.*resolve-node\.sh/.test(r.stderr)], [2, '', true], r.stderr);
+  assert.deepEqual([r.status, r.stdout, /^himmel: Node was not found, .*a person installs or repairs Node in a terminal\.$/m.test(r.stderr)], [2, '', true], r.stderr);
 });
 test('before: a refusal after an allow wins, and an allow alone is relayed unchanged', async () => {
   const allow = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a"}}';
@@ -453,7 +458,7 @@ test('fault: a guard is not skipped as foreign when that question failed', async
   assert.equal(r.status, 2, JSON.stringify(r));
   assert.match(r.stderr, /DENY reports\.sh \(the question whether this is a himmel project failed\)/);
 });
-const NO_VERDICT = (code) => `run-node.sh: the guard chain ended without a verdict (exit ${code}); the call was not run. Try it once more, then tell the chief\n`;
+const NO_VERDICT = (code) => `himmel: The checks ended without an answer (code ${code}), so this call was not run. Wait a minute and try once more, then tell the chief. A person sees with \`node --version\` in a terminal whether Node starts.\n`;
 const SHELLS = ['sh', 'dash', 'bash'].filter((sh) => spawnSync(sh, ['-c', 'exit 0']).status === 0);
 const launched = (sh, plugin, words) => `${sh} "${plugin}/hooks/run-node.sh" "${plugin}/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=120 --each ${words}`;
 test('no verdict: a runner killed by SIGKILL refuses the call, through the real entry', async () => {

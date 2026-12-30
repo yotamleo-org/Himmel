@@ -66,8 +66,16 @@ HIMMEL_GO_STEP_OFF=1 ready
 ok "L9 exit 9, send READY as a message" '[ "$rc" = 9 ] && grep -q "send READY as a message" "$W/out" && [ "$(fx count)" = 0 ]'
 
 echo "# L1 a green PR"
+fx run run-first "$H1" && fx run run-red "$H1" DEMO-7 red && fx run other "$H1" DEMO-8 &&
+    fx run old 1111111111111111111111111111111111111111 && fx run dirty "$H1" DEMO-7 dirty &&
+    fx run unverified "$H1" DEMO-7 claim || exit 1
 ready
 ok "L1 one ready row, the builder sends no message" '[ "$rc" = 0 ] && grep -q "send no message" "$W/out" && [ "$(fx count)" = 1 ]'
+recorded_ids() {
+    node --no-warnings "$ROOT/scripts/state/himmel-state.mjs" go-step get DEMO-7 7 | jq -r '.note | fromjson | .run_ids | sort | join(",")'
+}
+ok "READY names only clean runs of this ticket and head, including failures" '[ "$(recorded_ids)" = run-first,run-red ]'
+fx run run-later "$H1" || exit 1
 mv "$HOME/.himmel/state/line/chief-thread" "$W/chief-thread"
 pass_run
 ok "L8 no chief file: no send, said in the log" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && grep -q "no chief thread" "$W/out"'
@@ -88,14 +96,30 @@ ok "L1 one wake naming the PR, keyed by its event" '[ "$rc" = 0 ] && [ "$(sends)
 
 echo "# L2 the same again"
 ready
+ok "a later import does not rewrite the READY snapshot" '[ "$(recorded_ids)" = run-first,run-red ]'
 pass_run
 ok "L2 no second row and no second send" '[ "$(fx count)" = 1 ] && [ "$(sends)" = 1 ]'
 
 echo "# L10 sixteen minutes later"
 at 16
-ok "L10 one STALE line" '[ "$(sends)" = 2 ] && grep -q "LINE STALE 1 READY unsigned: #7, oldest 1[56] min" "$W/sends"'
-at 17
-ok "L10 not two" '[ "$(sends)" = 2 ]'
+ok "L10 a READY that still waits is not told again" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && grep -q "waiting=1" "$W/out"'
+
+echo "# L12 merge-hold"
+mkdir -p "$HOME/.himmel/state/cp"
+printf '{"v":1,"chiefs":{"c":{"nwo":"example/repo","mode":"t3","state":"active","primary":true,"doc":"%s"}}}\n' "$W/doc.md" > "$HOME/.himmel/state/cp/chief-target.json"
+for hold in 7 "#8, 7" DEMO-7 all; do
+    printf '# chief\n\n## Live state\n- merge-hold: %s\n\n## Results\n' "$hold" > "$W/doc.md"
+    pass_run
+    ok "L12 merge-hold: $hold is no row" '[ "$rc" = 0 ] && grep -q "waiting=0" "$W/out"'
+done
+printf '# chief\n\n## Live state\nmerge-hold: 70\n\n## Results\nmerge-hold: 7\n' > "$W/doc.md"
+pass_run --dry-run
+ok "L12 another PR's hold, or one outside Live state, holds nothing" 'grep -q "waiting=1" "$W/out"'
+printf '# chief\n\n## Live state\nmerge-hold: all\n' > "$W/doc.md"
+sed -i.bak 's|example/repo|example/other|' "$HOME/.himmel/state/cp/chief-target.json"
+pass_run --dry-run
+ok "L12 the hold of another repository's chief holds nothing" 'grep -q "waiting=1" "$W/out"'
+rm -f "$HOME/.himmel/state/cp/chief-target.json"
 
 echo "# L4 a new head on the same PR"
 H2="$(commit two)"; fx pr 7 "$H2"
@@ -104,12 +128,28 @@ pass_run
 ok "L4 the old ready no longer counts" '[ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
 pr_json "$H2"; ready; pass_run
 ok "L4 a new row and a new wake" '[ "$rc" = 0 ] && [ "$(fx count)" = 2 ] && [ "$(sends)" = 1 ]'
+ok "a head with no matching run records an empty run list" 'node --no-warnings "$ROOT/scripts/state/himmel-state.mjs" go-step get DEMO-7 7 | jq -e ".note | fromjson | .run_ids == []" >/dev/null'
 
 echo "# L5 a signed head"
 fx step 7 "$H2" go-signed
 rm -f "$W/sends"
 pass_run
 ok "L5 a signed head is not waiting" '[ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
+
+echo "# L13 merged at a later head than the one the database holds"
+H13="$(commit thirteen)"; fx pr 7 "$H13"; fx step 7 "$H13" ready
+pass_run --dry-run
+ok "L13 it waits before the merge" 'grep -q "waiting=1" "$W/out"'
+fx pr 70 "$H13"; fx step 70 "$H13" merged
+pass_run --dry-run
+ok "L13 the merge of another PR changes nothing" 'grep -q "waiting=1" "$W/out"'
+fx pr 9 "$H13"; fx step 9 "$H13" ready
+pass_run --dry-run
+ok "L13 a second PR waits before its merge" 'grep -q "waiting=2" "$W/out"'
+fx step 9 2222222222222222222222222222222222222222 merged
+pass_run --dry-run
+ok "L13 a merged PR is no row" 'grep -q "waiting=1" "$W/out"'
+fx step 7 "$H13" go-signed
 
 echo "# L5 the signed step carries another ticket than the branch"
 H5="$(commit five)"; fx pr 7 "$H5"; fx step 7 "$H5" ready
@@ -119,6 +159,15 @@ fx step 7 "$H5" go-signed OTHER-99
 rm -f "$W/sends"
 pass_run
 ok "L5 signed under another ticket is not waiting" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
+
+echo "# many imports keep complete ids and disclose omissions"
+H6="$(commit six)"; fx pr 7 "$H6"; pr_json "$H6"
+for n in 1 2 3 4 5 6 7 8 9; do
+    fx run "$(printf 'run-%0124d' "$n")" "$H6" || exit 1
+done
+ready
+overflow="$(node --no-warnings "$ROOT/scripts/state/himmel-state.mjs" go-step get DEMO-7 7)"
+ok "the note stays valid JSON with full ids and an overflow flag" 'jq -e ".note | fromjson | .more and (.run_ids | length > 0) and all(.run_ids[]; length == 128)" <<<"$overflow" >/dev/null'
 
 echo "# L6 the off file"
 mkdir -p "$HOME/.himmel/state/cp" && : > "$HOME/.himmel/state/cp/off.line-pass"

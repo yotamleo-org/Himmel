@@ -479,6 +479,39 @@ EOF
 OUT13C="$(bash "$LINT" "$B32P" 2>&1)"
 if grepq "$OUT13C" -F '[bash32]'; then fail "bash32 should not flag the leading-paren case form" "$OUT13C"; else pass "bash32 leaves the leading-paren case form alone"; fi
 
+printf '\nCase 13d: bash32 flags a double-quoted substitution with a quoted or escaped slash\n'
+B32Q="$TMP_ROOT/b32q.sh"
+B32U="$TMP_ROOT/b32u.sh"
+cat > "$B32Q" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+s="${s//\/\//\/}"
+u="${u/:/\/}"
+t="${t//"$d/"/x}"
+x="pre $(printf '%s' "${s//\/.\//\/}") post"
+refuse "${first//"$run/ev/driver.sh"/$path}" 1
+EOF
+tr -d '"' < "$B32Q" > "$B32U"
+OUT13D="$(bash "$LINT" "$B32Q" 2>&1)"
+for q_line in 3 4 5 6 7; do
+    if grepq "$OUT13D" -F "[bash32] line $q_line:"; then pass "bash32 flags the quoted form on line $q_line"; else fail "bash32 should flag line $q_line" "$OUT13D"; fi
+done
+OUT13E="$(bash "$LINT" "$B32U" 2>&1)"
+if grepq "$OUT13E" -F '[bash32]'; then fail "bash32 should pass the same text without double quotes" "$OUT13E"; else pass "bash32 passes the same text without double quotes"; fi
+B32S="$TMP_ROOT/b32s.sh"
+cat > "$B32S" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="${s//"$art_dir"/x/y}"
+b="${s//\//_}"
+c="${s%/*}/${s#*/}"
+d="${s/"${BASH_REMATCH[0]}"/}"
+f="${s//'\'//}"
+e='${s//\/\//\/}'
+EOF
+OUT13F="$(bash "$LINT" "$B32S" 2>&1)"
+if grepq "$OUT13F" -F '[bash32]'; then fail "bash32 should leave the portable quoted forms alone" "$OUT13F"; else pass "bash32 leaves the portable quoted forms alone"; fi
+
 printf '\nCase 14: echo-e detection\n'
 EFLAG="$TMP_ROOT/eflag.sh"
 cat > "$EFLAG" <<'EOF'
@@ -1183,7 +1216,7 @@ EOF
         fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
-HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
+HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
 GATE="$TMP_ROOT/gate"

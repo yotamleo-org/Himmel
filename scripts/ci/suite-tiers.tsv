@@ -159,6 +159,7 @@ scripts/ci/test-pr-plan.sh	pr	trust-path
 scripts/ci/test-pr-title-lint-trigger.sh	pr	trust-path
 scripts/ci/test-queue-latency.sh	pr	trust-path
 scripts/ci/test-rerun-head.sh	pr	trust-path
+scripts/ci/test-rerun-no-result.sh	pr	trust-path
 scripts/ci/test-root-vitest-sandbox.sh	pr	trust-path
 scripts/ci/test-run-bun-tests-flake.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-discovery.sh	pr	trust-path
@@ -373,7 +374,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-resume.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-scratch.sh	pr	guard
 scripts/graphify/test-refresh-graph-map.sh	pr	guard
-scripts/graphify/test-repo-map.sh	pr	guard
 scripts/graphify/test-seed-claude-config.sh	pr	guard
 scripts/graphify/test-semantic-seeds.sh	local	new since the audit, behaviour suite
 scripts/graphify/test-semantic-update.sh	pr	guard
@@ -472,8 +472,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
@@ -1067,8 +1065,6 @@ scripts/afk/test-suggest-allowlist.sh	local	behaviour suite, AFK ledger allowlis
 scripts/parity/test-guard-conformance.sh	pr	static-gate
 scripts/parity/test-t12-no-bloat-lib.sh	pr	static-gate
 scripts/parity/test-t13a-allowlist.sh	pr	static-gate
-scripts/parity/test-t13b-daemon-prose.sh	pr	static-gate
-scripts/parity/test-t13b-relocation.sh	pr	static-gate
 scripts/parity/test-ws5-invariants.sh	pr	catch:2858
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	pr	guard
 scripts/qmd/test-ensure-qmd-daemon.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1197,6 +1193,9 @@ scripts/test-uninstall-leftovers.sh	local	flow:install-cycle, one project instal
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-provenance-qmd-again.sh	local	behaviour suite, split from test-uninstall-provenance-qmd-ask.sh
+scripts/test-uninstall-provenance-qmd-ask.sh	local	behaviour suite, split from test-uninstall-provenance-qmd.sh
+scripts/test-uninstall-provenance-qmd-stays.sh	local	behaviour suite, split from test-uninstall-provenance-qmd-ask.sh
 scripts/test-uninstall-provenance-qmd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-tty-block.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
