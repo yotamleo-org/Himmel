@@ -553,6 +553,25 @@ test("a view cleared from the address while a read lands is not put back, and vi
   });
 });
 
+test("a version cleared from the address while a read lands is not written back", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs&v=v1.9.2", async () => { await held; return Response.json(fixture.model); }, async () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      (globalThis as any).location.hash = "#/status?view=needs";
+      release();
+      await loading;
+      expect(written).toEqual([]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("the browser test drives every view the page offers", () => {
   const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
   for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));
