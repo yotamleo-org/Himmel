@@ -27,7 +27,7 @@ norm_key() {
     local d abs
     d="$1"
     abs=$(cd "$d" && pwd)
-    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$abs"; else printf '%s' "$abs"; fi
+    printf '%s' "$abs"
 }
 
 read_flag() {

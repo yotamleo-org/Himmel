@@ -7,6 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
 TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-t2.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_VM_MODE_CONFIG="$TMP/no-config.json"
 export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false
 FAILS=0
 ok() { printf 'ok   %s\n' "$1"; }
@@ -91,6 +92,8 @@ inlib 't2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1
 check "an already warm VM is used and left running" test "$(count boot) $(count poweroff)" = "0 0"
 
 world
+printf '{"vm":{"pool":{"max":1}}}' >"$TMP/max1.json"
+check "a set vm.pool.max of 1 is obeyed" test "$(HIMMEL_VM_MODE_CONFIG="$TMP/max1.json" inlib 't2_pool_init; echo "$HIMMEL_VM_AR_MAX $T2_POOL"')" = "1 himmel-ar-1"
 : >"$W/on-himmel-ar-1"; : >"$W/on-himmel-ar-3"
 printf 'himmel-ar-1 owned lease other 3m\nhimmel-ar-3 owned lease other 3m\n' >"$W/leases"
 inlib 't2_main --ticket TEST-1 --repo "$1" -- true' "$REPO" >/dev/null 2>&1

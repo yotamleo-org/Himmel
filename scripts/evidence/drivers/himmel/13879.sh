@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: after a merge moved its ticket, the merge script's starter returns at once and the done check it starts posts one comment on that ticket with four lines, none of which reads passed without a run row.
+# evidence: after a merge moved its ticket, the merge script's starter returns at once and the done check it starts posts one comment on that ticket with three lines, none of which reads passed without a run row.
 # verify: feature
 # mutate: scripts/handover/done-check.sh::jira comment "$key" "$body"
 # not-shown: a real merge, Jira and GitHub (stand-ins, the sandbox has no network; https://github.com/yotamleo-org/Himmel), the chart replay (a stand-in), a real systemd scope, and macOS
@@ -9,15 +9,14 @@ set -u
 d="$(tmpdir)" || exit 1
 trap 'rm -rf "$d"' EXIT
 w="$d/repo"
-mkdir -p "$w/scripts/handover" "$w/scripts/lib" "$w/scripts/jira/dist" "$w/graphify-out" "$d/bin" "$d/home" "$d/state"
+mkdir -p "$w/scripts/handover" "$w/scripts/lib" "$w/scripts/jira/dist" "$d/bin" "$d/home" "$d/state"
 cp scripts/lib/timeout-bin.sh scripts/lib/git-clean.sh scripts/lib/himmel-tmp.sh "$w/scripts/lib/"
 cp scripts/handover/done-check.sh "$w/scripts/handover/" 2>/dev/null
 git -C "$w" init -q
-printf '{"built_at_commit":"abc","nodes":[],"links":[]}' > "$w/graphify-out/graph.json"
 export S="$d/state"
 cat > "$d/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[ "$1 $2" = "pr view" ] && printf '1111111111111111111111111111111111111111\ndocs/a.md\n'
+[ "$1 $2" = "pr view" ] && printf '1111111111111111111111111111111111111111\n'
 exit 0
 EOF
 cat > "$d/bin/node" <<'EOF'
@@ -54,8 +53,8 @@ if [ ! -s "$d/state/comment" ]; then
     exit 1
 fi
 cat "$d/state/comment" # read-sink-ok: the comment the stand-in Jira received
-if [ "$(grep -cE '^[1-4]\. ' "$d/state/comment")" -ne 4 ] || grep -q passed "$d/state/comment"; then
-    echo "EVIDENCE-CLAIM fails: not four lines, or a line reads passed"
+if [ "$(grep -cE '^[1-9]\. ' "$d/state/comment")" -ne 3 ] || grep -q passed "$d/state/comment"; then
+    echo "EVIDENCE-CLAIM fails: not three lines, or a line reads passed"
     exit 1
 fi
 echo "EVIDENCE-CLAIM holds"

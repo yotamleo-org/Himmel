@@ -41,7 +41,7 @@ trap 'rm -rf "$SUITE_TMP"' EXIT
 _failures=0
 
 run_test() {
-  local name="$1" body="$2"
+  local name="$1 [usage numbers made up: no recorded answer exists]" body="$2"
   local rc=0
   ( eval "$body" ) || rc=$?
   if [ "$rc" -eq 0 ]; then

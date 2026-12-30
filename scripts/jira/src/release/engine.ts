@@ -1,6 +1,7 @@
 export { pinnedSha, type Pinned } from './pinned.js';
 export { repin, repinReview, pinCheck, REPIN_CLASSES } from './pin-repin.js';
 export { operatorFence, readMirror, readMirrorFilesUnverified, readOperatorRecords, type Ctx, type JiraPort, type ReleaseRecord } from './engine-core.js';
+export { FORK_LOGS, type ForkLog, type ForkRepair, repairFork } from './fork-repair.js';
 export { signSpec, specCheck, specReview, type SpecAnswer } from './spec-sign.js';
 
 export { declare, standing, freeze, decisionWords, operatorDecision, placementOf, withdraw, withdrawHeldRepair, takeover, OUT_OF_VERSION_MS, outOfVersionApproval, poolCurrent, type DeclaredRelease, releaseForProject, type BucketOptions, bucketCheck, operatorWords, coreBypass, coreSnapshot, PLACEHOLDER, type ApprovalAlert, outOfVersion, type FoldItem, type FoldSkip, type FoldOut, fold, reopen } from './operator-acts.js';

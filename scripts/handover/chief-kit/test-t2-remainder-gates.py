@@ -39,8 +39,8 @@ class Gates(unittest.TestCase):
         gh.write_text('#!/bin/sh\nprintf "%s" "$TEST_BODY"\n')
         gh.chmod(0o700)
 
-    def gate(self, which, ask, owner, mark='-'):
-        body = '## Ticket coverage\n' + mark + ' ' + ask + ': owed -> ' + owner + ' by 2026-11-20\n'
+    def gate(self, which, ask, owner, mark='-', body=None):
+        body = body or '## Ticket coverage\n' + mark + ' ' + ask + ': owed -> ' + owner + ' by 2026-11-20\n'
         if which == 'merge':
             text = source('scripts/handover/merge-on-green.sh')
             start = text.index('_pr_remainder_answer() {')
@@ -91,6 +91,16 @@ class Gates(unittest.TestCase):
         r = self.gate('ready', 'run the live proof', 'proof')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('(owed)', r.stdout)
+
+    def test_a_missing_rest_is_a_note(self):
+        for body in ('## Summary\nx\n', '## Ticket coverage\n- one: done\n- two: deferred -> ACME-9\n'):
+            for which in ('merge', 'ready'):
+                with self.subTest(body=body, gate=which):
+                    r = self.gate(which, '', '', body=body)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn('ACME-10220 stays open', r.stdout + r.stderr)
+                    if which == 'merge':
+                        self.assertEqual(r.stdout, '/')
 
 
 if __name__ == '__main__':

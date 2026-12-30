@@ -64,7 +64,7 @@ export HIMMEL_CORE_CHECK_BATCH=off
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
 export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
 export CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1 CHIEF_WAIT_PAUSED_REPROBE_SEC=0
-export CHIEF_WAIT_REPOOL_TIMEOUT=1
+unset CHIEF_WAIT_REPOOL_TIMEOUT
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/off.sh" CHIEF_WAIT_BUDGET="$STUB/budget-off.sh" CHIEF_WAIT_ORPHAN="$STUB/off.sh"
@@ -84,9 +84,10 @@ cat > "$STUB/dispatch.sh" <<'EOF'
 printf '%s %s\n' "${NEXT_DISPATCH_DEADLINE:-unset}" "$*" >> "$STUB/deadlines"
 case " $* " in
     *" --priority-pool-only "*)
+        [ ! -f "$STUB/pool.slow" ] || date +%s >> "$STUB/slow.starts"
         echo x >> "$STUB/calls"
         [ -f "$STUB/pool.fail" ] && exit 1
-        [ -f "$STUB/pool.slow" ] && { date +%s >> "$STUB/slow.starts"; exec sleep 30; }
+        [ -f "$STUB/pool.slow" ] && exec sleep 30
         [ -f "$STUB/pool.partial" ] && { printf 'LOCAL\t@@KP@@-9099\tMedium\tv1\tcut short\tfiles=z.sh\n'; exit 124; }
         [ -f "$STUB/pool.paused" ] && { cat "$STUB/pool.paused"; exit 0; }
         if [ -f "$STUB/pool.rows" ] && [ -f "$STUB/pool.intake" ]; then cat "$STUB/pool.rows"; printf '# pool=%s/7,INTAKE:3\n' "$(wc -l < "$STUB/pool.rows" | tr -d ' ')"; if [ -s "$STUB/pool.intake" ]; then cat "$STUB/pool.intake"; else echo '# intake 3 for v1: @@KP@@-901 @@KP@@-902 @@KP@@-905'; fi
@@ -423,7 +424,7 @@ arm_quiet "$I" "$WORK/rp6b.out"
 check "(rp) a timed-out probe's partial rows never wake (rc 124)" "124" "$rc"
 rm -f "$STUB/pool.partial"
 : > "$STUB/pool.slow"
-arm "$I" "$WORK/rp6c.out" 10
+CHIEF_WAIT_REPOOL_TIMEOUT=1 arm "$I" "$WORK/rp6c.out" 10
 check "(rp) a stalled probe never wakes (rc 124)" "124" "$rc"
 slow_gap="$(awk 'NR == 1 { a = $1 } NR == 2 { print $1 - a }' "$STUB/slow.starts")"
 check "(rp) a stalled probe is cut at CHIEF_WAIT_REPOOL_TIMEOUT, so the next probe starts within 10 s" "yes" "$([ -n "$slow_gap" ] && [ "$slow_gap" -le 10 ] && echo yes || echo "gap ${slow_gap:-none} s")"

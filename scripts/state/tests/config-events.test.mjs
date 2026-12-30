@@ -718,6 +718,34 @@ test('CE29 doctor reports an open deletion in a second checkout only until resto
   assert.match(line(s.doctor(), /C74-config-missing/), /^OK /);
 });
 
+const RETIRED = /^TELEGRAM_OLD_KEYS="([^"]+)"$/m.exec(fs.readFileSync(DOCTOR, 'utf8'))[1].split(' ');
+const confOf = (keys) => keys.map((k) => `${k}=x\n`).join('');
+
+for (const [label, gone, want] of [['only retired keys', RETIRED, []], ['another key too', [...RETIRED, 'HANDOVER_DIR'], ['unrecorded']]]) {
+  test(`CE33 a first sight with ${label} gone since the last snapshot reads ${want[0] ?? 'as known'}`, () => {
+    const s = station({ enable: false });
+    const all = [...RETIRED, 'HANDOVER_DIR', 'JIRA_EMAIL'];
+    fs.writeFileSync(s.conf, confOf(all));
+    ok(s.ca('watch'));
+    fs.writeFileSync(s.conf, confOf(all.filter((k) => !gone.includes(k))));
+    assert.equal(s.state('enable').status, 0);
+    ok(s.ca('watch'));
+    assert.deepEqual(s.drifts().map((e) => e.body.reason), want);
+    assert.equal(s.alerts().length, 1);
+    assert.match(line(s.doctor(), /C74-config-drift/), want.length ? /^WARN / : /^OK /);
+  });
+}
+
+test('CE34 a retired key removed by hand from a recorded file is still a change, told once', () => {
+  const s = station();
+  fs.writeFileSync(s.conf, confOf([...RETIRED, 'JIRA_EMAIL']));
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.conf, confOf(['JIRA_EMAIL']));
+  ok(s.ca('watch'));
+  assert.deepEqual(s.drifts().map((e) => e.body.reason), ['unrecorded']);
+  assert.equal(s.alerts().length, 1);
+});
+
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
