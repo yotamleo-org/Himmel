@@ -174,13 +174,15 @@ validated, saved through `luna-config.js`): `report_day` (`local` or `utc`), `sh
 `20:00`) and `shift_min_run_h` (4). A new `report_day` applies from the next report on; past reports keep the window they
 were made with. A closed shift also stores its Waiting rows as they stood at a clock cut.
 
-## Board page (`#/board`)
+## Status page: waiting messages
 
 In **Status → Live**, **Waiting messages** lists current desks and leads with
 queued messages. Each row gives the count and the age of the oldest message.
 A warning marks more than 20 messages or a wait over 30 minutes. Empty queues
 stay out of the list. An unreadable queue says “not known”. One grouped read
 per T3 snapshot uses request times and counts only. Message text stays in T3.
+
+## Board page (`#/board`)
 
 The Board page replaced the Roadmap and Kanban pages; the rail has the one Board entry, and the old
 routes land on it: `#/roadmap` is `#/board`, `#/roadmap/<version>` is `#/board?v=<version>`, `#/kanban` is
