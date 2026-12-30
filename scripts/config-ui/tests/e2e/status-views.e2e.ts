@@ -44,7 +44,7 @@ function hostChain() {
 let h: Harness, problems: string[] = [];
 test.afterEach(async () => { await h?.stop(); });
 
-async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
+async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model) {
   problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -53,7 +53,7 @@ async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
     if (part === "chain") return route.fulfill({ json: null });
-    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
+    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
   });
   if (HOST) {
     const policy = (await page.request.get(`${origin}/`)).headers()["content-security-policy"];
@@ -72,6 +72,20 @@ async function box(of: Locator) {
   return seen!;
 }
 const texts = (page: Page, selector: string) => page.locator(selector).allTextContents();
+
+test("Live marks a long queue or an old message and distinguishes empty from unknown", async ({ page }) => {
+  const now = Date.now();
+  const desk = (title: string, count: number, minutes: number) => ({ title, queue: { count, oldest: count ? now - minutes * 60_000 : null } });
+  await open(page, "Live", { ...model, generatedAt: new Date(now).toISOString(), desks: [
+    desk("Empty", 0, 0), desk("Review", 3, 5), desk("Build", 25, 2), desk("Lead", 1, 31),
+    desk("Boundary", 20, 30), { title: "Unknown", queue: null },
+  ] });
+  const rows = page.locator(".w21-desks li");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.filter({ hasText: "Review" })).toContainText("3 waiting · oldest 5 min");
+  await expect(rows.filter({ hasText: "Unknown" })).toContainText("not known");
+  await expect(page.locator(".w21-desks .w21-warn")).toHaveText([/Build.*25 waiting/, /Lead.*31 min/]);
+});
 
 test("Live fills three bands in order and names who is working", async ({ page }) => {
   await open(page, "Live");

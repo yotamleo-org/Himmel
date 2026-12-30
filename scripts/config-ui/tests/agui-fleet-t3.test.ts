@@ -66,6 +66,14 @@ function boot(extra: Record<string, string> = {}, seeds?: Seed[]) {
 const reader = (dir: string, body: string) => { const f = join(dir, "t3-stub.sh"); writeFileSync(f, `#!/bin/sh\n${body}\n`); chmodSync(f, 0o755); return f; };
 const fleet = async (port: number) => (await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } })).json() as Promise<any>;
 const scratch = () => { const d = mkdtempSync(join(tmpdir(), "agui-t3-stub-")); cleanups.push(() => rmSync(d, { recursive: true, force: true })); return d; };
+test("the queue counts only waiting runs and dates the oldest request", async () => {
+  const { port } = boot({}, [{ ...SEEDS[0], runs: ["running", "queued", "completed", "queued"] }, SEEDS[1]]);
+  const { t3Tree } = await fleet(port);
+  const by = Object.fromEntries(t3Tree.nodes.map((n: T3Node) => [n.threadId, n]));
+  expect(by["root-thread"].queue).toEqual({ count: 2, oldest: Date.parse(iso(99)) });
+  expect(by["sub-1"].queue).toEqual({ count: 0, oldest: null });
+});
+
 const UNSETTLED = ["b-1", "b-2", "j-1", "lost-leaf", "m-1", "old-root", "root-thread", "sub-1"];
 
 test("12527: the Fleet carries the active chief from chief-target.json and the unsettled lineage from T3's store, with display roles and states", async () => {
