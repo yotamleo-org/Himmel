@@ -59,7 +59,7 @@ trap finish EXIT
 
 # shellcheck disable=SC2329  # run by needs_check()
 caller_is_chief() {
-    if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then "$NEEDS_YOU_CHIEF_PROBE" "$1"; return; fi
+    if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then "$NEEDS_YOU_CHIEF_PROBE" "$1"; return $?; fi
     local home
     # shellcheck source=t3-maintainer-lib.sh
     . "$HERE/t3-maintainer-lib.sh" 2>/dev/null || return 1
