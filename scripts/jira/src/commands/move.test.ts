@@ -315,6 +315,32 @@ describe('jira move into a version, for operator work', () => {
     expect(() => readFileSync(requestsFile, 'utf8')).toThrow(/ENOENT/);
   });
 
+  const pageComments = (total: number, readable: number) => {
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (method !== 'GET' || !path.startsWith('/issue/ACME-2/comment')) return (base as (...a: unknown[]) => unknown)(method, path, body);
+      const startAt = Number(new URL(path, 'http://x.invalid').searchParams.get('startAt') ?? 0);
+      const comments = Array.from({ length: Math.max(0, Math.min(100, readable - startAt)) }, (_, i) => (
+        { id: String(startAt + i + 1), author: { displayName: 'Ann' }, created: '2026-11-01T00:00:00.000Z', body: markdownToAdf(`comment ${startAt + i + 1}`) }));
+      return { startAt, maxResults: 100, total, comments };
+    }) as never);
+  };
+
+  it('13902 every comment of a source with more than one page is copied, in order', async () => {
+    pageComments(150, 150);
+    await move();
+    const copied = mockRequest.mock.calls.filter((c) => c[0] === 'POST' && c[1] === '/issue/ACME-78/comment');
+    expect(copied).toHaveLength(150);
+    expect(JSON.stringify(copied[149]![2])).toContain('comment 150');
+  });
+
+  it('13902 comments that cannot all be read refuse the move before anything is written', async () => {
+    pageComments(150, 100);
+    await expect(move()).rejects.toThrow(/^exit /);
+    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n')).toContain('read 100 of 150 comment(s)');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+  });
+
   it('10944 R7 a move whose target the dispatcher reads no scope from still succeeds', async () => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
@@ -463,6 +489,17 @@ describe('K9: jira move and the keep record on its source', () => {
     await moveK9('--target-status', 'wont do');
     expect(posts('/issue')).toHaveLength(1);
     expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+  });
+
+  it('a Runs ticket without evidence moves and its source closes', async () => {
+    const answer = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation((async (method: string, path: string, body?: never) =>
+      path === '/issue/ACME-2?fields=description'
+        ? { fields: { description: markdownToAdf('Runs: the audit') } }
+        : answer(method as never, path, body)) as never);
+    await moveK9();
+    expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+    expect(exits()).toEqual([]);
   });
 
   describe('I15: an unfulfilled source close refuses before the create while a deferral points at the source', () => {

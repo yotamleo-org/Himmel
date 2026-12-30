@@ -10,7 +10,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${TMP_REAP_UNDER_TEST:-$HERE/tmp-reap.sh}"
 T="$(mktemp -d "${TMPDIR:?}/tmp-reap-budget.XXXXXX")" || exit 1
-T="$(cd "$T" && pwd -P)"
+T="$(cd "$T" && pwd -P)" || exit 1
 D_PIDS=""
 # shellcheck disable=SC2154
 trap 'for p in $D_PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
@@ -23,7 +23,8 @@ DK="$T/disk"
 H="$T/home"
 export HIMMEL_TMP_ROOT="$DK"
 export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SESSIONS_DIR="$T/sessions"
-export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/no-repo"
+export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/repo"
+git init -q "$T/repo" || exit 1
 export XDG_CONFIG_HOME="$T/noxdg" TMP_REAP_HOME="$H" TMP_REAP_CRONTAB="$T/no-crontab" TMP_REAP_ATQ="$T/no-atq"
 mkdir -p "$T/tmp" "$T/sessions" "$DK" "$H/.config/systemd/user" "$H/.claude/pipeline-cadence" "$H/Library/LaunchAgents"
 OLD=200001010000
@@ -102,6 +103,32 @@ check "the XDG run exits 0" "$?" 0
 absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl2"
 exists "a dir a unit under XDG_CONFIG_HOME names survives" "$DK/session.xdg/sub"
 exists "a dir a unit under .local/share/systemd/user names survives" "$DK/session.share/sub"
+
+echo "== a unit under XDG_DATA_HOME names its dir =="
+mkdir -p "$DK/session.xdgd/sub" "$DK/session.xdgd2/sub" "$DK/session.ctl3/sub" "$T/xdgdata/systemd/user/himmel-d.service.d"
+for n in xdgd xdgd2 ctl3; do printf 'x\n' > "$DK/session.$n/sub/f"; done
+printf '[Service]\nWorkingDirectory=%s/session.xdgd\n' "$DK" > "$T/xdgdata/systemd/user/himmel-d.service"
+printf '[Service]\nEnvironment=TMPDIR=%s/session.xdgd2\n' "$DK" > "$T/xdgdata/systemd/user/himmel-d.service.d/10-tmp.conf"
+old "$DK"
+XDG_DATA_HOME="$T/xdgdata" reap >/dev/null
+check "the XDG_DATA_HOME run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl3"
+exists "a dir a .service under XDG_DATA_HOME names survives" "$DK/session.xdgd/sub"
+exists "a dir a drop-in under XDG_DATA_HOME names survives" "$DK/session.xdgd2/sub"
+
+echo "== a .local/share drop-in is read when XDG_DATA_HOME points elsewhere or equals it =="
+mkdir -p "$DK/session.dd/sub" "$DK/session.ctl4/sub" "$H/.local/share/systemd/user/himmel-s.service.d"
+for n in dd ctl4; do printf 'x\n' > "$DK/session.$n/sub/f"; done
+printf '[Service]\nEnvironment=TMPDIR=%s/session.dd\n' "$DK" > "$H/.local/share/systemd/user/himmel-s.service.d/10-tmp.conf"
+old "$DK"
+XDG_DATA_HOME="$T/xdgdata" reap >/dev/null
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl4"
+exists "a .local/share drop-in survives when XDG_DATA_HOME is elsewhere" "$DK/session.dd/sub"
+mkdir -p "$DK/session.ctl5/sub"; printf 'x\n' > "$DK/session.ctl5/sub/f"; old "$DK"
+XDG_DATA_HOME="$H/.local/share" reap >/dev/null
+check "the XDG_DATA_HOME equal to .local/share run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl5"
+exists "a .local/share drop-in survives when XDG_DATA_HOME equals it" "$DK/session.dd/sub"
 
 echo "== a temp root reached through a symlink is swept =="
 mkdir -p "$T/real-root/session.lnk"; printf 'x\n' > "$T/real-root/session.lnk/f"; old "$T/real-root"

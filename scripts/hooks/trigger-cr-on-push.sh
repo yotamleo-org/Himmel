@@ -53,6 +53,7 @@
 # repo goes through, so scoping it there covers this hook, the `gh pr create`
 # hook, and the forge seam at once.
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "trigger-cr-on-push.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 warn() { echo "trigger-cr-on-push: $*" >&2; }
 

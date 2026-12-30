@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # compact-thread.sh - the wake-only context advisor for a chief's T3 fleet workers.
 # Usage: compact-thread.sh --doc <chief-doc> [--manifest <fleet>] (--scan [--now <epoch>] | --status --thread <id> | --disposition --thread <id> --pth <pth> --instance <i>) | --codex-prompt
-# Exit: 0 done, 1 any other failure, 2 usage, 3 or 4 from the table, 10 the context-defaults switch is on (nothing read, written or printed).
+# Exit: 0 done, 1 any other failure, 2 usage, 3 or 4 from the table.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-REPO="$(cd "$HERE/../.." && pwd -P)" || exit 1
 
 PROMPT='Summarize for the same worker to continue. Keep verbatim: the ticket key, the branch, the worktree path, the last pushed HEAD, the newest CHECKPOINT line, the RETASK nonce, the worker doc path, open review findings with their ids, and the remaining steps in order. Keep every operator or chief instruction still in force. Drop tool output, file dumps and superseded plans. After compacting, re-read the worker doc and the chief'"'"'s latest message before acting.'
 for arg in "$@"; do
@@ -16,9 +15,6 @@ for arg in "$@"; do
 done
 
 command -v python3 >/dev/null 2>&1 || exit 1
-# shellcheck source=../lib/context-defaults-switch.sh
-. "$REPO/scripts/lib/context-defaults-switch.sh"
-context_defaults_off && exit 10
 exec python3 -I - "${COMPACT_THREAD_TABLE:-$HERE/thread-context-table.sh}" "$@" <<'PY'
 import hashlib
 import json
@@ -119,8 +115,6 @@ def decide(row, workers):
         return "none", "not-eligible"
     if row["compactions"] >= 3:
         return "handover", "third-compaction"
-    if not row["context_known"] and row["executed_runs"] >= 1:
-        return "unmeasured", None
     return "none", None
 
 
@@ -135,11 +129,9 @@ def shaped(rows):
             continue
         if not (isinstance(row.get("driver"), str) and TOKEN.fullmatch(row["driver"])
                 and isinstance(row.get("budget_role"), str) and TOKEN.fullmatch(row["budget_role"])
-                and isinstance(row.get("compactions"), int) and isinstance(row.get("executed_runs"), int)
-                and isinstance(row.get("budget_limit"), int)):
+                and isinstance(row.get("compactions"), int)):
             continue
-        out[thread] = dict(row, provider_thread_id=pth, instance=instance, settled=bool(row.get("settled")),
-                           context_known=bool(row.get("context_known")))
+        out[thread] = dict(row, provider_thread_id=pth, instance=instance, settled=bool(row.get("settled")))
     return out
 
 
@@ -198,7 +190,7 @@ def main():
             records[thread] = generation
             wakes.append(f"WAKE t3-ctx {doc_key(workers, thread)} {thread} pth={row['provider_thread_id']} "
                          f"k={row['compactions']} action={action}{' reason=' + reason if reason else ''} "
-                         f"budget_role={row['budget_role']} driver={row['driver']} limit={row['budget_limit']}")
+                         f"budget_role={row['budget_role']} driver={row['driver']}")
         if wakes:
             print("\n".join(wakes), flush=True)
         if records != before:
@@ -226,8 +218,6 @@ def main():
             why = "instance"
         elif action == "handover":
             why = "third-compaction"
-        elif action == "unmeasured":
-            why = "unmeasured"
         else:
             why = ""
     print(f"DISPOSITION {thread} {'handover reason=' + why if why else 'no-action'}")

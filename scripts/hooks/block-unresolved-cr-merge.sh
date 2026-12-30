@@ -10,8 +10,8 @@
 #      CI — no failing/pending check-run, no failing/pending combined status.
 #      This repo has NO branch protection, so GitHub will not otherwise block a
 #      merge over red/pending CI (operator rule: "ready to merge" requires green).
-#   3. Chief-GO gate: when this is a chief-spawned
-#      worker (HIMMEL_CONSOLE_LEG truthy, exported by headed-arm-worker.sh), the PR's
+#   3. Chief-GO gate: for a himmel PR in EVERY session, and for any PR of a
+#      chief-spawned worker (HIMMEL_CONSOLE_LEG truthy, exported by headed-arm-worker.sh), the PR's
 #      head SHA must have a matching GO file under the handover root's
 #      `.locks/go/` (chief-kit/go.sh writes it — "the file IS the GO"). Before
 #      this gate existed, a worker merging via `gh pr merge` directly (instead of
@@ -19,8 +19,8 @@
 #      advisory rather than binding on that path (PR #798). No bypass env var —
 #      same as merge-on-green.sh's own chief-GO gate, which this one shares
 #      its predicate with (scripts/lib/go-gate.sh) so the two cannot drift.
-#      Untouched for a non-worker (HIMMEL_CONSOLE_LEG unset/falsy skips it
-#      whole).
+#      for_himmel, copied from merge-on-green.sh, tells a himmel PR; a
+#      non-worker's PR of any other repository skips the gate whole.
 #   4. CI trust-path gate: for EVERY session, a PR touching a CI
 #      trust path (scripts/ci/ci-trust-paths.txt on the default branch) needs a
 #      trust-reviewed chief GO (go.sh --trust-reviewed) and a merge pinned
@@ -242,9 +242,9 @@ _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
     if [ -n "${2:-}" ]; then
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
     else
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
@@ -278,6 +278,7 @@ EOF
     return 1
 }
 proj_nwo=$(gh repo view --json url --jq .url 2>/dev/null) || proj_nwo=""
+typed_repo=$repo
 own_fork=0
 eff_nwo=$repo
 if [ -z "$eff_nwo" ] && [ -n "$cwd" ]; then
@@ -301,6 +302,14 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
+gate_repo=$repo
+if [ -n "$repo" ] && { [ "$own_fork" = "1" ] || (_own_fork_listed "$(_nwo_key "$repo")"); }; then
+    named_url=$(printf '%s' "$go_meta" | jq -r '.url // empty') || named_url=""
+    case "$named_url" in
+        https://*/*/*/pull/*) gate_repo=${named_url%/pull/*} ;;
+        *) [ -z "$go_num" ] || _deny "cannot read the address of PR #$sel on the own fork $repo, so its reviews cannot be checked — refusing (GATE INTEGRITY). Retry, or use scripts/handover/merge-fork-pr.sh. (For help run: gh help pr merge)" ;;
+    esac
+fi
 if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
@@ -334,7 +343,7 @@ _strict_degrade() {
 
 reason=""
 rc=0
-reason=$(cr_merge_gate "$sel" "$repo" 2>"$gate_err") || rc=$?
+reason=$(cr_merge_gate "$sel" "$gate_repo" 2>"$gate_err") || rc=$?
 if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
@@ -438,7 +447,35 @@ if [ "$(printf '%s' "$go_typed" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s'
 fi
 go_nwo=$go_canon
 
-if [ "$is_worker" -eq 1 ]; then
+for_himmel() {
+    local origin
+    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
+    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
+    origin=${origin%/}; origin=${origin%.git}
+    case "$origin" in
+        https://github.com/*) origin=${origin#https://github.com/} ;;
+        ssh://git@github.com/*) origin=${origin#ssh://git@github.com/} ;;
+        git@github.com:*) origin=${origin#git@github.com:} ;;
+        *) origin="" ;;
+    esac
+    case "$origin" in */*/*|*[!A-Za-z0-9._/-]*) origin="" ;; ?*/?*) ;; *) origin="" ;; esac
+    [ -z "$origin" ] || [ "$(printf '%s' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
+himmel_repo=$(gate_anchor) || himmel_repo=""
+nwo=$go_canon
+pr_dir=""
+if [ -z "$typed_repo" ]; then
+    pr_dir=${cwd:-.}
+elif [ "$(_nwo_key "$typed_repo")" = "$(_nwo_key "$proj_nwo")" ]; then
+    pr_dir=.
+fi
+pr_repo_root=""
+if [ -n "$pr_dir" ] && pr_common=$(git -C "$pr_dir" rev-parse --path-format=absolute --git-common-dir); then
+    pr_repo_root=$(dirname "$pr_common")
+fi
+
+if [ "$is_worker" -eq 1 ] || for_himmel; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -447,7 +484,7 @@ if [ "$is_worker" -eq 1 ]; then
         go_root=$(go_resolve_root "$(gate_anchor)" 2>/dev/null) || go_root=""
     fi
     if ! declare -F go_gate >/dev/null 2>&1 || ! declare -F go_mac >/dev/null 2>&1; then
-        echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (a chief-spawned worker's GO gate must fail closed, not silently no-op)" >&2
+        echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (the chief-GO gate must fail closed, not silently no-op)" >&2
         exit 2
     fi
     go_reason=""
@@ -457,12 +494,15 @@ if [ "$is_worker" -eq 1 ]; then
         if [ -z "$go_reason" ]; then
             go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
+        if [ "$is_worker" -eq 0 ]; then
+            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $go_num $go_sha, then merge-on-green.sh $go_num --go <GO file>."
+        fi
         echo "block-unresolved-cr-merge: $go_reason" >&2
         exit 2
     fi
 
     if [ -z "$match_head" ]; then
-        echo "block-unresolved-cr-merge: a chief-spawned worker's merge must pin --match-head-commit $go_sha (the head the GO for PR #$go_num was bound to) — none was given" >&2
+        echo "block-unresolved-cr-merge: a merge on a chief GO must pin --match-head-commit $go_sha (the head the GO for PR #$go_num was bound to) — none was given" >&2
         exit 2
     fi
     if [ "$match_head" != "$go_sha" ]; then
@@ -530,6 +570,39 @@ if [ -z "$match_head" ]; then
 fi
 if [ "$match_head" != "$go_sha" ]; then
     _deny "--match-head-commit $match_head does not equal the head $go_sha the gates read for PR #$go_num — refusing. Pin the full 40-char head. (For help run: gh help pr merge)"
+fi
+
+ic_anchor=$(gate_anchor) || ic_anchor=""
+ic_base=$(printf '%s' "$go_meta" | jq -r '.baseRefName // empty' 2>/dev/null || true)  # swallow-ok: an empty base reads as unknown in the gate
+ic_msg="a himmel main merge goes through scripts/handover/merge-on-green.sh (current-base interaction gate); a raw gh pr merge is refused (For help run: gh help pr merge)"
+ic_loaded=0
+# shellcheck disable=SC1091
+if [ -n "$ic_anchor" ] && { [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh"; } 2>/dev/null \
+        && declare -F interaction_target_state >/dev/null 2>&1 && declare -F interaction_phase >/dev/null 2>&1; then
+    ic_loaded=1
+fi
+if [ "$ic_loaded" -eq 1 ]; then
+    HIMMEL_INTERACTION_ANCHOR="$ic_anchor" interaction_target_state "$go_nwo" "$go_num" "$ic_base"
+    if [ "$IC_TARGET" != "no" ]; then
+        ic_phase=$(interaction_phase "$ic_anchor/scripts/lib/interaction-gate.sh")
+        if [ "$ic_phase" = "shadow" ]; then
+            echo "block-unresolved-cr-merge: note: interaction gate is in shadow, so this raw merge of PR #$go_num is allowed; once it enforces, ${ic_msg}" >&2
+        else
+            _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
+        fi
+    fi
+elif [ -n "$ic_anchor" ] && [ -e "$ic_anchor/scripts/handover/chief-kit/go.sh" ]; then
+    ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
+    ic_url=${ic_url%/}; ic_url=${ic_url%.git}
+    case "$ic_url" in
+        https://github.com/*) ic_onwo=${ic_url#https://github.com/} ;;
+        ssh://git@github.com/*) ic_onwo=${ic_url#ssh://git@github.com/} ;;
+        git@github.com:*) ic_onwo=${ic_url#git@github.com:} ;;
+        *) ic_onwo="" ;;
+    esac
+    if [ -z "$ic_onwo" ] || [ "$(printf '%s' "$ic_onwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$go_nwo" | tr '[:upper:]' '[:lower:]')" ]; then
+        _deny "$ic_msg (the interaction library cannot be loaded from $SCRIPT_DIR/../lib)"
+    fi
 fi
 
 exit 0

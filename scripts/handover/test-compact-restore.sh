@@ -125,7 +125,7 @@ def tool_result(text):
     return {"type": "user", "isSidechain": False, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu-x", "content": [{"type": "text", "text": text}]}]}}
 t1 = txt("t1")
 ROWS = {
-    "operator": lambda: user("RULING-OP from the operator"),
+    "operator": lambda: dict(user("RULING-OP from the operator"), origin={"kind": "human"}),
     "relay-bus": lambda: hook(bus["relay"]),
     "relay-batch-peer": lambda: hook(bus["batch"]),
     "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
@@ -142,7 +142,7 @@ ROWS = {
     "relay-third": lambda: cs(P, txt("relay-sm.txt")),
     "relay-misnamed": lambda: cs(P, txt("relay-sm.txt"), name=O),
     "relay-own": lambda: asst(txt("relay-sm.txt")),
-    "relay-operator": lambda: user(txt("relay-sm.txt")),
+    "relay-operator": lambda: dict(user(txt("relay-sm.txt")), origin={"kind": "human"}),
     "relay-tool": lambda: tool_result(txt("relay-sm.txt")),
     "chief-ruling": lambda: cs(O, "RULING-C1 narrow to file x"),
     "succ-ruling": lambda: cs(N, "RULING-S1 from the successor"),
@@ -232,6 +232,13 @@ check "the nonce form alone gives the token" 'grep -qx "clause=$O token=t1" "$T/
 sed '/your nonce is/d' "$T/contract.md" >"$T/contract-token-only.md"
 probe start "$T/contract-token-only.md" >"$T/sp3"
 check "the RETASK-token form alone gives the token" 'grep -qx "clause=$O token=t1" "$T/sp3"'
+sed 's/RETASK token is/RETASK nonce is/' "$T/contract-token-only.md" >"$T/contract-new-only.md"
+probe start "$T/contract-new-only.md" >"$T/sp3n"
+check "the RETASK-nonce form alone gives the token" 'grep -q "RETASK nonce is" "$T/contract-new-only.md" && grep -qx "clause=$O token=t1" "$T/sp3n"'
+sed 's/RETASK nonce is `/RETASK nonce is\
+> `/' "$T/contract-new-only.md" >"$T/contract-wrapped.md"
+probe start "$T/contract-wrapped.md" >"$T/sp3w"
+check "a nonce wrapped onto the next quoted line gives the token" 'grep -q "RETASK nonce is$" "$T/contract-wrapped.md" && grep -qx "clause=$O token=t1" "$T/sp3w"'
 mkbrief "$T/contract-cap.md" "$O" "$(cat "$T/t1")" Your
 probe start "$T/contract-cap.md" >"$T/sp4"
 check "a capital Your reads the same token" 'grep -qx "clause=$O token=t1" "$T/sp4"'

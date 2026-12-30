@@ -33,6 +33,13 @@ printf '%s\n' '# chief' > "$chief"
 state_glob="$TICK_STATE_DIR/tick-unclosed*"
 # shellcheck disable=SC2086  # the state glob is meant to expand
 reset() { rm -f $state_glob; printf '%s\n' '# chief' > "$chief"; }
+save_second_tick() {
+    mkdir "$W/$1" && cp "$TICK_STATE_DIR"/tick-unclosed* "$W/$1/" || exit 1
+}
+restore_unclosed() {
+    reset
+    cp "$W/$1"/tick-unclosed* "$TICK_STATE_DIR/" || exit 1
+}
 mkworker() {
     local f="$W/handover/$KP-97$1-N97$1-$2.md"; shift 2
     printf '# worker\n' > "$f"
@@ -58,6 +65,7 @@ contains 'a CLOSABLE worker reads CLOSABLE (control)' "$o1" 'workers=N9701:CLOSA
 check 'row 3: a worker first seen on this tick does not wake yet (no unclosed field)' '' "$(field unclosed "$o1")"
 o2="$(alive "$w1")"
 check 'row 1: a CLOSABLE worker still open on the next tick is named in unclosed=' 'N9701' "$(field unclosed "$o2")"
+save_second_tick single
 o3="$(alive "$w1")"
 check 'the worker stays named while it stays open' 'N9701' "$(field unclosed "$o3")"
 
@@ -69,31 +77,26 @@ printf '%s\n' '- 12:42 DISPOSITION N9701 parked wake=pr-4999-merge' >> "$chief"
 check 'row 2: a parked disposition naming a wake clears the field' '' "$(field unclosed "$(alive "$w1")")"
 check 'the cleared worker stays cleared on later ticks' '' "$(field unclosed "$(alive "$w1")")"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' '- 12:43 DISPOSITION N9701 closed' >> "$chief"
 check 'row 2: a closed disposition clears the field' '' "$(field unclosed "$(alive "$w1")")"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' '- 12:44 DISPOSITION N9701 given-up reason: window is a hung closer, operator owns it' >> "$chief"
 check 'row 2: a given-up disposition with a reason clears the field' '' "$(field unclosed "$(alive "$w1")")"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' '- 12:45 DISPOSITION N9791 closed' >> "$chief"
 check 'a disposition for another worker does not clear this one' 'N9701' "$(field unclosed "$(alive "$w1")")"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 gone "$w1" > /dev/null
 check 'row 4: a worker whose window is gone is not in unclosed=' '' "$(field unclosed "$(gone "$w1")")"
 # shellcheck disable=SC2086  # the state glob is meant to expand
 check 'row 4: its first-seen record is cleared from the state file' '' "$(cat $state_glob 2>/dev/null)"
 check 'row 4: back again, it gets its one tick of grace afresh' '' "$(field unclosed "$(alive "$w1")")"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' '- 12:46 DISPOSITION N9701 closed' >> "$chief"
 gone "$w1" > /dev/null
 alive "$w1" > /dev/null
@@ -142,14 +145,12 @@ check '(a) its childless konsole is closed by deadwin=' 'N9706:closed' "$(field 
 check '(a) a WRAPPED worker whose konsole has no child is never unclosed' '' "$(field unclosed "$o")"
 export PS_FIXTURE="$W/ps-none.txt"
 
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' 'DISPOSITION N9701 closed' >> "$chief"
 check '(b) a DISPOSITION line that is not a bullet does not clear it' 'N9701' "$(field unclosed "$(alive "$w1")")"
 printf '%s\n' '- DISPOSITION N9701 closed' >> "$chief"
 check '(b) a disposition bullet without HH:MM clears the field' '' "$(field unclosed "$(alive "$w1")")"
-reset
-alive "$w1" > /dev/null; alive "$w1" > /dev/null
+restore_unclosed single
 printf '%s\n' '- 12:47 **DISPOSITION N9701 closed**' >> "$chief"
 check '(b) a bold disposition bullet with HH:MM clears the field' '' "$(field unclosed "$(alive "$w1")")"
 
@@ -162,10 +163,10 @@ pair() { PATH="$W/bin-pair:$PATH" tk "$wa,$wb"; }
 reset
 pair > /dev/null
 check '(c) both prefix-labelled workers are unclosed on the second tick' 'N9707,N9707b' "$(field unclosed "$(pair)")"
+save_second_tick pair
 printf '%s\n' '- 12:50 DISPOSITION N9707 closed' >> "$chief"
 check '(c) a disposition for N9707 leaves N9707b unclosed' 'N9707b' "$(field unclosed "$(pair)")"
-reset
-pair > /dev/null; pair > /dev/null
+restore_unclosed pair
 printf '%s\n' '- 12:51 DISPOSITION N9707b closed' >> "$chief"
 check '(c) a disposition for N9707b leaves N9707 unclosed' 'N9707' "$(field unclosed "$(pair)")"
 

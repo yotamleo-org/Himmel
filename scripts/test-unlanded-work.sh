@@ -400,7 +400,7 @@ git -C "$t/repo" worktree add -q "$t/with space/wt-quoted" "glm/${kp}-9116-quote
 actual_wt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1 | awk -F'\t' '$1=="LANDED-ELSEWHERE"{print $7; exit}')"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 expected_q="$(printf '%q' "$actual_wt")"
-if [ -n "$actual_wt" ] && grepq "$out" -F "git worktree remove $expected_q" && grepq "$out" -F '\ '; then
+if [ -n "$actual_wt" ] && grepq "$out" -Fx "    # bash scripts/clean.sh --only $expected_q --only-allow-unmerged" && grepq "$out" -F '\ '; then
     pass "human report: worktree path with a space is shell-safe-quoted (%q) in the printed drop command"
 else
     fail "human report worktree quoting -> actual_wt='$actual_wt'; $(printf '%s' "$out" | grep -A2 'LANDED-ELSEWHERE')"

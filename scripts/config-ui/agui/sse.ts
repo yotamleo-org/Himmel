@@ -18,14 +18,10 @@
 // cutting a quiet stream. The wire format is hand-encoded and identical to
 // @ag-ui/encoder's EventEncoder (`data: <json>\n\n`); config-ui takes no
 // dependency for it.
-//
-// With a busRoot the stream also carries the himmel-bus messages the run's own session (its journal's
-// agent-name) sent or received, read through the one collector (busEvents), never another session's.
 
 import { constants, existsSync } from "node:fs";
 import { open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
-import { busEvents } from "../../../marketplace/plugins/himmel-bus/lib/agui.mjs";
 import { createJournalMapper } from "./journal-mapper.ts";
 import { laneOfJournal } from "./lane.ts";
 import { byTime, stampLines, subagentFiles, type Line } from "./journal-merge.ts";
@@ -73,11 +69,8 @@ export async function resolveJournal(home: string, run: string): Promise<Resolve
   return { path: found[0] };
 }
 
-export const busRootOf = (env: Record<string, string | undefined>, home: string) =>
-  join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(home, ".local", "state"), "himmel", "bus");
-
 export type StreamOpts = {
-  threadId: string; pollMs: number; idleMs: number; maxMs: number; busRoot?: string;
+  threadId: string; pollMs: number; idleMs: number; maxMs: number;
   redact: (value: unknown) => unknown; onClose: () => void;
 };
 
@@ -115,9 +108,6 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
   const subs: Source[] = [];
   const known = new Set<string>([path]);
   let held: Line[] = [];
-  let session: string | undefined;
-  const mine = new Set<string>();
-  const sent = new Set<string>();
   let order = 0, grewAt = started, beatAt = started, runOpen = false, closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined, deadline: ReturnType<typeof setTimeout> | undefined, wake: (() => void) | undefined;
   const cleanup = () => {
@@ -162,50 +152,7 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
       console.warn(`agui: a timestamp in ${s.path} goes backwards; its lines are released in file order`);
     });
   };
-  const sniff = (lines: Line[]) => {
-    for (const l of lines) {
-      if (!l.text.includes('"agent-name"')) continue;
-      try { const n = JSON.parse(l.text); if (n?.type === "agent-name" && typeof n.agentName === "string") {
-        if (session !== n.agentName) { mine.clear(); sent.clear(); }
-        session = n.agentName;
-      } } catch { }
-    }
-  };
   const map = (lines: Line[]) => lines.sort(byTime).flatMap((l) => mapper.pushLine(l.text));
-  type BusDelta = AguiEvent & { timestamp: number; delta: { path: string; value?: { f?: string; r?: string } }[] };
-  let scanning = false, restUntil = 0, scanned: { name: string; at: number; batch: BusDelta[] } | undefined;
-  let collected: { name: string; at: number } | undefined, fails = 0;
-  const collect = () => {
-    const root = o.busRoot, name = session;
-    if (!root || !name || scanning || Date.now() < restUntil) return;
-    scanning = true;
-    const at = Date.now();
-    void (async () => {
-      let batch: BusDelta[] = [];
-      try { for await (const e of busEvents(root, { since: 0 })) batch.push(e as BusDelta); fails = 0; } catch { batch = []; fails++; }
-      scanned = { name, at: fails && fails < 3 ? 0 : at, batch };
-      restUntil = Math.max(Date.now() * 2 - at, fails ? Date.now() + o.pollMs : 0);
-      wake?.();
-    })();
-  };
-  const busBehind = () => !!o.busRoot && !!session && (collected?.name !== session || collected.at < grewAt + o.idleMs);
-  const busFor = (): AguiEvent[] => {
-    if (!scanned) return [];
-    const { name, at, batch } = scanned;
-    scanned = undefined;
-    scanning = false;
-    if (name !== session) return [];
-    collected = { name, at };
-    const idOf = (e: BusDelta) => /^\/bus\/msgs\/([^/]+)/.exec(e.delta[0].path)?.[1] ?? "";
-    for (const e of batch) {
-      const d = e.delta[0];
-      if (/^\/bus\/msgs\/[^/]+$/.test(d.path) && (d.value?.f === session || d.value?.r === session)) mine.add(idOf(e));
-    }
-    const fresh = batch.filter((e) => mine.has(idOf(e)) && !sent.has(`${e.delta[0].path}@${e.timestamp}`));
-    for (const e of fresh) sent.add(`${e.delta[0].path}@${e.timestamp}`);
-    if (fresh.length) grewAt = Date.now();
-    return fresh;
-  };
   return new ReadableStream<Uint8Array>({
     start(c) {
       deadline = setTimeout(() => {
@@ -221,7 +168,6 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
           for (const p of await subagentFiles(path, known)) { known.add(p); subs.push(src(p)); }
           const fromMain = await read(main);
           if (fromMain === null) return end(c);
-          sniff(fromMain);
           held.push(...fromMain);
           for (const s of subs) {
             if (s.offset > s.size) continue;
@@ -235,15 +181,14 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
           const cut = pending.length ? Math.min(...pending.map((s) => s.last.ts)) : Infinity;
           const ready = held.filter((l) => l.ts <= cut);
           held = held.filter((l) => l.ts > cut);
-          const events = [...map(ready), ...busFor()];
-          if (events.length) { collect(); c.enqueue(frame(events)); return; }
+          const events = map(ready);
+          if (events.length) { c.enqueue(frame(events)); return; }
           if (ready.length || behind.length) continue;
-          if (!runOpen && !busBehind() && Date.now() - grewAt >= o.idleMs) {
+          if (!runOpen && Date.now() - grewAt >= o.idleMs) {
             const rest = [main, ...subs].filter((s) => s.tail).map((s) => ({ text: s.tail, ts: s.last.ts, order: order++ }));
             for (const s of [main, ...subs]) s.tail = "";
             return end(c, [...map([...held, ...rest]), ...mapper.flush()]);
           }
-          collect();
           if (Date.now() - beatAt >= HEARTBEAT_MS) { beatAt = Date.now(); c.enqueue(enc.encode(": keepalive\n\n")); return; }
           await new Promise<void>((r) => { wake = r; timer = setTimeout(r, o.pollMs); });
         }

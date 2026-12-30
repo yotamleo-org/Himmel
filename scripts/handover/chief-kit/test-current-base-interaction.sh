@@ -71,6 +71,13 @@ hx status 1 "$H"
 check "(d) status ok" "$RC" 0
 contains "(d) status line" "$OUT" "class=DISJOINT"
 
+echo "== (d2) disjoint under the real tree-invariant and X3 exclusion lists =="
+fx_new; cp "$SRC/scripts/ci/tree-invariant-suites.txt" "$SRC/scripts/ci/interaction-x3-exclusions.txt" "$SEED/scripts/ci/"; fx_seal
+fx_co pr1; fx_append scripts/x/other.sh '# h'; fx_pr 1
+fx_main; fx_append scripts/y/b.sh '# b'; fx_push_main "main edits b.sh"
+hx classify 1 "$H"
+check "(d2) two unrelated changes stay DISJOINT" "$(kv class)" DISJOINT
+
 echo "== (e) delete on main, reference on the PR =="
 fx_new; fx_seal
 fx_co pr1; fx_append scripts/x/test-user.sh 'bash scripts/lib/gone-lib.sh'; fx_pr 1

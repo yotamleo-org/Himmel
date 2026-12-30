@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:4",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write|NotebookEdit",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/orchestrator-inline-guard.sh",
+          "guard": "orchestrator-inline-guard",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}
