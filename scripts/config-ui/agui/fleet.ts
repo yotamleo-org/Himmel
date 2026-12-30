@@ -537,6 +537,20 @@ export function t3Nodes(opts: { script: string; env: Record<string, string | und
   return read ? t3TreeOf(read, opts.env, redact)?.nodes ?? null : null;
 }
 
+/** For one ticket: each thread's Claude session id, and when the last thread whose title names the ticket ended a run, settled threads too. */
+export function t3TicketRuns(opts: { script: string; env: Record<string, string | undefined> }, key: string, threads: string[]): { runs: Map<string, string>; since: number | null } | null {
+  if (!t3StoreOf(opts)) return null;
+  const db = stores.get(t3StoreFile(opts.env))!.db, scope = projectScope(db, projectOf(opts));
+  const bound = db.query(`SELECT t.thread_id AS id, json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS run
+    FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.active_provider_thread_id
+    WHERE p.driver = 'claudeAgent' AND t.thread_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(threads)) as { id: string; run: string | null }[];
+  const ended = db.query(`SELECT t.title AS title, MAX(r.completed_at) AS at FROM orchestration_v2_projection_threads t
+    JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id
+    WHERE t.deleted_at IS NULL AND instr(t.title, ?) > 0 AND ${IN_PROJECT} GROUP BY t.thread_id`).all(key, scope, scope) as { title: string; at: string | null }[];
+  const named = new RegExp(`\\b${key}\\b`), ends = ended.filter((r) => named.test(r.title)).map((r) => timeOf(r.at)).filter((t): t is number => t !== null);
+  return { runs: new Map(bound.flatMap((r) => (r.run ? [[r.id, r.run] as const] : []))), since: ends.length ? Math.max(...ends) : null };
+}
+
 const pidsOf = (owned: OwnedPid[]) => {
   const shared = owned.filter((o) => o.shared).map((o) => o.pid);
   return { pids: owned.map((o) => o.pid), ...(shared.length ? { sharedPids: shared } : {}) };

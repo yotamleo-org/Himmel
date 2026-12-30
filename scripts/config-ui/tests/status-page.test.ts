@@ -478,7 +478,7 @@ test("the browser test drives every view the page offers", () => {
 
 test("no w21 browser test is switched off, the measure covers each width on file, and the live check only reads", () => {
   const source = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
-  for (const name of ["e2e/status-views.e2e.ts", "e2e/status-w21.e2e.ts"]) expect(source(name)).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
+  for (const name of ["e2e/status-views.e2e.ts", "e2e/status-w21.e2e.ts", "e2e/status-stream.e2e.ts"]) expect(source(name)).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
   const measured = /for \(const width of \[([\d, ]+)\]/.exec(source("e2e/w21-measure.ts"))![1].split(",").map(Number);
   expect(measured.sort()).toEqual(Object.keys(JSON.parse(source("fixtures/w21-metrics.json"))).map(Number).sort());
   expect(source("status-live-check.ts")).toContain("startServer({ readOnly: true, noIdle: true })");

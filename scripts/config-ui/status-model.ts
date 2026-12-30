@@ -398,6 +398,13 @@ function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: stri
   ];
 }
 
+/** The running sessions of one ticket, tied to it the way the list ties them. */
+export function ticketSessions(f: Facts, key: string): Session[] {
+  const inDb = (k: string) => !!(f.db?.tickets.some((t) => t.key === k) || f.db?.prs.some((p) => p.ticket === k));
+  const known = (k: string) => (f.jira ? f.jira.issues.has(k) : inDb(k));
+  return runningSessions(f, openPrs(f, known), known).get(key) ?? [];
+}
+
 /** One ticket of any version, or one pull request as owner/name#12, for its own page. */
 export function ticketMore(f: Facts, key: string): TicketMore | null {
   const merged = f.git?.get(key) ?? [], i = f.jira?.issues.get(key), pr = PR_REF.exec(key), read = f.db?.record?.about === key ? f.db.record : null;

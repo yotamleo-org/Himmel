@@ -28,12 +28,14 @@ export type Outside = { title: string; type: string; version: string | null; jir
 /** One recorded event in words. who null = the record names nobody. */
 export type RecordLine = { at: string; what: string; who: string | null };
 /** part=ticket, also for a pull request as owner/name#12. No record = the state database gave none; limit = older events are left out after that many. */
-export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[]; record?: { lines: RecordLine[]; limit: number | null }; runs?: TicketRuns | null };
+export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[]; record?: { lines: RecordLine[]; limit: number | null }; runs?: TicketRuns | null; agents?: Agents };
 export type WayRow = { repo: string; number: number; ticket: string | null; title: string | null };
 /** said = the step it has reached; since = when it began to wait for `next`. */
 export type WayStep = WayRow & { said: string; next: string; since: string; note?: string };
 /** The open pull requests by who has to act, the longest wait first. none = without a recorded step; landed = recorded as merged and still listed as open. */
 export type Way = { groups: { who: string; rows: WayStep[] }[]; none: WayRow[]; landed: number };
+/** run: the harness session whose transcript streams it, null when there is none. since: when the last session that named the ticket ended. */
+export type Agents = { running: (Session & { run: string | null })[]; since: number | null; unread?: true };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
 export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; mark?: string; why: string; covers: string[]; also: string[];

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
-import { t3Nodes, t3StoreFile } from "./agui/fleet";
+import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
@@ -14,7 +14,7 @@ import { readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
 import { commonDir, createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
-import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
+import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
 import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { readWaits } from "./status-waits";
@@ -210,10 +210,18 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       throw e;
     }
   }
+  const t3Opts = () => ({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } });
+  function agentsOf(f: Facts, key: string): TicketMore["agents"] {
+    if (!f.t3) return undefined;
+    const sessions = ticketSessions(f, key);
+    let t: ReturnType<typeof t3TicketRuns>;
+    try { t = t3TicketRuns(t3Opts(), key, sessions.map((s) => s.threadId)); } catch { t = null; }
+    return { running: sessions.map((s) => ({ ...s, run: t?.runs.get(s.threadId) ?? null })), since: t?.since ?? null, ...(t ? {} : { unread: true as const }) };
+  }
   function readT3(): Got<Facts["t3"] & {}> {
     const store = t3StoreFile(o.env);
     if (!store || !mayExist(store)) return { value: null, reason: "there is no T3 session store on this machine" };
-    const nodes = t3Nodes({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } }, o.redact);
+    const nodes = t3Nodes(t3Opts(), o.redact);
     if (!nodes) throw new Error("the T3 session store cannot be read");
     return { value: nodes };
   }
@@ -342,9 +350,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
-      const more = ticketMore((await facts(undefined, key)).f, key);
+      const { f } = await facts(undefined, key), more = ticketMore(f, key);
       for (const l of more?.record?.lines ?? []) { l.what = plain(l.what); l.who &&= plain(l.who); }
-      return more && { ...more, runs: runsOf(key) };
+      return more && { ...more, runs: runsOf(key), agents: agentsOf(f, key) };
     },
     needs: async () => {
       const { asks, notReady, notes, owed, work } = (await build()).model;

@@ -1,7 +1,7 @@
 // The Status page: its frame, its reads and its state. app.js makes one and drives it.
 import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
-import { ticketPage, ticketTop } from "./status-ticket.js";
+import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
@@ -180,7 +180,7 @@ export function statusPage(page) {
     if (has(ui.t)) {
       const { title, trail, sub } = ticketTop(m, seen), from = ui.view === "needs" ? "Needs you" : STATUS_VIEWS.find(([id]) => id === ui.view)[1];
       const back = btn("w21-goback", `← Back to ${from}`, () => go({ t: "", sub: "" }));
-      return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
+      return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go, () => page.token)];
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
     if (ui.view === "now") {
@@ -234,6 +234,7 @@ export function statusPage(page) {
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
     host.replaceChildren(...(shownModel ? content(shownModel) : waiting()));
+    keepStream(has(ui.t) && !host.querySelector(".w21-subpage") ? ui.t : "", host);
     const h1 = host.querySelector("h1");
     if (h1) h1.tabIndex = -1;
     recall(host, was, moved);
@@ -436,7 +437,7 @@ export function statusPage(page) {
       document.removeEventListener("visibilitychange", tick);
       leave();
       left = { address: addressOf(ui), was: remember(host) };
-      queueMicrotask(() => { left = null; });
+      queueMicrotask(() => { left = null; if (!host) keepStream(); });
       host = null;
     };
   }
