@@ -589,7 +589,7 @@
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. The operator sets GCLOUD and GCP_WORKER_PROJECT (non-bypass names) in the instance environment; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
+      "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. It has no T3 entry: a terminal launch takes GCLOUD and GCP_WORKER_PROJECT (non-bypass names) from its shell, and in T3 the operator may set them in the claudeAgent_worker-impl environment, where every build thread then sees them; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,

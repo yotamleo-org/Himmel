@@ -62,7 +62,9 @@ takes its work, and `guard-t3-route.sh` names it when a launch still uses the ol
   entry, and T3 then says the instance is "disabled for project". Move it to the
   replacement first. It keeps its own session only if it was moved and sent a message
   while the old entry still existed; otherwise it starts from a text summary of itself.
-- Back: delete the flag and run the update.
+- Back: delete `t3Entry` and `replacedBy` together, then run the update. For a generated
+  Antigravity or Codex profile change `scripts/lanes/profile-matrix.json` and generate
+  again instead of editing the registry by hand.
 - `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
   retired Claude profile lacks: settings, tool servers, the worker mark, and the tool
   servers, hooks and skill-header grants of every enabled plugin, and that it loses no

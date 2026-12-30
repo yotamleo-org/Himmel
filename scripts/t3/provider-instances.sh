@@ -869,12 +869,12 @@ EOF
 fi
 
 if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
-    [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     if [ "$DROP" != '[]' ]; then
         { OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
             && printf '%s' "$OPENED" | jq -e --argjson drop "$DROP" '.instances as $o | ($o | type == "object") and ([$drop[] | select($o[.] != null)] == [])' >/dev/null 2>&1; } \
             || die 2 "a thread was opened on a retired entry, or the threads cannot be read again; nothing written, re-run"
     fi
+    [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
     cp -p "$FILE" "$BAK" || die 2 "cannot write backup $BAK"
