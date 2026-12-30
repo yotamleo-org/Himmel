@@ -11,7 +11,18 @@ import (
 
 var asked atomic.Pointer[string]
 
-func writeWhy(reportPath string, cause any) {
+const whyVar = "HIMMEL_ENTRY_WHY="
+
+func writeWhy(env []string, cause any) {
+	at := ""
+	for _, pair := range env {
+		if value, found := strings.CutPrefix(pair, whyVar); found {
+			at = value
+		}
+	}
+	if at == "" {
+		return
+	}
 	port := "-"
 	if running := dispatch.Running.Load(); running != nil {
 		port = *running
@@ -31,5 +42,5 @@ func writeWhy(reportPath string, cause any) {
 	if len(why) > 200 {
 		why = why[:200]
 	}
-	_ = os.WriteFile(reportPath+".why", []byte(port+"\n"+why+"\n"), 0o600)
+	_ = os.WriteFile(at, []byte(port+"\n"+why+"\n"), 0o600)
 }

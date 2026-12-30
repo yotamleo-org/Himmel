@@ -73,7 +73,7 @@ case "${FAKE:-allow}" in
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
     gone) rm -f "${report%/*}/in"; exit 44 ;;
-    why) printf '%s\n' a-check.sh 'the reason' > "$report.why"; exit 44 ;;
+    why) printf '%s\n' a-check.sh 'the reason' > "$HIMMEL_ENTRY_WHY"; exit 44 ;;
 esac
 FAKE
     chmod 755 "$BIN"
