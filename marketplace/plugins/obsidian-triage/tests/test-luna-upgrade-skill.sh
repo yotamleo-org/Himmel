@@ -72,6 +72,8 @@ mkdir -p "$tmp/scripts" && echo mine > "$tmp/scripts/mine.ps1" && v_git add scri
 assert "a user's own staged .ps1 stops" "stops" "$(guard_verdict)"
 v_git rm -q --cached scripts/mine.ps1 && echo note > "$tmp/note.md" && v_git add note.md || exit 1
 assert "any other staged file stops" "stops" "$(guard_verdict)"
+v_git add scripts/mine.ps1 && v_git commit -qm mine && v_git rm -q scripts/mine.ps1 || exit 1
+assert "a user's own staged .ps1 removal stops" "stops" "$(guard_verdict)"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
