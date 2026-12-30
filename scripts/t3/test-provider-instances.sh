@@ -1983,7 +1983,8 @@ w_reset broken
 out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --compose worker-impl,design-motion --reason "animate the status page under the build worker limits" --settings-file "$WS" 2>&1)"; rc=$?
 cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
 expect_eq "Wd a made entry that waits: rc 5" "$rc" 5
-expect_ok "Wd its printed command makes it again, not by id" grep -q -- '--compose worker-impl,design-motion --reason .* --settings-file' <<<"$cmd"
+expect_ok "Wd its printed command makes it again" grep -q -- '--compose worker-impl.*design-motion --reason .* --settings-file' <<<"$cmd"
+expect_fail "Wd and names no entry by id" grep -q -- '--only' <<<"$cmd"
 w_reset idle
 env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash -c "$cmd" >/dev/null 2>&1; rc=$?
 expect_eq "Wd the printed command adds the made entry" "$rc|$(jq -r '.providerInstances | has("claudeAgent_x-worker-impl-design-motion")' "$WS")" "0|true"
