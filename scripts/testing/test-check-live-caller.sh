@@ -6,7 +6,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-T="$(mktemp -d "${TMPDIR:-/tmp}/check-live-caller.XXXXXX")" || exit 1
+if [ -n "${TMPDIR:-}" ]; then T="$(mktemp -d "$TMPDIR/check-live-caller.XXXXXX")" || exit 1
+else T="$(mktemp -d -t check-live-caller.XXXXXX)" || exit 1; fi
 [ -d "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
