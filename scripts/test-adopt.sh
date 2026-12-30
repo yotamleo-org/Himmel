@@ -115,8 +115,9 @@ git -C "$tp" config commit.gpgsign false
 git -C "$tp" commit -q --allow-empty -m "chore: initial commit"
 out_tp=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tp" 2>&1)
 [ "$(git -C "$tp" status --porcelain -- scripts | wc -l)" -gt 0 ] || fail "install without --commit-install must stay uncommitted"
-grep -qx '.claude/worktrees/' "$tp/.gitignore" || fail "adopt did not add .claude/worktrees/ to .gitignore"
-[ "$(grep -c -x '.env' "$tp/.gitignore")" = "1" ] || fail "adopt did not add exactly one .env rule to .gitignore"
+[ ! -e "$tp/.gitignore" ] || fail "adopt wrote a .gitignore"
+grep -qx '.claude/worktrees/' "$tp/.git/info/exclude" || fail "adopt did not add .claude/worktrees/ to info/exclude"
+[ "$(grep -c -x '.env' "$tp/.git/info/exclude")" = "1" ] || fail "adopt did not add exactly one .env rule to info/exclude"
 printed_tp=$(sed -n 's/^.*Commit it once with: //p' <<< "$out_tp")
 [ -n "$printed_tp" ] || fail "install on main printed no 'Commit it once with:' line: $out_tp"
 eval "printed_argv=($printed_tp)"
@@ -129,7 +130,7 @@ git -C "$tp" show --name-only --format= HEAD | grep -q '^scripts/' || fail "the 
 echo "ok: the printed --commit-install line runs from the project cwd"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tp" --commit-install >/dev/null
 [ "$(git -C "$tp" status --porcelain -- scripts .gitignore .claude/settings.json | wc -l)" -eq 0 ] || fail "--commit-install left the install uncommitted"
-[ "$(grep -c -x '.claude/worktrees/' "$tp/.gitignore")" = "1" ] || fail ".gitignore rule duplicated on re-run"
+[ "$(grep -c -x '.claude/worktrees/' "$tp/.git/info/exclude")" = "1" ] || fail "info/exclude rule duplicated on re-run"
 printf 'HANDOVER_DIR=/x\n' > "$tp/.env"
 status_env=$(git -C "$tp" status --porcelain)
 grep -q '\.env' <<< "$status_env" && fail "a project .env shows in git status after adopt"
@@ -167,7 +168,9 @@ tr="$work/trial-staged"; mkdir -p "$tr"
 git -C "$tr" init -q -b main
 git -C "$tr" config user.email t@t; git -C "$tr" config user.name t
 git -C "$tr" config commit.gpgsign false
-git -C "$tr" commit -q --allow-empty -m "chore: initial commit"
+printf 'node_modules/\n' > "$tr/.gitignore"
+git -C "$tr" add .gitignore
+git -C "$tr" commit -q -m "chore: initial commit"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tr" >/dev/null
 cp "$tr/.gitignore" "$work/trial-staged.gitignore"
 printf 'my-private-notes/\n' >> "$tr/.gitignore"
@@ -176,6 +179,36 @@ cp "$work/trial-staged.gitignore" "$tr/.gitignore"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tr" --commit-install >/dev/null
 [ "$(git -C "$tr" log --oneline | wc -l)" -eq 1 ] || fail "install commit swept in a staged .gitignore change"
 echo "ok: staged edit after a declined install blocks the auto-commit"
+
+ts="$work/trial-stopped"; mkdir -p "$ts" "$work/failbin"
+git -C "$ts" init -q -b main
+git -C "$ts" config user.email t@t; git -C "$ts" config user.name t
+git -C "$ts" config commit.gpgsign false
+git -C "$ts" commit -q --allow-empty -m "chore: initial commit"
+cat > "$work/failbin/claude" <<STUB
+#!/usr/bin/env bash
+[ "\${1:-} \${2:-}" != "plugin list" ] || exit 1
+exec bash "$work/bin/claude" "\$@"
+STUB
+chmod +x "$work/failbin/claude"
+if PATH="$work/failbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" >/dev/null 2>&1; then
+  fail "fixture: a failing plugin step did not stop the install"
+fi
+HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" --commit-install >/dev/null
+[ "$(git -C "$ts" log --oneline | wc -l)" -eq 2 ] || fail "a repeat after a stopped install did not make the install commit"
+echo "ok: a repeat after a stopped install commits the install"
+
+printf 'my-own-notes/\n' >> "$ts/.git/info/exclude"
+un_home="$work/un-home"; mkdir -p "$un_home"
+out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/channels/telegram" \
+  BRIDGE_ROOT="$un_home/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$un_home/.claude/himmel" \
+  HIMMEL_PROVENANCE_DIR="$un_home/.himmel" \
+  bash "$repo_root/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1) \
+  || fail "uninstall of the stopped-install project failed: $out_un"
+grep -qxF 'my-own-notes/' "$ts/.git/info/exclude" || fail "uninstall dropped the user's own exclude line"
+grep -qF -e 'HIMMEL:exclude' -e '.claude/settings.local.json' "$ts/.git/info/exclude" \
+  && fail "himmel's exclude lines survived uninstall"
+echo "ok: uninstall removes himmel's exclude lines and keeps the user's"
 
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
 ( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"

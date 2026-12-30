@@ -286,6 +286,7 @@ _ix_jobs=$(m_index scheduled-jobs) || exit 2
 _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
+_ix_gexcl=$(m_index git-exclude) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -788,6 +789,43 @@ remove_native_gate_hooks() {
     done
   fi
   return "$rc"
+}
+
+remove_git_exclude() {
+  local common f tmp grep_rc=0
+  if ! command -v git >/dev/null 2>&1; then
+    echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
+    return 1
+  fi
+  common="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  case "$common" in /*|[A-Za-z]:[/\\]*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
+  f="$common/info/exclude"
+  [ -e "$f" ] || return 0
+  grep -qxF -e '# BEGIN HIMMEL:exclude' -e '# END HIMMEL:exclude' "$f" || grep_rc=$?
+  [ "$grep_rc" -ne 1 ] || return 0
+  if [ "$grep_rc" -ne 0 ]; then
+    echo "  ERROR: could not read $f -- himmel's lines may still be in it" >&2
+    return 1
+  fi
+  if [ -L "$f" ] || ! awk '$0 == "# BEGIN HIMMEL:exclude" { if (open) bad = 1; open = 1 } $0 == "# END HIMMEL:exclude" { if (!open) bad = 1; open = 0 } END { exit (open || bad) }' "$f"; then
+    echo "  ERROR: $f is a link or its HIMMEL:exclude lines do not pair up -- remove himmel's lines by hand" >&2
+    return 1
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would remove himmel's lines from $f"
+    return 0
+  fi
+  rh_helper_ok "git exclude" "$f" || return 1
+  tmp="$(mktemp "$f.himmel-uninstall.XXXXXX")" || return 1
+  if cp -p -- "$f" "$tmp" \
+    && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
+    && guarded mv -f -- "$tmp" "$f"; then
+    echo "  removed himmel's lines from $f"
+    return 0
+  fi
+  rm -f -- "$tmp"
+  echo "  ERROR: could not remove himmel's lines from $f" >&2
+  return 1
 }
 
 restore_hook_backups() {
@@ -2154,6 +2192,9 @@ else
     elif ! restore_hook_backups; then
       fail_step "[5/8] git hooks: could not restore your displaced hook(s) (<hook>.himmel-backup left in place)"
     fi
+  fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
+    fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
   fi
 fi
 echo ""

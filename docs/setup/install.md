@@ -112,7 +112,7 @@ the secrets in the terminal instead.
 
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/`, `scripts/` and `.gitignore` into the
+A project-scope install writes `.claude/` and `scripts/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,
@@ -148,7 +148,7 @@ worktree. A project with no `origin` branches from the local `main`. The command
 differs.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `settings.local.json` in the project's `.claude/` folder, which the install adds to `.gitignore`. The
+to `settings.local.json` in the project's `.claude/` folder, which the install lists in `.git/info/exclude` (it does not edit your `.gitignore`). The
 committed `.claude/settings.json` holds no path of this machine, so a teammate
 needs no edit: they run the install once in their clone.
 
