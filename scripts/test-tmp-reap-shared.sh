@@ -328,19 +328,20 @@ echo "== 8. the first ten passes only move aside, at most ten entries a pass =="
 export TMP_REAP_GO_FILE="$T/state-aside/tmp-reap.go"
 PASSES="$T/state-aside/tmp-reap.passes"
 fresh
+R="$TMP_REAP_TMP_ROOT"
 reap --allow > /dev/null
 for i in 01 02 03 04 05 06 07 08 09 10 11 12; do mk "prim.aQ${i}xy"; chmod 700 "$DK/prim.aQ${i}xy"; done
-mkdir -p "$T/tmp/mog-run.old"; echo x > "$T/tmp/mog-run.old/f"
-aged 4320 "$DK" "$T/tmp"
+mkdir -p "$R/mog-run.old"; echo x > "$R/mog-run.old/f"
+aged 4320 "$DK" "$R"
 out="$(reap --apply)"; check "8. move-aside pass rc 0" "$?" 0
-moved() { find "$DK/tmp-reap-aside" "$T/tmp/tmp-reap-aside" -mindepth 2 -maxdepth 2 2>/dev/null | wc -l | tr -d ' '; }
+moved() { find "$DK/tmp-reap-aside" "$R/tmp-reap-aside" -mindepth 2 -maxdepth 2 2>/dev/null | wc -l | tr -d ' '; }
 left() { find "$DK" -mindepth 1 -maxdepth 1 -name 'prim.*' | wc -l | tr -d ' '; }
 check "8. ten entries are moved aside" "$(moved)" 10
 check "8. each move is printed" "$(printf '%s\n' "$out" | grep -c '^MOVED .* -> .*/tmp-reap-aside/')" 10
 check "8. the rest stays where it was" "$(left)" 3
 check "8. a moved folder keeps its file" "$(cat "$DK"/tmp-reap-aside/*/prim.aQ01xy/f "$DK"/tmp-reap-aside/*/prim.aQ12xy/f 2>/dev/null | head -1)" x
-absent "8. the fixture folder left the temp root" "$T/tmp/mog-run.old"
-check "8. ... and stands aside on the same root" "$(cat "$T"/tmp/tmp-reap-aside/*/mog-run.old/f 2>/dev/null)" x
+absent "8. the fixture folder left the temp root" "$R/mog-run.old"
+check "8. ... and stands aside on the same root" "$(cat "$R"/tmp-reap-aside/*/mog-run.old/f 2>/dev/null)" x
 check "8. the pass is counted" "$(cat "$PASSES" 2>/dev/null)" 1
 echo 9 > "$PASSES"
 reap --apply > /dev/null
