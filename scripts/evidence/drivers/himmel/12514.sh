@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # evidence: When HEAD moves under scripts/config-ui past what the UI bundle was built from, the Config UI page offers a rebuild, and it offers none while they match.
 # not-shown: a click in a browser, the real rebuild and service restart behind the button, the automatic update setting and the pull of new commits
-# mutate: scripts/config-ui/freshness.ts::built(state, "config-ui") !== cui
+# mutate: scripts/config-ui/freshness.ts::if (cui !== null && existsSync(join(web, "dist"))
+# verify: feature
+# tools: bun
 set -uo pipefail
 
 [ -f scripts/config-ui/freshness.ts ] || { echo "EVIDENCE-CLAIM fails: the page has no freshness reading"; exit 1; }
@@ -12,7 +14,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
 root="$w/repo"
-mkdir -p "$root/scripts/config-ui/agui-web/dist" "$w/home/.himmel/state" || { echo "setup: no fixture"; exit 2; }
+mkdir -p "$root/scripts/config-ui/agui-web/dist" "$w/h/.himmel/state" || { echo "setup: no fixture"; exit 2; }
 echo '{}' > "$root/scripts/config-ui/agui-web/package.json"
 echo 1 > "$root/scripts/config-ui/a.ts"
 if ! { git init -q "$root" && git -C "$root" add -A && git -C "$root" commit -qm one; }; then echo "setup: no fixture repository"; exit 2; fi
@@ -28,11 +30,11 @@ TS
 bad=""
 want() {
     local got
-    got=$(bun "$w/page.ts" "$PWD" "$root" "$w/home") || { echo "setup: the page did not render"; exit 2; }
+    got=$(bun "$w/page.ts" "$PWD" "$root" "$w/h") || { echo "setup: the page did not render"; exit 2; }
     echo "   $1: rebuild $got (want $2)"
     [ "$got" = "$2" ] || bad="$bad [$1]"
 }
-stamp() { git -C "$root" rev-parse HEAD:scripts/config-ui > "$w/home/.himmel/state/config-ui-built-tree"; }
+stamp() { git -C "$root" rev-parse HEAD:scripts/config-ui > "$w/h/.himmel/state/config-ui-built-tree"; }
 
 echo "1. built from HEAD"
 stamp

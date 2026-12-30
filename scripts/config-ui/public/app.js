@@ -337,7 +337,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
-  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]',
+  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
@@ -1122,9 +1122,9 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "rebuild-stale") {
     b.disabled = true;
     return void post("/api/rebuild-stale", {}).then((r) => {
-      b.disabled = false;
-      toast(r.ok ? "Rebuild started. Refresh after the UI restarts." : r.j.error);
+      toast(r.ok ? r.j.note : r.j.error);
       if (r.ok) setTimeout(loadHealth, 15000);
+      else b.disabled = readOnly;
     });
   }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }

@@ -17,7 +17,7 @@ import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
-import { acquireLock, runChild, type Lock } from "./lock";
+import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
@@ -319,6 +319,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
+  const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const writeLock = (): Lock | Busy => lockLive(rebuildLockPath) ? { busy: "a rebuild is running" } : acquireLock(lockPath);
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
@@ -408,7 +410,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let p: Resolved;
     try { p = resolveAction(table, b.action, b.target, b.value); }
     catch (e) { if (e instanceof ActionError) return json({ error: e.message }, 400); throw e; }
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = await runChild(p.dryArgv, childOpts(p, lock)); } finally { lock.release(); }
@@ -426,7 +428,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!p || p.expires <= now()) { previews.delete(id); return json({ error: "preview id missing, expired or used" }, 409); }
     if (b.action !== p.action || b.target !== p.target || (b.value ?? null) !== p.value) return json({ error: "preview id is bound to a different action" }, 409);
     if (p.consent.kind === "typed" && b.consent !== p.consent.expect) return json({ error: "typed consent does not match" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     previews.delete(id);
     let before, r, after, failed = false, counted = false;
@@ -451,7 +453,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const req = parseLocalWrite(b);
     if ("error" in req) return json({ error: req.error }, 400);
     if (!(await trackerSources(senv(), trackerRoot)).includes("local")) return json({ error: "the local tracker is not this project's tracker" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let res: WriteResult | undefined;
     try { res = await applyLocalWrite(req, { env, root: trackerRoot, onSpawn: lock.setGroup }); } catch { } finally { lock.release(); }
@@ -476,7 +478,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const onBoard = boardProjects(wenv, opts.projects);
     const project = onBoard.find((p) => p.key === projectKeyOf(req.key, onBoard.map((x) => x.key)));
     if (!project) return json({ error: "the key's project is not on the Board" }, 400);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     const mirrorDir = project.dir;
     const childEnv = { ...wenv, JIRA_PROJECT_KEY: project.key };
@@ -550,7 +552,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
 
   function setupWriteRoute(write: () => SecretResult): Response {
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = write(); } finally { lock.release(); }
@@ -901,22 +903,29 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const repo = env.HIMMEL_REPO || stationRoot(root);
         const script = join(repo, "scripts/himmel-update.sh");
         if (!existsSync(script)) return json({ error: "Updater missing from checkout" }, 404);
-        const lock = acquireLock(join(stateDir, "rebuild.lock"));
+        if (lockLive(lockPath)) return json({ error: "another action is running" }, 409);
+        const lock = acquireLock(rebuildLockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
-        const argv = ["bash", script, "--rebuild-stale"];
+        const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
+        const argv = [...scope, "bash", script, "--rebuild-stale"];
+        const record = (rc: number | null, failed: boolean) => {
+          try {
+            appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv, rc, before: null, after: null, ...(failed ? { outcome: "error" as const } : {}) });
+          } catch { console.error("Could not record the rebuild result"); }
+        };
         try {
           const child = spawn(argv[0], argv.slice(1), { cwd: repo, env, detached: true, stdio: "ignore" });
           child.once("error", lock.release);
           child.once("exit", (rc) => {
-            lock.release();
-            try {
-              appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv, rc, before: null, after: null });
-            } catch { console.error("Could not record the rebuild result"); }
+            const settle = () => { if (groupAlive(child.pid ?? 0)) setTimeout(settle, 200).unref(); else lock.release(); };
+            settle();
+            record(rc, rc !== 0);
           });
           if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
           lock.setGroup(child.pid);
+          record(null, false);
           child.unref();
-          return json({ started: "rebuild-stale" }, 202);
+          return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
         } catch {
           lock.release();
           return json({ error: "Could not start updater" }, 500);
@@ -1111,7 +1120,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
       if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
       if (path === "/api/fleet-cap") {
-        const lock = acquireLock(lockPath);
+        const lock = writeLock();
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         let c;
         try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }

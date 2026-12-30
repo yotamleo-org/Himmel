@@ -17,7 +17,7 @@ const alive = (pid: number) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
-const groupAlive = (pgid: number) => {
+export const groupAlive = (pgid: number) => {
   if (!Number.isInteger(pgid) || pgid <= 1) return false;
   try { process.kill(-pgid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
@@ -34,6 +34,8 @@ const uniq = () => `${process.pid}.${Buffer.from(crypto.getRandomValues(new Uint
 export type Lock = { setGroup(pgid: number): void; release(): void };
 export type Busy = { busy: string };
 const BUSY: Busy = { busy: "another action is running" };
+
+export const lockLive = (path: string): boolean => { const s = read(path); return s !== null && live(s); };
 
 export function acquireLock(path: string): Lock | Busy {
   mkdirSync(dirname(path), { recursive: true });
