@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Removed
 - `upgrade.sh` removes the eight retired Windows `.ps1` scripts (`scripts/setup.ps1`, `scripts/upgrade.ps1`, `scripts/test-upgrade.ps1`, `scripts/test-vault-git.ps1`, `scripts/test-vault-sweeper.ps1`, `scripts/vault-autosync.ps1`, `scripts/Test-SalusOverlay.ps1`, `scripts/lib/Salus-Overlay.ps1`) when git tracks the file and it is unchanged from a version the template shipped. An edited, untracked, linked or unreadable copy (also an edit git is told not to watch) is kept and named in the upgrade plan. The removals are staged, not committed.
 
+## [0.4.173] — 2026-12-30
+
+### Fixed
+- Automatic sync now pushes `main` when it is ahead of its remote copy and there is nothing new to commit, so commits made by another program reach the remote.
+
 ## [0.4.171] — 2026-12-30
 
 ### Fixed

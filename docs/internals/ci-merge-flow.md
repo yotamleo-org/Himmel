@@ -54,8 +54,8 @@ failed in a second step, a rollup that failed in another step, the runner's
 `ERROR: run budget` or `STOPPED:` line, a job missing from the failed log and a job list
 that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
-not a block. A green merge onto a red main still means fix main first: the chief triages
-it below.
+not a block. A red main never stops all merges: the chief triages it below and the repair
+comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
 because the push run for that merge may wait behind a busy one; a failed dispatch is a WARN
@@ -126,8 +126,10 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 
 ## When a branch merges main in
 
-Strict is off, so a branch merges main in only for a reason. Each reason below is a
-deliberate merge commit, never a rebase and never a force-push.
+Strict is off, so a green PR merges as it is although main has moved: nobody merges main
+in, starts a fresh run or runs a combined test only for that. A branch merges main in only
+for a reason. Each reason below is a deliberate merge commit, never a rebase and never a
+force-push.
 
 1. **Real conflicts.** Git cannot merge the branch cleanly.
 2. **A needed fix on main.** Your PR is red from a break it inherited and main has since
@@ -162,9 +164,8 @@ suite with an `interaction-add: <suite path>` line and can never remove one.
 `home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
 record. A floor of more than 10 suites, or an estimated 120 seconds from
 `scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
-(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
-and re-running its checks, which loses no recall because the classification stays
-`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+(exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
+is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
 prints the next command. In shadow the gate's answer refuses no merge; a caller still
