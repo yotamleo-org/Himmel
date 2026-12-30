@@ -139,7 +139,6 @@ test("14220: a ticket is partly merged only while its newest recorded merge says
   const dir = scratch(), s = seedStatusDb(dir, {});
   const merge = (ticket: string, number: number, contract: string) => ["merge.recorded", `o/n#${number}`, { ticket, number, repo: "o/n", sha: HEAD, contract, ...(contract === "no" ? { remaining: "the second half is still open" } : {}) }];
   addEvents(dir, () => [merge("PROJ-1", 31, "no"), merge("PROJ-1", 32, "yes"), merge("PROJ-2", 33, "yes"), merge("PROJ-2", 34, "no")]);
-  // An older part that is taken in after the merge that completed the ticket says nothing any more.
   addEvents(dir, () => [merge("PROJ-1", 30, "no")], new Date(Date.now() - 86_400_000));
   expect([...readDbFacts(s.env).partial]).toEqual(["PROJ-2"]);
 });

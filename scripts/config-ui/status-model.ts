@@ -265,11 +265,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const own = new Map<string, DbRow[]>(), piecesOf = new Map<string, Piece[]>(), LIVE = ["open", "claimed", "running", "waiting"];
   for (const r of db?.rows ?? []) {
     if (r.type !== "work" || r.body.kind === "improve" || r.body.kind === "cap") continue;
-    // Joined by the field for the place only. A closed row that names several tickets says nothing about any one of them.
     const keys = [...new Set(String(r.body.where ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])];
     if (keys.length === 1 || LIVE.includes(r.state)) for (const k of keys) push(own, k, r);
   }
-  // A ticket the Jira copy does not hold is taken off its piece above, so the piece's own key names it here.
   for (const p of work?.audit?.pieces ?? []) {
     const key = p.ticket ?? (/^[A-Z][A-Z0-9]+-\d+$/.test(p.key) ? p.key : null);
     if (key) push(piecesOf, key, p);
@@ -280,12 +278,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const bucket = i ? bucketOf(i) : undefined;
     const letGo = () => (v.state === "letgo" ? v.note : pieces.find((p) => p.state === "letgo")?.note);
     if (bucket === "wont") return { state: "letgo", why: plain(letGo() || `closed in Jira as ${i!.res || i!.sn}`) };
-    // A record that let the piece go says more than a closed ticket with no merged change.
     const gone = v.state === "letgo" || (pieces.length > 0 && pieces.every((p) => p.state === "letgo"));
     if (bucket === "done") return gone && !f.git?.get(key)?.length ? { state: "letgo", why: plain(letGo() ?? "") } : { state: "main" };
     const said = new Set<OrderState>([...(rows.length ? [v.state] : []), ...pieces.map((p) => p.state)]);
     const open = prsOf.get(key) ?? [], live = sessions.get(key) ?? [], building = live.some((s) => s.kind === "build");
-    // The wait of the open rest, in the list's words: a row that waits first, then any row still open.
     const written = [...rows.filter((r) => r.state === "waiting"), ...rows.filter((r) => LIVE.includes(r.state) && r.state !== "waiting")].map(waitWords).find(Boolean);
     const waitFor = plain(written ?? "") || pieces.find((p) => p.waits)?.waits || "", why = waitFor ? { why: waitFor } : {};
     const onMain = !!f.git?.get(key)?.length || said.has("main");
@@ -305,7 +301,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       if (step.startsWith("agent/")) return { state: "working", ...why };
       if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds).replace(/^Waiting for /, "") };
     }
-    // A record that nobody has it stands, unless a source that could show otherwise failed. A source this computer does not have hides nothing.
     const ids = ["jira", "db", "git", "github", "t3"] as const, failed = ids.find((id) => ["error", "reading"].includes(f.sources[id].state));
     if (!work?.failed?.ledger && !failed && said.has("nobody") && (i || pieces.length)) return { state: "nobody", ...why };
     const unread = failed ?? ids.find((id) => f.sources[id].state !== "ok");
@@ -313,7 +308,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     return { state: "unknown", ...(lost ? { why: `${lost} could not be read` } : {}) };
   };
   for (const [key, pieces] of piecesOf) {
-    // Several pieces of one ticket are its parts and keep their own states.
     if (pieces.length !== 1) continue;
     const p = pieces[0], { state, why } = ticketState(key);
     if (state === p.state) continue;
@@ -332,7 +326,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (!counted.length) return { ...r, state: "letgo" as const, done: 0, of: 0, ...(all[0].why ? { why: all[0].why } : {}) };
     const open = counted.filter((s) => s.state !== "main"), of = counted.length, done = of - open.length;
     const state = (["review", "working", "part", "waits", "nobody", "unknown"] as const).find((x) => open.some((s) => s.state === x)) ?? "main";
-    // Only an unknown row names an unread source; any other row names what an open ticket waits for.
     const why = open.find((s) => s.why && (s.state === "unknown") === (state === "unknown"))?.why;
     return { ...r, state, done, of, ...(why ? { why } : {}) };
   };
