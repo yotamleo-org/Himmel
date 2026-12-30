@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A new branch with work is listed with no holder after one pass, a second pass writes nothing, an unreadable second computer closes no row, and a deleted name closes its row as lost.
 # verify: fix
-# mutate: scripts/state/tree-rows.mjs::    close(cur, { end: main.has
+# mutate: scripts/state/tree-rows.mjs::    close(cur, { end: landed
 # not-shown: the live database, the real repository, a second computer over a real ssh connection; nothing runs the pass by itself yet
 set -u -o pipefail
 ROOT="${EVIDENCE_REPO:-.}"
