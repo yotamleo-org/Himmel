@@ -14,6 +14,8 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'live-test-verb-'));
   vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
   vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', undefined as unknown as string);
+  vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);
+  vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -54,6 +56,12 @@ describe('jira live-test --json', () => {
   it('prints exactly fixtures/live-test-marked-none.json under the own-env marker none', async () => {
     vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'none');
     expect(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`)).toBe(fixture('live-test-marked-none.json'));
+  });
+
+  it('--require refuses an unmarked session and passes a marked one', async () => {
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'none');
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
   });
 
   it('--candidate HIMMEL reports the work-project problem', async () => {
