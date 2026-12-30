@@ -83,11 +83,15 @@ func TestIndexRefusesATriggerThatCannotBeRead(t *testing.T) {
 	}
 }
 
-// replayed are calls that every trigger below is replayed on.
-var replayed = []string{
-	"ls -la", "git status", "rg x core", "cat a | wc -l", "rm x", "ls; rm x", "ls && rm -r x", "true | rm x",
-	"cat secret", `cat se""cret`, "cat d/secret.txt", "cd d && cat a", "echo x > secret", "cp --force a b", "cp -f a b",
-	"bash -c 'cat secret'", "env rm x", "cat s*", "X=secret; cat $X", "cat <<E\nsecret\nE", "ls # secret",
+// refusedCalls and passedCalls are replayed with every trigger below; a row of
+// replay refuses each of the first and none of the second.
+var refusedCalls = []string{
+	"rm x", "ls; rm x", "ls && rm -r x", "true | rm x", "cat secret", "cat d/secret.txt", "echo x > secret",
+	"cp --force a b", "bash -c 'cat secret'", "X=secret; cat $X", "cat <<E\nsecret\nE", "ls # secret",
+}
+
+var passedCalls = []string{
+	"ls -la", "git status", "rg x core", "cat a | wc -l", `cat se""cret`, "cd d && cat a", "cp -f a b", "env rm x", "cat s*",
 }
 
 // handBack is a Go check that leaves every answer to its script.
@@ -117,12 +121,14 @@ func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 	for _, name := range p.chain {
 		p.stand(name)
 	}
-	for _, command := range replayed {
-		quoted, err := json.Marshal(command)
-		if err != nil {
+	for _, command := range slices.Concat(refusedCalls, passedCalls) {
+		var quoted strings.Builder
+		encoder := json.NewEncoder(&quoted)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(command); err != nil {
 			t.Fatal(err)
 		}
-		p.command = strings.Trim(string(quoted), `"`)
+		p.command = quoted.String()[1 : quoted.Len()-2]
 		answer := func(triggers map[string]string) Entry {
 			p.when = triggers
 			p.record()
@@ -133,6 +139,9 @@ func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 			return e
 		}
 		all, some := answer(nil), answer(when)
+		if refused := slices.Contains(refusedCalls, command); all.Deny != refused {
+			t.Errorf("%q without triggers: refused %v, want %v", command, all.Deny, refused)
+		}
 		for i := range some.Ran {
 			if some.Ran[i].Left {
 				left++
