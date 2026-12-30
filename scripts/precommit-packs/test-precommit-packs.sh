@@ -294,10 +294,27 @@ printf 'Revert "chore: base"\n' > "$tmp/not-revert-msg"
 out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/not-revert-msg")"; rc=$?
 [ "$rc" -ne 0 ] || fail "commit-msg: a revert subject naming no reverted commit was taken"
 base_sha="$(git -C "$r" rev-parse HEAD)"
-for tail_text in '.' ', reversing'; do
-  printf 'Revert "chore: base"\n\nThis reverts commit %s%s\n' "$base_sha" "$tail_text" > "$tmp/revert-msg"
+printf 'Revert "something else"\n\nThis reverts commit %s.\n' "$base_sha" > "$tmp/other-revert-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/other-revert-msg")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: a revert subject that does not quote the named commit was taken"
+printf 'Revert "chore: base"\n\nThis reverts commit %s.\n' "$(printf 'b%.0s' $(seq 1 40))" > "$tmp/absent-revert-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/absent-revert-msg")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: a revert naming a commit that does not exist was taken"
+HOME="$fakehome" git -C "$r" checkout -q -b side
+printf 'b\n' > "$r/side.txt"; git -C "$r" add side.txt
+HOME="$fakehome" git -C "$r" commit -q -m "chore: theirs"
+HOME="$fakehome" git -C "$r" checkout -q feat/work
+printf 'c\n' > "$r/ours.txt"; git -C "$r" add ours.txt
+HOME="$fakehome" git -C "$r" commit -q -m "chore: ours"
+HOME="$fakehome" git -C "$r" merge -q --no-ff --no-edit side || fail "merge fixture for the revert rows"
+for merge_parent in "-m 1" ""; do
+  # shellcheck disable=SC2086
+  HOME="$fakehome" git -C "$r" revert --no-edit $merge_parent HEAD >/dev/null || fail "revert fixture"
+  git -C "$r" log -1 --format=%B > "$tmp/revert-msg"
   out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/revert-msg")"; rc=$?
   [ "$rc" -eq 0 ] || fail "commit-msg: git's revert message was refused ($out)"
+  HOME="$fakehome" git -C "$r" checkout -q -b "after${merge_parent:+-merge}"
+  [ -z "$merge_parent" ] || { printf 'd\n' > "$r/plain.txt"; git -C "$r" add plain.txt; HOME="$fakehome" git -C "$r" commit -q -m "chore: plain"; }
 done
 ok "commit-msg takes a revert subject only when it names the reverted commit"
 
