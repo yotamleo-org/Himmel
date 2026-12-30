@@ -288,3 +288,4 @@ describe("CRLF frontmatter", () => {
     expect(second.content).toBe(first.content);
   });
 });
+

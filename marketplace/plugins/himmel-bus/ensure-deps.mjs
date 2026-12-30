@@ -111,3 +111,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try { code = main(path.dirname(fileURLToPath(import.meta.url))); } catch (error) { say(`install failed: ${error.message}`); }
   process.exit(code);
 }
+

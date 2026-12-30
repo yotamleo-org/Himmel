@@ -31,3 +31,4 @@ export function chartRun({ module, variables, invariants }: Spec, tag: string) {
     `====`,
   ].join("\n");
 }
+

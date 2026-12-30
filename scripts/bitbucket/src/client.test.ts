@@ -775,3 +775,4 @@ describe('resolveSlug (spec §5.4 fallback chain)', () => {
     expect(() => resolveSlug({})).toThrow(/cannot resolve a user-slug/);
   });
 });
+

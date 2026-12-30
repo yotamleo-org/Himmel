@@ -446,3 +446,4 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   expect(await wide()).toBe(0);
   if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
 });
+

@@ -189,3 +189,4 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
     rmSync(state, { recursive: true, force: true })
   }
 }, 20000)
+

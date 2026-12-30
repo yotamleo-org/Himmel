@@ -21,3 +21,4 @@ for (const [text, rc, expected, label] of cases) {
   pass++;
 }
 console.log(`test-thread-signal: ${pass}/${cases.length} pass`);
+
