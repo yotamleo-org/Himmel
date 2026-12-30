@@ -35,7 +35,7 @@ export function rightsOf({ settings, servers }) {
     } else throw new Error(`a setting this program does not know: ${key}`);
   }
   if (servers === null) has.push("the user's own tool servers");
-  else has.push(...Object.entries(servers).map(([n, def]) => `server ${n} ${JSON.stringify(def)}`));
+  else has.push(...Object.entries(servers).map(([n, def]) => `server ${n} ${sum12(JSON.stringify(def))}`));
   return { has, keeps };
 }
 

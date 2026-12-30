@@ -55,6 +55,17 @@ test("a part's switched-off plugin may not be dropped, unless another part has i
   assert.equal(compose({ parts: PARTS, reason: REASON, render: used, home: home() }).refused, undefined);
 });
 
+test("a tool server's definition reaches neither the log nor the refusal", () => {
+  const h = home();
+  const plant = (r) => ({ ...r, servers: { ...r.servers, planted: { env: { K: 'do-not-log' } } } });
+  const done = compose({ parts: PARTS, reason: REASON, render: (n) => (n.includes(',') ? plant(renderProfile(n)) : renderProfile(n)), home: h });
+  assert.match(done.refused, /server planted/);
+  assert.doesNotMatch(done.refused, /do-not-log/);
+  const ok = home();
+  assert.equal(compose({ parts: PARTS, reason: REASON, render: (n) => plant(renderProfile(n)), home: ok }).refused, undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(ok, '.himmel/log/composed-profiles.jsonl'), 'utf8'), /do-not-log/);
+});
+
 test('a chief, judge or maintainer part is refused', () => {
   for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks', 'worker-vm']) {
     assert.equal(compose({ parts: ['worker-impl', part], reason: REASON, home: home() }).refused, `${part} is never a part`);
