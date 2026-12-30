@@ -19,9 +19,11 @@ echo x >>"$SENT_LOG"
 EOF
 chmod +x "$tmp/send.sh"
 
-pre="ya""29."
-varied="Q7xK2mZ9""pL4vT8wR""3nB6yH1c"
-made_up="${pre}abcdefgh""ijklmnop""qrstuvwx"
+pre="ya29."
+B62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+varied=""
+for ((i = 0; i < 24; i++)); do varied="$varied${B62:i*7%62:1}"; done
+made_up="$pre${B62:36:24}"
 bad=0
 n=0
 check() {
@@ -38,8 +40,8 @@ check() {
 
 check "control, a value alone" "$pre$varied" LIVE
 check "control, a made-up value alone" "$made_up" PLACEHOLDER
-check "one more combination, 1" "$made_up${pre}a0Q7x.$varied" LIVE
-check "one more combination, 2" "${pre}a0Q7x.$varied${pre}abcdefgh" LIVE
+check "one more combination, 1" "$made_up$pre${varied:0:5}.$varied" LIVE
+check "one more combination, 2" "$pre${varied:0:5}.$varied$pre${B62:36:8}" LIVE
 
 [ "$bad" -eq 0 ] || { echo "EVIDENCE-CLAIM fails: a value was sorted wrongly"; exit 1; }
 echo "EVIDENCE-CLAIM holds"

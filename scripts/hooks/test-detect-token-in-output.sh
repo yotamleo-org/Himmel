@@ -433,7 +433,7 @@ for sep in "" '"' ' ' '=' $'\n'; do
     glued_live "control $n: a service-account ya29 token alone or after a separator is named" "s39-$n" "${sep:+$seq_oauth$sep}$g_sa" "$(g_masked "$g_sa")"
     glued_live "control $n: a real ya29 token alone or before a separator is named" "s40-$n" "$g_real${sep:+$sep$seq_gh}" "$(g_masked "$g_real")"
 done
-dotted="ya29"".a0Q7x.${pat_body:0:60}"
+dotted="ya29"".${pat_body:0:5}.${pat_body:0:60}"
 seq_short="ya29"".${B62:10:8}"
 glued_live "one more combination, 1" s45 "$seq_oauth$dotted" "$(g_masked "$dotted")"
 glued_live "one more combination, 2" s46 "$dotted$seq_short" "$(g_masked "$dotted")"
@@ -442,7 +442,7 @@ run_hook "$(j_post Bash s47 "T=$seq_oauth""ya29"".${B62:10:5}.${B62:20:10}")"
 if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
     pass "one more combination, 3"
 else fail "one more combination, 3 (rc=$rc, count=$(sent_count), before=$before)"; fi
-whole="ya29"".Q7xK2mZ9""ya29"".R4tWp.uV3nHs"
+whole="ya29"".${pat_body:0:8}ya29"".${pat_body:8:5}.${pat_body:13:6}"
 glued_live "one more combination, 4" s48 "$whole" "$(g_masked "$whole")"
 
 ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd)
