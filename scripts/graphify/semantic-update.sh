@@ -526,7 +526,7 @@ if [ "$RESUME" -eq 1 ]; then
   fi
   node "$BATCH_CLIENT" results --dir "$PENDING" --out "$PENDING/results" >&2 \
     || { echo "semantic-update: reading the results of batch $(batch_field batch_id) failed -- graph untouched, the next run retries" >&2; RESULT_WORD=corpus-failed; exit 2; }
-  rm -f "$PENDING/results/replay-matches.log" "$PENDING/results/replay-misses.log"
+  rm -f "$PENDING/results/replay-matches.log"
   export GRAPHIFY_BATCH_MODE=replay GRAPHIFY_BATCH_DIR="$PENDING/results"
 fi
 if [ "$N_BATCH" -gt 0 ]; then
@@ -726,14 +726,9 @@ PY
   rc=$?
   set -e
   cat "$WORK/extract.log" >&2
-  REPLAY_FULL=0 REPLAY_BODY=0 REPLAY_MISS=0 REPLAY_TOTAL_MISS=0
   if [ "$RESUME" -eq 1 ]; then
     _m="$PENDING/results/replay-matches.log"; [ -f "$_m" ] || _m=/dev/null
-    _mm="$PENDING/results/replay-misses.log"; [ -f "$_mm" ] || _mm=/dev/null
-    REPLAY_FULL="$(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m")"
-    REPLAY_BODY="$(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m")"
-    REPLAY_MISS="$(awk '$0 == "miss" { n++ } END { print n + 0 }' "$_mm")"
-    echo "semantic-update: replay answered $REPLAY_FULL chunk(s) by full prompt hash and $REPLAY_BODY by chunk-body key (an answer made under an older template or addendum)" >&2
+    echo "semantic-update: replay answered $(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m") chunk(s) by full prompt hash and $(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m") by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
   if [ -n "$T3_PROJECT" ] && [ -f "$WORK/bin/threads" ]; then
@@ -741,19 +736,6 @@ PY
   fi
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac
-  if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then REPLAY_TOTAL_MISS=1; fi
-  if [ "$REPLAY_TOTAL_MISS" -eq 1 ]; then
-    _bid="$(batch_field batch_id)"
-    _bcost="$(batch_field cost_usd)"
-    [ -z "$_bcost" ] || printf '%s\n' "$_bcost" >> "$WORK/spend.log"
-    _retired="$OUT_DIR/semantic-batch-retired-${_bid:-unknown}-$(date -u +%Y%m%dT%H%M%SZ)"
-    if [ -e "$_retired" ]; then _retired="${_retired}-$$"; fi
-    mv "$PENDING" "$_retired"
-    _fail_rc="$rc"; [ "$_fail_rc" -ne 0 ] || _fail_rc=5
-    "${MERGE[@]}" failrow --name "$NAME" --out "$OUT_DIR" --backend "$BACKEND" --cost-usd "$(spent_usd)" --rc "$_fail_rc" || true
-    echo "semantic-update: replay of batch ${_bid:-unknown} missed every chunk ($REPLAY_MISS missed, 0 answered); retired pending batch to $_retired -- graph and manifest untouched, no paid call made, next run plans under normal paid-run gates" >&2
-    RESULT_WORD=corpus-failed; exit 5
-  fi
   if [ "$rc" -ne 0 ]; then
     "${MERGE[@]}" failrow --name "$NAME" --out "$OUT_DIR" --backend "$BACKEND" --cost-usd "$(spent_usd)" --rc "$rc" || true
     echo "semantic-update: graphify extract exited $rc${REFUSED:+ (refused: ${REFUSED:0:80})} -- graph and manifest untouched" >&2; RESULT_WORD=corpus-failed; exit 2
@@ -792,7 +774,7 @@ fi
 
 EVICT=() BATCH_ARGS=()
 if [ "$RESUME" -eq 1 ]; then
-  BATCH_ARGS=(--batch-id "$(batch_field batch_id)" --batch-requests "$(batch_field request_count)" --account "$(batch_field account)" --replay-body-matches "$REPLAY_BODY")
+  BATCH_ARGS=(--batch-id "$(batch_field batch_id)" --batch-requests "$(batch_field request_count)" --account "$(batch_field account)")
   batch_field cost_usd >> "$WORK/spend.log"
 fi
 [ -z "${CACHE_SUB:-}" ] || EVICT=(--evict-cache "$SCRATCH/graphify-out/cache/semantic" --evict-cache "$OUT_DIR/cache/$CACHE_SUB")
