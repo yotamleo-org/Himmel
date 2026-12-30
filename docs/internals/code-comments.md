@@ -226,7 +226,7 @@ one, is refused, with no allow list (a test file, a fixture, a changelog and a d
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
 it exits 0 clean, 1 on findings, 2 when it cannot evaluate. The check before the upload and
-the `lint` job step "lints of the changed lines (PR range)" run it through
+the `lint` job of `pr.yml` run it through
 `scripts/ci/lint-changed.sh`, lint `new-ticket-ids` (`--range <base>`, run from the BASE copy;
 a missing base sha or base copy is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.

@@ -70,7 +70,7 @@ case "$tmp" in /*) mkdir -p "$tmp/rules" || die "no scratch folder" ;; *) die "h
 git diff --name-only -z "$base" HEAD > "$tmp/changed" || die "cannot read the change"
 git diff --no-renames --name-only -z "$base" HEAD > "$tmp/touched" || die "cannot read the change"
 whole=0
-if grep -qzxE '\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$tmp/touched"; then whole=1; fi
+if grep -qzxE '\.github/workflows/pr\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$tmp/touched"; then whole=1; fi
 
 pids=()
 for name in "${lints[@]}"; do

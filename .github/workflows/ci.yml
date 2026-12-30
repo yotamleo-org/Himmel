@@ -872,11 +872,6 @@ jobs:
       # A bypass flag a hook reads but the config UI's display
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        with:
-          go-version-file: core/go.mod
-          cache: false
       - name: hardcoded-env-values lint (whole tree)
         run: bash scripts/ci/check-hardcoded-env-values.sh --tree
       # REPORT MODE: --warn prints a retired name on an added line,
@@ -896,7 +891,7 @@ jobs:
       # judges it (as do the himmelctl lib and hook launcher it imports); a missing
       # base sha or base copy is a red job, never a silent pass.
       - name: tree-only pre-commit gates (PR range)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -951,7 +946,7 @@ jobs:
       # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
       # gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !cancelled() && !job.container.id }}
+        if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
       - name: skill size, oxlint and test honesty (whole tree)
@@ -962,42 +957,6 @@ jobs:
           rc=0
           for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
           exit "$rc"
-      # shell-lint (mktemp template, GNU flags, errexit leak, POSIX ERE,
-      # bash 3.2) ran only on a committer's machine. A PR lints the shell files it
-      # CHANGED against the baseline; a diff that cannot be computed fails closed
-      # (shell-lint exits 2). The checkout is the PR merge ref, so HEAD^1 is the
-      # current base tip; event base.sha can lag it and would lint main's own files.
-      # The runner's preinstalled shellcheck is not the pinned shellcheck-py the pre-commit hook
-      # above runs, so a PR could pass every local gate and fail here. Install that same rev,
-      # read from the pre-commit config, first on PATH.
-      - name: pinned shellcheck for shell-lint
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && !job.container.id }}
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
-          echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      # The image bakes the same shellcheck-py rev; the next step checks it.
-      - name: pinned shellcheck for shell-lint (CI image)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && job.container.id }}
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      - name: lints of the changed lines (PR range)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: |
-          git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
-          sc_ver="$(shellcheck --version)"
-          echo "$sc_ver"
-          printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          lint=scripts/ci/lint-changed.sh
-          if git cat-file -e "HEAD^1:$lint" 2>/dev/null; then
-            git show "HEAD^1:$lint" > "$RUNNER_TEMP/lint-changed.sh"
-            lint="$RUNNER_TEMP/lint-changed.sh"
-          fi
-          SHELL_LINT_REUSE_SHELLCHECK=1 bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
       # the rules table's shape. The review itself is the judge's skill run (no model
