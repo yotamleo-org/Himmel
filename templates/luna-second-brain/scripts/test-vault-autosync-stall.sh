@@ -623,6 +623,7 @@ case "\$(cat "$TMP/stub/mode")" in
   cut) printf 'a.md' >"\$rep" ;;
   foreign) printf 'nowhere.md\0' >"\$rep" ;;
   again) printf 'a.md\0' >"\$rep" ;;
+  partial) printf 'a.md\0nowhere.md\0' >"\$rep" ;;
 esac
 exit 77
 EOF
@@ -649,6 +650,14 @@ EOF
     assert_eq "S34 scan report '$mode': the run fails" "1" "$?"
     assert_eq "S34b scan report '$mode': nothing is committed" "$head_before" "$(fv_head)"
   done
+  before="$(alert_count)"
+  printf 'partial\n' >"$TMP/stub/mode"
+  PATH="$TMP/stub:$PATH" fx_sync
+  assert_eq "S34d a half-matched report: nothing is committed" "$head_before" "$(fv_head)"
+  case "$(tail -n "+$((before + 1))" "$ALERTS")" in
+    *"left out"*) fail "S34d" "a file was alarmed as left out though none was unstaged" ;;
+    *) pass "S34d no file is alarmed as left out" ;;
+  esac
   fx_sync
   assert_eq "S34c control: the same files commit under the real scan" "" "$(git -C "$FV" status --porcelain)"
 

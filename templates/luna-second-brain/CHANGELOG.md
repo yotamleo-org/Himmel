@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.169] — 2026-12-29
+## [0.4.170] — 2026-12-30
 
 ### Fixed
 - One file the secret scan refuses no longer stops the whole autosync. `scripts/vault-autosync.sh` leaves the files the scan names unstaged (both sides of a rename git still sees as one), scans the rest again, commits and pushes it, and alerts through `LUNA_VAULT_ALERT_CMD` on every run until those files get in. A scan that cannot run, or whose report cannot be read, commits nothing. A run that leaves a file out still ends with 1.

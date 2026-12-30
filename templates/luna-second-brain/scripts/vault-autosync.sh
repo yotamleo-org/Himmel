@@ -142,7 +142,7 @@ _hold_refused() {
   return 1
 }
 _unstage_refused() {
-  local dir="$1" rc=0 f="" st p q
+  local dir="$1" rc=0 f="" st p q names="" first=""
   local -a refused=() matched=() held=()
   printf '%s' '{{range .}}{{.File}}{{"\x00"}}{{end}}' >"$dir/template" || return 1
   _scan_staged "$dir" || rc=$?
@@ -156,11 +156,11 @@ _unstage_refused() {
     f="${q:-$p}"
     _listed "$f" "${refused[@]}" || continue
     matched+=("$f")
-    [ -n "$_held_first" ] || _held_first="$f"
+    [ -n "$first" ] || first="$f"
     for f in "$p" ${q:+"$q"}; do
       held+=("$f")
       case "$f" in *[[:cntrl:]]*) f="$(printf '%q' "$f")" ;; esac
-      _held_names="${_held_names:+$_held_names, }$f"
+      names="${names:+$names, }$f"
     done
   done <"$dir/staged"
   for f in "${refused[@]}"; do
@@ -168,6 +168,7 @@ _unstage_refused() {
   done
   printf '%s\0' "${held[@]}" >"$dir/held" &&
     git --literal-pathspecs reset -q --pathspec-from-file="$dir/held" --pathspec-file-nul || return 1
+  _held_first="$first" _held_names="$names"
   _scan_staged "$dir"
 }
 _stage_all() { git add -A && _unstage_pr_lane; }
