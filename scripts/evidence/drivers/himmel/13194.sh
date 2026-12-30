@@ -30,6 +30,7 @@ printf '#!/bin/sh\necho "u:x:0:0::%s:/bin/sh"\n' "$HOME" > "$X/account-standin/g
 chmod +x "$X/account-standin/getent" || { echo "setup: no stand-in account"; exit 2; }
 export TMP_REAP_MACHINE_ID=test-machine
 bash "$R/scripts/tmp-reap.sh" --allow > /dev/null || { echo "setup: --allow failed"; exit 2; }
+{ mkdir -p "$X/no-tmp/mog-run.old" && touch -t 200001010000 "$X/no-tmp/mog-run.old"; } || { echo "setup: no old entry"; exit 2; }
 HIMMEL_TMP_ROOT="$HOME/himmel_tmp" TMP_REAP_TMP_ROOT="$X/no-tmp" PATH="$X/account-standin:$real_path" TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
   || { tail -n 3 "$X/reap.out"; echo "setup: the temp reaper failed"; exit 2; }
 [ "$(reaper_files | wc -l)" -eq 4 ] || { echo "setup: the temp reaper did not leave its four files"; exit 2; }

@@ -120,8 +120,9 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   (`--session`, `--judge`) needs no permission, moves nothing aside and touches nothing else.
   The permission names that computer's own number, so a copied home folder does not carry it.
   After `--allow`, the first ten `--apply` passes delete nothing: each moves at most ten entries into a
-  `tmp-reap-aside/<time>/` folder in the same temp root and prints a `MOVED <from> -> <to>` line for each; `mv` puts one back.
-  Nothing empties that folder. After ten passes each `--apply` run deletes at once. The hourly job removes up to 5000
+  `tmp-reap-aside-<user id>/<time>/` folder in the same temp root and prints a `MOVED <from> -> <to>` line for each; `mv` puts one back.
+  Himmel never empties that folder; a temp root held in memory loses it at a restart.
+  A pass counts only when it moved something and nothing failed. After ten counted passes each `--apply` run deletes at once. The hourly job removes up to 5000
   entries in a run (`--max-reap 5000`); without that option a run has no limit.
 - `scripts/tmp-reap.sh` removes nothing inside these `session.t3-<id>` directories, whatever the age or name of an
   entry, and keeps the directories. A temp root that lies inside one is not swept at all.
