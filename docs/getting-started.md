@@ -462,7 +462,8 @@ rules are yours to read and change:
 - **No surprise network or spend.** Optional integrations are opt-in, headless
   Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
   site. In your project one exception remains: `/pr-check` runs an external
-  reviewer where you configured one (`CR_PROFILE=none` means Claude only). A
+  reviewer where its command line or key is set up, and with `CR_PROFILE` unset
+  that can spend paid Codex usage (`CR_PROFILE=none` means Claude only). A
   himmel checkout adds two at session start: an update check that fetches from
   your clone's remote and, if Codex is installed, a check of its hook approvals,
   for which a signed-in Codex contacts chatgpt.com. `UPDATE_CHECK_DISABLE=1`

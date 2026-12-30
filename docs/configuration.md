@@ -921,8 +921,8 @@ flag and state, and the effective set.
 
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
 no standing claude row. A separate `standby` list holds `gemini-api` and `claude-pair`,
-the reviewers that make two on a guard change once `CR_IMPL_FAMILY_SINCE` is set under
-`"policy"` in `~/.himmel/config.json`; see
+the reviewers that make two on a guard change in family mode, which `CR_IMPL_FAMILY_SINCE`
+under `"policy"` in `~/.himmel/config.json` turns on; see
 [Two reviewers on guard changes](guide/second-model-review.md#two-reviewers-on-guard-changes).
 The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
