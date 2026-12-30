@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.178] — 2026-12-30
+
+### Removed
+- `upgrade.sh` removes the eight retired Windows `.ps1` scripts (`scripts/setup.ps1`, `scripts/upgrade.ps1`, `scripts/test-upgrade.ps1`, `scripts/test-vault-git.ps1`, `scripts/test-vault-sweeper.ps1`, `scripts/vault-autosync.ps1`, `scripts/Test-SalusOverlay.ps1`, `scripts/lib/Salus-Overlay.ps1`) when git tracks the file and it is unchanged from a version the template shipped. An edited, untracked, linked or unreadable copy (also an edit git is told not to watch) is kept and named in the upgrade plan. The removals are staged, not committed.
+
 ## [0.4.177] — 2026-12-30
 
 ### Fixed
