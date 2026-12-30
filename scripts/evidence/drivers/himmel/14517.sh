@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: The drift check reports an unused public fork as one to archive and a public fork with no row as unregistered.
 # verify: fix
 # not-shown: The live GitHub fork list, the drift issue, merged upstream pull requests and hold dates.
