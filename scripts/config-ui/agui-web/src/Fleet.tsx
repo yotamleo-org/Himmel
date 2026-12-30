@@ -10,7 +10,7 @@
 // page, its chevron expands it in place to the status (left) and lineage (right) columns.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
-import { pageHref } from "../../public/nav.js";
+import { pageHref, STALE_LINK } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { startPoll } from "./poll";
 import { FleetFilterBar } from "./FleetMenu";
@@ -59,7 +59,7 @@ export function useFleet(token: string | null): FleetState {
       onData: (f, asOf) => setSt({ fleet: f, error: null, asOf }),
       onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf })),
       onError: (error) => setSt((v) => ({ ...v, error })),
-      describe: (status) => status === 401 ? "the token was refused" : `the server answered ${status}`,
+      describe: (status) => status === 401 ? STALE_LINK : `the server answered ${status}`,
     });
   }, [token]);
   return st;
@@ -174,7 +174,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         </div>
         {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardChief} onCard={(card) => setPanel({ kind: "card", card })} />}
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
-        {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
+        {tab === "fleet" && board && <SectionsStrip sections={board.sections} error={board.sections_error} />}
         {tab === "fleet" && <>
         {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} t3={tree?.nodes.length ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} />}
         <details className="bd-legend">
