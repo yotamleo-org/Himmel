@@ -204,6 +204,10 @@ join_note() {
     git merge-tree --write-tree --name-only --no-messages "$base" "$tip" > "$tmp/join" 2>&1 || rc=$?
     [ "$rc" != 1 ] || note conflict "this version does not join $db cleanly: $(tail -n +2 "$tmp/join" | paste -sd ' ' -)"
 }
+drop_certificate() {
+    [ "$files_only" = 0 ] || return 0
+    rm -f "$cert" || die "cannot invalidate certificate"
+}
 clean() {
     local state
     state=$(git status --porcelain) && [ -z "$state" ] &&
@@ -1189,7 +1193,7 @@ check() {
         esac
     fi
     timeout "$net_timeout" git fetch "${fetch_args[@]}" || die "fetch failed or timed out after ${net_timeout}s"
-    [ "$files_only" = 1 ] || rm -f "$cert" || die "cannot invalidate certificate"
+    drop_certificate
     case "$core_default" in
         "DEFAULT "*)
             git merge-base --is-ancestor "${core_default##* }" "$base" || die "the fetched $db does not contain origin's default commit, rerun check"

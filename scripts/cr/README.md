@@ -42,8 +42,8 @@ core-check` answers that the ticket carries a bypass.
 
 The gates that read only files on your computer run first and report together,
 before any test machine is asked: the core spec, the text, the consent for a
-protected path, the range checks, the secret scan, the review and, with
-`--tests github`, the ruled-skip lines. Run them alone before you wait for an
+protected path, the range checks, the review and, with `--tests github`, the
+secret scan and the ruled-skip lines. Run them alone before you wait for an
 upload turn:
 
 ```bash
