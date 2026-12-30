@@ -13,16 +13,17 @@ REPO="$PWD"
 W="$(tmpdir)" || fail "no scratch"
 trap 'rm -rf "$W"' EXIT
 
-mkdir -p "$W/home" "$W/tmp"
-export HOME="$W/home" HIMMEL_TMP_ROOT="$W/tmp" HIMMEL_PROFILE_SETTINGS_DIR="$W/profiles"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$W/none.sh"
+mkdir -p "$W/home" "$W/tmp" "$W/repo/scripts/himmelctl"
+export HOME="$W/home" HIMMEL_TMP_ROOT="$W/tmp" T3_PI_PROFILES='worker-impl,t3-relay'
+R="$W/repo"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do cp -R "$REPO/scripts/$d" "$R/scripts/$d" || fail "no copy of scripts/$d"; done
+cp "$REPO/scripts/chokepoints.json" "$R/scripts/chokepoints.json" || fail "no copy of chokepoints.json"
+for f in "$REPO"/marketplace/plugins/*/.mcp.json; do p="${f%/.mcp.json}"; p="${p##*/}"; mkdir -p "$R/marketplace/plugins/$p" || fail "no folder for $p"; cp "$f" "$R/marketplace/plugins/$p/.mcp.json" || fail "no copy of $f"; done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$R/scripts/t3/antigravity-profiles.sh"
+cp "$R/scripts/t3/antigravity-profiles.sh" "$R/scripts/codex/codex-profiles.sh"
+git -C "$R" init -q || fail "no fixture checkout"
 printf '{"providerInstances":{}}\n' > "$W/settings.json"
-
-export T3_PI_RESOLVER=''
-export T3_PI_PROFILES='worker-impl,t3-relay'
-export T3_PI_AGY_PROFILES="$W/none.sh"
-export T3_PI_CODEX_PROFILES="$W/none.sh"
-bash "$REPO/scripts/t3/provider-instances.sh" --apply --settings-file "$W/settings.json" > "$W/out" 2>&1 \
+bash "$R/scripts/t3/provider-instances.sh" --apply --settings-file "$W/settings.json" > "$W/out" 2>&1 \
     || { cat "$W/out"; fail "the entry script failed"; }
 
 servers() {
@@ -34,7 +35,7 @@ got="$(servers worker-impl)"
 [ "$got" = '["qmd"]' ] || fail "the worker-impl entry lists $got"
 got="$(servers t3-relay)"
 [ "$got" = '["himmel-bus"]' ] || fail "the t3-relay entry lists $got"
-shared="$(bash "$REPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)" || fail "no server list for a terminal launch"
+shared="$(bash "$R/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)" || fail "no server list for a terminal launch"
 got="$(jq -c '.mcpServers | keys | sort' "$shared")"
 [ "$got" = '["himmel-bus","qmd"]' ] || fail "the list for a terminal launch is $got"
 

@@ -13,7 +13,6 @@ for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
-export HIMMEL_PROFILE_SETTINGS_DIR="$HOME/.himmel/launch-profiles"
 unset HANDOVER_DIR HIMMEL_CONFIG_DIR HIMMEL_PROFILE
 mkdir -p "$HOME/.claude/himmel"; : > "$HOME/.claude/himmel/.env"
 PASS=0; FAIL=0
@@ -1445,9 +1444,9 @@ put() {
   local h
   if command -v sha256sum >/dev/null 2>&1; then h="$(printf '%s\n' "$2" | sha256sum | cut -c1-12)"
   else h="$(printf '%s\n' "$2" | shasum -a 256 | cut -c1-12)"; fi
-  mkdir -p "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h"
-  printf '%s\n' "$2" > "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h/$3"
-  echo "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h/$3"
+  mkdir -p "$HOME/.himmel/launch-profiles/$1$h"
+  printf '%s\n' "$2" > "$HOME/.himmel/launch-profiles/$1$h/$3"
+  echo "$HOME/.himmel/launch-profiles/$1$h/$3"
 }
 if [ "${2:-}" = --mcp-config ]; then
   put mcp- '{"mcpServers":{"himmel-bus":{"command":"x"}}}' "$1.mcp.json"; exit 0
@@ -1501,7 +1500,7 @@ cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
 #!/usr/bin/env bash
 [ "${1:-}" = moved ] && [ "${2:-}" = --mcp-config ] || exec bash "${BASH_SOURCE[0]%/*}/stub-7.sh" "$@"
 [ ! -e "$NB/gone" ] || exit 1
-d="$HIMMEL_PROFILE_SETTINGS_DIR/moved-$(cksum < "$NB/list" | cut -d' ' -f1)"
+d="$HOME/.himmel/launch-profiles/moved-$(cksum < "$NB/list" | cut -d' ' -f1)"
 mkdir -p "$d" && cp "$NB/list" "$d/moved.mcp.json" && echo "$d/moved.mcp.json"
 RES
 NB_L="$NB/moving.json"; printf '{"providerInstances":{}}' > "$NB_L"
