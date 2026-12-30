@@ -42,10 +42,10 @@ results() {
     step "$how" push -q "$remote" HEAD:refs/heads/feat/x; branch=$?
     step "$how" push -q "$remote" HEAD:refs/heads/main; main=$?
     grep -qF "Direct push to 'main' is not allowed" "$w/out" && why=yes
-    line="commit=$commit message=$message branch=$branch main=$main main-check-named=$why"
+    line="commit $commit, message $message, branch push $branch, main push $main, main named $why"
 }
 
-want="commit=0 message=1 branch=0 main=1 main-check-named=yes"
+want="commit 0, message 1, branch push 0, main push 1, main named yes"
 results without
 plain="$line"
 results with
