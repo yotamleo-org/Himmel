@@ -1471,7 +1471,7 @@ case_all_busy() {
         check "all-busy: $reason until the end names the limit" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: $reason, the limit is $limit)"
     done <<'ROWS'
 local-day-budget|startsPerDay of the Boat entry in vm.places
-remote-window-day|the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)
+remote-window-day|the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)
 included-starts-used|the included starts of the Boat plan
 ROWS
 }

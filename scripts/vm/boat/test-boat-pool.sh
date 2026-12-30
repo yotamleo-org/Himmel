@@ -92,9 +92,12 @@ new_case() {
     ) || exit 1
 }
 pool() {
+    local verb="${1:-}" fixed=()
+    [ "$#" -eq 0 ] || shift
+    case "${OWN_DEFAULTS:-}$verb" in acquire | run | fanout) fixed=(--idle-ttl-secs 600 --wait-secs 0) ;; esac
     env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" \
         HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_POOL_STATE="$CASE/pool" \
-        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
+        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" ${verb:+"$verb"} ${fixed[@]+"${fixed[@]}"} "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
 run() { pool run --billed --worktree "$WT" "$@"; }
@@ -275,17 +278,17 @@ check "no extra-starts mode in the limits: named" said "extra-starts-not-fail"
 fake '.keepGoing.mode = "fail" | .nextStartDollars = 0.03'
 pool acquire --billed
 check "a paid next start: refused" said "next-start-paid"
-fake '.nextStartDollars = 0 | .starts.day.used = 160'
+fake '.nextStartDollars = 0 | .starts.day.used = 200'
 pool acquire --billed
-check "the day window at 80%: refused" said "remote-window-day"
-fake '.starts.day.used = 3 | .starts.hour.used = 48'
+check "the day window full: refused" said "remote-window-day"
+fake '.starts.day.used = 3 | .starts.hour.used = 60'
 pool acquire --billed
-check "the hour window at 80%: exit 4" rc_is 4
-check "the hour window at 80%: refused" said "admission refused: remote-window-hour"
-fake '.starts.hour.used = 0 | .starts.minute.used = 9'
+check "the hour window full: exit 4" rc_is 4
+check "the hour window full: refused" said "admission refused: remote-window-hour"
+fake '.starts.hour.used = 0 | .starts.minute.used = 12'
 pool acquire --billed
-check "the minute window at 80%: exit 4" rc_is 4
-check "the minute window at 80%: refused" said "admission refused: remote-window-minute"
+check "the minute window full: exit 4" rc_is 4
+check "the minute window full: refused" said "admission refused: remote-window-minute"
 fake '.starts.minute.used = 0 | .canStart = false'
 pool acquire --billed
 check "an account that cannot start: exit 4" rc_is 4
@@ -405,7 +408,7 @@ an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDol
 a price above the balance|.nextStartDollars = 6|wallet-empty
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
-the day of a free start is full|.starts.day.used = 160|remote-window-day
+the day of a free start is full|.starts.day.used = 200|remote-window-day
 the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
 ROWS
 check "wallet: all rows were read" test "$n" = 14
@@ -435,8 +438,11 @@ boat_places '{}'
 seeded unset 500
 pool acquire --billed --pool unset --max-starts-per-day place
 check "no setting: no local day limit" rc_is 0
+fake '.starts.day.used = 199'
+pool acquire --billed --pool last-one --max-starts-per-day place
+check "no setting, one start left in the day window: admitted" rc_is 0
 starts="$(calls new)"
-fake '.starts.day.used = 160'
+fake '.starts.day.used = 200'
 pool acquire --billed --pool none-left --max-starts-per-day place
 check "no setting, the day window full: refused" said "admission refused: remote-window-day"
 fake '.starts.day.used = 3 | .nextStartDollars = 0.03'
@@ -2780,8 +2786,90 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+warm_rows() {
+    local busy
+    echo "== warm machines are used while starts are short =="
+    new_case warm-other
+    pool acquire --billed --count 2
+    remote_state stopped
+    edit_state '.sandboxes |= map(if .id == "bx_fake1" then .last_used += 1 else . end)'
+    fake '.starts.day.used = .starts.day.limit'
+    run -- true
+    check "a stopped machine that may not be woken: the run succeeds" rc_is 0
+    check "a stopped machine that may not be woken: the warm one is used" said "reused bx_fake2 (0 starts)"
+
+    new_case warm-busy
+    pool acquire --billed
+    fake '.starts.day.used = .starts.day.limit'
+    busy=".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 12)}"
+    edit_state "$busy"
+    run -- true
+    check "no start left, no wait: exit 125" rc_is 125
+    check "no start left, no wait: the last line names the limit" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: remote-window-day"
+    run --wait-secs 55 -- true
+    check "no start left: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+    clock "$T0"
+    edit_state "$busy"
+    echo scripts/t/test-ok.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 55
+    check "no start left: a fanout waits for the busy machine" rc_is 0
+    check "no start left: one start in all" calls_are new 1
+
+    new_case window-edge
+    fake '.starts.hour.used = 59'
+    pool acquire --billed
+    check "one start left in the hour window: admitted" rc_is 0
+    new_case window-minute
+    fake '.starts.minute.used = 11'
+    pool acquire --billed
+    check "one start left in the minute window: admitted" rc_is 0
+    check "one start left in the minute window: a start was sent" calls_are new 1
+
+    local verb
+    for verb in run fanout; do
+        new_case "gate-wait-$verb"
+        pool acquire --billed
+        fake '.starts.day.used = .starts.day.limit'
+        edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 200)}"
+        jq '.decision = "no"' "$CASE/evidence/gates/golive.json" >"$CASE/no.json"
+        (for _ in $(seq 1200); do
+            if [ "$(cat "$CASE/clock")" -gt "$((T0 + 10))" ] 2>/dev/null; then mv "$CASE/no.json" "$CASE/evidence/gates/golive.json"; exit; fi
+            sleep 0.02
+        done) &
+        if [ "$verb" = run ]; then
+            run --wait-secs 1000 -- true
+        else
+            echo scripts/t/test-ok.sh >"$CASE/suites"
+            pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 1000
+        fi
+        wait
+        check "a gate withdrawn while a $verb waits: exit 2" rc_is 2
+        check "a gate withdrawn while a $verb waits: named" said "is not yes"
+    done
+
+    new_case swap-waits
+    pool acquire --billed --count 2
+    edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 12)} | .sandboxes[1].config = \"held\""
+    fake '.starts.day.used = .starts.day.limit'
+    run --max-sandboxes 2 --wait-secs 55 -- true
+    check "a swap that gets no start: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+
+    new_case own-defaults
+    seeded default 70
+    edit_state ".sandboxes = [range(12) | {id: \"bx_b\(.)\", slot: \"b\(.)\", state: \"warm\", type: \"small\", config: \"held\", worktree: \"\", created_at: $T0, last_used: $T0, idle_ttl: 9000, busy: {pid: $$, since: $T0, until: ($T0 + 9000)}}]"
+    OWN_DEFAULTS=1 run -- true
+    check "no options: machine 13 and start 71 are admitted" rc_is 0
+    clock $((T0 + 1700))
+    fake '.starts.day.used = .starts.day.limit'
+    OWN_DEFAULTS=1 run -- true
+    check "no options: a machine idle for 1700 s is still warm" said "reused bx_fake1 (0 starts)"
+    edit_state ".sandboxes |= map(if .config != \"held\" then .busy = {pid: $$, since: ($T0 + 1700), until: ($T0 + 1800)} else . end)"
+    OWN_DEFAULTS=1 run -- true
+    check "no options: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
+}
+
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 unpublished real_git real_tar
+    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar
     new_case second
     real_git=$(command -v git)
     real_tar=$(command -v tar)
@@ -2798,6 +2886,7 @@ second_service() {
     git -C "$WT" update-ref refs/remotes/origin/main "$head"
     printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then case \$PWD in */scratch.*) cat '$CASE/public'; exit ;; esac; exit 128; fi" \
         "a=(); for x; do [ \"\$x\" != https://github.com/example/project ] || [ ! -d '$CASE/ahead' ] || x='$CASE/ahead'; a+=(\"\$x\"); done" \
+        "case \" \$*\" in *' rev-parse --verify HEAD') if [ -e '$CASE/late-commit' ]; then rm '$CASE/late-commit'; '$real_git' -C '$WT' -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m late; fi ;; esac" \
         "exec '$real_git' \"\${a[@]}\"" >"$CASE/bin/git"
     chmod +x "$CASE/bin/git"
     publish() { printf '%s\trefs/heads/seen\n' "$(git -C "$WT" rev-parse "$1")" >>"$CASE/public"; }
@@ -2816,7 +2905,10 @@ second_service() {
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() {
     printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
-    [ ! -e "$INSTA_HOME/deny" ] && ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3"
+    INSTA_NO="the ticket is on the list stay-on-boat"
+    ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3" || return 1
+    INSTA_NO="the change holds guard or trust files (a.txt)"
+    [ ! -e "$INSTA_HOME/deny" ]
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
@@ -2837,6 +2929,38 @@ POLICY
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
     check "second service: Boat has no start" calls_are new 0
+    cp "$F/limits.json" "$CASE/limits.kept"
+    cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
+    cp "$F/second" "$CASE/second.kept"
+    record oc1 '.extra_starts = "wallet" | .auto_topup = "off" | .wallet_dollars = 8'
+    fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240} | .nextStartDollars = 0.5'
+    run --max-starts-per-day place -- true
+    check "included starts used: the second service runs it" said "provider=instabox"
+    check "included starts used: the refusal is named" said "admission refused: included-starts-used"
+    cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
+    cp "$CASE/limits.kept" "$F/limits.json"
+    fake '.nextStartDollars = 0 | .starts.day.used = .starts.day.limit'
+    run -- true
+    check "the day window is full: the second service runs it" said "provider=instabox"
+    check "used-up starts: Boat has no start" calls_are new 0
+    cp "$CASE/limits.kept" "$F/limits.json"
+    places instabox
+    : >"$F/second"
+    : >"$CASE/late-commit"
+    run -- true
+    check "a commit after the first look: InstaBox refuses" rc_is 125
+    check "a commit after the first look: reason" said "the head changed since"
+    git -C "$WT" reset -q --soft "$head"
+    for why in assume-unchanged skip-worktree; do
+        git -C "$WT" update-index "--$why" a.txt
+        run -- true
+        check "a file hidden by $why: InstaBox refuses" rc_is 125
+        check "a file hidden by $why: reason" said "a file is hidden from git"
+        git -C "$WT" update-index "--no-$why" a.txt
+    done
+    check "a changed head or a hidden file: no machine" test "$(grep -c '^create ' "$F/second")" = 0
+    places boat instabox
+    cp "$CASE/second.kept" "$F/second"
     fake '.nextStartDollars = 0 | .activeSandboxes = .maxActiveSandboxes'
     echo 7 >"$F/exit"
     run -- bash scripts/t/test-red.sh
@@ -3039,6 +3163,11 @@ POLICY
         rc=$?
         check "unpublished upload: $why stays on Boat" rc_is 125
         check "unpublished upload: Boat reports no room for $why" said "next-start-paid"
+        case "$why" in
+            barred) check "unpublished upload: the rule for $why" said "(rule: listed)" ;;
+            missing) check "unpublished upload: the rule for $why" said "(rule: files)" ;;
+            guard) check "unpublished upload: the rule for $why" said "(rule: guard)" ;;
+        esac
     done
     git -C "$WT" branch -d INTERNAL-work
     check "unpublished upload: only one eligible start" test "$(grep -c '^create ' "$F/second")" = 7
@@ -3101,6 +3230,12 @@ POLICY
     check "a Boat-only file in the payload: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
     check "a Boat-only file in the payload: Boat takes it" said "provider=boat machine=bx_fake"
     rm "$CASE/payload/models.tar"
+    mv "$CASE/payload/meta" "$CASE/meta.away"
+    (cd "$WT" && payload --pool first -- true && exit "$rc")
+    rc=$?
+    check "a payload that names no commit: Boat takes it" said "provider=boat machine=bx_fake"
+    check "a payload that names no commit: InstaBox says nothing" not_said "instabox refused"
+    mv "$CASE/meta.away" "$CASE/payload/meta"
     : >"$F/second"
     : >"$F/calls.log"
 
@@ -3312,6 +3447,38 @@ SH
     EXTRA_ENV=""
     check "a caller's index file: the upload runs" said "provider=instabox"
     check "a caller's index file is left alone" cmp -s "$CASE/other.index" "$CASE/other.kept"
+
+    git -C "$WT" checkout -q --detach
+    run --pool alone -- true
+    check "no branch name: the ticket of a branch that holds the commit" said "provider=instabox machine=pool-$ticket-"
+    (cd "$WT" && payload --pool alone -- true && exit "$rc")
+    rc=$?
+    check "no branch name, a payload: InstaBox refuses" said "a payload needs a branch"
+    echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
+    run --pool alone -- true
+    check "no branch name, barred ticket: refused" said "instabox refused: barred ticket"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    git -C "$WT" branch INTERNAL-detached
+    run --pool alone -- true
+    check "no branch name, held by an INTERNAL branch: refused" said "internal change"
+    git -C "$WT" branch -d INTERNAL-detached
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "fix: himmel-$later later"
+    run --pool alone -- true
+    check "no branch name: the ticket of its commits" said "provider=instabox machine=pool-$later-"
+    echo "$later" >"$CASE/home/.himmel/state/never-boat"
+    run --pool alone -- true
+    check "no branch name, a commit on a barred ticket: refused" said "instabox refused: barred ticket"
+    echo 98765 >"$CASE/home/.himmel/state/never-boat"
+    git -C "$WT" checkout -q --detach "$unpublished"
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m plain
+    run --pool alone -- true
+    check "no branch name and no ticket: refused" rc_is 125
+    check "no branch name and no ticket: reason" said "unknown ticket"
+    git -C "$WT" branch plain-held
+    git -C "$WT" worktree add -q "$CASE/himmel-$ticket-folder" plain-held
+    run --pool alone -- true
+    check "a folder name that holds a ticket number supplies no ticket" said "unknown ticket"
+    git -C "$WT" checkout -q "feat/himmel-$ticket-test"
     git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
     git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
     git config -f "$CASE/home/.gitconfig" filter.swap.clean cat
@@ -3415,6 +3582,7 @@ SH
 
 if [ -z "$groups" ]; then
     paid20_rows
+    warm_rows
 elif [ "$groups" = compat ]; then
     second_service
 elif command -v flock >/dev/null 2>&1; then

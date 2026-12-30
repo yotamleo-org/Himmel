@@ -678,7 +678,7 @@ ask() {
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
             case "${BASH_REMATCH[1]}" in
                 local-day-budget) limit="startsPerDay of the Boat entry in vm.places" ;;
-                remote-window-day) limit="the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
+                remote-window-day) limit="the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
                 *) limit="the included starts of the Boat plan" ;;
             esac
             why="$said, the limit is $limit"
