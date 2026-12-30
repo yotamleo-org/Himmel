@@ -5615,8 +5615,9 @@ report_running_sessions() {
     after="$(_session_table | LC_ALL=C sort)"
     old="$(printf '%s\n' "$SESSION_TABLE" | awk -F'\t' '$1 == "claude" {print $2}')"
     new="$(printf '%s\n' "$after" | awk -F'\t' '$1 == "claude" {print $2}')"
-    plugins="$(LC_ALL=C comm -3 <(printf '%s\n' "$SESSION_TABLE") <(printf '%s\n' "$after") \
-        | awk '{ sub(/^\t/, ""); split($0, f, "\t"); if (f[1] != "claude" && f[1] != "unread") print f[1] }' \
+    plugins="$(printf '%s\n' "$SESSION_TABLE" == "$after" \
+        | awk '$0 == "==" { now = 1; next } { n[$0] += now ? 1 : -1 }
+            END { for (l in n) if (n[l]) { split(l, f, "\t"); if (f[1] != "claude" && f[1] != "unread") print f[1] } }' \
         | LC_ALL=C sort -u | tr '\n' ' ')"
     plugins="${plugins% }"
     [ -z "$plugins" ] || what="reload: $plugins"
