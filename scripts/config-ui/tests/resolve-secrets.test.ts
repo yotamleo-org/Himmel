@@ -135,7 +135,7 @@ test("a page read during a slow re-read waits for it and masks a newly listed va
   b.h.slow("2");
   t += 6_000;
   await masked(await b.preview());
-}, 30_000);
+});
 
 const WORDED = "made-up-listed-value";
 for (const [where, place] of [
@@ -241,7 +241,7 @@ test("a value stored while a slow read is in flight is masked from the next resp
   let t = Date.now();
   const b = boot(() => t);
   const { previewId } = await (await b.preview()).json() as { previewId: string };
-  b.h.slow("2");
+  b.h.slow("1");
   t += 6_000;
   const early = b.preview();
   await until(() => !existsSync(`${b.k.store}.slow`));
@@ -252,7 +252,7 @@ test("a value stored while a slow read is in flight is masked from the next resp
   const rt = await ran.text();
   expect(rt).toContain("graphmap-cadence");
   expect(rt).not.toContain(SECRET);
-}, 30_000);
+});
 
 test("a value stored in the keyring is masked in the response of the run that stored it, though the keyring read is slow", async () => {
   const b = boot();
