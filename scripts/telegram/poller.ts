@@ -16,7 +16,7 @@ import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCal
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
-import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
+import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type RunObserver, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
@@ -1054,7 +1054,7 @@ export function withDeadline(p: Promise<RunResult>, ms: number): Promise<RunResu
 
 const RUN_DEADLINE_MS = Number(process.env.RUN_TIMEOUT_MS ?? 30 * 60 * 1000) + 60 * 1000;
 
-export type NotifyKind = "cap" | "transient" | "giveup" | "blocked" | "stopped";
+export type NotifyKind = "cap" | "transient" | "giveup" | "blocked" | "stopped" | "no-model";
 export type NotifyFn = (session: string, retryAt: string, kind: NotifyKind) => Promise<void>;
 export function noticeText(kind: NotifyKind, when: string, maxRetries: number): string {
   switch (kind) {
@@ -1063,6 +1063,7 @@ export function noticeText(kind: NotifyKind, when: string, maxRetries: number): 
     case "stopped":   return `🛑 stopped by operator — the queued work for this session was dropped.`;
     case "cap":       return `⏳ hit the usage cap — your message is queued, retrying ~${when}.`;
     case "transient": return `⏳ a run failed transiently (e.g. server overload) — your message is queued, retrying ~${when}. This is NOT a usage cap.`;
+    case "no-model":  return `⏳ the run did not start: the router named no model — your message is queued, retrying ~${when}. See run.log in the session dir.`;
     default:          return ((_: never) => { throw new Error(`unhandled notify kind: ${String(_)}`); })(kind);
   }
 }
@@ -1243,7 +1244,7 @@ export const usagePreflight = async (): Promise<string> => {
   return out.trim().split("\n").at(-1)?.trim() || "PROCEED";
 };
 
-export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: undefined, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
+export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
   const retryAt = () => new Date(Date.now() + RETRY_MS).toISOString();
   const noticed = new Set<string>();
   const safeNotify = async (session: string, retryAtIso: string, kind: NotifyKind) => {
@@ -1323,6 +1324,10 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     if (lockedNow(root)) return;
     let lockedAtSpawn = false;
     let stoppedAtSpawn = false;
+    const cancelReason = () => {
+      if (existsSync(join(sd, "stop"))) { stoppedAtSpawn = true; return "stopped by operator"; }
+      if (lockedNow(root)) { lockedAtSpawn = true; return "locked, reset at the station"; }
+    };
     const res = await runAndSettle(root, session, async () => {
       if (existsSync(join(sd, "stop"))) { stoppedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "stopped by operator" }); }
       if (lockedNow(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
@@ -1331,7 +1336,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
       if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
-      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
+      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
     const logHead = `[${new Date().toISOString()}] session=${session} code=${res.code} capped=${res.capped} blocked=${res.blocked ?? false} pid=${res.pid}\n`;
     await atomicWrite(join(sd, "run.log"), logHead + (res.tail ?? "(no output captured — run hung or was killed at the deadline)") + "\n");
@@ -1372,7 +1377,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       await writeMeta(root, session, { ...m, fail_count: fails });
       if (!noticed.has(session)) {
         noticed.add(session);
-        await safeNotify(session, m.retry_at ?? "", res.capped ? "cap" : "transient");
+        await safeNotify(session, m.retry_at ?? "", res.capped ? "cap" : res.tail === NO_MODEL ? "no-model" : "transient");
       }
     }
   };

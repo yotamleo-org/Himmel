@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
-import type { BridgeSpawn, PermissionMode } from "./run";
+import { NO_MODEL, type BridgeSpawn, type PermissionMode } from "./run";
 import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, cwdForChat, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
@@ -106,6 +106,16 @@ test("transient non-zero exit (e.g. 529 Overloaded) notifies 'transient' not 'ca
   expect((await peekPending(r, "S")).count).toBe(1);
 });
 
+test("a run that got no model from the router says so in its notice, not 'transient'", async () => {
+  const r = root(); await ensureSession(r, "S");
+  await writeMeta(r, "S", freshMeta(9));
+  await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "5 X links" }));
+  const notices: string[] = [];
+  const unrouted = async () => ({ code: 1, capped: false, blocked: false, pid: 0, tail: NO_MODEL });
+  await makeRunFn(r, "/repo", unrouted, 5000, async (_s: string, _at: string, kind: string) => { notices.push(kind); }, 3)("S");
+  expect(notices).toEqual(["no-model"]);
+});
+
 test("noticeText: cap vs transient strings are honest (529 must not read as a usage cap)", () => {
   const cap = noticeText("cap", "01:49 UTC", 3);
   expect(cap).toContain("usage cap");
@@ -118,6 +128,8 @@ test("noticeText: cap vs transient strings are honest (529 must not read as a us
   expect(transient).toContain("01:49 UTC");
 
   expect(noticeText("giveup", "", 3)).toContain("gave up after 3 failed runs");
+  expect(noticeText("no-model", "01:49 UTC", 3)).toContain("the router named no model");
+  expect(noticeText("no-model", "01:49 UTC", 3)).not.toContain("overload");
   expect(noticeText("blocked", "", 3)).toContain("content-filter policy");
 });
 
@@ -174,6 +186,36 @@ test("operator stop landing during pre-spawn setup also drops lines queued since
   await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("ACME-7");
   expect(spawns).toBe(0);
   expect((await peekPending(r, "ACME-7")).count).toBe(0);
+});
+
+test("a stop during routing settles the session before launch", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    appendFileSync(join(sd, "stop"), "42");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("stopped by operator");
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
+});
+
+test("a lock during routing leaves the message queued", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    writeFileSync(join(r, "lockdown"), "locked\n");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("locked, reset at the station");
+  expect((await peekPending(r, "ACME-7")).count).toBe(1);
 });
 
 test("operator stop on an already-failed ticket session is consumed and cannot eat the retry", async () => {
