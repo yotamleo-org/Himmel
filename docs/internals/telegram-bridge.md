@@ -15,9 +15,7 @@ crashes.
 > AND its `--dangerously-load-development-channels` prompt hangs an unattended
 > launch ([§ WS-C](#ws-c--why-no---channels-dev-channels-spike-result)). So the
 > anti-lockout default is a **PLAIN relaunch** — keep the bun bridge up, drop
-> `--channels`. `scripts/handover/arm-resume.sh` enforces this: it **refuses**
-> `--channels` (rc=5) while the bridge is live (`ARM_CHANNELS_OK=1` overrides,
-> after `bun supervisor.ts --kill`).
+> `--channels`.
 
 ## Cold-spawn-per-message delivery
 

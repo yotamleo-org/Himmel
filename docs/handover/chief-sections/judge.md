@@ -55,13 +55,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
+
+  For a change under `scripts/jira/`, the skip of `scripts/jira/live/jira-live.test.ts`
+  counts only when the evidence also has one line of its own, `live-run: <full head> passed
+  <rows> red 0 sha256 <sum of the log>`, written after the judge read that log and saw it
+  is a run of that head.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -262,6 +265,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   head, or left out to judge the live head; `--letter <L>` prefixes the qid; a re-judge takes
   `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
   `--rejudge-reason <text>`, which the generator judges)
+  first runs `ready-check.sh --observe` on a pushed head and refuses while anything needing no
+  judgment is open (checks red, cancelled or missing, paperwork), naming every gap at once; a
+  check that still runs or has not registered is printed as open and does not stop it; then it
   reads the worker's request bullet from the worker documents your fleet manifests name (with no
   bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
   stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
@@ -314,6 +320,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
+- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
+  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

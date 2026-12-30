@@ -191,6 +191,7 @@ apply_tty() {
     at_tty "$1" "${2:-}bash $(printf '%q --env %q' "$SCRIPT" "$TMP/st/.env") ${APPLY_ARGS--y}"
 }
 if ! strip_ts "$REPO/scripts/jira/src/handover-root.ts" "$FX/scripts/jira/dist/handover-root.js" \
+    || ! strip_ts "$REPO/scripts/jira/src/env-file.ts" "$FX/scripts/jira/dist/env-file.js" \
     || ! strip_ts "$REPO/scripts/jira/src/release/paths.ts" "$FX/scripts/jira/dist/release/paths.js"; then
     echo "FAIL the Jira reader sources no longer strip to JavaScript"
     echo "test-migrate-env: $((FAILED + 1)) FAILED"

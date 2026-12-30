@@ -1,15 +1,12 @@
 ---
 description: Hop to a fresh session, keeping state.
 disable-model-invocation: true
-argument-hint: '[--message "what to pick up"] [--delay <minutes>] [--print] [--dry-run] [--force]'
+argument-hint: '[--message "what to pick up"] [--print] [--dry-run]'
 ---
 
-Operator-invoked context-hop: writes a snapshot to the handover root then either prints the command to run manually (`--print`) or schedules a relaunch via `arm-resume.sh` (default).
+Operator-invoked context-hop: writes a snapshot to the handover root and prints the command that picks it up. Nothing is scheduled; you run the command yourself.
 
-Use this when you want to /exit + pick up cleanly without losing state. Nothing of ours asks for a hop at any context fill: a session compacts at its provider's own summary point. `bash scripts/context-fill.sh` prints the current session's window fill if you want to read it. Sibling of `/handover-arm-resume`:
-
-- `/handover-arm-resume` is **cron-armed at a chosen future time** (typical usage: arm overnight when you stop work for the night, expecting to pick up tomorrow morning).
-- `/context-hop` is **operator-invoked now** with a short delay (default 2 minutes) so the relaunch fires just after you /exit the current session. Same dedup safeguard + cd-into-repo contract (inherits from `arm-resume.sh`, PRs #137 + #139).
+Use this when you want to /exit + pick up cleanly without losing state. Nothing of ours asks for a hop at any context fill: a session compacts at its provider's own summary point. `bash scripts/context-fill.sh` prints the current session's window fill if you want to read it.
 
 ## Snapshot
 
@@ -24,15 +21,8 @@ The snapshot is **not** a substitute for `next-session-resume.md` — it's a thi
 ## Common invocations
 
 ```bash
-# Default — schedule a relaunch in 2 minutes via arm-resume.sh
+# Write the snapshot and print the command for a fresh terminal
 /context-hop --message "continuing PR #137 review; pick up at the cwd-fix verification step"
-
-# Schedule sooner (1 min) and replace any existing HIMMEL-Resume-* job
-/context-hop --message "..." --delay 1 --force
-
-# Print mode — don't schedule, just write the snapshot + print the
-# command to run in a fresh terminal manually
-/context-hop --message "..." --print
 
 # Dry-run — show what would be written + the command, touch nothing
 /context-hop --message "..." --dry-run

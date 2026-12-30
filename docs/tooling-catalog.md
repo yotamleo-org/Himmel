@@ -78,7 +78,7 @@ Bash(rm -Fr *)
 Bash(rm --recursive *)
 ```
 
-`permissions.allow` has 176 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 175 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -126,44 +126,44 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `animejs-skills` | anime.js skill (single root SKILL.md). | `BowTiedSwan/animejs-skills` sha `cf2bed8d66` | ON-DEMAND | `creative`, `design-motion` |
 | `anthropic-design-skills` | anthropics/skills: the whole upstream skills/ dir loads (a marketplace skills list cannot subset it), including the source-available docx/pdf/pptx/xlsx; the design ones are theme-factory, brand-guidelines, canvas-design. | `anthropics/skills` sha `c82f95bc9d` | ON-DEMAND | `design-reference` |
 | `anydesign` | Capture a site into a design system (capture_site.py needs Playwright). | `uxKero/anydesign` tag `v0.6.0` | ON-DEMAND | `design-reference` |
-| `archify` | Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. | `tt-a1i/archify` sha `fdca69ddb1`, path `archify` | ON-DEMAND | `creative`, `design-diagram` |
+| `archify` | Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. | `tt-a1i/archify` sha `61a8366a3c`, path `archify` | ON-DEMAND | `creative`, `design-diagram` |
 | `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `19f45ceeab` | ON-DEMAND | `creative`, `design`, `design-diagram` |
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
 | `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
-| `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `d493a68c76` | ON-DEMAND | `creative`, `design-diagram` |
-| `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/`, version `0.1.3` | ON-DEMAND | `creative`, `design` |
-| `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `f2a50de0df` | ON-DEMAND | `creative`, `design-motion` |
-| `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `1a77754d9e`, path `skills/find-docs` | ON-DEMAND | `user` |
+| `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `987b52658a` | ON-DEMAND | `creative`, `design-diagram` |
+| `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/`, version `0.1.4` | ON-DEMAND | `creative`, `design` |
+| `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `82d613b20a` | ON-DEMAND | `creative`, `design-motion` |
+| `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `3925157a3b`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
 | `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `auditor`, `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.29` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.30` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
-| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
-| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.26` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.318` | ALWAYS (floor) | all |
+| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.44` | ON-DEMAND | none |
+| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.28` | ON-DEMAND | none |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.320` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.21` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.22` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
-| `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
+| `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.20` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.245` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.247` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
-| `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
+| `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
-| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.5` | ON-DEMAND | `user` |
+| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.7` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/`, version `0.1.64` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/`, version `0.2.3` | ON-DEMAND | `creative`, `design` |
 | `taste-skill-core` | Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. | `Leonxlnx/taste-skill` sha `952435f63a` | ON-DEMAND | `creative`, `design`, `design-imagegen`, `design-reference` |
-| `telegram-himmel` | Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. | in this repo: `marketplace/plugins/telegram-himmel/`, version `0.0.27` | ON-DEMAND | none |
-| `threejs-skills` | Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). | `CloudAI-X/threejs-skills` sha `0e181866f0` | ON-DEMAND | `creative`, `design-3d` |
+| `telegram-himmel` | Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. | in this repo: `marketplace/plugins/telegram-himmel/`, version `0.0.28` | ON-DEMAND | none |
+| `threejs-skills` | Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). | `CloudAI-X/threejs-skills` sha `9dd1234d3a` | ON-DEMAND | `creative`, `design-3d` |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills, local BM25 search script, no network). | `nextlevelbuilder/ui-ux-pro-max-skill` tag `v2.15.0` | ON-DEMAND | `creative`, `design` |
-| `unslop-ui` | Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). | `heydamir/unslop` sha `8091f22aaf` | ON-DEMAND | `creative`, `design` |
+| `unslop-ui` | Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). | `heydamir/unslop` sha `86c7e48a90` | ON-DEMAND | `creative`, `design` |
 <!-- END GENERATED plugins-himmel -->
 
 Evaluated for the design kit and NOT added (static review only: the
@@ -202,7 +202,7 @@ _Generated from `scripts/plugin-upstreams.json` by `scripts/docs/gen-tooling-cat
 | Plugin | Upstream | Tracks | Refreshed target pin |
 |--------|----------|--------|----------------------|
 | `coderabbit` | `coderabbitai/skills` | HEAD | `ccdf8e7ddf` |
-| `mattpocock-skills` | `mattpocock/skills` | HEAD | `f72828b196` |
+| `mattpocock-skills` | `mattpocock/skills` | HEAD | `688f28b1ff` |
 | `superpowers` | `obra/superpowers` | release `v7.1.0` | `522986dabe` |
 <!-- END GENERATED plugins-dormant -->
 
@@ -403,47 +403,7 @@ README's fork-delta section).
   for a read-only index — a connect failure surfaces loudly in `/mcp`, never as
   a silent empty index.
 
-### claude-obsidian (plugin)
-
-**Tier:** ON-DEMAND (`claude-obsidian@himmel` — installed, disabled by default; `plugin-profile.sh enable claude-obsidian`).
-**What:** Obsidian vault companion skills — setup, scaffolding, wiki management, ingestion, search.
-**Skills:**
-
-| Skill | Trigger | Purpose |
-|-------|---------|---------|
-| `claude-obsidian:wiki` | `/wiki`, "set up wiki", "obsidian vault", "second brain" | Bootstrap vault, scaffold structure, check state |
-| `claude-obsidian:wiki-ingest` | "ingest", "batch ingest", multiple files | Parallel ingestion of sources into vault |
-| `claude-obsidian:wiki-lint` | "lint the wiki", "health check", "find orphans" | Vault health audit |
-| `claude-obsidian:save` | "save to vault", "add this to obsidian" | Save conversation content to vault |
-| `claude-obsidian:canvas` | "create canvas", "visualize as canvas" | Build Obsidian canvas files |
-| `claude-obsidian:autoresearch` | "research and save", "research into vault" | Research + auto-save to vault |
-| `claude-obsidian:wiki-query` | "query the wiki", "search vault" | Search across vault |
-
 ---
-
-### obsidian-second-brain (REMOVED)
-
-Removed from the himmel marketplace and from every profile. The Telegram bridge
-and `lane-content` loaded it on every spawn for about 2.4k-3.5k tokens, and it
-earned nothing: 0 skill calls in 457 bridge runs over 30 days, and `lane-content`
-was never launched. Its one used piece, the MIT `validate-ai-first.sh`
-PostToolUse write hook, now ships in `obsidian-triage` (`hooks/validate-ai-first.sh`,
-licence header kept). The upstream project is still credited in
-[credits.md](credits.md). Nothing in himmel enables it any more. If a plugin
-copy is still installed on a machine, uninstall it (`claude plugin uninstall
-obsidian-second-brain@himmel`). A user-scope clone under `~/.claude/skills/`
-is not a plugin and that command does not touch it: move the directory out of
-`~/.claude/skills/` by hand.
-
-**Research toolkit:** was never adopted; the decision record is
-`specs/adr/adr-obsidian-second-brain-research-toolkit.md` in the handover state
-repo.
-
----
-
-### obsidian-skills (`kepano/obsidian-skills`)
-
-**What:** Skills for working with Obsidian vaults — reading notes, searching, creating entries.
 
 ### openai-codex (codex plugin)
 
@@ -456,11 +416,9 @@ vendors — the codex plugin, the claude CLI, hermes (see the hermes pin revert
 precedent, #1929) — deliberately track upstream LATEST, with our last
 reviewed version as an informal floor, never locked to a himmel fork/pin;
 upstream is already ≥ v1.0.6 here, so no pin or drift mechanism is needed.
-Smaller community plugins (claude-obsidian, qmd) keep the opposite posture —
+Smaller community plugins (qmd) keep the opposite posture —
 pin-or-better plus a drift advisory (`scripts/check-plugin-drift.sh` /
-`scripts/plugin-upstreams.json`) — claude-obsidian is the exemplar (a plain
-pin since its fork was retired at v2.2.0; qmd is the remaining
-fork). The
+`scripts/plugin-upstreams.json`); qmd is the carried fork. The
 SessionEnd `Hook cancelled` 5s-timeout noise is tracked upstream
 at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
 `v1.0.6-himmel.1` remain parked, unreferenced by any marketplace entry.
@@ -712,11 +670,11 @@ through unrewritten because `rtk find` rejects them at runtime.
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
 user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C2 shadowed claude-obsidian, C3 dirty
+retired earlier and the ids were NOT renumbered), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
-stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
+stale pipeline-cadence runners, C9 scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
 (`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
@@ -791,19 +749,18 @@ utility's own two-file-path invocation).
 
 ---
 
-## auto-arm scheduler backend (`scripts/lib/scheduler-backend.sh`)
+## scheduler backend (`scripts/lib/scheduler-backend.sh`)
 
-Pure, sourceable, bash-3.2-safe detection/remediation lib whose status mirrors
-what `arm-resume.sh` actually selects (linux=`at`+atd else crontab,
-macos=crontab) so the usage-cap auto-resume can't silently no-op on a
-missing/dead backend. `scheduler_backend_os` / `_status` (`ok|ok-cron|disabled|
+Pure, sourceable, bash-3.2-safe detection/remediation lib for the OS scheduler
+(linux=`at`+atd else crontab, macos=crontab), so a scheduled job can't silently
+no-op on a missing/dead backend. `scheduler_backend_os` / `_status` (`ok|ok-cron|disabled|
 missing`) / `_remediation`. Consumed by `/himmel-doctor` C9 and the installers.
 Enable lives in installers (needs sudo): `ubuntu.sh` installs+enables `at`/atd;
 **`scripts/machine-setup/macos.sh`** (ALPHA, unvalidated — adopters validate +
 file issues) wires the statusline + auto-arm hook + verifies crontab, reusing the
 idempotent `scripts/lib/register-auto-arm-hook.sh`. Tests:
 `scripts/lib/test-scheduler-backend.sh`, `scripts/machine-setup/test-macos.sh`,
-`scripts/lib/test-register-auto-arm-hook.sh`, macOS cases in `scripts/handover/test-arm-resume.sh`.
+`scripts/lib/test-register-auto-arm-hook.sh`.
 
 ---
 
@@ -1189,7 +1146,7 @@ committed.
 
 ## Release Scripts (`scripts/`)
 
-- `scripts/gen-changelog.sh` — **CHANGELOG generator** (version-tag grouping + `--check` + morning-report wiring). Writes `CHANGELOG.md` from conventional-commit history: `feat` → Added, `fix` → Fixed, `chore|refactor|docs|test` → Changed, everything else → Other. Groups commits by version tag (`v[0-9]*`, newest-first): each tag gets its own `## [<tag>] - <date>` section, with `## [Unreleased]` covering everything after the newest tag; a tagless repo gets a single `## [Unreleased]` over all history. It is not the per-commit record (`git log` is): ticket keys in any case and a trailing `(#n)` are stripped from every subject, and a tag whose `docs/release/<tag>-notes.md` passes `scripts/release/gen-release-notes.sh --check` renders that file's five sections (from the tag's own copy, so a later edit cannot move it) instead of commit subjects. While `VERSION` names no tag yet, its notes file in the working tree is read the same way, and a notes file that fails the check, or passes with no `**Release date:**` line, stops generation with exit 1. `--check` writes nothing and exits 1 with an entry count when `CHANGELOG.md` is stale — the primitive the daily `scripts/afk/morning-report.sh` "Changelog freshness" section reads, since the file is regenerate-on-demand (never per-commit/per-worktree, which would guarantee merge conflicts) so staleness needs a visible surface. Idempotent on immediate re-run; do not hand-edit the generated file.
+- `scripts/gen-changelog.sh` — **CHANGELOG generator** (version-tag grouping + `--check` + morning-report wiring). Writes `CHANGELOG.md` from conventional-commit history: `feat` → Added, `fix` → Fixed, `chore|refactor|docs|test` → Changed, everything else → Other. Groups commits by version tag (`v[0-9]*`, newest-first): each tag gets its own `## [<tag>] - <date>` section, with `## [Unreleased]` covering everything after the newest tag; a tagless repo gets a single `## [Unreleased]` over all history. It is not the per-commit record (`git log` is): ticket keys in any case and a trailing `(#n)` are stripped from every subject, and a tag whose `docs/release/<tag>-notes.md` passes `scripts/release/gen-release-notes.sh --check` renders that file's five sections (from the tag's own copy, so a later edit cannot move it) instead of commit subjects. While `VERSION` names no tag yet, its notes file in the working tree is read the same way, and one that fails the check stops generation with exit 1; one that passes with no `**Release date:**` line is not cut yet, so `[Unreleased]` is built from the release note lines instead. `--check` writes nothing and exits 1 with an entry count when `CHANGELOG.md` is stale — the primitive the daily `scripts/afk/morning-report.sh` "Changelog freshness" section reads, since the file is regenerate-on-demand (never per-commit/per-worktree, which would guarantee merge conflicts) so staleness needs a visible surface. Idempotent on immediate re-run; do not hand-edit the generated file.
 
 ---
 
@@ -1408,7 +1365,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
-  (Harvest 02:00, Synthesize 03:00, Health 04:00) so the reindex picks up what
+  (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
   they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
@@ -1423,6 +1380,17 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
+  between two daily reindexes, with no claude session. `tier1` runs
+  `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
+  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
+  crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
+  because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
+  (every 10 minutes); arming again replaces them. `status` shows both with their
+  last log line, `disarm` removes both. Needs `flock`, `jq` and GNU `date`.
+  Arming is an operator flip, never auto-armed. Hermetic test
+  `test-qmd-luna-tier1.sh`.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
   collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`

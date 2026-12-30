@@ -72,7 +72,7 @@ refused() {
 }
 mutated_registry() { jq "$1" "$ROOT/scripts/guardrails/guards.json" > "$TMP/reg.json" && printf '%s\n' "$TMP/reg.json"; }
 refused "two guards swapped in a chain fail parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets") | .order["claude:PreToolUse:0"]) = 8 | (.guards[] | select(.id == "read-clamp") | .order["claude:PreToolUse:0"]) = 7')"
-refused "a guard dropped from a group fails parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets")) |= (.group.codex = ["codex:PreToolUse:0"] | .order |= del(.["codex:PreToolUse:1"]))')"
+refused "a guard dropped from a group fails parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets")) |= (.group.codex = ["codex:PreToolUse:0"] | .order |= del(.["codex:PreToolUse:2"]))')"
 refused "a changed group timeout fails parity" "$ROOT" "$(mutated_registry '.groups[0].timeoutS = 170')"
 refused "a changed group matcher fails parity" "$ROOT" "$(mutated_registry '.groups[0].matcher = "Bash|Monitor"')"
 
