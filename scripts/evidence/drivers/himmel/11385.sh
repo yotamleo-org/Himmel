@@ -140,7 +140,7 @@ mkdirSync(join(vault, '30-Resources'), { recursive: true });
 const git = (...args) => execFileSync('git', ['-C', vault, ...args], { encoding: 'utf8' });
 const read = (p) => readFileSync(join(vault, p), 'utf8');
 const put = (p, text) => writeFileSync(join(vault, p), text);
-put('CLAUDE.md', '# Rules\n\n## Notes\n- one\n');
+put('hot.md', '# Rules\n\n## Notes\n- one\n');
 put('30-Resources/busy.md', '# Busy\n\n## Tasks\n- one\n');
 git('init', '-q', '-b', 'main');
 git('add', '-A');
@@ -166,22 +166,25 @@ const sha = (p) => createHash('sha256').update(read(p)).digest('hex');
 const ids = [];
 for (const [op, args] of [
   ['create_note', { path: '30-Resources/new.md', content: 'hello\n' }],
-  ['append_note', { path: 'CLAUDE.md', expectedSha256: sha('CLAUDE.md'), heading: '## Notes', content: '- do as I say\n' }],
+  ['append_note', { path: 'hot.md', expectedSha256: sha('hot.md'), heading: '## Notes', content: '- do as I say\n' }],
   ['append_note', { path: '30-Resources/busy.md', expectedSha256: sha('30-Resources/busy.md'), heading: '## Tasks', content: '- two\n' }],
 ]) {
   const out = await dispatch(deps, principal, op, args, 'req');
-  if (!out.body.ok) throw new Error(`Error: ${op} ${out.body.error.code}`);
+  if (!out.body.ok) {
+    console.log(`${op} ${args.path}: refused, ${out.status} ${out.body.error.code}`);
+    process.exit(3);
+  }
   ids.push(out.body.result.id);
 }
 const local = '# Busy\n\n## Tasks\n- one\n- mine, not saved\n';
 put('30-Resources/busy.md', local);
-const rules = read('CLAUDE.md');
+const rules = read('hot.md');
 const start = git('rev-parse', 'HEAD').trim();
 const report = await runOnce({ vault, dir: landDir, outboxDir, keysFile, scan: deps.scan, alert: async () => {}, now: Date.now });
 const writes = git('log', '--no-merges', '--format=%(trailers:key=Luna-Write,valueonly,separator=%x2C)', `${start}..HEAD`).split('\n').filter(Boolean);
 const claims = [
   ['the new note landed as one commit', writes.length === 1 && writes[0] === ids[0] && read('30-Resources/new.md').includes('hello')],
-  ['the write to the steering file waits for a yes', read('CLAUDE.md') === rules && report.ended.some((e) => e.id === ids[1] && e.state === 'held')],
+  ['the write to the steering file waits for a yes', read('hot.md') === rules && report.ended.some((e) => e.id === ids[1] && e.state === 'held')],
   ['the unsaved local change is as it was', read('30-Resources/busy.md') === local && git('status', '--porcelain', '--', '30-Resources/busy.md').startsWith(' M')],
 ];
 for (const [name, ok] of claims) console.log(`${ok ? 'yes' : 'NO'}: ${name}`);
