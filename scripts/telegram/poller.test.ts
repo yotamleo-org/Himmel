@@ -4151,6 +4151,25 @@ test("kind groups K11: a delivered fallback row and an ordinary failing row add 
   expect(kgRows(r, "__chat__")).toEqual([]);
 });
 
+test("one chat: a warning the private chat refuses goes to the monitoring chat instead, codes and replies do not", async () => {
+  const dir = mk("kg-refused-"), access = join(dir, "access.json"), saved = process.env.TELEGRAM_ACCESS_PATH;
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  process.env.TELEGRAM_ACCESS_PATH = access;
+  try {
+    const r = root(), quiet = async () => {};
+    const spooled = () => { const f = join(r, "monitor", "outbox.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).map((x) => [x.kind, x.text]) : []; };
+    await appendOutboxLine(r, 7, { text: "taken", kind: "merge-blocked" });
+    await flushOutboxes(r, async () => 11, undefined, quiet);
+    for (const [kind, text] of [["bypass-ask", "reply go 4821"], ["auth-expired", "sign in"], ["chief-reply", "an answer"], ["merge-blocked", "a Salus line"], ["cadence:rollup", "routine"]]) await appendOutboxLine(r, 7, { text, kind });
+    await appendOutboxLine(r, 7, { text: "no kind" });
+    await flushOutboxes(r, async () => undefined, undefined, quiet);
+    expect(spooled()).toEqual([]);
+    await appendOutboxLine(r, KG_ALERTS, { text: "a merge stands still", kind: "merge-blocked", fallback_chat: 7, fallback_group: "needs-you" });
+    for (let i = 0; i < 2; i++) await flushOutboxes(r, async () => undefined, undefined, quiet, react(true, []));
+    expect(spooled()).toEqual([["merge-blocked", "(the private chat did not take this) (the needs-you group did not take this) a merge stands still"]]);
+  } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
+});
+
 const retryRow = async (r: string, extra: Record<string, unknown> = {}) =>
   appendOutboxLine(r, KG_ALERTS, { text: "go C47JMT", kind: "bypass-ask", fallback_chat: 7, fallback_group: "go-grants", ...extra });
 
