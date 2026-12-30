@@ -5,7 +5,7 @@ if (PARTS !== 1 && PARTS !== RUN_PARTS) throw new Error(`BUN_TEST_PART ${PART}/$
 let unit = 0; let grouped = false;
 const mine = () => grouped || unit++ % PARTS === PART - 1;
 const test = Object.assign((...a: Parameters<typeof bunTest>) => { if (mine()) bunTest(...a); }, { each: (table: any) => (name: string, fn: any, ms?: number) => { if (mine()) bunTest.each(table)(name, fn, ms); } });
-const describe = (name: string, fn: () => void) => { if (mine()) bunDescribe(name, () => { grouped = true; fn(); grouped = false; }); };
+const describe = (name: string, fn: () => void) => { if (mine()) bunDescribe(name, () => { const outer = grouped; grouped = true; fn(); grouped = outer; }); };
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";

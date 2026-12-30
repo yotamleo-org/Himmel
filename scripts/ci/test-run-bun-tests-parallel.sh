@@ -71,6 +71,9 @@ const RUN_PARTS = 3;
 const [part, parts] = (process.env.BUN_TEST_PART ?? "1/1").split("/").map(Number);
 appendFileSync(process.env.BUN_PAR_RUNS + "/s", `${part}/${parts}\n`);
 test(`part ${part} of ${RUN_PARTS}`, () => expect(parts).toBe(RUN_PARTS));
+appendFileSync(process.env.BUN_PAR_RUNS + "/live", "+\n");
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+appendFileSync(process.env.BUN_PAR_RUNS + "/live", "-\n");
 TS
 cp "$tmp/fx/f1.test.ts" "$tmp/split/f1.test.ts"
 rm -rf "$tmp/runs" "$tmp/out.xml"; mkdir -p "$tmp/runs" || exit 1
@@ -79,6 +82,13 @@ rc=0
 { [ "$rc" -eq 0 ] && [ "$(ran_lines)" -eq 4 ] && [ "$(sort "$tmp/runs/s" | tr '\n' ' ')" = "1/3 2/3 3/3 " ] && [ "$(runs_of f1)" -eq 1 ] && grep -q '^<testsuites name="bun test" tests="5" ' "$tmp/out.xml"; } ||
   { printf 'FAIL: a file that asks for 3 parts must run once a part, beside the other files, with one report (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 printf 'PASS: a file that asks for parts runs once a part\n'
+rm -rf "$tmp/runs"; mkdir -p "$tmp/runs" || exit 1
+rc=0
+(cd "$tmp" && BUN_TEST_JOBS=2 bash "$RUNNER" split split > "$tmp/output" 2>&1) || rc=$?
+most=$(awk '$1 == "+" { if (++n > m) m = n } $1 == "-" { n-- } END { print m + 0 }' "$tmp/runs/live")
+{ [ "$rc" -eq 0 ] && [ "$(sort "$tmp/runs/s" | tr '\n' ' ')" = "1/3 2/3 3/3 " ] && [ "$most" -le 2 ]; } ||
+  { printf 'FAIL: parts must run no more than BUN_TEST_JOBS at once (rc=%s at once=%s)\n' "$rc" "$most"; cat "$tmp/output"; exit 1; }
+printf 'PASS: parts run no more than BUN_TEST_JOBS at once\n'
 
 rc=0
 (cd "$tmp" && bash "$RUNNER" fx fx/f1.test.ts > "$tmp/output" 2>&1) || rc=$?

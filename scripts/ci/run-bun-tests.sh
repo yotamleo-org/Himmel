@@ -167,10 +167,14 @@ run_bucket() {
   return "$rc"
 }
 run_round() {
-  local a="$1" i
+  local a="$1" i k n=$jobs
   shift
-  for i in "$@"; do
-    ( run_bucket "$i" "$a"; echo $? > "$logs/$i.$a.rc" ) &
+  local round=("$@")
+  [ "$n" -le "$#" ] || n=$#
+  for ((k = 0; k < n; k++)); do
+    ( for ((i = k; i < ${#round[@]}; i += n)); do
+        ( run_bucket "${round[i]}" "$a"; echo $? > "$logs/${round[i]}.$a.rc" )
+      done ) &
   done
   wait
   if [ "$nb" -gt 1 ]; then
