@@ -405,6 +405,10 @@ if [ -n "$REAL_GITLEAKS" ]; then
     VALUE="$(python3 -c 'import base64,hashlib; print(base64.b32encode(hashlib.sha256(b"neighbour").digest()).decode()[:24])')"
     printf '# GRAPH_REPORT\n### Community 0 - "x"\nNodes (2): judge_token_name, %s\n' "$VALUE" > "$SRC/GRAPH_REPORT.md"
     cp "$SRC/GRAPH_REPORT.md" "$TMP/report.before"
+    mkdir "$TMP/unfiltered" && cp "$TMP/report.before" "$TMP/unfiltered/GRAPH_REPORT.md"
+    scan_rc=0
+    "$REAL_GITLEAKS" detect --no-git --no-banner --redact --log-level error --config "$REPO_ROOT/.gitleaks.toml" --source "$TMP/unfiltered" >/dev/null 2>&1 || scan_rc=$?
+    check_eq "the scan still flags the names in the unfiltered report" 1 "$scan_rc"
     GRAPH_CHANNEL_GITLEAKS="$REAL_GITLEAKS" run_publish
     check_eq "two neighbouring names that read as a key publish rc 0" 0 "$PUB_RC"
     check_eq "the published report has no member row" $'# GRAPH_REPORT\n### Community 0 - "x"' "$(git -C "$BARE" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md)"

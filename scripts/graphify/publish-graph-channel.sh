@@ -68,8 +68,9 @@ with open(sys.argv[1], "wb") as out:
     || refuse 2 "graph.json could not be written without blanks"
 python3 -c 'import re,sys
 raw = open(sys.argv[1], "rb").read()
+raw = re.sub(rb"(?m)^Nodes \([0-9]+\):.*\n?", b"", raw)
 with open(sys.argv[1], "wb") as out:
-    out.write(re.sub(rb"(?m)^Nodes \([0-9]+\):.*\n?", b"", raw))' "$STAGE/GRAPH_REPORT.md" \
+    out.write(raw)' "$STAGE/GRAPH_REPORT.md" \
     || refuse 2 "GRAPH_REPORT.md could not be written without its community member rows"
 
 for f in $FILES built_at_commit; do

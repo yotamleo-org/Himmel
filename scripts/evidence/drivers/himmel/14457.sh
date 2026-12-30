@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the graph publish goes through when two neighbouring names in a member list read as a key, leaves the member rows out of the published report, and still refuses a made-up key elsewhere in the report
 # verify: fix
-# mutate: scripts/graphify/publish-graph-channel.sh::python3 -c 'import re,sys::+1
+# mutate: scripts/graphify/publish-graph-channel.sh::raw = re.sub(rb
 # not-shown: a real publish to the hosted graph-data branch, which needs the operator's station and remote write access (https://docs.github.com/en/repositories)
 # not-shown: a graph of production size; the fixture report has one community
 set -uo pipefail
@@ -53,7 +53,7 @@ label="api_key"
 printf '%s = "%s"\n' "$label" "$value" >> "$w/src/GRAPH_REPORT.md"
 publish
 echo "   ${said:+$said, }exit $rc"
-[ "$rc" = 3 ] && [ -n "$said" ] || fail "the made-up key was not refused"
+[ "$rc" = 3 ] && [ "$said" = "BLOCKED file=GRAPH_REPORT.md rule=generic-api-key" ] || fail "the made-up key was not refused"
 [ "$(tip)" = "$before" ] || fail "a refused publish moved the branch"
 echo "   the published branch did not move"
 echo "EVIDENCE-CLAIM holds"
