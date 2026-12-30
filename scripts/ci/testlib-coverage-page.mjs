@@ -11,6 +11,7 @@ import { renderCoverage } from '../../site/src/coverage.mjs';
 test('the nightly coverage page reports counts and no traces', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8');
   assert.match(workflow, /bash scripts\/ci\/collect-coverage\.sh[\s\S]*npm run build[\s\S]*actions\/upload-pages-artifact/);
+  assert.match(readFileSync(new URL('collect-coverage.sh', import.meta.url), 'utf8'), /PAGES_COVERAGE=.*>> "\$GITHUB_ENV"/);
   assert.match(readFileSync(new URL('workflow-red-list.txt', import.meta.url), 'utf8'), /^Pages$/m);
 
   const dir = mkdtempSync(join(tmpdir(), 'coverage-'));
@@ -39,8 +40,10 @@ test('the nightly coverage page reports counts and no traces', () => {
     assert.equal(row('untouched.ts').hit, 0);
     assert.equal(row('example.test.mjs'), undefined);
     const page = renderCoverage(report);
-    assert.match(page, /full\.mjs<\/code>.*100%/);
-    assert.match(page, /partial\.mjs<\/code>.*[1-9]\d?%/);
+    const shown = name => page.split('<tr>').find(r => r.includes(`<code>${name}</code>`)).split('</tr>')[0];
+    assert.ok(row('full.mjs').total > 0);
+    assert.match(shown('full.mjs'), />100%</);
+    assert.match(shown('partial.mjs'), />[1-9]\d?(\.\d)?%</);
     assert.match(page, /1 \/ 2 scripts/);
     assert.match(page, /\d{4}-\d{2}-\d{2}/);
     assert.doesNotMatch(page + JSON.stringify(report), /\+ export|EXAMPLE=|private-marker|elsewhere|example\.test/);
