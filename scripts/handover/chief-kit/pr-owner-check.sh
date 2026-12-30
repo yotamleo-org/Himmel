@@ -49,9 +49,9 @@ def role_of(con, thread, chiefs, families):
         "WHERE thread_id = ? AND role = 'user' ORDER BY created_at, message_id LIMIT 1", (thread,)).fetchone()
     route = ROUTE.search(first[0]) if first and first[0] else None
     kind = route.group(1) if route else None
-    if kind not in families:
+    if kind is None:
         return "unknown"
-    if families[kind] == "chief":
+    if families.get(kind) == "chief":
         return "chief"
     return "ship" if kind == "ship-only-resume" else "worker"
 

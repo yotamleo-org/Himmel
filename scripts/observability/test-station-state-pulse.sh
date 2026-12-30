@@ -907,8 +907,8 @@ EOF
 owner_check() { out="$(real bash "$REPO_ROOT/scripts/handover/chief-kit/pr-owner-check.sh" 2>"$W/err")"; rc=$?; }
 
 printf '{"v":1,"chiefs":{"c":{"mode":"t3","state":"active","threadId":"t-chief"}}}\n' > "$HOME/.himmel/state/cp/chief-target.json"
-prs 1 2 3 4 5 6 7 8
-threads 't-ship|open|3,4,6|Hello.\n\nROUTE: ship-only-resume' 't-build|open|4,8|ROUTE: build' 't-done|settled|2|ROUTE: build' 't-auto|auto|2|ROUTE: build' \
+prs 1 2 3 4 5 6 7 8 9
+threads 't-impl|open|9|ROUTE: implementation' 't-ship|open|3,4,6|Hello.\n\nROUTE: ship-only-resume' 't-build|open|4,8|ROUTE: build' 't-done|settled|2|ROUTE: build' 't-auto|auto|2|ROUTE: build' \
     't-chief|open|5|hello' 't-old-chief|open|6|ROUTE: chief' 't-plain|open|7,8|please look after this pull request'
 owner_check
 check "36 the owner check reports with rc 1" "$rc" 1
@@ -918,6 +918,7 @@ contains "36 one linked only to the thread that ships is on the ship line" "$out
 lacks "36 control: with an unsettled builder as well it is in no list" "$out" " 4 fix/acme-4"
 contains "36 a registered chief is no owner" "$out" "SHIP-LINE-ONLY 5 fix/acme-5 chief:t-chief"
 contains "36 nor is a chief of an earlier epoch" "$out" "SHIP-LINE-ONLY 6 fix/acme-6 chief:t-old-chief ship:t-ship"
+lacks "36 a builder whose route the table does not list still owns it" "$out" " 9 fix/acme-9"
 contains "36 a thread of no known role is unknown, whatever its title says" "$out" "ROLE-UNKNOWN 7 fix/acme-7 unknown:t-plain"
 lacks "36 control: a builder owns it beside a thread of no known role" "$out" " 8 fix/acme-8"
 prs 4; owner_check
@@ -1041,6 +1042,8 @@ printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-own","
 rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; ORIGIN_URL=git@github.com:Acme/App.git pulse
 contains "42 the chief of this repository is told, though another chief has a newer doc" "$calls" "th-own"
 lacks "42 and the chief of another repository is not" "$calls" "th-other"
+rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; pulse
+check "42 with no origin a chief of a named repository is told nothing" "$sends" 0
 
 cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
 

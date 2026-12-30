@@ -480,7 +480,7 @@ step_ticket_drift() {
     drift=(bash "$repo/scripts/handover/chief-kit/status-drift.sh")
     [ -z "${PULSE_DRIFT:-}" ] || drift=("$PULSE_DRIFT")
     daily_due "$id" || return 0
-    if [ -z "${PULSE_DRIFT:-}" ] && [ ! -f "$(jira_copy_dir "$repo")/.cursor.json" ]; then step_skip "$id" "no-copy"; return 0; fi
+    if [ -z "${PULSE_DRIFT:-}" ] && [ ! -f "$(jira_copy_dir "$repo")/.cursor.json" ]; then state_health_skip "$HEALTH_DIR" "$id" "" "no-copy" || FAILED="${FAILED:+$FAILED; }$id skip-unwritable"; return 0; fi
     daily_fits "$id" "$secs" || return 0
     file="$(drift_file "$repo")"
     out="$(TICKET_STATUS_DRIFT_BUDGET=$((secs - 30)) "$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
@@ -504,7 +504,7 @@ step_pr_owners() {
     owners=(bash "$repo/scripts/handover/chief-kit/pr-owner-check.sh" --repo "$repo")
     [ -z "${PULSE_PR_OWNERS:-}" ] || owners=("$PULSE_PR_OWNERS")
     daily_due "$id" || return 0
-    if [ -z "${PULSE_PR_OWNERS:-}" ] && [ ! -f "${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}/statev2.sqlite" ]; then step_skip "$id" "no-t3-store"; return 0; fi
+    if [ -z "${PULSE_PR_OWNERS:-}" ] && [ ! -f "${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}/statev2.sqlite" ]; then state_health_skip "$HEALTH_DIR" "$id" "" "no-t3-store" || FAILED="${FAILED:+$FAILED; }$id skip-unwritable"; return 0; fi
     daily_fits "$id" "$secs" || return 0
     out="$("$TO" "$secs" "${owners[@]}" 2>>"$LOG" </dev/null)"; rc=$?
     age="$(jira_copy_age "$repo")"
@@ -553,7 +553,7 @@ UNSIGNED_PLAN='
       unread: $k.unread}))})}}'
 
 step_unsigned() {
-    local repo="$1" id=unsigned_designs told="$STATE_DIR/unsigned-told.json" doctor send rows rc fail="" tid="" live="[]" nwo t doc m best=-1old plan msg key out send_rc=0 state
+    local repo="$1" id=unsigned_designs told="$STATE_DIR/unsigned-told.json" doctor send rows rc fail="" tid="" live="[]" nwo t doc m best=-1 old plan msg key out send_rc=0 state
     doctor=(bash "$repo/scripts/himmel-doctor.sh")
     [ -z "${PULSE_DOCTOR:-}" ] || doctor=("$PULSE_DOCTOR")
     send=(bash "$repo/scripts/t3/t3-send.sh")
@@ -564,7 +564,7 @@ step_unsigned() {
         [ ! -f "$doc" ] || m="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || m=0 # gnu-ok: the BSD stat -f is the fallback
         if [ "$m" -gt "$best" ]; then tid="$t"; best="$m"; fi
         live="$(jq -cn --argjson l "$live" --arg t "$t" '$l + [$t]')"
-    done < <(jq -r --arg nwo "$nwo" '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "" and ($nwo == "" or (.nwo // "" | ascii_downcase) == $nwo)) | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
+    done < <(jq -r --arg nwo "$nwo" '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "" and (.nwo // "" | ascii_downcase) == $nwo) | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
     if [ -z "$tid" ]; then step_skip "$id" "no-t3-chief"; return 0; fi
     rows="$("$TO" 60 "${doctor[@]}" --only C119,C120 --json --no-color 2>>"$LOG" </dev/null)"; rc=$?
     case "$rc" in 0|1) rc=0 ;; *) fail="the doctor call failed rc=$rc" ;; esac
