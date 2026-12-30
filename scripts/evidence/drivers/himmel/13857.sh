@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, files, working shims, entries of a session folder in use and every entry of a T3 shared folder stay.
 # verify: fix
+# feature: housekeeping
 # mutate: scripts/tmp-reap.sh::worktree_from_outside "$e"::+1
 # not-shown: a run with --apply, and real process lists (https://man7.org/linux/man-pages/man5/proc.5.html); this one says it is macOS and has stand-ins for ps and lsof
 set -u
