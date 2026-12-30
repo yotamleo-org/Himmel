@@ -10,10 +10,16 @@ for module in core controlplane; do
 done
 cat "$out/core.out" "$out/controlplane.out" > "$out/go.out" || exit 1
 
+deadline_tests=scripts/where-are-we/tests/collect.review.test.mjs
+node --test "$deadline_tests" || exit 1
+covered=()
+for file in scripts/lessons/tests/*.test.mjs scripts/where-are-we/tests/*.test.mjs; do
+  [ "$file" = "$deadline_tests" ] || covered+=("$file")
+done
 node --test --experimental-test-coverage --test-reporter=lcov \
   --test-reporter-destination="$out/node.info" \
   --test-reporter=spec --test-reporter-destination=stdout \
-  scripts/lessons/tests/*.test.mjs scripts/where-are-we/tests/*.test.mjs || exit 1
+  "${covered[@]}" || exit 1
 
 bun test --coverage --coverage-reporter=lcov --coverage-dir="$out/bun" \
   ./scripts/config-ui/tests/*model.test.ts || exit 1
