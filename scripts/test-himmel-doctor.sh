@@ -595,8 +595,24 @@ make_gh_stub() {
     else
         cat > "$d/gh" <<EOF
 #!/bin/sh
-# Stub for: gh pr list --head BRANCH --state merged --json number --jq length
-if [ "\$4" = "$merged_branch" ]; then echo 1; else echo 0; fi
+# Stub for: gh api graphql ... -f bN=BRANCH (C7's batched lookup). C7_STUB_DROP
+# names a branch GitHub leaves unanswered, C7_STUB_FAIL one whose lookup fails.
+[ "\$1" = api ] || exit 9
+echo call >> "$d/calls"
+for a in "\$@"; do
+    [ -z "\${C7_STUB_FAIL:-}" ] || [ "\${a#b*=}" != "\$C7_STUB_FAIL" ] || exit 1
+done
+printf '{"data":{"repository":{'
+sep=
+for a in "\$@"; do
+    case "\$a" in b[0-9]*=*) ;; *) continue ;; esac
+    v=\${a#*=}
+    [ "\$v" != "\${C7_STUB_DROP:-}" ] || continue
+    c=0; [ "\$v" != "$merged_branch" ] || c=1
+    printf '%s"%s":{"totalCount":%s}' "\$sep" "\${a%%=*}" "\$c"
+    sep=,
+done
+echo '}}}'
 EOF
     fi
     chmod +x "$d/gh"
@@ -725,6 +741,32 @@ if grepq "$(printf '%s' "$out" | grep 'WARN')" 'C7-shipped'; then
 else
     pass "C7 -> locked worktree not flagged"
 fi
+rm -rf "$t"
+
+echo "== C7: one lookup per 100 branches, a partial answer, the probe deadline =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C7: tmpdir failed"; exit 1; }
+make_wt_repo "$t/repo"
+for i in $(seq 1 101); do
+    git -C "$t/repo" worktree add -q --no-checkout -b "feat/b$i" "$t/wt$i"
+done
+make_gh_stub "$t/stub" "feat/b99"
+write_settings "$t/claude" "$WRAPPER"
+c7_run() {
+    env DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+        FORGE=github GH_CMD="$t/stub/gh" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+        C7_STUB_DROP="" C7_STUB_FAIL="" "$@" bash "$DOC" --only C7 --no-color 2>&1
+}
+out="$(c7_run)"
+calls="$(wc -l < "$t/stub/calls" | tr -d ' ')"
+if [ "$calls" = 2 ] && grepq "$out" -F '(branch feat/b99) maps to a MERGED PR'; then pass "C7 101 branches -> 2 lookups, the second page is read"; else fail "C7 pages: calls=$calls; $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_DROP=feat/b5)"
+if grepq "$out" -F 'WARN C7-shipped: merged-PR worktree scan is not judged healthy: looked at 100 of 101 branches' && ! grepq "$out" 'OK   C7'; then pass "C7 an unanswered name -> WARN, never OK"; else fail "C7 partial: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_FAIL=feat/b1)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'looked at 1 of 101 branches'; then pass "C7 a failed first lookup -> the next page is still read"; else fail "C7 failed page: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=09)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && ! grepq "$out" -F 'state not read'; then pass "C7 a probe limit with a leading zero is a decimal number"; else fail "C7 leading zero: $(printf '%s' "$out" | grep -A1 C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=0)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'state not read'; then pass "C7 past the probe deadline -> still warned, state not read"; else fail "C7 deadline: $(printf '%s' "$out" | grep -A1 C7)"; fi
 rm -rf "$t"
 
 echo "== C7 STATIC: check_c7 body must not contain destructive git verbs =="
@@ -2703,6 +2745,17 @@ if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! gr
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
+rm -f "$t/rows.jsonl"; c101_row 'maintainer-inherit (env)' ''
+c101_ticket 5 "To Do" 'guard-t3-thread-tools rule off-narrow only'
+out="$(c101_run)"
+if grepq "$out" -F 'rule=maintainer-inherit instance=- count=1'; then pass "C101 (env) with no ticket for its rule -> WARN under the rule name (another rule's ticket does not own it)"; else fail "C101 (env) unowned -> $out"; fi
+c101_ticket 6 "To Do" 'guard-t3-thread-tools refuses under rule maintainer-inherit.'
+c101_row 'maintainer-inherit (session-db)' ''
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 an open ticket naming the rule owns (env) and (session-db) rows"; else fail "C101 (env) owned -> $out"; fi
+c101_row 'maintainer-inherit (other)' ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-token instance=- count=1'; then pass "C101 another ending is not cut and stays unowned"; else fail "C101 other ending -> $out"; fi
 mv "$t/mirror" "$t/mirror.gone"
 out="$(c101_run)"
 if grepq "$out" 'INFO C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 no ticket mirror -> INFO, ownership not judged"; else fail "C101 no mirror -> $out"; fi
@@ -3500,6 +3553,24 @@ out="$(c131_run)"
 if grepq "$out" 'FAIL C131-state-export: the export ends at event 5 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
+echo "== C23: a partial scan is WARN, and only a parallel run sets the budget =="
+t="$(mktemp -d -t c23p.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
+ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+# shellcheck disable=SC2016
+printf '%s\n' 'echo "${UNLANDED_BUDGET_SECS:-unset}" >> "$BUDGET_SEEN"' 'printf "PARTIAL 3 9\n"' > "$t/root/scripts/unlanded-work.sh"
+c23_partial() { env -u UNLANDED_BUDGET_SECS CLAUDE_DIR="$t/claude" HOME="$t/home" BUDGET_SEEN="$t/seen" DOCTOR_UNLANDED_DIR="$t/root" "$@" 2>&1 < /dev/null; }
+out="$(c23_partial bash "$DOC" --root "$t/root" --only C23 --no-color)"
+if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time, not judged healthy: looked at 3 of 9' && ! grepq "$out" 'OK   C23' && [ "$(cat "$t/seen")" = unset ]; then pass "C23 alone: no budget set, a PARTIAL answer -> WARN"; else fail "C23 partial -> seen=$(cat "$t/seen" 2>/dev/null); $(printf '%s' "$out" | grep C23)"; fi
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    : > "$t/seen"
+    out="$(c23_partial HIMMEL_DOCTOR_HEAVY_TIMEOUT=30 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color)"
+    if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time' && grep -qx 20 "$t/seen"; then pass "C23 in a full run gets two thirds of the bound"; else fail "C23 budget -> seen=$(cat "$t/seen"); $(printf '%s' "$out" | grep C23)"; fi
+else
+    echo "  SKIP: heavy budget — no timeout binary"
+fi
+rm -rf "$t"
+
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
 c13_src="$(sed -n '/^check_c13()/,/^}/p' "$DOC")"
 if grepq "$c13_src" 'emit INFO C13-plugin-hooks "served'; then fail "C13 still emits INFO for a stale pin"; else pass "C13 stale pin is not an INFO"; fi
@@ -3530,6 +3601,34 @@ out="$(c140_run "$t/bad.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
 out="$(c140_run "$t/crash.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+rm -rf "$t"
+
+echo "== C48: a RAM-disk /tmp warns above 50%, every other or unreadable type at 80% =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c48.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "x 100 0 0 ${C48_PCT}%% /tmp"\n' > "$t/df"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$C48_TYPE"\n[ -n "$C48_TYPE" ]\n' > "$t/stat"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$2"\nexit 1\n' > "$t/bsd-stat"
+chmod +x "$t/df" "$t/stat" "$t/bsd-stat"
+c48_row() {
+    out="$(C48_PCT="$2" C48_TYPE="$3" HIMMEL_DOCTOR_TMP_DF="$t/df" HIMMEL_DOCTOR_TMP_STAT="$t/${5:-stat}" HOME="$t/home" bash "$DOC" --only C48 --no-color 2>&1)"
+    if grepq "$out" -F "$4"; then pass "C48 $1"; else fail "C48 $1 -> $(printf '%s' "$out" | grep C48)"; fi
+}
+for type in tmpfs ramfs; do
+    c48_row "$type at 60% warns and says it uses memory" 60 "$type" "WARN C48-tmp-usage: /tmp is 60% full (warn above 50%); it is a RAM disk ($type), so these files use memory"
+done
+c48_row "RAM disk at 51% warns" 51 tmpfs "WARN C48-tmp-usage"
+c48_row "RAM disk at 50% is OK" 50 tmpfs "OK   C48-tmp-usage"
+c48_row "RAM disk at 40% is OK" 40 tmpfs "OK   C48-tmp-usage: /tmp is 40% full (warn above 50%); it is a RAM disk (tmpfs), so these files use memory"
+c48_row "disk at 60% is OK" 60 btrfs "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "disk at 80% warns" 80 btrfs "WARN C48-tmp-usage: /tmp is 80% full (warn at 80%)"
+c48_row "disk at 85% warns" 85 btrfs "WARN C48-tmp-usage"
+c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
+c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
+c48_row "BSD stat at 85% warns" 85 "" "WARN C48-tmp-usage" bsd-stat
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
