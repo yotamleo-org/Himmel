@@ -7,7 +7,7 @@
 # Nobody checks a Dependabot branch out, so review-round.sh judge-go (which needs
 # the branch in the working tree and a spent round cap) cannot record it. This
 # has ledger-append.sh append one `dependabot-go` row to the CR ledger; the
-# merge gate (review-merge-gate.sh) and ready-check row 4 read it for that head
+# merge gate (review-merge-gate.sh) reads it for that head
 # and that branch only. Refused, with the ledger untouched, unless ALL hold:
 #   1. the PR is open, its author is app/dependabot and its head is <head-sha>;
 #   2. every file the PR changes (renames' old names included, every page, the
