@@ -1470,9 +1470,8 @@ def lines_order():
                 held.setdefault(key, (line['id'], why))
     return len(lines), rank, held
 
-state_db = os.environ.get('HIMMEL_STATE_DB_DIR') or os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'db')
 use_lines, lines_note = False, ''
-if not os.environ.get('ND_FILL_ORDER') and os.path.exists(os.path.join(state_db, 'chief-order.json')):
+if not os.environ.get('ND_FILL_ORDER'):
     try:
         switched = lines_order()
         if switched:

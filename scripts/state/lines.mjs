@@ -1,6 +1,6 @@
 // Cutover appends line events directly. Later moves use `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
-import { showOrder, switchOrder } from './chief-order.mjs';
+import { pointerThere, showOrder, switchOrder } from './chief-order.mjs';
 import { StateDbError } from './db.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,7 +113,7 @@ export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
   if (verb === 'dispatch') {
     if (rest.length) usage();
-    console.log(JSON.stringify(showOrder({ onlySwitched: true })));
+    console.log(JSON.stringify(pointerThere(process.env) ? showOrder({ onlySwitched: true }) : null));
     return;
   }
   if (verb === 'show' || verb === 'cutover' || verb === 'rollback') {
