@@ -16,7 +16,7 @@
 #            NEVER command text: the transcript snippet, input_head and the refused command are not read out.
 #   verdict  real (friction.py true-positive), false (friction.py over-deny), unsorted (every other row, every
 #            launch and merge refusal: sorted by hand in the record)
-# Sources: friction.py's per-refusal scan of the transcripts of both lanes (hook, gate, classifier, prompts),
+# Sources: friction.py's per-refusal scan of the allowed recorded transcripts (hook, gate, classifier, prompts),
 # classifier-denials.jsonl, launch-refusals.jsonl rows with outcome refused, and front-matter-refusals.jsonl in
 # --bucket. A refusal found in two of them is ONE row: a classifier denial (same session, same reason tag, within
 # 120 s) in a transcript and in the denial log; a brief-lint launch refusal and the front-matter refusal of the same
@@ -27,9 +27,9 @@
 # front-matter-refusals.jsonl is no refusal (brief-lint creates it on the first one); a missing denial log or
 # launch record is unread. Exit 2 usage.
 #
-# --denials ~/.himmel/state/classifier-denials.jsonl (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals
-# ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket (handover_root, user_slug and the primary checkout name), --friction the
-# scripts/eval/friction/friction.py beside this repo's chief kit.
+# Defaults: --projects ~/.claude/projects (it must exist), --denials ~/.himmel/state/classifier-denials.jsonl
+# (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket
+# (handover_root, user_slug and the primary checkout name), --friction the scripts/eval/friction/friction.py beside this repo's chief kit.
 #
 # PLATFORM GUARD: the chief kit is Linux-only. Needs python3.
 set -uo pipefail
