@@ -16,7 +16,6 @@ unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS 
 . "$tree/scripts/lib/provenance.sh"
 # shellcheck disable=SC1091
 . "$tree/scripts/lib/qmd-bin.sh"
-# The recorder's tree is an archive without .git, and uninstall.sh stops when it cannot name its own checkout.
 [ -e "$tree/.git" ] || git -C "$tree" init -q || { echo "EVIDENCE-CLAIM fails: the tree cannot be made a checkout"; exit 1; }
 
 mkdir -p "$w/bin"
