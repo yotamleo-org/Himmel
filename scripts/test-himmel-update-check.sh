@@ -41,9 +41,20 @@ export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
-export CLAUDE_BIN="$TMP/not-installed"
+export CLAUDE_BIN="$TMP/not-installed" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
 export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
+REAL_NPM="$(command -v npm 2>/dev/null || true)"
+if [ -n "$REAL_NPM" ]; then
+    mkdir -p "$TMP/npm-shim" || exit 1
+    cat > "$TMP/npm-shim/npm" <<NPM || exit 1
+#!/bin/sh
+[ "\$1" = view ] && exit 1
+exec $(printf '%q' "$REAL_NPM") "\$@"
+NPM
+    chmod +x "$TMP/npm-shim/npm" || exit 1
+    export PATH="$TMP/npm-shim:$PATH"
+fi
 
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
@@ -129,6 +140,8 @@ make_repo_behind 0
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/27\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[27/27\\] cron runners (" "$out"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0

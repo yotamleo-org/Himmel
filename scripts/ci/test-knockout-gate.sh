@@ -307,10 +307,16 @@ new_repo
 w test-only.sh 'exit 0'
 commit ci-test-only
 ci_verdict ci-test-only 0 not-applicable
-if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"' "$ROOT/.github/workflows/knockout-gate.yml"; then
-    ok 'ci-workflow: the pull_request job runs knockout-ci.sh'
+WF="$ROOT/.github/workflows/knockout-gate.yml"
+if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$commit^..$commit"' "$WF" && grep -Eq '^  schedule:' "$WF"; then
+    ok 'ci-workflow: the nightly job runs knockout-ci.sh on each change'
 else
-    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh'
+    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh every night'
+fi
+if grep -Fq pull_request "$WF"; then
+    bad 'ci-workflow: knockout-gate.yml runs on pull requests'
+else
+    ok 'ci-workflow: no pull request waits for the gate'
 fi
 printf '%s cases; %s failed\n' "$rows" "$fails"
 [ "$fails" -eq 0 ]

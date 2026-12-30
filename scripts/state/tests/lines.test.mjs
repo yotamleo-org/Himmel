@@ -26,7 +26,7 @@ function sandbox() {
   const lines = (...args) => node('lines.mjs', ...args);
   const ok = (...args) => { const r = lines(...args); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const rows = (op) => JSON.parse(node('himmel-state.mjs', 'row', op, '{"type":"line"}').stdout);
-  const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'lead');
+  const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead');
   env.HANDOVER_DIR = path.join(root, 'handovers');
   env.USER_SLUG = 't';
   fs.mkdirSync(env.HANDOVER_DIR);
@@ -41,7 +41,7 @@ test('a sixth line can move to the front with or without a step back', () => {
   s.add('f');
   assert.deepEqual(front(s), ['f', 'e', 'd', 'c', 'b', 'a']);
   const last = s.rows('list').find((r) => r.body.what === 'a').id;
-  const printed = s.ok('shift', '--front', 'g', '--by', 't', '--why', 'asked', '--owner', 'lead', '--back', last);
+  const printed = s.ok('shift', '--front', 'g', '--by', 't', '--why', 'asked', '--owner', 'mcp:lead', '--back', last);
   assert.deepEqual(front(s), ['g', 'f', 'e', 'd', 'c', 'b']);
   assert.match(printed, /behind:\n {2}1\. l-[0-9]+ a/);
   const write = s.rows('log').at(-1);
@@ -57,7 +57,7 @@ test('the earlier order can be read back after a line is parked, and a state sen
   const id = s.rows('list').find((r) => r.body.what === 'b').id;
   const before = s.rows('log').at(-1).ts;
   s.ok('state', id, 'half built', '--by', 't', '--branch', 'feat/x');
-  s.ok('shift', '--park', id, '--by', 't', '--why', 'later', '--state', 'waits for a word');
+  s.ok('shift', '--park', id, '--by', 't', '--why', 'later', '--runs', 'word:operator', '--state', 'waits for a word');
   assert.deepEqual(front(s), ['a']);
   const row = s.rows('list').find((r) => r.id === id);
   assert.deepEqual([row.state, row.body.sentence, row.body.branch], ['parked', 'waits for a word', 'feat/x']);
@@ -131,10 +131,72 @@ test('two competing imports and the real feed leave one order and the independen
   assert.equal(s.rows('log').length, 2);
 });
 
+test('a helper thread id is taken as owner and after ended:', () => {
+  const s = sandbox(), id = 'thread:delegated-task:command%3Amcp%3Aabc-1';
+  s.ok('shift', '--front', 'Bind', '--by', 't', '--why', 'asked', '--owner', id);
+  const [line] = s.rows('list');
+  s.ok('shift', '--behind', line.id, '--by', 't', '--why', 'later', '--runs', `ended:${id}`);
+  assert.deepEqual([s.rows('list')[0].owner, s.rows('list')[0].body.runs], [id, `ended:${id}`]);
+});
+
+test('the command still answers when it is run through a symlinked path', () => {
+  const s = sandbox();
+  const link = path.join(s.root, 'linked');
+  fs.symlinkSync(STATE, link);
+  const r = spawnSync(process.execPath, [path.join(link, 'lines.mjs'), 'dispatch'], { env: s.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'null\n');
+});
+
 test('a line command without a writer or a reason writes nothing', () => {
   const s = sandbox();
   for (const args of [['shift', '--front', 'a', '--why', 'w', '--owner', 'o'], ['shift', '--front', 'a', '--by', 't', '--owner', 'o'], ['shift', '--front', 'a', '--by', 't', '--why', 'w'], ['state', 'l-1', 'x']]) {
     assert.equal(s.lines(...args).status, 2, args.join(' '));
   }
   assert.deepEqual(s.rows('list'), []);
+});
+
+test('the dispatcher ranks and holds by the lines only while the database owns the order', () => {
+  const s = sandbox();
+  const lists = path.join(s.root, 'lists'), mirror = path.join(s.root, 'mirror'), repo = path.join(s.root, 'git');
+  for (const dir of [lists, mirror, repo]) fs.mkdirSync(dir, { mode: 0o700 });
+  for (const n of [1, 2]) {
+    fs.writeFileSync(path.join(mirror, `PROJ-${n}.md`), `---\nkey: "PROJ-${n}"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# PROJ-${n}: invented\n\n## Description\n\nEdit f${n}.txt.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n`);
+  }
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env: s.env }).status, 0);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  const stub = (name, body) => {
+    const file = path.join(s.root, name);
+    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    return file;
+  };
+  fs.writeFileSync(path.join(lists, 'work-import.json'), '{"order":"order.md","needs":"needs.md"}');
+  fs.writeFileSync(path.join(lists, 'order.md'), '### In front\n| What | Tickets |\n|---|---|\n| Bind | PROJ-1 |\n| Print | PROJ-2 |\n\n### Behind\n| What |\n|---|\n| File |\n');
+  fs.writeFileSync(`${mirror}.versions.tsv`, 'v1.0.1\tfalse\t\n');
+  const fleet = path.join(s.root, 'fleet.json');
+  fs.writeFileSync(fleet, '{"schema":1,"workers":[]}\n');
+  const env = {
+    ...s.env,
+    NEXT_DISPATCH_JIRA_CLI: stub('jira.js', "const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);"),
+    NEXT_DISPATCH_GH_CMD: stub('gh','case "$1 $2" in "pr list") exit 0 ;; esac\nexit 64'),
+    NEXT_DISPATCH_CLASSIFY_CMD: stub('classify', 'for k in "$@"; do printf \'%s\\tLOCAL-NATIVE\\tstub\\n\' "$k"; done'),
+    NEXT_DISPATCH_GIT_DIR: repo, NEXT_DISPATCH_MAIN_REF: 'main', NEXT_DISPATCH_MIRROR: mirror, NEXT_DISPATCH_PR_SNAPSHOT: 'off',
+    NEXT_DISPATCH_BODY_CACHE: 'off', HIMMEL_CORE_CHECK_BATCH: 'off', TICKET_STATUS_STATE_DIR: path.join(s.root, 'none'),
+  };
+  const listed = (want) => {
+    const r = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/next-dispatchable.sh'), '--classify', '--workers-from', fleet, '--owners', 'PROJ-999', '--mirror', mirror], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const keys = [...r.stdout.matchAll(/^LOCAL\??\s+(PROJ-[0-9]+)/gm)].map((m) => m[1]);
+    assert.deepEqual(keys, want, `${r.stdout}\n${r.stderr}`);
+  };
+  s.ok('cutover', lists, '--by', 'first', '--owner', 'desk');
+  const [bind, print] = JSON.parse(s.ok('show'));
+  s.ok('shift', '--front', print.id, '--by', 'first', '--why', 'asked');
+  listed(['PROJ-2', 'PROJ-1']);
+  s.ok('state', bind.id, 'held', '--by', 'first', '--runs', 'word:operator');
+  listed(['PROJ-2']);
+  s.ok('rollback', lists, '--by', 'first');
+  assert.equal(s.ok('dispatch').trim(), 'null');
+  listed(['PROJ-1', 'PROJ-2']);
 });
