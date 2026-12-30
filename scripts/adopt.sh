@@ -780,6 +780,10 @@ commit_install() {
   local branch f ans
   branch="$(git -C "$TARGET" symbolic-ref --short -q HEAD || true)"
   case "$branch" in main|master) ;; *) return 0 ;; esac
+  if [[ ${#COPY_REFUSED[@]} -gt 0 ]]; then
+    echo "  the install is not committed: some files could not be replaced (listed below)."
+    return 0
+  fi
   if [[ -n "$USER_EDITED" ]]; then
     echo "  $USER_EDITED already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
     echo "  Move your edits to a work branch, then re-run on $branch: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
@@ -1740,6 +1744,7 @@ do_core() {
   [[ $SKIP_HOOKS -eq 0 && -e "$TARGET/.git" ]] && GIVEN_ITEMS+=(pre-commit-hooks)
   install_plugins
   if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
+  if [[ "$SCOPE" == "project" ]]; then save_install_marker .claude/settings.json; fi
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
   note_unrefreshed_opt_ins
