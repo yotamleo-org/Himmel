@@ -50,4 +50,5 @@ fence 0
 fence 7
 [ "$rc" -eq 2 ] || fail "lesson hook with a fence ending 7: exit $rc"
 
-echo "EVIDENCE-CLAIM holds: 17 checks refuse by name, ordinary passes go through, the lesson hook answers 2"
+echo "17 checks refuse by name, ordinary passes go through, the lesson hook answers 2"
+echo "EVIDENCE-CLAIM holds"
