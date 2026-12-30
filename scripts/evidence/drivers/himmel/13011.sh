@@ -14,7 +14,7 @@ for tool in go node git jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
 w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+trap 'rm -rf "$w" 2>/dev/null' EXIT
 bad=""
 
 run() {
