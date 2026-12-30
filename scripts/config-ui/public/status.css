@@ -55,7 +55,7 @@
 .w21-back{border-style:dashed}
 
 /* the board: the workflow runs left to right in the header and is the filter */
-.w21-breakdown .w21-scroll,.w21-ticket .w21-scroll{overflow-x:auto}
+.w21-breakdown .w21-scroll,.w21-ticket .w21-scroll{overflow-x:auto;position:relative}
 .w21-grid{display:grid;grid-template-columns:minmax(136px,1.35fr) repeat(var(--cols,7),minmax(76px,1fr));min-width:684px;padding:6px 12px 6px 0}
 .w21-gb{margin:0 2px;padding:6px 8px 5px;border-bottom:1px solid var(--line-2);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .w21-gb-none{border:0}

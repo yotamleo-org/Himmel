@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for check-marketplace-source-hermetic.sh. Drives the guard with
-# fixture settings-template.json files via its env-override seam.
-#
-# Platform guard: pure jq + POSIX shell, bash 3.2+.
+# Smoke test for check-marketplace-source-hermetic.sh using fixture settings-template.json files.
 set -euo pipefail
 HERE="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUARD="$HERE/check-marketplace-source-hermetic.sh"
@@ -595,7 +592,6 @@ if ! run_guard "$tmp/tmpl.json" >/dev/null 2>&1; then
 fi
 echo "ok: url-sourced marketplace passes"
 
-# whose url is NOT https:// (e.g. ssh:// or a bare git@ scp-style remote)
 cat > "$tmp/tmpl.json" <<'JSON'
 {
   "enabledPlugins": {
@@ -696,5 +692,57 @@ case "$out" in
   *) ;;
 esac
 echo "ok: real settings-template.json never flags obsidian@obsidian-skills (disabled, not on-demand — never installed)"
+
+write_marketplace "$tmp/mkt_once" '
+    {"name": "p1", "source": "./plugins/p1"},
+    {"name": "p2", "source": "./plugins/p2"}
+'
+cat > "$tmp/tmpl_once.json" <<JSON
+{
+  "enabledPlugins": {
+    "p1@shared": true,
+    "p2@shared": true,
+    "p3@shared": true
+  },
+  "extraKnownMarketplaces": {
+    "shared": {"source": {"source": "directory", "path": "$tmp/mkt_once"}}
+  }
+}
+JSON
+mkdir -p "$tmp/jqspy"
+REAL_JQ="$(command -v jq)"
+printf '#!/usr/bin/env bash\ncase "$*" in *"%s/.claude-plugin/marketplace.json"*) echo x >> "%s/jq-mkt.hits" ;; esac\nexec "%s" "$@"\n' "$tmp/mkt_once" "$tmp" "$REAL_JQ" > "$tmp/jqspy/jq"
+chmod +x "$tmp/jqspy/jq"
+rm -f "$tmp/jq-mkt.hits"
+if ! PATH="$tmp/jqspy:$PATH" run_guard "$tmp/tmpl_once.json" >/dev/null 2>&1; then
+  echo "FAIL: clean shared marketplace failed with 3 plugins"; exit 1
+fi
+hits="$(wc -l < "$tmp/jq-mkt.hits" 2>/dev/null | tr -d '[:space:]')"
+if [ "$hits" != "2" ]; then
+  echo "FAIL: expected shared clean marketplace to be read once (2 jq calls: array check + extract), got $hits"; exit 1
+fi
+echo "ok: clean directory marketplace read once across multiple plugins"
+
+write_marketplace "$tmp/mkt_ok"$'\n'"two" '
+    {"name": "evil", "source": {"source": "github", "repo": "owner/evil"}}
+'
+cat > "$tmp/tmpl_break.json" <<JSON
+{
+  "enabledPlugins": {
+    "a@first": true,
+    "b@second": true
+  },
+  "extraKnownMarketplaces": {
+    "first": {"source": {"source": "directory", "path": "$tmp/mkt_ok"}},
+    "second": {"source": {"source": "directory", "path": "$tmp/mkt_ok\ntwo"}}
+  }
+}
+JSON
+rc=0; out="$(run_guard "$tmp/tmpl_break.json" 2>&1)" || rc=$?
+case "$rc:$out" in
+  1:*b@second*) ;;
+  *) echo "FAIL: a path with a line break was taken as checked because one of its lines was: rc=$rc out=$out"; exit 1 ;;
+esac
+echo "ok: a path with a line break is compared as a whole and checked"
 
 echo "ALL PASS"

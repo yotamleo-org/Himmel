@@ -17,6 +17,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
 STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home" "$TMP/runner" "$TMP/handover"
 export HOME="$TMP/home"
+unset HIMMEL_CONFIG_DIR DOCTORCAD_WORKTREE_PRUNE
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/notify"; chmod +x "$STUB/notify"
 cat >"$STUB/crontab" <<EOF
 #!/usr/bin/env bash
@@ -39,6 +40,8 @@ printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/root/scripts/state" && printf 'echo yes\n' >"$TMP/root/scripts/state/state-feed-cadence.sh"
+export STATE_FEED_DIGEST="$STUB/digest.ts"
+printf 'console.log("digest", process.argv[2]);\n' >"$STATE_FEED_DIGEST"
 unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC STUB_PRCACHE_RC STUB_PRUNE_RC STUB_PLAN_CHECK_RC STUB_PLAN_REFRESH_RC STUB_CHECKS_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
@@ -47,7 +50,12 @@ cat >"$STUB/worktree" <<EOF
 echo "\$*" >>"$TMP/worktree.calls"
 case "\$1" in
     pr-cache) [ "\${STUB_PRCACHE_RC:-0}" = 0 ] || exit "\$STUB_PRCACHE_RC"; echo '{"prs":[]}' ;;
-    prune) exit "\${STUB_PRUNE_RC:-0}" ;;
+    prune) if [ "\${STUB_PRUNE_LOCKED:-0}" = 1 ]; then
+               echo "clean-garden: another prune holds the lock — skipped"
+               exit 0
+           fi
+           echo "clean-garden: prune summary — \${STUB_REMOVED:-0} pruned, \${STUB_PARTIAL:-0} partial, 1 skipped, 0 failed"
+           exit "\${STUB_PRUNE_RC:-0}" ;;
 esac
 EOF
 cat >"$STUB/plan-index" <<EOF
@@ -91,7 +99,10 @@ check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] &
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
+check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+STATE_FEED_WORK_DIR="$TMP/bucket/specs/status/" bash "$CAD" run --repo "$TMP" >"$TMP/slash.out" 2>&1
+check "a trailing slash still sends the bucket to the digest" 'grep -Fxq "digest $TMP/bucket" "$TMP/slash.out"'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'
 
@@ -181,12 +192,42 @@ STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
 rm -f "$STATE_FEED_MIGRATE_SWITCH"
 
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+git init -q -b main "$TMP" || exit 1
+git -C "$TMP" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m start || exit 1
+export HIMMEL_WORKTREE_ALARM=2 HIMMEL_CONFIG_DIR="$TMP/home/.himmel"
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
 check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'
 check "run-hourly refreshes the plan index when the check reads stale" 'grep -q "^--refresh --plan-dir $TMP/plan " "$TMP/plan.calls"'
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
 check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep -q "^pr-cache" "$TMP/worktree.calls" && grep -q "^prune " "$TMP/worktree.calls" && ! grep -q "^--refresh" "$TMP/plan.calls"'
+hour() { bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hour.out" 2>&1; rc=$?; }
+grow() { git -C "$TMP" worktree add -q --detach "$TMP/unusual place/$1" main || exit 1; }
+grow one; hour
+check "growth below the alarm passes" '[ "$rc" = 0 ]'
+grow two; hour
+check "the primary checkout does not count towards growth above the alarm" '[ "$rc" = 0 ]'
+git init -q -b main "$TMP/other-repo" || exit 1
+git -C "$TMP/other-repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m start || exit 1
+for name in a b c d; do
+    git -C "$TMP/other-repo" worktree add -q --detach "$TMP/other-$name" main || exit 1
+done
+bash "$CAD" run-hourly --repo "$TMP/other-repo" >"$TMP/other.out" 2>&1; rc=$?
+check "a different repository starts with its own count" '[ "$rc" = 0 ]'
+grow three; CADENCE_ALERT_SEND_CMD="$STUB/notify-log" hour
+check "growth elsewhere above the alarm with no removal fails and alerts" '[ "$rc" = 1 ] && grep -q "worktrees grew from 2 to 3" "$TMP/hour.out" && grep -q "worktree count grew" "$CADENCE_ALERT_FILE"'
+check "the growth alert uses the monitoring kind" 'grep -q "^cadence:state-chores state-chores-pile: " "$TMP/sent.log"'
+hour
+check "an unchanged count passes after a growth alert" '[ "$rc" = 0 ]'
+grow four; STUB_PRUNE_LOCKED=1 hour
+check "growth while another prune holds the lock passes" '[ "$rc" = 0 ] && grep -q "another prune holds the lock" "$TMP/hour.out"'
+hour
+check "the skipped prune left the previous count intact" '[ "$rc" = 1 ] && grep -q "worktrees grew from 3 to 4" "$TMP/hour.out"'
+grow five; STUB_REMOVED=1 hour
+check "growth with a removal passes" '[ "$rc" = 0 ]'
+grow six; STUB_PARTIAL=1 hour
+check "a removed checkout with its branch left behind counts as a removal" '[ "$rc" = 0 ]'
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
@@ -197,6 +238,21 @@ STUB_PRUNE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing prune exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "the hourly state chores failed" "$CADENCE_ALERT_FILE"'
 STUB_PLAN_REFRESH_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
+: >"$TMP/worktree.calls"; : >"$TMP/work.calls"
+STUB_WORK_RC=1 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/no-inventory.out" 2>&1; rc=$?
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "inventory runs even with a warm cache and failure stops the prune" '[ "$rc" = 1 ] && grep -Fq " $TMP $TMP/state/wt-prs" "$TMP/work.calls" && [ "$prune_match" = 1 ]'
+rm -f "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"; : >"$TMP/work.calls"
+DOCTORCAD_WORKTREE_PRUNE=off bash "$CAD" run-hourly --repo "$TMP" >"$TMP/off.out" 2>&1; rc=$?
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "DOCTORCAD_WORKTREE_PRUNE=off stops the hourly worktree clean-up, not the inventory" '[ "$rc" = 0 ] && [ "$prune_match" = 1 ] && [ -s "$TMP/work.calls" ] && grep -q "clean-up is off" "$TMP/off.out"'
+mkdir -p "$HOME/.himmel"
+printf '%s\n' '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}' >"$HOME/.himmel/config.json"
+: >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
+bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "the config switch stops the clean-up with no env set, and the plan index still refreshes" '[ "$rc" = 0 ] && [ "$prune_match" = 1 ] && grep -q "^--refresh " "$TMP/plan.calls"'
+rm -f "$HOME/.himmel/config.json"
 STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
 check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
@@ -218,7 +274,7 @@ bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
 check "disarm with a mistyped flag exits 1 and keeps the entry" '[ "$rc" = 1 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 cp "$TMP/tab" "$TMP/tab.live"; sed 's/^/#/' "$TMP/tab.live" >"$TMP/tab"
 bash "$CAD" status >"$TMP/st3.out" 2>&1
-check "a commented-out entry reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st3.out"'
+check "a commented-out entry reads paused" 'grep -q "^paused     HIMMEL-StateFeed" "$TMP/st3.out"'
 cp "$TMP/tab.live" "$TMP/tab"
 STATE_FEED_ROOT="$TMP/empty" bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
 check "arm from a root without the script exits 2 and leaves the entry alone" '[ "$rc" = 2 ] && [ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ]'
@@ -228,6 +284,24 @@ printf 'echo "Usage: state-feed-cadence.sh <run|arm>" >&2\nexit 1\n' >"$TMP/oldr
 cp "$TMP/tab" "$TMP/tab.before"
 STATE_FEED_ROOT="$TMP/oldroot" bash "$CAD" arm --force >"$TMP/old.out" 2>&1; rc=$?
 check "arm refuses a checkout whose script does not know run-checks" '[ "$rc" = 2 ] && grep -q "does not know run-checks" "$TMP/old.out" && cmp -s "$TMP/tab" "$TMP/tab.before"'
+sed '/# HIMMEL-StateChores/s/^/#2520# /' "$TMP/tab" >"$TMP/tab.paused"; cp "$TMP/tab.paused" "$TMP/tab"
+bash "$CAD" arm --force >"$TMP/paused.out" 2>&1; rc=$?
+check "arm --force leaves a paused job paused" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-StateChores" "$TMP/tab")" = 1 ] && grep -q "^#2520# .*# HIMMEL-StateChores" "$TMP/tab" && grep -q "HIMMEL-StateChores is paused" "$TMP/paused.out"'
+bash "$CAD" status >"$TMP/st4.out" 2>&1
+check "status says paused" 'grep -q "^paused     HIMMEL-StateChores" "$TMP/st4.out"'
+cp "$TMP/tab" "$TMP/tab.kept"
+sed '/# HIMMEL-StateChores/s/$/ off during maintenance/' "$TMP/tab.kept" >"$TMP/tab"; cp "$TMP/tab" "$TMP/tab.noted"
+bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
+bash "$CAD" status >"$TMP/st7.out" 2>&1
+check "a paused entry with a note after its marker stays paused" '[ "$rc" = 0 ] && grep -q "^paused     HIMMEL-StateChores" "$TMP/st7.out" && [ "$(grep -F "# HIMMEL-StateChores" "$TMP/tab")" = "$(grep -F "# HIMMEL-StateChores" "$TMP/tab.noted")" ]'
+{ grep -v "HIMMEL-StateChores" "$TMP/tab.kept"; echo "# HIMMEL-StateChores runs hourly";echo "# Hourly chores use the marker # HIMMEL-StateChores"; } >"$TMP/tab"
+bash "$CAD" status >"$TMP/st5.out" 2>&1
+check "a plain comment naming a job does not read paused" 'grep -q "^not armed  HIMMEL-StateChores" "$TMP/st5.out"'
+cp "$TMP/tab.kept" "$TMP/tab"
+{ grep -v "HIMMEL-StateChores" "$TMP/tab.kept"; echo '#0~10 * * * * "runner" # HIMMEL-StateChores'; } >"$TMP/tab"
+bash "$CAD" status >"$TMP/st6.out" 2>&1
+check "a paused entry with a random minute range reads paused" 'grep -q "^paused     HIMMEL-StateChores" "$TMP/st6.out"'
+cp "$TMP/tab.kept" "$TMP/tab"
 bash "$CAD" disarm --dry-run >/dev/null 2>&1; rc=$?
 check "disarm --dry-run keeps the entry" '[ "$rc" = 0 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?

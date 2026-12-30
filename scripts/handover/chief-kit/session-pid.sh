@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/session-pid.sh - sourced library: the one pid proof
 # and the one session-id reader of the handover kit.
-# Platform guard: Linux bash 3.2+ (depends on /proc, same guard as
-# close-wrapped-worker.sh, which wraps the pid proof).
+# Platform guard: bash 3.2+; the start time comes from proc_start (scripts/lib/proc-query.sh).
 #
 #   pid_proven_by_id <pid> <newline-separated ids> <config dir> [<sessions dir>]
 #       rc 0 when sessions/<pid>.json under the config dir names one of the ids and its
@@ -15,7 +14,21 @@
 #       id is dropped, never returned. rc 1 when the doc is unreadable or has no
 #       front matter, else 0 (no ids is an empty output, rc 0).
 
+# shellcheck source=scripts/lib/proc-query.sh
+. "${BASH_SOURCE[0]%/*}/../../lib/proc-query.sh" || return 1
+
 proc_start_time() { sed -E 's/^.*\) //' "$1" | awk '{print $20}'; }
+
+_sp_proc_start() {
+    local pid="$1" root="${2:-/proc}" st
+    if [ "$root" = /proc ] && ! proc_has_procfs; then
+        proc_start "$pid"
+        return
+    fi
+    [ -r "$root/$pid/stat" ] || return 1
+    st=$(proc_start_time "$root/$pid/stat")
+    [ -n "$st" ] && printf '%s\n' "$st"
+}
 
 pid_proven_by_id() {
     local pid="$1" ids="${2-}" cfg="${3-}" sdir="${4-}" proc="${CLAUDE_SESSIONS_PROC:-/proc}" f rec sid ps st
@@ -24,9 +37,10 @@ pid_proven_by_id() {
     [ -r "$f" ] || return 1
     rec=$(jq -r '[.sessionId // "", (.procStart // "" | tostring)] | join(" ")' "$f") || return 1
     sid="${rec%% *}"; ps="${rec#* }"
-    [ -n "$sid" ] && [ -n "$ps" ] && [ -r "$proc/$pid/stat" ] || return 1
+    [ -n "$sid" ] && [ -n "$ps" ] || return 1
     grep -qxF -- "$sid" <<< "$ids" || return 1
-    st=$(proc_start_time "$proc/$pid/stat")
+    st=$(_sp_proc_start "$pid" "$proc") || return 1
+    if [ "$proc" = /proc ] && ! proc_has_procfs; then ps=$(_proc_trim "$ps" | tr -s ' ' '_'); fi
     [ "$st" = "$ps" ]
 }
 

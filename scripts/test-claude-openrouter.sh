@@ -175,7 +175,7 @@ for pair in \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
-  "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
+  "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000" \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
   grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: child env missing $pair"; FAILS=$((FAILS+1)); }
 done
@@ -203,7 +203,7 @@ setup; KEY="or-test-123"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "model pin is a Claude 1M tier" 0
 grep -qE "ANTHROPIC_MODEL=anthropic/claude" "$WORK/child-env.txt" || { echo "FAIL: model is not a Claude slug"; FAILS=$((FAILS+1)); }
-grep -qF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" "$WORK/child-env.txt" || { echo "FAIL: context window is not the 1M tier"; FAILS=$((FAILS+1)); }
+grep -qF "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000" "$WORK/child-env.txt" || { echo "FAIL: context window is not the 1M tier"; FAILS=$((FAILS+1)); }
 
 grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
 setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}'
@@ -487,7 +487,7 @@ for line in \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
   'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' \
-  "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
+  "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000" \
   "CLAUDE_CODE_AUTO_MODE_SERVER=0"; do
   check "print-env prints $line" grep -qxF "$line" "$WORK/stdout.txt"
 done
@@ -545,14 +545,14 @@ write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 write_catalog "$WORK/catalog.json"; export CLAUDE_OPENROUTER_CATALOG="$WORK/catalog.json"
 OPENROUTER_MODEL=openai/gpt-x t "non-Anthropic openai slug launches" 0
 check "openai main model reaches the child" has_env "ANTHROPIC_MODEL=openai/gpt-x"
-check "window derives from the catalog context_window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
+check "window derives from the catalog context_window" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=400000"
 for tier in HAIKU SONNET OPUS; do
   check "$tier tier defaults to the non-Anthropic main model" has_env "ANTHROPIC_DEFAULT_${tier}_MODEL=openai/gpt-x"
 done
 check "no Anthropic thinking extra-body reaches an openai model" no_env CLAUDE_CODE_EXTRA_BODY
 
 OPENROUTER_MODEL=google/gemini-y t "non-Anthropic google slug launches" 0
-check "google window derives from the catalog" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"
+check "google window derives from the catalog" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000"
 check "google tiers default to the main model" has_env "ANTHROPIC_DEFAULT_SONNET_MODEL=google/gemini-y"
 check "no thinking extra-body reaches a google model" no_env CLAUDE_CODE_EXTRA_BODY
 
@@ -560,7 +560,7 @@ OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "a
 check "explicit tier is kept" has_env "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5"
 check "unset tiers still follow the main model" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=openai/gpt-x"
 check "mixed vendors send no thinking extra-body" no_env CLAUDE_CODE_EXTRA_BODY
-check "mixed vendors compact at the smallest known window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
+check "mixed vendors state the smallest known window" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=400000"
 
 export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":4096}}'
 OPENROUTER_MODEL=openai/gpt-x t "caller thinking extra-body with an openai model launches" 0
@@ -573,7 +573,7 @@ unset CLAUDE_CODE_EXTRA_BODY
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 t "Anthropic main keeps the thinking extra-body" 0
 check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
-check "Anthropic window stays the 1M lane window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000"
+check "Anthropic window stays the 1M lane window" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000"
 check "Anthropic subagent tiers keep their own defaults" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5"
 
 ADAPTIVE='CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
@@ -627,13 +627,13 @@ OPENROUTER_MODEL=openai/no-window t "a non-Anthropic slug without a context_wind
 grep -q "no context_window" "$WORK/out.txt" || { echo "FAIL: missing context_window not named"; FAILS=$((FAILS+1)); }
 
 OPENROUTER_MODEL=openai/gpt-x OPENROUTER_CONTEXT_WINDOW=123456 t "context window env override launches" 0
-check "env override wins over the catalog window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=123456"
+check "env override wins over the catalog window" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=123456"
 OPENROUTER_MODEL=openai/gpt-x OPENROUTER_CONTEXT_WINDOW=lots t "non-numeric context window refuses" 2
 
 mkdir -p "$FAKEHOME/.himmel"
 printf '{"openrouter":{"models":[{"slug":"mistral/m-1","context_window":128000},"mistral/m-2"]}}' > "$FAKEHOME/.himmel/config.json"
 OPENROUTER_MODEL=mistral/m-1 t "a slug listed in the himmel config launches" 0
-check "config context_window feeds the compact window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=128000"
+check "config context_window feeds the stated window" has_env "CLAUDE_CODE_MAX_CONTEXT_TOKENS=128000"
 OPENROUTER_MODEL=mistral/m-2 t "a config slug without a window refuses" 2
 printf '{not json' > "$FAKEHOME/.himmel/config.json"
 OPENROUTER_MODEL=openai/gpt-x t "an unreadable himmel config refuses fail-closed" 2
@@ -644,7 +644,7 @@ printf '{not json' > "$WORK/bad-lanes.json"
 CLAUDE_OPENROUTER_LANES="$WORK/bad-lanes.json" t "an unreadable lane registry refuses fail-closed" 2
 
 pe "print-env shows the derived window and no thinking for openai" 0 OPENROUTER_NO_SEED=1 OPENROUTER_MODEL=openai/no-window OPENROUTER_CONTEXT_WINDOW=64000
-check "print-env prints the override window" grep -qxF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=64000" "$WORK/stdout.txt"
+check "print-env prints the override window" grep -qxF "CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000" "$WORK/stdout.txt"
 check "print-env prints no extra-body line for openai" test -z "$(grep '^CLAUDE_CODE_EXTRA_BODY=' "$WORK/stdout.txt")"
 unset CLAUDE_OPENROUTER_CATALOG
 

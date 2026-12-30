@@ -104,6 +104,32 @@ absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.c
 exists "a dir a unit under XDG_CONFIG_HOME names survives" "$DK/session.xdg/sub"
 exists "a dir a unit under .local/share/systemd/user names survives" "$DK/session.share/sub"
 
+echo "== a unit under XDG_DATA_HOME names its dir =="
+mkdir -p "$DK/session.xdgd/sub" "$DK/session.xdgd2/sub" "$DK/session.ctl3/sub" "$T/xdgdata/systemd/user/himmel-d.service.d"
+for n in xdgd xdgd2 ctl3; do printf 'x\n' > "$DK/session.$n/sub/f"; done
+printf '[Service]\nWorkingDirectory=%s/session.xdgd\n' "$DK" > "$T/xdgdata/systemd/user/himmel-d.service"
+printf '[Service]\nEnvironment=TMPDIR=%s/session.xdgd2\n' "$DK" > "$T/xdgdata/systemd/user/himmel-d.service.d/10-tmp.conf"
+old "$DK"
+XDG_DATA_HOME="$T/xdgdata" reap >/dev/null
+check "the XDG_DATA_HOME run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl3"
+exists "a dir a .service under XDG_DATA_HOME names survives" "$DK/session.xdgd/sub"
+exists "a dir a drop-in under XDG_DATA_HOME names survives" "$DK/session.xdgd2/sub"
+
+echo "== a .local/share drop-in is read when XDG_DATA_HOME points elsewhere or equals it =="
+mkdir -p "$DK/session.dd/sub" "$DK/session.ctl4/sub" "$H/.local/share/systemd/user/himmel-s.service.d"
+for n in dd ctl4; do printf 'x\n' > "$DK/session.$n/sub/f"; done
+printf '[Service]\nEnvironment=TMPDIR=%s/session.dd\n' "$DK" > "$H/.local/share/systemd/user/himmel-s.service.d/10-tmp.conf"
+old "$DK"
+XDG_DATA_HOME="$T/xdgdata" reap >/dev/null
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl4"
+exists "a .local/share drop-in survives when XDG_DATA_HOME is elsewhere" "$DK/session.dd/sub"
+mkdir -p "$DK/session.ctl5/sub"; printf 'x\n' > "$DK/session.ctl5/sub/f"; old "$DK"
+XDG_DATA_HOME="$H/.local/share" reap >/dev/null
+check "the XDG_DATA_HOME equal to .local/share run exits 0" "$?" 0
+absent "its unreferenced control dir is reaped, so the sweep ran" "$DK/session.ctl5"
+exists "a .local/share drop-in survives when XDG_DATA_HOME equals it" "$DK/session.dd/sub"
+
 echo "== a temp root reached through a symlink is swept =="
 mkdir -p "$T/real-root/session.lnk"; printf 'x\n' > "$T/real-root/session.lnk/f"; old "$T/real-root"
 ln -s "$T/real-root" "$T/link-root"

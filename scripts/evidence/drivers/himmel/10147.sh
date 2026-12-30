@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The adopt and uninstall sequence tests no longer read the operator's own policy config, so an operator who has the Telegram bridge and the luna cadence switched on still sees the sequences pass.
 # not-shown: A CI runner (it has no operator config), the macOS run and the other eight sequences, which the suite's own run covers.
-# mutate: scripts/tests/testlib-adopt-sequences.sh:184
+# mutate: scripts/tests/testlib-adopt-sequences.sh::export PATH="$X/bin"
 # billed-exempt: hermetic Check 25 driver; runs the adopt sequence fixture environment with no model call
 set -uo pipefail
 

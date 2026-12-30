@@ -69,3 +69,8 @@ test("a closed row that says part does not beat an open row that does not", () =
     row("2", "running", ["K1"]), row("3", "open", ["K2"]), row("4", "waiting", ["K3"], { waits: "a turn" }),
   ])).toEqual({ K1: "working", K2: "nobody", K3: "waits" });
 });
+
+test("a piece takes the ticket of a row that names exactly one ticket, and of no row that names several", () => {
+  const got = of([piece("PROJ-8"), piece("PROJ-9"), piece("L1"), piece("L2"), piece("L3"), row("1", "open", ["PROJ-9", "L1"]), row("2", "open", ["PROJ-8", "PROJ-9", "L2"])]).pieces;
+  expect(Object.fromEntries(got.map((p) => [p.key, p.ticket]))).toEqual({ "PROJ-8": "PROJ-8", "PROJ-9": "PROJ-9", L1: "PROJ-9", L2: null, L3: null });
+});

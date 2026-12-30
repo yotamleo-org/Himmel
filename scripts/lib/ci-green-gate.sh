@@ -49,10 +49,10 @@ _CIG_KEYED='(.id|type)=="number" and (.check_suite.id|type)=="number" and (.app.
 
 _cig_pages() {
     local label="$1" path="$2" shape="$3" p=1 page meta n tc
-    _CIG_PAGES=""; _CIG_TOTAL=0; _CIG_WHY=""; _CIG_NPAGES=1
+    _CIG_PAGES=""; _CIG_TOTAL=0; _CIG_WHY=""; _CIG_NPAGES=1; _CIG_PAUSED=0
     while :; do
         _CIG_NPAGES=$p
-        page=$(gh api "$path&page=$p" 2>/dev/null) || { _CIG_WHY="$label page $p query failed"; return 1; }
+        page=$(gh api "$path&page=$p" 2>/dev/null) || { [ $? -ne 75 ] || _CIG_PAUSED=1; _CIG_WHY="$label page $p query failed"; return 1; }
         meta=$(printf '%s' "$page" | jq -r "$shape" 2>/dev/null || true)
         n=${meta%% *}; tc=${meta#* }
         case "$n" in ''|*[!0-9]*) _CIG_WHY="$label page $p parse failed"; return 1 ;; esac
@@ -69,7 +69,10 @@ _cig_pages() {
 }
 
 _cig_fail() {
-    if [ "$1" -gt 1 ]; then
+    if [ "${_CIG_PAUSED:-0}" = 1 ]; then
+        echo "BLOCK: PR #$2 head $3: GitHub reads are paused to save quota ($4) — nothing was judged. Retry after the reset, or bypass: CI_MERGE_GATE_OK=1."
+        _CIG_RC=2
+    elif [ "$1" -gt 1 ]; then
         echo "BLOCK: PR #$2 head $3: CI read incomplete ($4) — cannot certify CI green. Retry, or bypass: CI_MERGE_GATE_OK=1."
         _CIG_RC=2
     else

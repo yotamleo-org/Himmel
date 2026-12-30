@@ -53,7 +53,7 @@ plant() {
     for x in cr-scores doc-freshness-advisory known-findings ledger-append orphan-check panel-first-pass pr-check-context pr-check-env write-verdicts; do
         kept+=("Bash(bash $P/scripts/cr/$x.sh:*)")
     done
-    kept+=("Bash(bash $P/scripts/cr/pr-check-step0.sh)" "Bash(bash $P/scripts/handover/arm-resume.sh:*)"
+    kept+=("Bash(bash $P/scripts/cr/pr-check-step0.sh)"
         "Bash(node $P/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs:*)" "Edit(/$P/.claude/worktrees/**)" "Edit(/$HO/**)"
         "ListAgents" "SendMessage" "mcp__plugin_qmd_qmd__get" "mcp__plugin_qmd_qmd__multi_get" "mcp__plugin_qmd_qmd__query" "mcp__plugin_qmd_qmd__status")
     KEPT_JSON="$(printf '%s\n' "${kept[@]}" | jq -R . | jq -s .)"
@@ -113,7 +113,7 @@ done
 gone "I1 ~/.agents/skills/find-skills is gone" "$H/.agents/skills/find-skills"
 check "I1 the lock holds no find-skills entry" "$(jq -r '.skills | has("find-skills")' "$H/.agents/.skill-lock.json")" false
 has "I1 output names a removed rule" "removed Bash(kill:*) from $H/.claude/settings.json" "$OUT"
-has "I1 output counts before and after" "before 35 after 20 allow rules: $H/.claude/settings.json" "$OUT"
+has "I1 output counts before and after" "before 34 after 19 allow rules: $H/.claude/settings.json" "$OUT"
 has "I1 output names the C122 check" "bash $P/scripts/himmel-doctor.sh --only C122" "$OUT"
 has "I1 output names the C123 check" "bash $P/scripts/himmel-doctor.sh --only C123" "$OUT"
 want="$(jq -S --argjson t "$TARGETS_JSON" '.permissions.allow -= $t' "$T/claude-before.json")"
