@@ -1027,7 +1027,7 @@ _ca_watch() {
 }
 
 _ca_watch_pass() {
-    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp="" told=0
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
@@ -1049,7 +1049,9 @@ _ca_watch_pass() {
             *) seen_file=alerted; loss_fp="$fp" ;;
         esac
         echo "config-audit: $text" >&2
+        told=1
         if _ca_alert "$text"; then
+            [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" noted config-audit "${text#*himmel station config: }" "$state/alerts.jsonl" >&2
             printf '%s\n' "$fp" > "$state/$seen_file"
             case "$line" in UNTOLD-ALL*) printf '%s\n' "$loss_fp" > "$state/alerted" ;; esac
         else
@@ -1060,6 +1062,8 @@ _ca_watch_pass() {
 $out
 EOF
     [ -z "$said" ] || echo "config-audit: $said" >&2
+    # over when a pass has nothing to tell and no loss is open
+    [ "$told" -eq 1 ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
     return "$rc"
 }
 

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # cadence-alert.sh — the one failure sink every generated cadence runner calls, so a failed worker is never silent.
 # Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | skip <worker> <verdict> <log-path> | clear <worker>. Sends one Telegram DM per worker+reason until `clear`.
-# Always exits 0 (alerting never changes a runner's status), except CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
+#        cadence-alert.sh findings <worker> <doctor-output>: every FAIL and WARN of a run at once; the ones that are gone are over. Exit 3: no rows are kept here, nothing was told.
+#        cadence-alert.sh noted <worker> <reason> <log-path>: the caller has told it itself.
+# Where the state database is on, an alert is a row per cause (scripts/state/alerts.mjs), shown on the Status page until `clear`. Telegram then gets only
+# what needs the operator or can lose data; every other new cause is one line in the chief's inbox, the file or link ~/.himmel/state/chief-inbox.tsv.
+# A caller with its own CADENCE_ALERT_FILE keeps no rows; without rows, or without that inbox, Telegram gets all of it.
+# Always exits 0 (alerting never changes a runner's status), except as said above, and CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +16,7 @@ streak_dir="${CADENCE_ALERT_STREAK_DIR:-$state/cadence-skip-streak}"
 dedupe_dir="${CADENCE_ALERT_DEDUPE_DIR:-$state/cadence-alert-sent}"
 send_cmd="${CADENCE_ALERT_SEND_CMD:-$_here/vault-stall-alert.sh}"
 send_failed_mark="${CADENCE_ALERT_SEND_FAILED_MARK:-$state/cadence-alert-send-failed}"
+chief_inbox="$state/chief-inbox.tsv"
 
 # shellcheck source=../lib/resolve-bun.sh
 [ -n "${HOME:-}" ] && . "$_here/../lib/resolve-bun.sh" 2>/dev/null && prefer_bun_on_path
@@ -18,22 +24,17 @@ send_failed_mark="${CADENCE_ALERT_SEND_FAILED_MARK:-$state/cadence-alert-send-fa
 _slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
 _hash() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || cksum; } | cut -d' ' -f1 | cut -c1-16; }
 
-send_then_mark() {
-    HIMMEL_ALERT_KIND="$3" "$send_cmd" "$2" || return $?
-    : > "$1" 2>/dev/null \
-        || echo "cadence-alert: could not record dedupe sentinel $1" >&2
+rows() {
+    [ -z "${CADENCE_ALERT_FILE:-}" ] && [ -n "${HOME:-}" ] && [ -f "$_here/../state/himmel-state.mjs" ] && command -v node >/dev/null 2>&1 || return 3
+    CADENCE_ALERT_HISTORY="$alert_file" CADENCE_ALERT_HISTORY_SENT="$dedupe_dir" node "$_here/../state/himmel-state.mjs" alert "$@" </dev/null
 }
 
-escalate() {
-    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel mark_rc sev=""
-    [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
-    sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
-    [ ! -e "$sentinel" ] || return 0
-    mark_rc=0
-    send_then_mark "$sentinel" "${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" || mark_rc=$?
-    if [ "$mark_rc" = 0 ]; then
+deliver() { # <worker> <reason> <kind> <text>
+    local worker="$1" reason="$2" rc=0
+    HIMMEL_ALERT_KIND="$3" "$send_cmd" "$4" </dev/null || rc=$?
+    if [ "$rc" = 0 ]; then
         rm -f "$send_failed_mark" 2>/dev/null
-    elif [ "$mark_rc" = 77 ]; then
+    elif [ "$rc" = 77 ]; then
         send_rc=1
         echo "cadence-alert: refused by the test guard, nothing sent for $worker $reason" >&2
     else
@@ -43,6 +44,40 @@ escalate() {
         printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$reason" > "$send_failed_mark" 2>/dev/null \
             || echo "cadence-alert: could not write the send-failed marker $send_failed_mark" >&2
     fi
+    return "$rc"
+}
+
+# Tells what `rows` printed: one line "<who> <row> <text>" for each row that is due. A row nobody could be told about is due again next time.
+tell() {
+    local worker="$1" who id text sev="" kind=cadence:for-you
+    case "$worker" in *-login-* | security-audit | snyk-scan) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
+    [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
+    : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
+    while IFS="$(printf '\t')" read -r who id text; do
+        [ -n "$id" ] || continue
+        if [ "$who" = chief ] && [ -z "${CADENCE_ALERT_SEND_CMD:-}" ] && [ -f "$chief_inbox" ] \
+            && printf '%s\t-\t-\tCHIEF: alert %s\n' "$sev$text" "$id" >> "$chief_inbox"; then :
+        else deliver "$worker" "$id" "$kind" "$sev$text" || continue
+        fi
+        rows told "$id" || echo "cadence-alert: could not record that $id was told" >&2
+    done <<EOF
+$2
+EOF
+}
+
+# Without rows: one message per worker and reason until `clear`.
+escalate() {
+    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines sev=""
+    if lines="$(rows fail "$worker" "$reason" "$log" "$cause" "$todo")"; then
+        tell "$worker" "$lines"
+        return 0
+    fi
+    [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
+    sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
+    [ ! -e "$sentinel" ] || return 0
+    deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log" || return 0
+    : > "$sentinel" 2>/dev/null \
+        || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
 }
 
 case "${1:-}" in
@@ -60,9 +95,25 @@ case "${1:-}" in
         cause="${5:-unknown, see log}" todo="${6:-read the log}"
         cause="${cause//$'\n'/ }" todo="${todo//$'\n'/ }"
         mkdir -p "$(dirname "$alert_file")" "$dedupe_dir" 2>/dev/null
+        escalate "$worker" "$reason" "$log" "$cause" "$todo"
         printf '%s %s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$reason" "$log" >> "$alert_file" \
             || echo "cadence-alert: could not append to $alert_file" >&2
-        escalate "$worker" "$reason" "$log" "$cause" "$todo"
+        ;;
+    findings)
+        worker="${2:-unknown}"
+        send_rc=0
+        mkdir -p "$(dirname "$alert_file")" "$dedupe_dir" 2>/dev/null
+        lines="$(rows findings "$worker" "${3:-}")" || exit 3
+        tell "$worker" "$lines"
+        ;;
+    noted)
+        worker="${2:-unknown}"
+        mkdir -p "$(dirname "$alert_file")" "$dedupe_dir" 2>/dev/null
+        if lines="$(rows fail "$worker" "${3:-unknown}" "${4:-}" "" "")"; then
+            : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
+            id="$(printf '%s\n' "$lines" | cut -f2)"
+            [ -z "$id" ] || rows told "$id"
+        fi
         ;;
     skip)
         worker="${2:-unknown}" verdict="${3:-}" log="${4:-}" n=0
@@ -84,7 +135,14 @@ case "${1:-}" in
         ;;
     clear)
         worker="${2:-}"
-        [ -n "$worker" ] && rm -f "$dedupe_dir/$(_slug "$worker")".* "$streak_dir/$(_slug "$worker")"
+        if [ -n "$worker" ]; then
+            open=0 cleared=0
+            for f in "$dedupe_dir/$(_slug "$worker")".*; do [ ! -e "$f" ] || open=1; done
+            if [ "$open" = 1 ]; then rows clear "$worker" || cleared=$?; fi
+            rm -f "$dedupe_dir/$(_slug "$worker")".* "$streak_dir/$(_slug "$worker")"
+            # 3 = no rows are kept here; anything else is tried again at the next clear
+            case "$cleared" in 0 | 3) ;; *) : > "$dedupe_dir/$(_slug "$worker").row" ;; esac
+        fi
         if [ "$worker" = vault-stall ]; then
             sink_state="${VAULT_STALL_ALERT_STATE:-$state/vault-stall-alert-last}"
             if [ -d "$(dirname "$sink_state")" ]; then
@@ -94,7 +152,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        echo "usage: cadence-alert.sh fail <worker> <reason> <log> [<cause> [<do>]] | skip <worker> <verdict> <log> | clear <worker>" >&2
+        echo "usage: cadence-alert.sh fail <worker> <reason> <log> [<cause> [<do>]] | skip <worker> <verdict> <log> | clear <worker> | findings <worker> <doctor-output> | noted <worker> <reason> <log>" >&2
         ;;
 esac
 [ "${CADENCE_ALERT_EXIT_ON_SEND_FAIL:-0}" = 1 ] && exit "${send_rc:-0}"

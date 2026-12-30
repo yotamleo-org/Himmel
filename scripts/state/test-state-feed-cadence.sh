@@ -281,6 +281,14 @@ STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null
 check "run-checks runs the station checks on the repo" '[ "$rc" = 0 ] && grep -q "^run --repo $TMP$" "$TMP/checks.calls"'
 STUB_CHECKS_RC=1 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "failing station checks exit 1 and raise an alert" '[ "$rc" = 1 ] && grep -q "the station checks failed" "$CADENCE_ALERT_FILE"'
+room() { : >"$CADENCE_ALERT_FILE"; env "$@" PATH="$TMP/room:$PATH" STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; }
+mkdir -p "$TMP/room"
+printf '#!/usr/bin/env bash\n[ -z "${STUB_FAILED:-}" ] || echo "$STUB_FAILED loaded failed failed Copy"\n' >"$TMP/room/systemctl"; chmod +x "$TMP/room/systemctl"
+printf 'MemTotal: 1000 kB\nMemAvailable: 500 kB\n' >"$TMP/mem.ok"; printf 'MemTotal: 1000 kB\nMemAvailable: 30 kB\n' >"$TMP/mem.low"
+room STATE_FEED_DISK_LIMIT=101 STATE_FEED_MEMINFO="$TMP/mem.ok"
+check "with room on the disks and in memory and no failed backup nothing is raised" '! grep -qE "disk-full|memory-full|backup-failed" "$CADENCE_ALERT_FILE"'
+room STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.low" STUB_FAILED=drive-backup.service
+check "a full disk, full memory and a failed backup job are each an alert" 'grep -q "disk-full / is .* % full" "$CADENCE_ALERT_FILE" && grep -q "memory-full only 3 % of the memory is free" "$CADENCE_ALERT_FILE" && grep -q "backup-failed a backup job failed: drive-backup.service" "$CADENCE_ALERT_FILE"'
 
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'

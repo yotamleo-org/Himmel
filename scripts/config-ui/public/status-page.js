@@ -6,6 +6,7 @@ import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings 
 import { deskMessages, live } from "./status-live.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
+import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
@@ -194,7 +195,7 @@ export function statusPage(page) {
     }
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };

@@ -43,6 +43,19 @@ choose a time that avoids other long jobs and set it with
 `/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
 
+## When a cadence fails
+
+A failed run goes through `scripts/luna/cadence-alert.sh`. Where the state database is on, it is kept as one row per cause: what,
+how often, since when and who has it. The Status page shows the open ones, and a good run closes them. Paths, numbers and
+hashes do not make a new cause, and the same cause is told at most once a day.
+
+- **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a disk or memory that runs full, a failed backup.
+- **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
+- A warning of the doctor stands on the page only.
+- `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
+
+Without the state database every failure goes to Telegram, once until the next good run.
+
 ## Registry cadences (offered by the install wizard)
 
 | Id | Script | Offered when | What it does |

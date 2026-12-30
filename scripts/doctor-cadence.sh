@@ -220,7 +220,10 @@ cmd_run() (
     done <<< "$keys"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
+    local by_rows=0
+    bash "$root/scripts/luna/cadence-alert.sh" findings himmel-doctor "$out" && by_rows=1
     for want in FAIL WARN; do
+    [ "$by_rows" -eq 0 ] || break
     new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0
     while IFS= read -r k; do
         [ -n "$k" ] || continue

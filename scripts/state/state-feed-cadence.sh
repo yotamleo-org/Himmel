@@ -235,11 +235,32 @@ cmd_run_hourly() {
     return "$pile"
 }
 
+room() { # <alert> <what is wrong, empty when nothing is> <what it means> <what to do>
+    if [ -n "$2" ]; then bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "$4"
+    else bash "$ROOT/scripts/luna/cadence-alert.sh" clear "$1"; fi
+}
+
+# A disk or the memory that runs full, and a backup job that failed.
+check_room() {
+    local dir used disk="" memory backup
+    for dir in / "$HOME" "${TMPDIR:-/tmp}"; do
+        used="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')"
+        case "$used" in '' | *[!0-9]*) continue ;; esac
+        [ "$used" -lt "${STATE_FEED_DISK_LIMIT:-95}" ] || disk="${disk:+$disk, }$dir is $used % full"
+    done
+    memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t && a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+    backup="$(systemctl --user list-units --failed --plain --no-legend '*backup*' 2>/dev/null | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $1 }')"
+    room disk-full "$disk" "new files cannot be written once it is full" "make room on it"
+    room memory-full "$memory" "programs are ended when none is left" "end what uses the most"
+    room backup-failed "${backup:+a backup job failed: $backup}" "there is no new copy since then" "read its status with systemctl --user status, then start it again"
+}
+
 cmd_run_checks() {
     [ "${1:-}" = --repo ] && [ $# -eq 2 ] || { echo "ERR state-feed: run-checks needs --repo DIR" >&2; return 1; }
     if [ "$2" -ef "$ROOT" ] && [ -f "$ROOT/scripts/audits/nightly.py" ]; then
         timeout -k 5 180 python3 "$ROOT/scripts/audits/nightly.py" --watch </dev/null || echo "WARN station audit delivery pending" >&2
     fi
+    check_room
     if ! bash "$CHECKS" run --repo "$2"; then
         alert_fail state-checks "the station checks failed (see the log)" "red main, stuck pull requests and forgotten machines go unreported" run-checks
         return 1

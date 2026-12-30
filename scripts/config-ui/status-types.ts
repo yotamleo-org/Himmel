@@ -54,7 +54,11 @@ export type Work = { total: number; offRows: number[] | null; prState?: Record<n
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+/** One cause of an alert, from the first time to its end. since = the start of this spell, over = its end, "" while it is open. */
+export type Alert = { id: string; worker: string; text: string; why: string; todo: string; log: string; who: "you" | "chief"; count: number; first: string; since: string; over: string };
 export type StatusModel = {
+  /** Absent when none is open and none ended within a day. */
+  alerts?: Alert[];
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
