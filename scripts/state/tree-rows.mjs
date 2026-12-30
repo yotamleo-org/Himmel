@@ -269,7 +269,7 @@ export function waiting() {
     if (here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
     if (last) return [...wordsOf(last.step).next, last.at];
-    const older = own.filter((s) => wordsOf(s.step).next).at(-1);
+    const older = pr ? own.filter((s) => wordsOf(s.step).next).at(-1) : undefined;
     if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, Date.parse(older.at) > Date.parse(r.body.at) ? older.at : r.body.at];
     return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
   };
