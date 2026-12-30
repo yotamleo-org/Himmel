@@ -40,6 +40,7 @@ function deriveUninstallCommand(repoRoot, bashPath, args = {}) {
   const scriptsDir = path.join(repoRoot, 'scripts');
   const argv = [bashPath, path.join(scriptsDir, 'uninstall.sh').replace(/\\/g, '/'), args.dryRun ? '--dry-run' : '--yes'];
   if (args.purgeState) argv.push('--purge-state');
+  if (args.purgeState && !args.yes && !args.dryRun) argv.push('--ask-search-tool');
   return { argv };
 }
 

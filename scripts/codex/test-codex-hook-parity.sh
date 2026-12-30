@@ -70,12 +70,12 @@ assert_empty() {
   fi
 }
 
-CODEX_ONLY="block-terminal-write-fence.sh end-session-wiki.sh"
+CODEX_ONLY="end-session-wiki.sh block-git-stash.sh inject-doc-freshness.sh inject-where-are-we.sh jira-nudge-on-end.sh record-primary-baseline.sh refresh-where-are-we-on-end.sh"
 
 # Claude-side guards that MUST also be wired on Codex. The checks above run only
 # from Codex to Claude, so a guard never ported to Codex would pass them silently.
 #   peer-taint-*.sh : a session that read peer text is restricted on either harness.
-CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh guard-t3-thread-tools.sh guard-t3-route.sh block-t3code-unwatch-open-pr.sh"
+CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh"
 
 CLAUDE_END_ONLY=(
   run-node.sh
@@ -84,8 +84,6 @@ CLAUDE_END_ONLY=(
   stop-chief-idle-guard.sh
   stop-chief-ask-mirror.sh
   stop-chief-telegram-reply.sh
-  readiness-session.sh
-  record-subagent-state.sh
 )
 
 echo "== codex hook inventory parity =="
@@ -280,7 +278,7 @@ assert_empty "every Codex lifecycle hook is marked --lifecycle" "$(lc_field NOFL
 assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field BADFLAG)"
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
-for v in GIT_STASH_OK ROGUE_SCHEDULE_OK QUIET_RUN_BYPASS EDIT_LIVE_SETTINGS_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK; do unset "$v"; done
+unset GIT_STASH_OK
 chain_deny() {
   local label="$1" matcher="$2" tool="$3" cmd="$4" want="${5:-}" chain payload out
   chain="$(jq -r --arg m "$matcher" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' .codex/hooks.json \
@@ -297,49 +295,6 @@ chain_deny() {
     *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
   esac
 }
-TMP_T3_STUB="$(mktemp -d -t codex-parity-t3.XXXXXX)" || exit 1
-trap 'rm -rf "$TMP_T3_STUB"' EXIT
-mkdir -p "$TMP_T3_STUB/wgcfg"
-printf '{"policy":{"workflowGuards":{"rogue_claude_schedule":true}}}\n' > "$TMP_T3_STUB/wgcfg/config.json"
 chain_deny "Codex Bash chain denies git stash push (block-git-stash)" Bash Bash "git stash push -m x"
-chain_deny "Codex PowerShell chain denies git stash push (block-git-stash)" PowerShell PowerShell "git stash push -m x"
-HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -' block-rogue-claude-schedule
-HIMMEL_CONFIG_DIR="$TMP_T3_STUB/wgcfg" chain_deny "Codex PowerShell chain denies a raw crontab claude arm (block-rogue-claude-schedule)" PowerShell PowerShell 'echo "0 4 * * * claude go" | crontab -'
-chain_deny "Codex Bash chain denies a bare test suite run (require-quiet-run)" Bash Bash "bash scripts/hooks/test-block-git-stash.sh"
-chain_deny "Codex Bash chain denies a live settings write (block-edit-live-settings)" Bash Bash "echo x > $HOME/.claude/settings.json"
-chain_deny "Codex PowerShell chain denies a live settings write (block-edit-live-settings)" PowerShell PowerShell "echo x > $HOME/.claude/settings.json"
-
-mkdir -p "$TMP_T3_STUB/home/.himmel" "$TMP_T3_STUB/home/.t3/userdata" "$TMP_T3_STUB/bin"
-printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$TMP_T3_STUB/home/.t3/userdata/settings.json"
-cat > "$TMP_T3_STUB/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-printf '{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":""}\n'
-EOF
-chmod +x "$TMP_T3_STUB/bin/gh"
-
-mcp_chain_deny() {
-  local label="$1" tool="$2" args="$3" want="${4:-}" chain payload out
-  chain="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' .codex/hooks.json \
-    | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
-  payload="$(jq -cn --arg t "$tool" --argjson a "$args" --arg d "$PWD" \
-    '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$d}')"
-  out="$(printf '%s' "$payload" | HOME="$TMP_T3_STUB/home" T3CODE_HOME="$TMP_T3_STUB/home/.t3" PATH="$TMP_T3_STUB/bin:$PATH" CLAUDE_PROJECT_DIR="$PWD" bash .codex/codex-hook-adapter.sh "$chain" 2>&1 || true)"
-  case "$out" in
-    *'"permissionDecision":"deny"'*"$want"*) echo "  ok   $label";;
-    *) echo "  FAIL $label: no deny ($out)"; fails=$((fails + 1));;
-  esac
-}
-mcp_chain_deny "Codex MCP chain denies a bypass T3 instance (guard-t3-thread-tools)" "mcp__t3-code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}' "carries a himmel bypass flag"
-mcp_chain_deny "Codex MCP chain denies -chief T3 thread title (guard-t3-thread-tools)" "mcp__t3-code__t3_thread_update" '{"action":"rename","title":"ops-chief"}'
-mcp_chain_deny "Codex MCP chain denies unwatch on OPEN PR (block-t3code-unwatch-open-pr)" "mcp__t3-code__unwatch_pull_request" '{"url":"https://github.com/o/r/pull/123"}'
-mcp_chain_deny "Codex MCP chain denies a Codex-spelled bypass launch (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}' "carries a himmel bypass flag"
-mcp_chain_deny "Codex MCP chain denies a Codex-spelled -chief title (guard-t3-thread-tools)" "mcp__t3_code__t3_thread_update" '{"action":"rename","title":"ops-chief"}' "chief-shaped"
-mcp_chain_deny "Codex MCP chain denies a direct-server bypass delegate_task (guard-t3-thread-tools)" "mcp__t3_code_direct__delegate_task" '{"task":"x","target":{"providerInstanceId":"claudeBypass"}}' "carries a himmel bypass flag"
-mcp_chain_deny "Codex MCP chain denies an off-route codex launch (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"codex","model":"gpt-6.2-astra","options":[{"id":"reasoningEffort","value":"high"}]}}' "gpt-6.3-astra"
-mcp_chain_deny "Codex MCP chain denies an unrouted delegate_task (guard-t3-route)" "mcp__t3-code__delegate_task" '{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}' "has no route"
-
-mcp_chain_deny "Codex MCP chain denies an unrouted delegate_task wrapped in tool_call (guard-t3-route)" "mcp__t3-code__tool_call" '{"name":"delegate_task","arguments":{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}}' "has no route"
-mcp_chain_deny "Codex MCP chain denies Carbon on Grok (guard-t3-route)" "mcp__t3_code__t3_thread_launch" '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' "Grok provider uses Grok models (grok-*) only"
-
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1

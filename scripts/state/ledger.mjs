@@ -225,6 +225,7 @@ const RELEASED = [
   ['001-v1.sql', '20bc1f645a2b11f2c5d1ade2a021bb805a6d38975337e93b0a4042e05c2ee962'],
   ['002-rows.sql', '609f1755b4ee8fc05d9975f8b515060417fe7200357836dd0bf130db623f5593'],
   ['003-merges-slices.sql', 'adc01853e3f0822426adf6a44a7c3bd05abb551b11715d421d08a3afeb688d4e'],
+  ['004-verdicts.sql', '3bd3b0052509097a377f12ed8e3e8730d5a2998006d5775abda3f58a05f694c9'],
 ];
 
 function recoveryHistory(R, dir) {
@@ -233,7 +234,7 @@ function recoveryHistory(R, dir) {
   if (migrations.length < 2 || migrations.length > RELEASED.length || migrations[0].id !== 1 || migrations.some((r, i) => {
     const b = JSON.parse(r.body);
     return b.file !== RELEASED[i][0] || b.from !== i || b.to !== i + 1;
-  })) throw fail('migration-history', 'expected the migration history 001, 002 and at most 003');
+  })) throw fail('migration-history', 'expected the migration history 001, 002 and at most 004');
   for (const [file, sum] of RELEASED.slice(0, migrations.length)) {
     if (sha256(fs.readFileSync(path.join(D.SCHEMA_DIR, file), 'utf8')) !== sum) throw fail('migration-history', `${file} is not the released migration`);
   }
