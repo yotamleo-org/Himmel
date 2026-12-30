@@ -371,6 +371,12 @@ out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "release tagged after an old commit accepted"; else fail "late tag: rc=$rc: $out"; fi
 assert_contains "$out" "onto v1.2.0" "the tag's date is the release date"
 make_registry "$root" "$sha" "1.1.0"
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+git -C "$root/upstream" commit --quiet --allow-empty -m "maintenance release" || exit 1
+GIT_COMMITTER_DATE="2037-01-01T00:00:00Z" git -C "$root/upstream" tag -a v1.0.9 -m maintenance || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+assert_contains "$out" "onto v1.2.0" "a later release of an older line is not picked"
+make_registry "$root" "$sha" "1.1.0"
 out=$(run_resync "$root" fakefork --target v1.2.0 --dry-run 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "a late tag off the current base passes the date check"; else fail "late tag off base: rc=$rc: $out"; fi
 assert_contains "$out" "rebase:         CLEAN onto v1.2.0" "the late tag reaches the rebase"
