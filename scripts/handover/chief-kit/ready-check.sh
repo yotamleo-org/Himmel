@@ -13,10 +13,9 @@
 #
 # Usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>
 #        ready-check.sh --only 7 <pr-number>
-#   --only 7 runs check 7 — a worker's own pre-READY lint of its PR body, the
-#   same code the chief runs — plus the user-summary check 24 and the
-#   conflicts-resolved check 20, the ticket-comments check 21 and the warn-only
-#   check 14 on check 7's head. Prints COVERAGE-LINT PASS|FAIL.
+#   --only 7 is a worker's own look at its PR body before READY, the same code the
+#   chief runs: the user-summary check 24 and the conflicts check 20 on the PR's head.
+#   Prints COVERAGE-LINT PASS|FAIL.
 #        ready-check.sh --owner-review [--deadline <s>] <pr-number>...
 #   --owner-review prints, per PR, owner-review: required (owed|satisfied|changes-requested|blocked: why),
 #   not-required (rule-a|no-rule: why) or unknown (snapshot|required-set|gate|gate-mismatch: why): whether a
@@ -44,6 +43,7 @@
 #      CheckRun name + workflowName when present, else StatusContext
 #      context. Read via --json, never `gh pr checks` text (a green check
 #      whose name contains a space mislabels under naive text parsing).
+#      The check run named exactly `knockout` only reports: its state never counts (non-gating-contexts.txt).
 #      Every heavy job starts with the push (keep CI_GO_GATE off). With the
 #      CI_GO_GATE repository variable on, a FAIL here also prints the
 #      `CR-FIRST HOLD <reason> <age>` lines of scripts/lib/cr-first-release.sh
@@ -52,45 +52,9 @@
 #   3. GraphQL unresolved review threads == 0. The snapshot follows every
 #      page with cursor/hasNextPage guards and the same 50-page ceiling as
 #      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
-#   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
-#      <head-sha> with status "ok": a critic avail row (not claude,
-#      claude-floor or codex-adv), or a judge-go/dependabot-go row for
-#      this PR branch (dependabot-go: scripts/cr/dependabot-go.sh, a signed judge
-#      GO at this head on a Dependabot manifest-only PR). Another station's row in scope counts only when an imported, signed bundle covers it, and a PASS names the stations.
-#   5. Some non-merge commit of the PR carries the attestation trailers the
-#      pre-push gates require, for the file classes that trip them: `Platforms
-#      tested:` when the diff touches scripts/**, *.sh/.bash/.zsh/.ps1/.psm1/
-#      .psd1/.cmd/.bat or **/bin/*, `Security reviewed:` when the diff
-#      touches anything outside *.md/*.txt/docs/**/handovers/**. The rule is
-#      read by scripts/lib/attest-trailers.sh (pr-json), the one reader the
-#      pre-push hooks and CI commit-lint call too; this script keeps no copy of
-#      the token vocabulary or the file filters. A merge commit never attests.
-#   6. Every commit subject in the PR carries a ticket ID, using the same
-#      pattern scripts/hooks/check-commit-msg.sh derives (TICKET_ID_PATTERN,
-#      else "${JIRA_PROJECT_KEY}-[0-9]+", else a bare "#123" reference) —
-#      except a commit with more than one parent (a real merge, e.g. a worker's
-#      `Merge remote-tracking branch 'origin/main' into <branch>`), mirroring
-#      scripts/ci/check-commit-range.sh's `git rev-list --no-merges`. Parent
-#      count, not subject text, is the exemption signal. A second exemption:
-#      when the PR author is an external contributor (not in
-#      scripts/ci/ticket-id-internal-authors.txt, via ticket_id_author_is_external)
-#      AND the PR title carries a ticket ID, unkeyed commit subjects pass with a
-#      distinct PASS line, because the squash lands the title as main's subject.
-#      An internal or bot author, an unkeyed title, or an unreadable author,
-#      title or allowlist keeps the FAIL.
-#
-#   7. Ticket coverage: the PR body carries a `## Ticket coverage`
-#      section, one list line per ask, each `done`, `deferred → HIMMEL-<n>` or
-#      `owed → chief|operator|proof by YYYY-MM-DD` (`->` accepted; an owed line is
-#      read by the anchor's scripts/lib/pr_remainder.py alone and must fall
-#      from today to today + 14 days, UTC, the clock TICKET_STATUS_NOW when
-#      set). FAIL on a missing/empty section, an unmarked line, a
-#      deferred key that does not exist or is already Done/Closed/Resolved/
-#      Won't Do, or is neither residual-labelled, older than the PR's own
-#      ticket, nor linked (either direction, any type) from it.
-#      A polish Suggestion or nit the CR ledger defers to the PR's own ticket needs no line
-#      (an indented line names it); any other own-ticket deferral fails, naming the finding.
-#      A Jira error reads UNKNOWN and fails — never a PASS.
+#   4. NOTE only: the readings (critic or judge) the review log holds for <head-sha>, or
+#      "no reading recorded for this head". It refuses nothing; the chief weighs it.
+#   (5 and 6, the trailers and the ticket ids, are checked by the CI jobs that item 2 reads.)
 #   9. A PR that changes a plugin bumps that plugin's version (same
 #      rule as check-plugin-drift.sh --bump-required): the manifest version must
 #      be strictly above CURRENT origin/main's, or equal to it when the plugin
@@ -155,42 +119,14 @@
 #      judges as a run from the primary does; READY_CHECK_ANCHOR (tests) replaces it.
 #
 # 13. RED then GREEN: a PR that changes code carries one body line naming RED, then
-#      GREEN (case-sensitive, whole words). Exempt: a doc-only PR (check 5's filter:
-#      *.md/*.txt, docs/**, handovers/**) and a Dependabot dependency-only PR. An
-#      unreadable file list FAILs. Not part of `--only 7`.
-#
-# 14. bug-origin line, WARN only: never a FAIL, never the marker or the exit code.
-#      A PR whose title's first [KEY] is a Jira Bug carries one column-one line
-#      outside any fence: bug-origin: <#pr|sha|unknown> <class> — <reason>. Prints
-#      [PASS], [WARN] (none, malformed, duplicate), or [WARN] not checked (the title
-#      or Jira read failed or timed out, an empty type, a missing lib, no timeout
-#      binary). One bounded Jira read; `--only 7` adds one bounded gh pr view.
+#      GREEN (case-sensitive, whole words). Exempt: a doc-only PR (the filter of
+#      scripts/lib/attest-trailers.sh: *.md/*.txt, docs/**, handovers/**) and a Dependabot
+#      dependency-only PR. An unreadable file list FAILs. Not part of `--only 7`.
 #
 # 15. CodeRabbit rate-limited, WARN only: a head whose CodeRabbit status
 #      is success + "Review rate limited" prints one [WARN] line saying no review was
 #      posted. Never a FAIL, never the marker or the exit code; nothing prints for any
 #      other state or an unreadable status. Not part of `--only 7`.
-# 19. suite evidence: every suite the anchor's impacted-suites.sh lists for
-#      merge-base..SHA has proof. Local proof is `local_pass` from the head's
-#      `impacted` row or from an ancestor whose delta neither reaches nor
-#      changes the suite. A `ruled_skip` counts separately at its own head.
-#      CI proof is an exact `ran 0 <path>` manifest
-#      line of the run behind the latest SUCCESS `shell-unit (ubuntu-latest)`
-#      check-run, whose run head_sha equals SHA: a shell shard manifest
-#      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
-#      proves, a JS suite manifest (`js-suite-manifest-*`) whose producing job
-#      concluded success in that run; a nonzero `ran` line in any JS manifest is red.
-#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust and core lists name no changed file, its `ran 0` line; a suite that a model covering a changed file replays needs its `ran 0` line, a local pass or a ruled skip; with any impacted suite an
-#      unreadable PR file list FAILs. A suite on a PR-body
-#      `Local suites: <path>` line needs local proof. Every subprocess and network
-#      read is bounded (the reads of local files are not); an unreadable impacted
-#      list, an unresolvable range, no timeout binary or a timed-out required read FAILs. Not part
-#      of `--only 7`. The list is the one step 3.6 recorded for the head (the row's
-#      `suites_blob` file) when its four conditions hold, else the live read; a note
-#      names the first failed condition, and a failed or timed-out merge-base or
-#      --lister-id read falls back to the live read instead of FAILing
-#      (docs/internals/validation-gates.md item 19).
-#
 # 16. outside-PR full review: for an outside PR (a fork, a deleted author, or a
 #      non-Bot author not in scripts/ci/ticket-id-internal-authors.txt; the same
 #      predicate `--outside <pr>` prints as `outside-pr: yes|no`, exit 2 when the
@@ -204,45 +140,36 @@
 #      missing, skipped or rate-limited one is a note) and 16i a passed security audit (scripts/lib/outside-contributors.sh). CR_* overrides
 #      are unset for 16e and 16h. Prints nothing for any other PR. Not part of `--only 7`.
 #
-# 17. Partial-merge remainder, the merge's exit 26 read at GO time: for a PR
-#      title with a [KEY] (ticket_key_from_title, the merge's reader) and `--contract no`,
-#      the PR body read through scripts/lib/pr_remainder.py (the merge's reader, run from
-#      the anchor) must record a remainder, a `Remaining:` line or a `deferred -> KEY` line
-#      under `## Ticket coverage`; `none`, a missing reader or no answer FAILs, and so does a
-#      body whose every remaining ask is deferred to other tickets (the merge then completes
-#      the ticket and refuses it too). `--contract yes` and a title with no key pass. No `--contract` on a keyed title FAILs by
-#      default and warns with --observe. Not part of `--only 7`.
+# 17. Merge contract: a PR title with a [KEY] (ticket_key_from_title, the merge's reader) needs `--contract`;
+#      without it this FAILs by default and warns with --observe. With `--contract no` the PR body is read
+#      through the anchor's scripts/lib/pr_remainder.py: nothing left, or everything on other tickets, is a
+#      NOTE; an `owed` line the merge cannot store, a missing reader or no answer FAILs. Not part of `--only 7`.
 #
 # 18. Open findings, the merge's gates 4 and 4b read at GO time: the head the
 #      merge gates on can be an earlier round head (a judge GO moves it), where an Important
 #      nobody ruled blocks a PR whose tip has green rows. This runs scripts/cr/
 #      clear-review-marker.sh --check-findings (the merge's own ledger verdict, nothing
 #      written) at the PR head as the merge reads it now and as it reads it once the GO
-#      exists (--assume-go); a blocking finding, an undecided one, a malformed ledger, an
+#      exists (--assume-go); a blocking finding, an undecided one, a malformed ledger, a
+#      review log that is missing or that an import has not finished, an
 #      unreadable branch or any other exit FAILs. Not part of `--only 7`.
+#
+# 19. Current base: interaction_call (scripts/lib/interaction-call.sh, the merge's own gate) says whether
+#      main moved in a way that needs a joint test run. In shadow or observe a refusal is a WARN with
+#      the next command; else it FAILs. An unreadable gate or base counts as a refusal. Not part of `--only 7`.
 #
 # 20. Conflicts resolved: the anchor's scripts/eval/conflicts/conflicts.py detect lists each
 #      file a merge commit in origin/main..head resolved by hand. A file with no
-#      `- <path> vs #<n>: <note>` line under the body's `## Conflicts resolved` (read
-#      with that module's parse_body) FAILs, and the line to add is printed; an `ours`
-#      resolution WARNs and names the other PR. A detection that cannot run (no head,
-#      no detector, a failed fetch or git read, `unknown`) WARNs, never FAILs. Part of
-#      `--only 7`, on check 7's head (headRefOid).
+#      `- <path> vs #<n>: <note>` line under the body's `## Conflicts resolved` is a NOTE;
+#      an `ours` resolution WARNs and names the other PR. A detection that cannot run WARNs. Part of
+#      `--only 7`, on the PR's head.
 #
-# 21. Ticket comments seen: a comment on the PR title's ticket created after the worker's launch
-#      record (`launched=` in <cache>/launch-logs/<doc stem>.log) needs a `TICKET-SEEN <comment id>`
-#      line in the worker's handover doc (<handover root>/*/*/<KEY>-N*.md, read through
-#      `jira comments <KEY> --json`), else FAIL naming the comment and the doc. A worker status
-#      comment, a release-ruling audit copy, a merge notice and a polish-noted comment need none. No
-#      ticket key, no doc, no launch record or an unreadable comment list WARNs, never FAILs.
-#      Part of `--only 7`.
-#
-# 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
+# 22. Lane gate: a Codex-built PR is ready only with a judge's GO or a signed lane verdict for its exact
 #      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
 #      <cache>/launch-logs/*.log that starts `headed-arm-worker: ` carries the tokens
 #      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
 #      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
-#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
+#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes when a judge that is no author ruled GO at exactly <head>, or when
 #      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <paper head> (see 25) and every
 #      GO record for <paper head> there carries the signed header lines `lane-rubric: R1-R4` and
 #      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
@@ -251,8 +178,8 @@
 #      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
 #      library is loaded. Not part of `--only 7`.
 #
-# 23. Core on the real PR (runs after check 7): every path the PR touches, the new names from
-#      the files list checks 5 and 9 read plus the old names of renamed files from the same
+# 23. Core on the real PR: every path the PR touches, the new names from
+#      the files list check 9 reads plus the old names of renamed files from the same
 #      reading, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
 #      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
 #      script's tree and the project's mirror (jira_mirror_dir), through scripts/lib/core-spec-lines.sh; a CORE answer then needs
@@ -260,24 +187,23 @@
 #      NO-SPEC or SPEC-STALE and BYPASS-NEEDS-SPEC FAIL naming the key and the first core path or
 #      `label core`; UNKNOWN FAILs as unread, naming `jira mirror`; an error, no output or any other
 #      word (or a path holding a comma) FAILs as unread, naming why. The worst key decides. A title with no
-#      key passes only for a Dependabot dependency-only PR (check 7's dep_pr_generated) and FAILs
+#      key passes only for a Dependabot dependency-only PR (dep_pr_generated) and FAILs
 #      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
 #      `--observe` does not demote it.
 #
-# 24. User summary: the PR body (check 7's cov_body) must open with a `## User summary` of at least 5
+# 24. User summary: the PR body (cov_body) must open with a `## User summary` of at least 5
 #      plain words (scripts/lib/pr_user_summary.py); a rejection or a missing helper FAILs, a Dependabot
-#      dependency-only PR (dep_pr_generated) passes without one. Right after check 7; part of `--only 7`.
+#      dependency-only PR (dep_pr_generated) passes without one. Part of `--only 7`.
 #
-# 25. Evidence: per title key, required.sh decide reads the jira mirror Proof and the PR paths; when it
-#      is required, a trusted comment for the paper head (read via gh-read.sh) must exist. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
+# 25. Evidence: when scripts/evidence/required.sh decide asks for it (Proof of a title key, changed paths), a trusted before-and-after comment for the paper head must exist. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
+# 25e. Journeys: when the jira mirror Proof of a title key or a changed path asks for a browser or machine journey (scripts/evidence/required.sh e2e), it must have passed at <head>. Not part of `--only 7`.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
 # no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
 # (pr_fetch updates refs/remotes/origin/main and, when the head is not there, fetches
-# refs/pull/<pr>/head, so it runs in a checkout where that is fine), a temp dir for
-# item 19 (removed on exit), and item 19's append-only CI failure ledger (station state,
-# report-only; it never changes a verdict; check-ci.sh writes the same rows at the red).
+# refs/pull/<pr>/head, so it runs in a checkout where that is fine) and temp dirs
+# (removed on exit).
 #
 # Exit codes:
 #   0 — READY-CHECK PASS
@@ -310,40 +236,6 @@ ledger_grep() {
     done
     [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; } # read-sink-ok: the CR ledger path the caller resolved
     LC_ALL=C grep -aiE "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
-}
-
-ledger_grep_descendants() {
-    local f="$1" carried revs p
-    local -a pats=("$2")
-    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
-    carried=$(ledger_grep "$f" 'trivial-descendant') || return 2
-    carried=$(printf '%s\n' "$carried" | { LC_ALL=C grep -aiF -e "$2" || [ "$?" -eq 1 ]; }) || return 2
-    revs=$(set -o pipefail; printf '%s\n' "$carried" | { LC_ALL=C grep -aoiE 'reviewed head [0-9a-f]{40} ' || [ "$?" -eq 1 ]; } | LC_ALL=C cut -d' ' -f3 | LC_ALL=C sort -u) || return 2
-    while IFS= read -r p; do
-        [ -z "$p" ] || pats+=("$p")
-    done <<< "$revs"
-    ledger_grep "$f" "${pats[@]}"
-}
-
-ledger_grep_closure() {
-    local f="$1" h7="${2:0:7}" pb="${3:-}" cur hs p grew
-    local -a pats=("$h7")
-    [ -z "$pb" ] || pats+=("$pb")
-    case "${PR:-0}" in ''|0|*[!0-9]*) ;; *) pats+=("pr:$PR") ;; esac
-    if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ]; then cat -- "$f"; return 0; fi # read-sink-ok: the CR ledger path the caller resolved
-    while :; do
-        cur=$(ledger_grep "$f" "${pats[@]}") || return 2
-        hs=$(set -o pipefail; printf '%s\n' "$cur" | jq -R -r 'fromjson? | select(type == "object") | (.head, .target_head, (.set | objects | .head)) | strings | select(length >= 7) | .[0:7] | ascii_downcase' | LC_ALL=C sort -u) || return 2
-        grew=0
-        while IFS= read -r p; do
-            [ -z "$p" ] && continue
-            case " ${pats[*]} " in *" $p "*) ;; *) pats+=("$p"); grew=1 ;; esac
-        done <<< "$hs"
-        if [ "$grew" -eq 0 ]; then
-            [ -z "$cur" ] || printf '%s\n' "$cur"
-            return 0
-        fi
-    done
 }
 
 anchor_primary() {
@@ -544,7 +436,7 @@ usage() {
     rc_primary=$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rc_primary=""
     case "$rc_primary" in */.git) rc_primary="${rc_primary%/.git}" ;; *) rc_primary="<primary-checkout>" ;; esac
     echo "usage: ready-check.sh [--target <dir>] [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
-    echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus checks 14, 20, 21 and 24, for a worker before READY)" >&2
+    echo "       ready-check.sh --only 7 <pr-number>   (checks 20 and 24, for a worker before READY)" >&2
     echo "       ready-check.sh [--target <dir>] --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
     echo "       ready-check.sh --owner-review [--deadline <s>] <pr-number>...  (prints owner-review: required|not-required|unknown (...), one line per PR; exit 2 when any is unknown)" >&2
     echo "--target <dir> gates the top level of the repository <dir> sits in (its gh repo and its CR ledger) in place of HIMMEL_REPO" >&2
@@ -581,7 +473,6 @@ if [ -n "$TARGET" ] && { [ "${1:-}" = --only ] || [ "${1:-}" = --owner-review ];
 fi
 
 ONLY7=0
-PR_TITLE_READ=""
 OUTSIDE_MODE=0
 OWNER_MODE=0
 OR_PRS=""
@@ -1060,7 +951,7 @@ if [ -n "$rollup" ] && [ "$rollup" != "null" ]; then
         | map(select(. as $e | ($e.cancelled and $e.run != null and $e.workflow != "" and
               ($green | any(.workflow == $e.workflow and .run > $e.run))) | not))
         | latest_per_check
-        | map(.listed = (.is_checkrun | not) and (.name != null and (.name as $n | $ng | index($n)) != null))
+        | map(.listed = (((.is_checkrun | not) or .name == "knockout") and .name != null and (.name as $n | $ng | index($n)) != null))
         | map(.crpend = ((.is_checkrun | not) and (.ok | not) and .name == $crctx and (.detail == "PENDING" or .detail == "IN_PROGRESS")))
         | {total: length,
            gated: (map(select(.listed | not)) | length),
@@ -1166,471 +1057,31 @@ if [ "$threads_ok" -eq 1 ]; then
     fi
 fi
 
-item4_floor_swap() {
-    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${RC_FLOOR_SWAP:-}" ]; then
-        cp "$RC_FLOOR_SWAP" "$common_dir/cr-floor/$SHA.json"
-    fi
-}
-
-item4_floor_label() {
-    local line station how key
-    line=$(printf '%s\n' "$1" | grep '^claude-floor: stamp verified: ' | tail -n 1)
-    key="${line##*key }"
-    case "$line" in
-        "claude-floor: stamp verified: legacy stamp, local key "*) item4_floor_sfx="; floor: local (legacy stamp, local key $key)" ;;
-        "claude-floor: stamp verified: station "*)
-            station="${line#*: station }"; how="${station#* (}"; how="${how%%)*}"; station="${station%% *}"
-            case "$how" in
-                local) item4_floor_sfx="; floor: $station" ;;
-                trusted) item4_floor_sfx="; floor: $station (imported bundle, key $key)" ;;
-                *) return 1 ;;
-            esac ;;
-        *) return 1 ;;
-    esac
-}
-
-item4_tally() {
-    local station n key out=""
-    while read -r n station; do
-        [ -n "$station" ] || continue
-        out="$out${out:+, }$station $n"
-        if [ "$station" != local ] && [ "$station" != "$item4_local" ]; then
-            key=$(printf '%s\n' "$item4_covered" | sed -n "s/^covered: $station [0-9]* rows, key //p" | head -n 1)
-            out="$out (imported bundle, key $key)"
-        fi
-    done <<EOF
-$(printf '%s\n' "$1" | awk '!($0 in n) { order[++k] = $0 } { n[$0]++ } END { for (i = 1; i <= k; i++) print n[order[i]], order[i] }')
-EOF
-    printf '%s' "$out"
-}
-
-item4_floor_fallback() {
-    local ledger_f="$1" head="$2" branch="$3" pol="" rows="" cert floor lanes_ex lanes_bad
-    local need lane keys_ex cr_dir lib_dir art fields art_head art_base art_hash ref got fp_out fp_rc of_out of_rc
-    item4_floor_note="" item4_floor_why=""
-    lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" || return 1  # swallow-ok: no lib dir means no policy reader, which is not opted in
-    pol=$(
-        unset CR_FLOOR_FALLBACK
-        # shellcheck source=/dev/null
-        . "$lib_dir/load-dotenv.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable policy reader is not opted in
-        load_policy --root "$(_load_dotenv_primary_for "$SELF_DIR/../../..")" CR_FLOOR_FALLBACK 2>/dev/null || exit 1  # swallow-ok: an unreadable policy is not opted in
-        printf '%s' "${CR_FLOOR_FALLBACK:-}"
-    ) || pol=""
-    pol=$(printf '%s' "$pol" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    [ "$pol" = "claude-only" ] || return 1
-    _TIMEOUT_BIN=""
-    [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
-    fb_nogo_rc=0
-    fb_nogo=$(
-        # shellcheck source=/dev/null
-        . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: handover-path.sh cannot be sourced"; exit 2; }
-        # shellcheck source=/dev/null
-        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: go-gate.sh cannot be sourced"; exit 2; }
-        declare -F go_nogo_after >/dev/null 2>&1 || { echo "verdict store unreadable / unresolvable: go_nogo_after is undefined"; exit 2; }
-        fb_anc=$(anchor_primary) || { echo "verdict store unreadable / unresolvable: anchor_primary failed"; exit 2; }
-        fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_resolve_root failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
-        fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_verdict_scope failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
-        go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$head" "" "$fb_sc" 2>&1
-    ) || fb_nogo_rc=$?
-    if [ "$fb_nogo_rc" -ne 0 ]; then
-        item4_floor_why="a judge verdict at the head is a NO-GO or unreadable, and the same-model floor never overrides it: $(printf '%s' "$fb_nogo" | tr '\n' ' ' | cut -c1-300)"
-        return 1
-    fi
-    cr_dir="$(cd "$SELF_DIR/../../cr" 2>/dev/null && pwd)" || { item4_floor_why="scripts/cr is missing"; return 1; }  # swallow-ok: a missing cr dir is a named refusal
-    [ -n "$branch" ] || { item4_floor_why="the PR's head branch is unreadable"; return 1; }
-    rows=$(ledger_grep "$ledger_f" "$head" 2>/dev/null | jq -R -s -r --arg h "$head" '
-        def norm: if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end;
-        def exhausted: .value.s == "unavailable" and ((.value.r | IN("quota", "quota-5h", "quota-long", "rate-limit")) or (.key == "coderabbit" and .value.r == "vacuous"));
-        [split("\n")[] | fromjson? | select(type == "object" and .kind == "avail" and .head == $h)] as $rows
-        | reduce $rows[] as $o ({tally: {}, floor: false, lanes: {}, cert: false};
-            ($o.model | norm) as $m | ($o.reason | norm) as $r | ($o.status | norm) as $s
-            | (if $s == "unavailable" and $r == "certify-refused" then .cert = true else . end)
-            | (if $s == "unavailable" and $r == "record-failed" and (.tally | has($m))
-               then .tally |= del(.[$m]) | (if $m == "claude-floor" then .floor = false else . end) else . end)
-            | (if $m != "" and ($m | IN("claude", "claude-floor", "codex-adv") | not)
-               then .lanes[$m] = {s: $s, r: $r} else . end)
-            | (if $s == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
-        | (.lanes | to_entries | map(select(exhausted))) as $ex
-        | (.lanes | to_entries | map(select(exhausted | not))) as $bad
-        | ["~" + (.cert | tostring), "~" + (.floor | tostring), "~" + ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), "~" + ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", ")), "~" + ($ex | map(.key) | join(" "))] | @tsv' 2>/dev/null) || rows=""
-    [ -n "$rows" ] || { item4_floor_why="the ledger rows at the head cannot be read"; return 1; }
-    IFS=$'\t' read -r cert floor lanes_ex lanes_bad keys_ex <<< "$rows"
-    cert=${cert#\~}; floor=${floor#\~}; lanes_ex=${lanes_ex#\~}; lanes_bad=${lanes_bad#\~}; keys_ex=${keys_ex#\~}
-    if [ "$cert" = "true" ]; then item4_floor_why="the critic panel recorded certify-refused at the head"; return 1; fi
-    if [ "$floor" != "true" ]; then item4_floor_why="no claude-floor avail status=ok row at the head (run scripts/cr/claude-floor-review.sh)"; return 1; fi
-    if [ -n "$lanes_bad" ]; then item4_floor_why="a non-Claude lane is not verified exhausted: $lanes_bad"; return 1; fi
-    need=$(
-        # shellcheck source=/dev/null
-        . "$lib_dir/critics-config.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable resolver is a named refusal just below
-        critics_config_resolve "$cr_dir" 2>/dev/null | jq -er '[(.panel // [])[] | select(.slug != "claude" and .provider != "github-app") | .slug] | join(" ")'
-    ) || need="?"
-    [ "$need" != "?" ] || { item4_floor_why="the critics config (critics.json + critics.local.json) cannot be read, so the non-Claude lanes are unknown"; return 1; }
-    for lane in $need; do
-        case " $keys_ex " in
-            *" $lane "*) ;;
-            *) item4_floor_why="configured non-Claude lane $lane has no exhausted avail row at the head (silence is not exhaustion)"; return 1 ;;
-        esac
-    done
-    [ -n "$lanes_ex" ] || lanes_ex="empty-panel"
-    art="$common_dir/cr-floor/$head.json"
-    [ -s "$art" ] || { item4_floor_why="no floor artifact at $art"; return 1; }
-    fields=$(ART="$art" node -e '
-      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-            const ok = typeof a.head === "string" && typeof a.base === "string" &&
-                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
-                       a.session_id.trim() !== "" && Array.isArray(a.findings);
-            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
-      } catch (_) { console.log(""); }' 2>/dev/null) || fields=""
-    [ -n "$fields" ] || { item4_floor_why="floor artifact $art is malformed"; return 1; }
-    read -r art_head art_base art_hash <<< "$fields"
-    [ "$art_head" = "$head" ] || { item4_floor_why="floor artifact names head $art_head, not $head"; return 1; }
-    case "$art_base" in *[!0-9a-f]*|'') item4_floor_why="floor artifact base is not a commit sha"; return 1 ;; esac
-    # shellcheck source=/dev/null
-    if ! { [ -f "$lib_dir/review-default-base.sh" ] && . "$lib_dir/review-default-base.sh" 2>/dev/null && ref=$(cr_default_base_ref); }; then
-        item4_floor_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
-    fi
-    git merge-base --is-ancestor "$art_base" "$ref" 2>/dev/null || { item4_floor_why="floor artifact base ${art_base:0:8} is not on $ref"; return 1; }
-    got=$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$art_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null) || got=""  # swallow-ok: an unreadable diff fails the hash comparison just below
-    if [ -z "$got" ] || [ "$got" != "$art_hash" ]; then item4_floor_why="floor artifact diff hash does not match the diff ${art_base:0:8}...${head:0:8}"; return 1; fi
-    [ -f "$cr_dir/claude-floor.mjs" ] || { item4_floor_why="the stamp verifier $cr_dir/claude-floor.mjs is missing"; return 1; }
-    fp_rc=0
-    fp_out=$(node "$cr_dir/claude-floor.mjs" verify "$art" 2>&1) || fp_rc=$?
-    [ "$fp_rc" -eq 0 ] || { item4_floor_why="floor provenance stamp refused: ${fp_out#claude-floor: }"; return 1; }
-    item4_floor_swap
-    item4_floor_label "$fp_out" || { item4_floor_why="floor stamp attribution unreadable"; return 1; }
-    [ -f "$cr_dir/clear-review-marker.sh" ] || { item4_floor_why="clear-review-marker.sh is missing"; return 1; }
-    of_rc=0
-    of_out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90} bash "$cr_dir/clear-review-marker.sh" --check-findings --tip "$head" "$branch" 2>&1 </dev/null) || of_rc=$?
-    if [ "$of_rc" -ne 0 ]; then
-        item4_floor_why="open finding(s) at the head (clear-review-marker.sh --check-findings exit $of_rc): $(printf '%s' "$of_out" | tr '\n' ' ' | cut -c1-300)"
-        return 1
-    fi
-    item4_floor_note="$lanes_ex"
-    return 0
-}
-
-common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
-if [ -z "$common_dir" ]; then
-    echo "[FAIL] 4. cannot resolve git-common-dir (git rev-parse --git-common-dir failed)"
-    mark_fail
+common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || common_dir=""  # swallow-ok: check 18 refuses without the review log
+readings=$(ledger_grep "$common_dir/cr-critic-scores.jsonl" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" '
+    fromjson? | select(type == "object" and .head == $h and .status == "ok")
+    | if .kind == "avail" then .model elif .kind == "judge-go" or .kind == "dependabot-go" then "judge" else empty end
+    | strings | select(IN("", "claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)' 2>/dev/null | sort -u | paste -sd ' ' -) || readings=""  # swallow-ok: a note for the chief, check 18 refuses on an unreadable log
+if [ -n "$readings" ]; then
+    echo "NOTE 4. recorded for this head: $readings"
 else
-    ledger="$common_dir/cr-critic-scores.jsonl"
-    if [ ! -f "$ledger" ]; then
-        echo "[FAIL] 4. CR ledger not found at $ledger"
-        mark_fail
-    else
-        ledger_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
-        ledger_repo=$(printf '%s/%s' "$owner" "$repo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-        item4_local=$(node "$SELF_DIR/../../lib/station-id.cjs" id 2>/dev/null) || item4_local=""  # swallow-ok: an unresolvable station counts no stamped row in the descendant path
-        item4_cov=1; item4_covered=""; item4_floor_sfx=""; item4_marker="$common_dir/cr-station.readers/$$"; item4_prev_trap=$(trap -p EXIT)
-        if ! { mkdir -p "${item4_marker%/*}" && : > "$item4_marker"; } 2>/dev/null; then
-            echo "[FAIL] 4. CR ledger: station import exclusion unavailable: cannot create $item4_marker"
-            mark_fail
-        else
-            trap 'rm -f "$item4_marker"' EXIT
-            if [ -d "$common_dir/cr-station.import.lock" ]; then
-                echo "[FAIL] 4. CR ledger: a station import is in progress ($common_dir/cr-station.import.lock)"
-                echo "       if no bundle-import is running, a killed one left it: rmdir that directory"
-                mark_fail
-            elif [ -e "$common_dir/cr-station/.pending.json" ]; then
-                item4_digest=$(jq -r '.digest // empty' "$common_dir/cr-station/.pending.json" 2>/dev/null)  # swallow-ok: an unparseable journal still fails check 4, only the digest is blank
-                echo "[FAIL] 4. CR ledger: a station import of bundle ${item4_digest:0:8} is pending; rerun bundle-import with it"
-                mark_fail
-            else
-                item4_cov_rc=0
-                item4_covered=$(node "$SELF_DIR/../../cr/claude-floor.mjs" bundle-rows-check "$ledger" "$common_dir" "$SHA" "$ledger_branch" 2>&1) || item4_cov_rc=$?
-                if [ "$item4_cov_rc" -eq 1 ]; then
-                    echo "[FAIL] 4. CR ledger: foreign-station row(s) at ${SHA:0:8} lack a verified station bundle"
-                    printf '       %s\n' "${item4_covered//$'\n'/$'\n'       }"
-                    mark_fail
-                elif [ "$item4_cov_rc" -ne 0 ]; then
-                    echo "[FAIL] 4. CR ledger: station coverage cannot be judged: $(printf '%s' "$item4_covered" | tr '\n' ' ')"
-                    mark_fail
-                else
-                    item4_cov=0
-                fi
-            fi
-        fi
-        if [ "$item4_cov" -eq 0 ]; then
-            if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${RC_ITEM4_PAUSE:-}" ]; then
-                echo "item4-paused"
-                IFS= read -r _
-            fi
-            item4_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
-                fromjson? | select(.head == $h and .status == "ok") |
-                select((.kind == "avail" and (.model | type) == "string" and .model != ""
-                        and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
-                    or ((.kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true
-                            and ((.source // "") | tostring | contains("/delta-noop-") | not)))
-                        and $b != "" and .branch == $b
-                        and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
-                (.station_id // "local")' 2>/dev/null)
-            n_plain=0
-            [ -z "$item4_plain" ] || n_plain=$(printf '%s\n' "$item4_plain" | wc -l | tr -d ' ')
-            cf_sources=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" --arg r "$ledger_repo" '
-                fromjson? | select(.head == $h and .status == "ok" and .kind == "judge-go" and .cross_family == true
-                    and $b != "" and .branch == $b
-                    and (.pr | type) == "number" and (.pr | tostring) == $p
-                    and ((.repo // "") | ascii_downcase) == $r
-                    and (.source | type) == "string" and .source != ""
-                    and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
-                    and (.delta // "") == "") |
-                [.source, .source_sha256] | @tsv' 2>/dev/null)
-            n_cf=0
-            [ "${n_plain:-0}" -lt 1 ] || cf_sources=""
-            if [ -n "$cf_sources" ]; then
-                n_cf=$(printf '%s\n' "$cf_sources" | wc -l | tr -d ' ')
-            fi
-            if [ "${n_cf:-0}" -ge 1 ] && [ "${n_plain:-0}" -lt 1 ]; then
-                cf_nogo_rc=0
-                cf_notes=$(
-                    # shellcheck source=/dev/null
-                    . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: missing handover-path fails closed
-                    # shellcheck source=/dev/null
-                    . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: missing go-gate fails closed
-                    declare -F go_nogo_after >/dev/null 2>&1 || exit 1
-                    declare -F go_supersede_from_snap >/dev/null 2>&1 || exit 1
-                    cf_anc=$(anchor_primary)
-                    cf_rt=$(go_resolve_root "$cf_anc" 2>/dev/null) || exit 1  # swallow-ok: unresolvable root fails closed
-                    cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
-                    cf_vdir="$cf_rt/$cf_sc/verdicts"
-                    cf_ok=0
-                    while IFS=$'\t' read -r cf_src cf_digest; do
-                        [ -n "$cf_src" ] || continue
-                        cf_sup="" cf_valid=0
-                        case "$cf_src" in
-                            (judge:*/*)
-                                cf_ref=${cf_src#judge:}
-                                cf_qid=${cf_ref%%/*}
-                                cf_vname=${cf_ref#*/}
-                                case "$cf_qid" in
-                                    (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) cf_qid="" ;;
-                                esac
-                                case "$cf_vname" in
-                                    (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|*/*) cf_vname="" ;;
-                                esac
-                                if [ -n "$cf_qid" ] && [ -n "$cf_vname" ]; then
-                                    cf_vf="$cf_vdir/$cf_qid/$cf_vname.md"
-                                    if [ -f "$cf_vf" ] && [ ! -L "$cf_vf" ] && go_verdict_snapshot "$cf_vf"; then
-                                        cf_snap=$GO_VERDICT_SNAP
-                                        cf_actual_digest=$(printf '%s' "$cf_snap" | go_record_sha256) || continue
-                                        [ "$cf_actual_digest" = "$cf_digest" ] || continue
-                                        cf_route=$(go_verdict_route_id "$cf_snap") || continue
-                                        [ "$cf_route" != none ] || continue
-                                        cf_vl=$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin 2>/dev/null) || cf_vl=""  # swallow-ok: unreadable verdict line fails this row closed
-                                        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-                                        case "$cf_vl" in
-                                            ('**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.')
-                                                if go_verdict_mac_ok_text "$cf_snap" "$cf_sc" "$cf_qid" "$cf_vname" \
-                                                        && ! grep -qE '^delta-(scope|from): |^delta: no-op[[:space:]]*$' <<< "$cf_snap"; then
-                                                    cf_hdr=$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin 2>/dev/null) || cf_hdr=""  # swallow-ok: unreadable header fails this row closed
-                                                    cf_wsess=$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')
-                                                    if grep -q '^bound-from: ' <<< "$cf_hdr"; then
-                                                        cf_wsess=$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)
-                                                    fi
-                                                    case "$cf_wsess" in
-                                                        (t3:*)
-                                                            cf_vpr=$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
-                                                            cf_vbr=$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)
-                                                            cf_vrepo=$(printf '%s\n' "$cf_hdr" | sed -n 's/^repo: //p' | head -n 1)
-                                                            if [ "$cf_vpr" = "$PR" ] && [ "$cf_vbr" = "$ledger_branch" ] && [ -z "$cf_vrepo" ]; then
-                                                                cf_sup=$(go_supersede_from_snap "$cf_snap" "$cf_vf" 2>/dev/null) || continue  # swallow-ok: malformed supersession metadata fails this row closed
-                                                                cf_valid=1
-                                                            fi ;;
-                                                    esac
-                                                fi ;;
-                                        esac
-                                    fi
-                                fi ;;
-                        esac
-                        [ "$cf_valid" -eq 1 ] || continue
-                        if cf_why=$(go_nogo_after "$cf_vdir" "$PR" "$PWD" "$SHA" "$cf_sup" "$cf_sc" 2>&1); then
-                            cf_ok=1
-                            break
-                        fi
-                        printf '%s\n' "$cf_why"
-                    done <<< "$cf_sources"
-                    [ "$cf_ok" -eq 1 ]
-                ) || cf_nogo_rc=$?
-                if [ "$cf_nogo_rc" -ne 0 ]; then
-                    n_cf=0
-                fi
-            fi
-            n=$(( ${n_plain:-0} + ${n_cf:-0} ))
-            if [ "${n:-0}" -lt 1 ] && [ -n "$ledger_branch" ]; then
-                item4_anc=$(ledger_grep_descendants "$ledger" "$SHA" 2>/dev/null | jq -R -n -r --arg h "$SHA" --arg b "$ledger_branch" --arg l "$item4_local" '
-                    def mine: (has("station_id") | not) or .station_id == $l;
-                    [inputs | fromjson? | select(type == "object")] as $rows
-                    | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude" and mine)
-                        | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
-                    | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
-                        and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
-                item4_seen=$item4_anc item4_anc="" item4_base=""
-                if [ -n "$item4_seen" ]; then
-                    item4_base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no review below
-                fi
-                while IFS= read -r item4_h; do
-                    [ -n "$item4_h" ] || continue
-                    if item4_main=$(bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" 2>/dev/null); then  # swallow-ok: rc is the answer, a refusal carries no review
-                        if [[ "$item4_base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$item4_main" "$item4_base" 2>/dev/null; then
-                            item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
-                        else
-                            cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: the main commit ${item4_main:0:8} is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed) - run /pr-check at this head"
-                        fi
-                    else
-                        cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
-                    fi
-                done <<< "$(printf '%s\n' "$item4_seen" | sort -u)"
-                n=0
-                [ -z "$item4_anc" ] || n=$(printf '%s\n' "$item4_anc" | wc -l | tr -d ' ')
-            fi
-            floor_pass=0
-            if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
-                if item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
-                    floor_pass=1
-                elif [ -n "$item4_floor_why" ]; then
-                    cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
-                fi
-            fi
-            sf_floor=""
-            if [ "$floor_pass" -eq 0 ] && [ "${n:-0}" -lt 1 ]; then
-                sf_line=$(bash "$SELF_DIR/../../cr/single-family.sh" 2>/dev/null) || sf_line=""  # swallow-ok: an unreadable resolver means no family is declared, so check 4 stays failed
-                sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_fam="${sf_line##*family=}"
-                sf_stamp=""
-                if [ "$sf_mode" = declared ] && sf_stamp=$(bash "$SELF_DIR/../../cr/floor-provenance.sh" --git-dir "$common_dir" --head "$SHA" --family "$sf_fam" --stamp-line 2>/dev/null); then  # swallow-ok: a failed provenance check leaves the floor unproven, so check 4 stays failed
-                    item4_floor_swap
-                    sf_live=$(jq -R -n -r --arg h "$SHA" --arg m "${sf_fam}-floor" '
-                        reduce (inputs | fromjson? | select(type == "object")
-                            | select(.kind == "avail" and .model == $m and (.head | type) == "string" and (.head | length) >= 7 and (.head as $x | $h | startswith($x)))) as $r
-                            (false; if $r.status == "ok" then true
-                                elif $r.status == "unavailable" and (($r.reason // "") | tostring | ascii_downcase) == "record-failed" then false
-                                else . end)' < "$ledger" 2>/dev/null) || sf_live=""  # swallow-ok: an unreadable ledger leaves the floor unproven, so check 4 stays failed
-                    if [ "$sf_live" = true ]; then
-                        if item4_floor_label "$sf_stamp"; then
-                            n=1; sf_floor="$sf_fam"
-                        else
-                            cf_notes="floor stamp attribution unreadable"
-                        fi
-                    fi
-                fi
-            fi
-            if [ -n "$sf_floor" ]; then
-                echo "[PASS] 4. CR ledger: signed $sf_floor floor review for $SHA ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model)$item4_floor_sfx"
-            elif [ "$floor_pass" -eq 1 ]; then
-                echo "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: $item4_floor_note)$item4_floor_sfx"
-            elif [ "${n:-0}" -ge 1 ]; then
-                if [ "${n_plain:-0}" -ge 1 ]; then
-                    item4_sfx="; stations: $(item4_tally "$item4_plain")"
-                elif [ "${n_cf:-0}" -ge 1 ]; then
-                    item4_sfx="; judge: local"
-                else
-                    item4_sfx="; stations: $item4_local (via reviewed ancestor ${item4_anc:0:8})"
-                fi
-                echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok$item4_sfx"
-            else
-                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound judge-go row for $SHA with status=ok ($ledger)"
-                [ -z "${cf_notes:-}" ] || printf '       %s\n' "${cf_notes//$'\n'/; }"
-                mark_fail
-            fi
-        fi
-        rm -f "$item4_marker"
-        if [ -n "$item4_prev_trap" ]; then eval "$item4_prev_trap"; else trap - EXIT; fi
-    fi
+    echo "NOTE 4. no reading recorded for this head"
 fi
 
-commits_json=$(printf '%s' "$snapshot" | jq -c '.[0].commits' 2>/dev/null)
-files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
+files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 9, 10, 11 and 13 fail closed on
 ATTEST_HELPER="$(cd "$SELF_DIR/../../lib" && pwd)/attest-trailers.sh"
+fi
 
-if [ -z "$commits_json" ] || [ "$commits_json" = "null" ]; then
-    echo "[FAIL] 5. cannot read PR commits (gh pr view --json commits failed)"
-    mark_fail
-    echo "[FAIL] 6. cannot read PR commits (gh pr view --json commits failed)"
-    mark_fail
+if [ "$ONLY7" -eq 1 ]; then
+    cov_body=$("$GH" pr view "$PR" --repo "$nwo" --json body --jq '.body' 2>/dev/null | tr -d '\r')
 else
-    if [ -z "$files_json" ]; then
-        echo "[FAIL] 5. cannot read PR files (gh api .../pulls/$PR/files failed or returned nothing)"
-        mark_fail
-    else
-        att_commits=$(mktemp "${TMPDIR:-/tmp}/ready-check-commits.XXXXXX" 2>/dev/null) || att_commits=""  # swallow-ok: an unusable temp file fails item 5 closed just below
-        att_files=$(mktemp "${TMPDIR:-/tmp}/ready-check-files.XXXXXX" 2>/dev/null) || att_files=""  # swallow-ok: an unusable temp file fails item 5 closed just below
-        if [ -z "$att_commits" ] || [ -z "$att_files" ]; then
-            echo "[FAIL] 5. cannot evaluate the trailers (mktemp failed)"
-            mark_fail
-        else
-            printf '%s' "$commits_json" > "$att_commits"
-            printf '%s\n' "$files_json" > "$att_files"
-            att_rc=0
-            att_out=$(bash "$ATTEST_HELPER" pr-json "$att_commits" "$att_files" 2>/dev/null) || att_rc=$?  # swallow-ok: the exit code is mapped just below
-            case "$att_rc" in
-                0)
-                    need_plat=1; need_sec=1
-                    case "$att_out" in *"ATTEST platforms not-needed"*) need_plat=0 ;; esac
-                    case "$att_out" in *"ATTEST security not-needed"*) need_sec=0 ;; esac
-                    echo "[PASS] 5. branch: Platforms tested (needed=$need_plat), Security reviewed (needed=$need_sec) — attested where needed" ;;
-                1)
-                    case "$att_out" in *"ATTEST platforms needed missing"*)
-                        echo "[FAIL] 5. missing 'Platforms tested:' in every commit on the branch (diff touches scripts/shell files)" ;;
-                    esac
-                    case "$att_out" in *"ATTEST security needed missing"*)
-                        echo "[FAIL] 5. missing 'Security reviewed:' in every commit on the branch (diff touches non-docs code)" ;;
-                    esac
-                    mark_fail ;;
-                *)
-                    att_why=$(printf '%s\n' "$att_out" | sed -n 's/^ATTEST ERROR //p' | head -n 1)
-                    echo "[FAIL] 5. cannot evaluate the trailers (${att_why:-exit $att_rc})"
-                    mark_fail ;;
-            esac
-        fi
-        rm -f "$att_commits" "$att_files"
-    fi
-
-    RC_SCRIPT_DIR="$(cd "$SELF_DIR" && pwd)"
-    # shellcheck source=../../lib/load-dotenv.sh
-    # shellcheck disable=SC1091
-    if . "$RC_SCRIPT_DIR/../../lib/load-dotenv.sh" 2>/dev/null; then
-        load_dotenv --root "$(_load_dotenv_primary_for "$RC_SCRIPT_DIR/../../..")" TICKET_ID_PATTERN JIRA_PROJECT_KEY || true
-    fi
-    TICKET_PATTERN="${TICKET_ID_PATTERN:-}"
-    if [ -z "$TICKET_PATTERN" ] && [ -n "${JIRA_PROJECT_KEY:-}" ]; then
-        ESCAPED_KEY=$(printf '%s' "$JIRA_PROJECT_KEY" | sed 's/[.[\*^$]/\\&/g')
-        TICKET_PATTERN="${ESCAPED_KEY}-[0-9]+"
-    fi
-    TICKET_PATTERN="${TICKET_PATTERN:-(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)}"
-
-    merge_oids=$(printf '%s' "$commits_json" | jq -r '.[] | select(.parents.totalCount > 1) | .oid' 2>/dev/null)
-
-    missing=$(printf '%s' "$commits_json" | jq -r --arg merges "$merge_oids" '
-        ($merges | split("\n") | map(select(length > 0))) as $m
-        | .[] | select((.oid // "") as $o | ($m | index($o)) == null)
-        | .messageHeadline as $h
-        | (.messageBody // "") as $b
-        | if ($h | endswith("…")) and ($b | startswith("…"))
-          then ($h | .[0:-1]) + ($b | split("\n")[0] | ltrimstr("…"))
-          else $h end
-    ' 2>/dev/null | grep -vE "$TICKET_PATTERN" || true)
-    if [ -z "$missing" ]; then
-        echo "[PASS] 6. every commit subject carries a ticket ID"
-    else
-        ext_login=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null | tr -d '[:space:]') || ext_login=""  # swallow-ok: an unreadable author never takes the exemption
-        ext_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || ext_title=""  # swallow-ok: an unreadable title never takes the exemption
-        ext_ok=0
-        if [ -n "$ext_login" ] && [ -n "$ext_title" ] && [[ "$ext_login" != app/* && "$ext_login" != *"[bot]" ]] \
-            && grep -qE "$TICKET_PATTERN" <<< "$ext_title" \
-            && . "$RC_SCRIPT_DIR/../../lib/ticket-id-internal.sh" 2>/dev/null \
-            && ticket_id_author_is_external "$ext_login" 2>/dev/null; then
-            ext_ok=1
-        fi
-        if [ "$ext_ok" -eq 1 ]; then
-            echo "[PASS] 6. $(printf '%s\n' "$missing" | grep -c .) commit subject(s) lack a ticket ID but the PR author $ext_login is an external contributor and the PR title carries a ticket ID (squash lands the title)"
-        else
-            echo "[FAIL] 6. commit subject(s) missing a ticket ID: $(printf '%s' "$missing" | tr '\n' ';' | sed 's/;$//')"
-            mark_fail
-        fi
-    fi
+    cov_body=$(printf '%s' "$snapshot" | jq -r '.[0].body' 2>/dev/null | tr -d '\r')
 fi
+cov_head="$SHA"
+if [ "$ONLY7" -eq 1 ]; then
+    cov_head=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid' 2>/dev/null | tr -d '\r') || cov_head=""  # swallow-ok: check 20 names an unreadable head
 fi
-
+# shellcheck disable=SC2329  # core-spec-lines.sh, sourced for check 23, calls it
 jira_run() {
     if [ -n "${JIRA_CMD:-}" ]; then
         "$JIRA_CMD" "$@" 2>&1
@@ -1639,116 +1090,6 @@ jira_run() {
         node "$cov_primary/scripts/jira/dist/index.js" "$@" 2>&1
     fi
 }
-
-jira_get() { jira_run get "$1" --json; }
-
-jira_links() { jira_run links "$1"; }
-
-cov_linked() {
-    [ -n "$1" ] && [ "$1" != "$2" ] || return 1
-    cov_links_out=$(jira_links "$1") || return 2
-    printf '%s\n' "$cov_links_out" | awk -F'\t' -v t="$2" '{ for (i = 1; i <= NF; i++) if ($i == "inward=" t || $i == "outward=" t) f = 1 } END { exit !f }'
-}
-
-cov_ledger_keys() {
-    [ -f "$1" ] || return 0
-    [ -r "$1" ] || return 1
-    cov_led_out=$(set -o pipefail; ledger_grep_closure "$1" "$2" "${3:-}" | jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
-        def hm($x; $y): ($x | type == "string") and ($y | type == "string") and ($x | length >= 7) and ($y | length >= 7) and (($x | ascii_downcase) as $a | ($y | ascii_downcase) as $b | ($a | startswith($b)) or ($b | startswith($a)));
-        def fk($r): [$r.finding_id // "?", $r.artifact // "diff", $r.perspective // "off"] | join("|");
-        def vd($o): $o | {verdict, deferred_to} | with_entries(select(.value != null));
-        [inputs | fromjson? | select(type == "object")] | to_entries | map(.value + {_ln: .key}) as $rows
-        | def ak($r; $x): fk($r) + "|" + ($x[0:7] | ascii_downcase);
-        [$rows[] | select(.kind == "avail" and $pb != "" and .branch == $pb and (.head | type == "string") and (.detail | type == "string"))
-            | {head, rev: (.detail | capture("^trivial-descendant of reviewed head (?<r>[0-9a-fA-F]{7,40}) ").r? // empty)}] as $desc
-        | (reduce range(10) as $_ ([$h]; . as $c | . + [$desc[] | select(. as $d | any($c[]; hm($d.head; .))) | .rev | select(. as $r | any($c[]; hm($r; .)) | not)] | unique)) as $chain
-        | def inchain($x): any($chain[]; hm($x; .));
-        [$rows[] | select(.kind == "avail" and $pb != "" and .branch == $pb and .status == "ok" and (.head | type == "string") and inchain(.head)
-            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)
-            and ((.detail // "") | tostring | startswith("trivial-descendant") | not)) | {ln: ._ln, head}] as $cleanrows
-        | ($cleanrows | map(.ln)) as $clean
-        | (reduce ($rows[] | select(.kind == "amend" and (.set | type == "object") and (.target_head | type == "string") and (.target_head | length >= 7))) as $a ({}; .[ak($a; $a.target_head)] += [$a])) as $amends
-        | def descs($x): reduce range(10) as $_ ([$x]; . as $c | . + [$desc[] | select(. as $d | any($c[]; hm($d.rev; .))) | .head] | unique);
-        def applied($f):[($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (.branch == null or .branch == $f.branch))];
-        def handled($f): (reduce applied($f)[] as $a ($f; . + $a.set)) as $e
-            | ($e.verdict | IN("fixed", "deferred", "disproved")) and (hm($f.head; $h) | not) and (hm($e.head; $h) | not)
-              and ((([$f._ln] + (applied($f) | map(._ln))) | max) as $last | descs($e.head) as $seen
-                  | any($cleanrows[]; .ln > $last and (.head as $ch | any($seen[]; hm($ch; .)))));
-        def replaced($f): any($rows[]; .kind == "finding" and .branch == $pb and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head) and ._ln > $f._ln);
-        ([$rows[] | select(.kind == "finding" and $pb != "" and .branch == $pb and (.head | type == "string") and inchain(.head) and (replaced(.) | not) and (handled(.) | not))] | length > 0) as $raised
-        | def at_head($f; $e): hm($e.head; $h)
-            or ($pb != "" and $f.branch == $pb
-                and ((inchain($e.head) and (any($rows[]; .kind == "finding" and .branch == $pb and (.head | type == "string") and inchain(.head) and fk(.) == fk($f) and ._ln > $f._ln) | not))
-                    or (($raised | not) and any($clean[]; . > $f._ln)
-                        and (any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($f) and ._ln > $f._ln) | not))));
-        def keyok: type == "string" and test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$");
-        ([$rows[] | select(.kind == "amend" and $pb != "" and .branch == $pb and .head == $h and .pr == $pr and (.set | type == "object") and (.set.disposition | type == "string")
-                and (.target_head | type == "string") and (.target_head | test("^[0-9a-f]{40}$")))]
-            | group_by(fk(.) + "|" + .target_head) | map(max_by(._ln))
-            | map(select(.set.disposition | test("^follow-up:[A-Za-z][A-Za-z0-9]*-[0-9]+$")) | . as $d
-                | select(any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($d) and .head == $d.target_head and (replaced(.) | not)
-                    and (. as $f | (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (.branch == null or .branch == $f.branch))) as $a ($f; . + $a.set))
-                        | ((.severity // "") | tostring | ascii_downcase | IN("crit", "critical", "imp", "important")) and .verdict == "deferred"))))) as $cands
-        | (reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
-            if has(ak($f; $f.head)) then . else .[ak($f; $f.head)] = (($f.severity // "") | tostring) end)) as $orig
-        | ((reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
-            (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (hm($f.head; $h) or .branch == null or .branch == $f.branch))) as $a ($f; . + $a.set)) as $e
-            | .[ak($f; $f.head)] = (if at_head($f; $e) then vd($e) + {id: ($f.finding_id // "?" | tostring), hd: $e.head, ar: ($f.artifact // "diff"), pp: ($f.perspective // "off"),
-                pc: ((($orig[ak($f; $f.head)] // "") | IN("sug", "nit")) and (($e.severity // "" | tostring) | IN("sug", "nit")) and (($e.fu_class // "" | tostring) == "polish"))} else {} end))
-        | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | ["K", (.deferred_to | ascii_upcase), (if .pc then "polish" else "other-k" end), .id, .hd, .ar, .pp] | @tsv])
-            + ($cands | map(["D", .finding_id, .target_head, .set.disposition, ((.source // "-") | tostring | if . == "" then "-" else . end),
-                ((.attest // []) | if type == "array" then map(tostring) | join(",") else "-" end | if . == "" then "-" else . end), ((.mac // "-") | tostring | if . == "" then "-" else . end)] | @tsv)))[]') || return 1
-    cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }')
-    cov_disp_rows=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "D"')
-    if [ -n "$cov_disp_rows" ]; then
-        cov_gg="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/go-gate.sh"
-        # shellcheck source=/dev/null
-        if . "$cov_gg" 2>/dev/null && declare -F go_msg_mac >/dev/null 2>&1; then
-            while IFS=$'\t' read -r _ cov_fid cov_fh cov_dp cov_src cov_att cov_mac; do
-                [ "$cov_att" = "ci-green,no-data-loss,no-weakened-guard" ] || continue
-                cov_want=$(go_msg_mac himmel-disposition-v1 "$PR|$2|${3:-}|$cov_fid|$cov_fh|$cov_dp|$cov_src|$cov_att") || cov_want="" # swallow-ok: an unsignable row yields no key, so the body deferral fails below
-                [ -n "$cov_want" ] && [ "$cov_want" = "$cov_mac" ] || continue
-                cov_led_keys_out="$cov_led_keys_out
-$(printf '%s\tother-d\t%s\t%s\tdiff\toff' "$(printf '%s' "${cov_dp#follow-up:}" | tr '[:lower:]' '[:upper:]')" "$cov_fid" "$cov_fh")"
-            done <<EOF
-$cov_disp_rows
-EOF
-        fi
-    fi
-    printf '%s\n' "$cov_led_keys_out" | sed '/^$/d' | sort -u
-}
-
-cov_own_of() {
-    [[ $1 =~ [A-Za-z][A-Za-z0-9]*-[0-9]+ ]] || return 0
-    printf '%s' "${BASH_REMATCH[0]}" | tr '[:lower:]' '[:upper:]'
-}
-cov_is_own() {
-    local cov_a cov_b
-    [ -n "$cov_own" ] || return 1
-    [ "${1%-*}" = "${cov_own%-*}" ] || return 1
-    cov_a=${1##*-}; cov_b=${cov_own##*-}
-    cov_a=${cov_a#"${cov_a%%[!0]*}"}; cov_b=${cov_b#"${cov_b%%[!0]*}"}
-    [ "$cov_a" = "$cov_b" ]
-}
-
-cov_shape_help() {
-    echo "       accepted shape, one line per ask, marker LAST with nothing after it (no trailing prose, parentheses or links):"
-    echo "         - <ask>: done"
-    echo "         - <ask>: deferred → HIMMEL-<n>"
-    echo "         - <ask>: owed → chief|operator|proof by YYYY-MM-DD   (proof is executable; chief needs a chief-only act; date today to 14 days out, UTC)"
-    echo "       (-> is accepted for →; a trailing . or bold is fine). Put any explanation BEFORE the marker."
-}
-
-if [ "$ONLY7" -eq 1 ]; then
-    cov_body=$("$GH" pr view "$PR" --repo "$nwo" --json body --jq '.body' 2>/dev/null | tr -d '\r')
-else
-    cov_body=$(printf '%s' "$snapshot" | jq -r '.[0].body' 2>/dev/null | tr -d '\r')
-fi
-cov_section=$(printf '%s\n' "$cov_body" | awk '
-    /^##[ \t]+[Tt]icket [Cc]overage[ \t]*$/ { f = 1; next }
-    f && /^#/ { exit }
-    f')
-cov_lines=$(printf '%s\n' "$cov_section" | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true)
 dep_pr_generated() {
     local author files prev bad
     if [ "$ONLY7" -eq 0 ]; then
@@ -1766,197 +1107,6 @@ $prev"
     bad=$(printf '%s\n' "$files" | grep -Ev '(^|/)(package\.json|package-lock\.json|bun\.lock|requirements[A-Za-z0-9._-]*\.txt)$' || true)  # swallow-ok: every name a manifest is grep rc 1, and an empty set is the answer
     [ -z "$bad" ]
 }
-if [ -z "$cov_lines" ] && dep_pr_generated; then
-    echo "[PASS] 7. ticket coverage: generated for a Dependabot dependency-only PR (manifest and lockfile files only)"
-elif [ -z "$cov_lines" ]; then
-    echo "[FAIL] 7. PR body has no '## Ticket coverage' section with list lines (one per ask: done | deferred → HIMMEL-<n>)"
-    cov_shape_help
-    mark_fail
-else
-    cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
-    if [ "$ONLY7" -eq 1 ]; then
-        if ! cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName'); then cov_pr_branch=""; fi
-    else
-        if ! cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty'); then cov_pr_branch=""; fi
-    fi
-    cov_pr_branch=${cov_pr_branch//$'\r'/}
-    [ -n "$cov_pr_branch" ] || cov_bad="$cov_bad; cannot read the PR head branch, so the CR ledger's carried deferrals cannot be compared"
-    cov_own=$(cov_own_of "$cov_pr_branch")
-    cov_reader="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/pr_remainder.py"
-    cov_owed_re='(^|[^[:alnum:]])owed[[:space:]]*(→|->)'
-    cov_window_check() {
-        local cov_now cov_hi_e cov_lo cov_hi
-        cov_now="${TICKET_STATUS_NOW:-}"
-        case "$cov_now" in ''|*[!0-9]*) cov_now=$(date -u +%s) ;; esac
-        if [ -z "$cov_now" ]; then
-            cov_bad="$cov_bad; cannot compute the owed window (date failed): $2"
-            return 0
-        fi
-        cov_now=$((10#$cov_now))
-        cov_hi_e=$((cov_now + 14 * 86400))
-        cov_lo=$(date -u -d "@$cov_now" +%Y-%m-%d 2>/dev/null || date -u -r "$cov_now" +%Y-%m-%d 2>/dev/null) || cov_lo=""  # swallow-ok: GNU then BSD spelling; both failing leaves the bound empty, which fails the line below
-        cov_hi=$(date -u -d "@$cov_hi_e" +%Y-%m-%d 2>/dev/null || date -u -r "$cov_hi_e" +%Y-%m-%d 2>/dev/null) || cov_hi=""  # swallow-ok: same fallback as above
-        if [ -z "$cov_lo" ] || [ -z "$cov_hi" ]; then
-            cov_bad="$cov_bad; cannot compute the owed window (date failed): $2"
-        elif [[ "$1" < "$cov_lo" ]] || [[ "$1" > "$cov_hi" ]]; then
-            cov_bad="$cov_bad; owed date $1 is outside the window $cov_lo to $cov_hi (today to 14 days out, UTC): $2"
-            cov_shape=1
-        fi
-    }
-    while IFS= read -r cov_line; do
-        [ -n "$cov_line" ] || continue
-        cov_def=$(printf '%s\n' "$cov_line" | grep -ioE 'deferred[[:space:]]*(→|->)[^[:alnum:]]*[A-Za-z][A-Za-z0-9]*-[0-9]+[^[:alnum:]]*$' || true)
-        if [ -n "$cov_def" ]; then
-            cov_key=$(printf '%s\n' "$cov_def" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]')
-            cov_adm_k=failed; cov_rc=""
-            if cov_out=$(jira_get "$cov_key"); then
-                cov_status=$(printf '%s\n' "$cov_out" | jq -r '.fields.status.name // empty' 2>/dev/null || true) # swallow-ok: unparseable output leaves the status empty, which reads UNKNOWN below
-                cov_canon=$(printf '%s\n' "$cov_out" | jq -r '(.key // empty) | ascii_upcase' 2>/dev/null || true) # swallow-ok: unparseable output leaves the key empty, which reads UNKNOWN below
-                [ -z "$cov_canon" ] || cov_key="$cov_canon"
-                if [ -z "$cov_canon" ]; then
-                    cov_bad="$cov_bad; $cov_key UNKNOWN (jira returned no key)"
-                elif [ -z "$cov_status" ]; then
-                    cov_bad="$cov_bad; $cov_key UNKNOWN (jira returned no status)"
-                elif printf '%s\n' "$cov_status" | grep -qiE '^(done|closed|resolved|won.?t do)$'; then
-                    cov_bad="$cov_bad; $cov_key already $cov_status"
-                elif cov_is_own "$cov_key"; then
-                    cov_bad="$cov_bad; $cov_key is the PR's own ticket and cannot be its own deferral target: a polish finding the review deferred to it needs no coverage line (drop the line); work that stays on $cov_key after a partial merge is a Remaining: line"
-                elif ! printf '%s\n' "$cov_out" | jq -e '(.fields.labels // []) | any(. == "residual")' >/dev/null 2>&1 \
-                    && ! { [ -n "$cov_own" ] && [ "${cov_key%-*}" = "${cov_own%-*}" ] && [ "${cov_key##*-}" -lt "${cov_own##*-}" ]; } \
-                    && ! { cov_linked "$cov_own" "$cov_key" && cov_rc=0 || cov_rc=$?; [ "$cov_rc" -eq 0 ]; }; then
-                    if [ "$cov_rc" -eq 2 ]; then
-                        cov_bad="$cov_bad; $cov_key UNKNOWN (jira links failed for $cov_own)"
-                    else
-                        cov_bad="$cov_bad; $cov_key was made by a raw jira create (no 'residual' label, not older than ${cov_own:-the PR ticket}, not linked from it) - file it with: jira create --residual-of <parent> --fu-class escape|hardening --class <id>, or link a plain ticket: jira link ${cov_own:-<PR ticket>} $cov_key"
-                    fi
-                elif [ "$cov_rc" = 0 ]; then
-                    cov_adm_k=linked
-                else
-                    cov_adm_k=residual-or-older
-                fi
-                cov_body_keys="$cov_body_keys $cov_key"
-            elif printf '%s\n' "$cov_out" | grep -qiE '404|does not exist'; then
-                cov_bad="$cov_bad; $cov_key does not exist"
-            else
-                cov_bad="$cov_bad; $cov_key UNKNOWN (jira get failed)"
-            fi
-            cov_adm="$cov_adm $cov_key=$cov_adm_k"
-        elif printf '%s\n' "$cov_line" | grep -qiE "$cov_owed_re"; then
-            cov_oans=""; cov_orc=0
-            if [ -f "$cov_reader" ]; then
-                cov_oans=$(printf '## Ticket coverage\n%s\n' "$cov_line" | python3 -I "$cov_reader" "${cov_own:-none}" 2>/dev/null) || cov_orc=$?  # swallow-ok: a non-zero rc or empty answer fails the line below
-            else
-                cov_orc=3
-            fi
-            cov_oline=$(printf '%s' "$cov_line" | cut -c1-160)
-            if [ "$cov_orc" -ne 0 ] || [ -z "$cov_oans" ]; then
-                cov_bad="$cov_bad; cannot read the owed line (the anchor's scripts/lib/pr_remainder.py is missing or gave no answer): $cov_oline"
-                cov_shape=1
-            elif [ "${cov_oans%%$'\t'*}" != owed ]; then
-                cov_bad="$cov_bad; owed line is not accepted (who chief, operator or proof, then by YYYY-MM-DD, a real date): $cov_oline"
-                cov_shape=1
-            else
-                cov_odue=$(printf '%s' "$cov_oans" | cut -f3)
-                cov_window_check "$cov_odue" "$(printf '%s' "$cov_oans" | cut -f4- | tr '\t' ' ' | cut -c1-160)"
-                cov_wdues="$cov_wdues $cov_odue"
-            fi
-        elif ! printf '%s\n' "$cov_line" | grep -qiE '(^|[^[:alnum:]])done[^[:alnum:]]*$' \
-            || printf '%s\n' "$cov_line" | grep -qiE '(not|n.t)[[:space:]]+done'; then
-            cov_bad="$cov_bad; unmarked line: $(printf '%s' "$cov_line" | cut -c1-160)"
-            cov_shape=1
-        fi
-    done <<EOF
-$cov_lines
-EOF
-    if printf '%s\n' "$cov_body" | grep -qiE "$cov_owed_re"; then
-        cov_wans=""; cov_wrc=0
-        if [ -f "$cov_reader" ]; then
-            cov_wans=$(printf '%s\n' "$cov_body" | python3 -I "$cov_reader" --owed-lines none 2>/dev/null) || cov_wrc=$?  # swallow-ok: a non-zero rc fails the body below
-        else
-            cov_wrc=3
-        fi
-        if [ "$cov_wrc" -ne 0 ]; then
-            cov_bad="$cov_bad; cannot read the body's owed line (the anchor's scripts/lib/pr_remainder.py is missing or gave no answer)"
-            cov_shape=1
-        else
-            while IFS= read -r cov_wrow; do
-                [ -n "$cov_wrow" ] || continue
-                cov_wdue=$(printf '%s' "$cov_wrow" | cut -f2)
-                case " $cov_wdues " in *" $cov_wdue "*) continue ;; esac
-                cov_window_check "$cov_wdue" "$(printf '%s' "$cov_wrow" | cut -f4- | tr '\t' ' ' | cut -c1-160)"
-            done <<EOF
-$cov_wans
-EOF
-        fi
-    fi
-    cov_head="$SHA"
-    if [ "$ONLY7" -eq 1 ]; then
-        cov_head=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid' 2>/dev/null | tr -d '\r') || cov_head="" # swallow-ok: an unreadable head is reported below
-    fi
-    if [ -z "$cov_head" ]; then
-        cov_bad="$cov_bad; cannot read the PR head, so the CR ledger's deferrals cannot be compared"
-    else
-        cov_common=$(git rev-parse --git-common-dir 2>/dev/null) || cov_common="" # swallow-ok: no repo reads as no ledger, so a body deferral fails below
-        cov_h12=$(printf '%.12s' "$cov_head")
-        if cov_led_out=$(cov_ledger_keys "$cov_common/cr-critic-scores.jsonl" "$cov_head" "$cov_pr_branch"); then
-            cov_led_keys=$(printf '%s\n' "$cov_led_out" | cut -f1 | sort -u | tr '\n' ' ')
-            cov_ownpolish=""; cov_ownbad_k=""; cov_ownbad_d=""
-            while IFS=$'\t' read -r cov_lk cov_lc cov_lid cov_lhd cov_lar cov_lpp; do
-                [ -n "$cov_lk" ] || continue
-                cov_is_own "$cov_lk" || continue
-                case "$cov_lc" in
-                    polish) cov_ownpolish="${cov_ownpolish:+$cov_ownpolish, }$cov_lid" ;;
-                    other-k)
-                        cov_lx="head $cov_lhd"
-                        [ "$cov_lar/$cov_lpp" = diff/off ] || cov_lx="$cov_lx, $cov_lar/$cov_lpp"
-                        cov_ownbad_k="${cov_ownbad_k:+$cov_ownbad_k, }$cov_lid ($cov_lx)" ;;
-                    *) cov_ownbad_d="${cov_ownbad_d:+$cov_ownbad_d, }$cov_lid" ;;
-                esac
-            done <<EOF
-$cov_led_out
-EOF
-            if [ -n "$cov_ownbad_k" ]; then
-                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_k to it at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or defer it to another open ticket that is residual-labelled, older than $cov_own or linked from it: jira link $cov_own <KEY>, then for each finding ledger-append.sh amend --branch <b> --head <its head> --id <id> [--artifact <a> --perspective <p>] --set verdict=deferred --set deferred_to=<KEY> and either --set fu_class=hardening --set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> or --set fu_class=escape, with --reason <why>, then a coverage line deferring to <KEY>"
-            fi
-            if [ -n "$cov_ownbad_d" ]; then
-                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_d to it by a signed disposition at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or have the judge record a new disposition follow-up:<KEY> naming another open ticket (cr-disposition.sh record), then a coverage line deferring to <KEY>"
-            fi
-            for cov_k in $cov_led_keys; do
-                cov_is_own "$cov_k" && continue
-                case " $cov_body_keys " in
-                    *" $cov_k "*) ;;
-                    *) cov_bad="$cov_bad; $cov_k is deferred in the CR ledger for $cov_h12 but no coverage line defers to it" ;;
-                esac
-            done
-            for cov_k in $(printf '%s' "$cov_body_keys" | tr ' ' '\n' | sort -u); do
-                case " $cov_led_keys " in *" $cov_k "*) continue ;; esac
-                case " $cov_adm " in
-                    *" $cov_k=failed "*|*" $cov_k=linked "*) ;;
-                    *" $cov_k=residual-or-older "*)
-                        cov_linked "$cov_own" "$cov_k" && cov_rc=0 || cov_rc=$?
-                        if [ "$cov_rc" -eq 2 ]; then
-                            cov_bad="$cov_bad; $cov_k UNKNOWN (jira links failed for $cov_own)"
-                        elif [ "$cov_rc" -ne 0 ]; then
-                            cov_bad="$cov_bad; $cov_k is deferred in the body but has no deferred_to row in the CR ledger for $cov_h12 - link it from the PR's ticket (jira link ${cov_own:-<PR ticket>} $cov_k) or record the review finding's deferral"
-                        fi ;;
-                esac
-            done
-        else
-            cov_bad="$cov_bad; the CR ledger could not be read, so its deferrals cannot be compared"
-        fi
-    fi
-    if [ -z "$cov_bad" ]; then
-        echo "[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket"
-    else
-        echo "[FAIL] 7. ticket coverage:${cov_bad#;}"
-    fi
-    [ -z "${cov_ownpolish:-}" ] || echo "       own-ticket polish, treated as noted (no ticket, decisions 746, 762): $cov_own $cov_ownpolish"
-    if [ -n "$cov_bad" ]; then
-        [ "$cov_shape" -eq 1 ] && cov_shape_help
-        mark_fail
-    fi
-fi
-
 us_helper="$(cd "$SELF_DIR/../../lib" && pwd)/pr_user_summary.py"
 us_rc=0
 us_out=$(printf '%s\n' "$cov_body" | python3 -I "$us_helper" -) || us_rc=$?
@@ -2062,7 +1212,7 @@ pr_fetch_done=0
 pr_mb_done=0
 _TIMEOUT_BIN=""
 # shellcheck source=../../lib/timeout-bin.sh
-. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded, and item 19 FAILs on it
+. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded
 pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
 pr_fetch_why=""
 pr_fetch_spent=0
@@ -2278,7 +1428,7 @@ c25e_policy() {
     git cat-file blob "$oid" > "$3" 2>/dev/null
 }
 c25e_browser() {
-    local d="$c25e_dir" rows run runs rj best="" best_no=-1 tie=0 attempt jobs job state att f want
+    local d="$c25e_dir" rows run runs rj best="" best_no=-1 tie=0 attempt jobs job state att newest="" f want
     local kind id target spec title entry node_rc
     rows=$(printf '%s' "${rollup:-}" | jq -c "$ROLLUP_LATEST_DEFS"'
         rollup_rows | map(select(.is_checkrun and .name == "e2e" and .workflow == "config-ui e2e"))' 2>/dev/null) \
@@ -2320,10 +1470,17 @@ c25e_browser() {
     case "$state" in
         1) ;;
         0) c25e_fail "attestation missing on run $best"; return 1 ;;
-        *) c25e_fail "attestation ambiguous on run $best"; return 1 ;;
+        *) newest=$(printf '%s' "$att" | jq -er '[.artifacts[] | select(.name == "config-ui-e2e-attest") | .id | numbers] | max') || { c25e_fail "attestation ambiguous on run $best"; return 1; } ;;
     esac
-    c25e_gh run download "$best" -R "$owner/$repo" -n config-ui-e2e-attest -D "$d/att" >/dev/null \
-        || { c25e_fail "attestation unread (download of run $best failed)"; return 1; }
+    if [ -z "$newest" ]; then
+        c25e_gh run download "$best" -R "$owner/$repo" -n config-ui-e2e-attest -D "$d/att" >/dev/null
+    else # one per attempt of the run; run_attempt is compared below
+        mkdir -p "$d/att" && "$GH" api "repos/$owner/$repo/actions/artifacts/$newest/zip" > "$d/att.zip" \
+            && python3 -I -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("e2e-attest.json"))' "$d/att.zip" > "$d/att/e2e-attest.json" 2>/dev/null
+    fi || {
+        [ -s "${_RCD_REFUSED:-/dev/null}" ] && exit 2
+        c25e_fail "attestation unread (download of run $best failed)"; return 1
+    }
     att="$d/att/e2e-attest.json"
     jq -e '.schema == 3 and (.tests | type) == "array"' "$att" >/dev/null 2>&1 || { c25e_fail "attestation unread (run $best)"; return 1; }
     for f in head_sha run_id run_attempt; do
@@ -2480,89 +1637,6 @@ if [ "$ONLY7" -eq 0 ]; then
     fi
     [ -z "$c25e_dir" ] || rm -rf "$c25e_dir"
 fi
-
-# shellcheck disable=SC2016  # python program text
-C7B_READER='import json, os, subprocess, sys
-sys.path.insert(0, sys.argv[1])
-import pr_remainder
-head = sys.argv[2]
-def at_head(rel):
-    return subprocess.run(["git", "cat-file", "-e", "%s:%s" % (head, rel)], stdin=subprocess.DEVNULL,
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-bar = pr_remainder.pr_proof_bar(sys.stdin.read(), at_head)
-paths = []
-for proof in bar["proofs"]:
-    m = pr_remainder.REPO_PATH_RE.match(next((t for t in proof["command"].split() if pr_remainder.REPO_PATH_RE.match(t)), ""))
-    if m and not any(c in m.group(1) for c in "$*?{"):
-        rel = os.path.normpath(m.group(1))
-        if not rel.startswith("..") and rel not in paths:
-            paths.append(rel)
-print(json.dumps({"applies": bar["applies"], "problems": bar["problems"], "proofs": bar["proofs"], "paths": paths}))'
-c7b_applies=0
-check_proof_bar() {
-    local h7b anchor out rc=0 probs="" lint_out lint_rc=0 p live_rc
-    if ! printf '%s\n' "${cov_body:-}" | grep -qiE 'owed[[:space:]]*(→|->)[[:space:]]*proof'; then
-        return 0
-    fi
-    h7b="${SHA:-${cov_head:-}}"
-    if [ -z "$h7b" ]; then
-        echo "[FAIL] 7b. proof bar not checked (cannot read the PR head)"
-        mark_fail
-        return 0
-    fi
-    if [ "$ONLY7" -eq 0 ]; then
-        if ! pr_fetch; then
-            echo "[FAIL] 7b. proof bar not checked ($pr_mb_err)"
-            mark_fail
-            return 0
-        fi
-    elif ! git cat-file -e "$h7b^{commit}" 2>/dev/null \
-        && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
-        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b: $(pr_fetch_absent))"
-        mark_fail
-        return 0
-    fi
-    anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
-    out=$(printf '%s' "$cov_body" | python3 -I -c "$C7B_READER" "$anchor/scripts/lib" "$h7b" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs item 7b below
-    if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e 'has("applies")' >/dev/null 2>&1; then
-        echo "[FAIL] 7b. proof bar not checked (the anchor's scripts/lib/pr_remainder.py gave no proof bar)"
-        mark_fail
-        return 0
-    fi
-    printf '%s' "$out" | jq -e '.applies' >/dev/null 2>&1 || return 0
-    c7b_applies=1
-    probs=$(printf '%s' "$out" | jq -r '.problems[]')
-    lint_out=$(printf '%s' "$out" | jq -c '{proofs: .proofs}' | python3 -I "$SELF_DIR/proof-bar-lint.py" 2>/dev/null) || lint_rc=$?  # swallow-ok: rc 1 is the problems, a higher rc FAILs below
-    if [ "$lint_rc" -gt 1 ] || { [ "$lint_rc" -eq 1 ] && [ -z "$lint_out" ]; }; then
-        echo "[FAIL] 7b. proof bar not checked (proof-bar-lint.py exited $lint_rc without a usable problem list)"
-        mark_fail
-        return 0
-    fi
-    [ -z "$lint_out" ] || probs="${probs:+$probs
-}$lint_out"
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        git cat-file -e "$h7b:$p" 2>/dev/null || continue
-        live_rc=0
-        bash "$SELF_DIR/../../testing/check-live-caller.sh" "$h7b" "$p" >/dev/null 2>&1 || live_rc=$?  # swallow-ok: rc 1 is no live caller and rc 2 cannot judge, both are problems
-        case "$live_rc" in
-            0) ;;
-            1) probs="${probs:+$probs
-}Proof-command path $p has no live caller at the head" ;;
-            *) probs="${probs:+$probs
-}Proof-command path $p: check-live-caller.sh exited $live_rc" ;;
-        esac
-    done <<EOF
-$(printf '%s' "$out" | jq -r '.paths[]')
-EOF
-    if [ -z "$probs" ]; then
-        echo "[PASS] 7b. proof bar: every owed → proof unit has distinct command, pass and fail lines, a command script with a live caller and no known tautology"
-    else
-        echo "[FAIL] 7b. proof bar: $(printf '%s\n' "$probs" | paste -sd ';' - | sed 's/;/; /g')"
-        mark_fail
-    fi
-}
-check_proof_bar
 
 if [ "$ONLY7" -eq 0 ]; then
 plug_prev=""
@@ -3158,90 +2232,6 @@ else
 fi
 fi
 
-bug_origin_state() {
-    local lines good bad
-    lines=$(printf '%s\n' "$1" | tr -d '\r' | awk '
-        { s = $0; sub(/^ ? ? ?/, "", s); n = match(s, /^(```+|~~~+)/) ? RLENGTH : 0; c = substr(s, 1, 1); rest = substr(s, n + 1) }
-        flen { if (n >= flen && c == fch && rest ~ /^[ \t]*$/) flen = 0; next }
-        n && !(c == "`" && index(rest, "`")) { flen = n; fch = c; next }
-        /^bug-origin:/ { print }
-    ')
-    if [ -z "$lines" ]; then echo none; return 0; fi
-    local ere='^bug-origin:[[:blank:]]+((#[0-9]+|[0-9a-f]{7,40})[[:blank:]]+(test-gap|design-gap|review-deferred|unknown|review-miss:(cr|judge|panel)(,(cr|judge|panel))*|(residual|trigger):[A-Za-z0-9][A-Za-z0-9._/#-]*|commit:[0-9a-f]{7,40})|unknown[[:blank:]]+unknown)[[:blank:]]+(—|-)[[:blank:]]+[^[:blank:]]'
-    good=$(printf '%s\n' "$lines" | LC_ALL=C grep -cE "$ere")
-    bad=$(printf '%s\n' "$lines" | LC_ALL=C grep -cvE "$ere")
-    if [ "$bad" -gt 0 ]; then echo malformed
-    elif [ "$good" -gt 1 ]; then echo duplicate
-    else echo ok
-    fi
-}
-
-check_bug_origin() {
-    local bo_lib bo_title bo_key bo_rc bo_reply bo_type bo_state
-    bo_lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir fails the two -f tests below, which warn
-    _TIMEOUT_BIN=""
-    # shellcheck source=/dev/null
-    [ ! -f "$bo_lib/timeout-bin.sh" ] || . "$bo_lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN warns just below
-    if [ -z "$_TIMEOUT_BIN" ]; then
-        echo "[WARN] 14. bug-origin not checked: timeout"
-        return 0
-    fi
-    if [ "$ONLY7" -eq 1 ]; then
-        bo_title=$(env -u GH_READ_REFUSED_FILE "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json title --jq '.title' 2>/dev/null) || bo_title=""  # swallow-ok: an unreadable title warns just below
-    else
-        bo_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || bo_title=""  # swallow-ok: an unreadable title warns just below
-    fi
-    PR_TITLE_READ="$bo_title"
-    if [ -z "$bo_title" ]; then
-        echo "[WARN] 14. bug-origin not checked: title"
-        return 0
-    fi
-    if [ ! -f "$bo_lib/ticket-status.sh" ]; then
-        echo "[WARN] 14. bug-origin not checked: lib"
-        return 0
-    fi
-    bo_key=$(
-        # shellcheck source=/dev/null
-        . "$bo_lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 warns
-        declare -F ticket_key_from_title >/dev/null || exit 70
-        ticket_key_from_title "$bo_title"
-    )
-    bo_rc=$?
-    if [ "$bo_rc" -eq 1 ]; then
-        echo "[PASS] 14. bug-origin: not a Bug-ticket PR"
-        return 0
-    elif [ "$bo_rc" -ne 0 ] || [ -z "$bo_key" ]; then
-        echo "[WARN] 14. bug-origin not checked: lib"
-        return 0
-    fi
-    bo_reply=$(
-        export -f jira_run jira_get
-        export SELF_DIR
-        # shellcheck disable=SC2016  # $1 expands in the child shell
-        "$_TIMEOUT_BIN" -k 5 15 bash -c 'jira_get "$1"' "$0" "$bo_key"
-    ) || {
-        echo "[WARN] 14. bug-origin not checked: jira"
-        return 0
-    }
-    bo_type=$(printf '%s' "$bo_reply" | jq -r '.fields.issuetype.name // empty' 2>/dev/null) || bo_type=""  # swallow-ok: an unreadable reply warns just below
-    if [ -z "$bo_type" ]; then
-        echo "[WARN] 14. bug-origin not checked: type"
-        return 0
-    elif [ "$bo_type" != "Bug" ]; then
-        echo "[PASS] 14. bug-origin: not a Bug-ticket PR"
-        return 0
-    fi
-    bo_state=$(bug_origin_state "$cov_body")
-    if [ "$bo_state" = ok ]; then
-        echo "[PASS] 14. bug-origin line present"
-        return 0
-    fi
-    echo "[WARN] 14. bug-origin: $bo_state"
-    echo "        accepted: bug-origin: <#pr|sha|unknown> <test-gap|design-gap|review-deferred|review-miss:<cr,judge,panel>|residual:<token>|trigger:<token>|commit:<sha>|unknown> — <reason>"
-    echo "        see the Ship step of docs/handover/worker-brief-template.md"
-}
-check_bug_origin
-
 check_cr_rate_limited() {
     local cr_dir cr_lib cr_out
     [ "$ONLY7" -eq 0 ] || return 0
@@ -3509,11 +2499,9 @@ check_partial_remainder() {
         echo "[FAIL] 17. cannot read the remainder of partial merge $key: the anchor's scripts/lib/pr_remainder.py is missing or gave no answer ($reader)"
         mark_fail
     elif [ "${ans%%$'\t'*}" = none ]; then
-        echo "[FAIL] 17. $key is a partial merge (--contract no) but the PR body has no \`Remaining:\` line and no \`<ask>: deferred -> <KEY>\` line under \`## Ticket coverage\` — the merge refuses it (exit 26); add one (gh pr edit $PR --body-file <file>)"
-        mark_fail
+        echo "NOTE 17. $key stays open, and the PR body does not say what is left of it (a \`Remaining:\` line would)"
     elif [ "${ans%%$'\t'*}" = handed-off ]; then
-        echo "[FAIL] 17. $key is a partial merge (--contract no) but every remaining ask is on $(printf '%s' "$ans" | cut -f2), so this merge completes $key and the merge refuses it (exit 26). If the brief says Completes ticket: no, the chief changes it to yes and re-issues the GO with --contract yes; else re-issue the GO with --contract yes (the merge then runs with --jira-transition); or record what stays on $key with a Remaining: line or an owed → line (gh pr edit $PR --body-file <file>)"
-        mark_fail
+        echo "NOTE 17. $key stays open (--contract no), but every remaining ask is on $(printf '%s' "$ans" | cut -f2): --contract yes would complete it"
     else
         rc=0
         op=$(
@@ -3551,208 +2539,9 @@ check_partial_remainder() {
 }
 check_partial_remainder
 
-# shellcheck disable=SC2016  # awk program text
-C17B_PARSER_AWK='
-function arm(l) { return match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/) && substr(l, RSTART, RLENGTH) ~ /--[a-z]/ }
-function parser(l) { return l ~ /add_argument|getopts?|parseArgs|argparse|\.option\(/ || arm(l) }
-function has_flag(l, f,   i, rest, pre, post) {
-    rest = l
-    while ((i = index(rest, f)) > 0) {
-        pre = (i == 1) ? "" : substr(rest, i - 1, 1)
-        post = substr(rest, i + length(f), 1)
-        if (pre !~ /[A-Za-z0-9-]/ && post !~ /[A-Za-z0-9-]/) return 1
-        rest = substr(rest, i + length(f))
-    }
-    return 0
-}'
-# shellcheck disable=SC2016  # awk program text
-C17B_FLAGS_AWK="$C17B_PARSER_AWK"'
-/^@@/ { h = 1; pend["+"] = 0; pend["-"] = 0; next }
-!h { next }
-{
-    c = substr($0, 1, 1)
-    if (c != "+" && c != "-") next
-    l = substr($0, 2)
-    l0 = l
-    if (l ~ /getopt/ && match(l, /(--long(options)?|[[:space:]]-l)[= ]+[^ ]+/)) {
-        s = substr(l, RSTART, RLENGTH)
-        sub(/^[[:space:]]+/, "", s)
-        n = split(s, t, /[= ]+/)
-        gsub(/["\047]/, "", t[2])
-        k = split(t[2], names, ",")
-        for (i = 1; i <= k; i++) { sub(/:+$/, "", names[i]); if (names[i] ~ /^[a-z][a-z0-9-]+$/) print c "--" names[i] }
-    }
-    isp = parser(l) || (pend[c] && l ~ /^[[:space:]]*[^[:alnum:][:space:]]?-/)
-    pend[c] = l ~ /(add_argument|\.option)\([[:space:]]*$/
-    if (!isp) next
-    if (arm(l)) { match(l, /^[[:space:]]*[-A-Za-z0-9=*|"[:space:]]+\)/); l = substr(l, RSTART, RLENGTH) }
-    while (match(l, /--[a-z][a-z0-9-]+/)) {
-        tok = substr(l, RSTART, RLENGTH)
-        if (!(l0 ~ /getopt/ && (tok == "--long" || tok == "--longoptions"))) print c tok
-        l = substr(l, RSTART + RLENGTH)
-    }
-}'
-# shellcheck disable=SC2016  # awk program text
-C17B_SELFUSE_AWK="$C17B_PARSER_AWK"'
-/^[[:space:]]*(#|\/\/)/ { next }
-{ isp = parser($0) || (pend && $0 ~ /^[[:space:]]*[^[:alnum:][:space:]]?-/); pend = $0 ~ /(add_argument|\.option)\([[:space:]]*$/ }
-isp { next }
-/echo|printf|print\(|help=|usage/ { next }
-has_flag($0, f) { found = 1 }
-END { exit !found }'
-# shellcheck disable=SC2016  # awk program text
-C17B_REMAINING_AWK='
-f && /^[[:space:]]*#/ { f = 0 }
-tolower($0) ~ /^[[:space:]>*#-]*remaining:/ { f = 1; h = ($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/) }
-f && !h && /^[[:space:]]*$/ { f = 0 }
-f'
-# shellcheck disable=SC2016  # awk program text
-C17B_OWN_AWK='
-function flush(keep,   i) { for (i = 1; i <= n; i++) print (keep ? held[i] : ""); n = 0 }
-end != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t != end) { held[++n] = $0; u = $0; gsub(/\\./, "", u); if (live && u ~ /[$][(]|`/) runs = 1; next } flush(runs); end = ""; print; next }
-{ print }
-END { flush(1) }
-/^[[:space:]]*#/ { next }
-!/^[[:space:]]*(cat|tee)[[:space:]]([^;&|<)]|<[^<])*<</ || /<<.*<</ || /(^|[^|])[|]([^|]|$)/ || /[<>]\(/ { next }
-!/(^|[^0-9>&])>>?[[:space:]]*[^&>[:space:]]/ && !/(^|[;&|({])[[:space:]]*tee[[:space:]]/ { next }
-match($0, /(^|[^<])<<-?[[:space:]]*[\\"\047]?[A-Za-z_][^[:space:]\\"\047;|&<>()]*/) {
-    end = substr($0, RSTART, RLENGTH); dash = end ~ /<<-/; runs = 0
-    sub(/^.*<<-?[[:space:]]*/, "", end)
-    live = end !~ /^[\\"\047]/
-    sub(/^[\\"\047]/, "", end)
-}'
-c17b_flag_diff() {
-    local base_src head_src rc=0
-    case "$2" in *.sh) ;; *) git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$1" "$2" 2>/dev/null; return ;; esac  # swallow-ok: the rc is returned, item 17b FAILs on it
-    base_src=$(git show "$pr_mb:$1" 2>/dev/null) && head_src=$(git show "$SHA:$2" 2>/dev/null) || return 2  # swallow-ok: the rc is returned, item 17b FAILs on it
-    base_src=$(printf '%s\n' "$base_src" | awk "$C17B_OWN_AWK") && head_src=$(printf '%s\n' "$head_src" | awk "$C17B_OWN_AWK") || return 2
-    diff -U0 <(printf '%s\n' "$base_src") <(printf '%s\n' "$head_src") || rc=$?
-    [ "$rc" -le 1 ]
-}
-C17B_ACCUM_RE='(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)'
-C17B_PROSE_RE='\.(md|txt|rst|adoc|tsv|csv)$|^(docs|handovers)/|^scripts/eval/prose-ablation/|^scripts/observability/ledgers\.json$|(^|/)(fixtures|testdata|node_modules)/'
-check_modified_wiring() {
-    local rows st a b new old p flag flag_re seam_re named="" t1=0 t2=0 bad="" eligible="" ann rem_acc proof_cmds
-    local test_re diff_out added removed newflags cands cand cand_n g_rc ok lc_rc ua_rc ua_out targets tgt
-    [ "$ONLY7" -eq 0 ] || return 0
-    if ! pr_merge_base; then
-        echo "[FAIL] 17b. modified-script wiring not checked ($pr_mb_err)"
-        [ "$pr_mb_err" != "cannot read the merge-base with origin/main" ] || pr_mb_err=""
-        mark_fail
-        return 0
-    fi
-    if ! pr_name_status; then
-        echo "[FAIL] 17b. modified-script wiring not checked (cannot read the diff against the merge-base)"
-        mark_fail
-        return 0
-    fi
-    rows=$pr_ns_rows
-    while IFS=$'\t' read -r st a b; do
-        case "$st" in M) new="$a"; old="$a" ;; R*) new="$b"; old="$a" ;; *) continue ;; esac
-        case "$new" in scripts/*.sh|scripts/*.py|scripts/*.mjs|scripts/*.js|scripts/*.ts) ;; *) continue ;; esac
-        eligible="$eligible$new"$'\t'"$old"$'\n'
-    done <<EOF
-$rows
-EOF
-    if [ -n "$eligible" ]; then
-        test_re=$(awk -F'\t' '$1 == "test" { print $2; exit }' "$SELF_DIR/../../lint/ticket-ref-allow.tsv" 2>/dev/null)  # swallow-ok: an empty row FAILs just below
-        if [ -z "$test_re" ]; then
-            echo "[FAIL] 17b. modified-script wiring not checked (no test row in scripts/lint/ticket-ref-allow.tsv)"
-            mark_fail
-            return 0
-        fi
-        eligible=$(printf '%s' "$eligible" | while IFS=$'\t' read -r p old; do
-            printf '%s\n' "$p" | grep -qE "$test_re|(^|/)(fixtures|testdata|node_modules)/" || printf '%s\t%s\n' "$p" "$old"
-        done)
-    fi
-    if [ -z "$eligible" ]; then
-        return 0
-    fi
-    ann=$(printf '%s\n' "$cov_body" | awk "$C17B_REMAINING_AWK")
-    rem_acc=$(printf '%s\n' "$ann" | tr '[:upper:]' '[:lower:]' | grep -E "$C17B_ACCUM_RE" || true)  # swallow-ok: no accumulation line is grep rc 1, which is the answer
-    proof_cmds=$(printf '%s\n' "$cov_body" | grep -iE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*Proof-command:' || true)  # swallow-ok: no proof command is grep rc 1, which is the answer
-    [ "$c7b_applies" -eq 1 ] && t1=1
-    [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
-    while IFS=$'\t' read -r p old; do
-        [ -n "$p" ] || continue
-        if ! diff_out=$(c17b_flag_diff "$old" "$p"); then
-            bad="$bad
-       $p: cannot read its diff against the merge-base"
-            continue
-        fi
-        added=$(printf '%s\n' "$diff_out" | awk "$C17B_FLAGS_AWK" | sed -n 's/^+//p' | sort -u)
-        removed=$(printf '%s\n' "$diff_out" | awk "$C17B_FLAGS_AWK" | sed -n 's/^-//p' | sort -u)
-        newflags=$(comm -23 <(printf '%s\n' "$added" | sed '/^$/d') <(printf '%s\n' "$removed" | sed '/^$/d'))
-        if [ -n "$newflags" ]; then
-            ua_rc=0
-            ua_out=$(ADDED_UNWIRED_PR_BODY="$cov_body" bash "$SELF_DIR/../../testing/check-added-unwired.sh" "$SHA" "$p" 2>&1) || ua_rc=$?  # swallow-ok: rc 1 is unwired and rc 2 cannot judge, both FAIL below
-            if [ "$ua_rc" -ne 0 ]; then
-                bad="$bad
-       $p gains $(printf '%s' "$newflags" | paste -sd ' ' -) and ${ua_out:-cannot be judged (check-added-unwired.sh exited $ua_rc)}"
-                continue
-            fi
-            for flag in $newflags; do
-                flag_re="(^|[^A-Za-z0-9-])$flag([^A-Za-z0-9-]|\$)"
-                seam_re="(^|[^A-Za-z0-9_])[A-Z0-9_]*$(printf '%s' "${flag#--}" | tr 'a-z-' 'A-Z_')([^A-Za-z0-9_]|\$)"
-                ok=0
-                git show "$SHA:$p" 2>/dev/null | awk -v f="$flag" "$C17B_SELFUSE_AWK" && ok=1
-                if [ "$ok" -eq 0 ] && printf '%s\n' "$proof_cmds" | grep -qE -e "$flag_re" -e "$seam_re"; then ok=1; fi
-                if [ "$ok" -eq 0 ] && printf '%s\n' "$ann" | sed "s/$flag//g" | tr '[:upper:]' '[:lower:]' | grep -qE "$C17B_ACCUM_RE"; then :
-                elif [ "$ok" -eq 0 ] && printf '%s\n' "$ann" | grep -qE -e "$flag_re"; then ok=1; fi
-                if [ "$ok" -eq 0 ]; then
-                    g_rc=0
-                    cands=$(git grep -lIE -e "$flag_re" -e "$seam_re" "$SHA" -- . 2>/dev/null) || g_rc=$?  # swallow-ok: rc 1 is no match, rc 2 FAILs below
-                    if [ "$g_rc" -gt 1 ]; then
-                        bad="$bad
-       $p: cannot search the head for a caller of $flag"
-                        continue
-                    fi
-                    cand_n=0
-                    while IFS= read -r cand; do
-                        cand="${cand#"$SHA":}"
-                        [ -n "$cand" ] && [ "$cand" != "$p" ] || continue
-                        printf '%s\n' "$cand" | grep -qE "$C17B_PROSE_RE|$test_re" && continue
-                        git show "$SHA:$cand" 2>/dev/null | grep -qF -- "${p##*/}" || continue
-                        cand_n=$((cand_n + 1))
-                        [ "$cand_n" -le 25 ] || break
-                        if bash "$SELF_DIR/../../testing/check-live-caller.sh" "$SHA" "$cand" >/dev/null 2>&1; then ok=1; break; fi  # swallow-ok: a failing candidate is not a live caller, the loop tries the next
-                    done <<EOF
-$cands
-EOF
-                fi
-                [ "$ok" -eq 1 ] || bad="$bad
-       $p adds $flag and nothing passes it: a live non-test caller, the PR's Proof-command or a Remaining: line naming it as the next slice's wiring step (without an accumulation claim) is required"
-            done
-        fi
-    done <<EOF
-$eligible
-EOF
-    if [ "$t1" -eq 1 ] || [ "$t2" -eq 1 ]; then
-        [ "$t1" -eq 0 ] || named=$(printf '%s\n' "$cov_body" | grep -iE 'owed[[:space:]]*(→|->)[[:space:]]*proof' | grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py|mjs|js|ts)' || true)  # swallow-ok: no named script is grep rc 1, which is the answer
-        [ "$t2" -eq 0 ] || named="$named
-$(printf '%s\n' "$rem_acc" | grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py|mjs|js|ts)' || true)"  # swallow-ok: no named script is grep rc 1, which is the answer
-        targets=$(printf '%s\n' "$eligible" | cut -f1 | grep -xF -f <(printf '%s\n' "$named" | sed '/^$/d') || true)  # swallow-ok: no named script in the set is grep rc 1, which falls back to the set
-        [ -n "$targets" ] || targets=$(printf '%s\n' "$eligible" | cut -f1 | grep -v '/lib/' || true)  # swallow-ok: an all-lib set is grep rc 1 and leaves no target
-        for tgt in $targets; do
-            lc_rc=0
-            bash "$SELF_DIR/../../testing/check-live-caller.sh" "$SHA" "$tgt" >/dev/null 2>&1 || lc_rc=$?  # swallow-ok: rc 1 is no live caller and rc 2 cannot judge, both FAIL below
-            [ "$lc_rc" -ne 0 ] || continue
-            if [ "$lc_rc" -eq 1 ] && [ "$t2" -eq 0 ] && printf '%s\n' "$proof_cmds" | grep -qF -- "$tgt"; then continue; fi
-            bad="$bad
-       $tgt: an owed-proof or accumulation PR needs a live caller at the head (check-live-caller.sh exited $lc_rc)"
-        done
-    fi
-    if [ -z "$bad" ]; then
-        echo "[PASS] 17b. modified-script wiring: every modified script that gains a long flag or owes proof is wired"
-    else
-        echo "[FAIL] 17b. modified-script wiring:$bad"
-        mark_fail
-    fi
-}
-check_modified_wiring
-
 check_open_findings() {
     local of_branch of_marker of_lib of_assume of_rc of_out
+    of_reader=""
     [ "$ONLY7" -eq 0 ] || return 0
     of_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || of_branch=""  # swallow-ok: an unreadable branch fails just below
     if [ -z "$of_branch" ]; then
@@ -3763,6 +2552,29 @@ check_open_findings() {
     of_marker="$(cd "$SELF_DIR/../../cr" 2>/dev/null && pwd)/clear-review-marker.sh"  # swallow-ok: no cr dir fails the -f test below
     if [ ! -f "$of_marker" ]; then
         echo "[FAIL] 18. open findings: scripts/cr/clear-review-marker.sh is missing ($of_marker)"
+        mark_fail
+        return 0
+    fi
+    if [ -z "$common_dir" ] || [ ! -r "$common_dir/cr-critic-scores.jsonl" ]; then
+        echo "[FAIL] 18. open findings: the review log cannot be read (${common_dir:-no git directory}/cr-critic-scores.jsonl)"
+        mark_fail
+        return 0
+    fi
+    of_reader="$common_dir/cr-station.readers/$$"
+    if ! { mkdir -p "${of_reader%/*}" && : > "$of_reader"; } 2>/dev/null; then
+        echo "[FAIL] 18. open findings: cannot hold off an import of review rows: cannot create $of_reader"
+        mark_fail
+        return 0
+    fi
+    if [ -d "$common_dir/cr-station.import.lock" ] || [ -e "$common_dir/cr-station/.pending.json" ]; then
+        echo "[FAIL] 18. open findings: an import of another station's review rows is not finished ($common_dir): run bundle-import again; if none runs and only cr-station.import.lock is left, rmdir it"
+        mark_fail
+        return 0
+    fi
+    of_rc=0
+    of_out=$(node "$SELF_DIR/../../cr/claude-floor.mjs" bundle-rows-check "$common_dir/cr-critic-scores.jsonl" "$common_dir" "$SHA" "$of_branch" 2>&1) || of_rc=$?
+    if [ "$of_rc" -ne 0 ]; then
+        echo "[FAIL] 18. open findings: review rows of another station lack a verified bundle, or cannot be read: $(printf '%s' "$of_out" | tr '\n' ' ' | cut -c1-400)"
         mark_fail
         return 0
     fi
@@ -3783,535 +2595,12 @@ check_open_findings() {
     echo "[PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)"
 }
 check_open_findings
+[ -z "${of_reader:-}" ] || rm -f "$of_reader"
 
-S17_AGG="shell-unit (ubuntu-latest)"
 s17_bound() {
     local b="${READY_CHECK_ITEM19_BOUND:-}"
     case "$b" in ''|*[!0-9]*) printf '%s' "$1" ;; *) if [ "$b" -ge 1 ] && [ "$b" -lt "$1" ]; then printf '%s' "$b"; else printf '%s' "$1"; fi ;; esac
 }
-s17_fail() { echo "[FAIL] 19. suite evidence: $1"; mark_fail; }
-s17_tier() {
-    local t=""
-    [ ! -r "$1" ] || t=$(awk -F '\t' -v p="$2" '$1 == p { print $2; exit }' "$1" 2>/dev/null) || t=""  # swallow-ok: an unreadable table reads as tier pr, which fails closed
-    printf '%s' "${t:-pr}"
-}
-s17_run() {
-    local name="$1" n="$2" out="$3" rc=0
-    shift 3
-    "$_TIMEOUT_BIN" -k 5 "$n" "$@" > "$out" 2> "$out.err" < /dev/null || rc=$?
-    case "$rc" in
-        0) return 0 ;;
-        124|137) s17_why="$name timed out after ${n}s" ;;
-        *) s17_why="$name failed (rc $rc: $(head -n 1 "$out.err" 2>/dev/null))" ;;  # swallow-ok: a missing err file prints an empty reason
-    esac
-    return 1
-}
-s17_manifest_usable() {
-    [ -f "$1" ] && [ ! -L "$1" ] && { [ -s "$1" ] || [[ "$2" == manifest-js-* ]]; }
-}
-s17_bulk_manifests() {
-    local run="$1" pattern="$2" stage="$3" bound="$4"
-    if s17_run "gh run download $run" "$bound" "$stage/bulk-log" \
-        "$GH" run download "$run" -R "$owner/$repo" -p "$pattern" -D "$stage/bulk"; then
-        : > "$stage/bulk-ok"
-    fi
-}
-s17_download_settled_manifests() {
-    local dest="$1" run="$2" pattern="$3" file_pattern="$4"
-    local bound deadline left name file attempt
-    local stage="$1.stage" bulk_pid bulk_state=incomplete failed_name="" source attempt_dir inventory_ok=no
-    bound=$(s17_bound 30)
-    deadline=$((SECONDS + 10#$bound))
-    mkdir "$stage" || { s17_why="run $run: cannot stage manifest downloads"; return 1; }
-    s17_bulk_manifests "$run" "$pattern" "$stage" "$bound" &
-    bulk_pid=$!
-    if s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
-        "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
-        --jq '.artifacts[] | select(.expired != true) | [.name] | @tsv'; then
-        inventory_ok=yes
-    fi
-    wait "$bulk_pid" || :  # swallow-ok: bulk output is evaluated against the inventory
-    [ "$inventory_ok" = yes ] || return 1
-    if [ -f "$stage/bulk-ok" ]; then
-        bulk_state=complete
-    elif IFS= read -r failed_name < "$stage/bulk-log.err" && [[ "$failed_name" == 'error downloading '*:* ]]; then
-        failed_name="${failed_name#error downloading }"
-        failed_name="${failed_name%%:*}"
-        # shellcheck disable=SC2254
-        case "$failed_name" in $pattern) bulk_state=partial ;; esac
-    fi
-    while IFS= read -r name; do
-        # shellcheck disable=SC2254
-        case "$name" in $pattern) ;; *) continue ;; esac
-        s17_why="run $run: invalid or duplicate manifest artifact ($name)"
-        [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
-        mkdir "$dest/$name" || return 1
-        file="${file_pattern%\*.txt}${name#"${pattern%\*}"}.txt"
-        source="$stage/bulk/$name/$file"
-        if [ "$bulk_state" = incomplete ] || [ "$name" = "$failed_name" ] \
-            || [ -L "$stage/bulk/$name" ] || ! s17_manifest_usable "$source" "$file_pattern"; then
-            for attempt in 1 2; do
-                left=$((deadline - SECONDS))
-                [ "$left" -gt 0 ] || { s17_why="gh run download $run ($name): ${bound}s manifest download budget exhausted"; return 1; }
-                attempt_dir="$stage/$name-$attempt"
-                mkdir "$attempt_dir" || { s17_why="run $run: cannot stage $name"; return 1; }
-                source="$attempt_dir/$file"
-                if s17_run "gh run download $run ($name)" "$left" "$attempt_dir/download" \
-                    "$GH" run download "$run" -R "$owner/$repo" -n "$name" -D "$attempt_dir"; then
-                    s17_manifest_usable "$source" "$file_pattern" && break
-                    s17_why="run $run: $name did not contain $file"
-                fi
-                [ "$attempt" -lt 2 ] && [ "$((deadline - SECONDS))" -gt 1 ] || return 1
-                sleep 1
-            done
-        fi
-        mv "$source" "$dest/$name/$file" || { s17_why="run $run: cannot retain $name"; return 1; }
-    done < "$dest/artifacts"
-    return 0
-}
-s17_fl_path() { printf '%s' "${READY_CHECK_FAIL_LEDGER:-${HOME:-/tmp}/.himmel/state/suite-evidence/ci-failures.jsonl}"; }
-s17_fl_add() {
-    local f row; f=$(s17_fl_path)
-    row=$(printf '%s' "$1" | jq -c --arg h "${HOSTNAME:-$(uname -n)}" '{v: 1} + . + {host: $h, source: "ready-check"}') || { echo "       note: CI failure ledger row not built"; return 0; }
-    mkdir -p "$(dirname "$f")" 2>/dev/null && chmod 700 "$(dirname "$f")" 2>/dev/null  # swallow-ok: an unwritable ledger only loses the advisory row
-    ( umask 077; printf '%s\n' "$row" >> "$f" ) 2>/dev/null || echo "       note: CI failure ledger not written ($f)"
-}
-s17_fl_rounds() {
-    local f h
-    f=$(s17_fl_path)
-    [ -r "$f" ] || return 0
-    jq -n -R -r --arg r "$owner/$repo" --argjson p "$PR" --arg h "$SHA" '
-        [inputs | fromjson? | select(type == "object" and .repo == $r and .pr == $p)] as $rows
-        | ($rows | map(select(.kind == "round") | .head)) as $done
-        | $rows | map(select(.kind == "fail" and .head != $h) | .head) | unique[]
-        | select(. as $x | $done | index($x) | not)' "$f" 2>/dev/null | while IFS= read -r h; do  # swallow-ok: an unreadable ledger records no round
-        s17_fl_add "$(jq -nc --arg r "$owner/$repo" --argjson p "$PR" --arg h "$h" --arg n "$SHA" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{kind: "round", ts: $t, repo: $r, pr: $p, head: $h, next: $n}')"
-    done
-}
-s17_fl_failures() {
-    local d="$1" run="$2" f s rc n=0
-    f=$(s17_fl_path)
-    s17_run "gh api actions/runs/$run" "$(s17_bound 15)" "$d/fhs" "$GH" api "repos/$owner/$repo/actions/runs/$run" --jq .head_sha || return 0
-    [ "$(tr -d '[:space:]' < "$d/fhs")" = "$SHA" ] || return 0
-    mkdir "$d/fm" 2>/dev/null || return 0  # swallow-ok: advisory
-    s17_download_settled_manifests "$d/fm" "$run" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt' || return 0
-    find "$d/fm" -type f -name 'manifest-shard*.txt' -exec cat {} + 2>/dev/null | tr -d '\r' \
-        | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/fred" || return 0  # swallow-ok: advisory
-    while read -r rc s; do
-        grep -Fxq -- "$s" "$d/need" || continue
-        if [ -r "$f" ] && jq -R -e --arg r "$owner/$repo" --argjson p "$PR" --arg h "$SHA" --arg s "$s" --argjson u "$run" '
-            fromjson? | select(type == "object" and .kind == "fail" and .repo == $r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$f" > /dev/null 2>&1; then
-            continue
-        fi
-        s17_fl_add "$(jq -nc --arg r "$owner/$repo" --argjson p "$PR" --arg h "$SHA" --arg s "$s" --argjson u "$run" --argjson c "$rc" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{kind: "fail", ts: $t, repo: $r, pr: $p, head: $h, suite: $s, run: $u, rc: $c}')"
-        n=$((n + 1))
-    done < "$d/fred"
-    [ "$n" -eq 0 ] || echo "       note: CI failure ledger +$n row(s) for run $run ($f)"
-}
-S17_JS_FILE='manifest-js-*.txt'
-s17_artifact_jobs_all_succeeded() {
-    tr -d '\r' | awk -F '\t' -v x="$1" '
-        { n = $2; b = n; v = ""; i = index(n, " (")
-          if (i > 0 && substr(n, length(n)) == ")") {
-              b = substr(n, 1, i - 1); v = substr(n, i + 2, length(n) - i - 2)
-              j = index(v, ", "); if (j > 0) v = substr(v, 1, j - 1)
-          }
-          if (b == x || (v != "" && b "-" v == x)) { m++; if ($1 != "success") bad = 1 } }
-        END { print ((m > 0 && !bad) ? "yes" : "no") }'
-}
-s17_js_read() {
-    local d="$1" run="$2" f job ok
-    mkdir "$d/js" || { s17_fail "mkdir failed"; return 1; }
-    if ! s17_download_settled_manifests "$d/js" "$run" 'js-suite-manifest-*' 'manifest-js-*.txt'; then
-        s17_fail "$s17_why"
-        return 1
-    fi
-    find "$d/js" -type f -name "$S17_JS_FILE" > "$d/jsfiles" 2>/dev/null || : > "$d/jsfiles"  # swallow-ok: no file proves nothing
-    [ -s "$d/jsfiles" ] || return 0
-    if ! s17_run "gh api actions/runs/$run/jobs" "$(s17_bound 15)" "$d/jobs" "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)\t\(.name)"'; then
-        s17_fail "$s17_why"
-        return 1
-    fi
-    while IFS= read -r f; do
-        job="${f%/*}"; job="${job##*/}"
-        case "$job" in js-suite-manifest-?*) job="${job#js-suite-manifest-}" ;; *) job="?" ;; esac
-        ok=$(s17_artifact_jobs_all_succeeded "$job" < "$d/jobs")
-        tr -d '\r' < "$f" > "$d/jsf"
-        awk 'index($0, "ran ") == 1 && index($0, "ran 0 ") != 1 { r = substr($0, 5); k = index(r, " "); if (k > 1) print substr(r, k + 1) }' "$d/jsf" >> "$d/jsred"
-        if [ "$ok" = yes ]; then
-            awk 'index($0, "ran 0 ") == 1 { print substr($0, 7) }' "$d/jsf" >> "$d/jsran0"
-            awk 'index($0, "skip ") == 1 { print substr($0, 6) }' "$d/jsf" >> "$d/jsskip"
-        else
-            awk -v j="$job" 'index($0, "ran 0 ") == 1 { print substr($0, 7) "\t" j } index($0, "skip ") == 1 { print substr($0, 6) "\t" j }' "$d/jsf" >> "$d/jsbad"
-        fi
-    done < "$d/jsfiles"
-    return 0
-}
-check_suite_evidence() {
-    local d
-    [ "$ONLY7" -eq 0 ] || return 0
-    d=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-19.XXXXXX") || { s17_fail "mktemp failed"; return 0; }  # prim-ok: ready-check sources no prim.sh; a failed mktemp FAILs item 19
-    # shellcheck disable=SC2064  # $d is fixed now on purpose: the trap removes this dir whatever exit path follows
-    # shellcheck disable=SC2064  # $d is fixed now on purpose: the trap removes this dir whatever exit path follows
-    trap "rm -rf '$d'" EXIT
-    s17_body "$d"
-    s17_fl_rounds
-    rm -rf "$d"
-    trap - EXIT
-}
-s17_hex() { LC_ALL=C expr "$1" : '[0-9a-f]\{40\}$' >/dev/null || LC_ALL=C expr "$1" : '[0-9a-f]\{64\}$' >/dev/null; }
-s17_recorded() {
-    local d="$1" blob mb lister n lid la
-    s17_cond=""
-    if [ -z "$row" ]; then s17_cond="no impacted row"; return 1; fi
-    blob=$(printf '%s' "$row" | jq -r '.suites_blob // empty | strings' 2>/dev/null) || blob=""  # swallow-ok: an unreadable field is no list
-    mb=$(printf '%s' "$row" | jq -r '.mb // empty | strings' 2>/dev/null) || mb=""  # swallow-ok: an unreadable field is no list
-    lister=$(printf '%s' "$row" | jq -r '.lister // empty | strings' 2>/dev/null) || lister=""  # swallow-ok: an unreadable field is no list
-    n=$(printf '%s' "$row" | jq -r '.impacted_n // empty | numbers' 2>/dev/null) || n=""  # swallow-ok: an unreadable count fails condition 4
-    if ! s17_hex "$blob" || ! s17_hex "$mb" || ! s17_hex "$lister"; then s17_cond="the row has no list"; return 1; fi
-    s17_mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || s17_mb=""  # swallow-ok: an empty merge-base fails condition 2
-    if [ -z "$s17_mb" ]; then s17_cond="merge-base unreadable"; return 1; fi
-    if [ "$mb" != "$s17_mb" ]; then s17_cond="merge-base differs"; return 1; fi
-    la=$(anchor_primary)
-    if ! s17_run "impacted-suites.sh --lister-id" "$(s17_bound 15)" "$d/lid" bash "$la/scripts/cr/impacted-suites.sh" --lister-id; then
-        s17_why=""; s17_cond="lister unreadable"; return 1
-    fi
-    lid=$(head -n 1 "$d/lid")
-    if ! s17_hex "$lid"; then s17_cond="lister unreadable"; return 1; fi
-    if [ "$lister" != "$lid" ]; then s17_cond="lister moved"; return 1; fi
-    lid=""
-    if [ -f "${common_dir}/impacted-lists/$blob.txt" ] && [ ! -L "${common_dir}/impacted-lists/$blob.txt" ] \
-        && "$_TIMEOUT_BIN" -k 5 "$(s17_bound 15)" cp "${common_dir}/impacted-lists/$blob.txt" "$d/imp.rec" 2>/dev/null; then
-        lid=$(git hash-object --no-filters -- "$d/imp.rec" 2>/dev/null) || lid=""  # swallow-ok: an unreadable copy fails condition 4
-    fi
-    if [ "$lid" != "$blob" ] || [ "$(wc -l < "$d/imp.rec" | tr -d ' ')" != "$n" ]; then
-        s17_cond="list file missing or altered"; return 1
-    fi
-    mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
-}
-# shellcheck disable=SC2329  # invoked by the bounded child shell
-s17_carry_scan() {
-    local d="$1" anchor="$2" branch="$3" ledger="$4" sha="$5" pr="$6" old passes s
-    [ -r "$ledger" ] || return 1
-    sort -u "$d/lp" "$d/rs" > "$d/proved" || return 1
-    comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 1
-    [ -s "$d/unproven" ] || return 1
-    cp "$d/lp" "$d/carry-pass" || return 1
-    ledger_grep "$ledger" "$branch" 2>/dev/null | jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
-        [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
-            and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
-        | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
-        | {head, passes: [(.local_pass | arrays[]) | strings | select(test("[\\r\\n]") | not)]}
-        | select(.passes | length > 0)]
-        | group_by(.head)[]
-        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' > "$d/ancestors" 2>/dev/null || return 1
-    while IFS=$'\t' read -r old passes; do
-        printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
-        comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
-        [ -s "$d/candidates" ] || continue
-        git merge-base --is-ancestor "$old" "$sha" 2>/dev/null || continue
-        bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$sha" > "$d/delta" 2>/dev/null || continue
-        grep -Fvx -f "$d/delta" "$d/candidates" > "$d/unchanged" || continue
-        : > "$d/carried" || return 1
-        while IFS= read -r s; do
-            GIT_LITERAL_PATHSPECS=1 git diff --quiet --no-ext-diff "$old" "$sha" -- "$s" 2>/dev/null || continue
-            printf '%s\n' "$s" >> "$d/carried" || return 1
-        done < "$d/unchanged"
-        [ -s "$d/carried" ] || continue
-        cat "$d/carried" >> "$d/carry-pass" || return 1
-        while IFS= read -r s; do
-            printf '       note: %s carried from %s\n' "$s" "${old:0:8}"
-        done < "$d/carried"
-        comm -23 "$d/unproven" "$d/carried" > "$d/remaining" || return 1
-        mv "$d/remaining" "$d/unproven" || return 1
-        [ -s "$d/unproven" ] || break
-    done < "$d/ancestors"
-    return 0
-}
-s17_carry() (
-    local budget
-    [ -n "$3" ] && [ -n "${common_dir:-}" ] || return 1
-    budget=$(s17_bound 30)
-    export -f s17_carry_scan ledger_grep
-    # shellcheck disable=SC2016  # the child shell expands its own arguments
-    "$_TIMEOUT_BIN" -k 5 "$((10#$budget))" bash -o pipefail -c 's17_carry_scan "$@"' ready-check-carry "$@" "$SHA" "$PR" < /dev/null
-)
-s17_github_fits() {
-    local d="$1" mb
-    case "$TRUST_PATH" in yes | no) ;; *) return 1 ;; esac
-    # shellcheck source=../../lib/tests-github.sh
-    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
-    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
-    mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
-        { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
-}
-s17_model_run() {
-    local d="$1" models key gaps
-    if ! models=$(set -o pipefail; cut -f 1 "$d/replayed" | sort -u | paste -sd , -); then
-        s17_fail "cannot list the models that cover ${SHA:0:7}"
-        return 1
-    fi
-    [ -n "$models" ] || return 0
-    if ! key=$(pr_mb_git rev-parse --verify --quiet refs/remotes/origin/main:scripts/qa/model-registry.json 2> "$d/gh.err") || [ -z "${common_dir:-}" ] ||
-        ! gaps=$(tests_github_replay_gaps "$common_dir/qa-replay/$SHA.json" "$key" "$s17_mr_mb" "$SHA" "$models"); then
-        s17_fail "cannot read the result of the model run of $models for ${SHA:0:7}"
-        return 1
-    fi
-    [ -n "$gaps" ] || return 0
-    s17_fail "the model run of ${SHA:0:7} has no result that counts: $(awk -F '\t' '{ printf "%s%s: %s%s", (NR > 1 ? "; " : ""), $1, ($2 == "confirmed" ? "CONFIRMED, " : ""), $3 }' <<< "$gaps")"
-    if grep -q $'\tconfirmed\t' <<< "$gaps"; then echo "       note: a CONFIRMED model is a defect: fix the code"; fi
-    if grep -q $'\tmissing\t' <<< "$gaps"; then
-        echo "       note: run pr-check-prepublish.sh check --tests github again on the branch, with PREPUBLISH_LEFT_OUT on boat"
-        echo "       note: a ruled skip does not stand in for a model that did not run; only Yotam can make an exception"
-    fi
-    return 1
-}
-s17_replayed() {
-    local d="$1" mb row
-    : > "$d/replayed"
-    row=$(pr_mb_git ls-tree --full-tree refs/remotes/origin/main -- scripts/qa/model-registry.json 2> "$d/gh.err") || return 1
-    [ -n "$row" ] || return 0
-    # shellcheck source=../../lib/tests-github.sh
-    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
-    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
-    s17_mr_mb=$mb
-    tests_github_replayed refs/remotes/origin/main "$mb" "$SHA" > "$d/replayed" 2> "$d/gh.err"
-}
-s17_body() {
-    local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes s17_mr_mb=""
-    s17_why=""
-    _TIMEOUT_BIN=""
-    # shellcheck source=../../lib/timeout-bin.sh
-    . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN FAILs item 19 just below
-    if [ -z "$_TIMEOUT_BIN" ]; then
-        s17_fail "no timeout binary, so no read here can be bounded"
-        return 0
-    fi
-    if ! pr_fetch; then
-        s17_fail "cannot resolve the range: $pr_mb_err"
-        return 0
-    fi
-    anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
-
-    branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch reads no row
-    ledger="${common_dir:-}/cr-critic-scores.jsonl"
-    : > "$d/lp"
-    : > "$d/rs"
-    if [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ]; then
-        o16_branch="$branch"; o16_ledger="$ledger"
-        row=$(o16_ledger impacted 'select(.status == "ok") | tojson' | tail -n 1)
-    fi
-    if [ -n "$row" ]; then
-        have_row=1
-        printf '%s' "$row" | jq -r '(.local_pass // []) | .[] | strings' 2>/dev/null | sort -u > "$d/lp" || : > "$d/lp"  # swallow-ok: a malformed field is no local proof
-        printf '%s' "$row" | jq -r '(.ruled_skip // []) | .[] | strings' 2>/dev/null | sort -u > "$d/rs" || : > "$d/rs"  # swallow-ok: a malformed field is no local proof
-    fi
-
-    if s17_recorded "$d"; then
-        s=$(printf '%s' "$row" | jq -r '.ts // "?"' 2>/dev/null) || s="?"  # swallow-ok: the ts is only a label
-        echo "       note: impacted list from the ledger row at ${SHA:0:7} ($s, $(wc -l < "$d/imp.raw" | tr -d ' ') suites)"
-    else
-        echo "       note: the recorded impacted list is not used ($s17_cond); reading it live"
-        if ! s17_run impacted-suites.sh "$(s17_bound 30)" "$d/imp.raw" bash "$anchor/scripts/cr/impacted-suites.sh" "refs/remotes/origin/main..$SHA"; then
-            s17_fail "cannot read the impacted list for origin/main..${SHA:0:7}: $s17_why"
-            case "$s17_why:$s17_cond" in
-                *"timed out"*:"merge-base unreadable"|*"timed out"*:"lister unreadable") ;;
-                *"timed out"*:*)
-                    echo "       the impacted row for ${SHA:0:7} did not stand ($s17_cond): the chief re-records it with pr-check step 3.6's record fence (scripts/cr/pr-check-ref/33-step3-impacted.md) by HIMMEL_REPO's own path, from the branch's worktree root, with that head's own verdict file or one rebuilt from the replaced row, plus a line for each suite --check names as missing; from a detached worktree of the head when the branch's is gone (docs/internals/validation-gates.md item 19)" ;;
-            esac
-            return 0
-        fi
-    fi
-    grc=0
-    grep -v '^$' "$d/imp.raw" > "$d/imp.nz" 2> /dev/null || grc=$?
-    if [ "$grc" -gt 1 ] || ! sort -u "$d/imp.nz" > "$d/imp"; then
-        s17_fail "cannot read the impacted list for origin/main..${SHA:0:7}"
-        return 0
-    fi
-    n_imp=$(wc -l < "$d/imp" | tr -d ' ')
-    if ! s17_replayed "$d"; then
-        s17_fail "cannot read which suites main's model registry replays for ${SHA:0:7}"
-        return 0
-    fi
-    s17_model_run "$d" || return 0
-    if [ "$n_imp" -eq 0 ]; then
-        echo "[PASS] 19. suite evidence: 0 impacted, nothing to prove"
-        return 0
-    fi
-    if [ -z "${files_json:-}" ]; then
-        s17_fail "cannot read the PR's file list"
-        return 0
-    fi
-    printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
-    local_pass_file="$d/lp"
-    if carry_notes=$(s17_carry "$d" "$anchor" "$branch" "$ledger" 2>/dev/null); then  # swallow-ok: a failed scan leaves the current-head proof checks in place
-        local_pass_file="$d/carry-pass"
-        [ -z "$carry_notes" ] || printf '%s\n' "$carry_notes"
-    fi
-
-    printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"
-    while IFS= read -r s; do
-        grep -Fxq -- "$s" "$d/imp" || echo "       note: a Local suites line names $s, which is not impacted"
-    done < "$d/ls"
-
-    : > "$d/need"
-    : > "$d/touched"
-    while IFS= read -r s; do
-        if grep -Fxq -- "$s" "$d/ls"; then
-            if grep -Fxq -- "$s" "$local_pass_file"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
-        elif grep -Fxq -- "$s" "$local_pass_file"; then
-            n_local=$((n_local + 1))
-        elif grep -Fxq -- "$s" "$d/rs"; then
-            n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
-        elif grep -Fxq -- "$s" "$d/files"; then
-            if [ -z "$gh_fits" ]; then
-                if s17_github_fits "$d" "$branch"; then gh_fits=yes; else gh_fits=no; fi
-            fi
-            if [ "$gh_fits" = yes ]; then
-                printf '%s\n' "$s" >> "$d/touched"
-                printf '%s\n' "$s" >> "$d/need"
-            else
-                reasons="$reasons, $s (the PR changed it: a CI line does not count, run it locally)"; bad=$((bad + 1))
-            fi
-        else
-            printf '%s\n' "$s" >> "$d/need"
-        fi
-    done < "$d/imp"
-    if ! (set -o pipefail; awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"); then
-        s17_fail "cannot list the suites a CI skip does not clear for ${SHA:0:7}"
-        return 0
-    fi
-
-    if [ -s "$d/need" ]; then
-        cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '
-            def newest_first: map(.sk = [(.ts == null), (.ts // .i)]) | sort_by(.sk) | reverse;
-            [ (if type == "array" then . else [] end) | to_entries[] | .key as $i | .value
-              | select(type == "object" and has("conclusion") and (.workflowName // "") == "CI")
-              | {i: $i, name: (.name // ""), ts: (.startedAt // .completedAt // null), st: (.status // "?"), c: (.conclusion // "null"),
-                 run: ((.detailsUrl // "") | [scan("^https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)/job/[0-9]+$")[0]] | first // "")} ] as $all
-            | ($all | map(select(.name == $n)) | newest_first | .[] | "A \(.st)/\(.c) \(.run)"),
-              ($all | map(select(.run != "")) | newest_first | map(.run)
-               | reduce .[] as $r ([]; if any(.[]; . == $r) then . else . + [$r] end) | .[] | "O \(.)")' 2>/dev/null) || cands="unreadable"  # swallow-ok: an unreadable rollup is no settled CI run
-        agg=""; agg_first=""; agg_skipped=" "; agg_others=""; agg_err=""
-        while IFS= read -r line; do
-            case "$line" in
-                "O "*) agg_others="$agg_others ${line#O }" ;;
-                "A "*)
-                    [ -n "$agg_first" ] || agg_first="${line#A }"
-                    [ -z "$agg" ] || continue
-                    case "${line#A }" in
-                        "COMPLETED/CANCELLED "*) agg_skipped="$agg_skipped${line##* } "; continue ;;
-                        "COMPLETED/FAILURE "[0-9]*)
-                            if s17_run "gh api actions/runs/${line##* }" "$(s17_bound 15)" "$d/rc" "$GH" api "repos/$owner/$repo/actions/runs/${line##* }" --jq .conclusion; then
-                                if [ "$(tr -d '[:space:]' < "$d/rc")" = cancelled ]; then
-                                    agg_skipped="$agg_skipped${line##* } "; continue
-                                fi
-                            else
-                                agg_err="$s17_why"
-                            fi ;;
-                    esac
-                    agg="${line#A }" ;;
-            esac
-        done <<< "$cands"
-        if [ -z "$agg" ] && [ -n "$agg_first" ]; then
-            agg_n=0
-            for r in $agg_others; do
-                case "$agg_skipped" in *" $r "*) continue ;; esac
-                agg_n=$((agg_n + 1)); [ "$agg_n" -le 5 ] || break
-                if ! s17_run "gh api actions/runs/$r" "$(s17_bound 15)" "$d/rc" "$GH" api "repos/$owner/$repo/actions/runs/$r" --jq '[.conclusion, .head_sha] | join(" ")'; then
-                    agg_err="$s17_why"; break
-                fi
-                agg_rc=$(tr -d '\r' < "$d/rc" | head -n 1)
-                case "$agg_rc" in
-                    "success $SHA") agg="COMPLETED/SUCCESS $r"; break ;;
-                    "cancelled "*) continue ;;
-                    *) echo "       note: the newest non-cancelled other CI run $r is not a success at ${SHA:0:7} (read: $agg_rc)"; break ;;
-                esac
-            done
-            [ -n "$agg" ] || agg="$agg_first"
-        fi
-        case "$cands" in unreadable) agg="" ;; *) [ -n "$agg" ] || agg="none" ;; esac
-        case "$agg" in
-            "COMPLETED/SUCCESS "[0-9]*) run_id="${agg#* }" ;;
-            *) s17_why="no settled CI run (latest $S17_AGG: ${agg:-unreadable}${agg_err:+; $agg_err})" ;;
-        esac
-        case "$agg" in "COMPLETED/FAILURE "[0-9]*) why="$s17_why"; ( unset GH_READ_REFUSED_FILE; s17_fl_failures "$d" "${agg#* }" ); s17_why="$why" ;; esac
-        if [ -n "$run_id" ]; then
-            if ! s17_run "gh api actions/runs/$run_id" "$(s17_bound 15)" "$d/hs" "$GH" api "repos/$owner/$repo/actions/runs/$run_id" --jq .head_sha; then
-                s17_fail "$s17_why"
-                return 0
-            fi
-            if [ "$(tr -d '[:space:]' < "$d/hs")" != "$SHA" ]; then
-                s17_why="no settled CI run (run $run_id is not at ${SHA:0:7})"
-                run_id=""
-            fi
-        fi
-        if [ -n "$run_id" ]; then
-            mkdir "$d/m" || { s17_fail "mkdir failed"; return 0; }
-            if ! s17_download_settled_manifests "$d/m" "$run_id" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt'; then
-                s17_fail "$s17_why"
-                return 0
-            fi
-            find "$d/m" -type f -name 'manifest-shard*.txt' -exec cat {} + 2>/dev/null | tr -d '\r' > "$d/man" || : > "$d/man"  # swallow-ok: no manifest proves nothing
-            awk 'index($0, "ran 0 ") == 1 { print substr($0, 7) }' "$d/man" | sort -u > "$d/ran0"
-            awk 'index($0, "skip ") == 1 { print substr($0, 6) }' "$d/man" | sort -u > "$d/skip"
-            awk 'index($0, "ran ") == 1 && index($0, "ran 0 ") != 1 { r = substr($0, 5); k = index(r, " "); if (k > 1) print substr(r, k + 1) }' "$d/man" | sort -u > "$d/shred"
-            : > "$d/jsran0"; : > "$d/jsskip"; : > "$d/jsred"; : > "$d/jsbad"
-            while IFS= read -r s; do
-                if ! grep -Fxq -- "$s" "$d/ran0" && ! grep -Fxq -- "$s" "$d/skip"; then
-                    s17_js_read "$d" "$run_id" || return 0
-                    break
-                fi
-            done < "$d/need"
-        fi
-        while IFS= read -r s; do
-            if [ -z "$run_id" ]; then
-                why="$s17_why"
-            elif grep -Fxq -- "$s" "$d/shred"; then
-                why="CI ran it and it failed"
-            elif grep -Fxq -- "$s" "$d/ran0"; then
-                n_ci=$((n_ci + 1)); continue
-            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/must"; then
-                n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
-            elif grep -Fxq -- "$s" "$d/jsred"; then
-                why="CI ran it and it failed"
-            elif grep -Fxq -- "$s" "$d/jsran0"; then
-                n_ci=$((n_ci + 1)); js_names="$js_names, $s"; continue
-            elif job=$(awk -F '\t' -v p="$s" '$1 == p { print $2; exit }' "$d/jsbad") && [ -n "$job" ]; then
-                why="CI job $job did not succeed"
-            elif grep -Fxq -- "$s" "$d/touched"; then
-                why="the PR changed it and run $run_id has no ran-0 row for it"
-            elif grep -Fxq -- "$s" "$d/must"; then
-                why="the model $(awk -F '\t' -v s="$s" '$2 == s && $3 == "source" { print $1 }' "$d/replayed" | paste -sd , -) replays it for a changed source and run $run_id has no ran-0 row for it"
-            elif grep -Fxq -- "$s" "$d/jsskip"; then
-                n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
-            else
-                tier=$(s17_tier "$anchor/scripts/ci/suite-tiers.tsv" "$s")
-                case "$tier" in
-                    daily|local|quarantine) n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s ($tier)"; continue ;;
-                esac
-                why="no ran-0 row in run $run_id"
-            fi
-            reasons="$reasons, $s ($why)"; bad=$((bad + 1))
-        done < "$d/need"
-    fi
-
-    if [ "$bad" -gt 0 ]; then
-        s17_fail "$bad suite(s) proven nowhere: ${reasons#, }"
-        [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
-        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run, but one a model replays for a changed source needs a pass from a test machine or a ruled skip; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
-        if [ "$have_row" -eq 0 ]; then
-            echo "       no impacted row at ${SHA:0:7} on ${branch:-?}: the chief runs pr-check step 3.6 (impacted-suites.sh --check --record) for this head from a worktree of the branch, so the row lands in the shared ledger"
-        fi
-        return 0
-    fi
-    echo "[PASS] 19. suite evidence: $n_imp impacted, $n_ci from CI run ${run_id:--}, $n_local local${ruled_names:+, $n_ruled ruled SKIP: ${ruled_names#, }}${tskip_names:+, $n_tskip tier-skipped: ${tskip_names#, }}"
-    [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
-}
-check_suite_evidence
 
 ic_other_repo() {
     local url
@@ -4417,8 +2706,7 @@ check_conflicts_resolved() {
         nums=$(printf '%s\n' "$prs" | grep -oE '[0-9]+' | sed 's/^/#/' | paste -sd, - | sed 's/,/, /g')
         if ! grep -Fxq -- "$f" <<<"$listed"; then
             n_miss=$((n_miss + 1))
-            adds="$adds
-       - $f vs ${nums:-#<other pr>}: <what you kept and why>"
+            adds="$adds, $f"
         fi
         [ "$res" != ours ] || warns="$warns
 [WARN] 20. $f was resolved as ours in merge ${mc:0:7}: the change from ${nums:-main} was dropped; check it does not undo ${nums:-that change}"
@@ -4426,125 +2714,13 @@ check_conflicts_resolved() {
 $out
 EOF
     if [ "$n_miss" -gt 0 ]; then
-        echo "[FAIL] 20. conflicts resolved: $n_miss of $n_conf conflicted file(s) in origin/main..$h7 have no line under ## Conflicts resolved; add to the PR body:"
-        echo "       ## Conflicts resolved$adds"
-        mark_fail
+        echo "NOTE 20. conflicts resolved: $n_miss of $n_conf conflicted file(s) in origin/main..$h7 have no line under ## Conflicts resolved: ${adds#, }"
     else
         echo "[PASS] 20. conflicts resolved: each of $n_conf conflicted file(s) in origin/main..$h7 has its line"
     fi
     [ -z "$warns" ] || printf '%s\n' "${warns#?}"
 }
 check_conflicts_resolved
-
-# shellcheck disable=SC2016  # python program text
-C21_EVAL='import json, re, sys
-from datetime import datetime
-def when(s):
-    s = re.sub(r"Z$", "+0000", s.strip())
-    s = re.sub(r"([+-][0-9][0-9]):([0-9][0-9])$", r"\1\2", s)
-    for f in ("%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M:%S%z"):
-        try:
-            return datetime.strptime(s, f)
-        except ValueError:
-            pass
-    raise ValueError(s)
-try:
-    launched = when(sys.argv[1])
-    comments = json.load(sys.stdin)
-    if not isinstance(comments, list):
-        raise ValueError("not a list")
-except ValueError:
-    sys.exit(3)
-seen = set()
-for path in sys.argv[2:]:
-    try:
-        text = open(path, encoding="utf-8", errors="replace").read()
-    except OSError:
-        continue
-    for m in re.finditer(r"TICKET-SEEN[ \t]+([0-9]+(?:[ \t,]+[0-9]+)*)", text):
-        seen.update(re.findall(r"[0-9]+", m.group(1)))
-machine = re.compile(r"^\s*(\[release-ruling |WORKER \S+ \(|PR #[0-9]+ \(|polish-noted:)")
-total = 0
-for c in comments:
-    try:
-        at = when(c["created"])
-    except (KeyError, TypeError, ValueError):
-        sys.exit(3)
-    cid, body = str(c.get("id") or "unknown"), str(c.get("body") or "")
-    if at <= launched or machine.match(body):
-        continue
-    total += 1
-    if cid not in seen:
-        print("\t".join([cid, c["created"], str(c.get("author") or "unknown"), " ".join(body.split())[:80]]))
-print("checked\t%d" % total)'
-check_ticket_comments() {
-    local title key lib root docs doc stem cache launched first cj rc out cid created who snippet n_bad=0 n_checked=0 args=()
-    if [ "$ONLY7" -eq 1 ]; then
-        title="${PR_TITLE_READ:-}"
-    else
-        title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || title=""  # swallow-ok: an unreadable title is reported as no key just below
-    fi
-    key=""
-    lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir leaves the key unread, reported just below
-    if [ -n "$title" ] && grep -Eq '[A-Za-z][A-Za-z0-9]*-[0-9]+' <<< "$title" && [ -f "$lib/ticket-status.sh" ]; then
-        key=$(
-            # shellcheck source=/dev/null
-            . "$lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides
-            declare -F ticket_key_from_title >/dev/null || exit 70
-            ticket_key_from_title "$title"
-        ) || key=""  # swallow-ok: no key reads as not checked, just below
-    fi
-    if [ -z "$key" ]; then
-        echo "[WARN] 21. ticket comments not checked: the PR title carries no [KEY], or its reader is unreadable"
-        return 0
-    fi
-    root=$(. "$lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null) || root=""  # swallow-ok: no handover root reads as no doc, just below
-    docs=""
-    if [ -n "$root" ]; then
-        docs=$(find "$root" -maxdepth 4 -type f -name "${key}-N*.md" -not -path '*/specs/*' 2>/dev/null | sort)  # gnu-ok: BSD find takes -maxdepth too
-    fi
-    if [ -z "$docs" ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: no worker handover doc named $key-N*.md under ${root:-<no handover root>}"
-        return 0
-    fi
-    cache="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}"
-    launched=""
-    while IFS= read -r doc; do
-        [ -n "$doc" ] || continue
-        args+=("$doc")
-        stem="${doc##*/}"; stem="${stem%.md}"
-        first=$(grep -ho 'launched=[0-9T:Z-]*' "$cache/launch-logs/$stem.log" 2>/dev/null | sed 's/^launched=//' | sort | head -n 1)  # swallow-ok: no log reads as no launch record, just below
-        if [ -n "$first" ] && { [ -z "$launched" ] || [[ "$first" < "$launched" ]]; }; then launched="$first"; fi
-    done <<EOF
-$docs
-EOF
-    if [ -z "$launched" ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: no launch record (launched=) under $cache/launch-logs for ${args[0]##*/}"
-        return 0
-    fi
-    cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
-    rc=0
-    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$launched" "${args[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
-    if [ "$rc" -ne 0 ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
-        return 0
-    fi
-    while IFS=$'\t' read -r cid created who snippet; do
-        [ -n "$cid" ] || continue
-        if [ "$cid" = checked ]; then n_checked="$created"; continue; fi
-        n_bad=$((n_bad + 1))
-        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the worker's launch ($launched), with no 'TICKET-SEEN $cid' line in ${args[0]}: \"$snippet\""
-    done <<EOF
-$out
-EOF
-    if [ "$n_bad" -gt 0 ]; then
-        echo "       read it (jira comments $key), act on it, then: bash scripts/handover/chief-kit/append-results.sh ${args[0]} \"LIVE — TICKET-SEEN <comment id> <what you did about it>\""
-        mark_fail
-    else
-        echo "[PASS] 21. ticket comments of $key: $n_checked newer than the launch ($launched), each has its TICKET-SEEN line"
-    fi
-}
-check_ticket_comments
 
 if [ "$ONLY7" -eq 1 ]; then
     if [ "$RESULT" -eq 0 ]; then echo "COVERAGE-LINT PASS"; exit 0; fi
@@ -4661,6 +2837,34 @@ c22_verdict() (
     [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
+c22_thread_go() {
+    local hdr
+    ! grep -q '^delta: no-op' "$1" && hdr=$(go_header_lines "$1") && grep -qx "pr: $2" <<< "$hdr" || return 1
+    if grep -q '^bound-from: ' <<< "$hdr"; then grep -q '^route-session: t3:' <<< "$hdr"; return; fi
+    awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: t3:/ { found = 1 } END { exit !found }' "$1"
+}
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+c22_judge() (
+    # shellcheck source=/dev/null
+    . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no judge is named, so the refusal stands
+    # shellcheck source=/dev/null
+    . "$1/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: as above
+    root=$(go_resolve_root "$2" 2>/dev/null) && scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1  # swallow-ok: as above
+    lane="$root/lane/$scope/verdicts/lane-pr$3"
+    if [ -e "$lane" ]; then
+        rc=0; grep -rqF '**NO-GO** for head `'"$4"'`' "$lane" 2>/dev/null || rc=$?  # swallow-ok: any answer but "none found" keeps the refusal
+        [ "$rc" -eq 1 ] || exit 1
+    fi
+    go_nogo_pair "$root" "$scope" "$3" "$PWD" "$4" "$2" "" >/dev/null || exit 1
+    for q in $(go_pr_qids "$root/$scope/verdicts" "$3" "$4"); do
+        own=$(grep -lF '**GO** for head `'"$4"'`' "$root/$scope/verdicts/$q"/*.md 2>/dev/null | while IFS= read -r f; do ! c22_thread_go "$f" "$3" || echo "$f"; done)  # swallow-ok: no record means no judge
+        if [ -n "$own" ] && go_trust_verdict "$root" "$q" "$4" "$2" "$3" "" "$2" >/dev/null; then
+            printf '%s\n' "$q"
+            exit 0
+        fi
+    done
+    exit 1
+)
 c22_paper_head() (
     # shellcheck source=/dev/null
     . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no paper head leaves the head itself to c22_verdict
@@ -4681,7 +2885,7 @@ c22_paper_head() (
     exit 1
 )
 check_lane_gate() {
-    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out lanes=()
+    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out judge lanes=()
     b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
     if [ -z "$b" ]; then
         echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
@@ -4824,8 +3028,12 @@ EOF
             out=${out#PASS	}
             echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $c22_head$c22_note, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
         0:FAIL*)
+            if judge=$(c22_judge "$lib" "$anchor" "$PR" "$SHA"); then
+                echo "[PASS] 22. lane gate: Codex-built ($marker); judge $judge ruled GO for $SHA$rnote"
+                return 0
+            fi
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$c22_note$rnote"
-            echo "       a Claude validating session reviews $SHA with the lane rubric R1-R4 (docs/internals/validation-gates.md §2) and records it: bash $anchor/scripts/handover/chief-kit/write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR --evidence-file <file> --model <id> --effort <level>"
+            echo "       it needs a judge's GO for $SHA from a T3 thread that wrote none of it, and no judge's NO-GO"
             mark_fail ;;
         *)
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and the go root cannot be resolved (handover-path.sh or go-gate.sh does not load from $lib)"

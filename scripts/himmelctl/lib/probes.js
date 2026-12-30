@@ -197,6 +197,8 @@ const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| 
 
 const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
 
+const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](?:statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)(?:$|[\s"'|;&])/;
+
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
   const current = path.join(ctx.repoRoot, 'marketplace', 'plugins', 'claude-hud', 'dist', 'index.js');
@@ -601,7 +603,11 @@ function probeSettingsKey(item, ctx) {
   if (missing.length === 0) {
     const where = layerFor(keys[0]).path;
     if (item.probe.verifyScript) {
-      const problem = verifyStatusLineCommand(getVal(item.probe.key), ctx);
+      const command = getVal(item.probe.key);
+      const problem = verifyStatusLineCommand(command, ctx);
+      if (typeof command === 'string' && command.trim() && !ANY_HIMMEL_STATUSLINE_RE.test(command)) {
+        return { actual: problem ? 'degraded' : 'present', detail: where, ownStatusLine: true };
+      }
       if (problem) return { actual: 'degraded', detail: `${where}: ${problem}` };
     }
     if (item.probe.verifyPluginSet) {
@@ -2621,11 +2627,9 @@ const PROBES = {
 };
 
 const LEGACY_USER_SETTINGS_IDS = new Set(['claude-plugins-pluginSet', 'himmel-ops-plugin', 'wiring-statusline']);
-let legacyUserSettings = false;
-function setLegacyUserSettings(on) { legacyUserSettings = Boolean(on); }
 
 function runProbe(item, ctx) {
-  if (legacyUserSettings && ctx && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
+  if (ctx?.legacyUserSettings && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
     ctx = Object.assign({}, ctx, { scope: 'user' });
   }
   const type = item.probe && item.probe.type;
@@ -2645,4 +2649,4 @@ function runProbe(item, ctx) {
   }
 }
 
-module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, setLegacyUserSettings, verifyPluginSet, isStarterProject };
+module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, verifyPluginSet, isStarterProject };
