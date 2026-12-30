@@ -744,7 +744,11 @@ test('a section of the needs that says there is nothing is empty, and the run sa
   assert.match(r.stdout, /skipped in needs: 2 lines that say there is nothing/);
   s.put('needs.md', NEEDS);
   s.run();
-  s.put('needs.md', '# List\n\n## Now\nNone.\n');
+  for (const mixed of ['# Now\nNone.\nSwap the account\n', '# Now\nSwap the account\n\nNone.\n']) {
+    s.put('needs.md', mixed);
+    assert.deepEqual([s.run().status, open()], [1, 4]);
+  }
+  s.put('needs.md', '# List\n\nWritten today.\n\n## Now\nNone.\n');
   assert.deepEqual([s.run().status, open()], [0, 0]);
 });
 

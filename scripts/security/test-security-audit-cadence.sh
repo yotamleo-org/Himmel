@@ -278,6 +278,26 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
         self.assertEqual(self.alerts(), 4)
 
+    # A second scanner on the line hides neither a new id there nor its own new finding on a line another one moved to.
+    def test_two_scanners_on_one_line(self):
+        def second(file, line):
+            with (self.exports / 'arnica.csv').open('w', newline='') as f:
+                csv.writer(f).writerows([['Severity', 'Status', 'Asset', 'File', 'Start_Line', 'Type'],
+                                         ['High', 'Open', 'example/project', file, line, 'javascript/reDOS']])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        self.run_once()
+        self.scan(11, ('id-2', 'src/a.js', 9, 'error'))
+        second('src/a.js', 9)
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0; Moved: 0', self.report())
+        self.scan(12, ('id-3', 'src/b.js', 9, 'error'))
+        self.run_once()
+        self.scan(13, ('id-3', 'src/b.js', 14, 'error'))
+        second('src/b.js', 14)
+        self.run_once()
+        self.assertIn('Moved: 0', self.report())
+        self.assertIn('<code>14</code>', self.report())
+
     # A moved row that became worse still alerts.
     def test_moved_line_promoted(self):
         self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
@@ -287,10 +307,10 @@ class Audit(unittest.TestCase):
         self.run_once()
         self.assertEqual(self.alerts(), 1)
 
-    # A finding on the triage list does not alert; the same id in another file does, and so does one marked fixed that comes back.
+    # A finding on the triage list does not alert; the same id in another file does, and so does one marked fixed that comes back or one with a word that settles nothing.
     def test_triaged_code_finding(self):
         triage = self.root / 'triage.tsv'
-        triage.write_text('# note\nid-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\nid-2\tfixed\tjavascript/reDOS\tsrc/a.js\tgone\n')
+        triage.write_text('# note\nid-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\nid-2\tfixed\tjavascript/reDOS\tsrc/a.js\tgone\nid-3\tunsure\tjavascript/reDOS\tsrc/a.js\tlater\n')
         self.env['SNYK_SCAN_TRIAGE'] = str(triage)
         self.scan(10, ('id-1', 'src/a.js', 5, 'error'))
         self.assertIn('0 open rows, 1 already triaged', self.run_once())
@@ -298,8 +318,8 @@ class Audit(unittest.TestCase):
         self.scan(11, ('id-1', 'src/b.js', 5, 'error'))
         self.run_once()
         self.assertEqual(self.alerts(), 1)
-        self.scan(12, ('id-1', 'src/a.js', 5, 'error'), ('id-2', 'src/a.js', 9, 'error'))
-        self.assertIn('1 open rows, 1 already triaged', self.run_once())
+        self.scan(12, ('id-1', 'src/a.js', 5, 'error'), ('id-2', 'src/a.js', 9, 'error'), ('id-3', 'src/a.js', 12, 'error'))
+        self.assertIn('2 open rows, 1 already triaged', self.run_once())
         self.assertEqual(self.alerts(), 2)
 
     # Without its triage list every finding counts, and the rest of the report is still read.

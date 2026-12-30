@@ -247,7 +247,7 @@ def triage():
     except (OSError, UnicodeDecodeError):
         messages.append('WARN snyk-code: the triage list cannot be read, so every finding counts as open')
         return set()
-    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] != 'fixed'}
+    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] in ('false-positive', 'hardened')}
 
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
@@ -299,7 +299,7 @@ def inventory(by_source):
             merged = result[identity]
             merged['sources'].append(source)
             if finding.get('id'):
-                merged['ids'].add(finding['id'])
+                merged['ids'].add((source, finding['id']))
             if RANK[finding['severity']] > RANK[merged['severity']]:
                 merged['severity'] = finding['severity']
     for finding in result.values():
@@ -308,16 +308,16 @@ def inventory(by_source):
 
 old, current = inventory(previous['sources']), inventory(sources)
 new, closed = current.keys() - old.keys(), old.keys() - current.keys()
-# Another finding in the same place, by its scanner's id, is new.
-new |= {k for k in current.keys() & old.keys() if old[k]['ids'] and current[k]['ids'] - old[k]['ids'] and set(old[k]['sources']) >= set(current[k]['sources'])}
-# Code above a finding moves its line: a new row with the scanner's id of a gone row of the same file and rule is that row.
+# Another finding in the same place, by the id of a scanner that already had one there, is new.
+new |= {k for k in current.keys() & old.keys() if {s for s, _ in current[k]['ids'] - old[k]['ids']} & {s for s, _ in old[k]['ids']}}
+# Code above a finding moves its line: a new row with the scanner's id of a gone row of the same file and rule is that row. What no id proves counts as new.
 gone = {}
 for k in closed:
     gone.setdefault((k[0], k[2]), []).append(k)
 moved = {}
 for k in sorted(new):
     was = gone.get((k[0], k[2]), [])
-    fits = [o for o in was if current[k]['ids'] and current[k]['ids'] <= old[o]['ids']]
+    fits = [o for o in was if current[k]['ids'] and current[k]['ids'] <= old[o]['ids'] and set(current[k]['sources']) <= set(old[o]['sources'])]
     if fits:
         moved[k] = fits[0]
         was.remove(moved[k])

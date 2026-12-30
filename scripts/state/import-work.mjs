@@ -77,14 +77,16 @@ function undone(text) {
   });
 }
 const NOTHING = /^[\s*_(-]*(?:none|nothing)(?: (?:now|right now|for now|at the moment|yet|today|open|new))?[\s.!)*_]*$/i;
-/** Everything is done, by a Done section or by a word for nothing: outside Done there are only headings, under the first one words that are no point, and under a later one a word for nothing. Gives the count of those words, or null. */
+/** Everything is done, by a Done section or by a word for nothing: outside Done there are only headings, under the first one words that are no point, and under a later one a word for nothing. A section that says nothing and more is no end. Gives the count of those words, or null. */
 function allDone(text) {
-  let heads = 0, words = 0;
+  let heads = 0, words = 0, none = false, more = false;
   for (const line of undone(text)) {
-    if (/^#+\s/.test(line)) heads += 1;
+    if (/^#+\s/.test(line)) { heads += 1; none = more = false; }
     else if (!line.trim()) continue;
-    else if (heads > 0 && NOTHING.test(line)) words += 1;
+    else if (heads > 0 && NOTHING.test(line)) { words += 1; none = true; }
     else if (heads !== 1 || /^\s*(?:\d|[-*+•])/.test(line)) return null;
+    else more = true;
+    if (none && more) return null;
   }
   return words || /^#+\s+done\b/im.test(text) ? words : null;
 }
