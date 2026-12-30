@@ -17,20 +17,31 @@ interface JiraCommentResp {
 
 const PAGE_MAX = 100;
 
-export async function fetchAllComments(key: string, req: typeof request): Promise<JiraCommentEntry[]> {
+async function readCommentPages(key: string, req: typeof request) {
   const all: JiraCommentEntry[] = [];
-  let startAt = 0;
+  let requests = 0;
   for (;;) {
     const page = await req<JiraCommentResp>(
       'GET',
-      `/issue/${key}/comment?startAt=${startAt}&maxResults=${PAGE_MAX}`,
+      `/issue/${key}/comment?startAt=${all.length}&maxResults=${PAGE_MAX}`,
     );
+    requests++;
     const got = page.comments ?? [];
     all.push(...got);
-    startAt += got.length;
-    if (got.length === 0 || typeof page.total !== 'number' || startAt >= page.total) break;
+    if (got.length === 0 || typeof page.total !== 'number' || all.length >= page.total) break;
   }
-  return all;
+  return { comments: all, requests };
+}
+
+export async function fetchAllComments(key: string, req: typeof request): Promise<JiraCommentEntry[]> {
+  const first = await readCommentPages(key, req);
+  if (first.requests < 2) return first.comments;
+
+  const { comments } = await readCommentPages(key, req);
+  if (comments.length !== first.comments.length || comments.some((c, i) => c.id !== first.comments[i].id)) {
+    throw new Error(`Comments changed while reading ${key}. Please retry.`);
+  }
+  return comments;
 }
 
 export function selectComments(comments: JiraCommentEntry[], last?: string): JiraCommentEntry[] {
