@@ -56,6 +56,36 @@ jobs:
         run: go build ./...
 
       - name: go test -race
+        id: gotest
         env:
           CGO_ENABLED: '1'
-        run: go test -race ./...
+        run: |
+          set +e
+          go test -race -count=1 -json ./... |
+            tee --output-error=warn "$RUNNER_TEMP/go-test.jsonl" |
+            jq --unbuffered -Rrj 'fromjson? | .Output // empty'
+          exit "${PIPESTATUS[0]}"
+
+      - name: Record Go test verdicts
+        id: manifest
+        if: ${{ !cancelled() && steps.gotest.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          jq -Rr '
+            fromjson? |
+            select(.Package and .Test) |
+            (if .Action == "pass" then "ran 0"
+             elif .Action == "fail" then "ran 1"
+             elif .Action == "skip" then "skip"
+             else empty end) + " " + .Package + "/" + .Test
+          ' "$RUNNER_TEMP/go-test.jsonl" > "$RUNNER_TEMP/manifest-go-controlplane.txt"
+
+      - name: Upload Go test verdicts
+        if: ${{ !cancelled() && steps.manifest.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-suite-manifest-controlplane
+          path: ${{ runner.temp }}/manifest-go-controlplane.txt
+          retention-days: 14
+          overwrite: true
