@@ -205,8 +205,6 @@ for (const line of input) {
       : `r${sourceRound}`;
     reraises.push(`${text} — RE-RAISE (${rounds} ${prior.verdict})${ticket}`);
   } else {
-    // A point read again under its own number keeps its stored answer, so no
-    // later step takes it for unanswered and writes another one over it.
     const held = occupied.get(id);
     const stored = held && states.get(findingKey(held.head, id, artifact, perspective));
     if (stored && stored.verdict) {
