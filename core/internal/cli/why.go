@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -31,10 +32,11 @@ func writeWhy(env []string, cause any) {
 	if payload := asked.Load(); payload != nil {
 		call = *payload
 	}
+	said := call + "\n" + decoded(call)
 	words := strings.Fields(fmt.Sprint(cause))
 	for i, word := range words {
 		bare := strings.Trim(word, `.,:;()[]{}"'`+"`")
-		if strings.ContainsAny(bare, `/\`) || len(bare) > 2 && strings.Contains(call, bare) {
+		if strings.ContainsAny(bare, `/\`) || len(bare) > 2 && strings.Contains(said, bare) {
 			words[i] = "..."
 		}
 	}
@@ -43,4 +45,30 @@ func writeWhy(env []string, cause any) {
 		why = why[:200]
 	}
 	_ = os.WriteFile(at, []byte(port+"\n"+why+"\n"), 0o600)
+}
+
+func decoded(payload string) string {
+	var value any
+	if json.Unmarshal([]byte(payload), &value) != nil {
+		return ""
+	}
+	var texts []string
+	var walk func(any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case string:
+			texts = append(texts, t)
+		case []any:
+			for _, item := range t {
+				walk(item)
+			}
+		case map[string]any:
+			for key, item := range t {
+				texts = append(texts, key)
+				walk(item)
+			}
+		}
+	}
+	walk(value)
+	return strings.Join(texts, "\n")
 }
