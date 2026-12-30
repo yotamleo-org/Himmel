@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 POOL_S_DEFAULT = 120
 KEY_RE = re.compile(r'^[A-Z][A-Z0-9]*-[0-9]+$')
 WHY_RE = re.compile(r'^# why (\S+) listed (.+) tier (\d+)$')
-HELD_RE = re.compile(r'held by fill-order r(\d+): bucket (\S+) \((.*)\)$')
+HELD_RE = re.compile(r'held by (?:fill-order r\d+: bucket|line) (\S+) \((.*)\)$')
 FILL_ORDER_RE = re.compile(r'^(stale )?r(\d+) (.+?) overlay=(\S+)(?: (.*))?$')
 CLOSE_TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'CITED-DONE', 'IN-PROGRESS', 'PARTIAL-TODO')
 FRESH_ROWS = ('LOCAL', 'LOCAL?', 'CLOUD')
@@ -142,6 +142,10 @@ def parse_listing(text, pool, managed=True):
             rows.append(fields)
         elif ln.startswith('# fill-order '):
             fill_order_line = ln[len('# fill-order '):]
+        elif ln.startswith('# lines n='):
+            fill_order_line = ln[len('# '):]
+        elif ln.startswith('# lines unreadable'):
+            return pool.stop('fill-order-unread', ln[len('# '):])
         elif ln.startswith('# why '):
             m = WHY_RE.match(ln)
             if m:
@@ -157,10 +161,10 @@ def parse_listing(text, pool, managed=True):
             kind, key, rest = ln[2:].split(' ', 2)
             if kind == 'disposition':
                 pool.dispositions[key] = rest
-            if 'held by fill-order' in rest:
+            if 'held by fill-order' in rest or 'held by line ' in rest:
                 m = HELD_RE.search(rest)
                 if m:
-                    held[key] = (m.group(2), m.group(3))
+                    held[key] = (m.group(1), m.group(2))
                 else:
                     held_unread.add(key)
         elif word == '# close-track' and len(fields) >= 3 and fields[1] in CLOSE_TRACK_SUBS:
@@ -199,6 +203,9 @@ def resolve_fill_order(pool, line, managed):
         else:
             pool.warns.append(('fill-order-absent', line or 'no fill-order line'))
         return None
+    if line.startswith('lines n='):
+        pool.fill_order = line
+        return {}
     if line.startswith('unreadable '):
         return pool.stop('fill-order-unread', line)
     m = FILL_ORDER_RE.match(line)

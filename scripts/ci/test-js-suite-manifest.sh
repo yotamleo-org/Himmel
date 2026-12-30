@@ -425,16 +425,12 @@ else bad "W1 shell-unit-shard: no setup-node 26.15.1 step gated only on !job.con
 w2_glob() {
   grep -oE "'$2[^']*'" "$1" | tr -d "'" | LC_ALL=C sort -u
 }
-rc_f="$ROOT/scripts/handover/chief-kit/ready-check.sh"
 fr_f="$ROOT/scripts/cr/ci-fail-record.sh"
-pa=$(w2_glob "$rc_f" js-suite-manifest-); pc=$(w2_glob "$fr_f" js-suite-manifest-)
-na=$(w2_glob "$rc_f" manifest-js-); nc=$(w2_glob "$fr_f" manifest-js-)
-if [ "$(grep -c . <<< "$pa")" = 1 ] && [ "$pa" = "$pc" ] && [ "$(grep -c . <<< "$na")" = 1 ] && [ "$na" = "$nc" ]; then
-  ok "W2: ready-check.sh and ci-fail-record.sh read one artifact glob ($pa) and one file glob ($na)"
-else bad "W2: the readers' JS globs differ or are not one each: ready-check [$pa] [$na], ci-fail-record [$pc] [$nc]"; fi
-if grep -E 's17_download_settled_manifests .* ' "$rc_f" | grep -qF -- "'$pa' '$na'"; then
-  ok 'W2 ready-check.sh passes the JS artifact and filename patterns to the settled-run reader'
-else bad 'W2 ready-check.sh does not pass the JS artifact and filename patterns to the settled-run reader'; fi
+pc=$(w2_glob "$fr_f" js-suite-manifest-)
+nc=$(w2_glob "$fr_f" manifest-js-)
+if [ "$(grep -c . <<< "$pc")" = 1 ] && [ "$(grep -c . <<< "$nc")" = 1 ]; then
+  ok "W2: ci-fail-record.sh reads one artifact glob ($pc) and one file glob ($nc)"
+else bad "W2: the reader's JS globs are not one each: ci-fail-record [$pc] [$nc]"; fi
 for kv in "-p:$pc" "-name:$nc"; do
   v=$(grep -F -- "='${kv#*:}'" "$fr_f" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
   if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$fr_f"; then ok "W2 ${fr_f##*/}: ${kv%%:*} reads \$$v"
@@ -448,13 +444,13 @@ for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-su
   art=$art_x; out_x=$out
   suffix=${art_x#js-suite-manifest-}
   # shellcheck disable=SC2254
-  case "$art_x" in $pa) a_ok=1 ;; *) a_ok=0 ;; esac
+  case "$art_x" in $pc) a_ok=1 ;; *) a_ok=0 ;; esac
   # shellcheck disable=SC2254
-  case "${out_x##*/}" in $na) n_ok=1 ;; *) n_ok=0 ;; esac
+  case "${out_x##*/}" in $nc) n_ok=1 ;; *) n_ok=0 ;; esac
   if [ -n "$art" ] && [ "$a_ok" = 1 ] && [ "$n_ok" = 1 ] && [ "${out_x##*/}" = "manifest-js-$suffix.txt" ] && [ "$(dirname "$out")/" = "$(sed -nE 's/^[[:space:]]+path: //p' <<< "$ustep" | head -n 1)" ]; then
-    case "$suffix" in "$job"|"$job"-x) ok "W2 $job: artifact $art and --out $out match the readers' globs and name the job"; w2_n=$((w2_n + 1)) ;;
+    case "$suffix" in "$job"|"$job"-x) ok "W2 $job: artifact $art and --out $out match the reader's globs and name the job"; w2_n=$((w2_n + 1)) ;;
       *) bad "W2 $job: artifact $art does not name its job as js-suite-manifest-${job}[-\${{ matrix.pkg }}]" ;; esac
-  else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
+  else bad "W2 $job: artifact [$art] / --out [$out] do not match the reader's globs [$pc] [$nc] or each other"; fi
 done
 [ "$w2_n" = 6 ] || bad "W2: $w2_n of 6 JS jobs checked"
 

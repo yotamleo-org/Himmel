@@ -135,14 +135,17 @@ check_not "RED: a --no-build tarball does NOT contain scripts/jira/dist/index.js
   grep -Fxq 'himmel-1.2.3/scripts/jira/dist/index.js' "$tmp/list-nobuild.txt"
 
 echo "SECRET=1" > "$fx/leak.env"
-echo "tampered" > "$fx/VERSION"
-bash "$BUILD" --version 1.2.4 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
-  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
-check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4/VERSION' "$tmp/list-dirty.txt"
+echo "tampered" > "$fx/scripts/lib/hello.sh"
+bash "$BUILD" --version 1.2.4-pre.2 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
+  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
+check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4-pre.2/VERSION' "$tmp/list-dirty.txt"
 check_not "untracked file is NOT packaged" grep -Fq 'leak.env' "$tmp/list-dirty.txt"
-[ "$(tar -xzOf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" himmel-1.2.4/VERSION)" = "1.2.3" ] \
-  && ok "packages the COMMITTED VERSION, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
-git -C "$fx" checkout -q -- VERSION; rm -f "$fx/leak.env"
+tar -xzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" -C "$tmp/out-dirty"
+grep -Fxq 'echo hello' "$tmp/out-dirty/himmel-1.2.4-pre.2/scripts/lib/hello.sh" \
+  && ok "packages the COMMITTED file, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
+got="$(bash -c '. "$1/scripts/lib/release-check.sh" && release_installed_version "$2"' _ "$ROOT" "$tmp/out-dirty/himmel-1.2.4-pre.2")"
+[ "$got" = "1.2.4-pre.2" ] && ok "the update notice reads the built version from the archive, not the one in git" || bad "the archive's VERSION is not the built version" "got: $got"
+git -C "$fx" checkout -q -- scripts/lib/hello.sh; rm -f "$fx/leak.env"
 
 check_not "path-traversal version is rejected"  bash "$BUILD" --version ../evil --src "$fx" --out "$tmp/o1"
 check_not "empty invocation (no --version) is rejected" bash "$BUILD" --src "$fx" --out "$tmp/o2"
@@ -216,7 +219,8 @@ notes_ok() {
   grep -Fq 'already exists' <<< "$step" || return 1
   grep -Fq -- '--notes-file "$notes"' <<< "$step" || return 1
   grep -Fq 'notes="docs/release/${TAG}-notes.md"' <<< "$step" || return 1
-  grep -Fq -- '--notes-start-tag "$prev"' <<< "$step" || return 1
+  grep -Fq -- '--range "$prev" "$TAG"' <<< "$step" || return 1
+  grep -Fq 'git fetch --unshallow --tags' <<< "$step" || return 1
   local gate_line path_line
   gate_line="$(grep -n "grep -Eq '\^v\[0-9\]" <<< "$step" | head -1 | cut -d: -f1)"
   path_line="$(grep -n 'notes="docs/release/' <<< "$step" | head -1 | cut -d: -f1)"
@@ -224,7 +228,7 @@ notes_ok() {
   ! grep -Fq '${{' <<< "$step" || return 1
   return 0
 }
-check "workflow: curated notes file, bounded generated notes, tag-shape gate" notes_ok "$WORKFLOW"
+check "workflow: curated notes file, else the notes since the previous tag, tag-shape gate" notes_ok "$WORKFLOW"
 
 cat > "$mut/old-step.yml" <<'EOF'
       - name: Ensure the release exists
@@ -239,8 +243,10 @@ EOF
 check_not "RED: the old bare --generate-notes step is rejected" notes_ok "$mut/old-step.yml"
 grep -v -- '--notes-file' "$WORKFLOW" > "$mut/no-notes-file.yml"
 check_not "RED: a step with no --notes-file path is rejected" notes_ok "$mut/no-notes-file.yml"
-grep -v -- '--notes-start-tag' "$WORKFLOW" > "$mut/no-start-tag.yml"
-check_not "RED: a step whose generated notes are not bounded is rejected" notes_ok "$mut/no-start-tag.yml"
+grep -v -- '--range ' "$WORKFLOW" > "$mut/no-start-tag.yml"
+check_not "RED: a step whose notes do not start at the previous tag is rejected" notes_ok "$mut/no-start-tag.yml"
+sed 's/ --unshallow//' "$WORKFLOW" > "$mut/shallow.yml"
+check_not "RED: a step that makes the notes in a shallow checkout is rejected" notes_ok "$mut/shallow.yml"
 grep -v 'already exists' "$WORKFLOW" > "$mut/no-skip.yml"
 check_not "RED: a step that lost the release-exists skip is rejected" notes_ok "$mut/no-skip.yml"
 grep -v "grep -Eq '^v\[0-9\]" "$WORKFLOW" > "$mut/no-tag-gate.yml"
@@ -249,13 +255,18 @@ check_not "RED: a step with no tag-shape gate before the notes path is rejected"
 run_notes_step() {
   local wf="$1" tag="$2" have_notes="$3" exists="$4" tags="$5" d
   d="$(mktemp -d "$tmp/step.XXXXXX")" || { echo "rc=mktemp-failed"; return 0; }
-  mkdir -p "$d/bin" "$d/docs/release"
+  mkdir -p "$d/bin" "$d/docs/release" "$d/scripts/release"
+  echo 'echo "made with $*"' > "$d/scripts/release/gen-release-notes.sh"
   awk '/- name: Ensure the release exists/{on=1;next} on&&/^ +run: \|/{r=1;next} on&&/- name:/{exit} on&&r{sub(/^          /,"");print}' "$wf" > "$d/step.sh"
   [ "$have_notes" = 1 ] && echo "notes" > "$d/docs/release/${tag}-notes.md"
   cat > "$d/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1 $2" = "release view" ]; then exit "${STUB_VIEW_RC:-1}"; fi
-if [ "$1 $2" = "release create" ]; then echo "$*" >> "$STUB_LOG"; exit 0; fi
+if [ "$1 $2" = "release create" ]; then
+  echo "$*" >> "$STUB_LOG"
+  [ ! -f "$RUNNER_TEMP/notes.md" ] || cat "$RUNNER_TEMP/notes.md" >> "$STUB_LOG"
+  exit 0
+fi
 exit 0
 EOF
   cat > "$d/bin/git" <<'EOF'
@@ -264,7 +275,7 @@ case " $* " in *" tag "*) printf '%s\n' "$STUB_TAGS" ;; *) : ;; esac
 EOF
   chmod +x "$d/bin/gh" "$d/bin/git"
   ( cd "$d" && TAG="$tag" STUB_LOG="$d/log" STUB_VIEW_RC="$([ "$exists" = 1 ] && echo 0 || echo 1)" \
-      STUB_TAGS="$tags" PATH="$d/bin:$PATH" bash -e -o pipefail step.sh >/dev/null 2>&1 )
+      STUB_TAGS="$tags" RUNNER_TEMP="$d" PATH="$d/bin:$PATH" bash -e -o pipefail step.sh >/dev/null 2>&1 )
   local rc=$?
   [ -f "$d/log" ] && cat "$d/log"
   echo "rc=$rc"
@@ -274,11 +285,17 @@ out="$(run_notes_step "$WORKFLOW" v1.0.0 1 0 "$tags_list")"
 [[ "$out" == *"--notes-file docs/release/v1.0.0-notes.md"* && "$out" != *"--generate-notes"* && "$out" == *"rc=0"* ]] \
   && ok "step: curated notes file present -> --notes-file, never --generate-notes" || bad "step: notes-file branch" "got: $out"
 out="$(run_notes_step "$WORKFLOW" v1.0.0 0 0 "$tags_list")"
-[[ "$out" == *"--generate-notes --notes-start-tag v1.0.0-pre.1"* && "$out" == *"rc=0"* ]] \
-  && ok "step: no notes file -> generated notes bounded to the previous tag" || bad "step: bounded branch" "got: $out"
+[[ "$out" == *"/notes.md"* && "$out" == *"made with --range v1.0.0-pre.1 v1.0.0"* && "$out" != *"--generate-notes"* && "$out" == *"rc=0"* ]] \
+  && ok "step: no notes file -> the notes of the merges since the previous tag" || bad "step: range branch" "got: $out"
 out="$(run_notes_step "$WORKFLOW" v0.9.0 0 0 "$tags_list")"
-[[ "$out" == *"--generate-notes"* && "$out" != *"--notes-start-tag"* && "$out" == *"rc=0"* ]] \
+[[ "$out" == *"--generate-notes"* && "$out" != *"made with"* && "$out" == *"rc=0"* ]] \
   && ok "step: first tag (no predecessor) -> generated notes, no start tag" || bad "step: first-tag branch" "got: $out"
+for row in 'v1.0.0 true v1.0.0' 'v1.1.0-pre.1 true v1.1.0-pre.1' 'v1.0.0-pre.1 false v1.0.0' 'v1.0.0 false v1.1.0-pre.1'; do
+  read -r row_tag row_latest row_newest <<< "$row"
+  out="$(run_notes_step "$WORKFLOW" "$row_tag" 1 0 "$row_newest"$'\n'"$tags_list")"
+  [[ "$out" == *"--latest=$row_latest"* && "$out" != *"--prerelease"* && "$out" == *"rc=0"* ]] \
+    && ok "step: $row_tag with $row_newest as the newest version -> Latest $row_latest" || bad "step: Latest for $row_tag" "got: $out"
+done
 out="$(run_notes_step "$WORKFLOW" v1.0.0 1 1 "$tags_list")"
 [ "$out" = "rc=0" ] && ok "step: release already exists -> clean exit, no create" || bad "step: exists skip" "got: $out"
 out="$(run_notes_step "$WORKFLOW" 'v1/../x' 1 0 "$tags_list")"
@@ -291,7 +308,7 @@ out="$(run_notes_step "$mut/no-exit.yml" v1.0.0 1 1 "$tags_list")"
 sed 's/^\( *\)if \[ -s "\$notes" \]; then/\1if false; then/' "$WORKFLOW" > "$mut/no-notes-branch.yml"
 check_not "the dead-notes mutant really differs from the workflow" cmp -s "$WORKFLOW" "$mut/no-notes-branch.yml"
 out="$(run_notes_step "$mut/no-notes-branch.yml" v1.0.0 1 0 "$tags_list")"
-[[ "$out" != *"--notes-file"* && "$out" == *"rc=0"* ]] && ok "RED: a dead notes-file branch is caught" || bad "RED: dead-notes mutant not caught"
+[[ "$out" != *"--notes-file docs/release/"* && "$out" == *"rc=0"* ]] && ok "RED: a dead notes-file branch is caught" || bad "RED: dead-notes mutant not caught"
 
 echo
 echo "RESULT: $pass passed, $fail failed"

@@ -70,6 +70,10 @@ describe('versionSpec', () => {
     });
   });
 
+  it('a pre-release that GitHub shows as a normal release still says pre-release', () => {
+    expect(versionSpec({ ...RELEASES[0], isPrerelease: false }).description).toBe('GitHub pre-release v0.1.0-pre.1');
+  });
+
   it('a full release: released, description carries the release title', () => {
     expect(versionSpec(RELEASES[1])).toEqual({
       name: 'v0.1.0',
@@ -345,6 +349,34 @@ describe('runSync', () => {
       reach: async (tag) => (tag === RELEASES[0].tagName ? null : new Set(['a'])),
     });
     await expect(runSync({ project: 'ACME', apply: true }, deps)).rejects.toThrow(/git fetch --tags/);
+    expect(writes).toEqual([]);
+  });
+
+  it('a hidden release keeps the PRs of its tag; a pre-release of the same moment comes first', async () => {
+    const hidden = (tagName) => ({ tagName, name: tagName, isPrerelease: false, isDraft: true, publishedAt: '0001-01-01T00:00:00Z', createdAt: '2026-09-07T00:00:00Z' });
+    const reach = { 'v0.0.9': ['old', 'new'], 'v0.0.9-pre.1': ['old'], 'v0.1.0-pre.1': ['old', 'new', 'a'] };
+    const { writes, deps } = fakeDeps({
+      loadReleases: async () => [RELEASES[0], hidden('v0.0.9'), hidden('v0.0.9-pre.1')],
+      loadPrs: async () => ['old', 'new', 'a'].map((sha, i) => ({ number: i, title: `[ACME-1${i}] x`, sha })),
+      reach: async (tag) => new Set(reach[tag]),
+      jira: { keys: async () => new Set(['ACME-10', 'ACME-11', 'ACME-12']) },
+    });
+    const report = await runSync({ project: 'ACME', apply: false }, deps);
+    expect(report.createVersions.map((v) => v.name)).toEqual(['v0.1.0-pre.1']);
+    expect(report.addFix).toEqual([
+      { key: 'ACME-10', version: 'v0.0.9-pre.1' },
+      { key: 'ACME-11', version: 'v0.0.9' },
+      { key: 'ACME-12', version: 'v0.1.0-pre.1' },
+    ]);
+    expect(writes).toEqual([]);
+  });
+
+  it('--apply refuses when the tag of a hidden release is gone', async () => {
+    const { writes, deps } = fakeDeps({
+      loadReleases: async () => [RELEASES[0], { ...RELEASES[2], createdAt: '2026-09-07T00:00:00Z' }],
+      reach: async (tag) => (tag === 'v0.9.9' ? null : new Set(['a'])),
+    });
+    await expect(runSync({ project: 'ACME', apply: true }, deps)).rejects.toThrow(/v0\.9\.9/);
     expect(writes).toEqual([]);
   });
 
