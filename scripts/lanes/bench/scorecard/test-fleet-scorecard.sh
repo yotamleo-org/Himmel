@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/bench/scorecard/test-fleet-scorecard.sh - RED/GREEN suite for
-# fleet-scorecard.sh over fixtures/fleet-scorecard/ (2 claudex workers, 2 native
-# workers). House check style, per test-scorecard.sh.
-#
-# Platform guard: POSIX bash 3.2+ and python3.
+# Tests: scripts/lanes/bench/scorecard/fleet-scorecard.sh
 KP=ACME
 set -u
 
@@ -157,6 +153,18 @@ check "(e) --doc=<path> keeps the label from the file name" "$(cell "$EQ" "Outpu
 check "(e) an abbreviated --do is refused (exit 2)" "$RC" "2"
 "$FLEET" --doc "$FX/${KP}-9003-N9003-native-merged-2026-10-25.md" --label=N1 --tz UTC >/dev/null 2>&1; RC=$?
 check "(e) --label=<x> is refused (exit 2)" "$RC" "2"
+
+parent_line() { printf '%s\n' "$1" | grep '^- parent cost-eq '; }
+printf '%s\n' '{"type":"assistant","message":{"id":"m1","model":"claude-opus-5","content":[],"usage":{"input_tokens":100000,"output_tokens":100}}}' > "$TMP/parent.jsonl"
+PARENT=$(run --parent "$TMP/parent.jsonl" 2>/dev/null); RC=$?
+check "(f) --parent exits 0" "$RC" "0"
+check "(f) --parent prints the parent's own cost" \
+    "$(parent_line "$PARENT" | grep -c -E '^- parent cost-eq \(.*parent\.jsonl\): [0-9]+\.[0-9]k$')" "1"
+check "(f) without --parent the parent cost is n/a, not 0" "$(parent_line "$OUT")" "- parent cost-eq : n/a (no --parent)"
+GONEP=$(run --parent "$TMP/absent.jsonl" 2>/dev/null); RC=$?
+check "(f) an unreadable parent transcript still exits 0" "$RC" "0"
+check "(f) an unreadable parent transcript is n/a with its reason" \
+    "$(parent_line "$GONEP")" "- parent cost-eq ($TMP/absent.jsonl): n/a (worker-burn: no such transcript: $TMP/absent.jsonl)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS test-fleet-scorecard.sh"; exit 0; fi

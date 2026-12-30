@@ -143,7 +143,7 @@ for (const g of guards) {
   else assert.equal(g.tier, 'workflow');
   if (g.script) assert.equal(g.mustRun, runner.MUST_RUN_CHAIN_MEMBERS.has(g.script), g.id);
 }
-for (const script of [...EXPECTED_SCRIPT_ORDER, ...EXPECTED_HOOKS.map(h => h.script), ...runner.MUST_RUN_CHAIN_MEMBERS]) {
+for (const script of [...EXPECTED_SCRIPT_ORDER, ...EXPECTED_HOOKS.flatMap(h => h.each ?? [h]).map(h => h.script), ...runner.MUST_RUN_CHAIN_MEMBERS]) {
   assert.ok(guards.some(g => g.script === script), script);
 }
 for (const id of ['agy-native-orchestration', 'agy-manage-task-input', 'agy-git-containment', 't3-non-fresh-bound-interval']) assert.ok(ids.has(id), id);
@@ -272,6 +272,9 @@ signer 'case variant -> invalid' '{"policy":{"specSignerPolicy":"Always-Operator
 signer 'case variant names the value' '{"policy":{"specSignerPolicy":"Always-Operator"}}' 'Always-Operator'
 signer 'non-object policy block "x" -> invalid' '{"policy":"x"}' 'cannot be read safely (invalid policy)'
 signer 'non-object policy block [] -> invalid' '{"policy":[]}' 'cannot be read safely (invalid policy)'
+signer 'non-object guard list -> invalid' '{"policy":{"guards":[]}}' 'cannot be read safely (invalid policy)'
+signer 'non-object workflow guard list -> invalid' '{"policy":{"workflowGuards":"x"}}' 'cannot be read safely (invalid policy)'
+signer 'null guard lists -> default' '{"policy":{"guards":null,"workflowGuards":null}}' "$dflt"
 signer 'unparsable config -> invalid' '{' 'cannot be read safely'
 signer 'unparsable config value is invalid' '{' '"value":"invalid"'
 printf '%s' '{"policy":{"specSignerPolicy":"always-operator"}}' > "$tmp/real.json" || exit 1

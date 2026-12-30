@@ -21,6 +21,7 @@ OWN_RUN_DEADLINE_SECS=2
 exec 1>/dev/null
 umask 077
 set -f
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "record-subagent-state.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 PS_CMD="${RECORD_SUBAGENT_PS:-ps}"
 PROC_ROOT="${RECORD_SUBAGENT_PROC_ROOT:-/proc}"
 UPTIME_FILE="${RECORD_SUBAGENT_UPTIME:-/proc/uptime}"

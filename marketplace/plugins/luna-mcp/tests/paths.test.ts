@@ -13,10 +13,12 @@ import {
   readVerified,
   resolveDir,
   SCAN_BYTES,
+  frontmatterVerdict,
+  MAX_FRONTMATTER_CHARS,
   type DenyKind,
   type PolicyScope,
 } from "../src/paths.js";
-import { buildFixture, buildSalusRoot, PHI, put, salusNote, scratch, LEAK } from "./helpers.js";
+import { buildFixture, buildSalusRoot, PHI, put, salusNote, scratch, quickly, LEAK } from "./helpers.js";
 
 const reader: PolicyScope = { vault: true, roles: ["reader"], allowHandoversRead: false };
 const readerPlain: PolicyScope = { vault: false, roles: ["reader"], allowHandoversRead: false };
@@ -441,6 +443,16 @@ describe("frontmatter longer than the scan window", () => {
     await put(root, "30-Resources/long-body.md", `---\ntitle: x\n---\n${"line\n".repeat(SCAN_BYTES)}`);
     const file = await readVerified(root, ["30-Resources", "long-body.md"], reader, "prefix");
     assert.match(file.text, /^---\ntitle: x/);
+  });
+});
+
+describe("front matter over the size cap", () => {
+  const header = (chars: number, fill: string): string => `---\nk: ${fill.repeat(chars - 3)}\n---\n`;
+
+  it("is unreadable, decided without parsing it", () => {
+    assert.equal(frontmatterVerdict(header(MAX_FRONTMATTER_CHARS, "x")), "clean");
+    assert.equal(frontmatterVerdict(header(MAX_FRONTMATTER_CHARS + 1, "x")), "unreadable");
+    quickly("verdict", () => assert.equal(frontmatterVerdict(header(200_000, '"')), "unreadable"));
   });
 });
 

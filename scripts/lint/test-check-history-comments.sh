@@ -28,7 +28,6 @@
 #   31.   --count-comments shapes
 #   32.   a binary file is skipped by content
 #   33-35. the one-shot tree check on a temp repo, the pre-commit entry, --root on every call
-#   36.   non-key refusals stay on code files
 #   37-39b. a key in a pre-commit name, a hook deny message and a command description is refused, each proven live by a mutated copy of the classifier
 #   39.   --range with --tip on a branch HEAD is not on
 #   40.   a malformed rule row or a second key row exits 2 (never an exempt-everything row)
@@ -489,9 +488,9 @@ CALLS="$(grep -c 'bash "\$ONESHOT"' "$SELF_FILE")"
 BADCALL="$(grep -n 'bash "\$ONESHOT"' "$SELF_FILE" | grep -v -e '--root')"
 if [ "$CALLS" -ge 1 ] && [ -z "$BADCALL" ]; then pass "$CALLS one-shot calls, all with --root"; else fail "one-shot calls without --root: $BADCALL"; fi
 
-echo "== 36. non-key refusals stay on code files =="
+echo "== 36. non-key refusals stay on code and YAML files =="
 expect_allow "round word in a doc" docs/x.md "+## Review round 2"
-expect_allow "CR fix note in YAML" x.yaml "+# CR fix: y"
+expect_block "CR fix note in YAML" x.yaml "+# CR fix: y"
 expect_block "round note in code" scripts/a.sh "+# round 2"
 
 echo "== 37-39b. the surfaces the retired user-strings hook scanned =="
@@ -618,6 +617,106 @@ if [ "$RC" -eq 2 ] && has "more than one test row"; then pass "a second test row
 { printf 'test\t\t\tempty test row\n' && cat "$LIST"; } > "$MR/scripts/lint/ticket-ref-allow.tsv" || fail "empty test row: fixture setup failed"
 OUT="$(bash "$MRG" --diff "$T/d.diff" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && has "empty path pattern"; then pass "an empty test row before a valid one exits 2"; else fail "empty test row -> rc=$RC: $OUT"; fi
+
+echo "== 44. history wording =="
+expect_block "trailing review round" scripts/a.sh "+echo ok # round 2 fix"
+expect_block "trailing review round in YAML" x.yaml "+  foo: bar  # review round 3"
+expect_block "PR number" scripts/a.sh "+# fixed in PR #1234"
+expect_block "bare PR number" scripts/a.sh "+# PR 1234 moved the guard"
+expect_block "issue number" scripts/a.sh "+# see #1234 for why"
+expect_block "a two-digit issue number" scripts/a.sh "+# see #42 for why"
+expect_block "a one-digit PR number" scripts/a.sh "+# fixed in PR #9"
+expect_allow "a one-digit ordinal" scripts/a.sh "+# cause #1 is a stale lock"
+expect_block "a linked issue number in a doc comment" scripts/a.ts "+/** see [#42](https://github.com/acme/tool/issues/42) */"
+expect_block "a lower-case pr number" scripts/a.sh "+# follow-up from pr #9"
+expect_allow "a --pr flag in a usage line" scripts/a.sh "+# run it with --pr 1003"
+expect_block "trailing PR number" scripts/a.sh "+echo ok # PR #1234"
+expect_block "PR number in YAML" x.yaml "+# fixed in PR #1234"
+expect_block "PR number in JS" scripts/a.mjs "+// fixed in PR #1234"
+expect_block "PR number in a JS block opener" scripts/a.ts "+x(); /* PR #1234 */"
+expect_block "a whole-line issue number" scripts/a.sh "+# before #2341 this was a loop"
+expect_allow "an issue number in heredoc data" scripts/a.sh "+last PR #5155, owed: x"
+expect_allow "an issue number in a multi-line string" scripts/a.sh "+- 11:05 WRAPPED - PR #4002"
+expect_block "an ISO date" scripts/a.sh "+# on 2026-12-04 the hook broke"
+expect_block "a date in parentheses" scripts/a.sh "+# the guard moved (2026-12-04)"
+expect_block "a comment opening with a date" scripts/a.sh "+# 2026-12-04: the hook broke"
+expect_allow "an example date in a doc comment" scripts/a.ts "+/** due is a day: 2026-01-15 */"
+expect_block "used to" scripts/a.sh "+# this used to run twice"
+expect_block "used to at comment start" scripts/a.sh "+# used to run twice"
+expect_block "used to after a word ending in is" scripts/a.sh "+# this analysis used to run twice"
+expect_block "passive beside a real used to" scripts/a.sh "+# a key is used to sign; this used to be a token"
+expect_block "formerly" scripts/a.sh "+# formerly named x"
+expect_block "previously" scripts/a.sh "+# previously this was a loop"
+expect_block "was renamed" scripts/a.sh "+# was renamed from y"
+expect_block "operator ruling" scripts/a.sh "+# operator ruling says keep it"
+expect_block "motivating incident" scripts/a.sh "+# the motivating incident was a stale lock"
+expect_block "after the incident" scripts/a.sh "+# added after the incident"
+expect_block "history in YAML" x.yaml "+# used to be a matrix job"
+expect_block "history in a test comment" scripts/test-a.sh "+# this used to run twice"
+expect_allow "a date format shape" scripts/a.sh "+# the stamp is YYYY-MM-DD"
+expect_allow "history words inside a string" scripts/a.sh '+echo "used to fix PR #1234 on 2026-12-04"'
+expect_allow "an ISO date in a data string" scripts/a.sh '+since="2026-12-04"'
+expect_allow "reused is not used to" scripts/a.sh "+# a reused token"
+expect_allow "no longer, about present behaviour" scripts/a.sh "+# skip a lock whose owner is no longer running"
+expect_allow "incident response" scripts/a.sh "+# incident response webhook"
+expect_allow "history wording in a doc" docs/x.md "+this used to run twice, PR #1234"
+for aux in "is" "are" "was" "be" "being" "can be" "gets" "is also" "it's"; do
+    expect_allow "passive '$aux used to'" scripts/a.sh "+# the key $aux used to sign the token"
+done
+
+echo "== 45. Himmel release numbers =="
+RV="$T/release"; mkdir -p "$RV"; git -C "$RV" init -q
+git -C "$RV" config user.email t@t; git -C "$RV" config user.name t
+printf '1.1.2\n' > "$RV/VERSION"
+rrun() { OUT="$(cd "$RV" && bash "$GATE" --diff "$T/d.diff" 2>&1)"; RC=$?; }
+rel_block() {
+    mkdiff "$2" "$3"; rrun
+    if [ "$RC" -eq 1 ] && has "$2:1: release number:" && has "read VERSION"; then pass "$1 refused"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+rel_allow() {
+    mkdiff "$2" "$3"; rrun
+    if [ "$RC" -eq 0 ]; then pass "$1 allowed"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+rel_block "current release in a comment" scripts/a.sh "+# new in v1.1.2"
+rel_block "current release in code" scripts/a.sh '+tag="v1.1.2"'
+rel_block "older patch" scripts/a.mjs "+const since = 'v1.0.1';"
+rel_block "next patch" x.yaml "+      # needs the v1.1.3 batches"
+rel_block "next minor" scripts/a.py '+MIN = "v1.2.0"'
+rel_block "a prerelease" scripts/a.sh "+# v0.3.0-pre.4 moved it"
+rel_block "a release before the current major" scripts/a.sh '+x=v0.1.0'
+rel_block "a release ending a sentence" scripts/a.sh "+# shipped in v1.1.0."
+rel_allow "an action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v1.0.2"
+rel_allow "a newer action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v7.2.0"
+rel_allow "a pre-commit rev" .pre-commit-config.yaml "+    rev: v1.1.0"
+rel_block "a rev outside a pre-commit config" deploy.yaml "+rev: v1.1.2"
+rel_block "a release beside an action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v7.2.0, needed since v1.1.2"
+rel_allow "a third-party tool pin" scripts/a.sh '+TLA=v1.7.4'
+rel_allow "bash version" scripts/a.sh "+# bash 3.2.57 lacks it"
+rel_allow "a bare 1.0.0" scripts/a.sh '+v=1.0.0'
+rel_allow "an at-ref" scripts/a.sh '+npx tool@v1.0.0'
+rel_allow "a four-part number" scripts/a.sh '+v=v1.1.0.4'
+rel_allow "a longer word" scripts/a.sh '+x=rev1.1.0'
+rel_allow "a changelog line" CHANGELOG.md "+## v1.1.2"
+rel_allow "release notes" docs/release/v1.1.2-notes.md "+v1.1.2"
+rel_allow "a manifest" package.json '+  "tag": "v1.1.2"'
+rel_allow "VERSION" VERSION "+v1.1.2"
+rel_allow "a test file" scripts/test-a.sh '+tag=v1.1.2'
+rel_allow "a fixture" scripts/fixtures/a.sh '+tag=v1.1.2'
+rel_allow "the site sidebar" site/astro.config.mjs "+  { label: 'v1.1.2 notes' },"
+rel_allow "an evidence driver" scripts/evidence/drivers/himmel/1.sh '+tag=v1.1.2'
+mkdiff scripts/a.sh "=tag=v1.1.2" '+echo new'; rrun
+if [ "$RC" -eq 0 ]; then pass "an unchanged release line beside an added one allowed"; else fail "context release line -> rc=$RC: $OUT"; fi
+printf 'echo a\n' > "$RV/a.sh"; git -C "$RV" add -A; git -C "$RV" commit -q -m base
+rv_base="$(git -C "$RV" rev-parse HEAD)"
+printf 'echo a\ntag=v1.1.2\n' > "$RV/a.sh"; git -C "$RV" add -A
+OUT="$(cd "$RV" && bash "$GATE" --staged 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && has "a.sh:2: release number:"; then pass "--staged refuses a release number"; else fail "staged release -> rc=$RC: $OUT"; fi
+git -C "$RV" commit -q -m tag
+OUT="$(cd "$RV" && bash "$GATE" --range "$rv_base" 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && has "a.sh:2: release number:"; then pass "--range refuses a release number"; else fail "range release -> rc=$RC: $OUT"; fi
+git -C "$RV" rm -q VERSION; git -C "$RV" commit -q -m no-version
+OUT="$(cd "$RV" && bash "$GATE" --range "$rv_base" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ]; then pass "a repo with no VERSION has no release rule"; else fail "no VERSION -> rc=$RC: $OUT"; fi
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

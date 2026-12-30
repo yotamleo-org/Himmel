@@ -354,17 +354,20 @@ test('two scans of the same tree are deeply deterministic', () => {
 test('--max-desc refuses an over-cap description and names the file and length', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
   const overCap = join(CWD, '.claude', 'skills', 'long', 'SKILL.md');
-  const withinCap = join(CWD, '.claude', 'commands', 'flat-command.md');
+  const untaggedCommand = join(CWD, '.claude', 'commands', 'flat-command.md');
+  const withinCap = join(CWD, 'lint', 'commands', 'tagged-command.md');
+  write(withinCap, skill(`description: ${'Flat command description. '.repeat(5)}Use when the fixture command runs.`));
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 
   const clean = run(['--max-desc', '120', withinCap]);
   assert.equal(clean.status, 0, clean.stderr);
   assert.equal(clean.stderr, '');
 
-  const refused = run(['--max-desc', '120', withinCap, overCap]);
+  const refused = run(['--max-desc', '120', withinCap, untaggedCommand, overCap]);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /SKILL\.md: description is 1600 chars \(cap 250\)/);
-  assert.ok(!refused.stderr.includes('flat-command'), 'a within-cap file must not be reported');
+  assert.match(refused.stderr, /flat-command\.md: no when clause/, 'a model-invoked command needs the tag too');
+  assert.ok(!refused.stderr.includes('tagged-command'), 'a passing file must not be reported');
 
   assert.equal(run(['--max-desc', '120']).status, 2, 'lint mode needs at least one path');
   assert.equal(run(['--max-desc', '0', withinCap]).status, 2, 'the cap must be a positive integer');

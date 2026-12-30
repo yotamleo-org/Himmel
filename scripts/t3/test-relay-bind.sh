@@ -172,6 +172,16 @@ check '2. the doc is <KEY>-N<k>-t3-<slug>-<date>.md' present "$([ -f "$doc" ] &&
 check '2. the doc has a Writes line' 'yes' "$(grep -qxF '> **Writes:** scripts/a.sh scripts/b.sh' "$doc" && echo yes)"
 check '2. the doc has a Completes line' yes "$(grep -qxF '> **Completes ticket:** no' "$doc" && echo yes)"
 check '2. the doc has a Results section' yes "$(grep -q '^## Results' "$doc" && echo yes)"
+shape='# DEMO-12 - a T3 thread bound to the chief - worker N7 (t3)
+
+> **Writes:** scripts/a.sh scripts/b.sh
+
+> **Completes ticket:** no
+
+> **Launch gate:** passed TIME (brief-lint.sh --core-only: core-check, spec-check, guard-lib)
+
+## Results (newest at the bottom)'
+check '2. the whole doc keeps the shape merge-block-alert.sh routes by ticket key (no resume_cwd)' "$shape" "$(sed 's/passed [0-9TZ:-]* /passed TIME /' "$doc")"
 check '2. the row is lane t3 and lockless' 't3 true' "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | "\(.lane) \(.lockless)"' "$M")"
 check '2. the row starts at t3_thread pending' pending "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
 check '2. the printed block names the doc' yes "$(grep -qF "DOC $doc" <<<"$out" && echo yes)"
@@ -870,6 +880,49 @@ mklist "$(th ax1 "$RELAY" completed false)" "$(th ax2 "$RELAY" completed false)"
 scan "$B/c.fleet.json"
 check '15. takeover prints OWNER-TAKEN with rows=copied' "OWNER-TAKEN a rows=copied" "$(grep OWNER "$T/out")"
 check '15. takeover copies nothing for a thread a third manifest holds or tombstoned, and the free one' "ax3" "$(jq -r '.workers[].t3_thread' "$B/c.fleet.json" | tr '\n' ' ' | sed 's/ $//')"
+
+probe_add() {
+    export ADD_SNAPSHOT="$T/added.json" ADD_FOLLOWUP="$T/followup" ADD_FAIL_NEXT="$1"
+    rm -f "$ADD_SNAPSHOT" "$ADD_FOLLOWUP"
+    mv "$CO/$FMS" "$CO/$FMS.real"
+    cat > "$CO/$FMS" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = add ]; then
+    bash "$0.real" "$@" || exit "$?"
+    cp "$2" "$ADD_SNAPSHOT"
+    exit "$?"
+fi
+if [ -f "$ADD_SNAPSHOT" ]; then
+    printf '%s %s\n' "$1" "$2" >> "$ADD_FOLLOWUP"
+    [ "$ADD_FAIL_NEXT" = no ] || exit 1
+fi
+exec bash "$0.real" "$@"
+STUB
+}
+ask_fields() {
+    jq -r '.workers[] | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$1" 2>/dev/null
+}
+for fail_next in no yes; do
+    for path in bind takeover; do
+        mkco "atomic-$path-$fail_next"
+        if [ "$path" = takeover ]; then
+            mkm old none; mkm chief old
+            printf '%s\n' "$B/old.fleet.json" > "$B/t3-relay.owner"
+            atomic_doc="$B/T3ASK-atomic1-$today.md"
+            printf '# ask\n\n## Results\n- READY #1 h1\n' > "$atomic_doc"
+            fmx add "$B/old.fleet.json" "$atomic_doc" --lane t3 --lockless
+            fmx t3 set "$B/old.fleet.json" "$atomic_doc" --thread atomic1 --kind ask --notice pending:0
+        fi
+        mklist "$(th atomic1 "$RELAY" completed false)"
+        probe_add "$fail_next"
+        scan
+        check "16. $path publishes a complete ask row (fail next write: $fail_next)" 'atomic1 ask pending:0' "$(ask_fields "$ADD_SNAPSHOT")"
+        check "16. $path attempts the next write" 't3 set' "$(head -n 1 "$ADD_FOLLOWUP" 2>/dev/null)" # read-sink-ok: the file probe_add names under $T
+        notice=sent
+        [ "$fail_next" = no ] || notice=pending:0
+        check "16. $path keeps the ask row classified (fail next write: $fail_next)" "atomic1 ask $notice" "$(ask_fields "$M")"
+    done
+done
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-relay-bind.sh"

@@ -124,7 +124,7 @@ _CRS_OK_RE="${CR_OK_DESC_RE:-^(review completed|no review changes requested)$}"
 
 cr_signal_state() {
     local probe
-    probe=$(cr_signal_probe "$@") || return 1
+    probe=$(cr_signal_probe "$@") || return $?
     printf '%s\n' "${probe%% *}"
 }
 
@@ -163,7 +163,7 @@ cr_signal_probe() {
     case "$uid" in ''|*[!0-9]*) return 1 ;; esac
 
     local json
-    json=$(_crs_gh api "repos/$owner/$name/commits/$sha/statuses?per_page=100" 2>/dev/null) || return 1
+    json=$(_crs_gh api "repos/$owner/$name/commits/$sha/statuses?per_page=100" 2>/dev/null) || { [ $? -ne 75 ] || return 75; return 1; }
 
     local kind
     kind=$(printf '%s' "$json" | jq -r 'if type=="array" then "array" else empty end' 2>/dev/null || true)

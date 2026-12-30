@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: plugin-refresh makes two claude calls however many linked-worktree entries the registry holds, and the dedupe prune clears the dead and redundant worktree entries.
-# mutate: scripts/himmel-update.sh:3257
+# mutate: scripts/himmel-update.sh::_is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
 # not-shown: live ~/.claude registry, real claude CLI behavior and the chief's live apply
 set -uo pipefail
 

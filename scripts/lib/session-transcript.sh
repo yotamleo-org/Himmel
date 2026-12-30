@@ -74,8 +74,8 @@ print(last)
                     def exec_input_commands:
                         "\"(?:[^\"\\\\]|\\\\.)*\"" as $double
                         | "\\x27(?:[^\\x27\\\\]|\\\\.)*\\x27" as $single
-                        | "(?:" + $double + "|" + $single + ")" as $quoted
-                        | "(?:(?:[A-Za-z_$][\\w$]*|" + $quoted + ")\\s*:\\s*(?:" + $quoted + "|[\\w.+-]+)\\s*,\\s*)*" as $properties
+                        | ("(?:" + $double + "|" + $single + ")") as $quoted
+                        | ("(?:(?:[A-Za-z_$][\\w$]*|" + $quoted + ")\\s*:\\s*(?:" + $quoted + "|[\\w.+-]+)\\s*,\\s*)*") as $properties
                         | .input | strings
                         | scan(
                             "\\btools\\s*\\.\\s*exec_command\\s*\\(\\s*\\{\\s*" + $properties
@@ -92,7 +92,7 @@ print(last)
                       elif .type == "function_call" and (.name == "exec_command" or .name == "shell_command") then
                         (.arguments | fromjson?) | (.cmd // .command) | strings
                       else empty end
-                ' "$transcript_path" 2>/dev/null)"
+                ' "$transcript_path" 2> >(sed -n '1s/^/session-transcript: Codex command extraction: /p' >&2))"
                 [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
                 return 0
                 ;;

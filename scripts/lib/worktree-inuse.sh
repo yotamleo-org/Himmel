@@ -213,3 +213,193 @@ worktree_intact() {
     done < <(git -C "$primary" worktree list --porcelain 2>/dev/null)
     return 1
 }
+
+ignorable_artifact() {
+    case "$1" in
+        .tokensave/*|*/.tokensave/*)           return 0 ;;
+        __pycache__/*|*/__pycache__/*)         return 0 ;;
+        .vitest/*|*/.vitest/*)                 return 0 ;;
+        node_modules/*|*/node_modules/*)       return 3 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
+        .claude/logs|.claude/logs/*)           return 6 ;;
+        .himmel-scratch/gate-e2e/*)            return 4 ;;
+    esac
+    return 1
+}
+
+empty_marker() {
+    case "$2" in
+        */*) return 1 ;;
+        .done*|.new) [ -f "$1/$2" ] && [ ! -L "$1/$2" ] && [ ! -s "$1/$2" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+seeded_settings_only() {
+    local wt="$1" f="$1/.claude/settings.local.json" primary tmp rc=1
+    [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$wt/.claude" ] || return 1
+    primary=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    local _wi_lib="${BASH_SOURCE[0]%/*}"
+    . "$_wi_lib/prim.sh" || return 1
+    tmp=$(tmpdir 2>/dev/null) || return 1
+    if bash "$_wi_lib/seed-worktree-local.sh" "${primary%/.git}" "$tmp" >/dev/null 2>&1 \
+        && cmp -s "$tmp/.claude/settings.local.json" "$f"; then rc=0; fi
+    rm -rf "$tmp"
+    return "$rc"
+}
+
+is_ignorable_ignored_stray() {
+    local rc=0 scratch="${2:-0}"
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3|5|6) return 0 ;;
+        4) [ "$scratch" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+ignored_entries() {
+    local wt="$1" out="$2" u e found
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        if [ "$u" = ".claude/" ]; then
+            found=0
+            for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
+                [ -e "$e" ] || [ -L "$e" ] || continue
+                found=1
+                [ "${e##*/}" = settings.local.json ] && seeded_settings_only "$wt" && continue
+                printf '.claude/%s\n' "${e##*/}"
+            done
+            [ "$found" -eq 1 ] || printf '%s\n' "$u"
+        elif [ "$u" = ".claude/settings.local.json" ] && seeded_settings_only "$wt"; then
+            continue
+        elif empty_marker "$wt" "$u"; then
+            continue
+        else
+            printf '%s\n' "$u"
+        fi
+    done <<EOF
+$out
+EOF
+}
+
+WORKTREE_KEEP_REASON=""
+WORKTREE_OWNERS=""
+WORKTREE_OWNERS_STATE=""
+
+_worktree_path_absent() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ]; return; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
+t3_tree() {
+    case "$1" in */.t3/worktrees/*) return 0 ;; esac
+    [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
+    local path real link links
+    links=("${HOME:-}/.t3/worktrees"/*)
+    [ -z "${T3CODE_HOME:-}" ] || links+=("${T3CODE_HOME%/}/worktrees"/*)
+    real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
+    for path in "$1" "$real"; do
+        while [ "${path%/*}" != "$path" ]; do
+            for link in "${links[@]}"; do
+                [ -L "$link" ] && [ "$path" -ef "$link" ] && return 0
+            done
+            path="${path%/*}"
+            [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
+            [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
+        done
+    done
+    return 1
+}
+
+_worktree_load_owners() {
+    local home="${T3CODE_HOME:-${HOME:-}/.t3}" userdata
+    [ -z "$WORKTREE_OWNERS_STATE" ] || return 0
+    userdata="${T3_USERDATA:-$home/userdata}"
+    if _worktree_path_absent "$userdata" && _worktree_path_absent "$home"; then WORKTREE_OWNERS_STATE=absent; return 0; fi
+    WORKTREE_OWNERS_STATE=unreadable
+    WORKTREE_OWNERS=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
+import json, os, sqlite3, sys, urllib.parse
+
+def texts(value):
+    if isinstance(value, str):
+        yield value
+    for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+        yield from texts(item)
+
+con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
+rows = con.execute(
+    "SELECT thread_id, payload_json FROM orchestration_v2_projection_threads "
+    "WHERE deleted_at IS NULL AND archived_at IS NULL "
+    "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END "
+    "IS NOT 'settled'").fetchall()
+for tid, payload in rows:
+    record = json.loads(payload)
+    if not isinstance(record, dict) or "worktreePath" not in record:
+        sys.exit(1)
+    folder = record["worktreePath"]
+    if folder not in (None, "") and not (isinstance(folder, str) and folder.startswith("/") and "\n" not in folder):
+        sys.exit(1)
+    for text in texts(record):
+        if text.startswith("/") and "\n" not in text:
+            print("%s\t%s" % (tid, os.path.realpath(text)))
+PY
+    ) && WORKTREE_OWNERS_STATE="read"
+    return 0
+}
+
+worktree_owners_forget() {
+    WORKTREE_OWNERS_STATE=""
+    WORKTREE_OWNERS=""
+}
+
+_worktree_holds() {
+    local wt="$1" path="$2"
+    case "$path/" in "$wt"/*) return 0 ;; esac
+    while [ "${path%/*}" != "$path" ]; do
+        [ "$path" -ef "$wt" ] && return 0
+        path="${path%/*}"
+    done
+    return 1
+}
+
+worktree_owner_keeps() {
+    local real tid path
+    WORKTREE_KEEP_REASON=""
+    _worktree_load_owners
+    if [ "$WORKTREE_OWNERS_STATE" = unreadable ] || { [ "$WORKTREE_OWNERS_STATE" = absent ] && t3_tree "$1"; }; then
+        WORKTREE_KEEP_REASON="the T3 threads cannot be read"
+        return 0
+    fi
+    real=$(cd "$1" 2>/dev/null && pwd -P) || real="$1"
+    while IFS=$'\t' read -r tid path; do
+        [ -n "$path" ] || continue
+        if _worktree_holds "$real" "$path"; then WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0; fi
+    done <<< "$WORKTREE_OWNERS"
+    return 1
+}
+
+worktree_keep_reason() {
+    local out u
+    ! worktree_owner_keeps "$1" || return 0
+    if ! out=$(git -C "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null); then
+        WORKTREE_KEEP_REASON="the ignored files cannot be read"
+        return 0
+    fi
+    [ -n "$out" ] || return 1
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        is_ignorable_ignored_stray "$u" && continue
+        WORKTREE_KEEP_REASON="ignored files that may be user data, first: $u"
+        return 0
+    done <<< "$(ignored_entries "$1" "$out")"
+    return 1
+}

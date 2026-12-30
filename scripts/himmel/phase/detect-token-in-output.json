@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:11",
+      "event": "PostToolUse",
+      "matcher": "*",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/detect-token-in-output.sh",
+          "guard": "detect-token-in-output",
+          "order": 0,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}

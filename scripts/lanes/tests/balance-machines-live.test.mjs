@@ -37,6 +37,15 @@ test('a listing from one environment takes the envelope environmentId (real thre
   assert.deepEqual(r.occupancy, { linux: { activeSlots: 1 }, mac: { activeSlots: 1 } });
 });
 
+test('strict refuses what an automatic caller must not trust', () => {
+  const env = (id, over = {}) => ({ environmentId: `env-${id}`, connected: true, complete: true, ...over });
+  const strict = (threads, environments) => occupancyFromThreads(fleet(), { threads, environments }, { strict: true }).errors.join();
+  assert.equal(strict([th('env-mac', 'queued')], [env('linux'), env('mac')]), '');
+  assert.match(strict([], [env('linux')]), /mac: no environments row/);
+  assert.match(strict([], [env('linux'), env('mac', { complete: undefined })]), /environments\[1\]: complete/);
+  assert.match(strict([th('env-mac', 'dreaming')], [env('linux'), env('mac')]), /unknown status "dreaming"/);
+});
+
 test('disconnected environments become offline', () => {
   const r = occupancyFromThreads(fleet(), { threads: [], environments: [{ environmentId: 'env-linux', connected: false }, { environmentId: 'env-mac', connected: true }] });
   assert.deepEqual(r.occupancy, { linux: { activeSlots: 0, offline: true }, mac: { activeSlots: 0 } });
@@ -84,6 +93,8 @@ test('registry accepts sshAlias and the init-example template validates', () => 
   assert.deepEqual(validateMachines([m('a', { sshAlias: 'box' })]).errors, []);
   assert.match(validateMachines([m('a', { sshAlias: '' })]).errors.join(), /sshAlias/);
   assert.match(validateMachines([m('a'), m('b', { environmentId: 'env-a', enabled: false })]).errors.join(), /duplicate environmentId/);
+  for (const [k, v] of [['sshAlias', '-oProxyCommand=x'], ['repoPath', '/a b'], ['repoPath', '/a;id'], ['repoPath', 'rel'], ['busyAt', -1]]) assert.match(validateMachines([m('a', { [k]: v })]).errors.join(), new RegExp(k));
+  assert.deepEqual(validateMachines([m('a', { sshAlias: 'mac-1', repoPath: '/srv/himmel', busyAt: 0.75 })]).errors, []);
   assert.deepEqual(validateMachines(EXAMPLE_REGISTRY).errors, []);
   const r = spawnSync('node', [CLI, 'init-example'], { encoding: 'utf8' });
   assert.equal(r.status, 0);
@@ -105,8 +116,10 @@ test('route.mjs machine picks through the registry and fails closed', () => {
   const ok = run('pick', '--config', p.cfg, '--capability', 'node', '--threads-file', p.t);
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(ok.stdout.trim(), 'mac');
-  assert.equal(JSON.parse(run('pick', '--config', p.cfg, '--capability', 'macos-tart', '--json').stdout).id, 'mac');
-  assert.equal(run('pick', '--config', p.cfg, '--capability', 'gcp').status, 3);
+  assert.equal(JSON.parse(run('pick', '--config', p.cfg, '--capability', 'macos-tart', '--threads-file', p.t, '--json').stdout).id, 'mac');
+  assert.equal(run('pick', '--config', p.cfg, '--capability', 'gcp', '--threads-file', p.t).status, 3);
+  assert.equal(run('pick', '--config', p.cfg, '--capability', 'node').status, 2);
+  assert.equal(run('--config', p.cfg, 'machine', 'pick', '--capability', 'node', '--threads-file', p.t).status, 2);
   const bad = run('pick', '--config', p.cfg, '--capability', 'node', '--threads-file', p.bad);
   assert.equal(bad.status, 2);
   assert.equal(bad.stdout, '');
