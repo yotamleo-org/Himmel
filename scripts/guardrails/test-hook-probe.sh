@@ -5,7 +5,7 @@
 # redirected, and that a settings fixture lacking the guard flips deny to allow.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-unset AUTO_ARM_DISABLE
+unset AUTO_ARM_DISABLE CODEX_THREAD_ID
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 

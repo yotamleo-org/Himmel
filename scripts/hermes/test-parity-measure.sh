@@ -45,6 +45,7 @@ echo "== matcher_hits(): a plain list is exact, a pattern matches anywhere in th
 "$PY" -I -c 'import importlib.util,sys
 s = importlib.util.spec_from_file_location("pm", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 h = m.matcher_hits
+assert any(h(k, "mcp__someserver__delete_thing") and any(f.endswith("/mcp-policy.sh") for f in v) for k, v in m.load_chain_members())
 sys.exit(0 if h("", "Bash") and h("Read|Grep", "Grep") and not h("Edit", "MultiEdit") and h("^Multi", "MultiEdit") and h("mcp__.*(send|delete)", "mcp__x__delete_all") and not h("mcp__.*(send|delete)", "mcp__x__get") else 1)' "$TOOL" \
   && ok "exact names, lists and patterns" || fail "matcher_hits"
 

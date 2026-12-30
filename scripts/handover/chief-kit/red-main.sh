@@ -97,7 +97,7 @@ green_commit() {
 
 guard_passed() {
     local ids id concl
-    ids="$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=50" \
+    ids="$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/proofs-nightly.yml/runs?branch=main&status=completed&per_page=50" \
         --jq ".workflow_runs[] | select(.id >= $1) | .id")" || return 2
     for id in $ids; do
         concl="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$id/jobs?per_page=30" --paginate \
@@ -135,9 +135,12 @@ do_event() {
     [ "$repo" = "$(lower "$REPO")" ] && [ "$head" = "$(lower "$REPO")" ] && [ "$branch" = main ] || { no 2 "run $run is not a run of $REPO's main"; return; }
     case "$event" in push|schedule|workflow_dispatch) ;; *) no 2 "run $run is a $event run"; return ;; esac
     workflow="${path##*/}"
-    case "$workflow" in ci.yml|main-tree-checks.yml) ;; *) no 2 "run $run is of another workflow"; return ;; esac
+    case "$workflow" in ci.yml|main-tree-checks.yml|proofs-nightly.yml) ;; *) no 2 "run $run is of another workflow"; return ;; esac
     case "$concl" in failure|timed_out|startup_failure) ;; *) no 2 "run $run is not red ($concl)"; return ;; esac
     checks="$(failed_checks "$run" "$attempt")" || { no 1 "cannot read the jobs of run $run"; return; }
+    if [ "$workflow" = proofs-nightly.yml ]; then
+        checks="$(grep -Fx guard-corpus-full <<< "$checks")" || return 0
+    fi
     [ -n "$checks" ] || checks="$workflow did not start"
     while IFS= read -r check; do
         [ -z "$check" ] || new="$(jq -c --arg c "$check" '. + [$c]' <<< "$new")"
@@ -169,7 +172,7 @@ do_event() {
 
 do_look() {
     local wf rows="" key rc=0
-    for wf in ci.yml main-tree-checks.yml; do
+    for wf in ci.yml main-tree-checks.yml proofs-nightly.yml; do
         rows="$rows$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/$wf/runs?branch=main&status=completed&per_page=50" \
             --jq '.workflow_runs[] | select((.event | IN("push", "schedule", "workflow_dispatch")) and (.conclusion | IN("failure", "timed_out", "startup_failure")))
                 | "\(.id)/\(.run_attempt)"')"$'\n' || { no 1 "cannot read the finished runs of $wf"; return; }

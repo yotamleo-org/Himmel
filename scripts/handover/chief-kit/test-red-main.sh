@@ -63,7 +63,7 @@ run() {
 }
 red() { : > "$W/gh/calls"; rm -f "$W/gh/sends"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
 yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; listed ci_yml; listed main-tree-checks_yml; chief active; red look; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; chief active; red look; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
@@ -243,15 +243,18 @@ RED_MAIN_SLUG="" red look
 yes "the repository is looked up once and kept" '[ "$(wc -l < "$W/gh/lookups" | tr -d " ")" = 1 ]'
 
 sched() {
-    printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_ci_yml_runs_branch_main_event_schedule_status_completed_per_page_50"
+    printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_proofs-nightly_yml_runs_branch_main_status_completed_per_page_50"
     printf '{"jobs":[{"name":"guard-corpus-full","conclusion":"%s","id":1}]}\n' "$2" > "$W/gh/actions_runs_${1}_jobs_per_page_30"
 }
 fresh
-run 50 guard-corpus-full
+WF=proofs-nightly.yml run 49 list
+red event 49
+yes "a red list of old proofs is no red main" '[ "$rc" = 0 ] && [ "$(state ".episodes | length")" = 0 ]'
+WF=proofs-nightly.yml run 50 list guard-corpus-full
 sched 50 failure
 green 51
 red event 50
-yes "a later green push does not end a red nightly guard replay" '[ "$(sends)" = 1 ]'
+yes "a later green push does not end a red nightly guard replay" '[ "$(sends)" = 1 ] && says "Failing: guard-corpus-full."'
 close e1 defect
 if [ "$rc" = 2 ]; then ok "and it cannot be closed"; else bad "and it cannot be closed"; fi
 sched 52 success
