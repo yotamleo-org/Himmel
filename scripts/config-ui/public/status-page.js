@@ -374,10 +374,12 @@ export function statusPage(page) {
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
   function settle(name) {
+    const now = readAddress();
+    const unread = now && KEPT.some((k) => has(now[k]) && String(now[k]) !== String(ui[k] ?? ""));
     compose();
     const view = ui.view;
     land();
-    if ((ui.v !== name || ui.view !== view) && readAddress()) {
+    if ((ui.v !== name || ui.view !== view) && now && !unread) {
       ui.v = name;
       history.replaceState(null, "", addressOf(ui));
     }
