@@ -483,13 +483,14 @@ test("a key changed while the list is being read again is masked in an open stre
   expect(text).toContain("after ‹redacted› end");
 });
 
-test("an open stream sends nothing more once the key store locks", async () => {
+for (const other of [false, true]) test(`an open stream sends nothing more once the key store locks${other ? ", also when another request saw it first" : ""}`, async () => {
   const s = keyed("");
   let t = Date.now();
   const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
   const run = await openRun(port);
   s.k.lock();
   t += 10_000;
+  if (other) expect((await get(port, "fleet")).status).toBe(200);
   appendFileSync(s.path, lateRecord("after-the-lock"));
   let text = run.text;
   while (!text.includes("RUN_ERROR") && !text.includes("after-the-lock")) text = await readOn(run.reader, run.dec, text);

@@ -757,7 +757,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const next = await reader.read();
         if (next.done) return c.close();
         let chunk = next.value;
-        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent()) {
+        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || (keyStoreUnread && !openedUnread)) {
           if (!(await awaitList(storing > 0)) || (keyStoreUnread && !openedUnread)) {
             c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
             c.close();
