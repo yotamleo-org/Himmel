@@ -38,13 +38,13 @@ for pair in \
 done
 
 cat > "$tmp/lang-probe.sh" <<'PROBE'
-trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+{ printenv LANG || echo unset; } >"$LANG_SEEN"
 PROBE
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
     : > "$tmp/lang-seen"
-    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/lang-probe.sh" LANG_SEEN="$tmp/lang-seen" \
-        bash "$GUARD/hooks/translate-tool-call.sh" >/dev/null 2>&1 </dev/null
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/lang-seen" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/lang-probe.sh" >/dev/null 2>&1 </dev/null
     lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
 done
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
