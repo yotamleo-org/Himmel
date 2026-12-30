@@ -730,7 +730,7 @@ printf '[]\n' > "$W/open-none.json"
 for wk in 99 100; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h8/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$wk" > "$W/bin/tick-stub-wk"
     chmod +x "$W/bin/tick-stub-wk"
-    env -u LANE_FUNDED_MAX_PCT PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+    env -u LANE_FUNDED_MAX_PCT -u USAGE_LIFT_FILE HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
     jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
@@ -741,6 +741,35 @@ for wk in 99 100; do
     fi
     rm -f "$W/wk-board.json"
 done
+
+mkdir -p "$W/home-wk/.himmel/state"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-board-opt-out"}}' > "$W/home-wk/.claude.json"
+# shellcheck source=../../lib/usage-cache-identity.sh
+# shellcheck disable=SC1091
+wk_me="$(. "$HERE/../../lib/usage-cache-identity.sh" && CLAUDE_ACCOUNT_CONFIG="$W/home-wk/.claude.json" current_account_hash)"
+wk_lift="$W/home-wk/.himmel/state/usage-lift.json"
+# week shown by the tick | account of the reading | its week | opt-out | does the board hold
+while IFS='|' read -r wk account used opted held; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h8/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$wk" > "$W/bin/tick-stub-wk"
+    rm -f "$wk_lift"
+    if [ "$opted" = opted ]; then
+        printf '{"window":"seven_day","until":1,"standing":true,"account":"%s","set_by":"%s"}' "$wk_me" "$(id -un)" > "$wk_lift"
+        chmod 600 "$wk_lift"
+    fi
+    printf '{"account":"%s","five_hour":{"utilization":8,"resets_at":4102444800},"seven_day":{"utilization":%s,"resets_at":4102444800}}' "$account" "$used" > "$W/wk-cache.json"
+    env -u USAGE_LIFT_FILE -u CADENCE_USAGE_CACHE -u CLAUDE_ACCOUNT_CONFIG -u CLAUDE_CONFIG_DIR LANE_FUNDED_MAX_PCT=90 CLAUDE_USAGE_CACHE="$W/wk-cache.json" \
+        HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
+    jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
+    jcheck "--json: lane limit 90, week $wk, reading $used of $account, $opted: held=$held" "M.cards.health.recommendation.includes('hold new dispatches') === $held"
+    rm -f "$W/wk-board.json"
+done <<WEEKS
+95|$wk_me|95|no|true
+95|$wk_me|95|opted|false
+100|$wk_me|100|opted|true
+100|0123456789abcdef|100|opted|false
+WEEKS
 
 TX="$W/tx"
 mkdir -p "$TX"

@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeCacheReadings, claudeOptOutState, defaultClaudeCachePath, formatMeasured, guardState, readCodexBankCache, spentNote } from './bank-status-core.mjs';
+import { claudeCacheReadings, claudeOptOutState, defaultClaudeCachePath, formatMeasured, guardState, optOutWinsLine, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, isDormant, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
@@ -909,9 +909,13 @@ function readSpare(env, deps) {
 
 const optOutState = (env) => claudeOptOutState(env, Date.now());
 
+let saidOptOutWins = false;
 function withOptOut(registry, statuses, env = process.env) {
   const state = optOutState(env);
   if (!state) return statuses;
+  const line = saidOptOutWins ? '' : optOutWinsLine(fundedMaxPctForBank('claude', env));
+  if (line) process.stderr.write(`route: ${line}`);
+  saidOptOutWins = true;
   const out = new Map(statuses);
   for (const { lane, quota } of resolveBankTargets(registry, null, ['claude']).withBank) {
     if (resolveActiveAccessPath(quota).ok) out.set(lane, { ...out.get(lane), guardState: state });

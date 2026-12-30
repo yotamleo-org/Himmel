@@ -97,6 +97,12 @@ for (const [state, optOut] of Object.entries(OPT_OUTS)) {
     const run = station(optOut, reading(ME, 10, 95), {}, { LANE_FUNDED_MAX_PCT: '90' });
     assert.deepEqual(answers(run), state === 'with' ? ['funded', 'funded', 'funded'] : ['spent', 'spent', 'bank-spent']);
   });
+  test(`opt-out ${state}: one line says that the opt-out wins over a lane limit`, { skip: bunMissing }, () => {
+    const lines = (limits) => [['bun', join(LANES, 'usage-status.ts')], [process.execPath, ...ASK], [process.execPath, ...VERIFY]]
+      .map((call) => station(optOut, reading(ME, 10, 95), {}, limits)(...call).stderr.match(/opt-out wins over LANE_FUNDED_MAX_PCT=90/g)?.length ?? 0);
+    assert.deepEqual(lines({ LANE_FUNDED_MAX_PCT: '90' }), state === 'with' ? [1, 1, 1] : [0, 0, 0]);
+    assert.deepEqual(lines({}), [0, 0, 0]);
+  });
   test(`opt-out ${state}: the pre-check's own reading file says 100`, { skip: bunMissing }, () => {
     const dir = makeTmpDir('usage-opt-out-cadence-');
     writeFileSync(join(dir, 'cache.json'), reading(ME, 10, 100));

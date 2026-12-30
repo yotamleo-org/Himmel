@@ -141,6 +141,14 @@ CEILINGS
   printf '%s\n' '#!/usr/bin/env bash' "cp '$R/full.json' '$R/cache.json'" > "$R/fills-up"; chmod +x "$R/fills-up"
   want=PROCEED; [ "$state" != with ] || want=SKIPPED-BANK
   check "opt-out $state: the week fills up while the check runs" "$want" "$(launch CADENCE_USAGE_STATUS_CMD="$R/fills-up")"
+  for used in 95 100; do
+    fresh_run 0; cache "$ME" 10 "$used" 0 "$AHEAD"
+    want=BANK-UNKNOWN; [ "$state" != with ] || { want=PROCEED; [ "$used" = 95 ] || want=SKIPPED-BANK; }
+    check "opt-out $state: $used of the week, an age limit that is no number" "$want" "$(launch CADENCE_USAGE_MAX_AGE=abc)"
+  done
+  fresh_run 0; cache "$ME" 10 100 0 "$AHEAD"; mv "$R/cache.json" "$R/full.json"; cache "$ME" 10 95 0 "$AHEAD"
+  printf '%s\n' "cp '$R/full.json' '$R/cache.json'" > "$R/refresh"
+  check "opt-out $state: that age limit, and the refresh reads 100" "$want" "$(verdict CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_MAX_AGE=abc CADENCE_USAGE_PRODUCER="$R/refresh")"
   fresh_run 0; cache "$ME" 10 10 0 "$AHEAD"; launch >/dev/null
   check "opt-out $state: no ceiling set, no line about one" 0 "$(grep -c 'opt-out wins' "$W/err.log")"
 

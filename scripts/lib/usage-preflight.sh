@@ -1053,7 +1053,7 @@ if [ "$opt_out" = true ] && [ "$MAX_PCT" != 100 ]; then
   MAX_PCT=100
 fi
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
-is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
+is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; [ "$opt_out" = true ] || emit BANK-UNKNOWN; }
 
 _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
@@ -1118,6 +1118,7 @@ fi
 _row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
 _row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 
+is_int "$MAX_AGE" || emit_unusable BANK-UNKNOWN
 is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit_unusable BANK-STALE; }
 [ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit_unusable BANK-STALE; }
 stamp=$((10#$stamp))

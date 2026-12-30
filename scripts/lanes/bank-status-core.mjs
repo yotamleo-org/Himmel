@@ -111,6 +111,11 @@ export function claudeOptOutState(env, nowMs) {
   return usedUp ? 'spent' : 'funded';
 }
 
+/** @param {number} limit @returns {string} the line to print while the opt-out holds, or '' */
+export function optOutWinsLine(limit) {
+  return limit === 100 ? '' : `the user's usage opt-out wins over LANE_FUNDED_MAX_PCT=${limit} for Claude — only 100% of the current account refuses\n`;
+}
+
 export function codexWindowLabel(minutes) {
   if (minutes === 300) return '5h';
   if (minutes === 10080) return 'weekly';

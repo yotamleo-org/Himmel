@@ -25,10 +25,10 @@ atq
 atrm <job-id>
 ```
 
-Nothing of ours queues a new resume: at the usage cap `auto-arm-on-cap.sh` stops the session once and
-asks for a handover. A job listed here was queued before an update took the scheduling out.
+Nothing of ours queues a new resume, and no hook stops a session at the usage cap.
+A job listed here was queued before an update took the scheduling out.
 
-In a T3 Code thread the hook schedules nothing. T3 Code itself continues a thread
+T3 Code itself continues a thread
 whose turn failed on a usage limit, once the limit resets, when **Resume after
 usage limits** is on in T3's settings. It is off by default, each thread can
 cancel it, and archived, settled and interrupted threads are left alone. A thread
@@ -96,9 +96,10 @@ into. What it changes, and what still holds:
   set above it. The fleet's own target, a cap of 0, a paused fleet and every lock hold.
 - 100 percent of the current account refuses, also in an old reading until its reset
   has passed, and whatever ceiling is set, so no launch starts on extra usage.
-- `CADENCE_USAGE_MAX_PCT` set by hand below 100 stops no launch, on either window; one
-  output line says that the opt-out wins. `LANE_FUNDED_MAX_PCT` below 100 stops no
-  Claude lane.
+- `CADENCE_USAGE_MAX_PCT` set by hand below 100 stops no launch, on either window, and
+  `LANE_FUNDED_MAX_PCT` below 100 stops no Claude lane and holds no dispatch on the
+  board. The launch check, the router and the lane status each say in one output line
+  that the opt-out wins.
 - A cooldown in `provider-health.json` holds until its time. It is written by hand when
   a provider fails and names no account, so a switch cannot tell that it is over;
   delete the entry to end it.

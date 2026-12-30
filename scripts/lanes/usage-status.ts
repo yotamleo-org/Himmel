@@ -59,6 +59,7 @@ import { fundedMaxPctForBank } from "./funded-max-pct.mjs";
 import {
   CODEX_USAGE_PROBE_REMEDY,
   claudeOptOutState,
+  optOutWinsLine,
   currentAccountHash,
   formatMeasured,
   formatUnmeasurable,
@@ -201,6 +202,8 @@ const { base, local } = readLaneRegistry();
 const targets = resolveBankTargets(base, local, BANK_IDS) as LaneQuotaTargets;
 const bankCache = new Map<BankId, DisplayResult>();
 let claudeSuffix: string | null = null;
+const optOutLine = optOutState ? optOutWinsLine(fundedMaxPctForBank("claude", env)) : "";
+if (optOutLine) process.stderr.write(`bank-status: ${optOutLine}`);
 for (const { lane, bank, quota } of targets.withBank) {
   let result = bankCache.get(bank);
   if (!result) {
