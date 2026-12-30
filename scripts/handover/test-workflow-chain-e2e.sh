@@ -276,7 +276,14 @@ nojq() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' 
 rc_run NJ_M nojq "gh pr merge 77 --squash"
 rc_run NJ_G nojq "git status"
 check "e: the merge guard refuses a merge when jq is missing" "$NJ_M_RC" "2"
-contains "e: the refusal names jq" "$NJ_M_OUT" "block-unresolved-cr-merge: jq is not on PATH"
+NJ_NAMED=$NJ_M_OUT
+if env PATH="$SC/nojq" /bin/sh -c 'command -p sh -c "command -v jq"' >/dev/null 2>&1; then
+    nojq_script() { printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 77 --squash"},"cwd":"%s"}' "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" "$SC/nojq/bash" "$REPO_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"; }
+    rc_run NJ_S nojq_script
+    check "e: the guard script itself refuses a merge without jq" "$NJ_S_RC" "2"
+    NJ_NAMED=$NJ_S_OUT
+fi
+contains "e: the refusal names jq" "$NJ_NAMED" "block-unresolved-cr-merge: jq is not on PATH"
 check "e: the merge guard still lets git status through without jq" "$NJ_G_RC" "0"
 
 echo "-- judge verdict: write-verdict.sh signs a GO [${SECONDS}s]"
