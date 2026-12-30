@@ -3514,7 +3514,7 @@ echo "$outW3" | jq -e '.actual == "present"' >/dev/null \
 
 w4="$work/gb-lib-w4"
 for rel in scripts/hooks/guardrail-block.mjs scripts/hooks/run-hook-with-bash.js scripts/hooks/hook-integrity.js \
-  scripts/lib/wire-pretooluse-hooks.sh scripts/lib/provenance.sh scripts/lib/canon-path.sh scripts/lib/claude-config-dir.sh scripts/lib/unwire-pretooluse-hooks.sh \
+  scripts/lib/wire-pretooluse-hooks.sh scripts/lib/provenance.sh scripts/lib/canon-path.sh scripts/lib/claude-config-dir.sh scripts/lib/settings-write.sh scripts/lib/unwire-pretooluse-hooks.sh \
   scripts/hooks/guardrail-skip-in-himmel.js scripts/hooks/auto-approve-safe-bash.sh scripts/hooks/block-edit-on-main.sh \
   scripts/hooks/block-read-secrets.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/lib/harness-tool-map.json; do
   mkdir -p "$w4/$(dirname "$rel")"

@@ -254,7 +254,8 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault"
+mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault" "$SB/home/.claude"
+printf '{"vaults":{"cfg":"%s"}}\n' "$SB/cfgvault" > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"%s"}\n' "$SB/cfgvault" > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/envvault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
@@ -271,7 +272,8 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude" "$SB/home"
+mkdir -p "$SB/proj/.claude" "$SB/home/.claude"
+printf '{"vaults":{"mine":"~/myvault"}}\n' > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"~/myvault"}\n' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env -u LUNA_VAULT_PATH OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
