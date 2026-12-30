@@ -8,7 +8,7 @@
 #   # orphan session <name> <reason>        a live claude session named <prefix>... (default HIMMEL-)
 #                                           that no fleet doc's session names cover
 #   # orphan pr <n> <reason>                an open PR whose head branch names no ticket of a listed worker (and no
-#                                           manifest `watch` row), or with --t3 of no unsettled thread's title/worktree
+#                                           manifest `watch` row), or with --t3 of no unsettled thread's link, title or path
 #   # orphan finished <name> pr=<n> merged=<sha>
 #                                           a live listed worker whose doc names a merged PR (the newest
 #                                           `READY <n>` / `PR <n>` bullet) and whose tail is not WRAPPED;
@@ -69,8 +69,8 @@ unavailable() { echo "# orphan-scan: unavailable ($1)" >&2; incomplete=1; }
 ticket_of() { printf '%s' "$1" | grep -oiE '[a-z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }
 
 open_prs() {
-    if ! prs=$(cd "$repo" && GH_READ_QUIET=1 "$GH" pr list --state open --limit 200 --json number,headRefName,isCrossRepository,author) \
-        || ! rows=$(printf '%s' "$prs" | jq -r '.[] | select((.isCrossRepository | not) and ((.author.login // "") | test("dependabot") | not) and ((.headRefName // "") | startswith("dependabot/") | not)) | [.number, .headRefName] | @tsv'); then
+    if ! prs=$(cd "$repo" && GH_READ_QUIET=1 "$GH" pr list --state open --limit 200 --json number,headRefName,isCrossRepository,author,url) \
+        || ! rows=$(printf '%s' "$prs" | jq -r '.[] | select((.isCrossRepository | not) and ((.author.login // "") | test("dependabot") | not) and ((.headRefName // "") | startswith("dependabot/") | not)) | [.number, .headRefName, (.url // "")] | @tsv'); then
         unavailable "gh pr list"
         rows=""
     elif [ "$(printf '%s' "$prs" | jq 'length')" -ge 200 ]; then
@@ -86,7 +86,7 @@ census() {
 }
 
 t3_scan() {
-    local list="" have=0 asked="" round=0 missing more num head key held
+    local list="" have=0 asked="" round=0 missing more num head url key held
     project="${T3_SEND_PROJECT:-}"
     [ "$repo_given" -eq 0 ] || project="${T3_SEND_PROJECT:-$repo}"
 
@@ -124,8 +124,15 @@ t3_scan() {
     fi
 
     open_prs
-    while IFS=$'\t' read -r num head; do
+    while IFS=$'\t' read -r num head url; do
         [ -n "$num" ] || continue
+        if [ "$have" -eq 1 ]; then
+            held=$(printf '%s' "$list" | jq -r --argjson n "$num" --arg u "$url" '
+                any(.threads[] | select(.state != "settled") | (.linkedPullRequests // [])[];
+                    .number == $n and (.repository as $r | $u == "" or $r == null
+                        or ($u | ascii_downcase | contains("/" + ($r | ascii_downcase) + "/pull/"))))') || { unavailable "thread links"; continue; }
+            [ "$held" != true ] || continue
+        fi
         key=$(ticket_of "$head") || key=""
         if [ -z "$key" ]; then
             echo "# orphan pr $num its branch $head names no ticket"
@@ -212,7 +219,7 @@ $docs
 EOF
 
 open_prs
-while IFS=$'\t' read -r num head; do
+while IFS=$'\t' read -r num head _; do
     [ -n "$num" ] || continue
     case ",$(printf '%s' "$watched" | tr '\n' ','), " in *",${num},"*) continue ;; esac
     key=$(ticket_of "$head") || key=""

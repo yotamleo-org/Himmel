@@ -9,7 +9,7 @@
 #              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
 #              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
 #              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
-#              show timed out, or --no-procs skipped the show; a settled thread has no such key)
+#              show timed out, or --no-procs skipped the show; a settled thread has no such key); --census takes T3's record
 #   owned[]:   pid, thread (the thread id, or null when none of the matches below finds exactly one)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
@@ -571,6 +571,10 @@ def census(con, rows):
             "snoozed": later(thread.get("snoozedUntil")),
             "parentThreadId": lineage.get("parentThreadId"),
             "relationshipToParent": lineage.get("relationshipToParent"),
+            "worktreePath": thread.get("worktreePath"),
+            "linkedPullRequests": [{"repository": link.get("repository"), "number": link.get("number")}
+                                   for link in thread.get("pullRequests") or []
+                                   if link.get("source") != "stack-dismissed"],
         })
     return out
 
@@ -1063,7 +1067,8 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt "$WTFILE
            latestRunId: (.latestRunId // null), snoozed: (.snoozed == true)}
           + (if $state == "settled" then {} else {worktreePath: ($paths[$t.threadId] // null)} end)
           + (if $census == 1 then {status: ($t.status // null), parentThreadId: ($t.parentThreadId // null), relationshipToParent: ($t.relationshipToParent // null),
-               pendingBackgroundTasks: ($t.pendingBackgroundTasks // [])} else {} end)],
+               pendingBackgroundTasks: ($t.pendingBackgroundTasks // []), linkedPullRequests: ($t.linkedPullRequests // [])} else {} end)
+          + (if $census == 1 and $state != "settled" then {worktreePath: ($t.worktreePath // null)} else {} end)],
      owned: $owned}')" || die 2 "could not build the thread list"
 OUT="$(redact_high "$OUT")"
 printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"

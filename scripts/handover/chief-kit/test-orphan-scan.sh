@@ -285,4 +285,35 @@ check "t3 usage: an empty chief id -> rc 2" "$rc" "2"
 rc=0; run_t3 --chief a --fleet "" >/dev/null 2>&1 || rc=$?
 check "t3 usage: --t3 with an empty --fleet -> rc 2" "$rc" "2"
 
+mkdir -p "$W/t3proj" "$W/t3data"
+printf '#!/usr/bin/env bash\necho "Unrecognized flag: --unsettled in command t3 thread list"\nexit 1\n' > "$W/bin/t3-old"
+chmod +x "$W/bin/t3-old"
+python3 -I - "$W/t3data/statev2.sqlite" "$W/t3proj" "$KP" <<'PY'
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
+""")
+c.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (sys.argv[2],))
+when = "2026-12-12T00:00:00.000Z"
+for tid, payload in (("by-link", {"pullRequests": [{"repository": "o/r", "number": 20}]}),
+                     ("by-path", {"worktreePath": "/x/feat+%s-2-b" % sys.argv[3].lower()}),
+                     ("other-repo", {"pullRequests": [{"repository": "o/else", "number": 22}]})):
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL,?)",
+              (tid, "p", "untitled", when, when, json.dumps(payload)))
+c.commit()
+PY
+for n in 1 2 3; do
+    printf '{"number":%s,"headRefName":"feat/%s-%s-x","isCrossRepository":false,"author":{"login":"a"},"url":"https://github.com/O/R/pull/%s"}\n' "$((n+19))" "$kp" "$n" "$((n+19))"
+done | jq -cs . > "$OS_PRS"
+rc=0; out=$(T3_SEND_BIN="$W/bin/t3-old" T3_SEND_PROJECT="$W/t3proj" T3_USERDATA="$W/t3data" run --t3 --chief chief-a 2>"$W/err") || rc=$?
+check "t3 real thread list: rc 0" "$rc" "0"
+not_contains "t3 real thread list: held by the linked pull request" "$out" "orphan pr 20 "
+not_contains "t3 real thread list: held by the record's worktree path" "$out" "orphan pr 21 "
+contains "t3 real thread list: a link in another repository holds nothing" "$out" "# orphan pr 22 no unsettled thread holds $KP-3"
+
 if [ "$fails" -eq 0 ]; then echo "ALL OK"; exit 0; else echo "FAILURES: $fails"; exit 1; fi
