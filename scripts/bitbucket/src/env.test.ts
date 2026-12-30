@@ -1,12 +1,23 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stubKeyring } from '../../config-ui/tests/keyring-stub';
 import config from '../vitest.config';
 import { authHeader, normalizeEnv } from './env.js';
+
+let built: string;
+beforeAll(() => {
+  built = mkdtempSync(join(tmpdir(), 'bitbucket-built-'));
+  const run = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)),
+    '-p', fileURLToPath(new URL('../tsconfig.json', import.meta.url)), '--outDir', built,
+  ], { encoding: 'utf8', timeout: 60000 });
+  if (run.status !== 0) throw new Error(`tsc could not build env.js: ${run.error ?? run.stdout + run.stderr}`);
+}, 60000);
+afterAll(() => rmSync(built, { recursive: true, force: true }));
 
 it('keeps the in-process suite off the real keyring', () => {
   expect(config.test?.setupFiles).toContain('./vitest.setup.ts');
@@ -23,7 +34,7 @@ it('loads the install .env from an unrelated cwd with no Bitbucket variables exp
     mkdirSync(cwd);
     mkdirSync(home);
     const modulePath = join(installed, 'env.mjs');
-    copyFileSync(new URL('../dist/env.js', import.meta.url), modulePath);
+    copyFileSync(join(built, 'env.js'), modulePath);
     mkdirSync(join(root, 'scripts', 'lib'), { recursive: true });
     copyFileSync(new URL('../../lib/resolve-secrets.mjs', import.meta.url), join(root, 'scripts', 'lib', 'resolve-secrets.mjs'));
     writeFileSync(join(root, '.env'), 'BITBUCKET_EMAIL=fixture@example.invalid\nBITBUCKET_API_TOKEN=dummy\n');
@@ -119,7 +130,7 @@ describe('Bitbucket credentials through the secrets resolver', () => {
     const lib = join(root, 'scripts', 'lib');
     mkdirSync(dist, { recursive: true });
     mkdirSync(lib, { recursive: true });
-    copyFileSync(new URL('../dist/env.js', import.meta.url), join(dist, 'env.mjs'));
+    copyFileSync(join(built, 'env.js'), join(dist, 'env.mjs'));
     const libDir = new URL('../../lib/', import.meta.url);
     copyFileSync(new URL('resolve-secrets.mjs', libDir), join(lib, 'resolve-secrets.mjs'));
     if (withResolver) for (const f of ['himmel-secrets', 'load-dotenv.sh']) copyFileSync(new URL(f, libDir), join(lib, f));

@@ -35,6 +35,11 @@ function decide(inp: JudgeInput, q: RequestRow): DoorResult {
 }
 const one = (s: Partial<IssueSnap>, q: Partial<RequestRow> = {}, inp: Partial<JudgeInput> = {}): DoorResult =>
   decide(input({ issues: [snap('K-2', s), ...(inp.issues ?? [])], ...inp, requests: [] }), req('K-2', q));
+const held = (s: Partial<IssueSnap>, q: Partial<RequestRow>, inp: Partial<JudgeInput> = {}): string => {
+  const d = doorDecide(input({ issues: [snap('K-2', s)], ...inp }), req('K-2', q));
+  expect(d, JSON.stringify(d)).toMatchObject({ req: 'Q-R-0001', outcome: 'HOLD' });
+  return d.reason;
+};
 const placed = (d: DoorResult) => {
   const r = d as RuledDecision;
   return { outcome: r.outcome, op: r.op, from: r.from, to: r.to, ground: r.ground };
@@ -232,6 +237,135 @@ describe('REVERSION and DISCHARGE (Design 3)', () => {
     expect(placed(one({ fixVersions: [N], status: 'In Progress', statusCategory: 'In Progress' }, q))).toEqual({ outcome: 'MOVE', op: 'move', from: N, to: C, ground: 'door:started' });
   });
 
+  describe('13286: a REVERSION closes on the recorded move or on a clear no; a ticket moved elsewhere keeps it open', () => {
+    const q = { verb: 'REVERSION' as const, from_v: N, to_v: C };
+    const already = { outcome: 'MOVE', op: 'move', from: N, to: C, ground: `door:already:${C}` };
+    const chief = { evidence: { chief_placement: { reason: 'pull it in' } } };
+    const L = 'v1.1.5';
+    const three = { versions: [C, N, L] };
+    const rm = (id: string, version: string): RulingRow => ({ ...operatorRuling(id, '2026-11-20T00:00:00.000Z', version), authority: { kind: 'rm', ref: null } });
+
+    it('in the asked version only: the move is recorded, whatever the old place was', () => {
+      expect(placed(one({ fixVersions: [C] }, q))).toEqual(already);
+      expect(placed(one({ fixVersions: [C], status: 'Done', statusCategory: 'Done', resolution: 'Done' }, q))).toEqual(already);
+      for (const from_v of [null, 'v9']) expect(placed(one({ fixVersions: [C] }, { ...q, from_v }))).toEqual({ ...already, from: from_v });
+    });
+
+    it('in the old and the asked version at once: open, because the old one is not its only version', () => {
+      expect(held({ fixVersions: [C, N] }, q)).toBe(`K-2 is in ${C}, ${N}; asked ${N}→${C}, stays open: door:target:${N}: the rules keep K-2 at ${N}, not ${C}`);
+    });
+
+    it('ruling 3, moved elsewhere (no version, a third one, or beside a third one): open', () => {
+      for (const fixVersions of [[], ['v9'], [C, 'v9'], [N, 'v9']]) {
+        expect(held({ fixVersions }, q), fixVersions.join()).toBe(`K-2 is in ${fixVersions.join(', ') || 'no version'}; asked ${N}→${C}, stays open: door:target:${N}: the rules keep K-2 at ${N}, not ${C}`);
+      }
+    });
+
+    it('ruling 2, still where it was and the rules say no: closed with the reason, toward and away from current', () => {
+      expect(one({ fixVersions: [N] }, q)).toMatchObject({ outcome: 'KEEP', op: 'keep', from: N, to: N, ground: `door:target:${N}`, reason: `the rules keep K-2 at ${N}, not ${C}` });
+      for (const to_v of [N, null]) expect(one({ fixVersions: [C] }, { ...q, from_v: C, to_v })).toMatchObject({ outcome: 'KEEP', ground: 'door:only-operator-moves-out', reason: `only the operator moves K-2 out of ${C}` });
+      expect(one({ fixVersions: ['v9'] }, { ...q, from_v: 'v9' })).toMatchObject({ outcome: 'REFUSE', ground: 'door:target:v9' });
+    });
+
+    it('moved out of the current version: open, whether it stands in the asked version or in none', () => {
+      for (const [to_v, fixVersions] of [[N, [N]], [N, []], [null, []]] as const) expect(held({ fixVersions: [...fixVersions] }, { ...q, from_v: C, to_v })).toContain('door:only-operator-moves-out');
+    });
+
+    it('ruling 1, moved by hand between two later versions: open, also under a rule; the run\'s own move there still goes', () => {
+      for (const from_v of [N, L]) expect(held({ fixVersions: [from_v === N ? L : N] }, { ...q, from_v, to_v: from_v === N ? L : N }, three)).toContain('stays open');
+      expect(held({ fixVersions: [N] }, { ...q, ...chief, from_v: L, to_v: N }, three)).toContain('door:chief');
+      expect(placed(one({ fixVersions: [L] }, { ...q, ...chief, from_v: L, to_v: N }, three))).toEqual({ outcome: 'MOVE', op: 'move', from: L, to: N, ground: 'door:chief' });
+    });
+
+    it('a rule that grants the move goes only where the ticket ends in the asked version alone', () => {
+      for (const fixVersions of [[N], [C, N], [C], []]) expect(placed(one({ fixVersions }, { ...q, ...chief })), fixVersions.join()).toEqual({ outcome: 'MOVE', op: 'move', from: N, to: C, ground: 'door:chief' });
+      for (const fixVersions of [['v9'], [N, 'v9']]) expect(held({ fixVersions }, { ...q, ...chief }), fixVersions.join()).toContain('door:chief');
+    });
+
+    it('without a live read every answer waits', () => {
+      const unread = { req: 'Q-R-0001', outcome: 'HOLD', reason: 'K-2 has no live read; the next run rules it' };
+      for (const fixVersions of [[C], [N], []]) for (const e of [{}, chief]) expect(doorDecide(input({ issues: [snap('K-2', { fixVersions })], mirror_facts: ['K-2'] }), req('K-2', { ...q, ...e }))).toEqual(unread);
+      expect(doorDecide(input(), req('K-2', q))).toEqual(unread);
+    });
+
+    it('it replaces the ruling in effect in either version', () => {
+      const d = one({ fixVersions: [C] }, q, { rulings: [rm('R-R-0001', N), rm('R-R-0002', C)], records: [record('K-2', N, 'R-R-0001'), record('K-2', C, 'R-R-0002')] });
+      expect((d as RuledDecision).supersedes).toEqual(['R-R-0001', 'R-R-0002']);
+    });
+
+    const standsOn = (v: string) => ({ operator: [decisionRow('O-R-0001', '2026-11-19T00:00:00.000Z', 'add', null, v)], rulings: [operatorRuling('R-R-0001', '2026-11-20T00:00:00.000Z', v)], records: [record('K-2', v, 'R-R-0001')] });
+
+    it('an operator ruling that itself placed the ticket in the asked version closes the request with its number, also when a rule grants the move', () => {
+      const closed = { outcome: 'REFUSE', ground: 'door:operator-standing:R-R-0001' };
+      for (const e of [{}, chief]) expect(one({ fixVersions: [C] }, { ...q, ...e }, standsOn(C))).toMatchObject(closed);
+      const moved = { ...operatorRuling('R-R-0001', '2026-11-20T00:00:00.000Z', C), op: { kind: 'move' as const, from_v: N, to_v: C } };
+      expect(one({ fixVersions: [C] }, q, { rulings: [moved], records: [record('K-2', N, 'R-R-0001'), record('K-2', C, 'R-R-0001')] })).toMatchObject(closed);
+    });
+
+    it('a manager ruling that still holds the ticket in the old version keeps the request open with the number of the operator ruling, also when a rule grants the move', () => {
+      const both = standsOn(C);
+      both.rulings.push({ ...rm('R-R-0005', N), ts: '2026-11-21T00:00:00.000Z' });
+      both.records.push({ ...record('K-2', N, 'R-R-0005'), placement: 'in' });
+      for (const e of [{}, chief]) expect(held({ fixVersions: [C] }, { ...q, ...e }, both)).toContain(': door:operator-standing:R-R-0001: ');
+    });
+
+    const made = (kind: 'move' | 'remove', from_v: string, to_v: string | null) => ({
+      ...three,
+      rulings: [{ ...operatorRuling('R-R-0001', '2026-11-20T00:00:00.000Z', C), op: { kind, from_v, to_v } }],
+      records: [{ ...record('K-2', from_v, 'R-R-0001'), placement: 'out' as const }, ...(to_v ? [{ ...record('K-2', to_v, 'R-R-0001'), placement: 'in' as const }] : [])],
+    });
+
+    it('ruling 1, between two later versions an operator ruling that did not make this very move keeps the request open', () => {
+      for (const [from_v, to_v] of [[N, L], [L, N]]) expect(held({ fixVersions: [to_v] }, { ...q, from_v, to_v }, { ...three, ...standsOn(to_v) }), to_v).toContain('stays open');
+      expect(held({ fixVersions: [L] }, { ...q, from_v: N, to_v: L }, made('move', C, L))).toContain('stays open');
+    });
+
+    it('control: an operator ruling that made the move to a later version or to the backlog closes the request with its number', () => {
+      for (const [kind, from_v, to_v] of [['move', N, L], ['move', L, N], ['move', C, N], ['remove', C, null]] as const) {
+        expect(one({ fixVersions: to_v ? [to_v] : [] }, { ...q, from_v, to_v }, made(kind, from_v, to_v)), `${from_v} ${to_v}`).toMatchObject({ outcome: 'REFUSE', ground: 'door:operator-standing:R-R-0001' });
+      }
+    });
+
+    it('control: with an operator ruling on the asked version, a ticket in both versions or without a live read keeps the request open', () => {
+      expect(held({ fixVersions: [C, N] }, q, standsOn(C))).toContain(`K-2 is in ${C}, ${N}; asked ${N}→${C}, stays open: `);
+      expect(held({ fixVersions: [C] }, q, { ...standsOn(C), mirror_facts: ['K-2'] })).toBe('K-2 has no live read; the next run rules it');
+    });
+
+    it('control: an operator ruling that places the ticket elsewhere, or a later operator record that does, keeps the request open with its number', () => {
+      expect(held({ fixVersions: [C] }, q, standsOn(N))).toContain(': door:operator-standing:R-R-0001: ');
+      const later = standsOn(C);
+      later.operator.push(decisionRow('O-R-0002', '2026-11-21T00:00:00.000Z', 'add', null, 'v9'));
+      later.rulings.push({ ...rm('R-R-0003', 'v9'), ts: '2026-11-22T00:00:00.000Z' });
+      expect(held({ fixVersions: [C] }, q, later)).toContain(': door:operator-standing:R-R-0001: ');
+      for (const fixVersions of [[], ['v9'], [C, N]]) expect(held({ fixVersions }, q, standsOn(N)), fixVersions.join()).toContain(': door:operator-standing:R-R-0001: ');
+    });
+
+    it('control: the ticket still in the old version, an operator ruling that stands there declines with its number', () => {
+      expect(one({ fixVersions: [N] }, q, standsOn(N))).toMatchObject({ outcome: 'REFUSE', ground: 'door:operator-standing:R-R-0001' });
+    });
+
+    it('an operator record that keeps the old version: open when the ticket is not there alone, declined when it is', () => {
+      const rec = (ts: string) => decisionRow('O-R-0001', ts, 'keep', N, N);
+      for (const ts of ['2026-11-21T00:00:00.000Z', '2026-11-19T00:00:00.000Z']) expect(held({ fixVersions: [C] }, q, { operator: [rec(ts)], rulings: [rm('R-R-0003', C)] }), ts).toContain(': door:operator:O-R-0001: ');
+      expect(held({ fixVersions: [C, N] }, q, { operator: [rec('2026-11-21T00:00:00.000Z')] })).toContain(': door:operator:O-R-0001: ');
+      expect(placed(one({ fixVersions: [N] }, q, { operator: [rec('2026-11-21T00:00:00.000Z')] }))).toEqual({ outcome: 'KEEP', op: 'keep', from: N, to: N, ground: 'door:operator:O-R-0001' });
+    });
+
+    it('an older operator record for a third version or the backlog: open with its number', () => {
+      for (const [op, from_v, to_v] of [['add', null, 'v9'], ['move', N, 'v9'], ['remove', C, null]] as const) {
+        const rec = decisionRow('O-R-0001', '2026-11-19T00:00:00.000Z', op, from_v, to_v);
+        expect(held({ fixVersions: [C] }, q, { operator: [rec], rulings: [rm('R-R-0003', C)] }), op).toContain(': door:operator:O-R-0001: ');
+      }
+    });
+
+    it('an older operator record for the asked version, or one that places nothing, does not matter', () => {
+      for (const [op, to_v] of [['add', C], ['none', null]] as const) {
+        const rec = decisionRow('O-R-0001', '2026-11-19T00:00:00.000Z', op, null, to_v);
+        expect(placed(one({ fixVersions: [C] }, q, { operator: [rec], rulings: [rm('R-R-0003', C)] })), op).toEqual(already);
+      }
+    });
+  });
+
   it('away from a version: KEEP, only the operator moves a key out', () => {
     for (const to_v of [N, null]) {
       expect(placed(one({ fixVersions: [C] }, { verb: 'REVERSION', from_v: C, to_v }))).toEqual({ outcome: 'KEEP', op: 'keep', from: C, to: C, ground: 'door:only-operator-moves-out' });
@@ -275,8 +409,8 @@ describe('the door never moves a key later or to the backlog except under rule O
           ...(held.length ? [N, C, null].map((to_v) => ({ verb: 'REVERSION' as const, from_v: held[0], to_v })) : []),
         ];
         for (const q of asks) {
-          const d = one({ ...s, fixVersions: held }, { ...q, evidence: evidence ?? {} });
-          if (d.outcome === 'REFUSE') continue;
+          const d = doorDecide(input({ issues: [snap('K-2', { ...s, fixVersions: held })] }), req('K-2', { ...q, evidence: evidence ?? {} }));
+          if (d.outcome === 'REFUSE' || d.outcome === 'HOLD') continue;
           const r = d as RuledDecision;
           if (r.op === 'move' || r.op === 'remove') {
             moves++;

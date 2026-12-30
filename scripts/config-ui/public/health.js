@@ -3,6 +3,7 @@
 // null while loading. Every value shown comes from its owner (I1): the feed's rows, the bank ledger
 // row, workers.sh, Prometheus. The one verdict lives here (I6) and only counts what those sources say.
 import { esc } from "./render.js";
+import { docsHref } from "./nav.js";
 
 const isTriage = (r) => r.health === "fail" || r.health === "warn";
 const ok = (s) => s && s.state === "ok";
@@ -82,8 +83,11 @@ function verdictHtml(feed, health, now) {
     .map((k) => `<div class="nodata">monitoring ${k} unreachable: ${esc(m[k].reason || "no answer")}</div>`).join("");
   const mon = m && m.state === "absent" ? `<div class="nodata">monitoring tier not running</div>`
     : srcErrs || (m && m.state === "error" ? `<div class="nodata">monitoring unreachable: ${esc(m.reason || "no answer")}</div>` : "");
+  const fr = health && health.freshness;
+  const staleIds = fr && fr.state === "ok" && fr.stale ? fr.components.filter((c) => c.stale).map((c) => c.id) : [];
+  const upd = staleIds.length ? `<div class="stale" role="status" data-testid="update-banner">Rebuild needed for ${esc(staleIds.map((id) => id === "config_ui" ? "Config UI" : "Jira CLI").join(" and "))}. Rebuild now runs every stale step of the updater: it can restart the UI service and the bypass launcher and update plugins. <button class="btn" data-act="rebuild-stale">Rebuild now</button></div>` : "";
   return `<div class="vhead strip v-${v.cls}"><span class="word st ${v.cls}">${esc(v.word)}</span><span class="inputs">${esc(inputs)}</span>${pills}
-    <button class="btn" data-act="refresh-health">refresh</button></div>${mon}`;
+    <button class="btn" data-act="refresh-health">refresh</button></div>${upd}${mon}`;
 }
 
 const whoText = (a, chief) => a.kind === "configure" ? `You, in Configure → ${TILE_NAME[a.tile]}. The setting is written there.`
@@ -227,6 +231,13 @@ function quotaHtml(health) {
 }
 
 const fleetLink = (view) => `<p class="ro"><a href="${esc(view.fleetHref || "/agui/")}" target="_blank" rel="noopener noreferrer">open Fleet ▸</a> for the workers.</p>`;
+function fleetTrendsHref(view) {
+  const base = (view && view.fleetHref) || "/agui/";
+  const i = base.indexOf("#");
+  const q = new URLSearchParams(i < 0 ? "" : base.slice(i + 1));
+  q.set("tab", "trends");
+  return (i < 0 ? base : base.slice(0, i)) + "#" + q.toString();
+}
 
 const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(1) + "M" : a >= 1e4 ? Math.round(n / 1e3) + "k" : String(Math.round(n * 100) / 100); };
 const signed = (n) => (n > 0 ? "+" : "") + compact(n);
@@ -246,7 +257,7 @@ function trendCard(c) {
 const JOB_TEXT = {
   off: `The weekly roll-up job is off. <a href="#/config">Switch it on in Configure</a>.`,
   on: "The weekly roll-up job is on and has not run yet.",
-  unknown: "No weekly roll-up yet. How to fill it: bash scripts/eval/rollup-cadence.sh arm (see docs/cadences.md).",
+  unknown: `No weekly roll-up yet. <a href="${docsHref("/cadences/")}" target="_blank" rel="noopener noreferrer">How to fill it</a>.`,
 };
 function trendsHtml(health) {
   const r = health && health.rollup;
@@ -280,6 +291,6 @@ export function renderHealth(feed, health, view = {}) {
     `<header class="ph"><h1>Health · ${esc(name)}</h1><p>Is himmel working here, what is broken and who fixes it, from the doctor feed and the monitoring tier.</p></header>`,
     `<section id="verdict" class="sec" aria-label="Is this project working right now?">${verdictHtml(feed, own, view.now ?? Date.now())}${tilesHtml(feed, own, open)}</section>`,
     panel ? panel() : "",
-    section("trends", "Trends", "Velocity, cost and health by week, from the weekly roll-up; read-only.", trendsHtml(health), "sec"),
+    `<section id="trends" class="sec" aria-labelledby="h-trends"><h2 id="h-trends"><a href="${esc(fleetTrendsHref(view))}" target="_blank" rel="noopener noreferrer">Trends</a></h2><p class="sub">Velocity, cost and health by week, from the weekly roll-up; read-only.</p>${trendsHtml(health)}</section>`,
   ].join("\n")}</div>`;
 }

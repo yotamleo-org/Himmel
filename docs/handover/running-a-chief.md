@@ -30,8 +30,8 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
-certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+tests, has it read and judged, passes the check before the
+upload (`pr-check-prepublish.sh check`; no push or PR without it), then
 pushes and opens the PR. It reports to the chief at each milestone: live, a
 question, ready, blocked, wrapped. When the chief gives it a GO it merges and
 ends. The merge closes the ticket only when the PR's completion contract is yes
@@ -59,7 +59,7 @@ checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
 check, and `go.sh` reads the holds again itself (a held or operator label, a
-`merge-hold:` line) and refuses the GO while one stands (not for a `--fix-main-red` or `--repo` GO, where the chief checks them itself). A brief that keeps the merge for the chief is no hold: the
+`merge-hold:` line) and refuses the GO while one stands (not for a `--fix-main-red`, `--take-back` or `--repo` GO, where the chief checks them itself). A brief that keeps the merge for the chief is no hold: the
 chief signs and merges that PR itself.
 A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope

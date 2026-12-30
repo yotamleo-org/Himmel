@@ -3878,10 +3878,11 @@ for fls_i in 1 2 3; do
     flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
     eval "fls_pid$fls_i=$flq_pid"
 done
-fls_ok=1
+fls_ok=1; fls_why=""
 for fls_i in 1 2 3; do
     fls_p="fls_pid$fls_i"
-    wait "${!fls_p}" || fls_ok=0
+    wait "${!fls_p}"; fls_rc=$?
+    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1 | tr '\n' '|')"; }
 done
 fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
 fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
@@ -3891,7 +3892,7 @@ fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
 if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
     pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
 else
-    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null)${fls_why:- out=$(cat "$FLH"/fls-?.out 2>/dev/null)}"
 fi
 if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
     pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
@@ -4703,20 +4704,22 @@ if [ "$bt_many" -eq "$bt_few" ]; then pass "batch: git show calls do not grow wi
 printf 'T="$d/lib/target-lib.sh" # caf\351\nsource "$T"\n' > "$BT/scripts/var/latin.sh"
 printf '# \0\nT="$d/lib/target-lib.sh"\nsource "$T"\n' > "$BT/scripts/var/nul.sh"
 for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_odd.sh\""$'\n'; done
-bt_git add -A
-bt_git commit -q -m odd
-bt_change
+bt_git add -A || { fail "batch: could not stage the odd fixture"; exit 1; }
+bt_git commit -q -m odd || { fail "batch: could not commit the odd fixture"; exit 1; }
+bt_change || { fail "batch: could not commit the change after the odd fixture"; exit 1; }
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+elif ! bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"; then
+    fail "batch: lister failed for the odd fixture: $(cat "$BT/.git/shim/err")"
 else
-    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
     for bt_odd in latin nul; do
-        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd, $bt_utf8) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
     done
 fi
 for bt_break in lacks missing cut fails; do

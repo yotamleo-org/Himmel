@@ -79,7 +79,24 @@ describe('fetchDataPoints', () => {
     expect(calls).toHaveLength(1);
   });
 
-  test('page cap: throws after 100 pages and names the dataTypeId in the error', async () => {
+  test('reads every page of a list longer than 100 pages', async () => {
+    const { impl, calls } = makePagedFetch(
+      Array.from({ length: 250 }, (_, i) => ({
+        dataPoints: [{ date: '2026-06-01' }],
+        nextPageToken: i < 249 ? `p${i + 2}` : undefined,
+      })),
+    );
+
+    const result = await fetchDataPoints(
+      { dataTypeId: 'steps', accessToken: 'tok', baseUrl: 'https://fake.api/v4' },
+      impl,
+    );
+
+    expect(calls).toHaveLength(250);
+    expect(result).toHaveLength(250);
+  });
+
+  test('repeated page token: throws and names the dataTypeId in the error', async () => {
     let caught: unknown;
     try {
       await fetchDataPoints(
@@ -93,7 +110,27 @@ describe('fetchDataPoints', () => {
     expect(caught).toBeInstanceOf(Error);
     const msg = (caught as Error).message;
     expect(msg).toContain('heart-rate-runaway');
-    expect(msg).toMatch(/cap/i);
+    expect(msg).toMatch(/repeated page token/);
+  });
+
+  test('new page tokens without a last page: throws at 10000 pages', async () => {
+    let calls = 0;
+    const endless = async () => {
+      calls++;
+      return {
+        ok: true as const,
+        status: 200,
+        json: async () => ({ dataPoints: [], nextPageToken: `t${calls}` }),
+      };
+    };
+
+    await expect(
+      fetchDataPoints(
+        { dataTypeId: 'steps', accessToken: 'tok', baseUrl: 'https://fake.api/v4' },
+        endless,
+      ),
+    ).rejects.toThrow(/no last page after 10000 pages for dataTypeId "steps"/);
+    expect(calls).toBe(10_000);
   });
 
   test('non-ok HTTP 401: throws with status and dataTypeId, NOT the access token', async () => {
@@ -463,58 +500,6 @@ describe('fetchDataPoints early-stop', () => {
 
     expect(calls).toHaveLength(2);
     expect(result).toHaveLength(3);
-  });
-
-  test('GOOGLE_HEALTH_PAGE_CAP env override raises the cap', async () => {
-    const prev = process.env.GOOGLE_HEALTH_PAGE_CAP;
-    process.env.GOOGLE_HEALTH_PAGE_CAP = '3';
-    try {
-      let caught: unknown;
-      let pages = 0;
-      const countingInfinite = async (_url: string, _init?: RequestInit) => {
-        pages++;
-        return {
-          ok: true as const,
-          status: 200,
-          json: async () => ({ dataPoints: [], nextPageToken: 'more' }),
-        };
-      };
-      try {
-        await fetchDataPoints(
-          { dataTypeId: 'steps', accessToken: 'tok', baseUrl: 'https://fake.api/v4' },
-          countingInfinite,
-        );
-      } catch (e) {
-        caught = e;
-      }
-      expect(caught).toBeInstanceOf(Error);
-      expect((caught as Error).message).toContain('(3)');
-      expect(pages).toBe(3);
-    } finally {
-      if (prev === undefined) delete process.env.GOOGLE_HEALTH_PAGE_CAP;
-      else process.env.GOOGLE_HEALTH_PAGE_CAP = prev;
-    }
-  });
-
-  test('invalid GOOGLE_HEALTH_PAGE_CAP falls back to the default cap (100)', async () => {
-    const prev = process.env.GOOGLE_HEALTH_PAGE_CAP;
-    process.env.GOOGLE_HEALTH_PAGE_CAP = 'abc';
-    try {
-      let caught: unknown;
-      try {
-        await fetchDataPoints(
-          { dataTypeId: 'steps', accessToken: 'tok', baseUrl: 'https://fake.api/v4' },
-          makeInfiniteFetch(),
-        );
-      } catch (e) {
-        caught = e;
-      }
-      expect(caught).toBeInstanceOf(Error);
-      expect((caught as Error).message).toContain('(100)');
-    } finally {
-      if (prev === undefined) delete process.env.GOOGLE_HEALTH_PAGE_CAP;
-      else process.env.GOOGLE_HEALTH_PAGE_CAP = prev;
-    }
   });
 });
 

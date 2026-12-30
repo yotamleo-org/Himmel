@@ -25,7 +25,7 @@ unwire_statusline() {
   tmp=$(mktemp "$settings.unwiresl.XXXXXX") || return 1
   cp -p "$settings" "$tmp" || { rm -f "$tmp"; return 1; }
   if [ -n "$himmel" ]; then
-    local himmel_fwd="${himmel//\\//}"
+    local himmel_fwd="$himmel"
     local cmd="bash \"${himmel_fwd}/scripts/where-are-we/statusline.sh\""
     printf '%s' "$base" | jq --arg re "$match_re" --arg cmd "$cmd" '
       if ((.statusLine.command? // "") | test($re))

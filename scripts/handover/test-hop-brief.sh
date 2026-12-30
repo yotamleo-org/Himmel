@@ -257,7 +257,7 @@ echo "must-carry-oversize"
 # shellcheck disable=SC2086
 build "$T/ebig.jsonl" ${MAIN/read-e /read-e-big }
 hb write --transcript "$T/ebig.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/ebig.md" >/dev/null 2>"$T/ebig.err"; ebrc=$?
-check "a newest delivery larger than the budget: write exits 2 with one line and leaves no file" '[ "$ebrc" = 2 ] && [ "$(wc -l <"$T/ebig.err")" = 1 ] && [ ! -e "$T/out/ebig.md" ] && ! ls -A "$T/out" | grep -q "\.tmp-"'
+check "a newest delivery larger than the budget: write exits 2 with one line and leaves no file" '[ "$ebrc" = 2 ] && [ "$(wc -l <"$T/ebig.err")" -eq 1 ] && [ ! -e "$T/out/ebig.md" ] && ! ls -A "$T/out" | grep -q "\.tmp-"'
 
 echo "delivery-shapes"
 probe kinds "$T/main.jsonl" "$CHIEF" >"$T/kinds"
