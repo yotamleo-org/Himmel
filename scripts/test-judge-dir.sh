@@ -198,4 +198,22 @@ check "12. the brief's judge-dir.sh --head call passes the primary-checkout guar
 check "12. a git archive pipe into the judge dir is refused" "$(guard_rc "git archive $head | tar -x -C $T/head")" 2
 check "12. a git archive pipe into the primary checkout stays refused" "$(guard_rc "git archive $head | tar -x -C $R")" 2
 
+mkdir -p "$T/noproc-bin"
+REAL_CAT="$(command -v cat)"
+export REAL_CAT
+cat > "$T/noproc-bin/cat" <<'EOF'
+#!/bin/sh
+case "$1" in /proc/*) exit 1 ;; esac
+exec "$REAL_CAT" "$@"
+EOF
+chmod +x "$T/noproc-bin/cat"
+cat > "$T/two-judges.sh" <<'EOF'
+: > "$TMP_REAP_SESSIONS_DIR/$$.json"
+bash "$1" 9830 >/dev/null 2>&1 || exit 9
+bash -c ': > "$TMP_REAP_SESSIONS_DIR/$$.json"; bash "$1" 9830 >/dev/null 2>&1; echo $?; :' _ "$1"
+:
+EOF
+got="$(PATH="$T/noproc-bin:$PATH" jd HIMMEL_TMP_ROOT="$T/noproc" bash "$T/two-judges.sh" "$JDS")"
+check "13. without /proc a second live session is refused the same dir" "$got" "4"
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

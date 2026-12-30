@@ -257,5 +257,91 @@ rm -f "$GRANT_CFG"
 out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
 denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'
 
+echo "== (h) the language a check sees =="
+LANGPROJ="$TMP/langproj"
+mkdir -p "$LANGPROJ/scripts/hooks"
+cat > "$LANGPROJ/scripts/hooks/lang-probe.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "LANG=[${LANG-}] LC_ALL=[${LC_ALL-}]" >&2
+exit 2
+EOF
+seen() {
+    local ev="$1"
+    shift
+    printf '{"hook_event_name":"%s","tool_name":"Bash","tool_input":{"command":"ls"}}' "$ev" |
+        env -u LC_ALL -u LANG "$@" CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" lang-probe.sh 2>&1
+}
+sees() {
+    local label="$1" want="$2" ev
+    shift 2
+    for ev in PreToolUse SessionStart Stop; do
+        out="$(seen "$ev" "$@")"
+        case "$out" in
+          *"$want"*) ok "$label ($ev)";;
+          *) bad "$label ($ev: $out)";;
+        esac
+    done
+}
+sees "13979 no language: the check sees C" 'LANG=[C] LC_ALL=[]'
+sees "13979 LANG empty: the check sees C" 'LANG=[C] LC_ALL=[]' LANG=
+sees "13979 LANG set stays" 'LANG=[C.UTF-8] LC_ALL=[]' LANG=C.UTF-8
+sees "13979 LC_ALL alone stays" 'LANG=[] LC_ALL=[C.UTF-8]' LC_ALL=C.UTF-8
+
+words() {
+    jq -cn --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' |
+        env -u LC_ALL -u LANG -u LC_CTYPE -u LC_COLLATE ${2:+"$2"} CLAUDE_PROJECT_DIR="$REPO" bash "$ADAPTER" block-destructive-commands.sh 2>/dev/null
+}
+for l in "" LANG=C LANG=C.UTF-8; do
+    out="$(words 'rm -rf "/srv/ümläut x"' "$l")"
+    case "$out" in
+      *'"permissionDecision":"deny"'*) ok "13979 umlaut control: still denied (${l:-no language})";;
+      *) bad "13979 umlaut control: still denied (${l:-no language}: $out)";;
+    esac
+    out="$(words 'ls "/srv/ümläut x"' "$l")"; rc=$?
+    allowed "13979 umlaut control: still allowed (${l:-no language})" "$out" "$rc"
+done
+
+echo "== (i) 11096: the second shell chain runs the checks Claude runs =="
+unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
+SECOND_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[1].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
+mkdir -p "$TMP/salusvault"
+: > "$TMP/salusvault/.salus"
+: > "$TMP/salusvault/note.md"
+refuses() {
+    case "+$SECOND_CHAIN+" in
+        *"+$1+"*) ok "11096 $1 is wired";;
+        *) bad "11096 $1 is wired ($SECOND_CHAIN)";;
+    esac
+    own_verdict "11096 $1 refuses through the adapter" "$(run_fix "$1" "$2")"
+}
+own_verdict() {
+    case "$2" in
+        *'no verdict'*) bad "$1 (it crashed: $2)";;
+        *) denied_by "$1" "$2" '';;
+    esac
+}
+cp "$REPO/scripts/chokepoints.json" "$FIX/scripts/"
+refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
+refuses block-jira-compound-write.sh $'cat > b.md <<\'EOF\'\nbody\nEOF\nnode scripts/jira/dist/index.js create --type Task --title x --desc-file b.md'
+refuses block-tail-pipe-on-gates.sh 'bash scripts/check-ci.sh | tail'
+refuses block-chokepoint-env-prefix.sh 'HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh'
+refuses block-write-into-main-checkout.sh "echo x > $FIX/stray.txt"
+refuses guard-bus-store.sh 'bus register x --role chief'
+HIMMEL_CONSOLE_LEG=t3 refuses block-station-load-test.sh 'seq 9 | xargs -P 8 -n1 echo'
+refuses block-unbounded-tmp-walk.sh "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\""
+refuses guard-chief-ctl-role.sh 'chief-ctl ship 1'
+HIMMEL_SIGNER=1 refuses guard-rm-writes.sh 'git commit -m x'
+HIMMEL_WORKER=1 refuses block-worker-write-fence.sh 'git config url.https://github.com/.pushInsteadOf git@github.com:'
+refuses block-unresolved-cr-merge.sh 'gh pr merge 1 --squash'
+refuses block-rogue-codex-exec.sh 'codex exec --sandbox workspace-write "do the thing"'
+refuses block-graphify-egress.sh "graphify update $TMP/salusvault/note.md --backend claude"
+out="$(run_fix "$SECOND_CHAIN" 'git status')"; rc=$?
+allowed "11096 control: the second chain allows an ordinary command" "$out" "$rc"
+out="$(run_fix "$SECOND_CHAIN" 'bash scripts/check-ci.sh | tail')"
+own_verdict "11096 the second chain as wired refuses" "$out"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$LANGPROJ/scripts/hooks/crash-probe.sh"
+out="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" crash-probe.sh 2>/dev/null)"
+denied_by "11096 a check that crashes refuses the call" "$out" 'no verdict'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

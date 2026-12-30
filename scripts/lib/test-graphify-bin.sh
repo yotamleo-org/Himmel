@@ -95,9 +95,9 @@ assert "hint installs graphifyy[ollama] from the fork at a 40-hex commit sha, si
 fork_ref="$(env -u GRAPHIFY_FORK_REF bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_fork_ref')"
 assert "hint installs the resolver's own fork commit" grep -qF "yotamleo-org/graphify@$fork_ref'" <<<"$hint"
 assert "default fork ref is the fork build hand-rebased on upstream 0.9.131 with the mcp below-3 bound" \
-  test "$fork_ref" = "d028523911d97c7f2c8773bf8e8d03cb5218128f"
-assert "default version is the fork stamp 0.9.131+himmel.1" \
-  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.1"
+  test "$fork_ref" = "194e1d01b70c783df2197461aa1a8d3ac0106148"
+assert "default version is the fork stamp 0.9.131+himmel.2" \
+  test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.2"
 assert "upstreams.json graphify synced_base is 0.9.131" \
   test "$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const l=Array.isArray(r)?r:(r.upstreams||r.entries||[]);console.log(l.find(e=>e.name==="graphify").synced_base)' "$SCRIPT_DIR/../upstreams.json")" = "0.9.131"
 assert "hint carries --with mcp (upstream keeps the mcp dep optional)" \
@@ -242,7 +242,7 @@ funiv_path="$stub_dir/bin:$base_path"
 out=$(HOME="$funiv_home" GRAPHIFY_PLUGIN_DIR="$funiv_home/gplug" PATH="$funiv_path" UV_TOOL_DIR="$funiv_tools" UV_LIST_FILE="$funiv_list" \
       UV_BIN_DIR="$tmpdir/foreignuv-bin" UV_LOG="$funiv_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "foreign(uv-list, unresolvable): rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "foreign(uv-list, unresolvable): rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "foreign(uv-list, unresolvable): WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 assert "foreign(uv-list, unresolvable): names source=foreign" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
@@ -300,7 +300,7 @@ pin_log="$tmpdir/pindirect-uvlog"; : > "$pin_log"
 out=$(HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$pin_tools" UV_LIST_FILE="$pin_list" \
       UV_BIN_DIR="$tmpdir/pindirect-bin" UV_LOG="$pin_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "himmel-pin metadata, unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 # shellcheck disable=SC2016
 assert "himmel-pin metadata, unresolvable: no install call" bash -c '! grep -q "tool install" "$1"' _ "$pin_log"
@@ -328,7 +328,7 @@ ufail_log="$tmpdir/ufail-uvlog"; : > "$ufail_log"
 out=$(HOME="$ufail_home" GRAPHIFY_PLUGIN_DIR="$ufail_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$ufail_tools" UV_LIST_FILE="$ufail_list" \
       UV_BIN_DIR="$tmpdir/ufail-bin" UV_LOG="$ufail_log" STUB_UV_INSTALL_RC=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "install-fail: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "install-fail: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "install-fail: ERROR reported" grep -qi 'graphify install failed' <<<"$out"
 
 echo "[test-graphify-bin] install succeeds but shim NOT on PATH -> WARN + honest nonzero rc (CR-4)"
@@ -341,7 +341,7 @@ out=$(HOME="$nopath_home" GRAPHIFY_PLUGIN_DIR="$nopath_home/gplug" PATH="$stub_d
       UV_LIST_FILE="$nopath_list" UV_BIN_DIR="$nopath_bin" UV_LOG="$nopath_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
 assert "unresolvable: install WAS attempted (one uv call)" test "$(grep -c 'UV tool install' "$nopath_log")" -eq 1
-assert "unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 
 echo "[test-graphify-bin] graphify_update: uv graphifyy AT the pin -> up to date, no install"
@@ -1890,90 +1890,40 @@ nofnm="$tmpdir/no-such-fnm-root"
 nonode_bin="$tmpdir/nonode-bin"
 build_hermetic_bin "$nonode_bin" python3 python
 node_scrubbed_path="$nonode_bin:$(scrub_path "$PATH" node)"
-force_python_env=(PATH="$node_scrubbed_path" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$novm" FNM_DIR="$nofnm")
+no_node_env=(PATH="$node_scrubbed_path" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$novm" FNM_DIR="$nofnm")
 
-echo "[test-graphify-bin] graphify_price_hooks: POSITIVE CONTROL -- node is genuinely unresolvable under the forced-python env"
+echo "[test-graphify-bin] graphify_price_hooks: Node is unreachable and python3 is available"
 # shellcheck disable=SC2016
-node_probe_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/resolve-node.sh"; if resolve_node >/dev/null 2>&1; then echo "NODE_RESOLVED=yes"; else echo "NODE_RESOLVED=no"; fi; command -v node >/dev/null 2>&1 && echo "NODE_ON_PATH=yes" || echo "NODE_ON_PATH=no"')
-assert "positive control: resolve_node fails under the forced-python env" grep -q '^NODE_RESOLVED=no$' <<<"$node_probe_out"
-assert "positive control: command -v node finds nothing under the forced-python env" grep -q '^NODE_ON_PATH=no$' <<<"$node_probe_out"
+node_probe_out=$(env "${no_node_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/resolve-node.sh"; if resolve_node >/dev/null 2>&1; then echo "NODE_RESOLVED=yes"; else echo "NODE_RESOLVED=no"; fi; command -v node >/dev/null 2>&1 && echo "NODE_ON_PATH=yes" || echo "NODE_ON_PATH=no"')
+assert "positive control: resolve_node fails" grep -q '^NODE_RESOLVED=no$' <<<"$node_probe_out"
+assert "positive control: command -v node finds nothing" grep -q '^NODE_ON_PATH=no$' <<<"$node_probe_out"
+assert "positive control: python3 runs without Node" env "${no_node_env[@]}" python3 --version
 
-echo "[test-graphify-bin] graphify_price_hooks: node vs python engines are byte-identical, non-ASCII included (follow-up)"
+echo "[test-graphify-bin] graphify_price_hooks: Node reprices both files and preserves non-ASCII text"
 id_node_fixture="$tmpdir/price-identity-node"
-id_py_fixture="$tmpdir/price-identity-python"
 write_price_identity_fixture "$id_node_fixture"
-write_price_identity_fixture "$id_py_fixture"
 
 id_node_out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$id_node_fixture" 2>&1)
 assert "identity: node engine run rc 0" grep -q '^RC=0$' <<<"$id_node_out"
 assert "identity: node engine reported repriced (settings)" price_verdict "$id_node_out" "repriced" ".claude/settings.json"
 assert "identity: node engine reported repriced (codex)" price_verdict "$id_node_out" "repriced" ".codex/hooks.json"
-
-# shellcheck disable=SC2016
-id_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$id_py_fixture" 2>&1)
-assert "identity: python engine run rc 0" grep -q '^RC=0$' <<<"$id_py_out"
-# shellcheck disable=SC2016
-assert "identity: python engine run did not fall through to the no-engine WARNING" bash -c '! grep -q "WARNING" <<<"$1"' _ "$id_py_out"
-assert "identity: python engine reported repriced (settings)" price_verdict "$id_py_out" "repriced" ".claude/settings.json"
-assert "identity: python engine reported repriced (codex)" price_verdict "$id_py_out" "repriced" ".codex/hooks.json"
-
-assert "identity: settings.json byte-identical between node and python engines" cmp -s "$id_node_fixture/.claude/settings.json" "$id_py_fixture/.claude/settings.json"
-assert "identity: hooks.json byte-identical between node and python engines" cmp -s "$id_node_fixture/.codex/hooks.json" "$id_py_fixture/.codex/hooks.json"
 assert "identity: node engine kept the em-dash raw (unescaped)" grep -qF "—" "$id_node_fixture/.claude/settings.json"
-assert "identity: python engine kept the em-dash raw too (TASK 1 regression guard: ensure_ascii=False)" grep -qF "—" "$id_py_fixture/.claude/settings.json"
+
+echo "[test-graphify-bin] graphify_price_hooks: missing Node warns and leaves both files untouched"
+no_node_fixture="$tmpdir/project without node"
+write_price_identity_fixture "$no_node_fixture"
+cp "$no_node_fixture/.claude/settings.json" "$tmpdir/no-node-settings-before.json"
+cp "$no_node_fixture/.codex/hooks.json" "$tmpdir/no-node-codex-before.json"
+
+no_node_out=$(env "${no_node_env[@]}" bash "$SCRIPT_DIR/graphify-bin.sh" price-hooks "$no_node_fixture" 2>&1); no_node_rc=$?
+assert "no node: rc 0" test "$no_node_rc" -eq 0
+assert "no node: warning explains why pricing was skipped" grep -q "WARNING: graphify hook pricing SKIPPED -- node not found" <<<"$no_node_out"
 # shellcheck disable=SC2016
-assert "identity: python engine did NOT \\u-escape the em-dash" bash -c '! grep -qF "\u2014" "$1"' _ "$id_py_fixture/.claude/settings.json"
-
-echo "[test-graphify-bin] graphify_price_hooks: forced-python-engine idempotence (follow-up)"
-idem_py_fixture="$tmpdir/price-python-idempotence"
-write_price_identity_fixture "$idem_py_fixture"
-
-# shellcheck disable=SC2016
-idem_first_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$idem_py_fixture" 2>&1)
-assert "python idempotence: first run rc 0" grep -q '^RC=0$' <<<"$idem_first_out"
-assert "python idempotence: first run reports repriced" price_verdict "$idem_first_out" "repriced" ".claude/settings.json"
-
-cp "$idem_py_fixture/.claude/settings.json" "$tmpdir/idem-py-settings-mid.json"
-cp "$idem_py_fixture/.codex/hooks.json" "$tmpdir/idem-py-codex-mid.json"
-
-# shellcheck disable=SC2016
-idem_second_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$idem_py_fixture" 2>&1)
-assert "python idempotence: second run rc 0" grep -q '^RC=0$' <<<"$idem_second_out"
-assert "python idempotence: second run reports already priced" price_verdict "$idem_second_out" "already priced" ".claude/settings.json"
-assert "python idempotence: settings.json byte-identical after the second run" cmp -s "$tmpdir/idem-py-settings-mid.json" "$idem_py_fixture/.claude/settings.json"
-assert "python idempotence: hooks.json byte-identical after the second run" cmp -s "$tmpdir/idem-py-codex-mid.json" "$idem_py_fixture/.codex/hooks.json"
-
-echo "[test-graphify-bin] graphify_price_hooks: HOOK-level filtering under the forced-python engine (CR finding 1)"
-mixed_py_fixture="$tmpdir/price-mixed-hooks-python"
-write_mixed_hook_fixture "$mixed_py_fixture"
-# shellcheck disable=SC2016
-mixed_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$mixed_py_fixture" 2>&1)
-assert "mixed (python): rc 0" grep -q '^RC=0$' <<<"$mixed_py_out"
-check_mixed_py="$(node "$price_checker" "$mixed_py_fixture")"
-assert "mixed (python): total is priced(1) + surviving-mixed(1) + unrelated(1) = 3" test "$(price_field "$check_mixed_py" CLAUDE_TOTAL)" = "3"
-# shellcheck disable=SC2016
-assert "mixed (python): the Read|Glob pure-guard entry was removed entirely" \
-  bash -c '! grep -q "Read|Glob" <<<"$1"' _ "$(price_field "$check_mixed_py" CLAUDE_ALL_MATCHERS)"
-assert "mixed (python): the unrelated hook survived" grep -qF "my-other-hook.sh" <<<"$(price_field "$check_mixed_py" CLAUDE_ALL_HOOK_COMMANDS)"
-assert "mixed (python): output is byte-identical to the node engine's" cmp -s "$mixed_fixture/.claude/settings.json" "$mixed_py_fixture/.claude/settings.json"
-
-echo "[test-graphify-bin] graphify_price_hooks: neither engine resolvable -> loud WARNING, rc 0, files untouched (follow-up)"
-no_engine_fixture="$tmpdir/price-no-engine"
-write_price_identity_fixture "$no_engine_fixture"
-cp "$no_engine_fixture/.claude/settings.json" "$tmpdir/no-engine-settings-before.json"
-cp "$no_engine_fixture/.codex/hooks.json" "$tmpdir/no-engine-codex-before.json"
-
-noengine_bin="$tmpdir/noengine-bin"
-build_hermetic_bin "$noengine_bin"
-no_engine_path="$noengine_bin:$(scrub_path "$PATH" node python3 python)"
-no_engine_out=$(PATH="$no_engine_path" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$novm" FNM_DIR="$nofnm" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$no_engine_fixture" 2>&1)
-assert "no engine: rc 0" grep -q '^RC=0$' <<<"$no_engine_out"
-assert "no engine: emits a loud WARNING" grep -q 'WARNING' <<<"$no_engine_out"
-# shellcheck disable=SC2016
-assert "no engine: does NOT downgrade to the old soft NOTE" bash -c '! grep -q "NOTE:" <<<"$1"' _ "$no_engine_out"
-assert "no engine: message names price-hooks" grep -q 'price-hooks' <<<"$no_engine_out"
-assert "no engine: settings.json left byte-identical" cmp -s "$tmpdir/no-engine-settings-before.json" "$no_engine_fixture/.claude/settings.json"
-assert "no engine: hooks.json left byte-identical" cmp -s "$tmpdir/no-engine-codex-before.json" "$no_engine_fixture/.codex/hooks.json"
+assert "no node: does NOT downgrade to the old soft NOTE" bash -c '! grep -q "NOTE:" <<<"$1"' _ "$no_node_out"
+printf -v retry_cmd 'bash %q price-hooks %q' "$SCRIPT_DIR/graphify-bin.sh" "$no_node_fixture"
+assert "no node: retry command quotes the script and original target" grep -Fq "$retry_cmd" <<<"$no_node_out"
+assert "no node: settings.json left byte-identical" cmp -s "$tmpdir/no-node-settings-before.json" "$no_node_fixture/.claude/settings.json"
+assert "no node: hooks.json left byte-identical" cmp -s "$tmpdir/no-node-codex-before.json" "$no_node_fixture/.codex/hooks.json"
 
 echo "[test-graphify-bin] graphify_price_hooks: Finding B — a hook whose OTHER fields mention graphify/hook-guard, but whose command does not, must SURVIVE (follow-up)"
 write_unrelated_fields_fixture() {
@@ -2008,15 +1958,6 @@ assert "unrelated fields: the unrelated hook's command survives verbatim" grep -
 assert "unrelated fields: the unrelated hook's own entry+description survive untouched" grep -qF "graphify hook-guard style safety net" "$unrelated_fixture/.claude/settings.json"
 check_unrelated="$(node "$price_checker" "$unrelated_fixture")"
 assert "unrelated fields: total is unrelated(1) + priced(1) = 2" test "$(price_field "$check_unrelated" CLAUDE_TOTAL)" = "2"
-
-unrelated_py_fixture="$tmpdir/price-unrelated-fields-python"
-write_unrelated_fields_fixture "$unrelated_py_fixture"
-# shellcheck disable=SC2016
-unrelated_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$unrelated_py_fixture" 2>&1)
-assert "unrelated fields (python): rc 0" grep -q '^RC=0$' <<<"$unrelated_py_out"
-assert "unrelated fields (python): settings reported repriced" price_verdict "$unrelated_py_out" "repriced" ".claude/settings.json"
-assert "unrelated fields (python): the unrelated hook's command survives verbatim" grep -qF "unrelated-safety-net.sh" "$unrelated_py_fixture/.claude/settings.json"
-assert "unrelated fields (python): output is byte-identical to the node engine's" cmp -s "$unrelated_fixture/.claude/settings.json" "$unrelated_py_fixture/.claude/settings.json"
 
 echo "[test-graphify-bin] graphify_price_hooks: Finding B regression guard — command-field matching still detects all three positive shapes plus survives the freshness advisory (follow-up)"
 write_guard_shapes_fixture() {
@@ -2066,17 +2007,9 @@ assert "shapes: graphify-freshness-advisory.sh survives" test "$(price_field "$c
 assert "shapes: absolute-path, quoted and bare exe all detected -> collapsed into ONE priced entry" test "$(price_field "$check_shapes" CLAUDE_GUARD_COUNT)" = "1"
 assert "shapes: total is freshness(1) + priced(1) = 2" test "$(price_field "$check_shapes" CLAUDE_TOTAL)" = "2"
 
-shapes_py_fixture="$tmpdir/price-guard-shapes-python"
-write_guard_shapes_fixture "$shapes_py_fixture"
-# shellcheck disable=SC2016
-shapes_py_out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$shapes_py_fixture" 2>&1)
-assert "shapes (python): rc 0" grep -q '^RC=0$' <<<"$shapes_py_out"
-assert "shapes (python): settings reported repriced" price_verdict "$shapes_py_out" "repriced" ".claude/settings.json"
-assert "shapes (python): output is byte-identical to the node engine's" cmp -s "$shapes_fixture/.claude/settings.json" "$shapes_py_fixture/.claude/settings.json"
-
-echo "[test-graphify-bin] graphify_price_hooks: Finding 1 -- anchored guard matcher, all 23 shapes, both engines (CR round 3, third and final narrowing)"
+echo "[test-graphify-bin] graphify_price_hooks: Finding 1 -- anchored guard matcher, all 23 shapes (CR round 3, third and final narrowing)"
 run_finding1_case() {
-  local slug="$1" hook_json="$2" expect="$3" engine="${4:-}"
+  local slug="$1" hook_json="$2" expect="$3"
   local dir="$tmpdir/f1-$slug"
   mkdir -p "$dir/.claude"
   cat > "$dir/.claude/settings.json" <<EOF
@@ -2092,12 +2025,7 @@ run_finding1_case() {
 }
 EOF
   local out
-  if [ -n "$engine" ]; then
-    # shellcheck disable=SC2016
-    out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-  else
-    out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-  fi
+  out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
   assert "finding1 $slug: rc 0" grep -q '^RC=0$' <<<"$out"
   local check; check="$(node "$price_checker" "$dir")"
   if [ "$expect" = "guard" ]; then
@@ -2135,38 +2063,13 @@ run_finding1_case neg14-lead-cr '{ "type": "command", "command": "\rgraphify hoo
 run_finding1_case neg15-mid-cr '{ "type": "command", "command": "graphify\rhook-guard search" }' survive
 run_finding1_case neg16-trail-cr '{ "type": "command", "command": "graphify hook-guard\r-wrapper" }' survive
 
-echo "[test-graphify-bin] graphify_price_hooks: Finding 1 -- same 23 shapes under the forced-python engine"
-run_finding1_case py-pos1-bare '{ "type": "command", "command": "graphify hook-guard search" }' guard python
-run_finding1_case py-pos2-abspath '{ "type": "command", "command": "C:/Users/x/.local/bin/graphify.EXE hook-guard search" }' guard python
-run_finding1_case py-pos3-quoted '{ "type": "command", "command": "\"C:/Program Files/x/graphify.exe\" hook-guard read" }' guard python
-run_finding1_case py-pos4-hookcheck '{ "type": "command", "command": "graphify.EXE hook-check" }' guard python
-run_finding1_case py-pos5-ourown '{ "type": "command", "command": "command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0" }' guard python
-run_finding1_case py-neg1-advisory '{ "type": "command", "command": "bash scripts/hooks/graphify-freshness-advisory.sh" }' survive python
-run_finding1_case py-neg2-shim '{ "type": "command", "command": "bash scripts/hooks/my-graphify-hook-guard-shim.sh" }' survive python
-run_finding1_case py-neg3-nocommand '{ "type": "command" }' survive python
-run_finding1_case py-neg4-wrapper '{ "type": "command", "command": "graphify hook-guard-wrapper search" }' survive python
-run_finding1_case py-neg5-checkfoo '{ "type": "command", "command": "graphify hook-check-foo" }' survive python
-run_finding1_case py-pos6-eos '{ "type": "command", "command": "graphify hook-guard" }' guard python
-run_finding1_case py-neg6-nonascii '{ "type": "command", "command": "graphify hook-guard\u00e9" }' survive python
-run_finding1_case py-pos8-trailing-nl '{ "type": "command", "command": "graphify hook-guard\n" }' guard python
-run_finding1_case py-neg7-bom '{ "type": "command", "command": "graphify hook-guard\ufeff" }' survive python
-run_finding1_case py-neg8-lead-bom '{ "type": "command", "command": "\ufeffgraphify hook-guard search" }' survive python
-run_finding1_case py-neg9-lead-nel '{ "type": "command", "command": "\u0085graphify hook-guard search" }' survive python
-run_finding1_case py-neg10-lead-fs '{ "type": "command", "command": "\u001cgraphify hook-guard search" }' survive python
-run_finding1_case py-neg11-mid-bom '{ "type": "command", "command": "graphify\ufeffhook-guard search" }' survive python
-run_finding1_case py-neg12-mid-nel '{ "type": "command", "command": "graphify\u0085hook-guard search" }' survive python
-run_finding1_case py-neg13-mid-fs '{ "type": "command", "command": "graphify\u001chook-guard search" }' survive python
-run_finding1_case py-neg14-lead-cr '{ "type": "command", "command": "\rgraphify hook-guard search" }' survive python
-run_finding1_case py-neg15-mid-cr '{ "type": "command", "command": "graphify\rhook-guard search" }' survive python
-run_finding1_case py-neg16-trail-cr '{ "type": "command", "command": "graphify hook-guard\r-wrapper" }' survive python
-
 echo "[test-graphify-bin] graphify_price_hooks: Finding 2 -- atomic write follows a symlinked settings.json (CR round 3)"
 f2_probe_dir="$tmpdir/f2-symlink-probe"; mkdir -p "$f2_probe_dir"
 if ln -s "$f2_probe_dir" "$f2_probe_dir/probe-link" 2>/dev/null && [ -L "$f2_probe_dir/probe-link" ]; then
   rm -f "$f2_probe_dir/probe-link"
 
   run_finding2_case() {
-    local slug="$1" engine="${2:-}"
+    local slug="$1"
     local dir="$tmpdir/f2-$slug"
     mkdir -p "$dir/.claude" "$dir/f2-real-$slug"
     local real="$dir/f2-real-$slug/settings.json"
@@ -2186,12 +2089,7 @@ if ln -s "$f2_probe_dir" "$f2_probe_dir/probe-link" 2>/dev/null && [ -L "$f2_pro
 EOF
     ln -s "$real" "$dir/.claude/settings.json"
     local out
-    if [ -n "$engine" ]; then
-      # shellcheck disable=SC2016
-      out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-    else
-      out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-    fi
+    out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
     assert "symlink ($slug): rc 0" grep -q '^RC=0$' <<<"$out"
     assert "symlink ($slug): settings.json is STILL a symlink after repricing" test -L "$dir/.claude/settings.json"
     # shellcheck disable=SC2016
@@ -2202,7 +2100,6 @@ EOF
   }
 
   run_finding2_case node
-  run_finding2_case python python
 else
   echo "[test-graphify-bin] SKIP: Finding 2 symlink test needs real symlink support (\`ln -s\` creating an ACTUAL symlink, verified via [ -L ]) -- not available on this box (Windows without Developer Mode/admin, most likely)."
 fi
@@ -2215,7 +2112,7 @@ esac
 
 if [ "$_mode_platform_ok" = 1 ]; then
   run_finding3_case() {
-    local slug="$1" engine="${2:-}"
+    local slug="$1"
     local dir="$tmpdir/f3-$slug"; mkdir -p "$dir/.claude"
     cat > "$dir/.claude/settings.json" <<'EOF'
 {
@@ -2233,12 +2130,7 @@ if [ "$_mode_platform_ok" = 1 ]; then
 EOF
     chmod 0600 "$dir/.claude/settings.json"
     local out
-    if [ -n "$engine" ]; then
-      # shellcheck disable=SC2016
-      out=$(env "${force_python_env[@]}" bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-    else
-      out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
-    fi
+    out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$dir" 2>&1)
     assert "mode ($slug): rc 0" grep -q '^RC=0$' <<<"$out"
     assert "mode ($slug): settings reported repriced" price_verdict "$out" "repriced" ".claude/settings.json"
     assert "mode ($slug): mode is still 0600 after repricing" \
@@ -2246,7 +2138,6 @@ EOF
   }
 
   run_finding3_case node
-  run_finding3_case python python
 else
   echo "[test-graphify-bin] SKIP: Finding 3 mode-preservation test is POSIX-only (uname reports neither Linux nor Darwin) -- moot on Windows, which has no POSIX permission bits here."
 fi

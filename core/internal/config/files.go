@@ -41,10 +41,36 @@ func operatorConfig(path string) (map[string]any, error) {
 		return nil, err
 	}
 	m, ok := doc.(map[string]any)
-	if !ok || (m["policy"] != nil && !isRecord(m["policy"])) {
+	if !ok {
 		return nil, errors.New("invalid policy")
 	}
+	for _, v := range []any{m["policy"], member(m["policy"], "guards"), member(m["policy"], "workflowGuards")} {
+		if v != nil && !isRecord(v) {
+			return nil, errors.New("invalid policy")
+		}
+	}
 	return m, nil
+}
+
+// Any link, unreadable file or value other than true switches nothing on.
+func optIns(dir string) map[string]bool {
+	if dir == "" {
+		return nil
+	}
+	raw, err := safefs.ReadFile(dir, "config.json")
+	if err != nil {
+		return nil
+	}
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	on := map[string]bool{}
+	switches, _ := member(member(doc, "policy"), "workflowGuards").(map[string]any)
+	for key, value := range switches {
+		on[key] = value == true
+	}
+	return on
 }
 
 func gitTimeout(deadline time.Time) time.Duration {

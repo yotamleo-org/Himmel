@@ -29,6 +29,7 @@
 #
 # bash 3.2-safe.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -370,7 +371,7 @@ if is_block "$out"; then bad "(p) non-chief stop with no waiter -> expected allo
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$REPO/scripts/handover/queue-lock.sh" release "$WORKER_SESSION_DOC" "$WORKER_SESSION_RELEASE_TOKEN" >/dev/null 2>&1
 
 FAKE_CLAUDE="$TMP/claude"
-cp "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
+stand_in_program "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
 "$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-7430 </dev/null >/dev/null 2>&1 &
 FAKE_PID=$!
 sleep 1
@@ -401,10 +402,10 @@ census_verdict "(x)" "$before_n" "$cols_n" "$after_n"
 
 mkdir -p "$TMP/two"
 FAKE2="$TMP/two/claude"
-cp "$(command -v bash)" "$FAKE2" 2>/dev/null
+stand_in_program "$(command -v bash)" "$FAKE2" 2>/dev/null
 "$FAKE2" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-8701 </dev/null >/dev/null 2>&1 &
 FAKE2_PID=$!
-cp "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
+stand_in_program "$(command -v bash)" "$FAKE_CLAUDE" 2>/dev/null
 "$FAKE_CLAUDE" -c 'sleep 60; :' -n HIMMEL-fixture-live-worker-acme-7430 </dev/null >/dev/null 2>&1 &
 FAKE_PID=$!
 sleep 1

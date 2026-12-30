@@ -15,6 +15,8 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
+
+setup_repair_fixture() {
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-repair-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
@@ -174,6 +176,10 @@ launched() {
 }
 none_launched() { sleep 1; [ -f "$W/repair-ran" ] && wc -l < "$W/repair-ran" | tr -d ' ' || echo 0; }
 nofile() { [ -e "$RDIR/$1" ] && echo 1 || echo 0; }
+}
+
+fields_and_retries() {
+setup_repair_fixture
 
 reset; heldrec 3 2
 out1="$(tick)"; out2="$(tick)"
@@ -349,6 +355,11 @@ reset; reviewed; ATTEMPT_FAIL=1 tick >/dev/null
 out="$(tick)"
 check '1i the next tick with a working CLI launches once' 1 "$(launched 1)"
 check '1i and the field is quiet again' '' "$(field repair "$out")"
+return "$fails"
+}
+
+owners_and_wakes() {
+setup_repair_fixture
 export TICK_RMRUN_LAUNCHER="$W/bin/deadlaunch"
 
 deadpid() { sleep 60 & local p=$!; kill "$p"; wait "$p" 2>/dev/null; echo "$p"; }
@@ -562,6 +573,60 @@ reset; rm -f "$W/node-ran"
 printf '{"status":"OK","versions":["v1.1.3"],"lease":null,"requests":{"open":["Q-1"],"claimed":[],"oldest_open":"%s"}}\n' "$(/bin/date -u -d '45 minutes ago' +%Y-%m-%dT%H:%M:%SZ)" > "$W/state.json"
 ktick >/dev/null
 check 'an overridden mirror directory does not name the key of the rm-run launch' 'CONFKEY' "$(nodekey rm-run)"
+
+export TICK_RMRUN_LAUNCHER=env TICK_REPAIR_STATE_PROBE="$W/state-read-probe.sh"
+printf '#!/bin/sh\necho "repair boom"\nexit 3\n' > "$W/fail-probe.sh"
+warns() { printf '%s\n' "$1" | grep -c '^WARN release repair R1 failed: exit 3: repair boom (log: '; }
+recorded() {
+    local i=0 f
+    while [ "$i" -lt 50 ]; do
+        for f in "$RDIR/repair-run.failed."* "$RDIR/repair-run.reported"; do [ ! -e "$f" ] || return 0; done
+        sleep 0.1; i=$((i + 1))
+    done
+}
+reset; reviewed
+all="$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)"
+recorded
+all="$all
+$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)
+$(TICK_REPAIR_PROBE="$W/fail-probe.sh" tick)"
+check '9591: a failed repair run is warned of once' 1 "$(warns "$all")"
+reset; reviewed
+all="$(tick)"
+launched 1 > /dev/null
+sleep 1
+all="$all
+$(tick)"
+check '9591: a succeeding repair run never warns' 0 "$(printf '%s\n' "$all" | grep -c '^WARN ')"
+
+reset; reviewed
+TICK_REPAIR_PROBE="$W/fail-probe.sh" bash "$SUT" --doc "$W/handover/chief.md" --emit-fp >/dev/null 2>&1
+recorded
+mkdir -p "$W/releases/R2"; mkdoc R2
+all="$(tick)
+$(tick)"
+check '9591: after a release switch the old failed repair is warned of once, under its release' 1 "$(warns "$all")"
+rm -rf "$W/releases/R2"
+
+reset; mkdoc none
+planted="$RDIR/repair-run.failed.1000000001.0000001"
+echo '3 repair boom' > "$planted"
+fprc=0
+all="$(bash "$SUT" --doc "$W/handover/chief.md" --emit-fp 2>/dev/null)" || fprc=$?
+check '9591: with release: none an --emit-fp tick leaves the failed repair unreported' '0 0 1' "$fprc $(warns "$all") $([ -e "$planted" ] && echo 1 || echo 0)"
+all="$(tick)
+$(tick)"
+check '9591: with release: none the failed repair is still warned of once' 1 "$(warns "$all")"
+return "$fails"
+}
+
+fields_and_retries &
+fields_pid=$!
+owners_and_wakes &
+owners_pid=$!
+fails=0
+wait "$fields_pid" || fails=$?
+wait "$owners_pid" || fails=$((fails + $?))
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

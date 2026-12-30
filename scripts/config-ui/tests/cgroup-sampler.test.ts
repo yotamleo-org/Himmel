@@ -309,17 +309,25 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   let text = "";
   for (let i = 20_164; i >= 0; i--) text += at(i);
   writeFileSync(h.samples, text);
-  const child = `
-    const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});
-    const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);
+  const hwm = `const hwm = () => Number(/VmHWM:[^0-9]*([0-9]+)/.exec(require("node:fs").readFileSync("/proc/self/status", "utf8"))[1]);`;
+  const measured = (script: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `${hwm}\n${script}`]);
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return JSON.parse(r.stdout.toString());
+  };
+  const load = `const { prune } = await import(${JSON.stringify(join(import.meta.dir, "..", "..", "station-ops", "cgroup-sampler.ts"))});`;
+  measured(`${load}\nconsole.log(0);`);
+  const empty = measured("console.log(hwm());");
+  const kb = measured(`
+    ${load}
     const before = hwm();
     prune({ HOME: ${JSON.stringify(h.dir)} }, ${NOW});
-    console.log(JSON.stringify({ before, after: hwm() }));`;
-  const kb = JSON.parse(Bun.spawnSync([process.execPath, "-e", child]).stdout.toString());
-  console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${kb.before} kB before, ${kb.after} kB after`);
+    console.log(JSON.stringify({ before, after: hwm() }));`);
+  console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${empty} kB in an empty Bun, ${kb.before} kB before, ${kb.after} kB after`);
   expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
+  expect(empty).toBeGreaterThan(0);
   expect(kb.after - kb.before).toBeLessThan(8 * 1024);
-  expect(kb.after).toBeLessThan(48 * 1024);
+  expect(kb.after - empty).toBeLessThan(15 * 1024);
 }, 60_000);
 
 linux("ticking over a long history stays under the service's 64 MiB of anonymous memory", () => {

@@ -48,8 +48,9 @@ mkhimmel() {
 }
 CHAIN_DIFF="himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
 mkanchor() {
-  mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/.claude"
+  mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/scripts/himmel" "$1/.claude"
   cp "$2" "$1/scripts/hooks/wire-hook-bash.mjs"
+  cp -R "$W/scripts/himmel/phase" "$1/scripts/himmel/"
   cp "$W/scripts/lib/settings-lock.mjs" "$W/scripts/lib/config-audit.cjs" "$1/scripts/lib/"
   cp "$W/scripts/guardrails/lib.sh" "$1/scripts/guardrails/"
   cp "$PARTIAL" "$1/.claude/settings.json"
@@ -315,7 +316,7 @@ verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused"
 
 callers_ok=1
 for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
-         scripts/handover/arm-resume.sh scripts/handover/chief/chief.sh; do
+         scripts/handover/chief/chief.sh; do
   if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
     callers_ok=0; echo "  $f carries layer logic"
   fi

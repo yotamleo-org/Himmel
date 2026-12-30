@@ -52,6 +52,7 @@ func RunConfig(args []string, stdout io.Writer) error {
 		}
 		o.Project = wd
 	}
+	o.BehaviourDir = os.Getenv("HIMMEL_CONFIG_DIR")
 	r, err := config.Load(o)
 	if err != nil {
 		return err
@@ -77,4 +78,12 @@ func RunConfig(args []string, stdout io.Writer) error {
 		err = enc.Encode(r.All())
 	}
 	return err
+}
+
+// RunState implements `himmel state`.
+func RunState(args, env []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return errors.New("usage: himmel state")
+	}
+	return dispatch.PortedState(env, stdout)
 }

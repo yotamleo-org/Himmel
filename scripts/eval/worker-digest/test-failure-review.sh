@@ -6,10 +6,21 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$HERE/../../lib/portable-timeout.sh"
-FRV="$HERE/failure_review.py"
 CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+touch "$TMP/go"
+export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
+jq '.min_workers = 1 | del(.max_new, .stuck_workers)' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+FRV="$TMP/frv.py"
+cat >"$FRV" <<EOF0
+import runpy, sys
+args = sys.argv[1:]
+if "--table" not in args:
+    args += ["--table", "$TMP/table-low.json"]
+sys.argv = ["$HERE/failure_review.py"] + args
+runpy.run_path("$HERE/failure_review.py", run_name="__main__")
+EOF0
 export TZ=UTC
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
@@ -37,6 +48,7 @@ DAY=2026-10-07
 STUB="$TMP/stub"; mkdir -p "$STUB"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/backfill-noop"; chmod +x "$STUB/backfill-noop"
 export FAILURE_REVIEW_BACKFILL="$STUB/backfill-noop"
+export FAILURE_REVIEW_SLOW_TESTS="$STUB/backfill-noop"
 export WORKER_SESSION_DIGEST_STATE_DIR="$TMP/never-digest-state"
 cat >"$STUB/jira" <<'EOF'
 #!/usr/bin/env bash
@@ -72,7 +84,7 @@ row() {
     {v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
      leg:$worker, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
      class:$cls, failure:($cls | split("/")[0]), count:1, identical_retry:$ir, recovered:false,
-     first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$1"
+     first_ts:1, last_ts:2, tool_call_ids:["t"]} + (if ($cls | startswith("denied/")) then {stopped:true} else {} end)' >>"$1"
 }
 review() {
   local d="$1"; shift
@@ -138,6 +150,22 @@ env -u JIRA_PROJECT_KEY timeout "$BOUND" python3 "$FRV" --ledger "$C3k/ledger.js
   --out-dir "$C3k/out" --now "$NOW" --jira-bin "$STUB/jira" --live >"$C3k/run.out" 2>&1; rc=$?
 hung "$rc" "review c3k"
 check "a live review with no JIRA_PROJECT_KEY fails closed and says the key is missing" '[ "$rc" = 1 ] && grep -q "JIRA_PROJECT_KEY is required" "$C3k/run.out" && digest "$C3k" | grep -q "router: failed" && [ "$(calls create)" = "$n3" ]'
+
+echo "a --live run before the yes files nothing and repeats no alert"
+yes_less() { HIMMEL_FAILURE_ROUTES_GO="$1/go" timeout "$BOUND" python3 "$HERE/failure_review.py" --ledger "$1/ledger.jsonl" --state "$1/state.json" \
+  --log "$1/log.jsonl" --inbox "$1/inbox.md" --out-dir "$1/out" --now "$NOW" --jira-bin "$STUB/jira" --live >"$1/run.out" 2>&1; hung "$?" "review $(basename "$1")"; }
+CY="$TMP/cy"; mkdir -p "$CY"
+for i in 1 2 3; do row "$CY/ledger.jsonl" "N9$i" error/Waiting; done
+sy="$(sends)"; ny="$(calls create)"
+yes_less "$CY"; yes_less "$CY"
+check "the new class is told once and the rerun with its would-file is quiet" '[ "$(sends)" = "$((sy + 1))" ] && digest "$CY" | grep -q "would-file error/Waiting" && [ "$(calls create)" = "$ny" ]'
+CZ="$TMP/cz"; mkdir -p "$CZ"
+for i in 1 2 3; do row "$CZ/ledger.jsonl" "N9$i" error/Shut; done
+printf 'ACME-9200\tTask\tDone\tx\n' >"$STUB/list.out"
+sz="$(sends)"
+yes_less "$CZ"; yes_less "$CZ"
+rm -f "$STUB/list.out"
+check "a class with a closed ticket is not told again either" '[ "$(sends)" = "$((sz + 1))" ] && digest "$CZ" | grep -q "recurred-after-done error/Shut ACME-9200"'
 
 echo "4. no daily create cap: a state file that still carries a day's create count holds nothing back"
 C4="$TMP/c4"; mkdir -p "$C4"; cp "$C2/ledger.jsonl" "$C4/ledger.jsonl"
@@ -217,6 +245,21 @@ C6b="$TMP/c6b"; mkdir -p "$C6b"
 row "$C6b/ledger.jsonl" N400 error/Bash
 review "$C6b" --notify-cmd "$STUB/notify-fail" >"$C6b/run.out" 2>&1; rc=$?
 check "an undelivered line fails the run (rc 3), the digest still written" '[ "$rc" = 3 ] && [ -f "$C6b/out/failure-review-$DAY.md" ] && grep -q "NOT delivered" "$C6b/run.out"'
+
+echo "the review hands its gh stand-in to the router, and names the route of a collapsed class"
+CG="$TMP/cg"; mkdir -p "$CG/bin"
+for d in 09-30 10-05; do row "$CG/ledger.jsonl" N100 error/Other 0 "2026-${d}T10:00:00Z"; done
+jq -c '.leg = null' "$CG/ledger.jsonl" >"$CG/l.tmp" && mv "$CG/l.tmp" "$CG/ledger.jsonl"
+for i in 1 2 3; do row "$CG/ledger.jsonl" "N8$i" denied/classifier:aa; done
+printf '{"v":1,"classes":{"suite/test-quiet.sh":{"ticket":"ACME-9"}}}\n' >"$CG/state.json"
+printf 'ACME-9\tTask\tBacklog\tt\n' >"$STUB/list.out"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/path-gh.log" >"$CG/bin/gh"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/stub-gh.log" >"$CG/stub-gh"
+chmod +x "$CG/bin/gh" "$CG/stub-gh"
+HIMMEL_FAILURE_ROUTES_GO="$CG/go" PATH="$CG/bin:$PATH" FAILURE_REVIEW_GH="$CG/stub-gh" review "$CG" --live >"$CG/run.out" 2>&1
+rm -f "$STUB/list.out"
+check "before the yes no gh from PATH is called, only the stand-in" '[ -s "$CG/stub-gh.log" ] && [ ! -e "$CG/path-gh.log" ]'
+check "the json carries the route of a collapsed class" 'jq -e ".classes[] | select(.class == \"denied/classifier:aa\") | .route == \"would-comment\"" "$CG/out/failure-review-$DAY.json" >/dev/null'
 
 echo "7. the daily-note section is upserted, never duplicated"
 V="$TMP/vault"; mkdir -p "$V/50-Journal/Daily"

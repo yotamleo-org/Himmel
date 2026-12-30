@@ -717,8 +717,15 @@ dispatch() {
     return 5
 }
 
+die_own() {
+    local missing
+    if missing="$(boat_start_gates_missing "$PLAN")"; then die 2 "gate $missing is not yes"; fi
+    die 4 "$1"
+}
+
 new_entry() {
-    local op="$1" role="$2" job="$3" ttl="$4" source="${5:-}" idem body
+    local op="$1" role="$2" job="$3" ttl="$4" source="${5:-}" idem body price
+    price="$(boat_price "$PLAN")" || die_own "$price"
     idem="$RUN_ID-$role-${job:-0}"
     body="$(jq -cnS --arg op "$op" --arg idem "$idem" --arg run "$RUN_ID" --arg role "$role" --arg job "$job" --argjson ttl "$ttl" '
         {type: "small", ttlSeconds: $ttl,
@@ -730,7 +737,7 @@ new_entry() {
     boat_lock || die 5 "account lock"
     NEW="$(jq -r '.entries | length' <<<"$RUN")"
     RUN="$(jq -c --arg op "$op" --arg role "$role" --arg idem "$idem" --arg body "$body" --arg sha "$(boat_digest "$body")" --arg src "$source" \
-        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" "$(boat_size_factor small)")" \
+        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" "$(boat_size_factor small)" "$price")" \
         '.entries += [{op: $op, role: $role, state: "intent", ttl: $ttl, idempotency_key: $idem, body: $body, body_sha256: $sha, source: $src, attempts: [], reservation: $r}]' <<<"$RUN")"
     save_run
     boat_unlock
@@ -1015,7 +1022,7 @@ blocked_by_earlier_runs() {
 }
 
 cmd_run() {
-    local plan="" waves="" billed=0 guard=0 model=0 missing cap rc k n opt="" fd first=1 jobs
+    local plan="" waves="" billed=0 guard=0 model=0 missing cap rc k n opt="" fd first=1 jobs most
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --plan) plan="${2:-}"; shift 2 || die 2 "missing option value" ;;
@@ -1068,7 +1075,7 @@ cmd_run() {
     log_event start "$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" '{run_id: $r, plan: $p}')"
     golden || die $? "the golden sandbox failed"
     for n in ${waves//,/ }; do
-        [ "$first" = 1 ] || wait_minute $(($(boat_plan_limits "$PLAN" "$(boat_limits_set "$PLAN")" | jq '.minute // 0') - n)) || die 4 "no room in the minute window"
+        [ "$first" = 1 ] || { most="$(boat_plan_limits "$PLAN" "$(boat_limits_key "$PLAN")" 2>/dev/null)" || die_own "$most"; most="$(boat_minute_cap "$PLAN" "$most" "$LIMITS")" || die 4 "the minute limit cannot be read"; wait_minute $((most - n)) || die 4 "no room in the minute window"; }
         jobs=()
         for ((k = 1; k <= n; k++)); do
             fork_job "w$n-$k" || die $? "fork failed"

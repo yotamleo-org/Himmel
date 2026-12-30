@@ -30,8 +30,10 @@ out=$(python3 "$LIB" append --ledger "$L" --eval demo --source scripts/eval/test
   --ci-json '{"score":{"lo":0.4,"hi":0.6}}' --artifact /x/y 2>&1); rc=$?
 eq "append: exit 0" "$rc" "0"
 eq "append: one row" "$(grep -c . "$L" 2>/dev/null)" "1"
+row_keys=$(python3 -I -S -c 'import json,sys
+for key in json.loads(open(sys.argv[1]).readline()): print(json.dumps(key))' "$L")
 for k in v ts host source kind run_id eval gitsha confighash config model lane n metrics ci artifact status; do
-  if python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(open(sys.argv[1]).readline()) else 1)' "$L" "$k"; then pass "append: row carries $k"; else fail "append: row lacks $k"; fi
+  if grep -Fxq "\"$k\"" <<<"$row_keys"; then pass "append: row carries $k"; else fail "append: row lacks $k"; fi
 done
 eq "append: kind" "$(field "$L" 0 kind)" "eval-run"
 eq "append: v" "$(field "$L" 0 v)" "1"
@@ -323,8 +325,10 @@ out=$(python3 "$CMP" leg-trajectory --ledger "$O2" --thresholds "$TMP/obs-th.jso
 eq "compare: a newest ok row of the new configuration is exit 3" "$rc" "3"
 has "compare: lists only the newest row's cohort" "$out" "1 runs"
 
+threshold_keys=$(python3 -I -S -c 'import json,sys
+for key in json.load(open(sys.argv[1])): print(json.dumps(key))' "$HERE/eval-compare.json")
 for e in lane-quality qmd-quality guard-corpus scrape-bench; do
-  if python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1])) else 1)' "$HERE/eval-compare.json" "$e"; then pass "thresholds: $e has an entry"; else fail "thresholds: $e has no entry"; fi
+  if grep -Fxq "\"$e\"" <<<"$threshold_keys"; then pass "thresholds: $e has an entry"; else fail "thresholds: $e has no entry"; fi
 done
 
 QO="$TMP/qo"; mkdir -p "$QO"
@@ -412,15 +416,26 @@ jq '{ledgers: [.ledgers[] | select(.id == "eval-runs") | .rotation_active = true
 export HIMMEL_LEDGER_REGISTRY="$AREG"
 NOW=2026-12-10T00:00:00Z
 E="$TMP/archive.jsonl"; ACFG='{"modes":"hybrid","temperature":1.0}'
-crow() { python3 "$LIB" append --ledger "$E" --eval qmd-quality --run-id "$1" --source s --config-json "$ACFG" \
-  --metrics-json "{\"hybrid.mrr\":$2,\"hybrid.median_ms\":100}" --cases-json '{"q1":{"hybrid.mrr":0.8},"q2":{"hybrid.mrr":0.7}}' ${3:+--status "$3"} ${4:+--meta-json "$4"} >/dev/null 2>&1 \
-  || fail "archive fixture row $1 not written"; }
-i=1
-while [ "$i" -le 14 ]; do crow "r$(printf %02d $i)" 0.80; i=$((i + 1)); done
-crow rpartial 0.10 partial
-crow rbase 0.80 "" '{"baseline":true}'
-crow r15 0.80
-crow r16 0.79
+python3 -I - "$HERE/lib" "$E" "$ACFG" >/dev/null <<'PY' || fail "archive fixture rows not written"
+import sys
+sys.path.insert(0, sys.argv[1])
+import eval_runs
+
+def archive_row(run_id, score, *extra):
+    rc = eval_runs.main(["append", "--ledger", sys.argv[2], "--eval", "qmd-quality",
+                         "--run-id", run_id, "--source", "s", "--config-json", sys.argv[3],
+                         "--metrics-json", '{"hybrid.mrr":%s,"hybrid.median_ms":100}' % score,
+                         "--cases-json", '{"q1":{"hybrid.mrr":0.8},"q2":{"hybrid.mrr":0.7}}', *extra])
+    if rc:
+        raise SystemExit("archive fixture row %s not written" % run_id)
+
+for i in range(1, 15):
+    archive_row("r%02d" % i, "0.80")
+archive_row("rpartial", "0.10", "--status", "partial")
+archive_row("rbase", "0.80", "--meta-json", '{"baseline":true}')
+archive_row("r15", "0.80")
+archive_row("r16", "0.79")
+PY
 { jq -c --slurp 'to_entries[] | .key as $i | .value | .ts = (if $i < 14 then "2025-01-\(10 + $i)T00:00:00Z" elif $i == 14 then "2025-02-01T00:00:00Z" elif $i == 15 then "2025-01-03T00:00:00Z" else "2026-12-0\($i - 15)T00:00:00Z" end)' "$E" > "$E.dated" && mv "$E.dated" "$E"; } || fail "archive fixture rows not dated"
 for ev in retrieval-eval answer-ab; do python3 "$LIB" append --ledger "$E" --eval "$ev" --run-id "old-$ev" --source s --config-json "$ACFG" --metrics-json '{"m":1}' --status partial >/dev/null 2>&1 || fail "archive fixture row old-$ev not written"; done
 { jq -c 'if .eval == "retrieval-eval" or .eval == "answer-ab" then .ts = "2025-01-01T00:00:00Z" else . end' "$E" > "$E.dated" && mv "$E.dated" "$E"; } || fail "archive fixture old rows not re-dated"

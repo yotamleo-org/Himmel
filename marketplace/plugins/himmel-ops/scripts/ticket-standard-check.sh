@@ -35,7 +35,8 @@ parsefail(){ echo "ticket-standard-check: could not check '$draft' (the ticket p
 command -v node >/dev/null 2>&1 || parsefail
 policy_args=(--type "$type" --draft "$draft")
 [ "$labels_given" -eq 1 ] && policy_args+=(--labels "$labels")
-missing="$(node "$here/ticket-policy-cli.mjs" "${policy_args[@]}")" || parsefail
+found="$(node "$here/ticket-policy-cli.mjs" "${policy_args[@]}")" || parsefail
+missing="${found%%$'\n'*}"
 
 voice_sh="$(cd "$here/../../../.." 2>/dev/null && pwd)/scripts/lint/check-operator-voice.sh"
 [ -f "$voice_sh" ] || voice_sh="${HIMMEL_REPO:-}/scripts/lint/check-operator-voice.sh"
@@ -50,6 +51,7 @@ fi
 warns=()
 grep -Eiq '^[[:space:]]*Sector:[[:space:]]*[^[:space:]]' "$draft" && sector="${sector:-from-draft}"
 [ -n "$sector" ] || warns+=("Sector is missing (pass --sector or add a 'Sector: <name>' line)")
+[ "$found" = "$missing" ] || while IFS= read -r w; do warns+=("$w"); done <<<"${found#*$'\n'}"
 
 if [ -n "$missing" ] || [ -n "$voice" ]; then
   case "$type" in

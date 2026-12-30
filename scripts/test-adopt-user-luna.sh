@@ -10,7 +10,8 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
 unset HIMMEL_CONFIG_DIR
 
-home="$work/home"; mkdir -p "$home/.gemini"
+user_rules() {
+home="$work/user-home"; mkdir -p "$home/.gemini"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
 us="$home/.claude/settings.json"
 [ -f "$us" ] || fail "core/user did not write ~/.claude/settings.json"
@@ -42,7 +43,9 @@ grep -q -- "<!-- BEGIN $MARKER -->" "$home/.codex/AGENTS.md" \
 cmp -s "$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" || fail "Codex working principles differ"
 cmp -s "$home/.claude/CLAUDE.md" "$home/.gemini/GEMINI.md" || fail "Gemini working principles differ"
 echo "ok: personal instructions are opt-in and share four generic principles"
+}
 
+luna_projects() {
 vault="$work/vault"
 HOME="$base_home" bash "$adopt" --profile luna --target "$vault" >/dev/null
 [ -f "$vault/README.md" ] || fail "luna profile did not scaffold the vault (README.md missing)"
@@ -150,6 +153,9 @@ jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))]
   || fail "all/project did not wire the SessionEnd hook into the local file"
 echo "ok: all routes core→--target, vault→--luna-target (no leak); no station key in the shared file, SessionEnd hook local"
 
+}
+
+user_readoption() {
 sed 's/Use judgement on trivial tasks./My personal default./' "$home/.gemini/GEMINI.md" > "$work/personal-gemini"
 cp "$work/personal-gemini" "$home/.gemini/GEMINI.md"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
@@ -216,6 +222,24 @@ jq -e '.hooks.PreToolUse[].hooks[].command | select(test("rtk-hook-guard"))' "$s
 [ "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("auto-approve-safe-bash"))] | length' "$s9b")" = "1" ] \
   || fail "hookpath(nested): expected exactly one auto-approve after re-wire"
 echo "ok: co-located non-himmel hook survives re-wire (hook-object granularity)"
+}
+
+(
+  user_rules
+  user_readoption
+) > "$work/user.log" 2>&1 &
+user_pid=$!
+(
+  export HIMMEL_PROVENANCE_DIR="$work/luna-prov"
+  export CLAUDE_CONFIG_DIR="$work/luna-claude-config"
+  luna_projects
+) > "$work/luna.log" 2>&1 &
+luna_pid=$!
+failed=0
+wait "$user_pid" || failed=1
+wait "$luna_pid" || failed=1
+cat "$work/user.log" "$work/luna.log"
+[ "$failed" -eq 0 ] || exit 1
 
 qbin="$work/qbin"; mkdir -p "$qbin"
 cat > "$qbin/bun" <<'STUB'
