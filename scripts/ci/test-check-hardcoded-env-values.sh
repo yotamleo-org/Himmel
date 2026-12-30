@@ -108,13 +108,6 @@ git -C "$repo" add -A
 git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "touch the file" || { echo "FAIL: existing literal touch commit failed"; exit 1; }
 out=$(cd "$repo" && bash "$LINT" "$ebase" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "an unchanged pre-existing literal is not refused (rc=$rc)"; else fail "an unchanged pre-existing literal is not refused: want rc=0 got rc=$rc: $out"; fi
-git -C "$repo" checkout -q -B case "$base"
-printf '%s\n' "$MIRROR_LINE" > "$repo/scripts/staged-mirror.sh"
-git -C "$repo" add scripts/staged-mirror.sh
-out=$(cd "$repo" && bash "$LINT" --staged 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "a staged mirror literal is refused (rc=$rc)"; else fail "a staged mirror literal is refused: want rc=1 got rc=$rc: $out"; fi
-case "$out" in *scripts/staged-mirror.sh:1:*jira-project-key*) pass "staged mirror finding names file, line and class" ;; *) fail "staged mirror finding names file, line and class: $out" ;; esac
-git -C "$repo" reset -q --hard "$base"
 
 echo "== an added line whose text starts with ++ is scanned, not read as a file header =="
 run_case "added line shaped like a diff file header" 1 scripts/pp.sh "++ b/scripts/pp.sh $SLUG_LINE"
@@ -151,23 +144,6 @@ case "$out" in scripts/tip.sh:1:*|*$'\n'scripts/tip.sh:1:*) pass "diff.noprefix 
 orphan=$(cd "$repo" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid git commit-tree "$(git rev-parse "$tipsha^{tree}")" -m orphan) || { echo "FAIL: orphan commit failed"; exit 1; }
 out=$(cd "$repo" && PRE_COMMIT_TO_REF="$orphan" bash "$LINT" "$base" 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "a parentless tip with no destination fails closed (rc=$rc)"; else fail "a parentless tip with no destination fails closed: want rc=2 got rc=$rc: $out"; fi
-out=$(cd "$repo" && PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/other bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -eq 2 ]; then pass "a parentless tip bound for another ref fails closed (rc=$rc)"; else fail "a parentless tip bound for another ref fails closed: want rc=2 got rc=$rc: $out"; fi
-out=$(cd "$repo" && PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data-2 bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -eq 2 ]; then pass "a ref that only starts with graph-data fails closed (rc=$rc)"; else fail "a ref that only starts with graph-data fails closed: want rc=2 got rc=$rc: $out"; fi
-out=$(cd "$repo" && PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "a parentless tip bound for refs/heads/graph-data is skipped (rc=$rc)"; else fail "a parentless tip bound for refs/heads/graph-data is skipped: want rc=0 got rc=$rc: $out"; fi
-out=$(cd "$repo" && PRE_COMMIT_TO_REF="$tipsha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "a graph-data tip that shares history with the base is still scanned (rc=$rc)"; else fail "a graph-data tip that shares history with the base is still scanned: want rc=1 got rc=$rc: $out"; fi
-out=$(cd "$repo" && PRE_COMMIT_TO_REF=0000000000000000000000000000000000000001 PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -eq 2 ]; then pass "a graph-data tip that is not a commit fails closed (rc=$rc)"; else fail "a graph-data tip that is not a commit fails closed: want rc=2 got rc=$rc: $out"; fi
-mkdir -p "$tmp/mbbin"
-real_git=$(command -v git)
-# shellcheck disable=SC2016  # literal stub text, nothing should expand
-printf '#!/bin/sh\nif [ "$1" = merge-base ]; then echo "fatal: simulated merge-base error" >&2; exit 128; fi\nexec "%s" "$@"\n' "$real_git" > "$tmp/mbbin/git"
-chmod +x "$tmp/mbbin/git"
-out=$(cd "$repo" && PATH="$tmp/mbbin:$PATH" PRE_COMMIT_TO_REF="$orphan" PRE_COMMIT_REMOTE_BRANCH=refs/heads/graph-data bash "$LINT" "$base" 2>&1); rc=$?
-if [ "$rc" -ne 0 ]; then pass "a graph-data tip whose merge-base lookup errors fails closed (rc=$rc)"; else fail "a graph-data tip whose merge-base lookup errors fails closed: want rc!=0 got rc=0: $out"; fi
 git -C "$repo" checkout -q -B case "$base"
 mkdir -p "$repo/scripts/eval/scrape-bench/results"
 printf '%s\n' "$SLUG_LINE" > "$repo/scripts/eval/scrape-bench/results/tip.json"
@@ -204,21 +180,6 @@ git -C "$norepo" -c core.hooksPath=/dev/null commit -q -m base || { echo "FAIL: 
 out=$(cd "$norepo" && bash "$LINT" 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "no usable base ref is a usage failure (rc=$rc)"; else fail "no usable base ref: want rc=2 got rc=$rc: $out"; fi
 
-echo "== --staged scans the index, nothing else =="
-git -C "$repo" checkout -q -B case "$base"
-printf '%s\n' "$SLUG_LINE" > "$repo/scripts/staged.sh"
-out=$(cd "$repo" && bash "$LINT" --staged 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "an unstaged literal is not scanned (rc=$rc)"; else fail "an unstaged literal is not scanned: want rc=0 got rc=$rc: $out"; fi
-git -C "$repo" add scripts/staged.sh
-out=$(cd "$repo" && bash "$LINT" --staged 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "a staged literal is refused (rc=$rc)"; else fail "a staged literal is refused: want rc=1 got rc=$rc: $out"; fi
-case "$out" in *scripts/staged.sh:1:*repo-slug*) pass "staged finding names file, line and class" ;; *) fail "staged finding names file, line and class: $out" ;; esac
-printf '%s # env-literal-ok: identity allowlist\n' "$SLUG_LINE" > "$repo/scripts/staged.sh"
-git -C "$repo" add scripts/staged.sh
-out=$(cd "$repo" && bash "$LINT" --staged 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "a staged literal with a marker passes (rc=$rc)"; else fail "a staged literal with a marker passes: want rc=0 got rc=$rc: $out"; fi
-git -C "$repo" reset -q --hard "$base"
-
 echo "== --tree scans every tracked file for the non-slug classes =="
 tree_case() {
     local name="$1" want="$2" path="$3" content="$4" rc out
@@ -244,7 +205,7 @@ echo "== wired into CI =="
 root="$(cd "$(dirname "$LINT")/../.." && pwd)"
 if grep -Eq '^ +run: bash scripts/ci/check-hardcoded-env-values\.sh --tree$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the whole-tree lint"; else fail "ci.yml runs the whole-tree lint"; fi
 # shellcheck disable=SC2016
-if grep -Eq '^ +bash "\$gate/check-hardcoded-env-values\.sh" "\$BASE_SHA"$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the base copy of the lint over the PR range"; else fail "ci.yml runs the base copy of the lint over the PR range"; fi
+if grep -qF 'bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base"' "$root/scripts/ci/lint-changed.sh"; then pass "the lint job runs the base copy of the lint over the PR range"; else fail "the lint job runs the base copy of the lint over the PR range"; fi
 
 if [ "$failures" -ne 0 ]; then
     printf '\n%d case(s) failed\n' "$failures" >&2

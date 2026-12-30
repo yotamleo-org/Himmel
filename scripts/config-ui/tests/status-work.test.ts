@@ -18,8 +18,8 @@ test("13085: the lines of the database are the order of work, front, behind and 
   const facts = { jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
     db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows } } as unknown as Facts;
   expect(buildStatus(facts, null, NOW).model.order).toStrictEqual({ title: "The order of work", rows: [
-    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
-    { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
+    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "not known" }, { title: "second", keys: [], place: "front", state: "not known" },
+    { title: "after", keys: [], place: "behind", note: "waits for a word", state: "not known" }, { title: "late", keys: [], place: "parked", state: "not known" },
   ] });
   rows.splice(0, rows.length, line("gone", "dropped", 1));
   expect(buildStatus(facts, null, NOW).model.order).toBeNull();
@@ -29,6 +29,11 @@ test("without a list in the database there is no work to show, not an empty list
   expect(workOf([], [], asIs, NOW)).toBeNull();
   expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
   expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+});
+
+test("14116: an order without any copied list still opens the first view", () => {
+  const line: DbRow = { id: "l-1", type: "line", state: "front", owner: "lead", changed: ago(1), body: { what: "first", rank: 1 } };
+  expect(workOf([line], [], asIs, NOW)).not.toBeNull();
 });
 
 test("a list that could not be read carries since when", () => {

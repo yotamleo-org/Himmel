@@ -256,7 +256,6 @@ scripts/lib/test-watch-loop.sh	13
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29
 scripts/lint/test-shell-lint.sh	58
-scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	13
 scripts/luna/test-qmd-reindex.sh	58
 scripts/luna/test-vault-stall-cadence.sh	87

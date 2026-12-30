@@ -28,7 +28,6 @@ marketplace/plugins/obsidian-triage/tests/test-component-scan.sh	regex-class	1
 marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-dossier.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-judge-prep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-list-score-assemble.sh	mktemp	1
@@ -62,9 +61,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	mktemp	2
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	mktemp	4
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	errexit	1
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	errexit	1
@@ -135,8 +131,6 @@ scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
 scripts/cr/test-critic-first-pass.sh	mktemp	1
 scripts/cr/test-critic-panel.sh	mktemp	1
-scripts/cr/test-emit-gate-fail.sh	errexit	1
-scripts/cr/test-emit-gate-fail.sh	mktemp	2
 scripts/cr/test-failure-classify.sh	mktemp	1
 scripts/cr/test-file-deferred-issues.sh	mktemp	1
 scripts/cr/test-impacted-suites.sh	mktemp	1
@@ -438,8 +432,6 @@ scripts/hooks/test-check-oxlint-hardening.sh	mktemp	1
 scripts/hooks/test-check-pr-lane-isolation.sh	mktemp	1
 scripts/hooks/test-check-push-target.sh	errexit	1
 scripts/hooks/test-check-push-target.sh	mktemp	1
-scripts/hooks/test-check-template-himmel-plugins.sh	errexit	1
-scripts/hooks/test-check-template-himmel-plugins.sh	mktemp	1
 scripts/hooks/test-check-update-available.sh	errexit	1
 scripts/hooks/test-check-update-available.sh	mktemp	1
 scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1
@@ -577,8 +569,6 @@ scripts/lib/wire-statusline.sh	mktemp	1
 scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
-scripts/luna/graphmap-cadence.sh	errexit	1
-scripts/luna/graphmap-cadence.sh	gnu-flag	1
 scripts/luna/pipeline-cadence.sh	errexit	1
 scripts/luna/pipeline-cadence.sh	gnu-flag	1
 scripts/luna/qmd-cadence.sh	errexit	1
@@ -591,8 +581,6 @@ scripts/luna/sweep-himmel.sh	errexit	1
 scripts/luna/test-backfill-sessions.sh	mktemp	1
 scripts/luna/test-crystallize-note.sh	mktemp	20
 scripts/luna/test-fetch-health.sh	errexit	1
-scripts/luna/test-graphmap-cadence.sh	errexit	1
-scripts/luna/test-graphmap-cadence.sh	mktemp	1
 scripts/luna/test-pipeline-cadence.sh	errexit	1
 scripts/luna/test-pipeline-cadence.sh	mktemp	1
 scripts/luna/test-qmd-cadence.sh	errexit	1

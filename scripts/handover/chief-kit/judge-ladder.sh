@@ -89,8 +89,8 @@ case "$cmd" in
     case "$3" in trust | non-trust | finding | none) ;; *) echo "judge-ladder: route delta class must be trust, non-trust, finding or none, not '$3'" >&2; exit 2 ;; esac
     case "${4:-}" in *[!0-9a-f]*) echo "judge-ladder: route head must be lowercase hex" >&2; exit 2 ;; esac
     root="$(cd "$(dirname "$0")/../../.." && pwd)"
-    ans="$(node "$root/scripts/lanes/route.mjs" ask --kind judge --phase "$2" --delta-class "$3" --no-lanes 2>&1)" \
-      || { echo "judge-ladder: the router refused a judge ask ($2 $3): $ans" >&2; exit 3; }
+    ans="$(node "$root/scripts/lanes/route.mjs" ask --kind judge --phase "$2" --delta-class "$3" --no-lanes)" \
+      || { echo "judge-ladder: the router refused a judge ask ($2 $3)" >&2; exit 3; }
     shape="$(printf '%s' "$ans" | python3 -I -c 'import json,re,sys
 d = json.load(sys.stdin)
 word = re.compile(r"[A-Za-z0-9._-]+\Z")

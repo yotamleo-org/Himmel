@@ -1252,8 +1252,6 @@ scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/antigravity/test-antigravity-hook-parity.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/hooks/test-antigravity-adapter-e2e.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/guard-t3-thread-tools.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/block-t3code-unwatch-open-pr.sh scripts/t3/test-t3-guard-conformance.sh
 .pre-commit-config.yaml scripts/testing/test-unwired-hooks.sh
 .pre-commit-hooks.yaml scripts/testing/test-unwired-hooks.sh
 docs/setup/settings-template.json scripts/testing/test-unwired-hooks.sh

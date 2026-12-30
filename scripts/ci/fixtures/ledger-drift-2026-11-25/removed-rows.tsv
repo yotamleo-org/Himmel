@@ -34,3 +34,5 @@ scripts/hooks/test-guard-judge-write-scope.sh	8
 scripts/hooks/test-guard-pr-check-literal.sh	97
 scripts/hooks/test-guard-readiness-tools.sh	12
 scripts/hooks/test-guard-worker-context-handoff.sh	77
+scripts/eval/compaction-handoff/test-compaction-ab.sh	20
+scripts/handover/chief-kit/test-critic-policy.sh	11
