@@ -295,11 +295,13 @@ def inventory(by_source):
         for finding in findings:
             identity = (finding['file'], finding['line'], finding['category'])
             if identity not in result:
-                result[identity] = dict(finding, sources=[], ids=set())
+                result[identity] = dict(finding, sources=[], ids={}, bare=False)
             merged = result[identity]
             merged['sources'].append(source)
             if finding.get('id'):
-                merged['ids'].add((source, finding['id']))
+                merged['ids'][source, finding['id']] = finding['severity']
+            else:
+                merged['bare'] = True
             if RANK[finding['severity']] > RANK[merged['severity']]:
                 merged['severity'] = finding['severity']
     for finding in result.values():
@@ -307,24 +309,38 @@ def inventory(by_source):
     return result
 
 old, current = inventory(previous['sources']), inventory(sources)
-new, closed = current.keys() - old.keys(), old.keys() - current.keys()
-# Another finding in the same place, by the id of a scanner that already had one there, is new.
-new |= {k for k in current.keys() & old.keys() if {s for s, _ in current[k]['ids'] - old[k]['ids']} & {s for s, _ in old[k]['ids']}}
-# Code above a finding moves its line: a new row with the scanner's id of a gone row of the same file and rule is that row. What no id proves counts as new.
-gone = {}
-for k in closed:
-    gone.setdefault((k[0], k[2]), []).append(k)
-moved = {}
-for k in sorted(new):
-    was = gone.get((k[0], k[2]), [])
-    fits = [o for o in was if current[k]['ids'] and current[k]['ids'] <= old[o]['ids'] and set(current[k]['sources']) <= set(old[o]['sources'])]
-    if fits:
-        moved[k] = fits[0]
-        was.remove(moved[k])
-new, closed = sorted(new - moved.keys()), sorted(closed - set(moved.values()))
+# Code above a finding moves its line. A scanner's id that left its place and stands elsewhere in the same file under the same rule is that finding.
+# What no id proves counts as new.
+def left(here, there):
+    result = {}
+    for k, f in here.items():
+        for i, severity in f['ids'].items():
+            if k not in there or i not in there[k]['ids']:
+                result.setdefault((k[0], k[2]), {})[i] = severity
+    return result
+
+def all_in(f, ids):
+    return not f['bare'] and f['ids'].keys() <= ids.keys()
+
+gone, arrived = left(old, current), left(current, old)
+new, moved, before = set(), set(), {}
+for k, f in current.items():
+    known = gone.get((k[0], k[2]), {})
+    if k in old:
+        # Another finding in the same place, by the id of a scanner that already had one there, is new.
+        if {s for s, _ in f['ids'].keys() - old[k]['ids'].keys() - known.keys()} & {s for s, _ in old[k]['ids']}:
+            new.add(k)
+    elif all_in(f, known):
+        moved.add(k)
+    else:
+        new.add(k)
+    severities = [known[i] for i in f['ids'] if i in known] + ([old[k]['severity']] if k in old else [])
+    if k not in new:
+        before[k] = max(severities, key=RANK.get)
+closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arrived.get((k[0], k[2]), {})))
+new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
-before = {k: old[k] for k in current.keys() & old.keys()} | {k: old[o] for k, o in moved.items()}
-escalated = [k for k, was in before.items() if k not in new and RANK[current[k]['severity']] >= 3 and RANK[was['severity']] < RANK[current[k]['severity']]]
+escalated = [k for k, was in before.items() if RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']]]
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'

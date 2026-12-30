@@ -298,6 +298,33 @@ class Audit(unittest.TestCase):
         self.assertIn('Moved: 0', self.report())
         self.assertIn('<code>14</code>', self.report())
 
+    # Two scanners report a line; one finding moves with its id, and an unrelated one without an id stands where it lands.
+    def test_moved_beside_new_without_id(self):
+        def second(line):
+            with (self.exports / 'arnica.csv').open('w', newline='') as f:
+                csv.writer(f).writerows([['Severity', 'Status', 'Asset', 'File', 'Start_Line', 'Type'],
+                                         ['High', 'Open', 'example/project', 'src/a.js', line, 'javascript/reDOS']])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        second(9)
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
+        second(14)
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.assertEqual(self.alerts(), 2)
+
+    # A finding that moves onto the line of another one, or away from it, is no new finding.
+    def test_moved_onto_and_off_another(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0', self.report())
+        self.scan(12, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 20, 'error'))
+        self.run_once()
+        self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
+        self.assertEqual(self.alerts(), 1)
+
     # A moved row that became worse still alerts.
     def test_moved_line_promoted(self):
         self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
