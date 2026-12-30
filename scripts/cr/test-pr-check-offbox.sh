@@ -2299,6 +2299,7 @@ case_guest_limit() {
     check "guest-limit: the machine is clean" clean_machine "$M1"
     jobs_are ok red long
     ask google
+    check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
     check "guest-limit: a cut set of suites: the finished one passes" says ok pass 0
     check "guest-limit: a cut set of suites: the failed one is red" says red red 7
     check "guest-limit: a cut set of suites: the unfinished one has no result" says long cut - "not finished before the limit"

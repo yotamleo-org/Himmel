@@ -165,11 +165,11 @@ choose_tests() {
         env -u PICK_TABLE PICK_TREE="$tip" bash "$pick" < "$tmp/changed" > "$tmp/picked" 2> "$tmp/untested" &&
         git ls-tree -r --full-tree --name-only "$tip" > "$tmp/tree" &&
         git show "$tip:scripts/ci/suite-durations.tsv" > "$tmp/durations" || return 1
-    awk -F '\t' -v jobs="$tmp/jobs" -v rest="$tmp/rest" '
+    awk -F '\t' -v jobs="$tmp/jobs" -v rest="$tmp/rest" -v long_when_rented=scripts/vm/boat/test-boat-run.sh '
         function stem(p) { sub(/.*\//, "", p); sub(/\.(test|spec)\..*/, "", p); sub(/\.[^.]*$/, "", p); return p }
         function job(name) { if (!done[name]++) print (name ~ /\.sh$/ ? "shell" : "js") "\t" name > jobs }
         FILENAME == ARGV[1] { named[stem($0)]; changed[$0]; next }
-        FILENAME == ARGV[2] { if ($2 > 90 && !($1 in changed)) long[$1]; next }
+        FILENAME == ARGV[2] { if (($2 > 90 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
         FILENAME == ARGV[3] {
             if ($1 in long) print $1 " (long)" > rest
             else if ($1 ~ /^package:/) package[substr($1, 9) "/"]
