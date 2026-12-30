@@ -310,7 +310,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { branches: readBranches(o.env), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {

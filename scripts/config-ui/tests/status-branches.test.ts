@@ -52,7 +52,7 @@ test("every unmerged branch is listed, those without an owner on top and the old
     ["No owner: 7", "docs/old-note", "feat/proj-3-repeat", "fix/proj-4-escape", "feat/proj-5-import", "fix/proj-6-mail", "feat/proj-9-week", "feat/proj-11-speed"],
     ["With an owner: 3", "feat/proj-1-month", "fix/proj-7-print", "proj-2-review"],
   ]);
-  expect(row(el, "proj-2-review")).toMatch(/PR #12With thread-reviewWaiting since .*, 1 dayNext: not known$/);
+  expect(row(el, "proj-2-review")).toMatch(/PR #12With thread-reviewWaiting since .*, 25 hoursNext: not known$/);
   expect(row(el, "feat/proj-1-month")).toContain("With thread-monthWaiting since");
   expect(row(el, "fix/proj-7-print")).toContain("With the independent reviewer (judge)");
   expect(el.textContent).not.toContain("already-on-main");
