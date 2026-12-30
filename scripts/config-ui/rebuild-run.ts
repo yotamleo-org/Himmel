@@ -11,6 +11,6 @@ const record = (rc: number | null, failed: boolean) => {
 record(null, false);
 if (process.exitCode) process.exit();
 process.stdout.write("started\n");
-const rc = spawnSync(argv[0], argv.slice(1), { stdio: "ignore" }).status;
+const rc = spawnSync(argv[0], argv.slice(1), { stdio: "ignore", env: { ...process.env, HIMMEL_RS_OWN_GROUP: String(process.pid) } }).status;
 record(rc, rc !== 0);
 process.exitCode ||= rc ?? 1;

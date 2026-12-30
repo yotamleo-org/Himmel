@@ -4280,11 +4280,13 @@ _rs_busy() {
 }
 
 _rs_hold_write_lock() {
-    local lock mine seen pid="" pgid="" rc=1
+    local lock mine seen own pid="" pgid="" rc=1
     lock="$(_rs_state_dir)/config-ui/write.lock"
     mine="$lock.$$.tmp"
     mkdir -p "${lock%/*}" || return 1
-    printf '%s rebuild-stale-%s %s\n' "$$" "$$" "$(ps -o pgid= -p "$$" 2>/dev/null | tr -cd '0-9')" > "$mine" || return 1
+    own=$(ps -o pgid= -p "$$" 2>/dev/null | tr -cd '0-9')
+    [ "$own" = "$$" ] || [ "$own" = "${HIMMEL_RS_OWN_GROUP:-}" ] || own=""
+    printf '%s rebuild-stale-%s %s\n' "$$" "$$" "$own" > "$mine" || return 1
     if ln "$mine" "$lock" 2>/dev/null; then
         rc=0
     elif seen=$(cat "$lock" 2>/dev/null); then
