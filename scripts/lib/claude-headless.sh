@@ -462,7 +462,7 @@ if [ -n "${ROW:-}" ] && [ -f "$ROW" ]; then
 fi
 # shellcheck disable=SC1091,SC2031  # SC2031: ${!PREFIX*} parses as an empty-named var
 ( cd "$CWD" && { . "$REPO_ROOT/scripts/lib/native-auth-pin.sh" || exit 1; native_auth_pin_env
-  _l="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+  native_auth_pin_left; _l=$NATIVE_AUTH_PIN_LEFT
   if [[ -n $_l && ${NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK-} = 1 && -r /proc/net/dev && ${ANTHROPIC_BASE_URL-} != *@* ]] &&
      [[ ${ANTHROPIC_BASE_URL-} == http://127.0.0.1 || ${ANTHROPIC_BASE_URL-} == http://127.0.0.1[:/]* ||
         ${ANTHROPIC_BASE_URL-} == http://localhost || ${ANTHROPIC_BASE_URL-} == http://localhost[:/]* ]]; then

@@ -3,10 +3,35 @@
 # Source it and call its entry points wherever a cadence launches claude
 # in print mode, so a launch is never silently proxied off native auth.
 
+native_auth_pin_guest_files() {
+  NATIVE_AUTH_PIN_GUEST_ID=/etc/instabox/identity
+  NATIVE_AUTH_PIN_GUEST_ENV=/run/instabox/secrets/env
+}
+
+native_auth_pin_guest_key() {
+  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV _body _nl=$'\n'
+  native_auth_pin_guest_files
+  [[ ${ANTHROPIC_BASE_URL-} == "https://openrouter.ai/api" &&
+     ${ANTHROPIC_AUTH_TOKEN-} == ibsec_* && ${ANTHROPIC_AUTH_TOKEN-} != *[!A-Za-z0-9_-]* &&
+     -f $NATIVE_AUTH_PIN_GUEST_ID && -r $NATIVE_AUTH_PIN_GUEST_ENV ]] &&
+    _body=$_nl$(<"$NATIVE_AUTH_PIN_GUEST_ENV")$_nl && _body=${_body//[\'\"]/} &&
+    [[ $_body == *"${_nl}export OPENROUTER_TEST_API_KEY=${ANTHROPIC_AUTH_TOKEN-}${_nl}"* ]]
+}
+
+native_auth_pin_left() {
+  local _name _guest=0
+  NATIVE_AUTH_PIN_LEFT="${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+  native_auth_pin_guest_key && _guest=1
+  for _name in "${!ANTHROPIC_@}"; do
+    [[ $_guest == 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] || NATIVE_AUTH_PIN_LEFT+=$_name
+  done
+}
+
 native_auth_pin_env() {
   unset -f unset 2>/dev/null
-  local IFS=$'\n' _name _failed _keep_mock _nd _line _n _nonlo _sawlo
-  _failed=0 _keep_mock=0 _n=0 _nonlo=0 _sawlo=0
+  local IFS=$'\n' _name _failed _keep_mock _keep_guest _nd _line _n _nonlo _sawlo
+  _failed=0 _keep_mock=0 _keep_guest=0 _n=0 _nonlo=0 _sawlo=0
+  native_auth_pin_guest_key && _keep_guest=1
   if [[ "${NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK:-}" = 1 && -r /proc/net/dev ]]; then
     _nd=$(</proc/net/dev) || { _nd=; _nonlo=1; }
     for _line in $_nd; do
@@ -33,6 +58,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
+    [[ $_keep_guest = 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] && continue
     unset "$_name" || _failed=1
   done
   _name=_name
@@ -45,6 +71,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
+    [[ $_keep_guest = 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] && continue
     _failed=1
   done
   [[ $_failed = 0 ]]
