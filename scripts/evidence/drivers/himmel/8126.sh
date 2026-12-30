@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # verify: fix
 # evidence: the installer gives Codex's search-server entry a helper program that hands Codex the sign-in from the token file when it connects, with no variable set; with no token file the installer and the doctor say Codex cannot sign in
 # mutate: scripts/codex/install-himmel-codex.sh::set_qmd_helper "$command"

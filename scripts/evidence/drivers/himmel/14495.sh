@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: with a stub in place of Codex, a changed hook file at an unchanged plugin number is in Codex's copy after one run of the installer.
 # verify: fix
 # not-shown: a real Codex
