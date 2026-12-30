@@ -4,8 +4,8 @@
 #
 # Three run classes get DISJOINT groups: a newer push to a PR cancels that
 # PR's superseded run (one group per PR number, so two PRs never touch each
-# other); the first attempts of the push runs on main share one group, so one
-# runs and the newest merge waits; every cron / dispatch run and every re-run
+# other); the first attempts of the runs on main share one group, so one
+# runs and the newest waits; a run on another ref and every re-run
 # keeps a unique per-run group. Only a PR run is cancelled in progress.
 # Pure text assertions over
 # the workflow file (trailing YAML comments stripped, so a comment cannot satisfy
@@ -37,8 +37,8 @@ case "$group" in
   *) bad "pull_request runs are not grouped per PR number; group='$group'" ;;
 esac
 case "$group" in
-  *"github.event_name == 'push' && github.run_attempt == 1 && 'main-push'"*) ok "first attempts of push runs share one group" ;;
-  *) bad "push runs are not grouped as main-push; group='$group'" ;;
+  *"github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main'"*) ok "first attempts of the runs on main share one group" ;;
+  *) bad "runs on main are not grouped as main; group='$group'" ;;
 esac
 case "$group" in
   *"|| github.run_id"*) ok "other runs fall back to a unique group (run_id)" ;;
@@ -48,13 +48,6 @@ if [ "$cancel" = "\${{ github.event_name == 'pull_request' }}" ]; then
   ok "cancel-in-progress is scoped to pull_request only (sweeps are never cancelled)"
 else
   bad "cancel-in-progress is not scoped to pull_request only; got '$cancel'"
-fi
-
-push_trigger="$(awk '/^on:/ {f=1; next} f && /^[^ #]/ {f=0} f' "$CI_YML" | awk '$0 == "  push:" {f=1; next} f && /^  [^ #]/ {f=0} f' | grep -v '^[[:space:]]*#')"
-if [ "$push_trigger" = "    branches: [main]" ]; then
-  ok "ci.yml runs on a push to main only"
-else
-  bad "ci.yml push: trigger is not limited to branches: [main]; got '$push_trigger'"
 fi
 
 bun_group="$(sed -n 's/^      group:[[:space:]]*\(bun-suites-.*\)$/\1/p' "$CI_YML")"
@@ -81,15 +74,11 @@ runs = {
     "pr5-a":    ctx("pull_request", 1001, ref="refs/pull/5/merge", pr=5),
     "pr5-b":    ctx("pull_request", 1002, ref="refs/pull/5/merge", pr=5),
     "pr6":      ctx("pull_request", 1003, ref="refs/pull/6/merge", pr=6),
-    "main-a":   ctx("schedule", 1004, ref="refs/heads/main"),
-    "main-b":   ctx("schedule", 1005, ref="refs/heads/main"),
-    "nightly":  ctx("schedule", 5, ref="refs/heads/main"),
-    "dispatch": ctx("workflow_dispatch", 1006, ref="refs/heads/main"),
-    "dispatch-b": ctx("workflow_dispatch", 1009, ref="refs/heads/main"),
-    "push-a":   ctx("push", 1007, ref="refs/heads/main"),
-    "push-b":   ctx("push", 1008, ref="refs/heads/main"),
-    "rerun":    ctx("push", 1007, ref="refs/heads/main", attempt=2),
-    "sweep-re": ctx("schedule", 1004, ref="refs/heads/main", attempt=2),
+    "main-a":   ctx("workflow_dispatch", 1006, ref="refs/heads/main"),
+    "main-b":   ctx("workflow_dispatch", 1009, ref="refs/heads/main"),
+    "rerun":    ctx("workflow_dispatch", 1006, ref="refs/heads/main", attempt=2),
+    "ref-a":    ctx("workflow_dispatch", 1010, ref="refs/heads/release/x"),
+    "ref-b":    ctx("workflow_dispatch", 1011, ref="refs/heads/release/x"),
 }
 try:
     g = {k: evaluate(group, c) for k, c in runs.items()}
@@ -102,27 +91,22 @@ except Exception as e:  # a group that does not evaluate cannot be disjoint
 errs = []
 if b["pr5-a"] != b["pr5-b"] or b["pr5-a"] == b["pr6"]:
     errs.append("bun-suites: the runs of one PR do not have one group of their own")
-others = ("push-a", "push-b", "main-a", "main-b", "nightly", "dispatch", "dispatch-b")
+others = ("main-a", "main-b", "ref-a", "ref-b")
 if len({b[k] for k in others}) != len(others):
     errs.append("bun-suites: two runs that are no PR share a group, so a waiting job gets cancelled")
 if g["pr5-a"] != g["pr5-b"]: errs.append("two runs of one PR do not share a group")
 if g["pr5-a"] == g["pr6"]: errs.append("two PRs share a group")
-if g["main-a"] == g["main-b"]: errs.append("two main cron runs share a group (one would queue behind the other)")
-if len({g["nightly"], g["dispatch"], g["pr5-a"], g["pr6"], g["main-a"], g["main-b"]}) != 6:
-    errs.append("a cron / dispatch group collides with another class")
-if g["push-a"] != g["push-b"]: errs.append("two push runs on main do not share a group")
-if len({g[k] for k in ("push-a", "rerun", "pr5-a", "pr6", "main-a", "main-b", "nightly", "dispatch")}) != 8:
-    errs.append("the push group or a re-run collides with another class")
-for k in ("push-a", "push-b", "rerun"):
+if g["main-a"] != g["main-b"]: errs.append("two runs on main do not share a group")
+if len({g[k] for k in ("main-a", "rerun", "ref-a", "ref-b", "pr5-a", "pr6")}) != 6:
+    errs.append("the group of main, a re-run, another ref or a PR collides with another class")
+for k in ("main-a", "main-b", "rerun", "ref-a", "ref-b"):
     if c[k] != "False": errs.append(f"{k} cancels in progress (got {c[k]})")
 for k in ("pr5-a", "pr6"):
     if c[k] != "True": errs.append(f"{k} does not cancel in progress (got {c[k]})")
-for k in ("main-a", "main-b", "nightly", "dispatch"):
-    if c[k] != "False": errs.append(f"{k} cancels in progress (got {c[k]})")
 if errs:
     print("FAIL - " + "; ".join(errs) + f"; groups={g}")
     sys.exit(1)
-print(f"ok - PR / push / main-cron / nightly+dispatch groups are disjoint; only PRs cancel in progress; groups={g}")
+print(f"ok - the groups of a PR, main, another ref and a re-run are disjoint; only PRs cancel in progress; groups={g}")
 PY
 then :; else bad "resolved-group disjointness check failed (see output above)"; fi
 
@@ -131,16 +115,13 @@ if python3 -c 'import yaml' >/dev/null 2>&1; then
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 c = d.get("concurrency") or {}
-on = d.get("on", d.get(True)) or {}
 print(c.get("group"))
 print(c.get("cancel-in-progress"))
-print("push" in on)
 PY
 )"
-  want="ci-\${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.run_id }}
-\${{ github.event_name == 'pull_request' }}
-True"
-  if [ "$parsed" = "$want" ]; then ok "parsed YAML: group, cancel-in-progress match and there is a push trigger"
+  want="ci-\${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main' || github.run_id }}
+\${{ github.event_name == 'pull_request' }}"
+  if [ "$parsed" = "$want" ]; then ok "parsed YAML: group and cancel-in-progress match"
   else bad "parsed YAML mismatch; got: $parsed"; fi
 else
   echo "skip - PyYAML not importable; parsed-YAML assertion not run"
@@ -156,8 +137,8 @@ else
   bad "plan's first step is not actions/checkout; first step: $(tr '\n' ' ' <<< "$first_step")"
 fi
 case "$plan_job" in
-  *$'\n    if:'*) bad "plan job is conditional again, so cron and dispatch runs get no shard plan" ;;
-  *) ok "plan job runs on every event, so cron and dispatch runs get the shard plan" ;;
+  *$'\n    if:'*) bad "plan job is conditional again, so a dispatched run gets no shard plan" ;;
+  *) ok "plan job runs on every event, so a dispatched run gets the shard plan" ;;
 esac
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
