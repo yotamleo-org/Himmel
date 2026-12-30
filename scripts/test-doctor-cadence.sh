@@ -376,7 +376,22 @@ done
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C80-overlap"; run_cad
 : > "$STUB_WHERE"
+mkdir -p "$P/scripts/audits"
+export AUDITS="$W/audits.log" RUN_LOCK="$STATE/.run-lock"; : > "$AUDITS"
+cat > "$P/scripts/audits/nightly.py" <<'PY'
+import fcntl, os
+with open(os.environ["RUN_LOCK"], "a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = "free"
+    except BlockingIOError:
+        state = "held"
+with open(os.environ["AUDITS"], "a") as out:
+    out.write(state + "\n")
+PY
 export STUB_GATE="$W/doctor.release"
+ln -s "$(command -v python3)" "$W/no-flock-bin/python3"
+ln -s "$(command -v nice)" "$W/no-flock-bin/nice"
 PATH="$W/no-flock-bin" run_cad & first_pid=$!
 i=0
 while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
@@ -384,10 +399,13 @@ while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); d
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} bash "$P/scripts/doctor-cadence.sh" run >/dev/null 2>&1; overlap_rc=$?
 check "overlapping cadence exits cleanly" 0 "$overlap_rc"
 check "overlapping cadence does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
+check "overlapping cadence does not start a second daily audit" 0 "$(wc -l < "$AUDITS" | tr -d ' ')"
 PATH="$W/no-flock-bin" run_cad; check "Perl flock fallback exits cleanly on overlap" 0 $?
 check "Perl flock fallback does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 touch "$STUB_GATE"
 wait "$first_pid"; check "first concurrent cadence completes" 0 $?
+check "the daily audit runs under the run lock" "held" "$(cat "$AUDITS")"
+rm -rf "$P/scripts/audits"
 unset STUB_GATE
 check "overlapping cadence files one persisting WARN ticket" 1 "$(jira_n create)"
 : > "$STUB_WHERE"

@@ -2613,6 +2613,24 @@ out=$( HOME="$SALHOME" GRAPHIFY_MAP_BIN="$BIN/graphify" bash "$SCRIPT" \
   && pass "T43d corpus with no salus signal still proceeds" \
   || fail "T43d clean corpus was falsely classified as salus (rc=$rc): $out"
 
+LEFTCORPUS="$WS/left-corpus"; LEFTMAPS="$WS/left-maps"; LEFTBIN="$WS/left-bin"; LEFTLOG="$WS/left-files.log"
+mkdir -p "$LEFTCORPUS/inner" "$LEFTMAPS" "$LEFTBIN"
+printf 'ordinary note\n' > "$LEFTCORPUS/note.md"; printf 'other note\n' > "$LEFTCORPUS/inner/other.md"; : > "$LEFTCORPUS/inner/.salus"
+cat > "$LEFTBIN/graphify" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do [ ! -d "\$a" ] || (cd "\$a" && find . -name note.md -o -name other.md) >> "$LEFTLOG"; done
+exec "$BIN/graphify" "\$@"
+STUB
+chmod +x "$LEFTBIN/graphify"
+out=$( HOME="$SALHOME" GRAPHIFY_MAP_BIN="$LEFTBIN/graphify" bash "$SCRIPT" \
+  --name left --corpus-root "$LEFTCORPUS" --backend claude \
+  --maps-dir "$LEFTMAPS" --title Left --slug left-map 2>&1 ); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(sort -u "$LEFTLOG")" = ./note.md ] && grep -q 'left out 1 file(s)' <<< "$out"; then
+  pass "14275 a marked folder below the corpus is not copied, and one line says so"
+else
+  fail "14275 (rc=$rc): $out files=$(sort -u "$LEFTLOG" 2>&1)"
+fi
+
 UNREADABLEHOME="$WS/unreadable-phi-home"; mkdir -p "$UNREADABLEHOME/.config/claude-glm/phi-roots"; pub_home "$UNREADABLEHOME"
 UNREADABLECALLS="$WS/unreadable-phi-calls.log"; : > "$UNREADABLECALLS"
 out=$( HOME="$UNREADABLEHOME" GRAPHIFY_CALL_LOG="$UNREADABLECALLS" \
