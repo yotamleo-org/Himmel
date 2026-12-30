@@ -746,7 +746,7 @@ disk_sweep() {
                     disk_entry "$k"
                 done
                 ;;
-            run.*|quiet-run-*) disk_entry "$e" ;;
+            run.*|quiet-run-*.log) disk_entry "$e" ;;
             impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
             fast-local|tree-logs)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
