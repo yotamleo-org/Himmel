@@ -336,3 +336,28 @@ test('T20 a deleted branch whose head is on the second computer main closes as m
   s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
   assert.equal(s.branch('later', '--host', 'other', '--state', 'gone').body.end, 'merged');
 });
+
+test('T20 a kept pass writes nothing before the first fill and keeps rows after it', () => {
+  const s = sandbox();
+  s.work('a');
+  const before = s.events();
+  assert.match(s.pass('--kept').stdout, /: 0 events/);
+  assert.equal(s.events(), before);
+  s.pass();
+  s.work('b');
+  s.pass('--kept');
+  assert.equal(s.branch('b').state, 'underway');
+});
+
+test('T21 waits names what each unmerged branch waits for, ownerless first, and a step moves it on', () => {
+  const s = sandbox();
+  const head = s.work('feat/proj-8-thing');
+  s.pass();
+  const due = () => { const r = s.tree('waits', '--json'); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['build', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'mine', dir, 'feat/proj-8-thing');
+  fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
+  s.pass();
+  assert.deepEqual(due().map((w) => [w.name, w.who]), [['feat/proj-8-thing', ''], ['mine', 'thread-a']]);
+});
