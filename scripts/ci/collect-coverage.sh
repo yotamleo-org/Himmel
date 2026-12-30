@@ -12,6 +12,7 @@ cat "$out/core.out" "$out/controlplane.out" > "$out/go.out" || exit 1
 
 node --test --experimental-test-coverage --test-reporter=lcov \
   --test-reporter-destination="$out/node.info" \
+  --test-reporter=spec --test-reporter-destination=stdout \
   scripts/lessons/tests/*.test.mjs scripts/where-are-we/tests/*.test.mjs || exit 1
 
 bun test --coverage --coverage-reporter=lcov --coverage-dir="$out/bun" \
