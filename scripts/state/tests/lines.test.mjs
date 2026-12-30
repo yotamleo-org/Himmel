@@ -144,7 +144,7 @@ test('the dispatcher ranks and holds by the lines only while the database owns t
   const lists = path.join(s.root, 'lists'), mirror = path.join(s.root, 'mirror'), repo = path.join(s.root, 'git');
   for (const dir of [lists, mirror, repo]) fs.mkdirSync(dir, { mode: 0o700 });
   for (const n of [1, 2]) {
-    fs.writeFileSync(path.join(mirror, `PROJ-${n}.md`), `---\nkey: "PROJ-${n}"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# PROJ-${n}: invented\n\n## Description\n\nEdit f${n}.txt.\n`);
+    fs.writeFileSync(path.join(mirror, `PROJ-${n}.md`), `---\nkey: "PROJ-${n}"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# PROJ-${n}: invented\n\n## Description\n\nEdit f${n}.txt.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n`);
   }
   const git = (...args) => assert.equal(spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env: s.env }).status, 0);
   git('init', '-q', '-b', 'main');

@@ -61,7 +61,7 @@ node scripts/state/himmel-state.mjs enable >/dev/null || fail "no second state d
 m="$w/mirror" lists="$w/lists"
 mkdir "$m" "$lists" "$w/git" || fail "no scratch directory"
 for key in DEMO-1 DEMO-2 DEMO-3; do
-    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: invented\n\n## Description\n\nEdit %s.txt.\n' "$key" "$key" "$key" >"$m/$key.md"
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: invented\n\n## Description\n\nEdit %s.txt.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' "$key" "$key" "$key" >"$m/$key.md"
 done
 git -C "$w/git" init -q -b main || fail "no fixture main"
 git -C "$w/git" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init || fail "no fixture main"
