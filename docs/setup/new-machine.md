@@ -155,6 +155,9 @@ These steps set up a machine for working on himmel itself: the clone gets the
 contributor checks, and himmel is installed into one project of yours. If you only
 want to protect a project, follow [Getting started](../getting-started.md) instead.
 
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
+
 The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
 ```bash
@@ -331,6 +334,9 @@ you from a bare Mac to a green `himmelctl status`. Intel Macs are not supported.
 These steps set up a Mac for working on himmel itself: the clone gets the
 contributor checks, and himmel is installed into one project of yours. If you only
 want to protect a project, follow [Getting started](../getting-started.md) instead.
+
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
 
 **Step 1. Install Homebrew.** Its installer also installs the Xcode command line tools.
 

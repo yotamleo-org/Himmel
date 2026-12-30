@@ -40,6 +40,9 @@ machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
 project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
 must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
 
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
+
 **On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
 and `bun` if you want them. A new Mac leaves three things for you to do:
 

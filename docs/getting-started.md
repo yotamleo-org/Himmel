@@ -41,6 +41,9 @@ You need git, node with npm, jq, python3 and Claude Code. The installer
 checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
 and installs nothing, if Claude Code is missing and Codex is not there.
 
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
+
 On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
 ```bash

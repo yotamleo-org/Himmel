@@ -192,6 +192,8 @@ do [step 1 of Getting started](docs/getting-started.md#1-install-the-tools) firs
 Homebrew's tools and puts `claude` on your `PATH`. If you have never used git on this
 computer, set your name and email as
 [step 3](docs/getting-started.md#3-make-a-spare-project-and-name-the-folder-you-are-in) shows.
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
 
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
