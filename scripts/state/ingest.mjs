@@ -517,6 +517,47 @@ export function rebaseStatusLog(db, reason) {
   return out;
 }
 
+const VC = { actor: 'himmel-state', actor_role: 'system', trust: 'system', kind: 'version.count' };
+const feedKey = (at) => `version-count:feed:${at.slice(0, 13)}`;
+
+export function versionCountDue(db) {
+  return db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value === '1'
+    && !db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(feedKey(now()));
+}
+
+function appendVersionCounts(db, root, events) {
+  for (const t0 = Date.now(); lockIngest(root) !== 'ok';) {
+    if (Date.now() - t0 >= 30000) throw new StateDbError('busy', 'an ingest is running; no version count was written');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  return transact(db, (tx) => {
+    if (tx.get("SELECT value FROM meta WHERE key='enabled'")?.value !== '1') throw new StateDbError('disabled', 'state is disabled');
+    for (const e of events) tx.append(e);
+  }, { lifecycle: true }).ids.length;
+}
+
+export function recordVersionCount(db, root, { version, ...counts }) {
+  const at = now();
+  return appendVersionCounts(db, root, [{ ...VC, subject: version, source: 'jira-mirror', source_key: feedKey(at), body: { version, at, ...counts } }]);
+}
+
+const TREND_ROW = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?)(?:Z|\+00:?00)?\t(\d+)\t(\d+)\t(\d+)$/;
+
+export function importVersionCounts(db, root, version, text) {
+  const events = [], seen = new Map();
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line || (i === 0 && line === 'at_utc\tcame_in\tdone\topen')) continue;
+    const m = TREND_ROW.exec(line);
+    const ms = m ? Date.parse(`${m[1]}T${m[2]}Z`) : NaN;
+    if (!Number.isFinite(ms) || !iso(ms).startsWith(m[1])) throw new StateDbError('bad-body', `line ${i + 1} of the trend file is not a time and three counts; nothing was imported`);
+    const at = iso(ms), [came_in, done, open] = m.slice(3).map(Number);
+    const row = `${at}:${came_in}:${done}:${open}`, nth = (seen.get(row) ?? 0) + 1;
+    seen.set(row, nth);
+    events.push({ ...VC, subject: version, source: 'trend-file', source_key: `version-count:trend-file:${version}:${row}:${nth}`, body: { version, at, came_in, done, open } });
+  }
+  return { lines: events.length, added: appendVersionCounts(db, root, events) };
+}
+
 function ensureSnapDir(rootDir) {
   const d = path.join(rootDir, 'snap');
   if (!isDir(d)) throw new StateDbError('containment', 'snap/ is missing');
