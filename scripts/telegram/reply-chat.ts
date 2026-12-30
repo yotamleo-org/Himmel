@@ -90,7 +90,8 @@ export async function dispatchChiefInbox(d: ReplyChatDeps, msg: ReplyChatMsg): P
   if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent."); return; }
   const sent = withScreenedText(msg, screen);
   const route = classify(sent.text);
-  if (route.kind === "consoles") await routeToConsole(d.root, sent, route, reply);
+  if (route.kind === "removed") await say(`⚠️ ${route.verb} was removed — nothing was sent. Write to the chief: /chief <words>.`);
+  else if (route.kind === "consoles") await routeToConsole(d.root, sent, route, reply);
   else if (route.kind === "console") await routeToConsole(d.root, sent, { ...route, text: mediaLine(sent, route.text) }, reply);
   else await toRepliedOrDefault(d, { ...sent, text: mediaLine(sent, sent.text) }, reply);
   await sayRedacted(say, screen);

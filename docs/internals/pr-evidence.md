@@ -40,7 +40,7 @@ A driver is one bash file at `scripts/evidence/drivers/<project>/<number>.sh`, c
 
 A driver must not ask the station's key store when somebody runs it directly. One that starts the config page puts `NODE_ENV: "test"` in the server's environment. Any other driver that needs it writes the line `export HIMMEL_SECRETS_KEYRING=off`, the only line that names a key store and passes the driver scan. `scripts/evidence/test-driver-key-store.sh` counts the calls of every driver that uses the config page's code.
 
-The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
+The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure. The refusal is followed by `record: claim line read: <the last line>`, taken from the scanned and cleaned transcript; `record-on-boat.sh` passes both lines on.
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 

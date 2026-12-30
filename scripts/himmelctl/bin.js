@@ -3602,7 +3602,7 @@ async function cmdInstall(args) {
     const isNewAdopter = !fs.existsSync(cachePath());
     if (answers.channel === undefined) {
       if (isNewAdopter) {
-        answers.channel = 'stable';
+        answers.channel = 'pre';
       } else {
         try {
           const prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));

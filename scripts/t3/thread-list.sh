@@ -656,7 +656,7 @@ def server_runs(userdata):
 
 
 def record(con, tid):
-    row = con.execute("SELECT payload_json FROM orchestration_v2_projection_threads "
+    row = con.execute("SELECT payload_json, project_id FROM orchestration_v2_projection_threads "
                       "WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL", (tid,)).fetchone()
     if row is None:
         return []
@@ -668,7 +668,9 @@ def record(con, tid):
                    if s != "queued" and not (s == "cancelled" and started is None)), None)
     out = {"threadId": tid, "launchedFrom": (thread.get("launchedFrom") or {}).get("threadId"),
            "turnRan": any(started is not None and s in ACTIVE + ("waiting", "completed") for s, started in runs),
-           "queued": any(s == "queued" for s, _ in runs)}
+           "queued": any(s == "queued" for s, _ in runs),
+           "projectId": row[1],
+           "createdBy": thread.get("createdBy"), "creationSource": thread.get("creationSource")}
     if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
         out["settled"] = thread["settledOverride"] == "settled"
     out["closed"] = is_closed(thread)
