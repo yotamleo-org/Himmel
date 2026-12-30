@@ -3076,16 +3076,17 @@ _done_check() {
 }
 
 _take_back_reopen() {
-    local title key common root text tmp
+    local title key common repo_root text tmp
     JIRA_AUTO_TRANSITION_RESULT="take-back reopen=skipped"
     title=$("$GH_READ_BIN" pr view "$TAKE_BACK" --repo "$1" --json title -q .title) || title=""
     key=""
     ! declare -F ticket_key_from_title >/dev/null || key=$(ticket_key_from_title "$title") || key=""
-    common=$(git rev-parse --git-common-dir) && root=$(cd "$(dirname "$common")" && pwd) || root=""
-    if [ -n "$key" ] && [ -f "$root/scripts/jira/dist/index.js" ] && tmp=$(mktemp -t take-back-jira.XXXXXX); then
+    common=$(git rev-parse --git-common-dir) && repo_root=$(cd "$(dirname "$common")" && pwd) || repo_root=""
+    if [ -n "$key" ] && [ -f "$repo_root/scripts/jira/dist/index.js" ] && tmp=$(mktemp -t take-back-jira.XXXXXX); then
         text="PR #$TAKE_BACK was taken back from main by PR #$2. The change comes in again, repaired, as a new pull request."
         printf '%s\n' "$text" > "$tmp"
-        if (cd "$root" && node scripts/jira/dist/index.js transition "$key" "To Do" && node scripts/jira/dist/index.js comment "$key" --comment-file "$tmp") >/dev/null 2>&1; then
+        if (cd "$repo_root" && node scripts/jira/dist/index.js transition "$key" "To Do") >/dev/null 2>&1 \
+            && (cd "$repo_root" && node scripts/jira/dist/index.js comment "$key" --comment-file "$tmp") >/dev/null 2>&1; then
             JIRA_AUTO_TRANSITION_RESULT="take-back reopen=$key"
         fi
         rm -f "$tmp"
