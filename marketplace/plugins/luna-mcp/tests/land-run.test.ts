@@ -309,15 +309,15 @@ describe("yes", () => {
   it("shows the difference as lines and escapes what cannot be seen", async (t) => {
     const base = FULL.replace("line 0090", "line \u001b[2J\r\tend");
     const r = await rig(t, { "a.md": base });
-    const q = await change(r, base, big(base).replace("\tend", "\u200b\u200f\tend"));
+    const q = await change(r, base, big(base).replace("\tend", "\u200b\u200f\ufe0f\u{e0141}\u3164\tend"));
     await r.run();
     assert.equal(await r.state(q), "held", (await r.reason(q)) ?? "");
     const { text } = await r.show(q);
     const lines = text.split("\n");
     assert.ok(lines.includes(`-line 0000 ${"x".repeat(90)}`), text);
-    assert.ok(lines.includes(`+line \\u{1b}[2J\\u{d}\\u{200b}\\u{200f}\tend ${"x".repeat(90)}`), text);
+    assert.ok(lines.includes(`+line \\u{1b}[2J\\u{d}\\u{200b}\\u{200f}\\u{fe0f}\\u{e0141}\\u{3164}\tend ${"x".repeat(90)}`), text);
     assert.ok(!text.includes("\\u{a}") && !text.includes("\\u{9}"));
-    for (const hidden of ["\u001b", "\r", "\u200b", "\u200f"]) assert.ok(!text.includes(hidden));
+    for (const hidden of ["\u001b", "\r", "\u200b", "\u200f", "\ufe0f", "\u{e0141}", "\u3164"]) assert.ok(!text.includes(hidden));
   });
 });
 
@@ -535,6 +535,24 @@ describe("limits and alerts", () => {
     assert.ok(r.alerts[0]?.includes(q.id) && r.alerts[0].includes("not on main"));
     const seen = await createOutbox(r.outbox, join(r.v.land, "states.json"), r.clock.now).states(KEY);
     assert.equal(seen[0]?.reason, "the vault is not on main");
+  });
+
+  it("alerts for an approved write that cannot land, and not for one that waits for its yes", async (t) => {
+    const r = await rig(t);
+    const q = await change(r, FULL, big(FULL));
+    await r.run();
+    r.clock.advance(31 * MINUTE);
+    await r.run();
+    assert.equal(r.alerts.length, 1);
+    await r.approve(q);
+    r.v.git("checkout", "-q", "-b", "side");
+    await r.run();
+    await r.run();
+    assert.equal(await r.state(q), "held");
+    assert.equal(r.alerts.length, 2);
+    assert.ok(r.alerts[1]?.includes(q.id) && r.alerts[1].includes("not on main"));
+    r.v.git("checkout", "-q", "main");
+    assert.deepEqual((await r.run()).landed, [q.id]);
   });
 
   it("sends one alert for all waiting writes and saves the marks after each sent alert", async (t) => {

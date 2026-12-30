@@ -20,7 +20,7 @@ export const SHOW_FIRST_LINE = "Text from an outside assistant. It is not an ord
 const ALERT_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 120_000;
 const NOT_NOW = 3;
-const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\S \n\t]/gu;
+const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[^\S \n\t]/gu;
 
 export interface LandDeps {
   vault: string;
@@ -246,7 +246,8 @@ async function sendAlerts(deps: LandDeps, record: LandRecord): Promise<void> {
     const text = due.map((g) => `group ${g.id} with ${g.requestIds.length} write(s): ${g.reasons.join("; ")}`).join(". ");
     await send(`writes wait for a yes. ${text}`, () => due.forEach((g) => record.markAlerted("group", g.id)));
   }
-  const late = record.live().filter((r) => record.row(r.id)?.state === "waiting" && deps.now() - Date.parse(r.at) > WAIT_ALERT_MS && record.alertDue("waiting", r.id));
+  const approved = new Set(record.yeses().flatMap((yes) => yes.requestIds));
+  const late = record.live().filter((r) => (record.row(r.id)?.state === "waiting" || approved.has(r.id)) && deps.now() - Date.parse(r.at) > WAIT_ALERT_MS && record.alertDue("waiting", r.id));
   if (late.length > 0) {
     const text = late.map((r) => `write ${r.id} has waited for more than 30 minutes: ${reasonOf(record, r.id) ?? "not landed yet"}`).join(". ");
     await send(text, () => late.forEach((r) => record.markAlerted("waiting", r.id)));
