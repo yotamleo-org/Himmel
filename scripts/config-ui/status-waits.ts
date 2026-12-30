@@ -6,9 +6,7 @@ import { keyOf } from "./phase-stats";
 type Env = Record<string, string | undefined>;
 type Row = { key: string; branch?: string };
 export type Read = { rows: Row[]; unread: boolean } | null;
-export type Waits = { rounds: Read; blocked: Read; proofs: Read };
-
-const LIMIT = 3;
+export type Waits = { blocked: Read; proofs: Read };
 
 function scan(dir: string, ending: string, deep: boolean, rowOf: (name: string, text: string) => Row | null): Read {
   let names: string[];
@@ -25,14 +23,6 @@ function scan(dir: string, ending: string, deep: boolean, rowOf: (name: string, 
 
 const numberIn = (text: string) => { if (!/^\d+$/.test(text)) throw new Error("not a number"); return Number(text); };
 
-function readRounds(common: string): Read {
-  const dir = join(common, "cr-review-rounds");
-  return scan(dir, ".round", true, (branch, text) => {
-    const key = keyOf(branch), over = numberIn(text.trim()) < LIMIT || existsSync(join(dir, `${branch}.start.bak`)) || existsSync(join(common, "cr-prepublish", branch));
-    return key && !over ? { key, branch } : null;
-  });
-}
-
 function readBlocked(dir: string): Read {
   const field = (text: string, name: string) => new RegExp(`^${name}=(.*)$`, "m").exec(text)?.[1] ?? "";
   const time = (name: string) => (existsSync(join(dir, name)) ? Number(field(readFileSync(join(dir, name), "utf8"), "ts")) || 0 : 0);
@@ -48,10 +38,9 @@ const readProofs = (dir: string): Read => scan(dir, ".json", false, (_name, text
   return typeof key === "string" && outcome === "launched" && !ended ? { key } : null;
 });
 
-export function readWaits(env: Env, common: string | null): Waits {
+export function readWaits(env: Env): Waits {
   const state = join(env.HOME || homedir(), ".himmel", "state");
   return {
-    rounds: common ? readRounds(common) : null,
     blocked: readBlocked(env.HIMMEL_DENIAL_ACK_DIR || join(state, "denial-acks")),
     proofs: readProofs(join(env.TICKET_STATUS_STATE_DIR || state, "proof-launch")),
   };

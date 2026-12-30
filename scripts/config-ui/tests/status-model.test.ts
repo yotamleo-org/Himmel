@@ -113,7 +113,7 @@ const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: 
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
 const read = (rows: { key: string; branch?: string }[] = [], unread = false) => ({ rows, unread });
-const WAITS = (x = {}) => ({ rounds: read(), blocked: read(), proofs: read(), ...x });
+const WAITS = (x = {}) => ({ blocked: read(), proofs: read(), ...x });
 const world = (issues: Partial<Issue>[], x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(issues.map((i) => [`PROJ-${i.k}`, issue(i)])), current: "v0.9.1", versions: [{ n: "v0.9.0", rel: true, date: "" }, { n: "v0.9.1", rel: false, date: "" }, { n: "v0.9.2", rel: false, date: "" }] },
   db: db(), git: new Map(), t3: [], workers: {}, promises: null, owed: [], questions: [], specsRead: true, waits: WAITS(), github: null, sources: SOURCES, slug: "Example/Repo", ...x,
@@ -232,7 +232,6 @@ test("a record of its own gives each of nine steps its ticket", () => {
     ["todo/proof", { labels: ["phase:build"] }, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }],
     ["todo/decide", { labels: ["phase:build"] }, { owed: [decide("PROJ-1")] }],
     ["agent/blocked", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }],
-    ["built/limit", PROG, { waits: WAITS({ rounds: read([{ key: "PROJ-1", branch: "feat/proj-1-x" }]) }) }],
     ["checks/parked", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], parked: [{ repo: "example/repo", name: "7" }] }) }],
     ["go/signed", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], signed: [{ pr: 7, head: HEAD }] }) }],
   ];
@@ -246,11 +245,11 @@ test("a record of its own gives each of nine steps its ticket", () => {
 test("a record that was not read leaves its step without a number, and a last good number stays", () => {
   const failed = (id: SrcId) => ({ ...SOURCES, [id]: { state: "error" as const, stale: false } }), db0 = ["todo/held", "todo/locked", "checks/parked", "go/signed"];
   const rows: [string[], Partial<Facts>][] = [
-    [[...db0, "built/limit"], { db: null }], [db0, { sources: failed("db") }],
+    [db0, { db: null }], [db0, { sources: failed("db") }],
     [["todo/sign"], { questions: null }], [["todo/sign"], { specsRead: false }],
     [["todo/decide"], { owed: null }], [["todo/decide"], { sources: failed("owed") }],
-    [["todo/proof", "agent/blocked", "built/limit"], { waits: undefined }],
-    [["todo/proof"], { waits: WAITS({ proofs: read([], true) }) }], [["agent/blocked"], { waits: WAITS({ blocked: read([], true) }) }], [["built/limit"], { waits: WAITS({ rounds: null }) }],
+    [["todo/proof", "agent/blocked"], { waits: undefined }],
+    [["todo/proof"], { waits: WAITS({ proofs: read([], true) }) }], [["agent/blocked"], { waits: WAITS({ blocked: read([], true) }) }],
   ];
   for (const [ids, x] of rows) for (const id of ids) expect([id, countOf(world([{ k: 1 }], x), id)]).toEqual([id, null]);
   expect(countOf(world([{ k: 1 }, { k: 2, fv: ["v0.9.2"] }]), "todo/sign", "v0.9.2")).toBeNull();
@@ -258,7 +257,7 @@ test("a record that was not read leaves its step without a number, and a last go
 });
 
 test("a ticket that is further on, or whose record is over, is not counted a second time", () => {
-  const open = db({ prs: [dbPr(7, "PROJ-1")] }), limit = WAITS({ rounds: read([{ key: "PROJ-1", branch: "feat/proj-1-x" }]) });
+  const open = db({ prs: [dbPr(7, "PROJ-1")] });
   const rows: [string, Partial<Issue>, Partial<Facts>, string][] = [
     ["a hold with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "operator")] } }, "checks/unknown"],
     ["a held file with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "file-collision")] } }, "checks/unknown"],
@@ -268,10 +267,6 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
     ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
     ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
     ["a blocked start of a ticket Jira still shows as to do", {}, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }, "agent/blocked"],
-    ["a review limit under an old blocked start", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]), rounds: limit.rounds }), t3: [node("PROJ-1 Build it")] }, "built/limit"],
-    ["a review limit with an open pull request", PROG, { db: open, waits: limit }, "checks/unknown"],
-    ["a review limit on a branch that is merged", PROG, { db: db({ gone: [{ repo: "example/repo", branch: "feat/proj-1-x" }] }), waits: limit }, "agent/building"],
-    ["a review limit on a ticket that nobody builds", {}, { waits: limit }, "todo/ready"],
     ["a parked pull request in the queue", {}, { db: { ...open, parked: [{ repo: "example/repo", name: "7" }], queue: [{ repo: "example/repo", pr: 7, state: "in_flight" }] } }, "go/queue"],
     ["a parked number of another repository", {}, { db: { ...open, parked: [{ repo: "example/other", name: "7" }] } }, "checks/unknown"],
     ["a go for an older head", {}, { db: { ...open, signed: [{ pr: 7, head: OLD }] } }, "checks/unknown"],
@@ -350,11 +345,6 @@ test("a new push drops a signed GO whether GitHub or the database saw it first",
   expect(find(world([{ k: 1 }], { db: oldDb, github: gh(HEAD) }), "PROJ-1").step).toBe("go/green");
   expect(find(world([{ k: 1 }], { db: newDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/green");
   expect(find(world([{ k: 1 }], { db: oldDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
-});
-
-test("reaching the review-round limit shows built/limit even while a build session is still active", () => {
-  const f = world([{ k: 1, ...PROG }], { waits: WAITS({ rounds: read([{ key: "PROJ-1", branch: "feat/proj-1-x" }]) }), t3: [node("PROJ-1 Build it")] });
-  expect(find(f, "PROJ-1").step).toBe("built/limit");
 });
 
 test("a ticket-key hold parks a pull request whose ticket comes from the branch or title", () => {
