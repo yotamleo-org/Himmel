@@ -182,7 +182,7 @@ if old not in text:
 open(path, "w").write(text.replace(old, os.environ["NEW"]))' "$1" || { echo "FAIL a line that this test replaces is gone"; exit 1; }
 }
 program() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1" && chmod +x "$1"; }
-packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows"; }
+packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows ${1:-24.04}"; }
 build_stand_ins() {
     local login="$WORK/stand-ins/login" system="$WORK/stand-ins/system" tool name
     mkdir -p "$login" "$system" "$WORK/debs" || return 1
@@ -223,6 +223,8 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
+[ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
+[ ! -e "$machine/lost-mount" ] || { grep -v " /srv/lost " "$machine/table" >"$machine/table.new"; mv "$machine/table.new" "$machine/table"; }
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -259,7 +261,13 @@ case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
+[ "${2:-} ${3:-}" != "-maxdepth 0" ] || exit 0
+if [ "${2:-} ${3:-}" = "-maxdepth 1" ]; then
+    [ ! -e "$HOME/.machine/unreadable" ] || [ "$1" != "$(cat "$HOME/.machine/unreadable")" ] || exit 1
+    exit 0
+fi
 case " $* " in *" -uid "*" -quit "*)
+    for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
@@ -307,8 +315,8 @@ cp "'"$WORK"'/tools/$f" "$to"'
 build_answer() {
     program "$WORK/answer" 'set -uo pipefail
 cd "$1" || exit 9
-nonce="" head="" tree="" base="" commit="" mode="" cut=false filter=. batch=shell
-while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit | mode) printf -v "$key" "%s" "$value" ;; esac; done <meta
+nonce="" head="" tree="" base="" commit="" cut=false filter=. batch=shell
+while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit) printf -v "$key" "%s" "$value" ;; esac; done <meta
 pack() { gzip -c | base64 | tr -d "\n"; }
 suites() { awk -F "\t" -v kind="$batch" '"'"'$1 == kind { print $2 }'"'"' jobs; }
 line_of() { echo "[PASS] $1 (1s)"; }
@@ -336,11 +344,6 @@ replay_of() {
     jq -cn --arg answer "$(answer_of | pack)" --argjson files "$(replay_names | while read -r name; do printf "%s\t%s\n" "$name" "$(echo made | pack)"; done | jq -Rnc "[inputs | split(\"\t\") | {(.[0]): .[1]}] | add // {}")" "{answer: \$answer, error: \"\", files: \$files}"
 }
 [ ! -f "$2.edit" ] || . "$2.edit"
-if [ "$mode" = key ]; then
-    while read -r suite; do jq -cn --arg s "$suite" --argjson rc "$(code key "$suite")" "{suite: \$s, rc: \$rc, log: (\$s + \" ran\")}"; done <list |
-        jq -sc --arg nonce "$nonce" --arg tree "$tree" "{nonce: \$nonce, before: \$tree, after: \$tree, rows: .}"
-    exit 0
-fi
 {
     [ -z "$(suites)" ] || printf "shell\tbatch\t%s\n" "$(whole shell batch | pack)"
     batch=daily
@@ -405,7 +408,9 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -1251,7 +1256,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1383,48 +1388,6 @@ case_change_over() {
     rm -f "$STUB"/*.does && echo answer91 >"$STUB/google.does" && : >"$STUB/google.calls"
     ask google
     check "change-over: an answer from a machine that is not clean afterwards counts" ran_at google
-}
-case_key_jobs() {
-    local daily="$T/test-daily.sh" why
-    stand_in_pools
-    printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
-    ask google
-    check "key-jobs: the other jobs keep their place" ran_at google
-    check "key-jobs: the audit line names that place" test "$(audit .place)" = google
-    check "key-jobs: both have their answer" says ok pass 0
-    check "key-jobs: the key suite passes" says daily pass 0
-    check "key-jobs: a start of its own" asked 1 1
-    check "key-jobs: only that start asks for the model key" grep -q -- ' --model-key ' "$STUB/boat.calls"
-    check "key-jobs: it sends the list of key suites" test "$(cat "$STUB/sent/list")" = "$daily"
-    check "key-jobs: its log is kept" test -s "$OUT/logs/scripts_t_test-daily.sh.log"
-    printf 'key\t%s\n' "$daily" >"$CASE/jobs"
-    : >"$STUB/google.calls" && : >"$STUB/boat.calls"
-    ask google
-    check "key-jobs: key suites alone run at InstaBox" ran_at instabox
-    check "key-jobs: with one start" asked 0 1
-    check "key-jobs: and pass" says daily pass 0
-    for why in 'code() { echo 1; }|red 1' 'tree=0000000000000000000000000000000000000000|red 125'; do
-        echo "${why%|*}" >"$STUB/boat.edit"
-        ask google
-        # shellcheck disable=SC2086
-        check "key-jobs: ${why%|*}: ${why#*|}" says daily ${why#*|}
-    done
-    echo 'nonce=0' >"$STUB/boat.edit"
-    ask google
-    check "key-jobs: another run's answer: the run does not count" nothing 75 "no result from a test machine (instabox: the result is malformed or of another run)"
-    rm "$STUB/boat.edit" && : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
-    ask google
-    check "key-jobs: no machine, key suites alone: the run does not count" nothing 75 "no result from a test machine (instabox: no machine is left)"
-    check "key-jobs: no machine: it is said" grep -qxF "OFFBOX not run at instabox: no machine is left" "$CASE/err"
-    printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
-    : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
-    ask google
-    check "key-jobs: no machine beside other jobs: cut, not a pass" says daily cut -
-    printf 'key\t%s\n' "$daily" >"$CASE/jobs"
-    rm "$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls" && git -C "$WT" branch -q -m "fix/himmel-$LISTED-made-up"
-    ask google
-    check "key-jobs: a ticket that may not go to Boat: the run does not count" test "$rc" = 75
-    check "key-jobs: a ticket that may not go to Boat: nothing is sent" asked 0 0
 }
 case_late_loss() {
     stand_in_pools '-gt 2400 ]' '-gt 1 ]'
@@ -1630,7 +1593,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1755,9 +1718,13 @@ case_deny_list() {
     check "deny-list: a broken list sends nothing" asked 0 0
 }
 
+mounts_of() {
+    local row
+    for row in "/ ext4 rw" "$@"; do echo "none $row 0 0"; done
+}
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$home/.machine/os-release" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : && mounts_of >"$home/.machine/table" || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1770,7 +1737,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
+    : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2327,7 +2294,20 @@ MARKS
     grep -v '^fish ' "$CASE/packages" >"$M1/packages"
     refusal "a tool of the list that is missing" "the machine has no fish"
     cp "$CASE/packages" "$M1/packages"
+    printf 'ID=pop\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    refusal "another system with an Ubuntu release number" "the machine is not Ubuntu"
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$M1/os-release"
+    refusal "another Ubuntu release" "the machine is Ubuntu '22.04', and the check has packages only for 24.04 and 26.04"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    refusal "the older packages on the newer release" "the machine has fish 3.7.0, not 4.2.1"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
     check "machine-refused: no suite started" test ! -e "$M1/sessions.used" -a -z "$(ls -A "$M1/users" 2>/dev/null)"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    packages 26.04 | awk '{ print $1, $2 }' >"$M1/packages"
+    ask google
+    check "machine-refused: a 26.04 machine with its own packages takes the run" ran_at google
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    cp "$CASE/packages" "$M1/packages"
     ask google
     check "machine-refused: control: the same machine without a mark" ran_at google
 }
@@ -2347,6 +2327,60 @@ case_unclean_machine() {
         no_programs "$M1" || chmod -R u+w "$M1"/kept-*
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
+}
+case_mounted_places() {
+    local label row left
+    real_places
+    no_boat
+    jobs_are ok
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label: the run counts" ran_at google
+        check "mounted-places: $label: it is marked" test -e "${M1%/*}/.offbox-unclean"
+        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
+    done <<'MARKED'
+a file left on another disk|/srv/disk ext4 rw,relatime|/srv/disk
+a file left in a place with a space in its name|/mnt/a\040disk ext4 rw|/mnt/a disk
+MARKED
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label is not looked at" ran_at google
+        check "mounted-places: $label: the machine is clean" clean_machine "$M1"
+    done <<'PASSED'
+a read-only mount|/srv/image squashfs ro,nodev|/srv/image
+a view of the kernel|/srv/view proc rw|/srv/view
+PASSED
+    rm "$M1/left-on"
+    mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
+    echo /srv/closed >"$M1/unreadable"
+    refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
+    mounts_of "/run/user/1000 tmpfs rw" "/run/user/1000/gvfs fuse.made-up rw" >"$M1/table"
+    echo /run/user/1000 >"$M1/unreadable"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a login user's runtime folder that cannot be listed: the run counts" ran_at google
+    check "mounted-places: a login user's runtime folder: the machine is clean" clean_machine "$M1"
+    rm "$M1/unreadable"
+    mounts_of >"$M1/table"
+    echo /srv/late >"$M1/left-on"
+    : >"$M1/late-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place mounted during the run: the run counts" ran_at google
+    check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/late-mount" "$M1/left-on"
+    mounts_of "/srv/lost ext4 rw" >"$M1/table"
+    : >"$M1/lost-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place lost during the run: the run counts" ran_at google
+    check "mounted-places: a place lost during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
 }
 case_next_machine() {
     real_places
@@ -2462,33 +2496,6 @@ case_boat_run() {
     for name in ok good.test.mjs commands; do check "boat-run: $name passes" says "$name" pass 0; done
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
-}
-case_key_guest() {
-    local pools="$CASE/home/.himmel/vm/boat-pool"
-    ticket "$CASE/home"
-    mkdir -p "$CASE/home/.local/bin" "$pools/prepublish-key" && cp "$CASE/bin/boat" "$CASE/bin/curl" "$CASE/home/.local/bin/" &&
-        ln -s "$F" "$CASE/home/.local/fake" && cp "$pools/prepublish/watcher.pid" "$pools/prepublish-key/" || exit 1
-    own_anchor
-    swap "$CLIENT" 'run --billed --model-key ' 'run --billed '
-    swap "$CLIENT" '-- bash -l guest.sh' '-- env OPENROUTER_TEST_API_KEY=ibsec_made bash guest.sh'
-    publish "$CASE_NAME"
-    write "$T/test-keyed.sh" '[ "$OPENROUTER_TEST_API_KEY" = ibsec_made ] && [ -z "${HIMMEL_TMP_ROOT:-}" ] && echo seen'
-    write "$T/test-colour.sh" 'printf "\033[33mSKIP\033[0m - no tool\n"'
-    write "$T/test-tag.sh" 'echo "[SKIP] no tool"'
-    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" "$T/test-skip.sh" "$T/test-colour.sh" "$T/test-tag.sh" >"$CASE/jobs"
-    ask google
-    check "key-guest: the key suites run at InstaBox's turn" ran_at instabox
-    check "key-guest: the suite gets the placeholder and passes" says keyed pass 0
-    check "key-guest: a red suite is red" says red red 7
-    check "key-guest: a suite that skips itself is red" says skip red 77
-    check "key-guest: the output comes back" grep -qx seen "$OUT/logs/scripts_t_test-keyed.sh.log"
-    check "key-guest: a coloured skip line is red" says colour red 77
-    check "key-guest: a tagged skip line is red" says tag red 77
-    swap "$CLIENT" 'OPENROUTER_TEST_API_KEY=ibsec_made bash' 'OPENROUTER_TEST_API_KEY=sk-made-up bash'
-    publish "$CASE_NAME-plain-key"
-    printf 'key\t%s\n' "$T/test-keyed.sh" >"$CASE/jobs"
-    ask google
-    check "key-guest: a key that is not the machine's placeholder: no run" test "$rc" = 75
 }
 case_install_guest() {
     local suite=scripts/test-tarball-install-vm.sh
@@ -2687,13 +2694,13 @@ case_real_boat_program() {
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job key-jobs"
+boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
-replay-machine replay-box replay-own-box key-guest"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
+replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c

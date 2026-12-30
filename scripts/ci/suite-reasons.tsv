@@ -131,4 +131,3 @@ station	scripts/codex/test-install-codex-floor.sh	it starts codex, which the tes
 station	scripts/verify/test-t2-podman.sh	it starts podman, which the test machines do not get
 station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get; cases H and H2 are skipped there
 station	marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	it needs Pillow, which the test machines do not get
-key-may	scripts/statusline/test-usage-fetch-scheduled.sh	the upload check may send it to a machine with the OpenRouter test key, once a key row asks

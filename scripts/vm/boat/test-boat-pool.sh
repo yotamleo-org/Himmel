@@ -339,6 +339,37 @@ run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
 
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a wait on an unchanged pool: exit 125" rc_is 125
+check "a wait on an unchanged pool: it waited its time" test "$(cat "$CASE/clock")" -ge $((T0 + 55))
+check "a wait on an unchanged pool: it looks twice, not every 5 s" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+check "a wait on an unchanged pool: the counter saw the run" test "$once" -gt 0
+rm "$CASE/bin/jq"
+holder_dies_at() {
+    holder=$(sleep 300 >/dev/null 2>&1 & echo $!)
+    printf '#!/usr/bin/env bash\nif [ "$1" = "%s" ] && [ "$(%s "$1")" -ge %s ]; then kill %s 2>/dev/null; while kill -0 %s 2>/dev/null; do sleep 0.02; done; fi\nexec %s "$@"\n' \
+        "$CASE/clock" "$(command -v cat)" "$1" "$holder" "$holder" "$(command -v cat)" >"$CASE/bin/cat" && chmod +x "$CASE/bin/cat"
+}
+clock "$T0"
+holder_dies_at $((T0 + 10))
+jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
+kill "$holder" 2>/dev/null
+rm "$CASE/bin/cat"
+check "a holder that dies while a run waits: the run takes its sandbox" rc_is 0
+check "a holder that dies while a run waits: no new start" said "reused bx_fake2"
+check "a holder that dies while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 30))
+clock "$T0"
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+run --max-sandboxes 1 --wait-secs 55 -- true
+check "a lease that ends while a run waits: the run takes its sandbox" said "reused bx_fake2"
+check "a lease that ends while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+
 echo "== extra starts from the wallet =="
 new_case wallet
 jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
@@ -480,6 +511,28 @@ check "the watcher exits 0 once the pool is empty" rc_is 0
 check "the watcher deleted the idle sandbox" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "the watcher waited out the idle TTL" test "$(cat "$CASE/clock")" -ge $((T0 + 600))
 check "the watcher left no pid file" test ! -e "$CASE/pool/default/watcher.pid"
+new_case watch-quiet
+run -- true
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
+check "a watcher of an unchanged pool: it still deletes on time" gone bx_fake1
+check "a watcher of an unchanged pool: it deletes without delay" test "$(cat "$CASE/clock")" -le $((T0 + 640))
+check "a watcher of an unchanged pool: it does not look every interval" test "$(grep -c x "$CASE/jq.log")" -le 60
+new_case watch-dead-holder
+run -- true
+holder_dies_at $((T0 + 20))
+jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
+kill "$holder" 2>/dev/null
+rm "$CASE/bin/cat"
+check "a watcher whose holder dies: it deletes the sandbox" gone bx_fake1
+check "a watcher whose holder dies: it does not wait for the lease to end" test "$(cat "$CASE/clock")" -le $((T0 + 700))
+new_case watch-fraction
+run -- true
+jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/default/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/default/pool.json"
+pool reap --watch --interval 10
+check "a watcher of a pool with a fractional time: exit 0" rc_is 0
+check "a watcher of a pool with a fractional time: it still deletes" gone bx_fake1
 clock "$T0"
 EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
@@ -593,6 +646,21 @@ if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
 else
     echo "  [SKIP] the real scope row: no user systemd here"
 fi
+
+echo "== two sandboxes answer at once =="
+new_case together
+for id in bx_one bx_two; do
+    mkdir -p "$F/sandboxes/$id/root"
+    : >"$F/sandboxes/$id/running"
+done
+answer() { "$CASE/bin/boat" exec "$1" --json -- sh -c "$2"; }
+answer bx_one "echo first; : >'$CASE/said'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done" >"$CASE/one.json" &
+for _ in $(seq 600); do [ ! -e "$CASE/said" ] || break; sleep 0.05; done
+answer bx_two "echo second" >"$CASE/two.json"
+: >"$CASE/go"
+wait "$!"
+check "the first of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/one.json")" = first
+check "the second of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/two.json")" = second
 
 echo "== fanout =="
 new_case fanout

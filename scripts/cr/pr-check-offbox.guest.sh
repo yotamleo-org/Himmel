@@ -16,7 +16,6 @@ while IFS='=' read -r key value; do
     case "$key" in
         mode) mode=$value ;;
         url) url=$value ;;
-        head) ;;
         base) base=$value ;;
         commit) commit=$value ;;
         tree) ;;
@@ -30,7 +29,6 @@ done <meta || die "cannot read meta"
 case "$mode" in
     batch) [ -n "$nonce" ] && [ -n "$jobs" ] ;;
     setup) [ -n "$anchor" ] ;;
-    key) [ -n "$nonce" ] && [[ "${OPENROUTER_TEST_API_KEY:-}" == ibsec_* ]] ;;
     *) false ;;
 esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
 if [ "$mode" = setup ]; then
@@ -97,28 +95,6 @@ LAUNCH
     printf '%s\n' "$before"
     exit 0
 fi
-frame() {
-    base64 | tr -d '\n' >"$run/frame" || die "cannot build the result"
-    printf 'OFFBOX1 %s %s\n' "$(sha256sum <"$run/frame" | cut -d ' ' -f 1)" "$(cat "$run/frame")" || die "cannot print the result"
-}
-if [ "$mode" = key ]; then
-    key_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8 OPENROUTER_TEST_API_KEY="$OPENROUTER_TEST_API_KEY")
-    for name in NODE_EXTRA_CA_CERTS SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE; do
-        [ -z "${!name:-}" ] || key_env+=("$name=${!name}")
-    done
-    : >"$run/rows"
-    while IFS= read -r suite; do
-        "${key_env[@]}" timeout -k 5 900 bash "$suite" </dev/null >"$run/one.log" 2>&1
-        code=$?
-        [ "$code" != 0 ] || ! awk '{ gsub(/\033\[[0-9;]*m/, "") } /^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ || /^[ \t]*\[SKIP\]/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/ { found = 1 } END { exit !found }' "$run/one.log" || code=77
-        jq -cn --arg suite "$suite" --argjson rc "$code" --rawfile log "$run/one.log" '{suite: $suite, rc: $rc, log: $log[-60000:]}' >>"$run/rows" ||
-            die "cannot collect the result"
-    done <"$payload/list"
-    after=$(tree_on_disk after) || die "cannot hash the checkout after the suites"
-    jq -cs --arg nonce "$nonce" --arg before "$before" --arg after "$after" '{nonce: $nonce, before: $before, after: $after, rows: .}' "$run/rows" | frame ||
-        die "cannot build the result"
-    exit 0
-fi
 
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
     SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
@@ -140,5 +116,6 @@ jq -cn --arg nonce "$nonce" --arg before "$before" --arg after "$after" --argjso
     --slurpfile log "$run/log.json" --slurpfile manifest "$run/manifest.json" --slurpfile status "$run/status.json" \
     --slurpfile complete "$run/complete.json" --slurpfile skips "$run/skips.json" \
     '{nonce: $nonce, before: $before, after: $after, changed: $changed[0], exit: $exit,
-      files: {log: $log[0], manifest: $manifest[0], status: $status[0], complete: $complete[0], skips: $skips[0]}}' | frame ||
-    die "cannot build the result"
+      files: {log: $log[0], manifest: $manifest[0], status: $status[0], complete: $complete[0], skips: $skips[0]}}' |
+    base64 | tr -d '\n' >"$run/frame" || die "cannot build the result"
+printf 'OFFBOX1 %s %s\n' "$(sha256sum <"$run/frame" | cut -d ' ' -f 1)" "$(cat "$run/frame")" || die "cannot print the result"

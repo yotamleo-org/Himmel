@@ -183,6 +183,28 @@ OUT8="$(run_case "$FIX3" "$STUB3" --wat)"; RC8=$?
 assert_eq "unknown flag exits 2" "2" "$RC8"
 assert_contains "prints usage" "usage:" "$OUT8"
 
+
+echo ""
+echo "== test 9 (12969): named rows only; per-name results file =="
+LOG9="$TMP/log9"; : >"$LOG9"
+STUB9="$TMP/claude9.sh"; make_claude_stub "$STUB9" "$LOG9" "bbb-broken"
+RES9="$TMP/results9"; : >"$RES9"
+OUT9="$(HIMMEL_UPDATE_MKT_RESULTS="$RES9" run_case "$FIX3" "$STUB9" ccc-last bbb-broken)"; RC9=$?
+CALLS9="$(cat "$LOG9")"
+assert_not_contains "a name not given is not updated" "aaa-first" "$CALLS9"
+assert_contains "a given name is updated" "ccc-last" "$CALLS9"
+assert_eq "rc 1 when a named row failed" "1" "$RC9"
+assert_contains "the failed named row is reported" "FAILED:.*bbb-broken" "$OUT9"
+assert_eq "per-name results: ok row" "ccc-last ok" "$(grep '^ccc-last ' "$RES9")"
+assert_eq "per-name results: failed row" "bbb-broken failed" "$(grep '^bbb-broken ' "$RES9")"
+
+echo ""
+echo "== test 10: another Claude profile's list is the one read =="
+mkdir -p "$TMP/profile/plugins"
+cp "$FIX3" "$TMP/profile/plugins/known_marketplaces.json"
+OUT10="$(HOME="$TMP/no-home" CLAUDE_CONFIG_DIR="$TMP/profile" DRIFT_KNOWN_MARKETPLACES='' HIMMEL_UPDATE_CLAUDE_BIN="$STUB4" bash "$SCRIPT" --check 2>&1)"; RC10=$?
+assert_eq "profile list: rc 0" "0" "$RC10"
+assert_contains "profile list: its rows are named" "bbb-broken" "$OUT10"
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

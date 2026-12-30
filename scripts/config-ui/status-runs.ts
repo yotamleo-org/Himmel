@@ -28,8 +28,8 @@ function toRun(r: DbRow, plain: (s: string) => string): TestRun {
     signal: redactedThenCut(text(r.body.signal)),
     started: text(r.body.started) || r.changed,
     ended: text(r.body.ended) || null,
-    passed: verdicts.filter((v) => v === "PASS").length,
-    total: Math.max(suites.length, verdicts.length),
+    passed: (suites.length ? suites.map((s) => results[s]) : verdicts).filter((v) => v === "PASS").length,
+    total: suites.length || verdicts.length,
     log: sha256.slice(0, 8),
   };
 }

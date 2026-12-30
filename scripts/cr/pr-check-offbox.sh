@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|key TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -425,7 +425,7 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands|key)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
@@ -534,7 +534,8 @@ more_pins() {
         gitleaks "$gitleaks_v" "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_v/gitleaks_${gitleaks_v}_linux_x64.tar.gz" "$(pin "$dockerfile" 'ARG GITLEAKS_SHA256')"
 }
 package_rows() {
-    printf '%s\t%s\t%s\n' \
+    case "$1" in
+    24.04) printf '%s\t%s\t%s\n' \
         bison '2:3.8.2+dfsg-1ubuntu0.24.04.1' 9d75084d1293f68f3c1a2ee677dea5baa4e010bac2d4c455d8e23177e97aa353 \
         expect 5.45.4-3 c674010c394cbd3a40fe0635fd4a660c95c5faf5bda29b74d15be3866a1d93f3 \
         tcl-expect 5.45.4-3 622bac80cc9e896dcef94f191103cb1ce36ff7ce6e819ca8e3d31716cb2085b8 \
@@ -542,7 +543,17 @@ package_rows() {
         fish-common 3.7.0-1 38fdb2f1a820e65b93d6ef99063e8d070998eb70c34e2ddacf35294ddbf935a4 \
         zsh 5.9-6ubuntu2 bd5cc8dd3a01a6db38c0a815d75202c356a9c7f378674ba7bed9bc86dcba8af0 \
         zsh-common 5.9-6ubuntu2 56d160585b417af0cc04d7372f74a3b734609d7cc43ef8ea6e92bfdfc27f77c3 \
-        python3 3.12.3 -
+        python3 3.12.3 - ;;
+    26.04) printf '%s\t%s\t%s\n' \
+        bison '2:3.8.2+dfsg-1ubuntu0.26.04.1' df3c66f15d5736094da21d45506c81027091c5a28f7b8f358bbef616a261a530 \
+        expect 5.45.4-4build1 c1c8e4be558d2f23d4daf09d94d71183f618c9cba912691973fbb7f155181014 \
+        tcl-expect 5.45.4-4build1 8c6df60c5904091854350aa0f1c1c4e33a87da6fd4f356a407bbcdeef49abfed \
+        fish 4.2.1-3.2 548bff3c10daf951e0b4b356a258f0fed49cf98443575a7fb0e9ed976600ad13 \
+        fish-common 4.2.1-3.2 6048d375aa4928f43f954fb178bdae6acfed3d01c614ac2c40d0a44af28bd518 \
+        zsh 5.9-8ubuntu3 f863e8039e5a5c02a24424f9a6af81f8129187cff9283864152d0091d0cc0c10 \
+        zsh-common 5.9-8ubuntu3 91eeb8ea91acb7fe46b252eb7ff44888906edaaaba4c3c46b06f503b1a5704f2 \
+        python3 3.14.3 - ;;
+    esac
 }
 sign_of() {
     case "$1" in *.sh) echo sh; return ;; esac
@@ -580,7 +591,8 @@ write_payload() {
         [ "$kind" != shell ] || ! grep -qxF -- "$name" "$tmp/tier-daily" || kind=daily
         if [ "$kind" = js ]; then printf '%s\t%s\t%s\n' "$kind" "$name" "$(sign_of "$name")"; else printf '%s\t%s\n' "$kind" "$name"; fi
     done <"$jobs_file" >"$tmp/payload/jobs" &&
-        package_rows >"$tmp/payload/packages" &&
+        package_rows 24.04 >"$tmp/payload/packages-24.04" &&
+        package_rows 26.04 >"$tmp/payload/packages-26.04" &&
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
@@ -619,63 +631,16 @@ boat_open() {
     [[ "$left" =~ ^-?[0-9]+$ ]] || { why="the hours left in Boat's plan cannot be read"; return 1; }
     [ "$left" -gt "$((BOAT_HOURS_STOP * 100))" ] || { why="Boat's plan has $((left / 100)) hours left, and the last check stops at $BOAT_HOURS_STOP"; return 1; }
 }
-take_frame() {
+take_answer() {
     local found
-    if [ "$place" = google ]; then cp "$tmp/stdout" "$tmp/plain"; else decode stdout >"$tmp/plain" || { why="the output is not readable"; return 1; }; fi
+    if [ "$place" = boat ]; then decode stdout >"$tmp/plain" || { why="the output is not readable"; return 1; }; else cp "$tmp/stdout" "$tmp/plain"; fi
     found=$(grep -c '^OFFBOX1 ' "$tmp/plain")
     [ "$found" = 1 ] || { why="it printed $found result lines, not one"; return 1; }
     [ -z "$(tail -c 1 "$tmp/plain")" ] && awk '/^OFFBOX1 / { printf "%s", $3; exit NF != 3 }' "$tmp/plain" >"$tmp/frame" || { why="its result line is cut off"; return 1; }
     [ "$(sha256 <"$tmp/frame")" = "$(awk '/^OFFBOX1 / { print $2 }' "$tmp/plain")" ] || { why="the result does not match its SHA-256"; return 1; }
-    base64 --decode <"$tmp/frame" >"$1" 2>/dev/null || { why="the result is malformed"; return 1; }
-}
-take_answer() {
     answer="$out/answer"
-    take_frame "$answer" && answer_counts
-}
-send_key() {
-    local nonce rc=0
-    [ -z "$no_boat" ] || { why=$no_boat; return 1; }
-    nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n') && [ "${#nonce}" = 32 ] &&
-        mkdir "$tmp/key" && cp "$tmp/payload/tree.pack" "$tmp/key/tree.pack" && cp "$tmp/keys" "$tmp/key/list" && pin_rows >"$tmp/key/pins" &&
-        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/key/guest.sh" &&
-        printf '%s=%s\n' mode key url "$url" base "$base" commit "$commit" tree "$tree" head "$head" nonce "$nonce" >"$tmp/key/meta" &&
-        : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the payload"
-    "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --model-key --pool prepublish-key --timeout 1800 \
-        --payload "$tmp/key" -- bash -l guest.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
-    pool_pid=$!
-    relay
-    wait "$pool_pid"
-    rc=$?
-    pool_pid=""
-    if [ "$rc" != 0 ]; then
-        why=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | grep -vE '^(started|provider=)' | tail -n 1 | plain)
-        why="${why:-the run ended with exit $rc}"
-        return 1
-    fi
-    take_frame "$got" || return 1
-    jq -e --arg nonce "$nonce" '.nonce == $nonce and (.rows | type) == "array"' "$got" >/dev/null 2>&1 || { why="the result is malformed or of another run"; return 1; }
-}
-ask_key() {
-    local got="$tmp/key-answer" first=$place suite code verdict
-    place=instabox why=""
-    cp "$tmp/stderr" "$tmp/stderr-first" || refuse "cannot write the output"
-    if ! send_key; then
-        printf 'OFFBOX not run at instabox: %s\n' "$why" >&2
-        [ -s "$jobs_file" ] || refuse "no result from a test machine (instabox: $why)"
-    fi
-    mkdir -p "$out/logs" || refuse "cannot write the result"
-    while IFS= read -r suite; do
-        code="" verdict=cut
-        [ -n "$why" ] || code=$(jq -r --arg s "$suite" '[.rows[] | select(.suite == $s)] | if length == 1 and (.[0].rc | type) == "number" then .[0].rc else empty end' "$got")
-        if [ -n "$code" ]; then
-            jq -j --arg s "$suite" '.rows[] | select(.suite == $s) | .log' "$got" >"$out/logs/$(printf '%s' "$suite" | tr '/' '_').log" || refuse "cannot write the result"
-            verdict=red
-            [ "$code" != 0 ] || verdict=pass
-            [ "$(jq -r '.before + " " + .after' "$got")" = "$tree $tree" ] || verdict=red code=125
-        fi
-        row "$suite" "$verdict" "${code:--}" - "" >>"$out/verdicts" || refuse "cannot write the result"
-    done <"$tmp/keys"
-    [ -z "$first" ] || { place=$first && cp "$tmp/stderr-first" "$tmp/stderr"; } || refuse "cannot write the output"
+    base64 --decode <"$tmp/frame" >"$answer" 2>/dev/null || { why="the result is malformed"; return 1; }
+    answer_counts
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
@@ -685,7 +650,7 @@ ask() {
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day place --type default)
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
@@ -730,10 +695,6 @@ ask() {
     return 1
 }
 if [ "$mode" = all ]; then
-    awk -F '\t' '$1 == "key" { print $2 }' "$jobs_file" >"$tmp/keys" && awk -F '\t' '$1 != "key"' "$jobs_file" >"$tmp/other-jobs" || refuse "cannot read the jobs"
-    jobs_file="$tmp/other-jobs"
-fi
-if [ "$mode" = all ] && [ -s "$jobs_file" ]; then
     write_payload
     until_secs=1200 told=""
     case "$order" in google) places="google boat" ;; boat) places=boat until_secs=2400 ;; *) places="boat google" ;; esac
@@ -756,14 +717,8 @@ if [ "$mode" = all ] && [ -s "$jobs_file" ]; then
     done
     [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"
     refusal=75
-    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && { [ -z "$replay_why" ] || row model-replay red 125 - "$replay_why" >>"$out/verdicts"; } || refuse "${why:-cannot write the verdicts}"
-fi
-if [ "$mode" = all ]; then
-    if [ ! -s "$jobs_file" ]; then
-        printf 'instabox\n' >"$out/place" && : >"$out/verdicts" || refuse "cannot write the result"
-    fi
-    [ ! -s "$tmp/keys" ] || ask_key
-    cp "$out/verdicts" "$tmp/verdicts" || refuse "cannot write the verdicts"
+    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && { [ -z "$replay_why" ] || row model-replay red 125 - "$replay_why" >>"$out/verdicts"; } &&
+        cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
     reason=finished
     exit 0
 fi

@@ -117,7 +117,7 @@ find exactly once is refused rather than guessed at.
 Exit: 0 ok; 1 invalid spec, template drift, an existing brief or a pending marker that cannot be
 written; 2 usage.
 """
-import argparse, json, os, re, secrets, stat, subprocess, sys, time
+import argparse, json, os, re, secrets, shlex, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
@@ -986,6 +986,40 @@ def interaction_text(pr, head):
     return out if out.startswith('class=') else 'INTERACTION: not read (%s)' % why
 
 
+STATE_CLI = os.path.join(ANCHOR, 'scripts', 'state', 'himmel-state.mjs')
+
+
+def ready_runs_text(ticket, pr, head):
+    """The run ids the READY row holds for this head; None when no such row can be read."""
+    stub = os.environ.get('GEN_JUDGE_BRIEF_STATE')
+    if stub == 'off':
+        return None
+    try:
+        r = subprocess.run((['bash', stub] if stub else ['node', '--no-warnings', STATE_CLI])
+                           + ['go-step', 'get', ticket, str(pr)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60)
+        row = json.loads(r.stdout) if r.returncode == 0 else None
+        if row['step'] != 'ready' or row['head_sha'] != head:
+            return None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+    try:
+        note = json.loads(row['note'])
+        if not isinstance(note['run_ids'], list):
+            return None
+        ids = [i for i in note['run_ids'] if re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', str(i))]
+        more = bool(note.get('more'))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    listed = ', '.join('`%s`' % i for i in ids) or 'none'
+    return ('Test runs the builder\'s READY row names for this head (failures included): %s%s. The list holds only '
+            'imported runs, and an import may not have run. A test claim in the PR body or the author doc that it does '
+            'not back reads `not proven` only when neither a run row below with `dirty` false nor the runner\'s own record named in the '
+            'packet shows it: then say so in your verdict. Each imported run\'s suites and results: '
+            '`node %s row list \'{"type":"run","ticket":"%s","commit":"%s"}\'`.'
+            % (listed, ' (cut short: older runs are not listed here)' if more else '', shlex.quote(STATE_CLI), ticket, head))
+
+
 def evidence_text(s):
     n = 0
     out = []
@@ -1033,6 +1067,9 @@ def evidence_text(s):
                  '`interaction-drop:` line removes nothing. To add a suite the machine missed, end your verdict with one '
                  '`interaction-add: <suite path>` line per suite; those lines are the only judge input to the floor.\n\n'
                  '```text\n%s\n```' % (s['pr'], s['head'], inter))
+        runs = ready_runs_text(s['ticket'], s['pr'], s['head'])
+        if runs is not None:
+            item(runs)
     for k in [s['ticket']] + [t for t in (s.get('tickets') or []) if t != s['ticket']]:
         item('Ticket %s: the ask(s) the change claims to meet '
              '(`JIRA_PROJECT_KEY=%s node <primary checkout>/scripts/jira/dist/index.js get %s`, comments included).'

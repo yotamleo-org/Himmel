@@ -74,6 +74,8 @@ export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" ST
     STATE_FEED_PLAN_DIR="$TMP/plan" STATE_FEED_MIRROR_DIR="$TMP/mirror"
 printf 'require("fs").appendFileSync(process.env.STUB_WORK_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_WORK_RC || 0));\n' >"$STUB/import-work.js"
 export STATE_FEED_IMPORT_WORK="$STUB/import-work.js" STUB_WORK_CALLS="$TMP/work.calls"
+printf 'require("fs").appendFileSync(process.env.STUB_RUNS_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_RUNS_RC || 0));\n' >"$STUB/import-runs.js"
+export STATE_FEED_IMPORT_RUNS="$STUB/import-runs.js" STUB_RUNS_CALLS="$TMP/runs.calls" STATE_FEED_RUNS_DIR=
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
@@ -202,6 +204,14 @@ check "run-hourly refreshes the plan index when the check reads stale" 'grep -q 
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
 check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep -q "^pr-cache" "$TMP/worktree.calls" && grep -q "^prune " "$TMP/worktree.calls" && ! grep -q "^--refresh" "$TMP/plan.calls"'
+STATE_FEED_RUNS_DIR="$TMP/run rows" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/runs.out" 2>&1; rc=$?
+check "run-hourly imports the test runs from the set directory" '[ "$rc" = 0 ] && [ "$(cat "$TMP/runs.calls")" = "$TMP/run rows" ]'
+: >"$TMP/worktree.calls"
+STUB_RUNS_RC=1 STATE_FEED_RUNS_DIR="$TMP/run rows" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/runs.out" 2>&1; rc=$?
+check "a run import that skipped lines warns and the chores still run" '[ "$rc" = 0 ] && grep -q "WARN state-feed: test runs were not imported whole" "$TMP/runs.out" && grep -q "^prune " "$TMP/worktree.calls"'
+: >"$TMP/runs.calls"
+bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
+check "with no runs directory set, run-hourly imports no runs" '[ ! -s "$TMP/runs.calls" ]'
 hour() { bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hour.out" 2>&1; rc=$?; }
 grow() { git -C "$TMP" worktree add -q --detach "$TMP/unusual place/$1" main || exit 1; }
 grow one; hour

@@ -226,6 +226,16 @@ interface Section {
   underlinedNext: boolean;
 }
 
+type Trim = (text: string) => string;
+
+function trimBlanks(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === " " || text[start] === "\t")) start++;
+  while (end > start && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
+  return text.slice(start, end);
+}
+
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
@@ -234,15 +244,15 @@ const QUOTE_OR_ROW = /^ {0,3}[>|]/;
 const DELIMITER_CELL = /^:?-+:?$/;
 const HTML_BLOCK = /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=\s|\/?>|$)/i;
 
-function isTableDelimiter(line: string): boolean {
+function isTableDelimiter(line: string, trim: Trim): boolean {
   if (!line.includes("|")) return false;
-  let row = line.trim();
+  let row = trim(line);
   if (row.startsWith("|")) row = row.slice(1);
   if (row.endsWith("|")) row = row.slice(0, -1);
-  return row.split("|").every((cell) => DELIMITER_CELL.test(cell.trim()));
+  return row.split("|").every((cell) => DELIMITER_CELL.test(trim(cell)));
 }
 
-function headingsOf(lines: readonly string[], first: number): Heading[] {
+function headingsOf(lines: readonly string[], first: number, trim: Trim = trimBlanks): Heading[] {
   const headings: Heading[] = [];
   let fence: string | null = null;
   let paragraph: number | null = null;
@@ -285,7 +295,7 @@ function headingsOf(lines: readonly string[], first: number): Heading[] {
     } else if (RULE.test(line)) {
       paragraph = null;
       block = null;
-    } else if (QUOTE_OR_ROW.test(line) || isTableDelimiter(line) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
+    } else if (QUOTE_OR_ROW.test(line) || isTableDelimiter(line, trim) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
       block = LIST_ITEM.test(line) ? "list" : "other";
       paragraph = null;
     } else if (block === null && paragraph === null && !/^(?: {4}|\t)/.test(line)) {
@@ -295,11 +305,20 @@ function headingsOf(lines: readonly string[], first: number): Heading[] {
   return headings;
 }
 
+const bodyStartsAt = (text: string): number => closingLine(text.replace(BOM, "").split("\n")) + 1;
+
+export function sectionsReadDifferentlyBefore(text: string): boolean {
+  const unix = toLf(text);
+  const lines = unix.split("\n");
+  const first = bodyStartsAt(unix);
+  return !isDeepStrictEqual(headingsOf(lines, first), headingsOf(lines, first, (part) => part.trim()));
+}
+
 function findSection(text: string, heading: string): Section {
   const lines = text.split("\n");
   const offsets: number[] = [0];
   for (const line of lines) offsets.push((offsets[offsets.length - 1] as number) + line.length + 1);
-  const headings = headingsOf(lines, closingLine(text.replace(BOM, "").split("\n")) + 1);
+  const headings = headingsOf(lines, bodyStartsAt(text));
   const wanted = heading.trimEnd();
   const matches = headings.filter((h) => !h.underlined && (lines[h.line] as string).trimEnd() === wanted);
   const [match] = matches;

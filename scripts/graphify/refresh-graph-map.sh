@@ -855,6 +855,12 @@ _promote_only_post_lock() {
     || { echo "refresh-graph-map: harden-graph failed -- $PROMOTE_ONLY_DIR left unpromoted (and untouched)" >&2; exit 2; }
 }
 
+_merge_staged_graph() {
+  local OUT_DIR="$1"
+  python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$OUT_DIR" --scratch "$SCRATCH" --plan "$OUT_DIR/plan.json" \
+    --evict-cache "$OUT_DIR/cache/semantic" >&2
+}
+
 if [ "$DO_UPDATE" -eq 1 ]; then
   GRAPHIFY_PROMOTE_MIN_RETAIN_PCT="${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT:-90}"
   case "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" in
@@ -1734,11 +1740,28 @@ fi
   PROMOTE_STAGE="$OUT_DIR/.promote-stage.$$.$RANDOM"
   rm -rf "$PROMOTE_STAGE"
   mkdir "$PROMOTE_STAGE"
-  cp "$SCRATCH_GRAPH" "$PROMOTE_STAGE/graph.json"
-  cp "$SCRATCH_REPORT" "$PROMOTE_STAGE/GRAPH_REPORT.md"
-  if [ -d "$SCRATCH_OUT/cache" ]; then
-    cp -R "$SCRATCH_OUT/cache" "$PROMOTE_STAGE/cache"
+  if [ "$MERGE_INTO_LIVE" -eq 1 ] && [ -f "$OUT_DIR/graph.json" ]; then
+    if [ "$SCRATCH_GRAPH" != "$SCRATCH/graphify-out/graph.json" ]; then
+      echo "refresh-graph-map: REFUSING to merge -- --merge-into-live needs the extraction at graphify-out/graph.json (got $SCRATCH_GRAPH)" >&2
+      exit 2
+    fi
+    cp "$OUT_DIR/graph.json" "$PROMOTE_STAGE/graph.json"
+    if [ -d "$OUT_DIR/cache" ]; then
+      mkdir "$PROMOTE_STAGE/cache"
+      cp -Rp "$OUT_DIR/cache/." "$PROMOTE_STAGE/cache/"
+    fi
+    MERGED=1
+  else
+    cp "$SCRATCH_GRAPH" "$PROMOTE_STAGE/graph.json"
   fi
+  if [ -d "$SCRATCH_OUT/cache" ]; then
+    if [ -d "$PROMOTE_STAGE/cache" ]; then
+      cp -R "$SCRATCH_OUT/cache/." "$PROMOTE_STAGE/cache/"
+    else
+      cp -R "$SCRATCH_OUT/cache" "$PROMOTE_STAGE/cache"
+    fi
+  fi
+  cp "$SCRATCH_REPORT" "$PROMOTE_STAGE/GRAPH_REPORT.md"
   for semantic_artifact in .graphify_semantic_marker .graphify_analysis.json; do
     if [ -f "$SCRATCH_OUT/$semantic_artifact" ]; then
       cp "$SCRATCH_OUT/$semantic_artifact" "$PROMOTE_STAGE/$semantic_artifact"
@@ -1791,21 +1814,15 @@ PYEOF
       _scope_changed=1
     fi
   fi
-  if [ "$MERGE_INTO_LIVE" -eq 1 ] && [ -f "$OUT_DIR/graph.json" ]; then
-    if [ "$SCRATCH_GRAPH" != "$SCRATCH/graphify-out/graph.json" ]; then
-      echo "refresh-graph-map: REFUSING to merge -- --merge-into-live needs the extraction at graphify-out/graph.json (got $SCRATCH_GRAPH)" >&2
-      exit 2
-    fi
-    MERGE_WORK="$PROMOTE_STAGE/merge-out"
-    mkdir "$MERGE_WORK" "$PROMOTE_STAGE/merge-empty"
-    cp "$OUT_DIR/graph.json" "$MERGE_WORK/graph.json"
+  if [ "$MERGED" -eq 1 ]; then
+    mkdir "$PROMOTE_STAGE/merge-empty"
     for _merge_state in semantic-manifest.json semantic-runs.jsonl; do
-      if [ -f "$OUT_DIR/$_merge_state" ]; then cp "$OUT_DIR/$_merge_state" "$MERGE_WORK/$_merge_state"; fi
+      if [ -f "$OUT_DIR/$_merge_state" ]; then cp "$OUT_DIR/$_merge_state" "$PROMOTE_STAGE/$_merge_state"; fi
     done
     _merge_rc=0
-    python3 "$HERE/semantic-merge.py" plan --listing --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$MERGE_WORK/plan.json" >/dev/null || _merge_rc=$?
+    python3 "$HERE/semantic-merge.py" plan --listing --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$PROMOTE_STAGE/plan.json" >/dev/null || _merge_rc=$?
     if [ "$_merge_rc" -eq 0 ]; then
-      python3 - "$MERGE_WORK" <<'MERGEPLANEOF' || _merge_rc=$?
+      python3 - "$PROMOTE_STAGE" <<'MERGEPLANEOF' || _merge_rc=$?
 import json, os, sys
 work = sys.argv[1]
 plan_path = os.path.join(work, "plan.json")
@@ -1817,14 +1834,12 @@ json.dump(plan, open(plan_path, "w"))
 MERGEPLANEOF
     fi
     if [ "$_merge_rc" -eq 0 ]; then
-      python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$MERGE_WORK" --scratch "$SCRATCH" --plan "$MERGE_WORK/plan.json" >&2 || _merge_rc=$?
+      _merge_staged_graph "$PROMOTE_STAGE" || _merge_rc=$?
     fi
     if [ "$_merge_rc" -ne 0 ]; then
       echo "refresh-graph-map: REFUSING to promote -- merging the extraction into the live graph failed (rc=$_merge_rc, reason above); the existing graph at $OUT_DIR/graph.json was left in place" >&2
       exit 2
     fi
-    mv "$MERGE_WORK/graph.json" "$PROMOTE_STAGE/graph.json"
-    MERGED=1
   fi
   _gone_sources="$PROMOTE_STAGE/.graphify_gone_sources"
   : > "$_gone_sources"
@@ -1838,11 +1853,12 @@ MERGEPLANEOF
     if [ -f "$OUT_DIR/.graphify_promoted_version" ]; then
       _prior_version="$(cat "$OUT_DIR/.graphify_promoted_version" 2>/dev/null)" || _prior_version=""
     fi
+    _version_note=""
     if [ -n "$_prior_version" ] && [ -n "$_graphify_version" ] && [ "$_prior_version" != "$_graphify_version" ]; then
-      echo "refresh-graph-map: shrink guard SKIPPED -- graphify version changed ($_prior_version -> $_graphify_version); a node/link drop from upstream extraction changes is expected here, not a collapse" >&2
-    else
-      _rc=0
-      IFS= read -r -d '' _guard_py <<'PYEOF' || true
+      _version_note=" -- the graphify version changed ($_prior_version -> $_graphify_version), which does not lift the floor: if this drop is expected, rerun once with a lower GRAPHIFY_PROMOTE_MIN_RETAIN_PCT"
+    fi
+    _rc=0
+    IFS= read -r -d '' _guard_py <<'PYEOF' || true
 import json, sys
 staged_path, prior_path, pct_s = sys.argv[1], sys.argv[2], sys.argv[3]
 pct = int(pct_s)
@@ -1864,6 +1880,10 @@ def links_of(data):
     if not isinstance(v, list):
         v = data.get("edges")
     return v if isinstance(v, list) else []
+
+# Optional 6th arg: the last good node count. The floor follows the larger of it and the live graph,
+# so a live graph that already shrank does not lower the floor. Explained nodes come off both.
+last = int(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else 0
 
 def load(path, require_nodes_list):
     try:
@@ -1913,12 +1933,21 @@ try:
     has_prior = True
 except OSError:
     has_prior = False
+def below_last_without_prior():
+    if not last or staged_nodes >= max(1, last * pct // 100):
+        return
+    print("SHRINK 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
+    print("LAST %d unreadable" % last)
+    sys.exit(2)
+
 if not has_prior:
+    below_last_without_prior()
     print("NO_PRIOR 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
     sys.exit(0)
 
 prior_data = load(prior_path, True)
 if prior_data is None:
+    below_last_without_prior()
     print("PRIOR_UNPARSEABLE 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
     sys.exit(0)
 prior_nodes, prior_links, prior_hyper = len(prior_data[0]), len(prior_data[1]), len(prior_data[2])
@@ -1938,12 +1967,16 @@ if entries or gone:
 # which floors prior_links at 0 -- link_floor is then 0 too, so a prior with
 # no readable edge data never gates (the spec's "no prior signal" case falls
 # out for free; it never needs special-casing here).
-node_floor = cmp_nodes * pct // 100
+last_nodes = last - len(gone_ids)
+node_base = max(cmp_nodes, last_nodes)
+node_floor = max(min(node_base, 1), node_base * pct // 100)
 link_floor = cmp_links * pct // 100
 shrunk = staged_nodes < node_floor or staged_links < link_floor
 print("%s %d %d %d %d %d %d" % ("SHRINK" if shrunk else "OK", prior_nodes, prior_links, prior_hyper, staged_nodes, staged_links, staged_hyper))
 if entries:
     print("SCOPE %d %d" % (cmp_nodes, cmp_links))
+if last_nodes > cmp_nodes:
+    print("LAST %d live" % last)
 prior_areas, staged_areas = area_counts(prior_data[0]), area_counts(staged_data[0])
 for a in sorted(prior_areas):
     if staged_areas.get(a, 0) < prior_areas[a]:
@@ -1962,67 +1995,75 @@ if len(lost) > 200:
     print("FILE_MORE %d" % (len(lost) - 200))
 sys.exit(2 if shrunk else 0)
 PYEOF
-      _scope_entries_file=""
-      if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
-      _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources")" || _rc=$?
-      _unexplained="" _unexplained_n=0
-      while IFS= read -r _guard_line; do
-        case "$_guard_line" in
-          SCOPE\ *)
-            read -r _guard_tag _scope_n _scope_l <<< "$_guard_line"
-            echo "refresh-graph-map: ignore rules changed since the last promote -- retain check over in-scope sources only (prior in scope: nodes $_scope_n, links $_scope_l)" >&2
-            ;;
-          AREA\ *)
-            _guard_line="${_guard_line#AREA }"
-            _guard_rest="${_guard_line% *}"
-            echo "refresh-graph-map: area ${_guard_rest% *}: nodes ${_guard_rest##* } -> ${_guard_line##* }" >&2
-            ;;
-          FILE\ *)
-            read -r _guard_tag _file_prior _file_staged _file_kind _file_path <<< "$_guard_line"
-            if [ "$_file_kind" = "E" ]; then
-              echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (explained: the corpus no longer tracks it, or it left the scope)" >&2
-            else
-              echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (UNEXPLAINED)" >&2
-              _unexplained_n=$((_unexplained_n + 1))
-              if [ "$_unexplained_n" -le 10 ]; then _unexplained="$_unexplained $_file_path ($_file_prior -> $_file_staged);"; fi
-            fi
-            ;;
-        esac
-      done <<< "$_guard_out"
-      case "$_guard_out" in
-        STAGED_UNPARSEABLE*)
-          echo "refresh-graph-map: REFUSING to promote -- staged graph $PROMOTE_STAGE/graph.json is missing or unparseable JSON; refusing to promote something we cannot verify" >&2
-          exit 2
+    _scope_entries_file=""
+    if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
+    if ! _last_nodes="$(python3 "$HERE/graph-size.py" last "$OUT_DIR")"; then
+      echo "refresh-graph-map: REFUSING to promote -- the size record in $OUT_DIR cannot be read; to replace it, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun; with no readable graph to accept, remove $OUT_DIR/.graphify_size.json" >&2
+      exit 2
+    fi
+    _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources" "$_last_nodes")" || _rc=$?
+    _unexplained="" _unexplained_n=0 _last_note=""
+    while IFS= read -r _guard_line; do
+      case "$_guard_line" in
+        LAST\ *)
+          read -r _guard_tag _last_n _last_live <<< "$_guard_line"
+          if [ "$_last_live" = "live" ]; then
+            _last_note=" -- nodes are compared with the last good size, $_last_n, which is larger than the live graph: if the live graph's smaller size is wanted, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun"
+          else
+            _last_note=" -- there is no readable live graph, so nodes are compared with the last good size, $_last_n: if a smaller graph is wanted, rerun once with a lower GRAPHIFY_PROMOTE_MIN_RETAIN_PCT"
+          fi
           ;;
-        PRIOR_UNPARSEABLE*)
-          echo "refresh-graph-map: WARN existing graph $OUT_DIR/graph.json is unreadable or has no node array -- shrink guard skipped for this promote (proceeding)" >&2
+        SCOPE\ *)
+          read -r _guard_tag _scope_n _scope_l <<< "$_guard_line"
+          echo "refresh-graph-map: ignore rules changed since the last promote -- retain check over in-scope sources only (prior in scope: nodes $_scope_n, links $_scope_l)" >&2
           ;;
-        SHRINK*)
-          read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
-          echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}" >&2
-          exit 2
+        AREA\ *)
+          _guard_line="${_guard_line#AREA }"
+          _guard_rest="${_guard_line% *}"
+          echo "refresh-graph-map: area ${_guard_rest% *}: nodes ${_guard_rest##* } -> ${_guard_line##* }" >&2
           ;;
-        NO_PRIOR*|OK*)
-          read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
-          echo "refresh-graph-map: promote graph nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l (hyperedges $_prior_h -> $_staged_h, informational only)" >&2
-          ;;
-        *)
-          echo "refresh-graph-map: REFUSING to promote -- shrink guard produced unexpected output (rc=$_rc): $_guard_out" >&2
-          exit 2
+        FILE\ *)
+          read -r _guard_tag _file_prior _file_staged _file_kind _file_path <<< "$_guard_line"
+          if [ "$_file_kind" = "E" ]; then
+            echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (explained: the corpus no longer tracks it, or it left the scope)" >&2
+          else
+            echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (UNEXPLAINED)" >&2
+            _unexplained_n=$((_unexplained_n + 1))
+            if [ "$_unexplained_n" -le 10 ]; then _unexplained="$_unexplained $_file_path ($_file_prior -> $_file_staged);"; fi
+          fi
           ;;
       esac
-    fi
+    done <<< "$_guard_out"
+    case "$_guard_out" in
+      STAGED_UNPARSEABLE*)
+        echo "refresh-graph-map: REFUSING to promote -- staged graph $PROMOTE_STAGE/graph.json is missing or unparseable JSON; refusing to promote something we cannot verify" >&2
+        exit 2
+        ;;
+      PRIOR_UNPARSEABLE*)
+        echo "refresh-graph-map: WARN existing graph $OUT_DIR/graph.json is unreadable or has no node array -- shrink guard skipped for this promote (proceeding)" >&2
+        ;;
+      SHRINK*)
+        read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
+        echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}${_version_note}${_last_note}" >&2
+        exit 2
+        ;;
+      NO_PRIOR*|OK*)
+        read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
+        echo "refresh-graph-map: promote graph nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l (hyperedges $_prior_h -> $_staged_h, informational only)" >&2
+        ;;
+      *)
+        echo "refresh-graph-map: REFUSING to promote -- shrink guard produced unexpected output (rc=$_rc): $_guard_out" >&2
+        exit 2
+        ;;
+    esac
   fi
   rm -f "$OUT_DIR/manifest.json" "$OUT_DIR/.graphify_root"
   mv "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json"
   if [ "$MERGED" -eq 1 ] && [ -f "$REPORT" ]; then :; else mv "$PROMOTE_STAGE/GRAPH_REPORT.md" "$REPORT"; fi
   if [ "$MERGED" -eq 1 ]; then
     rm -f "$PROMOTE_STAGE/.graphify_analysis.json"
-    if [ -d "$PROMOTE_STAGE/cache" ]; then
-      mkdir -p "$OUT_DIR/cache"
-      cp -R "$PROMOTE_STAGE/cache/." "$OUT_DIR/cache/"
-    fi
-  elif [ -d "$PROMOTE_STAGE/cache" ]; then
+  fi
+  if [ -d "$PROMOTE_STAGE/cache" ]; then
     CACHE_BACKUP="$OUT_DIR/.cache.previous.$$.$RANDOM"
     rm -rf "$CACHE_BACKUP"
     if [ -e "$OUT_DIR/cache" ] || [ -L "$OUT_DIR/cache" ]; then
@@ -2056,7 +2097,7 @@ PYEOF
   done
   if [ "$MERGED" -eq 1 ]; then
     for _merge_state in semantic-manifest.json semantic-runs.jsonl; do
-      if [ -f "$MERGE_WORK/$_merge_state" ]; then mv "$MERGE_WORK/$_merge_state" "$OUT_DIR/$_merge_state"; fi
+      if [ -f "$PROMOTE_STAGE/$_merge_state" ]; then mv "$PROMOTE_STAGE/$_merge_state" "$OUT_DIR/$_merge_state"; fi
     done
   fi
   mv "$PROMOTE_STAGE/manifest.json" "$OUT_DIR/manifest.json"
@@ -2065,6 +2106,8 @@ PYEOF
   if [ -f "$PROMOTE_STAGE/.graphify_scope_hash" ]; then
     mv "$PROMOTE_STAGE/.graphify_scope_hash" "$OUT_DIR/.graphify_scope_hash"
   fi
+  python3 "$HERE/graph-size.py" record "$OUT_DIR" >&2 \
+    || echo "refresh-graph-map: WARN could not record the graph size in $OUT_DIR; the promoted graph stands" >&2
   rm -rf "$PROMOTE_STAGE"
   PROMOTE_STAGE=""
   if [ "$DO_EXTRACT" -eq 1 ]; then rm -rf "$SCRATCH"; fi
