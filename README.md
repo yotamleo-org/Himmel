@@ -130,8 +130,7 @@ only when they fit your workflow. Every track turns off cleanly:
   secret-file guard, local git commit and push checks, the local UI
   (`himmelctl ui`), and clean, reversible uninstall. Complete on its own. The
   destructive-command guard ships in the `himmel-guard` plugin: recommended but
-  off by default; tick it in the installer, or pass `--with-guard-plugin` to
-  `scripts/adopt.sh`.
+  off by default; tick it in the installer or pass `--with-guard-plugin`.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
   cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
@@ -182,15 +181,12 @@ Full methodology and failure taxonomy live in
 ## Quickstart (2 minutes, reversible)
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Uninstall removes himmel's hooks and files from the
-project and lists what it keeps.
+adding himmel to a real repo. Uninstall removes everything cleanly.
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
 (`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the local UI
 (the installer warns if `claude` is missing and never checks sign-in):
-
-gitleaks is needed before your first commit: the commit hook refuses without it.
 
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
@@ -216,12 +212,10 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? While `JIRA_PROJECT_KEY` is not set, a number such as `#1` is
-enough as the ticket reference. To
-choose where cross-session notes live, run
-`claude plugin install handover@himmel --scope project` in the project's root,
-restart Claude Code, then run `/handover-setup`; until you do, there is no
-handover root. For
+No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+project install copies the resume and storage-setup scripts, so run
+`/handover-setup` to choose where cross-session notes live; until you do, there
+is no handover root. For
 real-repo adoption, `--scope user`, Linux checksummed release tarballs, `.env`
 variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 [`docs/getting-started.md`](docs/getting-started.md),
@@ -277,10 +271,8 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 ## Go deeper
 
 - [Why himmel](docs/why-himmel.md): the failure modes himmel guards against, where its protection stops, and what it costs you.
-- [Getting started](docs/getting-started.md): protect a spare project, see a guard refuse an edit, then undo it all.
 - [Installing on your project](docs/setup/install.md): protect your own repo, and verify that the guards fire.
 - [The daily loop](docs/daily-loop.md): one change from task to merge, with every hook and gate at the moment it fires.
-- [Configuration](docs/configuration.md): the settings, and what each guard does.
 - [The local UI](docs/ui.md): what each local surface shows and which one can change your machine.
 - [Usage and cost](docs/token-economy.md): how to read your usage gauges and what a run checks before it spends.
 - [Running a fleet](docs/jarvis-subsystems.md): a chief session that hands tickets to workers, has the results judged, and merges them.
