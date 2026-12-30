@@ -961,7 +961,7 @@ echo "Test: (14561 c) a turned-off plugin with a project record is not installed
 wnew z
 wmanifest '[{"name":"lost","source":{"source":"url","url":"https://example.invalid/u.git","sha":"'"$SHA_B"'"}}]'
 printf '{"enabledPlugins":{"lost@himmel":false}}\n' > "$W_HOME/.claude/settings.json"
-printf '{"version":2,"plugins":{"lost@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}\n' > "$W_REG"
+printf '{"version":2,"plugins":{"lost@himmel":[{"scope":"project","version":"1.0.0"}]}}\n' > "$W_REG"
 mkdir -p "$(dirname "$W_TSV")"
 printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
 wrun >/dev/null
