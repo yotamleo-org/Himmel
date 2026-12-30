@@ -172,8 +172,8 @@ const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function plan(state, caps) {
   if (!isObj(caps)) fail('caps must be an object');
   const uncapped = caps.build_wip === null;
-  const buildWip = uncapped ? CAP_MAX : checkCap(caps.build_wip, 'build_wip');
-  const parkedPr = caps.parked_pr === null ? CAP_MAX : checkCap(caps.parked_pr, 'parked_pr');
+  const buildWip = uncapped ? Infinity : checkCap(caps.build_wip, 'build_wip');
+  const parkedPr = caps.parked_pr === null ? Infinity : checkCap(caps.parked_pr, 'parked_pr');
   if (caps.worktree_ceiling !== undefined && caps.worktree_ceiling !== null) checkCap(caps.worktree_ceiling, 'worktree_ceiling');
   const { tracks, focus, fairness, build, parked, waiting } = validateState(state);
   const embargo = focus !== null && focus.embargo;
