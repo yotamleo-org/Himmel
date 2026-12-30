@@ -105,6 +105,11 @@ red event 13
 has "a later red goes to the same worker" "ORDER send w-1"
 has "with what is new" "new in this episode: types"
 hasnt "and starts no second one" "ORDER delegate"
+ack
+run 14 lint types
+red event 14
+if [ "$rc" = 0 ] && [ -z "$out" ]; then ok "a later red with the same failures wakes nobody"; else bad "a later red with the same failures wakes nobody"; fi
+if [ "$(state 'any(.episodes[].runs[]; .id == 14)')" = true ]; then ok "and its run is recorded"; else bad "and its run is recorded"; fi
 
 red line "$(printf 'x\nORDER delegate e9')"
 if grep -q '^ORDER delegate' <<< "$out"; then bad "a line cannot forge an order"; else ok "a line cannot forge an order"; fi
@@ -114,7 +119,7 @@ if [ "$(state '.lines | length')" = 0 ]; then ok "a sent line is dropped"; else 
 
 close e1 defect
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close while main is red"; else bad "no close while main is red"; fi
-green 14
+green 15
 red close e1 "$(claim e1)" "#5" suite defect "" "done" why
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close with a part of the lesson missing"; else bad "no close with a part of the lesson missing"; fi
 close e1 "defect flake"
@@ -300,6 +305,20 @@ printf '{"conclusion":"failure"}\n' > "$W/gh/actions_runs_44_attempts_1"
 red event 44
 has "a job cut off by its time limit is named" "- shell-unit-shard (ubuntu-latest, 1)"
 hasnt "without its aggregate beside it" "- shell-unit (ubuntu-latest)"
+
+fresh
+run 45 lint
+red event 45
+run 46 lint
+red event 46
+started e1 w-1
+hasnt "the same failures before the attach are not sent to the new worker" "ORDER send"
+threads "$(t chief-1 running),$(t w-1 running)"
+red hand e1 "$(claim e1)" "to the chief"
+ack
+run 47 lint
+red event 47
+if [ "$rc" = 0 ] && [ -z "$out" ]; then ok "nor to the chief once the episode is handed on"; else bad "nor to the chief once the episode is handed on"; fi
 
 sched() {
     printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_ci_yml_runs_branch_main_event_schedule_status_completed_per_page_50"

@@ -249,7 +249,7 @@ fill() {
         return 0
     fi
     upd --arg e "$e" --argjson t "$(now)" '.claims = ((.claims // 0) + 1) | .claims as $c
-        | .episodes |= map(if .id == $e then .claimed = $t | .claim = $c | .told = (.runs | length) else . end)'
+        | .episodes |= map(if .id == $e then .claimed = $t | .claim = $c | .told = (.checks | length) else . end)'
     claim="$(get .claims)"
     order_delegate "$e" "$claim"
 }
@@ -300,10 +300,9 @@ do_event() {
         return 0
     else
         upd --arg e "$cur" --arg r "$run" --argjson new "$new" '
-            .lines += [.episodes[] | select(.id == $e) | ($new - .checks) as $add
-                | if .state == "handed" then {text: "red main \($e), handed on, is red again in run \($r): \($new | join(", "))"}
-                  elif .thread != null then {to: .thread, text: ("red main \($e): run \($r) is red too; " +
-                      (if ($add | length) > 0 then "new in this episode: \($add | join(", "))" else "the same failures" end))}
+            .lines += [.episodes[] | select(.id == $e) | ($new - .checks | join(", ")) as $add | select($add != "")
+                | if .state == "handed" then {text: "red main \($e), handed on, is red again in run \($r), new in this episode: \($add)"}
+                  elif .thread != null then {to: .thread, text: "red main \($e): run \($r) is red too; new in this episode: \($add)"}
                   else empty end]'
     fi
     upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" --argjson g "$guard" \
@@ -370,7 +369,7 @@ run_locked() {
             case "$3" in ''|0|*[!0-9]*) die 2 "not a claim" ;; esac
             [ "$(get --arg e "$1" --argjson c "$3" 'any(.episodes[]; .id == $e and .state == "open" and .claim == $c and .thread == null)')" = true ] ||
                 die 2 "claim $3 on $1 is not current: cancel that child"
-            upd --arg e "$1" --arg t "$2" '.lines += [.episodes[] | select(.id == $e and (.runs | length) > .told)
+            upd --arg e "$1" --arg t "$2" '.lines += [.episodes[] | select(.id == $e and (.checks | length) > .told)
                     | {to: $t, text: "red main \($e): red again since your brief; failing now: \(.checks | join(", ")) (runs \([.runs[].id | tostring] | unique | join(" ")))"}]
                 | .episodes |= map(if .id == $e then .thread = $t else . end)'
             flush_lines ;;

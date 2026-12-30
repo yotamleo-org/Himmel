@@ -16,8 +16,8 @@ The script reads everything from GitHub and keeps the open episode in
 `~/.himmel/state/cp/red-main.json`:
 
 - The unit is the **red episode**, from the last green `main` to the next one:
-  one new worker and one pull request, however many causes. A later red only
-  adds its failing suites and is sent to that worker.
+  one new worker and one pull request, however many causes. A later red is
+  recorded, and the worker hears of it only when it brings a new failing check.
 - The worker belongs to the primary active chief in `chief-target.json`, and
   sends it one line at the start and one at the end. With no active chief
   nothing starts: **after registering as chief, run `red-main.sh next`** and
