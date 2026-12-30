@@ -84,7 +84,9 @@ fi
 
 WEAK_BUDGET=2000
 rationale=0
-[ "$indexed" = 1 ] || { GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1 | grep -q -- '--rationale' && rationale=1; }
+help_text=""
+[ "$indexed" = 1 ] || help_text="$(GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1)"
+case "$help_text" in *--rationale*) rationale=1 ;; esac
 has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() posa=() flga=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
 for a in "${@:2}"; do
   args+=("$a")

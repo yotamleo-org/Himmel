@@ -298,5 +298,10 @@ if [ "$rc" = 0 ] && [ "${out#STUB }" != "$out" ]; then
   pass "I3 a map newer than the index goes to graphify"
 else fail "I3 rc=$rc out='$out'"; fi
 
+out="$(python3 -I "$KIT/scripts/graphify/map-index.py" start "$T/idx/graph.json" "$T/bin/graphify" 2>&1)"; rc=$?
+if [ "$rc" = 0 ] && [ -z "$out" ] && [ ! -e "$T/idx/graph-index.sqlite.lock" ]; then
+  pass "I4 start builds nothing for a graphify that is not a python script"
+else fail "I4 rc=$rc out='$out'"; fi
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
