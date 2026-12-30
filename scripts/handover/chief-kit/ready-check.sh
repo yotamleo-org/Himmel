@@ -164,12 +164,12 @@
 #      an `ours` resolution WARNs and names the other PR. A detection that cannot run WARNs. Part of
 #      `--only 7`, on the PR's head.
 #
-# 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
+# 22. Lane gate: a Codex-built PR is ready only with a judge's GO or a signed lane verdict for its exact
 #      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
 #      <cache>/launch-logs/*.log that starts `headed-arm-worker: ` carries the tokens
 #      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
 #      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
-#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
+#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes when a judge that is no author ruled GO at exactly <head>, or when
 #      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <paper head> (see 25) and every
 #      GO record for <paper head> there carries the signed header lines `lane-rubric: R1-R4` and
 #      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
@@ -2729,6 +2729,27 @@ c22_verdict() (
     [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+c22_judge() (
+    # shellcheck source=/dev/null
+    . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no judge is named, so the refusal stands
+    # shellcheck source=/dev/null
+    . "$1/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: as above
+    root=$(go_resolve_root "$2" 2>/dev/null) && scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1  # swallow-ok: as above
+    lane="$root/lane/$scope/verdicts/lane-pr$3"
+    if [ -e "$lane" ]; then
+        rc=0; grep -rqF '**NO-GO** for head `'"$4"'`' "$lane" 2>/dev/null || rc=$?  # swallow-ok: any answer but "none found" keeps the refusal
+        [ "$rc" -eq 1 ] || exit 1
+    fi
+    for q in $(go_pr_qids "$root/$scope/verdicts" "$3" "$4"); do
+        own=$(grep -lF '**GO** for head `'"$4"'`' "$root/$scope/verdicts/$q"/*.md 2>/dev/null | while IFS= read -r f; do grep -q '^delta: no-op' "$f" || echo "$f"; done)  # swallow-ok: no record means no judge
+        if [ -n "$own" ] && go_trust_verdict "$root" "$q" "$4" "$2" "$3" "" "$2" >/dev/null; then
+            printf '%s\n' "$q"
+            exit 0
+        fi
+    done
+    exit 1
+)
 c22_paper_head() (
     # shellcheck source=/dev/null
     . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no paper head leaves the head itself to c22_verdict
@@ -2749,7 +2770,7 @@ c22_paper_head() (
     exit 1
 )
 check_lane_gate() {
-    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out lanes=()
+    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out judge lanes=()
     b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
     if [ -z "$b" ]; then
         echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
@@ -2892,8 +2913,12 @@ EOF
             out=${out#PASS	}
             echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $c22_head$c22_note, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
         0:FAIL*)
+            if judge=$(c22_judge "$lib" "$anchor" "$PR" "$SHA"); then
+                echo "[PASS] 22. lane gate: Codex-built ($marker); judge $judge ruled GO for $SHA$rnote"
+                return 0
+            fi
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$c22_note$rnote"
-            echo "       a Claude validating session reviews $SHA with the lane rubric R1-R4 (docs/internals/validation-gates.md §2) and records it: bash $anchor/scripts/handover/chief-kit/write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR --evidence-file <file> --model <id> --effort <level>"
+            echo "       it needs a judge's GO for $SHA from a session that wrote none of it"
             mark_fail ;;
         *)
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and the go root cannot be resolved (handover-path.sh or go-gate.sh does not load from $lib)"

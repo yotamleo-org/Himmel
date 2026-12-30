@@ -68,13 +68,14 @@ operator can tell the chief to hold any PR. A native worker then runs
 non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
-**PASS/FAIL semantics:** fail-closed on the verdict-presence axis. No
-validating-session verdict ⇒ not GO-eligible (the PR exists before the verdict).
+**PASS/FAIL semantics:** fail-closed on the verdict-presence axis. A judge's GO at
+the exact head, from a session that wrote none of the change, is enough; a separate lane
+verdict is optional. With neither ⇒ not GO-eligible (the PR exists before the verdict).
 A worker self-report ("done") is
 never a PASS input (a worker never grades its own work;
 [orchestration patterns](../orchestration-patterns.md)).
 
-**Verdict persistence:** the validating session records the verdict for the
+**Verdict persistence:** a validating session that gives a lane verdict records it for the
 exact head with `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n>
 --evidence-file <file> --model <id> --effort <level>`, a signed record at
 `<go root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md` carrying the header
@@ -86,8 +87,9 @@ line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
 **Enforcement honesty:** the review-owed marker hook
 (`scripts/hooks/check-cr-before-push.sh` +
 `scripts/hooks/check-cr-marker-on-pr-create.sh`) structurally enforces the
-panel/automated review half. For a himmel PR, ready-check item 22 requires the
-lane verdict's presence at the exact head, or at an earlier one with only clean
+panel/automated review half. For a himmel PR, ready-check item 22 requires a judge's
+signed GO at the exact head from a session that is no author, with no lane NO-GO there; or the
+lane verdict at the exact head, or at an earlier one with only clean
 merges of main since (a signed GO with `lane-rubric: R1-R4`,
 a `claude-*` model, no NO-GO for that head and no no-op carry), so `go.sh`, which
 runs ready-check, writes no GO without it. `go.sh --repo` (an adopted repo) does
