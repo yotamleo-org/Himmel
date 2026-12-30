@@ -1550,7 +1550,7 @@ cgo="$(cgrun needsdesign)"; rc=$?
 export CG_SPECS_DIR="$CG/specs/needs"; mkdir -p "$CG_SPECS_DIR"
 for f in $KP-9640-spec.md $KP-9640-plan.md $KP-9640-critic-spec-r1.md; do printf '# fixture\n' > "$CG_SPECS_DIR/$f"; done
 cgo_with="$(cgrun needs)"; rc_with=$?
-rm -f "$CG_SPECS_DIR/"*
+rm -f "${CG_SPECS_DIR:?}/"*
 cgo_without="$(cgrun needs)"; rc_without=$?
 [ "$rc_with" = "$rc_without" ] && [ "$cgo_with" = "$cgo_without" ] && [ "$rc_with" = 1 ] && pass "gen-briefs decides nothing from spec files: the same answer with the fixture specs removed" || fail "specs changed the answer: rc $rc_with vs $rc_without: [$cgo_with] vs [$cgo_without]"
 rm -f "$CG_STUB_NEEDS/$KP-9640"
