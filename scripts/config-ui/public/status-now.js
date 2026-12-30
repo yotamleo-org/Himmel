@@ -42,6 +42,7 @@ export function nowWords(m, now = Date.now()) {
   const unread = (work.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) ||(m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   const behind = sentences([
     work.failed?.order && `${NAMES.order} could not be read again just now, so this is how it was before.`,
+    !work.failed?.order && m.order?.unread && `${NAMES.order} could not be read, so it is not on this page.`,
     Object.keys(work.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
   ]);
   const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;

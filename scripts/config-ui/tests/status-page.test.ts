@@ -343,6 +343,12 @@ test.each([["order", "The order of work could not be read again"], ["audit:2026-
   expect(stuck).not.toContain("Every piece of work has somebody");
 });
 
+test("no all-clear while the chief's order cannot be read", () => {
+  const m = { ...withWork({ dropped: [], running: [], faster: [] }), order: { title: "The order of work", rows: [], unread: true as const } };
+  expect(nowWords(m, NOW).stuck).toStartWith("The order of work could not be read, so it is not on this page.");
+  expect(nowWords(m, NOW).stuck).not.toContain("Every piece of work has somebody");
+});
+
 test("a list and an audit that could not be read say since when", () => {
   const work = { ...WORK, failed: { ledger: ago(3), "audit:2026-01-01-made-up": ago(3) } };
   expect(writtenLine(work, "ledger", NOW).textContent).toContain("It could not be read since 3 hours ago");
@@ -634,6 +640,7 @@ test("with a picked step whose stage is still being read, no group is given a to
   expect(headsIn(el)).toHaveLength(2);
   for (const head of headsIn(el)) expect(head).not.toMatch(/\d of \d/);
   for (const g of el.find((e) => e.className === "w21-grp")) expect(foldOf(g).find((e) => e.className === "w21-n")[0].textContent).not.toMatch(/\d/);
+  expect(el.find((e) => e.className === "w21-share")).toEqual([]);
 });
 
 test("with a picked step whose stage is still being read, Show more counts nothing left", () => {
@@ -642,6 +649,8 @@ test("with a picked step whose stage is still being read, Show more counts nothi
   const said = (ui: Patch) => draw(ui, unread).el.find((e) => e.className === "w21-more").map((b) => b.textContent);
   expect(said({ by: "prio", step: "todo/design,review/open" })).toEqual(["Show more", "Show more"]);
   expect(said({ by: "prio", prio: "Low", promise: String(model.tickets[1].promise), step: "todo/design,review/open" })).toEqual(["Show more"]);
+  const paged = draw({ step: "todo/design,review/open", prefs: { look: "fill", bar: "row", pct: false, per: 25 } }, unread).el;
+  expect(paged.find((e) => e.className === "w21-pager")[0].tags("span")[0].textContent).toBe("Page 1");
 });
 
 test("what every group shares stands once in the list's head, and its column is gone", () => {
