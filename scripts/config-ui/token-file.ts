@@ -29,9 +29,10 @@ export function writePrivateFile(path: string, text: string): void {
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try { writeFileSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
   renameSync(tmp, path);
-  if (process.platform === "win32") return;
   const dir = openSync(dirname(path), constants.O_RDONLY);
-  try { fsyncSync(dir); } finally { closeSync(dir); }
+  try { fsyncSync(dir); }
+  catch (err) { if ((err as NodeJS.ErrnoException).code !== "EPERM") throw err; }
+  finally { closeSync(dir); }
 }
 
 export function readOrCreateToken(path: string, mint: () => string): string {
