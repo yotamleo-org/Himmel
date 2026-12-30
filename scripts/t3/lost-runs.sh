@@ -465,7 +465,7 @@ def judge(t3, thread, memory, options, now, telling=False):
         due = sorted(key for key in keys if told[key] is None)
         verdict = why_not(t3, thread, {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}},
                           memory["person"], options.leads, telling)
-        if verdict is None and not due:
+        if verdict in (None, "open-child") and not due:
             verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
         if verdict is None:
             verdict = "wait" if now - finding["seen"] < HOLD_SECONDS else "wake"
@@ -579,7 +579,7 @@ def send(recipient, keys, message):
     return "unknown"
 
 
-def wake(t3, recipient, rows, memory, options):
+def wake(t3, recipient, rows, memory, options, seen):
     fresh, ready, options.leads = {}, [], Leads(options.bucket)
     with t3:
         now = time.time()
@@ -622,8 +622,9 @@ def wake(t3, recipient, rows, memory, options):
     result = send(recipient, keys, message)
     if result != "unknown":
         options.ledger.write(result, keys)
-    for row in included:
-        row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
+    for row in seen:
+        if row["keys"] and set(row["keys"]) <= set(keys):
+            row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
 
 
 def save(path, data):
@@ -652,6 +653,12 @@ def look(options, home, t3):
         options.waited = {thread_id for thread_id in memory if memory[thread_id]["person"]}
         for thread_id, thread in threads.items():
             rows += judge(t3, thread, memory[thread_id], options, now)
+        parents = {row["to"] for row in rows if row["kind"] == "approval" and row["verdict"] == "wake"} & set(threads)
+        held = {tid for tid in parents if any(row["kind"] in ALSO and row["verdict"] == "wait"
+                                              for row in judge(t3, threads[tid], memory[tid], options, now, True))}
+        for row in rows:
+            if row["to"] in held and row["verdict"] == "wake":
+                row["verdict"] = "wait" if row["kind"] == "approval" else "next-time"
     if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
@@ -665,7 +672,7 @@ def look(options, home, t3):
                 due.setdefault(row["to"], []).append(row)
     for recipient, group in due.items():
         try:
-            wake(t3, recipient, group, memory, options)
+            wake(t3, recipient, group, memory, options, rows)
         except BROKEN as err:
             failure = err
             break
