@@ -19,6 +19,7 @@ cp -R "$repo/scripts/lib" "$a/" || fail "no libraries"
 cp "$repo/scripts/cr/pr-check-prepublish.sh" "$repo/scripts/cr/pr-check-offbox.sh" "$a/cr/" || fail "no upload check"
 printf 'echo "review: no reader has answered at this version"; exit 14\n' > "$a/cr/clear-review-marker.sh"
 printf 'shift 3\nexec "$@"\n' > "$a/lib/cgroup-run.sh"
+printf 'echo suites >> "%s/started"\n' "$w" > "$a/cr/impacted-suites.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/gh"
 chmod +x "$w/bin/gh" || fail "no gh stand-in"
 
@@ -50,5 +51,6 @@ echo "   exit $rc"
 [ "$rc" != 0 ] || fail "the check passed"
 case "$out" in *"FAIL body:"*) ;; *) fail "the broken text is not named" ;; esac
 case "$out" in *"FAIL review:"*) ;; *) fail "the unfinished review is not named by the same run" ;; esac
+[ ! -e "$w/started" ] || fail "a test was started"
 [ ! -e .git/cr-prepublish/topic ] || fail "a certificate was written"
 echo "EVIDENCE-CLAIM holds"

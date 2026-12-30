@@ -192,17 +192,14 @@ review() {
         return 1
     fi
 }
-review_first() {
-    if [ "$(git rev-parse --quiet --verify "refs/remotes/origin/$branch")" = "$tip" ]; then
-        note review "this version is already pushed: the review is read at the end"
-        return 0
-    fi
-    review first
-}
 join_note() {
     local rc=0
     git merge-tree --write-tree --name-only --no-messages "$base" "$tip" > "$tmp/join" 2>&1 || rc=$?
-    [ "$rc" != 1 ] || note conflict "this version does not join $db cleanly: $(tail -n +2 "$tmp/join" | paste -sd ' ' -)"
+    case "$rc" in
+        0) ;;
+        1) note conflict "this version does not join $db cleanly: $(tail -n +2 "$tmp/join" | paste -sd ' ' -)" ;;
+        *) note conflict "not checked: git merge-tree ended $rc" ;;
+    esac
 }
 drop_certificate() {
     [ "$files_only" = 0 ] || return 0
@@ -1228,7 +1225,7 @@ check() {
     fi
     if [ "$trial" = 0 ]; then
         start_phase review-first
-        review_first
+        review first
     fi
     if [ "$tests_github" = 1 ] && [ "$gh_refused" = 0 ]; then
         start_phase suite-rows

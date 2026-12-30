@@ -50,8 +50,8 @@ upload turn:
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --files-only
 ```
 
-It takes the same other options as `check`, writes no certificate and proves
-nothing to the push hook. A `NOTE conflict` line names the files that no longer
+It takes the same other options as `check`, still fetches from origin, writes
+no certificate and proves nothing to the push hook. A `NOTE conflict` line names the files that no longer
 join the default branch.
 
 Fix any failures. If evidence is required, the check runs the driver through

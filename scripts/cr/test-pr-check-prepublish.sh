@@ -1731,6 +1731,10 @@ REVIEW=14 check 1 --files-only
 has 'FAIL review:'
 [[ "$out" != *'FILES-ONLY:'* ]] || fail "a failed files-only run said no gate failed: $out"
 cmp -s "$cert" "$tmp/whole" || fail "a failed files-only run changed the certificate"
+git update-ref refs/remotes/origin/topic HEAD
+REVIEW=14 check 1 --files-only
+has 'FAIL review:'
+git update-ref -d refs/remotes/origin/topic
 rm "$cert"
 check 0 --files-only
 [ ! -e "$cert" ] || fail "a files-only run wrote a certificate"
