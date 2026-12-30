@@ -14,8 +14,6 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'live-test-verb-'));
   vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
   vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', undefined as unknown as string);
-  vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);
-  vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
