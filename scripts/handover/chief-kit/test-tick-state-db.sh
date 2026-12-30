@@ -676,7 +676,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -757,6 +757,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
+        sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
+        same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi

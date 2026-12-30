@@ -3151,7 +3151,7 @@ function collectChainCommandStrings(node, out) {
 function extractNonLifecycleChainMembers(command) {
   const idx = command.indexOf('--chain');
   if (idx === -1) return [];
-  const chainPart = command.slice(idx);
+  const chainPart = command.slice(idx).split("; fi'")[0];
   if (chainPart.startsWith('--chain --lifecycle')) return [];
   const members = [];
   for (const m of chainPart.matchAll(/([A-Za-z0-9_.-]+\.sh)(?![A-Za-z0-9_.-])/g)) {
@@ -3159,6 +3159,11 @@ function extractNonLifecycleChainMembers(command) {
   }
   return members;
 }
+
+test('a wrapped entry names its chain members, and nothing the entry line says after the wrapped command', () => {
+  const wrapped = `sh entry.sh 'if x; then node run --chain "d/a.sh"; else node run --chain "d/b.sh"; fi' || echo "restore entry.sh"`;
+  assert.deepEqual(extractNonLifecycleChainMembers(wrapped), ['a.sh', 'b.sh']);
+});
 
 function enumerateNonLifecycleChainMembers(files) {
   const members = new Set();
@@ -6026,5 +6031,57 @@ test('S32: guard-rm-writes is global and blocks signing-key and release-authorit
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const VERDICT_WAYS = [['alone', []], ['chain', ['--chain']], ['each', ['--chain', '--entry-timeout-s=120', '--each']]];
+function verdictRun(words, { verdict = '1', env = {}, input = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' } = {}) {
+  return spawnSync(process.execPath, [LAUNCHER, ...words], { encoding: 'utf8', input, env: { ...process.env, RUN_NODE_VERDICT: verdict, ...env } });
+}
+function verdictGuard(dir, name, body) {
+  const hook = join(dir, `${name}.sh`);
+  writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\n${body}\n`);
+  chmodSync(hook, 0o755);
+  return hook;
+}
+
+test('14007 codes 90, 91, 92 in all three ways', () => {
+  const dir = makeTmpDir('hook-bash-verdict-');
+  const guards = [verdictGuard(dir, 'passes', 'exit 0'), verdictGuard(dir, 'fails', 'exit 7'), verdictGuard(dir, 'refuses', 'echo no >&2\nexit 2')];
+  for (const [way, options] of VERDICT_WAYS) {
+    const codes = guards.map((guard) => verdictRun([...options, guard]).status);
+    assert.deepEqual(codes, way === 'each' ? [90, 90, 92] : [90, 91, 92], way);
+    const plain = guards.map((guard) => verdictRun([...options, guard], { verdict: '' }).status);
+    assert.deepEqual(plain, way === 'each' ? [0, 0, 2] : [0, 7, 2], way);
+  }
+});
+
+test('14007 an early refusal ends with 92', () => {
+  const dir = makeTmpDir('hook-bash-early-');
+  const gone = join(dir, 'gone.sh');
+  const passes = verdictGuard(dir, 'passes', 'exit 0');
+  const refusals = [
+    ['--nonsense'],
+    [],
+    ['--chain', gone],
+    ['--chain', passes, passes],
+    ['--optional', '--fail-closed-when', 'VERDICT_ON=1', gone],
+    ['--chain', '--entry-timeout-s=120', '--each'],
+  ];
+  for (const words of refusals) {
+    const result = verdictRun(words, { env: { VERDICT_ON: '1', CLAUDE_PROJECT_DIR: join(HERE, '..', '..') } });
+    assert.equal(result.status, 92, `${words.join(' ')}: ${result.stderr}`);
+  }
+  assert.equal(verdictRun(['--chain', '--entry-timeout-s=120', '--each', passes], { input: '' }).status, 92);
+  assert.equal(verdictRun(['--optional', gone]).status, 90);
+});
+
+test('14007 a check sees no RUN_NODE_VERDICT', () => {
+  const dir = makeTmpDir('hook-bash-verdict-env-');
+  const sees = verdictGuard(dir, 'sees', 'echo "saw=${RUN_NODE_VERDICT-unset}" >&2\nexit 2');
+  for (const [way, options] of VERDICT_WAYS) {
+    const result = verdictRun([...options, sees]);
+    assert.equal(result.status, 92, `${way}: ${result.stderr}`);
+    assert.match(result.stderr, /saw=unset/, way);
   }
 });

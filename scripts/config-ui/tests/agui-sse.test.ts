@@ -124,6 +124,42 @@ test("a run id outside every live root still 404s after the census retry", async
   expect((await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5c")).status).toBe(404);
 });
 
+test("a failing fleet census returns 503 instead of no such run for an undiscovered run", async () => {
+  const s = customRoot(true);
+  const originalPgrep = readFileSync(s.pgrep, "utf8");
+  writeFileSync(s.pgrep, "#!/bin/sh\nexit 2\n");
+  chmodSync(s.pgrep, 0o755);
+  const failed = await get(s.port, FLEET.worker.run);
+  expect(failed.status).toBe(503);
+  const body = await failed.text();
+  expect(body).toContain("census");
+  expect(body).not.toContain("no such run");
+  writeFileSync(s.pgrep, originalPgrep);
+  chmodSync(s.pgrep, 0o755);
+  const recovered = await get(s.port, FLEET.worker.run);
+  expect(recovered.status).toBe(200);
+  await recovered.body?.cancel();
+});
+
+test("a degraded fleet census returns 503 for an undiscovered run while a confirmed miss stays 404", async () => {
+  const s = customRoot(true);
+  const cmdline = join(s.dir, "proc", String(FLEET.worker.pid), "cmdline");
+  chmodSync(cmdline, 0o000);
+  cleanup.push(() => chmodSync(cmdline, 0o644));
+  const degraded = await get(s.port, FLEET.worker.run);
+  expect(degraded.status).toBe(503);
+  const body = await degraded.text();
+  expect(body).toContain("degraded");
+  expect(body).not.toContain("no such run");
+  const nativeRun = await get(s.port, FLEET.console.run);
+  expect(nativeRun.status).toBe(200);
+  await nativeRun.body?.cancel();
+  chmodSync(cmdline, 0o644);
+  const miss = await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5d");
+  expect(miss.status).toBe(404);
+  expect(await miss.text()).toBe("no such run");
+});
+
 test("a custom config projects symlink escaping the root is not served on the retry either", async () => {
   const s = customRoot(true);
   const projects = join(s.config, "projects"), outside = join(s.dir, "outside");
