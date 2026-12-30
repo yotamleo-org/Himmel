@@ -1541,17 +1541,20 @@ case "$trust_out" in
 esac
 
 _turn_after_wait() {
-    local tip="" moved=0 foreign=1 url="" names list state="" i look_rc=0
-    if [ -e "$himmel_repo/.git" ] && url=$(_agit config --get remote.origin.url); then
-        url=${url%/}
-        url=$(printf '%s' "${url%.git}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-        case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") foreign=0 ;; esac
-        tip=$(_agit ls-remote origin HEAD) || tip=""
-        tip=${tip%%$'\t'*}
-        [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
-        [ -n "$MOG_ANCHOR_START" ] || _turn_later "the anchor's HEAD could not be read at the start" turn-start-unread
-        if [ "$tip" != "$MOG_ANCHOR_START" ] && ! _agit merge-base --is-ancestor "$tip" "$MOG_ANCHOR_START" 2>/dev/null; then
-            moved=1
+    local tip="" moved=0 foreign=0 url="" names list state="" i look_rc=0
+    if [ -e "$himmel_repo/.git" ]; then
+        foreign=1
+        if url=$(_agit config --local --get remote.origin.url); then
+            url=${url%/}
+            url=$(printf '%s' "${url%.git}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") foreign=0 ;; esac
+            tip=$(_agit ls-remote origin HEAD) || tip=""
+            tip=${tip%%$'\t'*}
+            [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
+            [ -n "$MOG_ANCHOR_START" ] || _turn_later "the anchor's HEAD could not be read at the start" turn-start-unread
+            if [ "$tip" != "$MOG_ANCHOR_START" ] && ! _agit merge-base --is-ancestor "$tip" "$MOG_ANCHOR_START" 2>/dev/null; then
+                moved=1
+            fi
         fi
     fi
     [ "$MOG_TURN_WAITED" -eq 1 ] || [ "$moved" -eq 1 ] || [ "$foreign" -eq 1 ] || return 0
