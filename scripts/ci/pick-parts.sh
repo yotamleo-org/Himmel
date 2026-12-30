@@ -14,7 +14,9 @@ fi
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons
 path_filter_reads=3000
 
-tmp=$(mktemp -d -t pick-parts.XXXXXX) || exit 2
+# shellcheck source=../lib/prim.sh
+. "$here/../lib/prim.sh" || exit 2
+tmp=$(tmpdir) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 list=$tmp/list
 grep '\.sh$' "$1" > "$tmp/shell"
