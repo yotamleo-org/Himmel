@@ -594,6 +594,21 @@ else
     echo "  [SKIP] the real scope row: no user systemd here"
 fi
 
+echo "== two sandboxes answer at once =="
+new_case together
+for id in bx_one bx_two; do
+    mkdir -p "$F/sandboxes/$id/root"
+    : >"$F/sandboxes/$id/running"
+done
+answer() { "$CASE/bin/boat" exec "$1" --json -- sh -c "$2"; }
+answer bx_one "echo first; : >'$CASE/said'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done" >"$CASE/one.json" &
+for _ in $(seq 600); do [ ! -e "$CASE/said" ] || break; sleep 0.05; done
+answer bx_two "echo second" >"$CASE/two.json"
+: >"$CASE/go"
+wait "$!"
+check "the first of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/one.json")" = first
+check "the second of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/two.json")" = second
+
 echo "== fanout =="
 new_case fanout
 printf '%s\n' scripts/t/test-ok.sh '# a comment' scripts/t/test-red.sh scripts/t/test-ok2.sh >"$CASE/suites"
@@ -774,6 +789,262 @@ wrap_boat() {
     cat >"$CASE/bin/boat"
     chmod +x "$CASE/bin/boat"
 }
+remote_state() {
+    local meta="$F/sandboxes/bx_fake1/meta.json"
+    jq --arg state "$1" '.state = $state' "$meta" >"$F/changed" && mv "$F/changed" "$meta"
+}
+sleeping_machine() {
+    local meta="$F/sandboxes/bx_fake1/meta.json"
+    pool acquire --billed
+    remote_state stopped
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = resume ]; then
+    echo "\$*" >>"$F/calls.log"
+    [ "\$2" = bx_fake1 ] && [ ! -e "$F/fail-resume" ] || exit 1
+    jq '.state = "idle"' "$meta" >"$F/awake" && mv "$F/awake" "$meta" || exit 1
+    jq '.starts.day.used += 1' "$F/limits.json" >"$F/woken" && mv "$F/woken" "$F/limits.json"
+    exit
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+}
+
+if [ -z "$groups" ]; then
+new_case start-reasons
+wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = new ]; then
+    echo new >>"$F/calls.log"
+    cat "$F/new.out"
+    cat "$F/new.err" >&2
+    exit 7
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+: >"$F/new.err"
+printf '%s\n' '{"event":"creating"}' '{"event":"error","error":"no machine available"}' >"$F/new.out"
+pool acquire --billed
+check "a JSON error: exit 4" rc_is 4
+check "a JSON error: the reason is printed" said "no machine available"
+echo '{"message":"maintenance in progress"}' >"$F/new.out"
+pool acquire --billed
+check "a JSON message: the reason is printed" said "maintenance in progress"
+echo "bad argument" >"$F/new.err"
+pool acquire --billed
+check "the error stream comes first" said "bad argument"
+check "the second reason is omitted" not_said "maintenance in progress"
+: >"$F/new.err"
+: >"$F/new.out"
+pool acquire --billed
+check "a silent refusal: the exit code and status page" said "exit 7, see https://status.boat.dev"
+printf '{"event":"error","error":"%s"}\n' "ghp""_HIMMELFIXTURE0123456789abcdefghijklm" >"$F/new.out"
+pool acquire --billed
+check "a key-shaped JSON reason is withheld" not_said "0123456789abcdef"
+check "none of the five failed starts is retried" calls_are new 5
+
+for condition in gone error stopping; do
+    new_case "unusable-$condition"
+    pool acquire --billed
+    if [ "$condition" = gone ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; else remote_state "$condition"; fi
+    run --max-sandboxes 1 -- cat a.txt
+    check "$condition: the same run gets a replacement" rc_is 0
+    check "$condition: rejected before preparation" said "bx_fake1 is no longer usable"
+    check "$condition: the replacement ran the command" printed alpha
+    check "$condition: only the replacement stays in the pool" state_is '[.sandboxes[].id] | tostring' '["bx_fake2"]'
+    check "$condition: the old machine is not resumed" calls_are resume 0
+
+    new_case "acquire-$condition"
+    pool acquire --billed
+    if [ "$condition" = gone ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; else remote_state "$condition"; fi
+    pool acquire --billed --max-sandboxes 1
+    check "$condition: acquire succeeds" rc_is 0
+    check "$condition: acquire offers only the replacement" test "$(cat "$CASE/out")" = bx_fake2
+done
+new_case acquire-sleeping
+sleeping_machine
+pool acquire --billed --max-starts-per-day 1
+check "acquire: the wake needs a start" rc_is 4
+check "acquire: a refused wake offers no machine" test ! -s "$CASE/out"
+check "acquire: a refused wake sends no resume" calls_are resume 0
+pool acquire --billed --max-sandboxes 1
+check "acquire: a stopped machine is resumed" calls_are resume 1
+check "acquire: the resumed machine is offered" printed bx_fake1
+check "acquire: the wake is counted" state_is '.starts | length' 2
+check "acquire: the machine is left free" state_is '.sandboxes[0].busy' null
+pool acquire --billed --count 2
+remote_state stopped
+pool acquire --billed --max-starts-per-day 3
+check "acquire: an awake machine suffices" test "$(cat "$CASE/out")" = bx_fake2
+check "acquire: no extra resume" calls_are resume 1
+
+new_case acquire-race
+pool acquire --billed
+cat >"$F/on-new" <<SH
+#!/usr/bin/env bash
+if [ -d "$F/sandboxes/bx_fake1" ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; fi
+SH
+chmod +x "$F/on-new"
+pool acquire --billed --count 2 --max-sandboxes 2
+check "acquire: a machine lost during a start is replaced" test "$(cat "$CASE/out")" = $'bx_fake2\nbx_fake3'
+
+new_case wake-no-timeout
+sleeping_machine
+mkdir "$CASE/tools"
+while IFS= read -r tool; do ln -s "$tool"/* "$CASE/tools/" 2>/dev/null; done < <(tr ':' '\n' <<<"$PATH")
+rm -f "$CASE/tools/timeout" "$CASE/tools/gtimeout"
+PATH="$CASE/tools" run -- true
+check "wake without GNU timeout: the command runs" rc_is 0
+check "wake without GNU timeout: the resume reached Boat" calls_are resume 1
+check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id' bx_fake1
+
+new_case wake-lost
+pool acquire --billed
+remote_state stopped
+wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = limits ]; then
+    jq '.sandboxes = []' "$CASE/pool/default/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/default/pool.json"
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+run -- true
+check "wake: an empty pool during admission reports the lost lease" said "admission refused: lease-lost"
+check "wake: a lost lease sends no resume" calls_are resume 0
+check "wake: a lost lease books no start" state_is '.starts | length' 1
+
+new_case unreadable-list
+pool acquire --billed
+: >"$F/list-garbage"
+pool acquire --billed
+check "acquire: an unreadable list refuses reuse" rc_is 4
+check "acquire: an unreadable list offers nothing" test ! -s "$CASE/out"
+run -- true
+check "an unreadable list stops reuse" rc_is 125
+check "an unreadable list leaves the machine available" state_is '.sandboxes[0] | [.state, .busy] | tostring' '["warm",null]'
+check "an unreadable list sends no delete" calls_are delete 0
+
+new_case failed-wake
+sleeping_machine
+: >"$F/fail-resume"
+run -- true
+check "a failed resume stops this run" rc_is 125
+check "a failed resume drops the machine" gone bx_fake1
+check "a failed resume clears its slot" state_is '.sandboxes | length' 0
+check "a failed resume still costs a start" state_is '.starts | length' 2
+check "a failed resume starts no replacement" calls_are new 1
+run -- true
+check "the next run gets a new machine" said "started bx_fake2"
+check "the failed resume is never retried" calls_are resume 1
+
+new_case wake
+sleeping_machine
+run --max-starts-per-day 1 -- true
+check "wake: the local budget refuses it" said "admission refused: local-day-budget"
+check "wake: the refused machine is free again" state_is '.sandboxes[0].busy' null
+for window in minute hour day; do
+    fake ".starts.$window.used = .starts.$window.limit"
+    run -- true
+    check "wake: the $window window refuses it" said "admission refused: remote-window-$window"
+    fake ".starts.$window.used = 0"
+done
+check "wake: refusal sends no resume" calls_are resume 0
+check "wake: refusal sends no extension" calls_are extend 0
+check "wake: no refused start is booked" state_is '.starts | length' 1
+fake '.starts.day.used = 1'
+run --max-sandboxes 1 -- true
+check "wake: the existing machine runs" rc_is 0
+check "wake: one start is reported" said "reused bx_fake1 (1 start)"
+run --max-starts-per-day 2 -- true
+check "wake: awake reuse costs nothing at the cap" said "reused bx_fake1 (0 starts)"
+check "wake: one resume" calls_are resume 1
+check "wake: no replacement" calls_are new 1
+pool status --json
+check "wake: the account and pool agree" jq -e '.starts_last_day == 2 and .remote.starts_day_used == 2' "$CASE/out"
+fi
+
+checkout_modes() {
+    local kind
+    for kind in file folder; do
+        new_case "mode-$kind"
+        mkdir "$CASE/tree"
+        if [ "$kind" = file ]; then
+            touch "$CASE/tree/victim" "$CASE/outside"
+        else
+            mkdir "$CASE/tree/victim" "$CASE/outside"
+        fi
+        chmod 700 "$CASE/tree/victim" "$CASE/outside"
+        cat >"$CASE/bin/chmod" <<'SH'
+#!/usr/bin/env bash
+for p in "$@"; do
+    if [ "$p" = ./victim ]; then mv victim ../moved && ln -s ../outside victim || exit 1; fi
+done
+exec /bin/chmod "$@"
+SH
+        chmod +x "$CASE/bin/chmod"
+        sed -n "/^IFS= read -r -d '' TREE_PY <<'PY'/,/^PY$/p; /^record_checkout() {/,/^}/p" "$POOL_SH" >"$CASE/record.sh"
+        cat >"$CASE/swap.py" <<'PY'
+import os
+real = os.fchmod
+def swap(fd, mode):
+    if os.path.samestat(os.fstat(fd), os.lstat("victim")):
+        os.rename("victim", "../moved")
+        os.symlink("../outside", "victim")
+    real(fd, mode)
+os.fchmod = swap
+PY
+        # shellcheck disable=SC2329
+        (
+            cd "$CASE/tree" || exit 1
+            boat_cli() { while [ "$1" != -- ]; do shift; done; shift; PATH="$CASE/bin:$PATH" "$@"; }
+            tree_remote() { shift; python3 -I -c "$(cat ../swap.py)
+$TREE_PY" "$@"; }
+            # shellcheck source=/dev/null
+            . ../record.sh && DEST=. record_checkout bx_fake1 full
+        )
+        check "mode swap: $kind recording succeeded" test "$?" = 0
+        check "mode swap: the $kind was replaced" test -L "$CASE/tree/victim"
+        check "mode swap: the outside $kind kept its mode" test "$(ls -ld "$CASE/outside" | cut -c2-10)" = rwx------
+    done
+    new_case manifest-write
+    sed -n '/^manifest() {/,/^}/p' "$POOL_SH" >"$CASE/manifest.sh"
+    # shellcheck disable=SC2329
+    (
+        # shellcheck source=/dev/null
+        . "$CASE/manifest.sh"
+        secret_path() { return 1; }
+        printf() { [ "$2" != a.txt ] || return 1; builtin printf '%s\0' "$2"; }
+        manifest "$WT" "$CASE/list"
+    )
+    check "a failed write between two paths stops the manifest" test "$?" = 1
+
+    two_trees modes
+    chmod 600 "$WT/a.txt"
+    chmod 700 "$WT/b.txt" "$WT/sub dir"
+    run -- true
+    check "full copy: plain file mode" test "$(ls -ld "$(box_dir)/a.txt" | cut -c1-10)" = -rw-r--r--
+    check "full copy: executable mode" test "$(ls -ld "$(box_dir)/b.txt" | cut -c1-10)" = -rwxr-xr-x
+    check "full copy: folder mode" test "$(ls -ld "$(box_dir)/sub dir" | cut -c1-10)" = drwxr-xr-x
+    echo changed >"$WT/a.txt"
+    run -- true
+    check "warm copy: matching modes and digest" said "synced 1 changed"
+    check "warm copy: no fallback" not_said "copying the whole checkout"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do
+    case "\$a" in prune|modes) echo '{"exitCode":0,"stdout":"no-python3\n","stdoutTruncated":false}'; exit 0 ;; esac
+done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run -- cat a.txt
+    check "missing python3: named" said "python3 is missing"
+    check "missing python3: full copy" said "copying the whole checkout"
+    check "missing python3: the run passes" rc_is 0
+    check "missing python3: the file arrived" printed changed
+    check "missing python3: plain file mode" test "$(ls -ld "$(box_dir)/a.txt" | cut -c1-10)" = -rw-r--r--
+    check "missing python3: executable mode" test "$(ls -ld "$(box_dir)/b.txt" | cut -c1-10)" = -rwxr-xr-x
+    check "missing python3: folder mode" test "$(ls -ld "$(box_dir)/sub dir" | cut -c1-10)" = drwxr-xr-x
+}
 
 differences() {
     echo "== another worktree on a warm sandbox ($SHELL_UNDER_TEST) =="
@@ -826,6 +1097,10 @@ differences() {
     other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
     check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
     check "a file nobody can read: no full copy" not_said "copying the whole checkout"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    other -- test -f ../himmel-wt.old/mine
+    check "the forced full copy keeps the folder beside the checkout" rc_is 0
+    check "the forced full copy sends all files" said "synced 11 changed"
 
     two_trees "halfway-$1"
     run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
@@ -941,6 +1216,7 @@ SH
     check "a difference the compare finds: the full copy runs" rc_is 0
 }
 if [ -z "$groups" ]; then
+checkout_modes
 differences default
 compare_faults default
 swapped_folders default
@@ -973,6 +1249,19 @@ payloads() {
     jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
     run --from payload -- true
     check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
+
+    new_case "relative-worktree-$1"
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --worktree wt -- cat a.txt; exit "$rc")
+    rc=$?
+    check "a relative worktree with CDPATH set runs" rc_is 0
+    check "the relative worktree supplies the file" printed alpha
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --worktree wt/scripts -- true; exit "$rc")
+    rc=$?
+    check "a relative subfolder is still refused" rc_is 2
+    check "the refusal names the worktree root" said "must be the root of a git worktree"
+    (cd "$REPO_ROOT" && EXTRA_ENV="CDPATH=." POOL_SH=scripts/vm/boat/boat-pool.sh pool status --json; exit "$rc")
+    rc=$?
+    check "the pool finds its libraries when started by relative path with CDPATH" rc_is 0
 
     payload_case "payload-moved-$1"
     (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
@@ -1895,6 +2184,18 @@ ROWS
 paid100_limits() {
     local set row change text at below i=0 n=0
     echo "== paid100: limits and hours =="
+    paid100_case paid100-wake
+    sleeping_machine
+    fake '.starts.minute.used = 10'
+    run -- true
+    check "paid100 wake: the account share refuses it" said "remote-window-minute"
+    check "paid100 wake: no resume on refusal" calls_are resume 0
+    good_limits
+    run -- true
+    check "paid100 wake: the admitted machine runs" rc_is 0
+    check "paid100 wake: one resume" calls_are resume 1
+    check "paid100 wake: creation and resume both count" state_is '.starts | length' 2
+    check "paid100 wake: the grant is released" granted_are '[]'
     for set in A B C; do
         paid100_case "b8-$set" "$set"
         while read -r row text at; do

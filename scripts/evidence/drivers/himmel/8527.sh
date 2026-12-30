@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # verify: fix
-# evidence: a list with a heading without a table, a note under a table and a skipped row number goes into the database and back; a list whose last row lacks its leading bar is refused as "table row out of reach"
-# not-shown: the live store, identity checks, schema 1 recovery, concurrent writers, damaged copies and the Status page, which has its own Chromium journey
-# mutate: scripts/state/order-tables.mjs::table row out of reach
+# evidence: a writer left open while its database is moved aside and restored is refused as "database-moved", and the restored store keeps the fresh write
+# not-shown: the live store, identity checks, schema 1 recovery, a move during the open or between the last check and the commit, damaged copies and the Status page, which has its own Chromium journey
+# mutate: scripts/state/db.mjs::if (file && (!file.id || fileId(file.path) !== file.id))
 set -uo pipefail
 
 (
@@ -116,6 +116,51 @@ RUN
 run node scripts/state/import-runs.mjs "$w" || fail "the runner file was not imported"
 case "$(run node scripts/state/himmel-state.mjs row list '{"type":"run","ticket":"DEMO-7"}')" in *'"state":"red"'*) ;; *) fail "the run is not listed by its ticket" ;; esac
 echo "The same change keeps the question and lists the test run by its ticket."
+) || exit $?
+
+(
+. scripts/lib/prim.sh || exit 2
+w="$(tmpdir)" || exit 2
+trap 'rm -rf "$w"' EXIT
+w="$(cd "$w" && pwd -P)" || exit 2
+mkdir "$w/home" || exit 2
+cat > "$w/stale.mjs" <<'STALE' || exit 2
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+const D = await import(pathToFileURL(path.resolve('scripts/state/db.mjs')).href);
+const [ledger, dir] = process.argv.slice(2);
+const dbPath = path.join(dir, 'himmel-state.db');
+const fail = (why) => { console.log(`EVIDENCE-CLAIM fails: ${why}`); process.exit(1); };
+const cli = (...args) => {
+  const r = spawnSync(process.execPath, ['scripts/state/himmel-state.mjs', ...args], { encoding: 'utf8' });
+  if (r.status !== 0) fail(`${args[0]}: ${r.stderr}`);
+  return r.stdout;
+};
+const write = (db, text) => D.writeRow(db, 'open', { actor: 'tester', role: 'worker', type: 'question', level: 1, data: { text } }, { check: () => {} });
+cli('enable');
+const old = D.openWriter(dbPath);
+write(old, 'Before?');
+cli('export', ledger);
+const saved = JSON.parse(cli('backup', 'verified', ledger));
+const aside = `${dbPath}.aside`;
+fs.mkdirSync(aside);
+for (const s of ['', '-wal', '-shm']) if (fs.existsSync(dbPath + s)) fs.renameSync(dbPath + s, path.join(aside, `himmel-state.db${s}`));
+cli('restore', saved.file, ledger, saved.hash);
+let refused = null;
+try { write(old, 'Stale?'); } catch (e) { refused = e.code; }
+if (refused !== 'database-moved') fail(`the writer left open was not refused (${refused ?? 'it was told the write was saved'})`);
+old.close();
+const fresh = D.openWriter(dbPath);
+write(fresh, 'Fresh?');
+const kept = fresh.prepare('SELECT body FROM rows ORDER BY event_id').all().map((r) => JSON.parse(r.body).text);
+if (kept.join(' ') !== 'Before? Fresh?') fail(`the restored store holds: ${kept.join(' ')}`);
+fresh.close();
+console.log('The writer left open was refused as database-moved. The restored store keeps the fresh write.');
+STALE
+HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" node "$w/stale.mjs" "$w/log" "$w/state" || exit $?
 ) || exit $?
 
 echo "EVIDENCE-CLAIM holds"

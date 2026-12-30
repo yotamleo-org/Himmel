@@ -93,7 +93,8 @@
         }
       ],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "design-reference": {
       "generated": true,
@@ -117,7 +118,8 @@
         }
       ],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "design-trial": {
       "generated": true,
@@ -141,7 +143,8 @@
         }
       ],
       "mcpServers": {},
-      "uiProfile": true
+      "uiProfile": true,
+      "t3Entry": false
     },
     "code-ui": {
       "generated": true,
@@ -173,7 +176,8 @@
             "--headless"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "lane-impl": {
       "generated": true,
@@ -215,7 +219,8 @@
           ]
         }
       ],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false
     },
     "worker-impl": {
       "generated": true,
@@ -268,7 +273,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-eval": {
       "generated": true,
@@ -321,7 +327,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-docs": {
       "generated": true,
@@ -374,7 +381,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-bus": {
       "generated": true,
@@ -427,7 +435,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-vm": {
       "generated": true,
@@ -480,7 +489,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-e2e": {
       "generated": true,
@@ -541,7 +551,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "worker-gcp": {
       "generated": true,
@@ -594,7 +605,8 @@
             "start"
           ]
         }
-      }
+      },
+      "t3Entry": false
     },
     "lane-review": {
       "generated": true,
@@ -637,7 +649,8 @@
         }
       ],
       "mcpServers": {},
-      "sandbox": "read-only"
+      "sandbox": "read-only",
+      "t3Entry": false
     },
     "auditor": {
       "generated": true,
@@ -682,7 +695,8 @@
         }
       ],
       "mcpServers": {},
-      "sandbox": "read-only"
+      "sandbox": "read-only",
+      "t3Entry": false
     },
     "lane-content": {
       "generated": true,
@@ -726,7 +740,8 @@
           ]
         }
       ],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false
     }
   }
 }
