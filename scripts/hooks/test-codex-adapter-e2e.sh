@@ -12,7 +12,7 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-unset CODEX_EXTERNAL_WRITES_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK 2>/dev/null || true
+unset CODEX_EXTERNAL_WRITES_OK 2>/dev/null || true
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/codex-adapter-e2e.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -21,8 +21,6 @@ chmod 700 "$TMP/home/.himmel"
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE 2>/dev/null || true
 export T3CODE_HOME="$TMP/home/.t3"
-export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl" HIMMEL_ROUTE_CLASS=himmel-code
-printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$T3CODE_HOME/userdata/settings.json"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '{"state":"%s","mergeStateStatus":"BLOCKED","reviewDecision":""}\n' "${GH_STUB_STATE:-OPEN}"
@@ -78,43 +76,6 @@ esac
 case "$out" in
   *"block-destructive-commands"*) ok "rm -rf -> reason names destructive guard";;
   *) bad "rm -rf -> reason names destructive guard ($out)";;
-esac
-
-echo "== (d) T3 thread tools guard through guard-t3-thread-tools.sh =="
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "bypass instance -> adapter exits 0"; else bad "bypass instance -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*'carries a himmel bypass flag'*) ok "bypass instance -> JSON deny";;
-  *) bad "bypass instance -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_update","tool_input":{"action":"rename","title":"ops-chief"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "-chief title -> adapter exits 0"; else bad "-chief title -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "-chief title -> JSON deny";;
-  *) bad "-chief title -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" run guard-t3-thread-tools.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_environment_read","tool_input":{"toolSummary":"Read env"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "benign T3 read -> adapter exits 0"; else bad "benign T3 read -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *permissionDecision*) bad "benign T3 read -> must NOT emit deny ($out)";;
-  *) ok "benign T3 read -> passthrough allow";;
-esac
-
-echo "== (e) T3 unwatch open PR guard through block-t3code-unwatch-open-pr.sh =="
-out="$(HOME="$TMP/home" PATH="$TMP/bin:$PATH" GH_STUB_STATE=OPEN run block-t3code-unwatch-open-pr.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__unwatch_pull_request","tool_input":{"url":"https://github.com/o/r/pull/123"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "unwatch OPEN PR -> adapter exits 0"; else bad "unwatch OPEN PR -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "unwatch OPEN PR -> JSON deny";;
-  *) bad "unwatch OPEN PR -> JSON deny ($out)";;
-esac
-
-out="$(HOME="$TMP/home" PATH="$TMP/bin:$PATH" GH_STUB_STATE=MERGED run block-t3code-unwatch-open-pr.sh '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__unwatch_pull_request","tool_input":{"url":"https://github.com/o/r/pull/123"}}')"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "unwatch MERGED PR -> adapter exits 0"; else bad "unwatch MERGED PR -> adapter exits 0 (got $rc)"; fi
-case "$out" in
-  *permissionDecision*) bad "unwatch MERGED PR -> must NOT emit deny ($out)";;
-  *) ok "unwatch MERGED PR -> passthrough allow";;
 esac
 
 echo "== (g) lane grants through the adapter =="

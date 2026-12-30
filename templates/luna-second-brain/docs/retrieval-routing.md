@@ -6,9 +6,8 @@ while the vault graph is on and fresh; otherwise use qmd only.
 ## Turning the graph on
 
 The graph is off by default (decision 449: graphify stays off the vault until it
-proves better than qmd for its cost). It is on when its cadence is armed
-(`bash "$HIMMEL_DIR/scripts/luna/graphmap-cadence.sh" arm --luna-only`, which
-registers the `HIMMEL-GraphMap-Luna` and `HIMMEL-GraphMapAst-Luna` rows) and
+proves better than qmd for its cost), and nothing refreshes it on a schedule.
+It is on when you built it and
 `bash "$HIMMEL_DIR/scripts/graphify/check-graph-freshness.sh" --out
 ~/.local/share/himmel/graphify/luna/graphify-out` reads it fresh (rc 0).
 `$HIMMEL_DIR` is the absolute path of your himmel checkout, the same variable

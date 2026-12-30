@@ -14,6 +14,7 @@ const USAGE = [
   'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <who> --why <words> [--tickets K,K] [--owner <thread>] [--back <line id>] [--state <sentence>] [--runs <wait>]',
   '       node scripts/state/lines.mjs state <line id> <sentence> --by <who> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
   '       <thread> is a UUID, an mcp: id or a thread: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
+  '       node scripts/state/lines.mjs heading <sentence> --by <who> --why <words>',
   '       node scripts/state/lines.mjs log | at <time> | import-lines --by <who> --owner <who>',
   '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <who> --owner <default> | rollback <work-dir> --by <who>',
 ].join('\n');
@@ -141,6 +142,10 @@ export function main(argv) {
     const [id, sentence] = words;
     if (words.length !== 2 || !opts.by) usage();
     made = write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
+  } else if (verb === 'heading') {
+    if (words.length !== 1 || !opts.by || !opts.why) usage();
+    run(process.execPath, [CLI, 'row', 'heading', JSON.stringify({ actor: opts.by, role: opts.role ?? 'chief', data: { text: words[0], why: opts.why } })]);
+    console.log(`heading: ${words[0]}`);
   } else if (verb === 'import-lines') importLines(asked);
   else if (verb === 'log') {
     if (rest.length) usage();

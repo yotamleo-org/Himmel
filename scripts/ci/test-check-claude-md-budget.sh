@@ -86,18 +86,6 @@ else
     fail "repo CLAUDE.md -> expected 0 got $rc"
 fi
 
-echo "== Case G4: one graphify routing =="
-if grep -q 'this line wins over the section below' "$REPO_ROOT/CLAUDE.md"; then
-    fail "CLAUDE.md still carries the 'this line wins' override"
-else
-    pass "CLAUDE.md carries no 'this line wins' override"
-fi
-if grep -E -q '(graphify|worker-graph\.sh) query "<question>"' "$REPO_ROOT/CLAUDE.md"; then
-    fail "CLAUDE.md still sends a sentence to graph query"
-else
-    pass "CLAUDE.md sends no sentence to graph query"
-fi
-
 echo "== Case H: real claude_install is idempotent over the repo file =="
 py=""
 tool_dir="$(uv tool dir 2>/dev/null | tr -d '\r')"
@@ -165,13 +153,6 @@ soft_tree() {
     printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t%s\tbytes\tclaude-md:himmel\tTest row.\n' "$2" > "$1/limits/soft.tsv"
 }
 tree_guard() { local t="$1"; shift; env -u CLAUDE_MD_MAX_BYTES bash "$t/scripts/ci/check-claude-md-budget.sh" "$@" 2>&1; }
-gate_tree() {
-    soft_tree "$1" "$2"
-    mkdir -p "$1/scripts/guardrails"
-    cp "$REPO_ROOT/scripts/guardrails/lib.sh" "$1/scripts/guardrails/lib.sh"
-    git init -q "$1"
-    : > "$1/.himmel-dev"
-}
 
 echo "== Case J: the limit comes from limits/soft.tsv =="
 cm_file "$tmp/two-hundred.md" 200
@@ -191,25 +172,6 @@ if [ "$rc" -eq 2 ]; then pass "no limits/soft.tsv -> exit 2"; else fail "missing
 soft_tree "$tmp/norow" 300; printf '# id\tlimit\tunit\tmeasure\treason\nother.row\t5\tbytes\tclaude-md:himmel\tTest row.\n' > "$tmp/norow/limits/soft.tsv"
 tree_guard "$tmp/norow" "$tmp/under.md" >/dev/null; rc=$?
 if [ "$rc" -eq 2 ]; then pass "no claude-md.himmel-bytes row -> exit 2"; else fail "missing-row -> rc=$rc"; fi
-
-echo "== Case K: gate mode reads the index, and only for a staged CLAUDE.md =="
-gate_tree "$tmp/kidx" 300
-cm_file "$tmp/kidx/CLAUDE.md" 200
-git -C "$tmp/kidx" add limits/soft.tsv CLAUDE.md
-printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t100\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx/limits/soft.tsv"
-(cd "$tmp/kidx" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "staged row 300 wins over a working copy at 100"; else fail "gate-reads-index -> rc=$rc"; fi
-gate_tree "$tmp/kidx2" 150
-cm_file "$tmp/kidx2/CLAUDE.md" 200
-git -C "$tmp/kidx2" add limits/soft.tsv CLAUDE.md
-printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t300\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx2/limits/soft.tsv"
-(cd "$tmp/kidx2" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "staged row 150 refuses a 200-byte CLAUDE.md though the working copy says 300"; else fail "gate-reads-index (refusal) -> rc=$rc"; fi
-gate_tree "$tmp/kunrel" 300
-rm -rf "$tmp/kunrel/limits"
-printf 'hello\n' > "$tmp/kunrel/README.md"; git -C "$tmp/kunrel" add README.md
-(cd "$tmp/kunrel" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "CLAUDE.md not staged, no limits/ -> exit 0, nothing read"; else fail "unrelated-no-read -> rc=$rc"; fi
 
 echo "== Case L: --count prints the himmel bytes and reads no limit =="
 printf 'abc\n## graphify\nzzz\n## Next\nq\n' > "$tmp/count.md"

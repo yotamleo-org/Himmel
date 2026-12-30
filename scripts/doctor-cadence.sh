@@ -180,8 +180,7 @@ daily_audit() {
 }
 
 cmd_run() (
-    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
-    local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
+    local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 todo="" delivered=1 want kind failed_sevs=""
     root="$(resolve_primary)" || { echo "doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     mkdir -p "$STATE_DIR" || return 2
     exec 9>"$STATE_DIR/.run-lock" || return 2
@@ -221,7 +220,7 @@ cmd_run() (
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
     for want in FAIL WARN; do
-    new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0
+    new="" detail="" new_n=0 shown=0 todo=""
     while IFS= read -r k; do
         [ -n "$k" ] || continue
         [ "$first" -eq 0 ] && finding_seen "$k" "$out" && continue
@@ -237,18 +236,13 @@ cmd_run() (
             shown=$((shown + 1))
         fi
         [ -n "$todo" ] || todo="$(grep -A1 -E "^$sev +$id:" "$out" | sed -n -E '2s/^ *→ *//p' | sed -E 's/ +#.*//' | cut -c1-300)"
-        if [ "$id" = C33-graph-stale ]; then
-            graph_alerts=$(compgen -G "$sent_dir/graph-*" | grep -v -- '-backoff[.]')
-            [ -z "$graph_alerts" ] || knock_on=1
-        fi
     done <<< "$keys"
     if [ -n "$new" ]; then
-        [ "$knock_on" -eq 1 ] && cause="C33-graph-stale follows from the failing graph cadence and clears when that runs clean"
         bash "$root/scripts/luna/cadence-alert.sh" clear himmel-doctor
         [ "$shown" -lt "$new_n" ] && detail="$detail; +$((new_n - shown)) more, see $out"
         kind=""; [ "$want" = FAIL ] && kind=doctor-fail
         CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" fail himmel-doctor "$new_n new finding$([ "$new_n" -eq 1 ] || echo s): $detail" "$out" \
-            "${cause:-a doctor check reports a problem it did not at the previous run}" \
+            "a doctor check reports a problem it did not at the previous run" \
             "${todo:-run bash scripts/himmel-doctor.sh and read the lines for the ids above}" || { delivered=0; failed_sevs="$failed_sevs $want"; }
     fi
     done
