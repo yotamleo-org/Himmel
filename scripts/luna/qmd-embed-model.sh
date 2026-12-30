@@ -192,7 +192,7 @@ index_models() {
         local uri_path="${1//%/%25}"
         uri_path="${uri_path//\?/%3F}"
         uri_path="${uri_path//\#/%23}"
-        sqlite3 "file:$uri_path?mode=rw" "$sql"
+        sqlite3 "file://$uri_path?mode=rw" "$sql"
     else
         sqlite3 -readonly "$1" "$sql" 2>/dev/null
     fi
