@@ -444,6 +444,9 @@ that poll and never holds up the page longer.
   "adopt via relay / close". It also lists the shell-tool wrappers the chief
   tick reports, read from the chief kit's `orphan-loops.sh --list`, with pid,
   owner, age and how to close each. The page never signals a process.
+  A wrapper is an orphan only when no live session is above it. One under a
+  live session is listed under **Long-lived waits** with the session's name
+  (for a T3 Code session, its thread title).
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 

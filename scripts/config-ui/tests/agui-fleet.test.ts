@@ -77,7 +77,7 @@ test("marker, lastSeenAt and prUrl per row; process orphans for the fleet", asyn
   const { port, dir } = boot();
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\nnot a row\\npid=4243 owner=${FLEET.wrapped.name} age=31m\\n'\n`);
   const b = await (await fleet(port)).json();
-  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, startedAt: b.generatedAt - 31 * 60_000, kind: "orphan" }]);
+  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, startedAt: b.generatedAt - 31 * 60_000, kind: "wait" }]);
   const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
   expect(by[FLEET.worker.name]).toMatchObject({ marker: "LIVE", prUrl: "https://github.com/acme/widgets/pull/1901" });
   expect(typeof by[FLEET.worker.name].lastSeenAt).toBe("number");
@@ -358,11 +358,11 @@ test("a console doc whose token block still reads none yet is not a recorded loc
   expect(row.lock).toBe("unknown");
 });
 
-test("a wrapper whose owner is a live worker is a long-lived wait; one under a wrapped worker or no session is an orphan", async () => {
+test("a wrapper under a live session is a wait named after that session; only one under no session is an orphan", async () => {
   const { port, dir } = boot();
-  writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4243 owner=${FLEET.worker.name} age=31m\\npid=4244 owner=${FLEET.wrapped.name} age=40m\\n'\n`);
+  writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4243 owner=${FLEET.worker.name} age=31m\\npid=4244 owner=${FLEET.wrapped.name} age=40m\\npid=4245 owner=pid${FLEET.idle.pid} age=40m\\n'\n`);
   const b = await (await fleet(port)).json();
-  expect(b.processOrphans.map((p: any) => [p.pid, p.kind])).toEqual([[4242, "orphan"], [4243, "wait"], [4244, "orphan"]]);
+  expect(b.processOrphans.map((p: any) => [p.pid, p.kind, p.owner])).toEqual([[4242, "orphan", "orphan"], [4243, "wait", FLEET.worker.name], [4244, "wait", FLEET.wrapped.name], [4245, "wait", FLEET.idle.name]]);
 });
 
 test("a wrapper waiting on a pgrep -f pattern its own command spells is STUCK, live owner or not; a bracketed pattern is not", async () => {

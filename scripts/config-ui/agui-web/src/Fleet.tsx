@@ -10,7 +10,7 @@
 // page, its chevron expands it in place to the status (left) and lineage (right) columns.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
-import { pageHref } from "../../public/nav.js";
+import { pageHref, STALE_LINK } from "../../public/nav.js";
 import { FLEET_URL } from "./stream";
 import { startPoll } from "./poll";
 import { FleetFilterBar } from "./FleetMenu";
@@ -59,7 +59,7 @@ export function useFleet(token: string | null): FleetState {
       onData: (f, asOf) => setSt({ fleet: f, error: null, asOf }),
       onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf })),
       onError: (error) => setSt((v) => ({ ...v, error })),
-      describe: (status) => status === 401 ? "the token was refused" : `the server answered ${status}`,
+      describe: (status) => status === 401 ? STALE_LINK :`the server answered ${status}`,
     });
   }, [token]);
   return st;

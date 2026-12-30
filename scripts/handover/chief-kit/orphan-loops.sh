@@ -11,9 +11,9 @@
 #   orphans=none                         no wrapper older than the floor
 #   orphans=<owner>:<count>/<oldest>m,…  wrappers per owning session name
 #   orphans=?                            the process table could not be read
-# <owner> is the session name (claude_sessions census, `pid<N>` when a session
-# has no -n) reached by walking the wrapper's ppid chain, or the literal
-# `orphan` when the chain never reaches a live claude session (reparented to
+# <owner> is the live claude session up the wrapper's ppid chain: its -n name,
+# else its session record's `.name` (a T3 thread's title), else `pid<N>`. It is
+# `orphan` only when the chain never reaches a live claude session (reparented to
 # init/systemd). The age floor is 30 minutes: a live tool call is normal, so
 # only a wrapper older than TICK_ORPHAN_MIN (or --min) counts.
 #
@@ -56,13 +56,26 @@ case "$min" in ''|*[!0-9]*) min=30 ;; esac
 known=1
 census="$(claude_sessions 2>/dev/null)" || known=0
 [ -n "$census" ] || known=0
-sessmap="$(printf '%s\n' "$census" | awk -F'\t' '
+reg_dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/sessions"
+records=()
+for pid in $(printf '%s\n' "$census" | awk -F'\t' '$1 ~ /^[0-9]+$/ && $2 == "" { print $1 }'); do
+    [ -r "$reg_dir/$pid.json" ] && records+=("$reg_dir/$pid.json")
+done
+recorded=""
+if [ "${#records[@]}" -gt 0 ] && command -v jq >/dev/null 2>&1; then
+    recorded="$(jq -r 'select((.name | type) == "string" and .name != "")
+        | "@\t\(.pid)\t\(.name | gsub("[\t\n]"; " "))"' "${records[@]}" 2>/dev/null)"
+fi
+
+sessmap="$(printf '%s\n%s\n' "$recorded" "$census" | awk -F'\t' '
+$1 == "@" { record[$2] = $3; next }
 $1 ~ /^#/ || $1 == "" { next }
 {
     name = $2
+    if (name == "") name = record[$1]
     if (name == "") name = "pid" $1
     gsub(/[^A-Za-z0-9_.-]/, "_", name)
-    printf "%s%s=%s", (n++ ? "," : ""), $1, name
+    printf "%s%s=%s", (n++ ? "," : ""), $1, substr(name, 1, 160)
 }')"
 
 ps_out="$(ps -ww -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out="$(ps -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out=""

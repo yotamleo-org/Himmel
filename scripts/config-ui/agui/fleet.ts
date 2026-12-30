@@ -805,17 +805,19 @@ function startedAtOf(env: object, pid: number, ageMin: number, now: number): num
   known.set(pid, at);
   return at;
 }
-async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, live: Set<string> = new Set(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
+async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, names: Map<string, string> = new Map(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
   const listed = await listing;
   if (listed === null) return null;
   return Promise.all(listed.split("\n").flatMap((l) => {
     const m = /^pid=(\d+) owner=(\S+) age=(\d+)m$/.exec(l.trim());
     const owner = m && plain(m[2]);
     return m && owner ? [{ pid: Number(m[1]), owner, startedAt: startedAtOf(opts.env, Number(m[1]), Number(m[3]), opts.now) }] : [];
-  }).map(async (p): Promise<ProcessOrphan> => {
+  }).map(async (row): Promise<ProcessOrphan> => {
+    const p = { ...row, owner: names.get(row.owner) ?? row.owner };
     if (await selfMatches(p.pid, opts.env, opts.platform)) return { ...p, kind: "stuck" };
+    if (p.owner !== "orphan") return { ...p, kind: "wait" };
     if (owned.has(p.pid)) return { ...p, kind: "t3", thread: owned.get(p.pid) ?? null };
-    return { ...p, kind: live.has(p.owner) ? "wait" : "orphan" };
+    return { ...p, kind: "orphan" };
   }));
 }
 
@@ -1116,7 +1118,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const banks = { codex };
   if (census.census === "unavailable") {
     const t3 = await t3Read();
-    return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+    return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, new Map(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
@@ -1246,7 +1248,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const sessions = [...rows.filter((r): r is FleetRow => r !== null), ...cloud];
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); }
-  const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
+  const ownerNames = new Map(sessions.flatMap((r): [string, string][] => (r.pid === null ? [] : [[r.name.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 160), r.name], [`pid${r.pid}`, r.name]])));
   const t3 = await t3Read();
-  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, ownerNames,orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
 }
