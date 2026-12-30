@@ -10,14 +10,14 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Workflow, Cost, Health); Shift, Morning report, Fleet, Tool health, Workflow and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Cost, Health); Shift, Morning report, Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
 ## The config UI (`himmelctl ui`)
 
 Serves on `127.0.0.1` only (loopback), behind a per-launch token. It reads the
-same data as `himmelctl report --json`. Health, Tool health, Fleet, Workflow and the
+same data as `himmelctl report --json`. Health, Tool health, Fleet and the
 inventory only display. Shift never changes configuration; its poll, `GET /api/shift`, only
 records a closed shift in `shifts.jsonl`. What can change something is on Configure and the Board's
 lanes; the table after the switches maps every action to its route. A switch shows its
@@ -200,8 +200,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
-  `#/workflow` (the development graph and its guided walkthroughs,
-  the same graph as the docs page), `#/cost` (Recorded cost shows the day's list-price total by plan
+  `#/cost` (Recorded cost shows the day's list-price total by plan
   and any gaps, adding T3 Code usage to transcript costs and skipping Claude sessions already priced there.
   Cost by phase shows how the transcript costs break down. A phase row opens to its parts, each with its
   dollars, its share of the phase and a bar; every figure says whether it is counted (read from a ledger or

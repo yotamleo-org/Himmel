@@ -8,7 +8,7 @@ import { LANDING, launchUrl, startServer } from "../server";
 
 const TOKEN = "a".repeat(64);
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
-const LAYERS = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
+const LAYERS = { shift: true, report: true, fleet: true, toolhealth: true, cost: true };
 const BASE = "http://127.0.0.1:4242";
 
 const tokenOnlyInFragment = (href: string) => {
@@ -17,7 +17,7 @@ const tokenOnlyInFragment = (href: string) => {
 };
 
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
-  const rail = ["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
+  const rail = ["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Tool health", "Cost", "Health", "Agent setup", "Docs"];
   expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 7), "Run", ...rail.slice(7)]);
@@ -60,7 +60,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
@@ -101,6 +101,12 @@ test("the old #/roadmap, #/roadmap/<version> and #/kanban routes land on the Boa
   expect(await landedOn("#/roadmap/v1.1.3")).toMatchObject({ urls: ["/#/board?v=v1.1.3"] });
   expect(await landedOn("#/kanban")).toMatchObject({ urls: ["/#/board?v=all"] });
   expect(await landedOn("#/board?v=all&tab=tidy")).toMatchObject({ urls: [] });
+});
+
+test("the old #/workflow routes land on the Status page's Workflow view", async () => {
+  for (const hash of ["#/workflow", "#/workflow?phase=build", "#/workflow/eval", "#/workflow&w=w1&s=2"]) {
+    expect((await landedOn(hash)).urls).toEqual(["/#/status?view=workflow"]);
+  }
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {
@@ -194,7 +200,7 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
 const AREA_PAGES = {
   status: ["status", "board", "judges"],
   configuration: ["config", "agentsetup"],
-  telemetry: ["shift", "report", "fleet", "toolhealth", "workflow", "cost", "health"],
+  telemetry: ["shift", "report", "fleet", "toolhealth", "cost", "health"],
 };
 const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
 const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
@@ -213,7 +219,7 @@ test("three areas hold every page, only the links of the open one show, and Docs
     }
   }
   const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
-  expect(shownOf(run)).toEqual(["shift", "report", "fleet", "run", "toolhealth", "workflow", "cost", "health", "docs"]);
+  expect(shownOf(run)).toEqual(["shift", "report", "fleet", "run", "toolhealth", "cost", "health", "docs"]);
   for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 
