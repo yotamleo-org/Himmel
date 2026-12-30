@@ -55,6 +55,7 @@ export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 export type StatusModel = {
+  desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
   work: Work | null;
