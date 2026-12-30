@@ -86,8 +86,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > slash commands.
 
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
-> Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
-> (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
+> Thirteen vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
+> (`/arena`, `/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
 > `/maintain-verification-skill`, `/benchmark-checklist`,
 > `principle-explain-the-number`, `/in-your-own-words`, `/statechart`,
 > `/create-formal-verification-skill`, `/maintain-formal-verification-skill`):

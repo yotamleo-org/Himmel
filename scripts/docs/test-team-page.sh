@@ -20,6 +20,7 @@ fixture() {
     local d="$TMP/$1"
     mkdir -p "$d/.claude" "$d/scripts/cr" "$d/scripts/jira/src/commands" || return 1
     cp -R "$ROOT/docs" "$d/docs" || return 1
+    cp "$ROOT/AGENTS.md" "$d/" || return 1
     cp -R "$ROOT/.claude/agents" "$d/.claude/agents" || return 1
     cp "$ROOT/scripts/cr/critics.json" "$d/scripts/cr/" || return 1
     cp "$ROOT/scripts/jira/src/commands/release.ts" "$d/scripts/jira/src/commands/" || return 1

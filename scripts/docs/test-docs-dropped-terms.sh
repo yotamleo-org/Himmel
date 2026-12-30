@@ -197,9 +197,6 @@ docs/internals/script-runtime-practices.md	| Here-strings / growing content in M
 docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn economics
 docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/stuck-playbook.md	never-delivering stdin pipe (the arm-resume/schtasks shape). The silent no-op —
-docs/internals/testing.md	`ubuntu-latest` (the required, gating worker on every push/PR). Windows is
-docs/internals/testing.md	nightly and no manual dispatch of `ci.yml` runs a Windows or macOS shard. Running the
-docs/internals/testing.md	macOS is verified by the cadence above (Windows is dropped); nothing else
 docs/internals/validation-gates.md	   critics made more trouble than they were worth — gptoss+kimi were
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
 docs/internals/worker-spawn-matrix.md	| **Hermes one-shot via `scripts/hermes/invoke.sh` / `dispatch-trusted.sh`** | `invoke.sh` runs in caller's current directory; no worktree creation. Isolation depends on caller creating/choosing a worktree first. | `invoke.sh` uses Hermes with default `todo` toolset unless `--toolsets` opts in. `dispatch-trusted.sh` sets `HERMES_EXTERNAL_WRITES_OK=1` and defaults to `--profile himmel_agent`; `parity_guard.py` remains the fence and fail-closes external writes unless the engine is trusted. | **Yes — LIVE-PROVEN** (2026-07-07 session 11): `invoke.sh --model qwen3-coder-plus` routed to the Alibaba provider (model self-identified) while the unflagged default stayed `gpt-5.5`/openai-codex — two providers from two dispatches on the same surface. Failure mode is loud, not silent: an alias that does not resolve (observed: `qwen-flash`) falls through to the DEFAULT provider, which rejects the unknown model name with HTTP 400. `--profile` selects profile; `--toolsets` selects toolsets. | Optional `--log <path>` tees stdout/stderr. Hermes owns its normal session store; exact one-shot transcript path was not verified in repo files. | `dispatch-trusted.sh` allows trusted-engine external writes through `parity_guard.py`; push/PR still require operator authorization by higher-level policy. GLM/z.ai signals override the opt-in and are refused. | One-shot uses `-z` / yolo-style auto-approval in `invoke.sh`; therefore the default toolset is intentionally `todo` to avoid unattended terminal/browser/fs access unless a caller opts in. | Exit code is Hermes' return code, UNLESS the watchdog fires: `invoke.sh` wall-clock timeboxes (`HERMES_INVOKE_TIMEOUT`, default 1800s) and kills the process tree (rc 124), and separately aborts early (rc 125) on `PARITY_GUARD_DENY_ESCALATE_N` (default 3) identical `parity_guard` denies in a row — a DENY is not terminal to hermes upstream. Optional log file. |
@@ -475,17 +472,56 @@ model_hits "$ROOT" "${pages_arr[@]}" > "$tmp/stale-models" \
   || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
-awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
-  NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
-  {
-    line = substr($0, length($1) + 2); covered = 0
-    for (i = 1; i <= n; i++)
-      if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
-    if (!covered) print > found
-  }
-  END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" text[i] > stale }
-' "$tmp/allow" "$tmp/hits"
-touch "$tmp/found" "$tmp/stale"
+match_allow() {
+  awk -F '\t' -v found="$3" -v stale="$4" '
+    function norm(f, s) {
+      if (f == "docs/evals/README.md") {
+        gsub(/\037/, "\037\037", s)
+        gsub(/as of [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/, "as of \037D", s)
+      }
+      return s
+    }
+    NR == FNR { file[NR] = $1; raw[NR] = substr($0, length($1) + 2); text[NR] = norm($1, raw[NR]); n = NR; next }
+    {
+      line = norm($1, substr($0, length($1) + 2)); covered = 0
+      for (i = 1; i <= n; i++)
+        if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
+      if (!covered) print > found
+    }
+    END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" raw[i] > stale }
+  ' "$1" "$2"
+  touch "$3" "$4"
+}
+
+mkdir "$tmp/allow-fx"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2026-12-06, n = 627 |\n' > "$tmp/allow-fx/a1"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 627 |\n' > "$tmp/allow-fx/h1"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h1" "$tmp/allow-fx/f1" "$tmp/allow-fx/s1"
+if [ ! -s "$tmp/allow-fx/f1" ] && [ ! -s "$tmp/allow-fx/s1" ]; then ok "match_allow ignores an as-of date refresh on docs/evals/README.md"
+else bad "match_allow rejects a date-only refresh on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 999 |\n' > "$tmp/allow-fx/h2"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h2" "$tmp/allow-fx/f2" "$tmp/allow-fx/s2"
+if [ -s "$tmp/allow-fx/f2" ] && [ -s "$tmp/allow-fx/s2" ]; then ok "match_allow still flags a non-date change on docs/evals/README.md"
+else bad "match_allow missed a non-date change on docs/evals/README.md"; fi
+
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2026-12-06 |\n' > "$tmp/allow-fx/a3"
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2027-01-15 |\n' > "$tmp/allow-fx/h3"
+match_allow "$tmp/allow-fx/a3" "$tmp/allow-fx/h3" "$tmp/allow-fx/f3" "$tmp/allow-fx/s3"
+if [ -s "$tmp/allow-fx/f3" ] && [ -s "$tmp/allow-fx/s3" ]; then ok "match_allow keeps exact date matching outside docs/evals/README.md"
+else bad "match_allow loosened date matching outside docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of tomorrow, n = 627 |\n' > "$tmp/allow-fx/h4"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h4" "$tmp/allow-fx/f4" "$tmp/allow-fx/s4"
+if [ -s "$tmp/allow-fx/f4" ] && [ -s "$tmp/allow-fx/s4" ]; then ok "match_allow rejects non-date text after as-of on docs/evals/README.md"
+else bad "match_allow accepted non-date text after as-of on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of <date>, n = 627 |\n' > "$tmp/allow-fx/h5"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h5" "$tmp/allow-fx/f5" "$tmp/allow-fx/s5"
+if [ -s "$tmp/allow-fx/f5" ] && [ -s "$tmp/allow-fx/s5" ]; then ok "match_allow rejects literal as of <date> placeholder on docs/evals/README.md"
+else bad "match_allow accepted literal as of <date> placeholder on docs/evals/README.md"; fi
+
+match_allow "$tmp/allow" "$tmp/hits" "$tmp/found" "$tmp/stale"
 
 while IFS= read -r page; do
   found=$(awk -F '\t' -v p="$page" '$1 == p' "$tmp/found")

@@ -8,6 +8,7 @@ a flow that needs a skill reads its specific `SKILL.md` from the checkout.
 
 | Skill | Use when | Output or boundary |
 |---|---|---|
+| `arena` | One attempt at a design or other non-trivial artifact would lock in the wrong shape | Several models try it, a judge from another family scores them, one merged result |
 | `blast-radius` | Reviewing guard/gate diffs; explicitly opt in for other diffs | Proven cross-file breakage; unproven worries are not findings |
 | `reframe` | Intake or parked ticket refinement: ambiguous terms could change the goal | Teach expert vocabulary and rewrite the goal; leave material choices to the operator; domain-modeling owns the glossary |
 | `sharpen` | Intake or parked ticket refinement: goal is clear but method, primary evidence or proof is missing | Rewrite the task with deeper methods and independent proof, without expanding scope |

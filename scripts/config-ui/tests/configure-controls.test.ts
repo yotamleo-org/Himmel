@@ -42,6 +42,16 @@ test("Tracker tile says the test project is unset and gives the command that set
   }
 });
 
+test("Project scope shows the Telegram group form, its saved id and the result of saving", () => {
+  const telegram = { groups: [{ group: "errors", label: "Errors", why: "Where errors go", id: "-100123", valid: true }] };
+  const html = renderConfigure({ rows: [] }, { tile: "scope", setup: { ...setup, telegram }, state, msgs: { telegram: "saved errors" } });
+  expect(html).toContain("<summary>Telegram groups</summary>");
+  expect(html).toContain('data-tg-form data-group="errors"');
+  expect(html).toContain('data-tg="errors" value="-100123"');
+  expect(html).toContain('role="status">saved errors');
+  expect(visible(html)).not.toContain("config.json");
+});
+
 test("Configure commands are compact copy buttons, not raw command blocks", () => {
   const html = cfg("scope");
   expect(html).toContain('data-act="copy"');
