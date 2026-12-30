@@ -27,7 +27,7 @@ repos:
       - id: check-yaml
       - id: check-json
       # 516 tracked scripts reached main as mode 100644 because
-      # Windows never tracks +x; on Linux every direct invocation then fails
+      # some checkouts never track +x; on Linux every direct invocation then fails
       # rc=126 "Permission denied". A shebang'd file must be executable.
       - id: check-shebang-scripts-are-executable
 
@@ -563,6 +563,14 @@ repos:
         name: A file this branch adds must be wired (ready-check item 11)
         language: system
         entry: bash scripts/testing/check-added-unwired.sh --branch-diff
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: test-record-check
+        name: Every test and proof script has a feature on record
+        language: system
+        entry: node scripts/qa/qa-test-record.mjs check --branch
         pass_filenames: false
         always_run: true
         stages: [pre-push]

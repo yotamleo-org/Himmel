@@ -22,10 +22,28 @@
 #                            (step 2). Set to "" to disable these fallbacks.
 #   RESOLVE_NODE_NVM_ROOT    override the nvm versions root (default ~/.nvm/versions/node).
 
+_rn_outside() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    _rn_root="${CLAUDE_PROJECT_DIR:-}"
+    _rn_root="${_rn_root%/}"
+    [ -n "$_rn_root" ] || return 0
+    case "${HOME:-}/" in "$_rn_root"/*) return 0 ;; esac
+    case "$1/" in "$_rn_root"/*) return 1 ;; esac
+    return 0
+}
+
 resolve_node() {
-    if command -v node >/dev/null 2>&1; then
-        command -v node
-        return 0
+    _rn_found="$(command -v node 2>/dev/null)" || _rn_found=''
+    if [ -n "$_rn_found" ]; then
+        if _rn_outside "${_rn_found%/*}"; then printf '%s\n' "$_rn_found"; return 0; fi
+        _rn_save_ifs="$IFS"
+        IFS=:
+        for _rn_d in $PATH; do
+            if _rn_outside "$_rn_d" && [ -f "$_rn_d/node" ] && [ -x "$_rn_d/node" ]; then
+                printf '%s\n' "$_rn_d/node"; IFS="$_rn_save_ifs"; return 0
+            fi
+        done
+        IFS="$_rn_save_ifs"
     fi
 
     if [ "${RESOLVE_NODE_PROBE_DIRS+set}" = set ]; then
@@ -64,5 +82,6 @@ resolve_node() {
         if [ -n "$_rn_newest" ] && [ -x "$_rn_newest" ]; then printf '%s\n' "$_rn_newest"; return 0; fi
     done
 
-    return 1
+    [ -n "$_rn_found" ] || return 1
+    printf '%s\n' "$_rn_found"
 }
