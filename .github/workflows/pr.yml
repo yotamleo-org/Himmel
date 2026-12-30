@@ -309,8 +309,8 @@ jobs:
         run: |
           picked="$RUNNER_TEMP/picked" red=""
           grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
+          if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
           if [ "$PART" != others ]; then
-            if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
             bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
@@ -329,8 +329,8 @@ jobs:
                   fi
                 ) || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
-              *.mjs | *.js) node --test "$t" || red="$red $t" ;;
-              *.ts | *.tsx) bun test "./$t" || red="$red $t" ;;
+              *.mjs | *.js | *.ts | *.tsx)
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"
