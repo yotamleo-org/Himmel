@@ -108,15 +108,11 @@ ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-go-gate.XXXXXX")" || { echo "FAIL: mktem
 trap 'rm -rf "$ROOT"' EXIT
 ROOT="$(cd "$ROOT" && pwd)"
 
-cat > "$ROOT/lang-probe.sh" <<'PROBE'
-trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
-PROBE
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
-    : > "$ROOT/lang-seen"
-    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$ROOT/lang-probe.sh" LANG_SEEN="$ROOT/lang-seen" \
-        bash "$GO_GATE_SRC" >/dev/null 2>&1 </dev/null
-    lang_seen="$lang_seen$(cat "$ROOT/lang-seen")|"
+    got=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} \
+        bash -c ". \"\$1\" >/dev/null 2>&1; printenv LANG || echo unset" _ "$GO_GATE_SRC" </dev/null)
+    lang_seen="$lang_seen$got|"
 done
 [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ] || fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"
 
