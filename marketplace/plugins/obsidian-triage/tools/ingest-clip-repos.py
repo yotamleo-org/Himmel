@@ -49,12 +49,12 @@ def open_ledger(path, *, append=False):
 def saved_rows(queue):
     for line_number, line in enumerate(queue, 1):
         try:
-            rows = json.loads(line)
-            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            entries = json.loads(line)
+            if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
                 raise ValueError("expected an array of objects")
         except ValueError as exc:
             raise ValueError(f"invalid {QUEUE} at line {line_number}") from exc
-        yield from rows
+        yield from entries
 
 
 def select_batch(queue, vault, budget, dismissed, result):
