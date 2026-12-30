@@ -59,6 +59,15 @@ else
     bad "13321 rtk-wrapped invocation: rc=$rc out=$out"
 fi
 
+for w in "rtk bypass graphify update $T/luna/journal.md" "rtk run 'graphify update $T/luna/journal.md'" "timeout 10 rtk proxy graphify update $T/luna/journal.md"; do
+    out="$(run_hook "$w --backend claude" 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
+        ok "13321 reaches the fence: ${w%% "$T"*}"
+    else
+        bad "13321 ${w%% "$T"*}: rc=$rc out=$out"
+    fi
+done
+
 out="$(run_hook "env FOO=1 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "an env-wrapped invocation reaches the fence"

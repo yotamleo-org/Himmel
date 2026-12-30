@@ -1439,7 +1439,7 @@ fi
 mirror_secret_input=$(j_bash 'cat *')
 mirror_secret_rc=$(cd "$mirror_dir/m" && run_case "$mirror_secret_input")
 assert_rc "7956 secret glob match among mirror files still denies" 2 "$mirror_secret_rc"
-for w in 'rtk proxy cat .env' "rtk run -c 'cat .env'" 'rtk read .env' 'rtk json .env' 'date; rtk proxy cat .env'; do
+for w in 'rtk proxy cat .env' "rtk run -c 'cat .env'" 'rtk read .env' 'rtk json .env' 'rtk bypass cat .env' "rtk run 'cat .env'" 'date; rtk proxy cat .env'; do
     assert_rc "13321 $w denies" 2 "$(run_case "$(j_bash "$w")")"
 done
 assert_rc "13321 rtk read of a plain file allows" 0 "$(run_case "$(j_bash 'rtk read README.md')")"

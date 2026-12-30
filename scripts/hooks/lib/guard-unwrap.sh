@@ -271,21 +271,28 @@ _gu_strip_heredocs() {
 # Judge the command behind the rtk wrapper: at a command start its word, options and run step are
 # dropped and its file-reading steps count as cat. Sets GU_NO_RTK. Text replacement only.
 guard_drop_rtk() {
-    local s=$1 re start step
-    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else)[[:space:]])'
+    local s=$1 re start step one
+    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else|timeout[[:space:]]+[0-9.]+[smhd]?)[[:space:]])'
     start+='[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-    re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$)((--skip-env|--shell(=|[[:blank:]]+)[^[:space:]]+)[[:blank:]]+)*)?"
+    re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|bypass|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$)((--skip-env|--shell(=|[[:blank:]]+)[^[:space:]]+)[[:blank:]]+)*)?"
+    # one quoted string and nothing after it: rtk hands that to a shell
+    one=$'^("[^"]*"|\'[^\']*\')[[:space:]]*($|[;&|)\n])'
     while [[ $s == *rtk* && $s =~ $re ]]; do
         case ${BASH_REMATCH[10]} in
-            run) # without -c or --command the words are the program itself
-                case ${s#*"${BASH_REMATCH[0]}"} in
+            proxy | bypass | err | test | summary | run)
+                local m=${BASH_REMATCH[0]} p=${BASH_REMATCH[1]} rest
+                rest=${s#*"$m"}
+                step=''
+                case $rest in
                     -c*) step='sh ' ;;
                     --command[=[:blank:]]*)
-                        s=${s/"${BASH_REMATCH[0]}--command="/"${BASH_REMATCH[0]}-c "}
-                        s=${s/"${BASH_REMATCH[0]}--command"/"${BASH_REMATCH[0]}-c"}
+                        s=${s/"$m--command="/"$m-c "}
+                        s=${s/"$m--command"/"$m-c"}
                         step='sh ' ;;
-                    *) step='' ;;
-                esac ;;
+                    *) if [[ $rest =~ $one ]]; then step='sh -c '; fi ;;
+                esac
+                s=${s/"$m"/"$p$step"}
+                continue ;;
             read | smart | json | log) step='cat ' ;;
             *) step='' ;;
         esac
