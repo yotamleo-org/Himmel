@@ -186,8 +186,8 @@ choose_tests() {
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
 show_red() {
-    local log=$tmp/out/logs/${1//\//_}.log
-    if [ -f "$log" ]; then tail -n 40 "$log"
+    local log=${1//\//_}.log
+    if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
     else awk -v s="$1" '/^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
 }
 run_tests() {
