@@ -6084,7 +6084,7 @@ shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
-matches. An OAuth match ends early only where a complete token of one of these
+matches. An OAuth match ends early where a complete token of one of these
 four shapes starts inside it: an API key, a plain OAuth token, a service-account
 OAuth token (one character and a dot after the prefix), and a GitHub token that
 starts after the first 20 characters of the OAuth body.
@@ -6138,7 +6138,7 @@ plus ONE worker. Stdlib-only node; no new dependency runs on every session end.
 | `status` | report-only census: what is pending, and what the log recorded as run, deduped, expired or abandoned. Never mutates. |
 
 Layout, under `$HIMMEL_STOP_QUEUE_DIR` (default `~/.himmel/stop-queue`, the same
-convention as the ci-queue / flow-run ledgers — deliberately NOT in the repo, so
+convention as the flow-run ledgers — deliberately NOT in the repo, so
 the queue outlives a worktree pruned mid-drain):
 
 ```text
