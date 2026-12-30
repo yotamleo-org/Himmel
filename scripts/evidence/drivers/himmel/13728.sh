@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a run of the usage computation with nothing new, one with a new call and one after a preview of the correction of copied calls leave the record file unread, and each new or changed ticket is written once (https://github.com/yotamleo-org/Himmel)
+# evidence: a run of the usage computation with nothing new, one with a new call and one after a preview of the correction of copied calls, and one without a handover folder, leave the record file unread, and each new or changed ticket is written once (https://github.com/yotamleo-org/Himmel)
 # verify: fix
 # mutate: scripts/usage/usage-compute.sh::if [ -f "$STAMP" ] && [ ! -L "$STAMP" ]
-# not-shown: a read by a program other than grep, jq, cat, tail, head, sed and awk, a run without a handover folder, the time saved, and the live usage store of a station (https://github.com/yotamleo-org/Himmel)
+# not-shown: a read by a program other than grep, jq, cat, tail, head, sed and awk, the time saved, and the live usage store of a station (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -37,7 +37,7 @@ session() {
 tickets() { jq -rs '[.[] | select(.ticket != null and .digest != null) | .ticket] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' "$w/store/records.jsonl"; }
 step() {
     : > "$w/reads"
-    PATH="$w/bin:$PATH" bash "$repo/scripts/usage/usage-compute.sh" --projects "$w/projects" --ledger "$w/ledger.jsonl" --store "$w/store" --handover-dir "$w/handovers" > "$w/log" 2>&1 || { cat "$w/log"; echo "setup: the collector failed"; exit 2; }
+    PATH="$w/bin:$PATH" bash "$repo/scripts/usage/usage-compute.sh" --projects "$w/projects" --ledger "$w/ledger.jsonl" --store "$w/store" --handover-dir "${4:-$w/handovers}" > "$w/log" 2>&1 || { cat "$w/log"; echo "setup: the collector failed"; exit 2; }
     got="$(tickets)"
     echo "$1: records per ticket: $got"
     reads="$(wc -l < "$w/reads" | tr -d ' ')"
@@ -67,5 +67,6 @@ else
     exit 2
 fi
 step "5. nothing new after it" "ACME-9951 2, ACME-9952 2" unread
+step "6. nothing new, without a handover folder" "ACME-9951 2, ACME-9952 2" unread "$w/absent"
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
