@@ -129,7 +129,10 @@ program_name() {
 
 program_words() {
     program_name "$1" || return 1
-    ps -ww -p "$1" -o command= 2>/dev/null | awk '{ print $1; for (i = 2; i <= NF; i++) if ($i !~ /^-/) { print $i; exit } }'
+    ps -ww -p "$1" -o command= 2>/dev/null | awk '{ print $1; first = 1
+        for (i = 2; i <= NF; i++)
+            if (first && $i !~ /^-/) { print $i; first = 0 }
+            else if ($i ~ /\/(@anthropic-ai\/claude-code|@openai\/codex|t3\/dist)\//) print $i }'
 }
 
 is_agent_program() {
@@ -137,6 +140,7 @@ is_agent_program() {
     while IFS= read -r word; do
         case "$word" in */@anthropic-ai/claude-code/*|*/@openai/codex/*|*/t3/dist/*) return 0 ;; esac
         name="${word##*/}"
+        case "$name" in *.sh) continue ;; esac
         case "${name%.*}" in
             t3|T3|t3code|t3-code|T3-Code|claude|Claude|codex|Codex|codex-*) return 0 ;;
         esac
