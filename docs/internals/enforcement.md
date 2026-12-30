@@ -2959,9 +2959,7 @@ It is a security fence and fails CLOSED: no `jq` on `PATH` denies every Bash cal
 (empty, `[]`, a string, not JSON) is denied (`cannot parse the hook input`). It
 reads stdin once with the `read` builtin, so a closed fd 0 ends at once. It is in
 `MUST_RUN_CHAIN_MEMBERS` (`run-hook-with-bash.js` and its plugin copy), so a
-chain whose budget an earlier member spent still runs it in its own window. In
-`test-escape-class-corpus.sh` it runs in the `deny-subagent` mode against every
-corpus shape.
+chain whose budget an earlier member spent still runs it in its own window.
 
 What it cannot see is the fence residual, tracked as one follow-up ticket of the core-bypass spec work: text built at run time (a
 variable, an alias, a function, an expansion, an `eval`, a script written then

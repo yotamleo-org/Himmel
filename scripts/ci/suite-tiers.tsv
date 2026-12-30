@@ -741,13 +741,11 @@ scripts/hooks/test-check-pr-mergeable.sh	pr	guard
 scripts/hooks/test-check-push-target.sh	pr	guard
 scripts/hooks/test-check-security-reviewed.sh	pr	guard
 scripts/hooks/test-check-settings-portability.sh	pr	guard
-scripts/hooks/test-check-template-himmel-plugins.sh	pr	guard
 scripts/hooks/test-check-tooling-catalog-drift.sh	pr	static-gate
 scripts/hooks/test-check-update-available.sh	pr	guard
 scripts/hooks/test-check-worktree-isolation.sh	pr	guard
 scripts/hooks/test-check-write-hold.sh	pr	guard
 scripts/hooks/test-ci-doc-invariants.sh	pr	static-gate
-scripts/hooks/test-cmdpos-clean.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-codex-adapter-e2e.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-codex-plugin-security-hooks.sh	pr	guard
 scripts/hooks/test-codex-run-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
