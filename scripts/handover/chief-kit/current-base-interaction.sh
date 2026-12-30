@@ -734,6 +734,7 @@ suite_state() {
     case "$mline" in
         skip\ *) printf 'env'; return ;;
         'ran 0 '*)
+            grep -qE "^\[NO VERDICT\] (\./)?${esc}( |\$)" "$dir/log" && { printf 'env'; return; }
             if [ -f "$dir/fail/skip-passes.txt" ]; then
                 grep -qxF -- "$s" "$dir/fail/skip-passes.txt" && { printf 'env'; return; }
             else

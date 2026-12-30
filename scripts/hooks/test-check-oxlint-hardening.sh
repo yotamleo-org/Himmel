@@ -14,6 +14,9 @@ GATE="$SCRIPT_DIR/check-oxlint-hardening.sh"
 # shellcheck source=../lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/canon-path.sh"
+# shellcheck source=../lib/tests/suite-refuse.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/tests/suite-refuse.sh"
 
 BASH_ABS=$(command -v bash)
 case "$BASH_ABS" in
@@ -304,7 +307,10 @@ assert_says "nested plain fixture → resolved root is fixture, not parent repo"
   "root=$NESTED cwd=$NESTED" "$STUB_OUT"
 assert_says "nested plain fixture → bunx runs from fixture" "cwd=$NESTED" "$(cat "$NESTED/record.txt")"
 
-if command -v bunx >/dev/null 2>&1; then
+if command -v bunx >/dev/null 2>&1 \
+    && suite_lacks "the rows named 'real pinned oxlint' and 'real ...': need oxlint 1.96.0, which bunx fetches from the network" bunx oxlint@1.96.0 --version; then
+    :
+elif command -v bunx >/dev/null 2>&1; then
     REAL_CLEAN=$(fixture_mktemp_dir) || exit 1
     track_cleanup "$REAL_CLEAN"
     mkdir -p "$REAL_CLEAN/scripts/lanes"

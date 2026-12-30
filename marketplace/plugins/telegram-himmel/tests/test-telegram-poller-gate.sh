@@ -11,8 +11,17 @@ if [ ! -d "$HERE/node_modules" ]; then
   SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/poller-gate-deps.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
   trap 'rm -rf "$SERVER_DIR"' EXIT
   cp "$HERE/server.ts" "$HERE/package.json" "$HERE/bun.lock" "$SERVER_DIR/"
-  ( cd "$SERVER_DIR" && bun install --frozen-lockfile --no-summary >/dev/null 2>&1 ) \
-    || { echo "FAIL: bun install of the plugin deps failed (needs network)"; exit 1; }
+  if ! out="$( cd "$SERVER_DIR" && bun install --frozen-lockfile --no-summary 2>&1 )"; then
+    # shellcheck source=../../../../scripts/lib/tests/suite-refuse.sh
+    # shellcheck disable=SC1091
+    . "$HERE/../../../scripts/lib/tests/suite-refuse.sh"
+    printf '%s\n' "$out" | tail -n 20
+    # shellcheck disable=SC2329
+    fetch_was_reachable() { ! grep -qE 'ConnectionRefused|ConnectionClosed|FailedToOpenSocket|DNSResolveFailed|ENOTFOUND|EAI_AGAIN|ENETUNREACH|cannot write files to cache directory.*EROFS' <<<"$out" || grep -q 'frozen' <<<"$out"; }
+    if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" fetch_was_reachable; then exit 0; fi
+    echo "FAIL: bun install of the plugin deps failed"
+    exit 1
+  fi
 fi
 
 export HTTPS_PROXY="http://127.0.0.1:9" HTTP_PROXY="http://127.0.0.1:9" ALL_PROXY="http://127.0.0.1:9"

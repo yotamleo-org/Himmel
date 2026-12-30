@@ -215,6 +215,52 @@ fi
 rm -rf "$sb3"
 fi
 
+echo "== Case NV: a suite that reports no verdict is never counted as passed =="
+sbnv=$(mktemp -d "${TMPDIR:-.}/rst-casenv.XXXXXX") || { fail "NV: mktemp failed"; sbnv=""; }
+if [ -n "$sbnv" ]; then
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sbnv/test-pass.sh"
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$sbnv/test-noverdict.sh"
+chmod +x "$sbnv/test-pass.sh" "$sbnv/test-noverdict.sh"
+outnv=$(bash "$RUNNER" "$sbnv" 2>&1)
+rcnv=$?
+if [ "$rcnv" -eq 0 ] && grepq "$outnv" -F '[NO VERDICT]' && grepq "$outnv" -E '^ PASS: 1$' \
+    && grepq "$outnv" -E '^ NO VERDICT: 1 ' && ! grepq "$outnv" -F 'OK: all ' \
+    && grepq "$outnv" -F 'OK: no suite failed; 1 of 2 run suites passed'; then
+  pass "NV: no verdict is listed apart from PASS and does not fail the run"
+else
+  fail "NV: rc=$rcnv output: $outnv"
+fi
+rm -rf "$sbnv"
+fi
+sbnf=$(mktemp -d "${TMPDIR:-.}/rst-casenf.XXXXXX") || { fail "NF: mktemp failed"; sbnf=""; }
+if [ -n "$sbnf" ]; then
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\nif [ ! -e "$0.ran" ]; then : > "$0.ran"; exit 1; fi\n' > "$sbnf/test-once.sh"
+chmod +x "$sbnf/test-once.sh"
+outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" SUITE_FLAKE_REPO_ID=nf bash "$RUNNER" "$sbnf" 2>&1)
+rcnf=$?
+if [ "$rcnf" -ne 0 ] && grepq "$outnf" -F '[RETRY-SKIP]' && grepq "$outnf" -E '^ FAIL: 1$' \
+    && ! grepq "$outnf" -F '[NO VERDICT]' && ! grepq "$outnf" -F '[FLAKE]'; then
+  pass "NF: a first failure stays a failure when the retry gives no verdict"
+else
+  fail "NF: rc=$rcnf output: $outnf"
+fi
+rm -rf "$sbnf"
+fi
+sbna=$(mktemp -d "${TMPDIR:-.}/rst-casena.XXXXXX") || { fail "NA: mktemp failed"; sbna=""; }
+if [ -n "$sbna" ]; then
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$sbna/test-noverdict.sh"
+chmod +x "$sbna/test-noverdict.sh"
+outna=$(bash "$RUNNER" "$sbna" 2>&1)
+rcna=$?
+if [ "$rcna" -ne 0 ] && grepq "$outna" -F '[NO VERDICT]' && grepq "$outna" -F 'ERROR: no suite passed' \
+    && ! grepq "$outna" -E '^OK:'; then
+  pass "NA: a run in which no suite passed is not green"
+else
+  fail "NA: rc=$rcna output: $outna"
+fi
+rm -rf "$sbna"
+fi
+
 echo "== Case 4: --list <sandbox> lists only, no execution =="
 sb4=$(mktemp -d "${TMPDIR:-/tmp}/rst-case4.XXXXXX") || { fail "4: mktemp failed"; sb4=""; }
 if [ -n "$sb4" ]; then

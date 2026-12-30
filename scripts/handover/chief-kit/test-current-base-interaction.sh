@@ -242,6 +242,10 @@ check "(u) BLOCKED env" "$(kv result):$(kv kind)" BLOCKED:env
 STUB_NOSKIPFILE_TPRIME=1 hx prove 1 "$H"
 check "(u) older runner, skipped=1 fallback" "$(sv scripts/x/test-st.sh status)" env
 
+mk_stub_pair no-verdict
+hx prove 1 "$H"
+check "(u) a suite the runner reports as no verdict is env, never pass" "$(sv scripts/x/test-st.sh status)" env
+
 echo "== (v)(z) flaky then timeout; a clean re-run passes =="
 mk_stub_pair flake
 hx prove 1 "$H"
