@@ -12,7 +12,7 @@ import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { auditBucket, loadRegistry, modelsFor, saveRegistry, sourcesOf } from './qa-registry.mjs';
 import * as side from './qa-replay-side.mjs';
-import { classifyTlc } from './qa-tlc.mjs';
+import { checkModel, classifyTlc } from './qa-tlc.mjs';
 import { serveProxy } from './qa-install-proxy.mjs';
 
 const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
@@ -140,7 +140,50 @@ test('the audit names a model file that no entry registers', (t) => {
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered.map((f) => f.split('/').at(-1)), ['Extra.tla']);
 });
 
-const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
+test('the audit names a model whose code moved since it was last matched', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const head = repoWith(repo, [GOOD]).at(-1);
+  const audit = (blob) => {
+    const s = station(scratch(t), { blob });
+    return spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'audit', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket], { encoding: 'utf8' });
+  };
+  const same = audit(blobOf(repo, head, 'thing.sh'));
+  assert.match(same.stdout, /0 missing, 0 stale\n$/, same.stderr);
+  const moved = audit('f'.repeat(40));
+  assert.match(moved.stdout, /^stale thing: thing\.sh$/m, moved.stderr);
+  assert.deepEqual([moved.status, same.status], [0, 0]);
+});
+
+test('doctor C153 warns when the registry and the code or the state repo have drifted apart', (t) => {
+  const dir = scratch(t);
+  const doctor = (handover) => spawnSync('bash', [join(HERE, '..', 'himmel-doctor.sh'), '--only', 'C153', '--no-color'], { encoding: 'utf8', env: { ...cleanEnv(), HOME: join(dir, 'home'), HANDOVER_DIR: handover, USER_SLUG: 'u' } });
+  put(dir, 'state/u/himmel/keep', '');
+  const without = doctor(join(dir, 'state'));
+  assert.match(without.stdout, /INFO C153-model-registry: the TLA\+ models are not kept in this state folder/, without.stdout + without.stderr);
+  put(dir, 'state/u/himmel/specs/extra/Extra.tla', '---- MODULE Extra ----\n====\n');
+  const drifted = doctor(join(dir, 'state'));
+  assert.match(drifted.stdout, /WARN C153-model-registry: .*missing.*stale/, drifted.stdout + drifted.stderr);
+  const none = doctor(join(dir, 'no-state'));
+  assert.match(none.stdout, /INFO C153-model-registry: /, none.stdout + none.stderr);
+});
+
+test('doctor C153 is OK when all match, INFO with the count while some are unmatched, INFO without node', (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, 'empty'));
+  const row = (counts, path = process.env.PATH, files = 3) => {
+    put(dir, 'scripts/qa/qa-model-replay.mjs', `console.log('qa-model-replay: ${files} model files, ${counts}');\n`);
+    const r = spawnSync('/bin/bash', ['-c', 'emit() { printf "%s %s: %s\\n" "$1" "$2" "$3"; }; . "$1"; statechart_check_models', 'bash', join(HERE, '..', 'lib', 'doctor-statechart-checks.sh')], { encoding: 'utf8', env: { ...cleanEnv(), PATH: path, REPO_ROOT: dir } });
+    return r.stdout + r.stderr;
+  };
+  assert.match(row('0 unregistered, 0 missing, 0 stale'), /^OK C153-model-registry: every model is registered/);
+  assert.match(row('0 unregistered, 0 missing, 2 stale'), /^INFO C153-model-registry: TLA\+ models: 2 stale /);
+  assert.match(row('1 unregistered, 0 missing, 2 stale'), /^WARN C153-model-registry: /);
+  assert.match(row('0 unregistered, 79 missing, 25 stale', process.env.PATH, 0), /^INFO C153-model-registry: the TLA\+ models are not kept in this state folder/);
+  assert.match(row('0 unregistered, 0 missing, 0 stale', join(dir, 'empty')), /^INFO C153-model-registry: .*node or qa-model-replay\.mjs is missing/);
+});
+
+const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
   const suite = (body) => ({ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ "$(bash thing.sh)" = good ] && exit 0\n${body}` });
@@ -186,20 +229,73 @@ test('a replay reaches neither the home directory nor the network', async (t) =>
   assert.match(r.bundle.bounds, /without network or the home directory/);
 });
 
-test('a model kept in the repository is read from the selected head', (t) => {
+test('a run for a change runs main\'s version of this repository\'s model files and names the ones the change alters or deletes', (t) => {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const files = { 'scripts/m/M.tla': '---- MODULE M ----\n====\n', 'scripts/m/M.cfg': 'holds\n', 'scripts/m/C.cfg': 'breaks\n# control\n' };
-  const [base, head, later] = repoWith(repo, [{ ...GOOD, ...files }, NOTE, { ...NOTE, 'scripts/m/M.cfg': 'dies\n' }]);
+  const [base, altered] = repoWith(repo, [{ ...GOOD, ...files }, { ...NOTE, 'scripts/m/M.cfg': 'dies\n' }]);
+  const s = station(dir, { blob: blobOf(repo, altered, 'thing.sh') });
+  put(dir, 'registry.json', readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/'));
+  const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--anchor', base, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
+  const first = run(altered);
+  assert.deepEqual([first.verdict, first.started, first.changed], ['CLEAR-BOUNDED', true, ['scripts/m/M.cfg']], first.reason);
+  const sent = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'inputs', '--base', base, '--head', altered, '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'sent')], { encoding: 'utf8', env: s.env });
+  assert.equal(sent.status, 0, sent.stderr);
+  assert.deepEqual(readdirSync(join(dir, 'sent')), []);
+  rmSync(join(repo, 'scripts/m/C.cfg'));
+  const [deleted] = repoWith(repo, [{}]);
+  const second = run(deleted);
+  assert.deepEqual([second.verdict, second.changed.sort()], ['CLEAR-BOUNDED', ['scripts/m/C.cfg', 'scripts/m/M.cfg']], second.reason);
+});
+
+test('a result says whether TLC started the model, and names a lack of memory', async (t) => {
+  const dir = scratch(t);
+  const s = station(dir);
+  const registry = loadRegistry(s.registry);
+  const tools = { status: 'ready', java: s.env.JAVA, jar: s.env.TLA2TOOLS };
+  const late = await checkModel({ model: registry.models[0], bucket: s.bucket, root: dir, tools, limits: registry.tlc, dir: join(dir, 'late'), until: Date.now() - 1000 });
+  assert.deepEqual([late.infra, late.started], ['tlc-timeout', false]);
+  const hung = replay(t, [GOOD, NOTE], { main: 'hangs', timeoutS: 1 });
+  assert.deepEqual([hung.result.models[0].infra, hung.result.models[0].started], ['tlc-timeout', true], hung.stderr);
+  const parsing = replay(t, [GOOD, NOTE], { main: 'parses', timeoutS: 1 });
+  assert.deepEqual([parsing.result.models[0].infra, parsing.result.models[0].started], ['tlc-timeout', false], parsing.stderr);
+  const full = replay(t, [GOOD, NOTE], { main: 'dies' });
+  assert.equal(full.result.models[0].infra, 'tlc-error');
+  assert.match(full.result.models[0].reason, /ran out of memory/);
+});
+
+test('inputs copies exactly the covering models\' files that are kept outside this repository, each with its registered sum', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const [base, head, other] = repoWith(repo, [GOOD, NOTE, { 'README.md': 'x' }]);
   const s = station(dir, { blob: blobOf(repo, head, 'thing.sh') });
-  const text = readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/');
-  put(dir, 'registry.json', text);
-  const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
-  const first = run(head);
-  assert.equal(first.verdict, 'CLEAR-BOUNDED', first.reason);
-  assert.equal(run(later).infra, 'model-mismatch');
-  const [broken] = repoWith(repo, [{ ...BAD, 'scripts/m/M.cfg': 'dies\n' }]);
-  assert.equal(run(broken).verdict, 'CONFIRMED');
+  put(s.bucket, 'model/Other.tla', '---- MODULE Other ----\n====\n');
+  const inputs = (from, to, out) => spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'inputs', '--base', from, '--head', to, '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, out)], { encoding: 'utf8', env: s.env });
+  const covered = inputs(base, head, 'covered');
+  assert.equal(covered.status, 0, covered.stderr);
+  assert.deepEqual(readdirSync(join(dir, 'covered/model')).sort(), ['C.cfg', 'M.cfg', 'M.tla']);
+  assert.equal(inputs(head, other, 'uncovered').status, 0);
+  assert.deepEqual(readdirSync(join(dir, 'uncovered')), []);
+  put(s.bucket, 'model/M.cfg', 'breaks\n');
+  const altered = inputs(base, head, 'altered');
+  assert.equal(altered.status, 2);
+  assert.match(altered.stderr, /model\/M\.cfg is not the registered version/);
+  assert.equal(existsSync(join(dir, 'altered')), false);
+  rmSync(join(s.bucket, 'model/M.cfg'));
+  assert.match(inputs(base, head, 'missing').stderr, /model\/M\.cfg is not on this machine/);
+  assert.equal(existsSync(join(dir, 'missing')), false);
+});
+
+test('with --require-box and no box, nothing of the change is started and there is no result', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const ran = join(dir, 'ran');
+  const [base, head] = repoWith(repo, [{ ...GOOD, 'test-thing.sh': `echo x >${ran}\n` }, NOTE]);
+  const s = station(dir, { blob: blobOf(repo, head, 'thing.sh') });
+  chmodSync(put(dir, 'no-sandbox/bwrap', '#!/bin/sh\nexit 1\n'), 0o755);
+  const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', head, '--require-box', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: { ...s.env, PATH: `${join(dir, 'no-sandbox')}:${s.env.PATH}` } });
+  assert.deepEqual([r.status, r.stdout, existsSync(ran)], [2, '', false], r.stderr);
+  assert.match(r.stderr, /no box without a network/);
 });
 
 test('the report script confirms the direct TLC run and never replaces its rule names', () => {
@@ -641,8 +737,20 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
   assert.deepEqual(readdirSync(tmp), []);
 });
 
-test('a boxed suite has a private home at its usual path and a short scratch folder, and a random name does not make its failure look new', async (t) => {
-  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+for (const place of ['usual path', 'path below the scratch folder']) test(`a boxed suite has a private home at its ${place} and a short scratch folder, and a random name does not make its failure look new`, async (t) => {
+  if (place !== 'usual path') {
+    const usual = process.env.HOME;
+    t.after(() => {
+      if (usual === undefined) delete process.env.HOME;
+      else process.env.HOME = usual;
+    });
+    process.env.HOME = join(side.SCRATCH, `home-${process.pid}`);
+  }
+  if (sandbox({ writable: [], readable: [] }) === null) {
+    if (process.env.GITHUB_JOB === 'other-js-suites') assert.fail(`bubblewrap required for the private home at its ${place}`);
+    t.skip('bwrap does not run here');
+    return;
+  }
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const mark = `seen-${process.pid}`;

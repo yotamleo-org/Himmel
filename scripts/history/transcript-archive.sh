@@ -173,6 +173,8 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
+[ ! -d "$DEST" ] || find -P "$DEST" -type f -name '*.zst.partial*' -mtime +0 -exec rm -f {} +
+
 if [ "$TOTAL" -eq 0 ]; then
     echo "nothing to copy: no transcript older than $DAYS days is missing from $DEST"
     [ "$scan_incomplete" -eq 0 ] || exit 1
@@ -198,7 +200,7 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
     i=$((i + 1))
     src="$SRC/$srel"
     out="$DEST/$rel.zst"
-    tmp="$out.partial"
+    tmp="$out.partial.$$"
     mkdir -p "$(dirname "$out")" || { echo "[$i/$TOTAL] FAILED $srel: cannot create folder"; failed=$((failed + 1)); continue; }
     rm -f "$tmp"
     if [ "$KIND" = antigravity ]; then

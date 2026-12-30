@@ -1,6 +1,6 @@
 // cost.ts — the Cost page's data: the phase-cost rows usage-compute.sh keeps (docs/internals/usage-records.md), read through
 // usage-read.sh --phase-cost, turned into one model: the day's dollars, and each phase of the work with the parts it is made of.
-// Nothing is computed in the browser and nothing is written. Every figure carries how it was got: counted, derived, unpriced or nocount.
+// Nothing is computed in the browser and nothing is written.
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { StringDecoder } from "node:string_decoder";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
+import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
 
 type Env = Record<string, string | undefined>;
@@ -28,6 +29,9 @@ export const BASIS = "Claude transcript usage at list prices; not invoices. Nati
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
 const T3_COPIES_EARLIER_CALLS_SINCE = "2026-12-15";
 export const TOO_HIGH = "The dollars and calls of this day can be too high: when T3 Code continues a thread, it copies the earlier calls into a new session file, and each copy is counted again";
+const copiesCountedUntil = (env: Env) => {
+  try { return readFileSync(join(dirname(storeFile(env)), "copies-counted-until"), "utf8").trim(); } catch { return "9999-12-31"; }
+};
 const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases: [], basis: BASIS, coverageNote: COVERAGE_NOTE };
 
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");
@@ -169,7 +173,7 @@ const T3_THREAD_CAP = 30;
 export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
-  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
+  state: "ok" | "nodata" | "nostore" | "error"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
   providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string; reason?: string;
 };
 const T3_EMPTY = { usd: null, full: null, mark: "nocount" as Mark, fullMark: "nocount" as Mark, fullUnpriced: 0, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
@@ -197,7 +201,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
   if (!file || !existsSync(file)) return null;
   let db: Database | undefined;
   try {
-    db = new Database(file, { readonly: true });
+    db = openReadOnly(Database, file) as Database;
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
       `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
@@ -726,8 +730,10 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   const fable: FableSection = stored
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
-  const t3 = buildT3Section(turns, base.day ?? day, phaseSessions);
-  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && t3.providers.some((p) => p.id === "claudeAgent");
+  let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions);
+  const t3Db = t3File(env);
+  if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
   return {
     ...base, t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),

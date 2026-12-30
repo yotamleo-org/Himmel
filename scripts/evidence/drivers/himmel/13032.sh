@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The quota probe table bounds every provider utilization to 0..100 and gives every probe a timeout, so a reading outside the bounds is refused rather than stored.
 # not-shown: The Go tests of the probe and attrib packages (scripts/himmel/test-quota-attrib-probe.sh needs a Go toolchain the sandbox lacks) and every live provider.
-# mutate: controlplane/internal/quota/probe/providers.json:4
+# mutate: controlplane/internal/quota/probe/providers.json::"utilization_max": 100,
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

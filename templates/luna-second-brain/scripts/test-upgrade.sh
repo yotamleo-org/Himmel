@@ -143,7 +143,6 @@ make_template() {
     printf '%s\n' '["dataview","calendar","new"]' > "$d/.obsidian/community-plugins.json"
     printf '{"weekStart":"locale","wordsPerDot":250}\n' > "$d/.obsidian/plugins/calendar/data.json"
     printf 'CALENDAR-MAIN-JS-TEMPLATE\n' > "$d/.obsidian/plugins/calendar/main.js"
-    printf '# Optional plugins\n\n| Plugin | License |\n| --- | --- |\n| Charts | AGPL |\n' > "$d/.obsidian/PLUGINS-SETUP.md"
     printf '# Daily Note Template\n{{date}}\n' > "$d/_Templates/Daily-Note.md"
     printf '.env\n.env.*\n' > "$d/.gitignore"
     printf 'DEFAULT_X=1\n' > "$d/.env.example"
@@ -259,8 +258,10 @@ if [ ! -f "$V/_CLAUDE.md.template-merge" ]; then pass "T6e no sidecar"; else fai
 
 T="$TMP/t7-tmpl"; V="$TMP/t7-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.obsidian"; stamp_vault "$V" "0.1.0"
 printf '# Optional plugins\n\n| Plugin | License |\n| --- | --- |\n| OldPlugin | MIT |\n' > "$V/.obsidian/PLUGINS-SETUP.md"
+before=$(sha_of "$V/.obsidian/PLUGINS-SETUP.md")
 out=$(run_upgrade --yes 2>&1)
-case "$out" in *"manual-install table"*) pass "T7 reprints PLUGINS-SETUP when changed" ;; *) fail "T7 reprints PLUGINS-SETUP when changed" "got: $out" ;; esac
+case "$out" in *PLUGINS-SETUP*) fail "T7 a vault's old PLUGINS-SETUP.md is not reprinted" "got: $out" ;; *) pass "T7 a vault's old PLUGINS-SETUP.md is not reprinted" ;; esac
+assert_eq "T7 a vault's old PLUGINS-SETUP.md is untouched" "$before" "$(sha_of "$V/.obsidian/PLUGINS-SETUP.md")"
 
 T="$TMP/t8-tmpl"; V="$TMP/t8-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
 run_upgrade --yes >/dev/null 2>&1
@@ -898,119 +899,66 @@ case "$t38_out" in
     *) fail "T38 warns about the unrecordable digest" "got: $t38_out" ;;
 esac
 
-add_optional_github_sync() {
-    local d="$1"
-    mkdir -p "$d/optional/plugins/github-sync"
-    printf '{"id":"github-sync","name":"GitHub Sync","version":"1.0.7"}\n' > "$d/optional/plugins/github-sync/manifest.json"
-    printf 'GITHUB-SYNC-MAIN-JS-TEMPLATE\n' > "$d/optional/plugins/github-sync/main.js"
-    printf '{"remoteURL":"","gitLocation":""}\n' > "$d/optional/plugins/github-sync/data.json"
-    printf '.gh-sync {}\n' > "$d/optional/plugins/github-sync/styles.css"
-    printf 'MIT License\n\nGITHUB-SYNC-LICENSE-FIXTURE\n' > "$d/optional/plugins/github-sync/LICENSE"
+for variant in flag env; do
+    T="$TMP/t39-$variant-tmpl"; V="$TMP/t39-$variant-vault"; make_template "$T" "1.0.0"; mkdir -p "$T/optional/plugins/github-sync"
+    printf '{"id":"github-sync"}\n' > "$T/optional/plugins/github-sync/manifest.json"
+    mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+    plain=$(run_upgrade --yes 2>&1)
+    rm -rf "$V"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+    if [ "$variant" = flag ]; then out=$(run_upgrade --yes --with-github-sync 2>&1); rc=$?
+    else out=$(LUNA_WITH_GITHUB_SYNC=1 run_upgrade --yes 2>&1); rc=$?; fi
+    assert_eq "T39-$variant old option: upgrade succeeds" "0" "$rc"
+    assert_eq "T39-$variant old option: not one line more than without it" "$plain" "$out"
+    if [ ! -e "$V/.obsidian/plugins/github-sync" ]; then pass "T39-$variant installs nothing"; else fail "T39-$variant installs nothing" "plugin directory created"; fi
+done
+
+T="$TMP/t43-tmpl"; V="$TMP/t43-vault"; make_template "$T" "1.0.0"; mkdir -p "$T/.obsidian" "$V/.obsidian"; stamp_vault "$V" "0.1.0"
+printf '{"promptDelete":false}\n' > "$T/.obsidian/app.json"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T43 upgrade of a vault with .obsidian/ and no app.json succeeds" "0" "$rc"
+if [ ! -e "$V/.obsidian/app.json" ]; then pass "T43 nothing writes app.json into an existing .obsidian/"; else fail "T43 nothing writes app.json into an existing .obsidian/" "app.json created"; fi
+
+seed_app_vault() {
+    mkdir -p "$1/.obsidian/plugins/github-sync"
+    printf '{"promptDelete":true,"mine":1}\n' > "$1/.obsidian/app.json"
+    printf '{"theme":"mine"}\n' > "$1/.obsidian/appearance.json"
+    printf '["graph"]\n' > "$1/.obsidian/core-plugins.json"
+    printf '{"scale":9}\n' > "$1/.obsidian/graph.json"
+    printf '# my plugin notes\n' > "$1/.obsidian/PLUGINS-SETUP.md"
+    printf '["github-sync","dataview"]\n' > "$1/.obsidian/community-plugins.json"
+    printf '{"id":"github-sync","version":"0.9.0"}\n' > "$1/.obsidian/plugins/github-sync/manifest.json"
+    printf 'MY-MAIN-JS\n' > "$1/.obsidian/plugins/github-sync/main.js"
+    printf '{"remoteURL":"git@github.com:example/vault.git"}\n' > "$1/.obsidian/plugins/github-sync/data.json"
 }
+obsidian_state() { (cd "$1/.obsidian" && find . -type f -exec "${SHA256[@]}" {} + | sort -k2); }
 
-T="$TMP/t39-tmpl"; V="$TMP/t39-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-run_upgrade --yes >/dev/null 2>&1
-if [ ! -e "$V/.obsidian/plugins/github-sync" ]; then pass "T39 no-flag fresh vault: github-sync directory not created"; else fail "T39 no-flag fresh vault: github-sync directory not created" "exists"; fi
-merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json")
-case ",$merged," in *,github-sync,*) fail "T39 no-flag fresh vault: community-plugins.json excludes github-sync" "got: $merged" ;; *) pass "T39 no-flag fresh vault: community-plugins.json excludes github-sync" ;; esac
+if [ -f "$HERE/../../../scripts/upstreams.json" ]; then
+    REAL="$(cd "$HERE/.." && pwd)"
+    T="$REAL"
+    for stamp in unstamped stamped; do
+        for app in app noapp; do
+            for mode in yes take-all; do
+                V="$TMP/t40-$stamp-$app-$mode-vault"; seed_app_vault "$V"
+                [ "$app" = noapp ] && rm "$V/.obsidian/app.json"
+                [ "$stamp" = stamped ] && stamp_vault "$V" "0.1.0"
+                before=$(obsidian_state "$V")
+                if [ "$mode" = yes ]; then run_upgrade --yes >/dev/null 2>&1; rc=$?
+                else run_upgrade --yes --take-all >/dev/null 2>&1; rc=$?; fi
+                assert_eq "T40 $stamp $app $mode: upgrade from this template succeeds" "0" "$rc"
+                assert_eq "T40 $stamp $app $mode: no file under .obsidian is added or changed" "$before" "$(obsidian_state "$V")"
+            done
+        done
+    done
 
-T="$TMP/t40-tmpl"; V="$TMP/t40-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-run_upgrade --yes --with-github-sync >/dev/null 2>&1
-assert_eq "T40 --with-github-sync writes manifest.json" "$(sha_of "$T/optional/plugins/github-sync/manifest.json")" "$(sha_of "$V/.obsidian/plugins/github-sync/manifest.json")"
-assert_eq "T40 --with-github-sync writes main.js" "$(sha_of "$T/optional/plugins/github-sync/main.js")" "$(sha_of "$V/.obsidian/plugins/github-sync/main.js")"
-assert_eq "T40 --with-github-sync writes data.json" "$(sha_of "$T/optional/plugins/github-sync/data.json")" "$(sha_of "$V/.obsidian/plugins/github-sync/data.json")"
-merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json")
-case ",$merged," in *,github-sync,*) pass "T40 --with-github-sync adds github-sync to community-plugins.json" ;; *) fail "T40 --with-github-sync adds github-sync to community-plugins.json" "got: $merged" ;; esac
+    V="$TMP/t41-vault"; cp -R "$REAL" "$V"
+    if [ -f "$V/.obsidian/app.json" ]; then pass "T41 a vault copied from the template has the .obsidian marker"; else fail "T41 a vault copied from the template has the .obsidian marker" "missing"; fi
+    assert_eq "T41 the template ships only app.json under .obsidian" "./app.json" "$(cd "$V/.obsidian" && find . -type f | sort)"
+    assert_eq "T41 no GitHub Sync files ship" "" "$(cd "$V" && find . -path './optional/plugins/github-sync/*' -print)"
 
-T="$TMP/t41-tmpl"; V="$TMP/t41-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-LUNA_WITH_GITHUB_SYNC=1 run_upgrade --yes >/dev/null 2>&1
-assert_eq "T41 env twin writes manifest.json" "$(sha_of "$T/optional/plugins/github-sync/manifest.json")" "$(sha_of "$V/.obsidian/plugins/github-sync/manifest.json")"
-
-T="$TMP/t42-tmpl"; V="$TMP/t42-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V/.obsidian/plugins/github-sync"; stamp_vault "$V" "0.1.0"
-printf '{"remoteURL":"git@github.com:example/real-vault.git","gitLocation":"/real/path"}\n' > "$V/.obsidian/plugins/github-sync/data.json"
-printf 'REAL-INSTALLED-MAIN-JS-DIFFERENT-FROM-TEMPLATE\n' > "$V/.obsidian/plugins/github-sync/main.js"
-printf '{"id":"github-sync","name":"GitHub Sync","version":"1.0.7"}\n' > "$V/.obsidian/plugins/github-sync/manifest.json"
-printf '%s\n' '["dataview","calendar","new","github-sync"]' > "$V/.obsidian/community-plugins.json"
-t42_data_before=$(sha_of "$V/.obsidian/plugins/github-sync/data.json")
-t42_mainjs_before=$(sha_of "$V/.obsidian/plugins/github-sync/main.js")
-run_upgrade --yes >/dev/null 2>&1
-assert_eq "T42 already-installed, no flag: data.json stays byte-identical" "$t42_data_before" "$(sha_of "$V/.obsidian/plugins/github-sync/data.json")"
-assert_eq "T42 already-installed, no flag: main.js stays byte-identical (skipexists)" "$t42_mainjs_before" "$(sha_of "$V/.obsidian/plugins/github-sync/main.js")"
-if [ -f "$V/.obsidian/plugins/github-sync/manifest.json" ]; then pass "T42 already-installed, no flag: plugin stays installed"; else fail "T42 already-installed, no flag: plugin stays installed" "manifest.json missing"; fi
-merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json")
-case ",$merged," in *,github-sync,*) pass "T42 already-installed, no flag: community-plugins.json still lists github-sync" ;; *) fail "T42 already-installed, no flag: community-plugins.json still lists github-sync" "got: $merged" ;; esac
-
-T="$TMP/t43-tmpl"; V="$TMP/t43-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-out=$(run_upgrade --with-github-sync --dry-run 2>&1)
-case "$out" in *"WRITE-NEW    .obsidian/plugins/github-sync/manifest.json"*) pass "T43 dry-run plans github-sync install" ;; *) fail "T43 dry-run plans github-sync install" "got: $out" ;; esac
-if [ ! -e "$V/.obsidian/plugins/github-sync" ]; then pass "T43 dry-run makes zero changes"; else fail "T43 dry-run makes zero changes" "directory created"; fi
-
-T="$TMP/t44-tmpl"; V="$TMP/t44-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V/.obsidian/plugins/github-sync"; stamp_vault "$V" "0.1.0"
-printf '{"remoteURL":"git@github.com:example/real-vault.git","gitLocation":"/real/path"}\n' > "$V/.obsidian/plugins/github-sync/data.json"
-printf '{"id":"github-sync","name":"GitHub Sync","version":"1.0.7"}\n' > "$V/.obsidian/plugins/github-sync/manifest.json"
-printf '%s\n' '["dataview","calendar","new"]' > "$V/.obsidian/community-plugins.json"
-run_upgrade --yes >/dev/null 2>&1
-merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json")
-case ",$merged," in *,github-sync,*) fail "T44 disabled + no flag: community-plugins.json stays without github-sync" "got: $merged" ;; *) pass "T44 disabled + no flag: community-plugins.json stays without github-sync" ;; esac
-
-T="$TMP/t45-tmpl"; V="$TMP/t45-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-run_upgrade --yes --with-github-sync >/dev/null 2>&1
-assert_eq "T45 --with-github-sync writes LICENSE" "$(sha_of "$T/optional/plugins/github-sync/LICENSE")" "$(sha_of "$V/.obsidian/plugins/github-sync/LICENSE")"
-
-t46_realpy=$(command -v "$PY")
-t46_realmktemp=$(command -v mktemp)
-t46_bin="$TMP/t46-bin"; t47_bin="$TMP/t47-bin"; mkdir -p "$t46_bin" "$t47_bin"
-printf '#!/bin/sh\ncase "$*" in *luna-upgrade-gh-sync-cp*) exit 1 ;; esac\nexec "%s" "$@"\n' "$t46_realmktemp" > "$t46_bin/mktemp"
-# shellcheck disable=SC2016  # the stub's own $1/$in/$@ must stay literal
-printf '#!/bin/sh\ncase "$1" in -c) exec "%s" "$@" ;; esac\nin="$(cat)"\ncase "$in" in *"json.dump(tmpl, fh)"*) exit 1 ;; esac\nprintf "%%s\\n" "$in" | exec "%s" "$@"\n' "$t46_realpy" "$t46_realpy" > "$t47_bin/python3"
-chmod +x "$t46_bin/mktemp" "$t47_bin/python3"
-t46_pre=$(PATH="$t46_bin:$PATH" mktemp "$TMP/luna-upgrade-gh-sync-cp.XXXXXX" >/dev/null 2>&1; echo $?)
-assert_eq "T46 setup: mktemp stub fails for the github-sync scratch file" "1" "$t46_pre"
-t46_pre=$(PATH="$t46_bin:$PATH" mktemp "$TMP/other.XXXXXX" >/dev/null 2>&1; echo $?)
-assert_eq "T46 setup: mktemp stub passes through for other files" "0" "$t46_pre"
-t46_pre=$(printf 'json.dump(tmpl, fh)\n' | PATH="$t47_bin:$PATH" python3 - >/dev/null 2>&1; echo $?)
-assert_eq "T46 setup: python3 stub fails for the github-sync merge script" "1" "$t46_pre"
-t46_pre=$(printf 'print(7)\n' | PATH="$t47_bin:$PATH" python3 - 2>/dev/null)
-assert_eq "T46 setup: python3 stub passes through other scripts" "7" "$t46_pre"
-
-t46_check() {
-    local merged
-    case "$2" in
-        *"WARNING — could not prepare the github-sync plugin enablement"*) pass "$1 warns that github-sync enablement could not be prepared" ;;
-        *) fail "$1 warns that github-sync enablement could not be prepared" "got: $2" ;;
-    esac
-    merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json" 2>/dev/null)
-    assert_eq "$1 still merges the template's own plugin list" "calendar,dataview,new" "$merged"
-}
-
-T="$TMP/t46-tmpl"; V="$TMP/t46-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-t46_out=$(PATH="$t46_bin:$PATH" run_upgrade --yes --with-github-sync 2>&1)
-t46_check "T46 mktemp fails:" "$t46_out"
-
-T="$TMP/t47-tmpl"; V="$TMP/t47-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-t47_out=$(PATH="$t47_bin:$PATH" run_upgrade --yes --with-github-sync 2>&1)
-t46_check "T47 merge step fails:" "$t47_out"
-
-T="$TMP/t48-tmpl"; V="$TMP/t48-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-t48_out=$(run_upgrade --yes --with-github-sync 2>&1)
-case "$t48_out" in
-    *"could not prepare the github-sync plugin enablement"*) fail "T48 normal path: no github-sync warning" "got: $t48_out" ;;
-    *) pass "T48 normal path: no github-sync warning" ;;
-esac
-merged=$("$PY" -c 'import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])))))' "$V/.obsidian/community-plugins.json")
-assert_eq "T48 normal path: community-plugins.json includes github-sync" "calendar,dataview,github-sync,new" "$merged"
-
-T="$TMP/t49-tmpl"; V="$TMP/t49-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-printf '%s\n' '{"calendar":true}' > "$T/.obsidian/community-plugins.json"
-t49_out=$(run_upgrade --yes --with-github-sync 2>&1)
-case "$t49_out" in
-    *"WARNING — could not prepare the github-sync plugin enablement"*) pass "T49 non-array template: warns that github-sync enablement could not be prepared" ;;
-    *) fail "T49 non-array template: warns that github-sync enablement could not be prepared" "got: $t49_out" ;;
-esac
-case "$(cat "$V/.obsidian/community-plugins.json" 2>/dev/null)" in
-    *github-sync*) fail "T49 non-array template: github-sync is not injected" "got: $(cat "$V/.obsidian/community-plugins.json")" ;;
-    *) pass "T49 non-array template: github-sync is not injected" ;;
-esac
+    T="$REAL"; V="$TMP/t42-vault"; mkdir -p "$V"
+    run_upgrade --yes >/dev/null 2>&1
+    if [ -f "$V/.obsidian/app.json" ]; then pass "T42 upgrade into an empty directory seeds the marker"; else fail "T42 upgrade into an empty directory seeds the marker" "missing"; fi
+fi
 
 T="$TMP/t50-tmpl"; V="$TMP/t50-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.obsidian"; stamp_vault "$V" "0.1.0"
 printf '%s\n' '["dataview"]' > "$V/.obsidian/community-plugins.json"
@@ -1023,14 +971,6 @@ case "$t50_out" in
     *"template plugin list "*"is not a JSON array; leaving the vault's list untouched"*) pass "T50 non-array template: warns that the template plugin list is not an array" ;;
     *) fail "T50 non-array template: warns that the template plugin list is not an array" "got: $t50_out" ;;
 esac
-T="$TMP/t51-tmpl"; V="$TMP/t51-vault"; make_template "$T" "1.0.0"; add_optional_github_sync "$T"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
-printf '%s\n' '{"calendar":true}' > "$T/.obsidian/community-plugins.json"
-run_upgrade --yes --with-github-sync >/dev/null 2>&1
-if [ -e "$V/.obsidian/community-plugins.json" ]; then
-    fail "T51 non-array template: no plugin list is created in a vault that lacks one" "got: $(cat "$V/.obsidian/community-plugins.json")"
-else
-    pass "T51 non-array template: no plugin list is created in a vault that lacks one"
-fi
 T="$TMP/t52-tmpl"; V="$TMP/t52-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.obsidian"; stamp_vault "$V" "0.1.0"
 printf '%s\n' '["dataview"]' > "$V/.obsidian/community-plugins.json"
 run_upgrade --yes >/dev/null 2>&1
@@ -1040,7 +980,7 @@ assert_eq "T52 list template: still merges add-only" "calendar,dataview,new" "$m
 t53_seed() {
     T="$TMP/$1-tmpl"; V="$TMP/$1-vault"
     make_template "$T" "1.0.0"
-    printf '{"promptDelete":false,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/app.json"
+    printf '{"promptDelete":false,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/appearance.json"
     mkdir -p "$V"; stamp_vault "$V" "0.1.0"
     run_upgrade --yes >/dev/null 2>&1
     printf '{"metadata":{"version":"1.0.1"}}\n' > "$T/marketplace/.claude-plugin/marketplace.json"
@@ -1048,27 +988,27 @@ t53_seed() {
 t53_stamp_version() { "$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$V/.vault-template.json" 2>/dev/null; }
 
 t53_seed t53
-printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 t53_out=$(run_upgrade --yes 2>&1); t53_rc=$?
-assert_eq "T53 trailing-newline-only .obsidian/app.json: run exits 0" "0" "$t53_rc"
+assert_eq "T53 trailing-newline-only .obsidian/appearance.json: run exits 0" "0" "$t53_rc"
 case "$t53_out" in
-    *LOCAL-EDIT*|*"local edits withheld"*) fail "T53 trailing-newline-only .obsidian/app.json is not a local edit" "got: $t53_out" ;;
-    *) pass "T53 trailing-newline-only .obsidian/app.json is not a local edit" ;;
+    *LOCAL-EDIT*|*"local edits withheld"*) fail "T53 trailing-newline-only .obsidian/appearance.json is not a local edit" "got: $t53_out" ;;
+    *) pass "T53 trailing-newline-only .obsidian/appearance.json is not a local edit" ;;
 esac
 assert_eq "T53 stamp advances to the template version" "1.0.1" "$(t53_stamp_version)"
-if [ "$(cat "$V/.obsidian/app.json")" = '{"promptDelete":false,"alwaysUpdateLinks":true}' ]; then
+if [ "$(cat "$V/.obsidian/appearance.json")" = '{"promptDelete":false,"alwaysUpdateLinks":true}' ]; then
     pass "T53 the vault's Obsidian-written file is left as Obsidian wrote it"
 else
-    fail "T53 the vault's Obsidian-written file is left as Obsidian wrote it" "got: $(cat "$V/.obsidian/app.json")"
+    fail "T53 the vault's Obsidian-written file is left as Obsidian wrote it" "got: $(cat "$V/.obsidian/appearance.json")"
 fi
 
 t53_seed t54
-printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 t54_out=$(run_upgrade --yes 2>&1); t54_rc=$?
-if [ "$t54_rc" -ne 0 ]; then pass "T54 a real value change in app.json still exits non-zero"; else fail "T54 a real value change in app.json still exits non-zero" "rc=0, out: $t54_out"; fi
+if [ "$t54_rc" -ne 0 ]; then pass "T54 a real value change in appearance.json still exits non-zero"; else fail "T54 a real value change in appearance.json still exits non-zero" "rc=0, out: $t54_out"; fi
 case "$t54_out" in
-    *"local edits withheld (not overwritten): .obsidian/app.json"*) pass "T54 a real value change in app.json is still withheld" ;;
-    *) fail "T54 a real value change in app.json is still withheld" "got: $t54_out" ;;
+    *"local edits withheld (not overwritten): .obsidian/appearance.json"*) pass "T54 a real value change in appearance.json is still withheld" ;;
+    *) fail "T54 a real value change in appearance.json is still withheld" "got: $t54_out" ;;
 esac
 assert_eq "T54 stamp NOT advanced (still the first upgrade's)" "1.0.0" "$(t53_stamp_version)"
 
@@ -1082,12 +1022,12 @@ esac
 
 if jq -n . >/dev/null 2>&1; then
     t53_seed t56
-    printf '{\n\t"alwaysUpdateLinks": true,\n\t"promptDelete": false\n}' > "$V/.obsidian/app.json"
+    printf '{\n\t"alwaysUpdateLinks": true,\n\t"promptDelete": false\n}' > "$V/.obsidian/appearance.json"
     t56_out=$(run_upgrade --yes 2>&1); t56_rc=$?
-    assert_eq "T56 re-indented/re-ordered .obsidian/app.json (same JSON): run exits 0" "0" "$t56_rc"
+    assert_eq "T56 re-indented/re-ordered .obsidian/appearance.json (same JSON): run exits 0" "0" "$t56_rc"
     case "$t56_out" in
-        *LOCAL-EDIT*|*"local edits withheld"*) fail "T56 same-JSON app.json is not a local edit" "got: $t56_out" ;;
-        *) pass "T56 same-JSON app.json is not a local edit" ;;
+        *LOCAL-EDIT*|*"local edits withheld"*) fail "T56 same-JSON appearance.json is not a local edit" "got: $t56_out" ;;
+        *) pass "T56 same-JSON appearance.json is not a local edit" ;;
     esac
     assert_eq "T56 stamp advances" "1.0.1" "$(t53_stamp_version)"
 else
@@ -1097,11 +1037,11 @@ fi
 t57_bin="$TMP/t57-bin"; mkdir -p "$t57_bin"
 printf '#!/bin/sh\nexit 127\n' > "$t57_bin/jq"; chmod +x "$t57_bin/jq"
 t53_seed t57
-printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 t57_out=$(PATH="$t57_bin:$PATH" run_upgrade --yes 2>&1); t57_rc=$?
 if [ "$t57_rc" -eq 0 ]; then pass "T57 no jq: the trailing-newline-only case still exits 0"; else fail "T57 no jq: the trailing-newline-only case still exits 0" "rc=$t57_rc, out: $t57_out"; fi
 t53_seed t57b
-printf '{\n"promptDelete": false,\n"alwaysUpdateLinks": true\n}' > "$V/.obsidian/app.json"
+printf '{\n"promptDelete": false,\n"alwaysUpdateLinks": true\n}' > "$V/.obsidian/appearance.json"
 t57b_out=$(PATH="$t57_bin:$PATH" run_upgrade --yes 2>&1); t57b_rc=$?
 if [ "$t57b_rc" -ne 0 ]; then pass "T57 no jq: JSON-formatting-only difference falls back to the byte rule (withheld)"; else fail "T57 no jq: JSON-formatting-only difference falls back to the byte rule (withheld)" "rc=0, out: $t57b_out"; fi
 case "$t57b_out" in
@@ -1111,7 +1051,7 @@ esac
 
 T="$TMP/t58-tmpl"; V="$TMP/t58-vault"
 make_template "$T" "0.9.0"
-printf '{"promptDelete":false}\n' > "$T/.obsidian/app.json"
+printf '{"promptDelete":false}\n' > "$T/.obsidian/appearance.json"
 mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
@@ -1119,19 +1059,19 @@ git -C "$V" config user.email "test@example.com"
 git -C "$V" config user.name "Test"
 git -C "$V" add -A
 git -C "$V" commit -q -m "stamp 0.9.0"
-printf '{"promptDelete":false}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":false}' > "$V/.obsidian/appearance.json"
 git -C "$V" add -A
-git -C "$V" commit -q -m "Obsidian rewrote app.json without the final newline"
+git -C "$V" commit -q -m "Obsidian rewrote appearance.json without the final newline"
 printf '{"metadata":{"version":"1.0.0"}}\n' > "$T/marketplace/.claude-plugin/marketplace.json"
-printf '{"promptDelete":true}\n' > "$T/.obsidian/app.json"
+printf '{"promptDelete":true}\n' > "$T/.obsidian/appearance.json"
 t58_out=$(run_upgrade --yes 2>&1); t58_rc=$?
 if [ "$t58_rc" -eq 0 ]; then pass "T58 git baseline: newline-only vault drift + a real template change exits 0"; else fail "T58 git baseline: newline-only vault drift + a real template change exits 0" "rc=$t58_rc, out: $t58_out"; fi
-assert_eq "T58 git baseline: the template's new app.json was written" "$(sha_of "$T/.obsidian/app.json")" "$(sha_of "$V/.obsidian/app.json")"
+assert_eq "T58 git baseline: the template's new appearance.json was written" "$(sha_of "$T/.obsidian/appearance.json")" "$(sha_of "$V/.obsidian/appearance.json")"
 
 t62_seed() {
     T="$TMP/$1-tmpl"; V="$TMP/$1-vault"
     make_template "$T" "1.0.0"
-    printf '{"promptDelete":false,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/app.json"
+    printf '{"promptDelete":false,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/appearance.json"
     mkdir -p "$V"; stamp_vault "$V" "0.1.0"
     git -C "$V" init -q
     git -C "$V" config user.email "test@example.com"
@@ -1142,45 +1082,45 @@ t62_seed() {
     git -C "$V" add -A
     git -C "$V" commit -q --no-verify -m "upgrade 1.0.0"
     printf '{"metadata":{"version":"1.0.1"}}\n' > "$T/marketplace/.claude-plugin/marketplace.json"
-    printf '{"promptDelete":true,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/app.json"
+    printf '{"promptDelete":true,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/appearance.json"
 }
 t62_expect_taken() {
     assert_eq "$1: run exits 0" "0" "$t62_rc"
-    assert_eq "$1: the template's new app.json was written" "$(sha_of "$T/.obsidian/app.json")" "$(sha_of "$V/.obsidian/app.json")"
+    assert_eq "$1: the template's new appearance.json was written" "$(sha_of "$T/.obsidian/appearance.json")" "$(sha_of "$V/.obsidian/appearance.json")"
     assert_eq "$1: stamp advances" "1.0.1" "$(t53_stamp_version)"
 }
 t62_expect_withheld() {
     assert_eq "$1: run exits 3 (NEEDS-RECONCILE)" "3" "$t62_rc"
     case "$t62_out" in
-        *"local edits withheld (not overwritten): .obsidian/app.json"*) pass "$1: app.json is withheld as a local edit" ;;
-        *) fail "$1: app.json is withheld as a local edit" "got: $t62_out" ;;
+        *"local edits withheld (not overwritten): .obsidian/appearance.json"*) pass "$1: appearance.json is withheld as a local edit" ;;
+        *) fail "$1: appearance.json is withheld as a local edit" "got: $t62_out" ;;
     esac
     assert_eq "$1: stamp NOT advanced" "1.0.0" "$(t53_stamp_version)"
 }
 
 t62_seed t62a
-printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 t62_out=$(run_upgrade --yes 2>&1); t62_rc=$?
 t62_expect_taken "T62a newline-only rewrite + later template change"
 if jq -n . >/dev/null 2>&1; then
     t62_seed t62b
-    printf '{\n\t"alwaysUpdateLinks": true,\n\t"promptDelete": false\n}' > "$V/.obsidian/app.json"
+    printf '{\n\t"alwaysUpdateLinks": true,\n\t"promptDelete": false\n}' > "$V/.obsidian/appearance.json"
     t62_out=$(run_upgrade --yes 2>&1); t62_rc=$?
     t62_expect_taken "T62b re-indented rewrite + later template change"
 else
     echo "SKIP T62b — no working jq on PATH"
 fi
 t62_seed t62c
-printf '{"promptDelete":"edited-by-hand","alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":"edited-by-hand","alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 t62_out=$(run_upgrade --yes 2>&1); t62_rc=$?
 t62_expect_withheld "T62c real local edit over a snapshot"
 t53_seed t62d
-printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
-printf '{"promptDelete":true,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/app.json"
+printf '{"promptDelete":false,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
+printf '{"promptDelete":true,"alwaysUpdateLinks":true}\n' > "$T/.obsidian/appearance.json"
 t62_out=$(run_upgrade --yes 2>&1); t62_rc=$?
 t62_expect_withheld "T62d snapshot-only vault, no git baseline"
 t62_seed t62e
-printf '{"promptDelete":"poisoned","alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":"poisoned","alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 git -C "$V" add -A
 git -C "$V" commit -q --no-verify -m "autosync: edit + stamp in one commit"
 printf '{"template":"luna-second-brain","version":"1.0.0","upgraded_at":"2026-01-02T00:00:00Z","files":%s}\n' "$("$PY" -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get("files",{})))' "$V/.vault-template.json")" > "$V/.vault-template.json"
@@ -1190,8 +1130,8 @@ t62_out=$(run_upgrade --yes 2>&1); t62_rc=$?
 t62_expect_withheld "T62e local edit committed alongside the stamp"
 
 t53_seed t59
-printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
-t59_pre_sha=$(sha_of "$V/.obsidian/app.json")
+printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
+t59_pre_sha=$(sha_of "$V/.obsidian/appearance.json")
 t59_out=$(run_upgrade --yes 2>/dev/null); t59_rc=$?
 assert_eq "T59 withheld-local-edits-only run exits 3" "3" "$t59_rc"
 case "$t59_out" in
@@ -1203,7 +1143,7 @@ case "$t59_last" in
     "upgrade: NEEDS-RECONCILE"*) pass "T59 the NEEDS-RECONCILE line is the LAST stdout line (callers show it as the detail)" ;;
     *) fail "T59 the NEEDS-RECONCILE line is the LAST stdout line (callers show it as the detail)" "last: $t59_last" ;;
 esac
-assert_eq "T59 the withheld file is untouched" "$t59_pre_sha" "$(sha_of "$V/.obsidian/app.json")"
+assert_eq "T59 the withheld file is untouched" "$t59_pre_sha" "$(sha_of "$V/.obsidian/appearance.json")"
 assert_eq "T59 stamp NOT advanced" "1.0.0" "$(t53_stamp_version)"
 t59_check=$(run_upgrade --check 2>&1)
 case "$t59_check" in
@@ -1211,7 +1151,7 @@ case "$t59_check" in
     *) fail "T59 --check afterwards still reports the template update as available" "got: $t59_check" ;;
 esac
 t53_seed t60
-printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/app.json"
+printf '{"promptDelete":true,"alwaysUpdateLinks":true}' > "$V/.obsidian/appearance.json"
 mkdir -p "$V/.vault-template.base"; cp "$T/_CLAUDE.md" "$V/.vault-template.base/_CLAUDE.md"
 printf '# Operating Manual OURS\n\nline-a\nline-b\nline-c\n' > "$V/_CLAUDE.md"
 printf '# Operating Manual THEIRS\n\nline-a\nline-b\nline-c\n' > "$T/_CLAUDE.md"
@@ -1507,9 +1447,15 @@ rr_old() {
 rr_count() { grep -c '^## Retrieval Routing' "$1" 2>/dev/null; }
 T="$TMP/t71-tmpl"; V="$TMP/t71-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"; rr_old "$V/_CLAUDE.md"
-run_upgrade --yes >/dev/null 2>&1; rc=$?
+dry=$(run_upgrade --dry-run 2>&1)
+out=$(run_upgrade --yes 2>&1); rc=$?
 assert_eq "T71 base-less upgrade rc" "0" "$rc"
+case "$dry|$out" in
+    *"_CLAUDE.md (only the Retrieval Routing section will be added"*"other template changes will not be merged"*"|"*"NOTE: only the Retrieval Routing section was added"*"other template changes were not merged"*) pass "T71 both the plan and the note name the only addition" ;;
+    *) fail "T71 both the plan and the note name the only addition" "$dry | $out" ;;
+esac
 assert_eq "T71 base-less vault receives the Retrieval Routing section" "1" "$(rr_count "$V/_CLAUDE.md")"
+assert_eq "T71 routing migration saves the template for the next merge" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *route-body-2*) pass "T71 the section body arrived" ;; *) fail "T71 the section body arrived" "body missing" ;; esac
 assert_eq "T71 the vault's own title line survives" "# My Own Vault Title" "$(head -n 1 "$V/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *identity-body*) pass "T71 existing vault sections survive" ;; *) fail "T71 existing vault sections survive" "identity section lost" ;; esac
@@ -1520,6 +1466,10 @@ stamp_vault "$V" "0.3.6"
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: a second run adds no second copy" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: a second run changes nothing" "$t71_once" "$(find "$V" -type f ! -name .vault-template.json -exec "${SHA256[@]}" {} \; | sort)"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71 an upgrade after the owner deleted the section rc" "0" "$rc"
+assert_eq "T71 a section the owner deleted stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71b-tmpl"; V="$TMP/t71b-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"
 printf '# My Own Vault Title\n\n## Retrieval Routing — my wording\n\nmine-only\n\n## Vault Identity\n\nidentity-body\n' > "$V/_CLAUDE.md"
@@ -1527,6 +1477,10 @@ t71b_before=$(sha_of "$V/_CLAUDE.md")
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: an existing section is not duplicated" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: an existing section leaves _CLAUDE.md untouched" "$t71b_before" "$(sha_of "$V/_CLAUDE.md")"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71b upgrade after the owner deleted their own section rc" "0" "$rc"
+assert_eq "T71b a section the vault had before its first upgrade stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71c-tmpl"; V="$TMP/t71c-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.3.6"
 rr_old "$V/_CLAUDE.md"; rr_old "$V/.vault-template.base/_CLAUDE.md"
@@ -1758,6 +1712,156 @@ cp "$TMP/t84-a.md" "$T/docs/guide.md"; ver "$T" 1.1.0; t84_git commit -qam rever
 run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
 assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
+
+setup_fixture() {
+    V="$TMP/$1-vault"; mkdir -p "$V/scripts/lib" "$V/scripts/hooks" "$TMP/$1-bin" "$TMP/$1-home"
+    cp "$HERE/setup.sh" "$V/scripts/setup.sh"
+    printf '#!/usr/bin/env bash\necho t85\n' > "$V/scripts/lib/check-user-slug.sh"
+    printf 'handover_mode() { echo local; }\nhandover_root_ensure() { echo none; }\n' > "$V/scripts/lib/handover-path.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$V/scripts/hooks/install-nostash-hooks.sh"
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/$1-bin/pre-commit"; chmod +x "$TMP/$1-bin/pre-commit"
+    cp "$HERE/../_CLAUDE.md" "$V/_CLAUDE.md"
+}
+setup_run() {
+    (cd "$V" && HOME="$TMP/$1-home" PATH="$TMP/$1-bin:$PATH" GIT_CEILING_DIRECTORIES="$TMP" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash scripts/setup.sh >/dev/null 2>&1)
+}
+for variant in copy init; do
+    setup_fixture "t85-$variant"
+    [ "$variant" = init ] && git init -q "$V"
+    setup_run "t85-$variant"; rc=$?
+    assert_eq "T85-$variant setup rc" "0" "$rc"
+    assert_eq "T85-$variant fresh setup records the _CLAUDE.md base" "$(sha_of "$V/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+done
+setup_fixture t85-used; git init -q "$V"
+git -C "$V" -c user.email=t@t -c user.name=t commit -q --allow-empty -m used
+setup_run t85-used; rc=$?
+assert_eq "T85 control: setup on a vault with history rc" "0" "$rc"
+assert_eq "T85 control: setup on a vault with history records no base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+for variant in copy init; do
+    setup_fixture "t85-edited-$variant"; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+    [ "$variant" = init ] && git init -q "$V"
+    t85_mine=$(sha_of "$V/_CLAUDE.md")
+    setup_run "t85-edited-$variant"; rc=$?
+    assert_eq "T85-edited-$variant setup rc" "0" "$rc"
+    assert_eq "T85-edited-$variant setup records no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+    T="$TMP/t85-edited-$variant-tmpl"; make_template "$T" "9.0.0"; stamp_vault "$V" "0.1.0"
+    { cat "$HERE/../_CLAUDE.md"; printf '\nNEW-TEMPLATE-LINE\n'; } > "$T/_CLAUDE.md"
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T85-edited-$variant upgrade rc" "0" "$rc"
+    assert_eq "T85-edited-$variant an edit made before setup survives the upgrade" "$t85_mine" "$(sha_of "$V/_CLAUDE.md")"
+    case "$out" in *"could not be merged into your _CLAUDE.md"*) pass "T85-edited-$variant the run says the changes were not merged" ;; *) fail "T85-edited-$variant the run says the changes were not merged" "got: $out" ;; esac
+done
+
+setup_fixture t85-raced
+printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md*) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
+chmod +x "$TMP/t85-raced-bin/cp"
+setup_run t85-raced; rc=$?
+assert_eq "T85-raced setup rc" "0" "$rc"
+assert_eq "T85-raced the save happened" "1" "$(grep -c RACED-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-raced a save during setup never becomes the base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-cut; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+cat > "$TMP/t85-cut-bin/cp" <<CUT
+#!/bin/sh
+"$(command -v cp)" "\$@"
+case "\$*" in *.vault-template.base/_CLAUDE.md*) kill -9 "\$PPID" ;; esac
+CUT
+chmod +x "$TMP/t85-cut-bin/cp"
+setup_run t85-cut; rc=$?
+assert_eq "T85-cut setup was killed at the copy" "137" "$rc"
+assert_eq "T85-cut a killed setup leaves no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-overlap
+cat > "$TMP/t85-overlap-bin/mv" <<OVERLAP
+#!/bin/sh
+case "\$*" in *.vault-template.base/_CLAUDE.md) printf 'OTHER-RUN-EDIT\n' >> _CLAUDE.md; cp _CLAUDE.md .vault-template.base/_CLAUDE.md.new ;; esac
+exec "$(command -v mv)" "\$@"
+OVERLAP
+chmod +x "$TMP/t85-overlap-bin/mv"
+setup_run t85-overlap; rc=$?
+assert_eq "T85-overlap setup rc" "0" "$rc"
+assert_eq "T85-overlap the other run happened" "1" "$(grep -c OTHER-RUN-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-overlap another run's copy never becomes the base" "$(sha_of "$HERE/../_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
+nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
+T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+t86_mine=$(sha_of "$V/_CLAUDE.md")
+dry=$(run_upgrade --dry-run 2>&1)
+assert_eq "T86 a preview writes no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$dry" in *"your text is kept"*"save the template for the next upgrade"*) pass "T86 plan explains automatic recovery" ;; *) fail "T86 missing plan" "$dry" ;; esac
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 base-less upgrade rc" "0" "$rc"
+assert_eq "T86 the vault's _CLAUDE.md is kept" "$t86_mine" "$(sha_of "$V/_CLAUDE.md")"
+assert_eq "T86 saves the template, without user edits" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in
+    *"copy $T/_CLAUDE.md"*) fail "T86 manual copy requested" "$out" ;;
+    *"could not be merged into your _CLAUDE.md"*"Saved $T/_CLAUDE.md as the base for the next upgrade"*) pass "T86 run reports the skipped changes and saved base" ;;
+    *) fail "T86 missing recovery result" "$out" ;;
+esac
+ver "$T" "1.1.0"
+nb_new | sed 's/Operating Manual/New Manual/' > "$T/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 second upgrade merges automatically" 0 "$rc"
+assert_eq "T86 second upgrade keeps all local changes and takes the new line" "$({ nb_old | sed 's/Operating Manual/New Manual/'; printf '\nMY-OWN-LINE\n'; })" "$(cat "$V/_CLAUDE.md")"
+assert_eq "T86 second upgrade advances the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+V="$TMP/t86-blocked"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_old > "$V/_CLAUDE.md"; touch "$V/.vault-template.base"
+t86_stamp=$(sha_of "$V/.vault-template.json")
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 blocked base write fails the upgrade" 1 "$rc"
+assert_eq "T86 blocked base leaves version retryable" "$t86_stamp" "$(sha_of "$V/.vault-template.json")"
+case "$out" in *"Saved $T/_CLAUDE.md"*) fail "T86 falsely reported a saved base" "$out" ;; *) pass "T86 no false success on failure" ;; esac
+
+V="$TMP/t86-routing"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+printf '## Retrieval Routing\nroute-body\n\n## Tooling\nother template text\n' > "$T/_CLAUDE.md"
+printf '# Local manual\n\n## Tooling\nmy own text\n' > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 routing ends at the next heading without a divider" 1 "$(grep -c '^## Tooling' "$V/_CLAUDE.md")"
+assert_eq "T86 only the routing body is added" 'my own text
+route-body' "$(grep -E 'text|route-body' "$V/_CLAUDE.md")"
+
+V="$TMP/t86-race"; mkdir -p "$V" "$TMP/t86-bin"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/_CLAUDE.md"
+t86_compared=$(sha_of "$T/_CLAUDE.md")
+cat > "$TMP/t86-bin/git" <<'STUB'
+#!/bin/sh
+"$REAL_GIT" "$@" || exit $?
+if [ "$1" = merge-file ]; then
+    if [ -f "$PREVIEW_MARKER" ]; then printf 'later edit\n' >> "$EDIT_TARGET"; fi
+    touch "$PREVIEW_MARKER"
+fi
+STUB
+chmod +x "$TMP/t86-bin/git"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-template-preview" EDIT_TARGET="$T/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 template changed after the comparison" 'later edit' "$(tail -1 "$T/_CLAUDE.md")"
+assert_eq "T86 the later edit never enters the saved base" "$t86_compared" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t86-saving-tmpl"; V="$TMP/t86-saving"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
+mkdir -p "$V"; stamp_vault "$V" "0.1.0"; rr_old "$V/_CLAUDE.md"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-vault-preview" EDIT_TARGET="$V/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 an edit during routing stops the upgrade" 1 "$rc"
+assert_eq "T86 the owner's save survives" 'later edit' "$(tail -1 "$V/_CLAUDE.md")"
+assert_eq "T86 a skipped migration records no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t87-tmpl"; V="$TMP/t87-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_new > "$V/_CLAUDE.md"
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T87 base-less identical upgrade rc" "0" "$rc"
+assert_eq "T87 an identical _CLAUDE.md records the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in *"could not be merged"*) fail "T87 no unmerged notice" "got: $out" ;; *) pass "T87 no unmerged notice" ;; esac
+
+T="$TMP/t88-tmpl"; V="$TMP/t88-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/.vault-template.base/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T88 control: upgrade with a base rc" "0" "$rc"
+assert_eq "T88 control: the removed line goes" "0" "$(grep -c '^removed-line$' "$V/_CLAUDE.md")"
+assert_eq "T88 control: the adopter's line stays" "1" "$(grep -c '^MY-OWN-LINE$' "$V/_CLAUDE.md")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

@@ -31,8 +31,9 @@ sy_sign() {
     sy_x bash "$SY_ROOT/scripts/handover/launch-record.sh" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" high --provider claudeAgent_console-judge --head "$head" "${at[@]}" > /dev/null || return 1
     dir=$(sy_x bash "$SY_ROOT/scripts/judge-dir.sh" --t3 "$tid") || return 1
     printf 'class: other\nclass-reason: fixture\n\nread the diff at %s\n' "$head" > "$dir/evidence.md"
+    [ -z "${SY_SKIP:-}" ] || [ -n "${SY_NO_NOTE:-}" ] || printf 'note: suite-skip %s: not run at this version, owed before the merge: a green run\n' "$SY_SKIP" >> "$dir/evidence.md"
     sy_x bash "$SY_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$answer" "$head" "${at[@]}" ${SY_BASE:+--base "$SY_BASE"} --evidence-file "$dir/evidence.md" --judge "${SY_NAME:-judge}" \
-        --model claude-opus-5-5 --effort high --provider claudeAgent_console-judge --thread-id "$tid" --route-id "$route" ${SY_OPTION:+"$SY_OPTION"} > /dev/null
+        --model claude-opus-5-5 --effort high --provider claudeAgent_console-judge --thread-id "$tid" --route-id "$route" ${SY_OPTION:+"$SY_OPTION"} ${SY_SKIP:+--suite-skip "$SY_SKIP"} > /dev/null
 }
 sy_file() { find "$SY/handover" -path "*/verdicts/$1/${2:-judge}.md"; }
 sy_forge() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: gcp-runners.sh reap deletes TERMINATED and over-age pool VMs, unattached himmel-ci disks and offline gcp runner registrations under the yotamleo-org/Himmel slug, keeps a fresh running VM, and --dry-run deletes nothing
-# verify: fix
-# mutate: scripts/ci/gcp-runners.sh:250
+# evidence: the nightly model checks run 24 cases from the job's script, are red without a key and refuse a pull request trigger; the runner reaper still deletes only what it should
+# verify: feature
+# mutate: scripts/ci/model-nightly.sh::openrouter-slim-runner.sh
 set -u
 # not-shown: live GCP and a baked image running Check 25 on a GCP VM (https://cloud.google.com/sdk/gcloud/reference/compute/instances/delete); gcloud and gh are stubs here
 
@@ -49,4 +49,13 @@ grep -q 'instances delete vm-fresh ' "$w/log" && bad="$bad fresh-vm-deleted"
 grep -q 'disks delete himmel-ci-orphan ' "$w/log" || bad="$bad orphan-disk-kept"
 grep -q 'GH api -X DELETE repos/yotamleo-org/Himmel/actions/runners/4242' "$w/log" || bad="$bad offline-runner-kept-or-wrong-slug" # env-literal-ok: the repo the reaper must default to
 [ -z "$bad" ] || fail "$bad"
+
+echo "3. nightly model checks against a stand-in server"
+rc=0
+bash "$tree/scripts/ci/test-model-nightly-workflow.sh" > "$w/nightly" 2>&1 || rc=$?
+for row in "24 checks pass" "no key: red, says so, nothing called" "no amount is printed from a failed case's detail" "caught: a pull_request trigger" "caught: the environment dropped"; do
+    grep -qxF "ok - $row" "$w/nightly" || fail "nightly-row-missing: $row"
+    echo "ok - $row"
+done
+[ "$rc" = 0 ] || fail "nightly-exit-$rc"
 echo "EVIDENCE-CLAIM holds"

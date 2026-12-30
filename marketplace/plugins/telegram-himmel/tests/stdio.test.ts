@@ -22,7 +22,7 @@ test('plugin and marketplace manifests carry the same version', () => {
 })
 
 test('server pins stable SDK v2 without the v1 monolith', () => {
-  expect(pkg.dependencies['@modelcontextprotocol/server' as keyof typeof pkg.dependencies]).toBe('2.4.0')
+  expect(pkg.dependencies['@modelcontextprotocol/server' as keyof typeof pkg.dependencies]).toBe('2.6.0')
   expect('@modelcontextprotocol/sdk' in pkg.dependencies).toBe(false)
 })
 

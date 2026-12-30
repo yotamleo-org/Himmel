@@ -11,6 +11,8 @@ import { renderSlice } from './provision.mjs';
 
 const VERSION = 1;
 const PREFIX_BYTES = 64;
+const indexedSlice = (out, bytesRead) => ({ out, bytesRead });
+const needsFullRead = (_reason) => null;
 
 function ownedRegular(st, uid, wantDir) {
   if (st.isSymbolicLink()) return false;
@@ -110,14 +112,14 @@ export function sliceFromIndex(ledgerPath, indexPath, key, opts = {}) {
     checkpointMs = 500, chunkBytes = 4 << 20, onChunk = null,
     uid = typeof process.getuid === 'function' ? process.getuid() : null,
   } = opts;
-  if (!ownedRegular(lstatSync(dirname(indexPath)), uid, true)) return null;
+  if (!ownedRegular(lstatSync(dirname(indexPath)), uid, true)) return needsFullRead('untrusted index directory');
   let fd;
-  try { fd = openSync(ledgerPath, 'r'); } catch { return null; }
+  try { fd = openSync(ledgerPath, 'r'); } catch { return needsFullRead('ledger cannot be opened'); }
   try {
     const fst = fstatSync(fd);
     const size = fst.size;
     const loaded = loadIndex(indexPath, uid);
-    if (!loaded) return null;
+    if (!loaded) return needsFullRead('untrusted index file');
     let { header, entries } = loaded;
     const same = header && header.v === VERSION && header.ledger === ledgerPath
       && header.dev === fst.dev && header.ino === fst.ino
@@ -127,7 +129,7 @@ export function sliceFromIndex(ledgerPath, indexPath, key, opts = {}) {
       header = { v: VERSION, ledger: ledgerPath, dev: fst.dev, ino: fst.ino, off: 0, prefix: prefixHash(fd, 0), state: 'ok' };
       entries = new Map();
     }
-    if (header.state === 'foreign') return null;
+    if (header.state === 'foreign') return needsFullRead('index already marks a foreign record');
 
     const start = header.off;
     let off = start;
@@ -172,18 +174,18 @@ export function sliceFromIndex(ledgerPath, indexPath, key, opts = {}) {
     if (dirty) checkpoint();
     const bytesRead = pos - start;
 
-    if (header.state === 'foreign') return null;
-    if (header.state === 'malformed') return { out: '', bytesRead };
+    if (header.state === 'foreign') return needsFullRead('foreign record in the ledger');
+    if (header.state === 'malformed') return indexedSlice('', bytesRead);
     const extra = [];
     if (carry.length) {
       const p = parseLine(carry);
-      if (p.malformed) return { out: '', bytesRead };
-      if (p.foreign) return null;
+      if (p.malformed) return indexedSlice('', bytesRead);
+      if (p.foreign) return needsFullRead('foreign record in the unterminated last line');
       if (p.rec && validateRecord(p.rec).ok && p.rec.kind !== 'collection' && p.rec.key === key) extra.push(p.rec);
     }
     const e = entries.get(key);
     const records = (e ? recsOf(e) : []).concat(extra);
-    return { out: renderSlice(fold(records), key), bytesRead };
+    return indexedSlice(renderSlice(fold(records), key), bytesRead);
   } finally {
     closeSync(fd);
   }

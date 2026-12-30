@@ -1,7 +1,7 @@
 // layers.ts — GET /api/layers (spec 5.10, Q11): for every Chief and Maintainer page, whether the files that page reads
 // exist. nav.js shows such an entry only when it is present, and a group only when one of its entries is. Every page
 // load asks, so this never reads or rolls up a source. A10 replaces this data-source test with channel and module state.
-import { existsSync } from "node:fs";
+import { mayExist } from "../state/open-readonly.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hasStore } from "./cost";
@@ -13,7 +13,7 @@ export type Layers = { shift: boolean; report: boolean; fleet: boolean; toolheal
 
 export const chiefPresent = (env: Env): boolean => !!env.HANDOVER_DIR;
 
-const there = (file: string) => !!file && existsSync(file);
+const there = (file: string) => !!file && mayExist(file);
 function storeThere(env: Env): boolean {
   try { return hasStore(env); } catch { return false; }
 }

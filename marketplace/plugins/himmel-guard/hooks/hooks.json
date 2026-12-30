@@ -7,7 +7,8 @@
           {
             "type": "command",
             "command": "if grep -qs 'block-destructive-commands.sh' \"$CLAUDE_PROJECT_DIR/.claude/settings.json\"; then exit 0; fi; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-destructive-commands.sh\"",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -17,7 +18,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-docker-privesc.sh\"",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -27,7 +29,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-infra-destroy.sh\"",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -37,7 +40,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-busy-loop.sh\"",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -47,7 +51,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/translate-tool-call.sh\" --himmel-skip \"${CLAUDE_PLUGIN_ROOT}/hooks/fences/hooks/block-token-shaped-web-query.sh\"",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }
