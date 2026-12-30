@@ -5638,7 +5638,7 @@ report_running_sessions() {
 }
 
 chain_rc=0
-SESSION_TABLE="$(_session_table | LC_ALL=C sort)"
+SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 hermes_rc=0
 UPD_STEPS=29
 
@@ -5755,7 +5755,7 @@ fi
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
     check_codex_hook_trust
-    report_running_sessions
+    report_running_sessions || true
     report_session_restart_required
     report_codex_hook_trust
     exit 1
@@ -5786,7 +5786,7 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 check_codex_hook_trust
-report_running_sessions
+report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
