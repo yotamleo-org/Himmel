@@ -334,14 +334,14 @@ for i in 01 02 03 04 05 06 07 08 09 10 11 12; do mk "prim.aQ${i}xy"; chmod 700 "
 mkdir -p "$R/mog-run.old"; echo x > "$R/mog-run.old/f"
 aged 4320 "$DK" "$R"
 out="$(reap --apply)"; check "8. move-aside pass rc 0" "$?" 0
-moved() { find "$DK/tmp-reap-aside" "$R/tmp-reap-aside" -mindepth 2 -maxdepth 2 2>/dev/null | wc -l | tr -d ' '; }
+moved() { find "$DK/tmp-reap-aside-$(id -u)" "$R/tmp-reap-aside-$(id -u)" -mindepth 2 -maxdepth 2 2>/dev/null | wc -l | tr -d ' '; }
 left() { find "$DK" -mindepth 1 -maxdepth 1 -name 'prim.*' | wc -l | tr -d ' '; }
 check "8. ten entries are moved aside" "$(moved)" 10
-check "8. each move is printed" "$(printf '%s\n' "$out" | grep -c '^MOVED .* -> .*/tmp-reap-aside/')" 10
+check "8. each move is printed" "$(printf '%s\n' "$out" | grep -c "^MOVED .* -> .*/tmp-reap-aside-$(id -u)/")" 10
 check "8. the rest stays where it was" "$(left)" 3
-check "8. a moved folder keeps its file" "$(cat "$DK"/tmp-reap-aside/*/prim.aQ01xy/f "$DK"/tmp-reap-aside/*/prim.aQ12xy/f 2>/dev/null | head -1)" x
+check "8. a moved folder keeps its file" "$(cat "$DK"/tmp-reap-aside-$(id -u)/*/prim.aQ01xy/f "$DK"/tmp-reap-aside-$(id -u)/*/prim.aQ12xy/f 2>/dev/null | head -1)" x
 absent "8. the fixture folder left the temp root" "$R/mog-run.old"
-check "8. ... and stands aside on the same root" "$(cat "$R"/tmp-reap-aside/*/mog-run.old/f 2>/dev/null)" x
+check "8. ... and stands aside on the same root" "$(cat "$R"/tmp-reap-aside-$(id -u)/*/mog-run.old/f 2>/dev/null)" x
 check "8. the pass is counted" "$(cat "$PASSES" 2>/dev/null)" 1
 echo 9 > "$PASSES"
 reap --apply > /dev/null
@@ -352,6 +352,18 @@ check "8. after ten passes nothing more is moved aside" "$(moved)" 13
 absent "8. ... and the old folder is deleted" "$DK/prim.aQ13xy"
 reap --allow > /dev/null
 absent "8. a new allow starts the ten passes again" "$PASSES"
+
+reap --allow > /dev/null
+fresh
+reap --apply > /dev/null
+absent "8. a pass with nothing to move is not counted" "$PASSES"
+mk prim.aQ14xy; chmod 700 "$DK/prim.aQ14xy"; aged 4320 "$DK"
+reap --apply --max-reap 0 > /dev/null
+absent "8. a pass with --max-reap 0 is not counted" "$PASSES"
+ln -s "$T/nowhere" "$DK/tmp-reap-aside-$(id -u)"
+reap --apply > /dev/null
+absent "8. a pass whose moves fail is not counted" "$PASSES"
+exists "8. ... and nothing is deleted" "$DK/prim.aQ14xy/f"
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
