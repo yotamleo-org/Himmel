@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { atomicWrite, defaultRoot } from "./bus";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
+import { gitCleanEnv } from "../lanes/git-clean.mjs";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PART = "[A-Za-z0-9_.%-]+";
@@ -16,7 +17,6 @@ export type LiveChief = { project: string; checkout: string; thread: string; nam
 export type T3Cli = (args: string[]) => Promise<string>;
 
 export const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
-const projectName = (): string => basename(projectPath()).toLowerCase();
 export const liveChiefPath = (root: string): string => join(root, "consoles", "live-chief.json");
 
 const retiredPath = (root: string): string => join(root, "consoles", "retired-chiefs.json");
@@ -83,11 +83,11 @@ export const spawnT3Cli: T3Cli = async (args) => {
   return out[0];
 };
 
-export async function readLiveChief(root: string): Promise<{ chief: LiveChief; ageMs: number } | null> {
+export async function readLiveChief(root: string, checkout = projectPath()): Promise<{ chief: LiveChief; ageMs: number } | null> {
   try {
     const file = liveChiefPath(root);
     const chief = JSON.parse(await readFile(file, "utf8"));
-    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.checkout !== projectPath() || chief.project !== projectName() || readRetired(root).has(chief.thread)) return null;
+    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.checkout !== checkout || chief.project !== basename(checkout).toLowerCase() || readRetired(root).has(chief.thread)) return null;
     return { chief, ageMs: Date.now() - (await stat(file)).mtimeMs };
   } catch { return null; }
 }
@@ -161,10 +161,47 @@ export async function askLiveChief(root: string, cli: T3Cli, skip?: string): Pro
   return refreshLiveChief(root, cli, skip);
 }
 
+async function sendAlert(root: string, timeout: number, key?: string): Promise<number> {
+  const here = resolve(import.meta.dir, "../..");
+  const git = Bun.spawnSync(["git", "-C", here, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    stdin: "ignore", stdout: "pipe", stderr: "ignore",
+    env: gitCleanEnv(),
+  });
+  const common = git.stdout.toString().trimEnd();
+  if (git.exitCode !== 0 || !common.endsWith("/.git")) return 3;
+  const anchor = dirname(common);
+  const tool = process.env.T3_SEND_BIN;
+  const targets = tool ? ["chief-alert-t3", root, tool] : ["--real", "chief-alert-t3"];
+  const guard = join(anchor, "scripts/lib/test-run-guard");
+  if (Bun.spawnSync(["bash", guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
+  const live = await readLiveChief(root, process.env.T3_SEND_PROJECT || anchor);
+  if (!live) return 3;
+  const text = await Bun.stdin.text();
+  if (!text.trim()) return 2;
+  const idempotency = key ? ["--idempotency-key", key] : [];
+  const script = join(anchor, "scripts/t3/t3-send.sh");
+  const p = Bun.spawn(["bash", script, ...idempotency, "--refuse-settled", "--refuse-retired", live.chief.thread, "-"], {
+    ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "ignore",
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<number>(done => {
+    timer = setTimeout(() => { killTree(p.pid, s => p.kill(s as NodeJS.Signals)); done(1); }, timeout);
+  });
+  const rc = await Promise.race([p.exited, limit]).finally(() => clearTimeout(timer));
+  if (rc === 0) return 0;
+  if ([2, 4, 6].includes(rc)) return 3;
+  return rc === 96 ? 77 : 1;
+}
+
 if (import.meta.main) {
   const [verb, now, was] = process.argv.slice(2);
   if (verb === "hand-over" && T3_THREAD_ID.test(now ?? "") && T3_THREAD_ID.test(was ?? "")) { handOver(defaultRoot(), now, was); process.exit(0); }
-  if (verb !== "refresh") { console.error("usage: bun live-chief.ts refresh | hand-over <new thread> <old thread>"); process.exit(1); }
+  if (verb === "alert") {
+    const seconds = Number(now);
+    const timeout = Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 30_000;
+    process.exit(await sendAlert(defaultRoot(), timeout, was));
+  }
+  if (verb !== "refresh") { console.error("usage: bun live-chief.ts refresh | hand-over <new thread> <old thread> | alert <timeout-seconds> [key] < text"); process.exit(1); }
   try {
     const chief = await refreshLiveChief(defaultRoot());
     console.log(chief ? JSON.stringify(chief) : "no live chief");

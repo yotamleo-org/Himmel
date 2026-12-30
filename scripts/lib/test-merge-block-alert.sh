@@ -38,6 +38,10 @@ EOF
 chmod +x "$TMP/bin/sender"
 cat > "$TMP/bin/bun" <<'EOF'
 #!/usr/bin/env bash
+if [ "${3:-}" = alert ]; then
+    printf '%s\n' "$(cat)" >> "$BUN_LOG"
+    exit "${MBA_T3_RC:-0}"
+fi
 echo "bun $*" >> "$BUN_LOG"
 EOF
 chmod +x "$TMP/bin/bun"
@@ -843,6 +847,37 @@ eq "signer fallback: HIMMEL_SIGNER=1 is barred (rc 0)" 0 "$(fb_signer 1)"
 eq "signer fallback: HIMMEL_SIGNER=0 is not (rc 1)" 1 "$(fb_signer 0)"
 eq "signer fallback: HIMMEL_SIGNER empty is not (rc 1)" 1 "$(fb_signer '')"
 eq "signer fallback: HIMMEL_SIGNER=No is not (rc 1, case-insensitive)" 1 "$(fb_signer No)"
+
+t3_case() {
+    new_case "$1"
+    printf '{}\n' > "$CASE/bridge/consoles/live-chief.json"
+}
+export PATH="$TMP/bin:$PATH" T3_SEND_BIN="$TMP/bin/bun"
+h=123456789abc
+t3_case t3-delivered
+run_alert "$CASE" octo/demo 42 "$h" $'two\nlines' & first=$!
+run_alert "$CASE" octo/demo 42 "$h" $'two\nlines'
+wait "$first"
+eq "T3: concurrent alerts for the same head send exactly once" \
+    '[merge-watch octo/demo#42] MERGE-BLOCKED octo/demo#42 @123456789abc: two lines' "$(cat "$CASE/bun.log")"
+eq "T3: a successful send does not page the operator" 0 "$(count "$CASE/alerts.log")"
+
+t3_case t3-fallback
+MBA_T3_RC=1 run_alert "$CASE" octo/demo 42 "$h" 'first try'
+run_alert "$CASE" octo/demo 42 "$h" 'repeat'
+eq "T3: an unconfirmed send pages the operator once" '1 1' "$(count "$CASE/bun.log") $(count "$CASE/alerts.log")"
+
+t3_case t3-watch
+HIMMEL_CONSOLE_LEG=1 run_watch_alert "$CASE" octo/demo 42 "$h" 'before GO'
+HIMMEL_CONSOLE_LEG=1 MERGE_WATCH_POST_GO=1 run_watch_alert "$CASE" --red octo/demo 42 "$h" 'after GO'
+eq "T3: pre-GO pages and post-GO tells the chief once" '1 1' "$(count "$CASE/bun.log") $(count "$CASE/alerts.log")"
+eq "T3: only the post-GO text reached the chief" \
+    '[merge-watch octo/demo#42] MERGE-BLOCKED octo/demo#42 @123456789abc: after GO' "$(cat "$CASE/bun.log")"
+
+t3_case t3-watch-exit-5
+HIMMEL_CONSOLE_LEG=1 MERGE_WATCH_POST_GO=1 run_watch_alert "$CASE" --red octo/demo 42 "$h" 'required check never reported'
+run_alert "$CASE" octo/demo 42 "$h" 'required check never reported (check-ci exit 5)'
+eq "T3: an exit-5 report for a watched head does not send another alert" '1 0' "$(count "$CASE/bun.log") $(count "$CASE/alerts.log")"
 
 echo
 echo "merge-block-alert: $PASS passed, $FAIL failed"

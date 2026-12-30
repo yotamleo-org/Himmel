@@ -68,5 +68,22 @@ if [ "$(uname -s)" = Linux ]; then
         "77 0 0" "$rc $(count "$TMP/swept.log") $(count "$TMP/inbox.log")"
 fi
 
+mkdir -p "$TMP/bin" "$TMP/bridge/consoles"
+printf '{}\n' > "$TMP/bridge/consoles/live-chief.json"
+cat > "$TMP/bin/bun" <<'EOF'
+#!/usr/bin/env bash
+[ "$3" = alert ] || exit 2
+cat > "$BRIDGE_ROOT/t3.log"
+exit "${T3_RC:-0}"
+EOF
+chmod +x "$TMP/bin/bun"
+export PATH="$TMP/bin:$PATH" BRIDGE_ROOT="$TMP/bridge" T3_SEND_BIN="$TMP/bin/bun"
+rc="$(chief_case cadence:vault-stall "$CHIEF_LINE" 'stall for T3')"
+assert_eq "C8 the live T3 chief takes the stall first" \
+    '0 0 0 stall for T3' "$rc $(count "$TMP/inbox.log") $(count "$TMP/sent.log") $(cat "$BRIDGE_ROOT/t3.log")"
+rc="$(T3_RC=1 chief_case cadence:vault-stall-repair "$CHIEF_LINE" 'repair for T3')"
+assert_eq "C9 an unconfirmed T3 send goes to the operator" \
+    '0 0 1 repair for T3' "$rc $(count "$TMP/inbox.log") $(count "$TMP/sent.log") $(cat "$BRIDGE_ROOT/t3.log")"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-chief ($0)"; else echo "FAIL: vault-stall-chief — $FAILED failed ($0)" >&2; exit 1; fi
