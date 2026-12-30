@@ -372,7 +372,8 @@ if [ "$rc" -eq 0 ]; then pass "release tagged after an old commit accepted"; els
 assert_contains "$out" "onto v1.2.0" "the tag's date is the release date"
 make_registry "$root" "$sha" "1.1.0"
 out=$(run_resync "$root" fakefork --target v1.2.0 --dry-run 2>&1); rc=$?
-if [ "$rc" -ne 2 ] && ! grep -qF BACKWARDS <<<"$out"; then pass "a late tag off the current base passes the date check"; else fail "late tag off base: rc=$rc: $out"; fi
+if [ "$rc" -eq 4 ]; then pass "a late tag off the current base passes the date check"; else fail "late tag off base: rc=$rc: $out"; fi
+assert_contains "$out" "rebase:         CLEAN onto v1.2.0" "the late tag reaches the rebase"
 make_registry "$root" "$sha"
 git -C "$root/upstream" checkout --quiet 1.1.0 || exit 1
 GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet --allow-empty -m "slow clock" || exit 1
