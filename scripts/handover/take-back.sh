@@ -43,8 +43,8 @@ This reverts commit $merge.
 Platforms tested: linux (only the state before #$pr, by the checks of that time; this head was not run before GitHub's run)
 Security reviewed: ad-hoc, no reader reviewed it: a reversal of #$pr that merges only after the proof from Git
 Promise: main holds again what it held before #$pr"
-        new=$(cd "$DIR" && tree=$("$GH_READ" api "repos/{owner}/{repo}/git/commits/$at" --jq .tree.sha) \
-            && sha=$(gh api "repos/{owner}/{repo}/git/commits" -f message="$msg" -f tree="$tree" -f "parents[]=$at" --jq .sha) \
+        tree=$(cd "$DIR" && "$GH_READ" api "repos/{owner}/{repo}/git/commits/$at" --jq .tree.sha) || tree=""
+        new=$(cd "$DIR" && [ -n "$tree" ] && sha=$(gh api "repos/{owner}/{repo}/git/commits" -f message="$msg" -f tree="$tree" -f "parents[]=$at" --jq .sha) \
             && gh api -X PATCH "repos/{owner}/{repo}/git/refs/heads/$ref" -f sha="$sha" -F force=false >/dev/null \
             && printf '%s' "$sha") \
             || unread "PR #$number is open but its trailer commit was not added; its checks stay red"

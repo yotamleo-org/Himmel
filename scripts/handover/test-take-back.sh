@@ -37,7 +37,7 @@ reversal() {
     g checkout -q main && g push -q origin main rev
 }
 view() { printf 'ID\t%s\tmain\t%s\n' "${1:-MERGED}" "$MERGE" > "$T/view"; }
-prove() { PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" prove 12 "$HEAD_SHA" 2>&1; }
+prove() { PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" prove 12 "$HEAD_SHA" 2>&1 | sed '/^gh-read:/d'; }
 says() {
     local out
     out=$(prove)
@@ -150,7 +150,7 @@ says "a failed fetch of main refuses" "*take-back: cannot fetch"
 setup_case opening app.txt
 printf '34\trevhead\trevert-12\thttps://example.invalid/34\n' > "$T/opened"
 printf 'treesha' > "$T/tree"
-out=$(PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" open 12 2>&1)
+out=$(PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" open 12 2>&1 | sed '/^gh-read:/d')
 check_eq "open names the reversal and its new head" "$out" "opened #34 head newsha https://example.invalid/34"
 msg=$(sed -n '/^message=/,/^tree=/p' "$T/commit.args" | sed '1s/^message=//; /^tree=/d')
 if grep -qx 'tree=treesha' "$T/commit.args" && grep -qx 'parents\[\]=revhead' "$T/commit.args"; then pass; else fail "the added commit does not keep the tree on the reversal's head"; fi
