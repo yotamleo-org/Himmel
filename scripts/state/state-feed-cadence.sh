@@ -207,8 +207,27 @@ check_worktree_growth() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-pile
 }
 
+daily_report() {
+    local repo="$1" prs="$2" now="$3" stamp="$STATE_DIR/report-last" count="$STATE_DIR/report-timeouts" rrc=0 n=0
+    [ -z "$(find "$stamp" -mmin -1435 2>/dev/null)" ] || return 0
+    touch -d "@$now" "$stamp" || return 1
+    (cd "$repo" && timeout -k 5 1800 bash "$WORKTREE" prune --accounting-only --pr-cache "$prs" </dev/null) || rrc=$?
+    case "$rrc" in
+        0) rm -f "$count"; bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-report ;;
+        124|137)
+            [ ! -r "$count" ] || n="$(cat "$count")"
+            case "$n" in ''|*[!0-9]*) n=0 ;; esac
+            n=$((n + 1)); echo "$n" >"$count"
+            echo "WARN state-feed: the daily worktree report ran out of time ($n in a row); the cleanup is not affected"
+            [ "$n" -lt 3 ] || alert_fail state-chores-report "the daily worktree report ran out of time three days in a row" "nobody sees which work folders are kept or which branches never landed" run-hourly
+            return 0 ;;
+        *) rm -f "$count"; echo "ERR state-feed: worktree prune failed (step: report, rc=$rrc)"; return 1 ;;
+    esac
+}
+
 cmd_run_hourly() {
-    local repo="" rc=0 prs ttl=1800 report pile=0 runs
+    local repo="" rc=0 prs ttl=1800 report pile=0 runs now prc=0 why failed=""
+    now="$(date +%s)"
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }; repo="$2"; shift 2 ;;
@@ -224,36 +243,42 @@ cmd_run_hourly() {
         if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then
             :
         else
-            rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
+            rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""; failed="$failed pr-cache"
         fi
     fi
     if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
-        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
+        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""; failed="$failed inventory"
     fi
     if ! bash "$ROOT/scripts/lib/worktree-ceiling.sh" prune-allowed; then
         echo "state-feed: worktree clean-up is off (DOCTORCAD_WORKTREE_PRUNE); no prune this hour"
+        prs=""
     elif [ -s "$prs" ]; then
-        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null); then
+        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --no-accounting --pr-cache "$prs" </dev/null); then
             printf '%s\n' "$report"
             check_worktree_growth "$repo" "$report" || case "$?" in
                 2) pile=1 ;;
-                *) echo "ERR state-feed: could not check worktree growth"; rc=1 ;;
+                *) echo "ERR state-feed: could not check worktree growth"; rc=1; failed="$failed growth" ;;
             esac
         else
+            prc=$?
             printf '%s\n' "$report"
-            echo "ERR state-feed: worktree prune failed"; rc=1
+            case "$prc" in 124|137) why="cut off after 600s" ;; *) why="rc=$prc" ;; esac
+            echo "ERR state-feed: worktree prune failed (step: cleanup, $why)"; rc=1; failed="$failed cleanup"
         fi
     fi
 
     if plan_args "$repo"; then
         if ! bash "$PLAN_INDEX" --check "${PLAN_ARGS[@]}" >/dev/null 2>&1; then
-            timeout -k 5 600 bash "$PLAN_INDEX" --refresh "${PLAN_ARGS[@]}" || { echo "ERR state-feed: plan index refresh failed"; rc=1; }
+            timeout -k 5 600 bash "$PLAN_INDEX" --refresh "${PLAN_ARGS[@]}" || { echo "ERR state-feed: plan index refresh failed"; rc=1; failed="$failed plan-index"; }
         fi
     else
         echo "WARN state-feed: no roadmap plan directory; plan index skipped"
     fi
+    if [ -s "$prs" ]; then
+        daily_report "$repo" "$prs" "$now" || { rc=1; failed="$failed report"; }
+    fi
     if [ "$rc" -ne 0 ]; then
-        alert_fail state-chores "the hourly state chores failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
+        alert_fail state-chores "the hourly state chores failed at:$failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores || return 1
