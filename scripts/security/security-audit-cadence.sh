@@ -323,7 +323,7 @@ def all_in(f, ids):
     return not f['bare'] and f['ids'].keys() <= ids.keys()
 
 gone, arrived = left(old, current), left(current, old)
-new, moved, before = set(), set(), {}
+new, moved, before, worse = set(), set(), {}, set()
 for k, f in current.items():
     known = gone.get((k[0], k[2]), {})
     if k in old:
@@ -337,10 +337,13 @@ for k, f in current.items():
     severities = [known[i] for i in f['ids'] if i in known] + ([old[k]['severity']] if k in old else [])
     if k not in new:
         before[k] = max(severities, key=RANK.get)
+        # A finding that came here is measured by its own old severity, not by that of its new neighbours.
+        if any(RANK[severity] >= 3 and RANK[known[i]] < RANK[severity] for i, severity in f['ids'].items() if i in known):
+            worse.add(k)
 closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arrived.get((k[0], k[2]), {})))
 new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
-escalated = [k for k, was in before.items() if RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']]]
+escalated = [k for k, was in before.items() if k in worse or (RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']])]
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'

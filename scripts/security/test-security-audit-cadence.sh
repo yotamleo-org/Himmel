@@ -334,6 +334,15 @@ class Audit(unittest.TestCase):
         self.run_once()
         self.assertEqual(self.alerts(), 1)
 
+    # So does one that became worse while it moved onto the line of one that was as bad before.
+    def test_promoted_onto_another(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'warning'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 1)
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'), ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertEqual(self.alerts(), 2)
+
     # A finding on the triage list does not alert; the same id in another file does, and so does one marked fixed that comes back or one with a word that settles nothing.
     def test_triaged_code_finding(self):
         triage = self.root / 'triage.tsv'
