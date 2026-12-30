@@ -42,7 +42,7 @@ note and the gate continues, it never waits; a reviewer set to `hard` holds the 
 (`CRITIC_TIMEOUT_SECS`, `CRITIC_PARALLEL`, `CRITIC_PANEL_TIERS`, `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`,
 `CR_FLOOR_FALLBACK`) are shown with their current value and default, and are set in `.env` or the launching shell.
 
-Configure is one page with four group tiles: Secrets, Review, Tracker and Project scope. One tile is open at a time and
+Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
@@ -173,8 +173,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   never saved. The day starts at local midnight on the station unless `report_day` is set to UTC on
   Configure; a new setting applies from the next report on and past reports keep their window. A
   shift whose close is written after midnight is counted in exactly one report. The page only
-  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: four group tiles, Secrets, Review,
-  Tracker and Project scope, one open at a time, each row with its command, when it takes
+  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: five group tiles, Secrets, Review,
+  Tracker, Project scope and Remote setup, one open at a time, each row with its command, when it takes
   effect and a Learn more link to the docs site, and the Check this install strip under the
   tiles. Review keeps its six read-only timeout and tier rows behind one closed "Timeouts and tiers" fold. Secrets: first the Account step, which creates the UI login once on a fresh install;
   which secrets are set, never their values; a file-stored secret can be saved or
@@ -288,7 +288,12 @@ has somebody.
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
+Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
+beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
+in groups by what it waits for. A click on a ticket opens its own page. When the stream bundle is built, its **Agents** block lists the agents working on it, and a click on a Claude
+agent shows that agent's live stream there; the stream closes with the page or a hidden tab. A dash marks a step that nothing reports yet, and a
 line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
 number that depends on it, and asks again after two seconds.

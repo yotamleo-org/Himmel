@@ -1,7 +1,8 @@
 import type { Decision, HoldDecision, Judge, JudgeInput, RefuseDecision, RuledDecision, QueuedRequest } from './engine.js';
+import { placementOf } from './operator-acts.js';
 import { operatorAsk } from './operator-work.js';
 import { isResidual, placeByRules, type Placement, type Rule, type TicketIn } from './filing-rules.js';
-import { effectOn, terminalOf } from './reducer.js';
+import { ALREADY, effectOn, terminalOf } from './reducer.js';
 import type { IssueSnap, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
 
 
@@ -54,6 +55,14 @@ function operatorRecord(input: JudgeInput, q: RequestRow): OperatorRow | undefin
 }
 
 interface Base { input: JudgeInput; q: RequestRow; snap: IssueSnap | undefined; held: string[] }
+
+const unread = (b: Base): boolean => !b.snap || !!b.input.mirror_facts?.includes(b.q.key);
+
+const shown = (b: Base): string[] => b.snap?.fixVersions ?? [];
+
+const only = (b: Base, v: string | null): boolean => (v === null ? shown(b).length === 0 : shown(b).length === 1 && shown(b)[0] === v);
+
+const refusal = (b: Base, ground: string, reason: string): RefuseDecision => ({ req: b.q.req, outcome: 'REFUSE', ground, reason });
 
 function decision(b: Base, outcome: string, op: Op, ground: string, reason: string, extra: Partial<RuledDecision> = {}): RuledDecision {
   return {
@@ -250,6 +259,38 @@ function placed(b: Base): Decision {
   return noChange(b, 'door:placed-absent', `a live read shows ${q.key} no longer holds ${v}`);
 }
 
+/** The operator's newest decision that places the key, when it names another place than `to`. */
+function saidElsewhere(b: Base, to: string | null): OperatorRow | undefined {
+  const { q, input } = b;
+  const said = newestDecision({ ...input, operator: input.operator.filter((o) => placementOf(o) !== undefined) }, q.key);
+  return said && placementOf(said) !== to ? said : undefined;
+}
+
+const laterMove = ({ q, input }: Base): boolean => [q.from_v, q.to_v].every((v) => v !== null && v !== input.current && input.versions.includes(v));
+
+/** The ticket stands where the request asks, on a ruling of the operator in effect, and no ruling holds it in the old version: that ruling is the record. Between two later versions only the ruling of this very move is. */
+function placedByOperator(b: Base): RefuseDecision | null {
+  const { q, input } = b;
+  if (unread(b) || !only(b, q.to_v) || saidElsewhere(b, q.to_v)) return null;
+  if (input.records.some((r) => r.key === q.key && r.version === q.from_v && r.placement === 'in')) return null;
+  const id = operatorStanding(b, decision(b, 'MOVE', { kind: 'move', from_v: q.from_v, to_v: q.to_v }, '', ''));
+  const op = input.rulings.find((r) => r.id === id)?.op;
+  if (!op || placementOf({ ...op, op: op.kind }) !== q.to_v) return null;
+  if (laterMove(b) && op.from_v !== q.from_v) return null;
+  return refusal(b, `door:operator-standing:${id}`, `${id} already placed ${q.key} in ${vName(q.to_v)} on the operator's word`);
+}
+
+function alreadyMoved(b: Base): DoorResult | null {
+  const { q, input } = b;
+  const { from_v: from, to_v: to } = q;
+  if (to !== input.current || !only(b, to)) return null;
+  const move = decision(b, 'MOVE', { kind: 'move', from_v: from, to_v: to }, `${ALREADY}${to}`, `${q.key} already left ${vName(from)} for ${to}; recorded as Jira shows it`);
+  if (operatorStanding(b, move)) return move;
+  const said = saidElsewhere(b, to);
+  if (said) return refusal(b, `door:operator:${said.id}`, `the operator's record ${said.id} places ${q.key} in ${vName(placementOf(said) ?? null)}, not ${to}`);
+  return move;
+}
+
 function reversion(b: Base): DoorResult {
   const { q, input } = b;
   if (q.to_v !== null && earlierThan(input, q.to_v, q.from_v)) {
@@ -257,10 +298,26 @@ function reversion(b: Base): DoorResult {
     if (p && p.target !== null && !earlierThan(input, q.to_v, p.target)) {
       return decision(b, 'MOVE', { kind: 'move', from_v: q.from_v, to_v: q.to_v }, p.ground, p.reason);
     }
+    const already = alreadyMoved(b);
+    if (already) return already;
     const T = p && p.target !== null && earlierThan(input, p.target, q.from_v) ? p.target : q.from_v;
     return noChange(b, `door:target:${vName(T)}`, `the rules keep ${q.key} at ${vName(T)}, not ${q.to_v}`);
   }
   return noChange(b, 'door:only-operator-moves-out', `only the operator moves ${q.key} out of ${vName(q.from_v)}`);
+}
+
+function closes(b: Base, d: DoorResult): boolean {
+  const { q, input } = b;
+  if (d.outcome === 'MOVE') return shown(b).every((v) => v === q.from_v || v === q.to_v) && (q.to_v === input.current || !only(b, q.to_v));
+  return only(b, d.outcome === 'KEEP' ? (d as RuledDecision).from : q.from_v);
+}
+
+/** A REVERSION closes when its ticket ends in the asked version alone, or the rules say no and it still stands where it was. */
+function openIfElsewhere(b: Base, d: DoorResult): Decision {
+  const { q } = b;
+  if (unread(b)) return { req: q.req, outcome: 'HOLD', reason: `${q.key} has no live read; the next run rules it` };
+  if (closes(b, d)) return d;
+  return { req: q.req, outcome: 'HOLD', reason: `${q.key} is in ${shown(b).join(', ') || 'no version'}; asked ${vName(q.from_v)}→${vName(q.to_v)}, stays open: ${d.ground}: ${d.reason}` };
 }
 
 function discharge(b: Base): DoorResult {
@@ -274,12 +331,15 @@ export function doorDecide(input: JudgeInput, q: RequestRow): Decision {
   const b: Base = { input, q, snap, held: heldOf(input, snap) };
   if (ev(q).rule === 'version-repair' && q.from === 'repair') return standing(b, repair(b));
   const rec = operatorRecord(input, q);
-  if (rec) return withApart(b, ruleO(b, rec), 'O');
+  if (rec) {
+    const d = withApart(b, ruleO(b, rec), 'O');
+    return q.verb === 'REVERSION' && rec.op === 'keep' ? openIfElsewhere(b, d) : d;
+  }
   if (q.verb === 'INTAKE' && q.from === 'arrive' && ev(q).rule === 'placement') {
     const p = placed(b);
     return isHold(p) ? p : standing(b, p as DoorResult);
   }
-  if (q.verb === 'REVERSION') return standing(b, reversion(b));
+  if (q.verb === 'REVERSION') return placedByOperator(b) ?? openIfElsewhere(b, standing(b, reversion(b)));
   if (q.verb === 'DISCHARGE') return standing(b, discharge(b));
   const p = place(b) as Placed;
   const d = standing(b, clamp(b, p));

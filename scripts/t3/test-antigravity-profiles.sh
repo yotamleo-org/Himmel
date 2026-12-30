@@ -432,7 +432,7 @@ for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay relea
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity relay source role $role" "$rc" 2
 done
-expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker | .fromProfiles == ["worker-impl"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
+expect_ok "worker is slim and inherits only the roles folded into it" jq -e '.profiles.worker | .fromProfiles == ["worker-impl","lane-impl","lane-content"] and .allowPluginSkills == ["obsidian-triage@himmel"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
 
@@ -1065,7 +1065,7 @@ jq '.profiles.chief.catalogMcpServers = ["bad name"]' "$T/chief-registry.json" >
 chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"
 
 jq '.deniedRoles += ["chief"] | del(.profiles.chief)' "$REAL_REGISTRY" > "$T/reg-base-equiv.json"
-jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/others-pp.json"
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]},"lane-impl":{enable:[]},"lane-content":{enable:[]}}}' > "$T/others-pp.json"
 for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill "$T/plug/a/skills/$sk"; done
 for variant in shipped base-equiv; do
     fresh

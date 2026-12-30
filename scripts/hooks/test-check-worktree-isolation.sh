@@ -41,5 +41,15 @@ git -C "$R" checkout -q -b feat/x
 out=$( cd "$R" && bash "$SCRIPT" 2>&1 ); rc=$?
 check "off main: allowed (rc 0)" test "$rc" -eq 0
 
+mkdir -p "$R/rel/hooks" "$R/rel/guardrails"
+cp "$SCRIPT" "$R/rel/hooks/"
+cp "$HOOKS/../guardrails/lib.sh" "$R/rel/guardrails/"
+out=$( cd "$R" && CDPATH=. bash rel/hooks/check-worktree-isolation.sh 2>&1 ); rc=$?
+check "relative call, CDPATH exported, off main: allowed (rc 0)" test "$rc" -eq 0
+git -C "$R" symbolic-ref HEAD refs/heads/main
+out=$( cd "$R" && CDPATH=. bash rel/hooks/check-worktree-isolation.sh 2>&1 ); rc=$?
+check "relative call, CDPATH exported, on main: refused (rc 1)" test "$rc" -eq 1
+check "relative call, CDPATH exported, on main: refused for being on main" has "Committing directly on 'main' is not allowed"
+
 [ "$failures" -eq 0 ] || { printf '%s failure(s)\n' "$failures"; exit 1; }
 printf 'all passed\n'
