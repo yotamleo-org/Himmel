@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: After the repository's setup script has run, a new worktree gets a record of who made it, the list shows that owner, and a worktree is still made when the record script is gone.
+# evidence: A new worktree is still made when another one's record is only half written at that moment: the creator waits for the creation lock instead of being refused. Still held: after the repository's setup script has run, a new worktree gets a record of who made it, the list shows that owner, and a worktree is still made when the record script is gone.
 # verify: fix
-# not-shown: live T3 and macOS, package installs and unrelated integrations. The made-up repository runs full setup with stand-ins, then plain git worktree add (https://git-scm.com/docs/git-worktree).
-# mutate: scripts/setup.sh::install-worktree-owner-hook.sh
+# not-shown: the same wait before the listing of --resume (its suite row covers it), --room, git fetch, a plain git worktree add beside a creator, live T3 and macOS, package installs and unrelated integrations. The made-up repository runs full setup with stand-ins, then plain git worktree add (https://git-scm.com/docs/git-worktree).
+# mutate: scripts/_new-worktree.sh:198
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -70,4 +70,29 @@ listing="$(bash "$main/scripts/lib/worktree-owner.sh" list "$main" 2> /dev/null)
 row="$(grep -F "tree-two" <<< "$listing")"
 grep -Fq 'no record' <<< "$row" || fail "the list does not show the second worktree as without a record"
 echo "   it is made, one line says so, and the list shows it without a record;"
+echo "5. a second made-up repository, the worktree ceiling on, one tree whose record is half written while the creation lock is held;"
+command -v flock >/dev/null 2>&1 || { echo "setup: flock is required" >&2; exit 2; }
+repo2="$w/repo2"
+mkdir -p "$w/config" || fail "no config folder"
+printf '{"policy":{"HIMMEL_WORKTREE_CEILING":100,"workflowGuards":{"worktree_ceiling":true}}}\n' > "$w/config/config.json"
+git init -q --bare -b main "$w/origin.git" || fail "git cannot make the second origin"
+git clone -q "$w/origin.git" "$repo2" 2>/dev/null || fail "git cannot make the second repository"
+git -C "$repo2" config user.email ev
+git -C "$repo2" config user.name made-up
+git -C "$repo2" commit -q --allow-empty -m init || fail "the second repository has no first commit"
+git -C "$repo2" push -q origin HEAD:main || fail "the first commit does not reach the origin"
+git -C "$repo2" remote set-head origin main || fail "the second origin has no head"
+git -C "$repo2" worktree add -q --detach "$w/half" || fail "git made no worktree to leave half written"
+exec 8>"$repo2/.git/himmel-worktree-create.lock"
+flock 8 || fail "the creation lock cannot be taken" # prim-ok: the driver runs alone, the descriptor was just opened and nothing else holds it
+: > "$repo2/.git/worktrees/half/commondir"
+( cd "$repo2" && HIMMEL_CONFIG_DIR="$w/config" bash "$repo/scripts/_new-worktree.sh" fix/second --no-install --no-fetch ) > "$w/second.out" 2>&1 8>&- &
+creator=$!
+tries=0
+while kill -0 "$creator" 2>/dev/null && [ "$tries" -lt 150 ]; do sleep 0.1; tries=$((tries + 1)); done
+printf '../..\n' > "$repo2/.git/worktrees/half/commondir"
+exec 8>&-
+wait "$creator" || { tail -n 3 "$w/second.out"; fail "the creator was refused while a record was half written"; }
+[ -d "$repo2/.claude/worktrees/fix+second" ] || fail "the creator made no worktree"
+echo "   the creator waited, then made its worktree;"
 echo "EVIDENCE-CLAIM holds"

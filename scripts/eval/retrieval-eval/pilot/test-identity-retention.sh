@@ -35,7 +35,7 @@ eq "identity: the same bytes give the same hash" "$(j "$A" config_hash)" "$(j "$
 mkdir -p "$W/not-a-repo"
 eq "identity: a harness that is not a readable git work tree refuses (never a made-up clean digest)" 3 "$(python3 -I "$EI" build --value protocol=x --repo "$W/not-a-repo" >/dev/null 2>&1; echo $?)"
 eq "identity: a credential-like field name refuses" 3 "$(id --value openrouter_api_key=x >/dev/null 2>&1; echo $?)"
-eq "identity: a token-shaped value refuses" 3 "$(id --value backend=sk-or''-v1-0123456789abcdef >/dev/null 2>&1; echo $?)"
+eq "identity: a token-shaped value refuses" 3 "$(id --value backend="sk-or-v1-$(printf %s {0..9} {a..f})" >/dev/null 2>&1; echo $?)"
 cmp_() { python3 -I "$EI" compare "$1" "$2"; }
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); i=d["identity"]; i["backend"]="local"; i["models"]="hf:embeddinggemma|hf:qmd-query-expansion|hf:qwen3-reranker"; i["corpus_digest"]="9"*64; json.dump(d, open(sys.argv[2],"w"))' "$FX/complete-s.json" "$W/complete-q.json"
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["identity"]["bank_sha256"]="0"*64; json.dump(d, open(sys.argv[2],"w"))' "$FX/complete-s.json" "$W/other-bank.json"
@@ -53,14 +53,15 @@ eq "compare: a legacy row missing fields is comparability unknown, no invented h
 mkdir -p "$W/scratch"
 printf '{"id": "t1", "question": "fixture q"}\n' > "$W/scratch/bank.jsonl"
 printf 'ANSWER: one session per doc\nFILES:\n/work/himmel/docs/right.md\n' > "$W/scratch/answer.txt"
-printf 'qmd error: Authorization: Bear''er abcdefghijklmnopqrstuvwxyz0123\nkey sk-or''-v1-abcdefabcdef0123456789\n' > "$W/scratch/errors.log"
+made="$(printf %s {a..z} {0..3})"
+printf 'qmd error: Authorization: Bearer %s\nkey sk-or-v1-%s\n' "$made" "$(printf 'abcdef%.0s' 1 2)$(printf %s {0..9})" > "$W/scratch/errors.log"
 printf '\x00\x01binary trace\n' > "$W/scratch/trace.bin"
 ret() { python3 -I "$RR" retain --root "$W/retained" --run-id "$1" --file bank="$W/scratch/bank.jsonl" --file answer="$W/scratch/answer.txt" --file errors="$W/scratch/errors.log" --file trace="$W/scratch/trace.bin"; }
 M=$(ret run-1)
 eq "retain: the manifest lists every artifact with its hash" '["answer", "bank", "errors", "trace"]' "$(python3 -I -c 'import json,sys; print(json.dumps(sorted(json.loads(sys.argv[1])["artifacts"])))' "$M")"
 eq "retain: directories are 700 and objects 600" "700 700 600" "$(mode "$W/retained") $(mode "$W/retained/objects") $(mode "$(python3 -I "$RR" get --root "$W/retained" --run-id run-1 --kind answer)")"
 ERR=$(cat "$(python3 -I "$RR" get --root "$W/retained" --run-id run-1 --kind errors)")
-eq "retain: key and bearer strings are scrubbed before they are stored" "0 0 true" "$(printf '%s' "$ERR" | grep -c 'abcdefghijklmnopqrstuvwxyz0123') $(printf '%s' "$ERR" | grep -c 'v1-abcdef') $(j "$M" artifacts.errors.scrubbed)"
+eq "retain: key and bearer strings are scrubbed before they are stored" "0 0 true" "$(printf '%s' "$ERR" | grep -c "$made") $(printf '%s' "$ERR" | grep -c 'v1-abcdef') $(j "$M" artifacts.errors.scrubbed)"
 eq "retain: replaying the same run is idempotent" "$(j "$M" manifest_sha256)" "$(j "$(ret run-1)" manifest_sha256)"
 printf 'ANSWER: changed\nFILES:\n' > "$W/scratch/answer.txt"
 eq "retain: a different manifest for the same run id refuses" 3 "$(ret run-1 >/dev/null 2>&1; echo $?)"

@@ -1583,7 +1583,7 @@ class Closure:
         src = r"(?:\$0|\$\{0\}|\$\{BASH_SOURCE\[0\]\}|\$BASH_SOURCE|\$\{BASH_SOURCE\[0\]:-\$0\}|\$\{BASH_SOURCE:-\$0\})"
         quiet = r"(?:\s+2>/dev/null)?"
         here_re = [
-            r'^"?\$\(cd(?: --)? "\$\(dirname (?:-- )?"' + src + r'"\)"' + quiet + r" && pwd(?: -P)?\)\"?$",
+            r'^"?\$\((?:CDPATH=(?:\x27\x27|"")? )?cd(?: --)? "\$\(dirname (?:-- )?"' + src + r'"\)"' + quiet + r" && pwd(?: -P)?\)\"?$",
             r'^"?\$\(dirname (?:-- )?"?' + src + r'"?\)"?$',
             r'^"?\$\{(?:0|BASH_SOURCE\[0\])%/\*\}"?$',
         ]
