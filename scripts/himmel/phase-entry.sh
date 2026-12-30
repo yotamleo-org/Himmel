@@ -11,6 +11,11 @@ since=${since//[!0-9]/}
 
 event=${1:-} name=${2:-} limit=${3:-} today=${4:-}
 
+ok=0
+[ "${HIMMEL_ENTRY_VERDICT-}" != 1 ] || ok=90
+unset HIMMEL_ENTRY_VERDICT
+leave() { [ "$1" != 0 ] || exit "$ok"; exit "$1"; }
+
 give_up() {
     printf 'himmel phase entry: %s\n' "$1" >&2
     case "$event" in PreToolUse|PermissionRequest|UserPromptSubmit) exit 2 ;; esac
@@ -83,8 +88,8 @@ log_today() {
 today_ends() {
     local code=$1
     if single; then job=''; else [ -z "$job" ] || finish; fi
-    pinned || exit "$code"
-    case "$code" in 0|2) printf '%s' "$out"; exit "$code" ;; esac
+    pinned || leave "$code"
+    case "$code" in 0|2) printf '%s' "$out"; leave "$code" ;; esac
     printf '%s' "$out" >&2
     if [ "$code" -gt 128 ]; then
         local signal
@@ -102,12 +107,20 @@ today_ends() {
 record_end() {
     start 1 log_today "$1"
     if single; then job=''; else finish; fi
-    exit "$2"
+    leave "$2"
 }
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: stdout is read as an answer on exit 0, so it is held until the code is known
+runner_whole() {
+    local root=${CLAUDE_PROJECT_DIR:-}
+    case "$today" in *scripts/hooks/run-hook-with-bash.js*) ;; *) return 0 ;; esac
+    [ -s "$root/scripts/hooks/run-hook-with-bash.js" ] || return 1
+    [ ! -e "$root/scripts/lib/run-node.sh" ] || [ -s "$root/scripts/lib/run-node.sh" ]
+}
+
 today_runs() {
     local code
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
@@ -308,13 +321,14 @@ one_object() {
 }
 
 report_fits() {
-    local check ran
-    : > "$work/want"
-    while IFS= read -r check || [ -n "$check" ]; do printf 'ran %s\n' "$check" >> "$work/want"; done 2>/dev/null < "$entry.checks"
-    [ -s "$work/want" ] && [ -f "$work/report" ] || return 1
+    local check ran want='' got=''
+    while IFS= read -r check || [ -n "$check" ]; do want+="ran $check"$'\n'; done 2>/dev/null < "$entry.checks"
+    [ -n "$want" ] && [ -f "$work/report" ] || return 1
     if [ "$1" != deny ]; then
-        echo "$1" >> "$work/want"
+        ! LC_ALL=C IFS= read -r -d '' got 2>/dev/null < "$work/report" || return 1
+        [ "$got" = "$want$1"$'\n' ]
     else
+        printf '%s' "$want" > "$work/want"
         ran=$(grep -cE '^(ran|fault) ' "$work/report")
         [ "$ran" -ge 1 ] || return 1
         head -n "$ran" "$work/want" > "$work/upto"
@@ -324,9 +338,7 @@ report_fits() {
         mv -f "$work/upto" "$work/want"
         sed 's/^fault /ran /' "$work/report" > "$work/as-ran"
         cmp -s "$work/want" "$work/as-ran"
-        return
     fi
-    cmp -s "$work/want" "$work/report"
 }
 
 count_answer() {
@@ -452,7 +464,7 @@ status=-
 IFS= read -r status 2>/dev/null < "$work/status" || :
 [ ! -e "$work.late" ] || fall_back time "$status"
 case "$rc" in
-    0) emit "$work/out"; emit "$work/err" >&2; exit 0 ;;
+    0) emit "$work/out"; emit "$work/err" >&2; leave 0 ;;
     2) emit "$work/out"; emit "$work/err" >&2; exit 2 ;;
     6)
         emit "$work/out" >&2; emit "$work/err" >&2

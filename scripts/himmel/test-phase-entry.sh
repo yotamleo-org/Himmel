@@ -783,5 +783,24 @@ for script in "$WRAP" "$HERE/phase-program.sh"; do
     check "/bin/bash reads ${script##*/} whole" "$(/bin/bash -n "$script" 2>&1; echo $?)" "0"
 done
 
+pin_program
+verdict_rc() {
+    printf '%s' "$PAYLOAD" | FAKE=$1 HIMMEL_ENTRY_VERDICT=1 bash -p "$WRAP" PreToolUse shell-chain 30 "$2" > /dev/null 2>"$tmp/err"
+    echo $?
+}
+check "asked for a verdict, an allowed call ends 90" "$(verdict_rc allow true)" "90"
+check "asked for a verdict, a refused call ends 2" "$(verdict_rc refuse true)" "2"
+rm -f "$BIN"
+check "asked for a verdict, today's command allowing ends 90" "$(verdict_rc allow true)" "90"
+runner="$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"
+# shellcheck disable=SC2016
+uses='true "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"'
+mkdir -p "${runner%/*}"
+: > "$runner"
+check "an empty runner file refuses the call" "$(verdict_rc allow "$uses")" "2"
+check "and says so" "$(grep -c 'the hook runner is empty or missing' "$tmp/err")" "1"
+echo '//' > "$runner"
+check "a runner file with content runs" "$(verdict_rc allow "$uses")" "90"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]
