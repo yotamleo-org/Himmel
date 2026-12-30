@@ -138,7 +138,7 @@ def load_chain_members():
 def matcher_hits(matcher, tool):
     if matcher in ("", "*"):
         return True
-    return any(p == tool or (p not in ("", "*") and re.fullmatch(p, tool)) for p in matcher.split("|"))
+    return re.fullmatch(matcher, tool) is not None
 
 
 def is_deny(rc, out):
