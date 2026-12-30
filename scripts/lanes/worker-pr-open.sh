@@ -479,9 +479,10 @@ core_spec_judge() {
 }
 
 warn_parked_cap() {
+    . "$HERE/../lib/timeout-bin.sh" 2>/dev/null || true
     local open
     [ "$(forge_detect)" = github ] || return 0
-    open=$("${GH_CMD:-gh}" pr list --state open --limit 1000 --json number --jq length 2>/dev/null) || return 0 # swallow-ok: advice only, it never refuses a PR
+    open=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} "${GH_CMD:-gh}" pr list --state open --limit 1000 --json number --jq length 2>/dev/null) || return 0 # swallow-ok: advice only, it never refuses a PR
     case "$open" in ''|*[!0-9]*) return 0 ;; esac
     node "$HERE/pool-budget.mjs" room --build 0 --parked "$open" 2>/dev/null \
         | jq -r 'select(.parked.room == 0) | "WARN parked-pr-cap parked=\(.parked.used)/\(.parked.cap) source=\(.parked.source)"' >&2 || true # swallow-ok: advice only, it never refuses a PR
@@ -551,7 +552,6 @@ if [ -z "$existing_pr" ]; then
         body_contract_check || exit 1
         set_pr_size_body_line
     fi
-    warn_parked_cap
     holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
@@ -620,6 +620,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+[ -n "$existing_pr" ] || warn_parked_cap
 echo "NEXT: when CI is green, run 'bash scripts/handover/chief-kit/row.sh ready ${number}' from this worktree; at exit 9 send READY as a message" >&2
 
 if [ "$NOTIFY_READY" -eq 1 ]; then
