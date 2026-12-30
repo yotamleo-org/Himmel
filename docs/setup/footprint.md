@@ -43,7 +43,7 @@ and are outside the starter uninstall manifest.
 |---|---|---|---|---|---|
 | Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed | `git-hooks` |
 | Any hook of yours the install displaced, saved as `<hook>.himmel-backup` | `.git/hooks/` | project | you | Restored to `<hook>` when that name is free, otherwise kept beside the current hook; never deleted | `git-hook-backups` |
-| himmel's hooks, status line and `env` keys | `.claude/settings.json` | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
+| himmel's hooks and the enabled plugin; this machine's status line, `env` keys, copies of the guard hooks and session-start hook | `.claude/settings.json`; `.claude/settings.local.json` (git-ignored) | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
 | Helper scripts copied into the project (project scope) | `scripts/` | project | himmel | Kept, except the copies the install record lists, which are removed; drop the rest with git | `adopter-scripts` |
 | The Claude Code plugins of your plugin set | recorded in `.claude/settings.json`, or in `~/.claude/settings.json` at user scope | project or user | himmel | Removed, the ones the install record lists | `plugins` |
 | The marketplaces those plugins come from | `~/.claude/plugins/` | user | himmel | Removed once no installed plugin needs them | `marketplaces` |
@@ -58,7 +58,9 @@ and are outside the starter uninstall manifest.
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
 
-## Only if `bun` is installed
+## Only with qmd search
+
+You get these with `--with-qmd` or the `luna` profile.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
@@ -66,7 +68,7 @@ and are outside the starter uninstall manifest.
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-With `bun`, the starter install downloads about 3 GB in all: the qmd clone
+With qmd search, the install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
