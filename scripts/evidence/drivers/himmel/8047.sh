@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: vms
 # evidence: the VM e2e verb stages the tree and runs the suite through the selected guest even when host SSH rejects the key.
 # not-shown: a real VirtualBox guest, guest audit logging and the opt-in upgrade and over-install stages.
 # verify: fix
