@@ -94,7 +94,8 @@ off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floo
 a profile by skill set would either resolve to `bare` and
 lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
 exists to carry a different context setting and drops `lean-skills` on the native lane
-so eval arms keep their baseline;
+so eval arms keep their baseline (in a terminal; it has no T3 entry, and an eval arm
+started in T3 Code runs on `worker-impl`, with `lean-skills`);
 `worker-docs` carries a different context setting too (see **Per-profile ceilings** below). All
 three carry the configured `contextBudget: 55000` target, **not a
 measured attainable floor**. The context-budget audit below retains it for lack of

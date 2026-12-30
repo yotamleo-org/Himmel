@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared origin-first CR diff-base resolution.
 # Bash 3.2-safe. Sourcing defines functions only.
-# Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Platform guard: requires POSIX Bash 3.2+.
 
 # cr_fetch_base <repo> <bare-branch>
 # Refresh origin/<branch> once at the start of a review row. Repositories with

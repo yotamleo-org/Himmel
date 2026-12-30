@@ -146,6 +146,8 @@ t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"
 t3_row antigravity_design Antigravity design yes "$(purpose_in $A design)"
 t3_row codex_design Codex design yes "$(purpose_in $C design)"
 t3_row codex_creative Codex creative yes "$(purpose_in $C creative)"
+[ -s "$PAGE" ] && ! grep -qF '| `codex_design-a11y` |' "$PAGE" && ok "a profile with no entry has no T3 row" || bad "a profile with no entry has a T3 row, or there is no page"
+grep -qF '`claudeAgent_worker-bus` (use `claudeAgent_worker-impl`)' "$PAGE" && ok "a replaced entry names its replacement" || bad "no replacement named for claudeAgent_worker-bus"
 
 bash "$GEN" --check >/dev/null 2>&1 && ok "live repo: --check GREEN" || bad "live repo: docs/profiles-catalog.md is stale; run scripts/docs/gen-profiles-catalog.sh"
 
