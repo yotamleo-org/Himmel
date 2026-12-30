@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a weekly roll-up switched off in the crontab reads as not armed, and a live one still reads as armed.
 # verify: fix
-# mutate: scripts/cadence-cron.sh::awk -v marker="$1" '!/^[[:space:]]*#/ && index($0, marker)'
+# mutate: scripts/eval/rollup-cadence.sh::entries="$(cadence_live_entries
 # not-shown: a real crontab, arm and disarm, a failed filter, and macOS (https://man.openbsd.org/crontab.5)
 set -u
 
