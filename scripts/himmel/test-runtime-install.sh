@@ -62,8 +62,8 @@ installed_hook() (
     archive_release
     install_release "$base/runtime" || fail "fresh install"
     active=$(readlink "$base/runtime/active") || fail "no active release"
-    for path in VERSION scripts/codex/hook-trust-alarm.sh scripts/codex/hook-trust-probe.mjs; do
-        [ -f "${active%/*}/$path" ] || fail "release lacks $path, which the session start update check reads"
+    for path in VERSION scripts/codex/hook-trust-probe.mjs scripts/t3/antigravity-profiles.json scripts/telegram/needs-you.ts; do
+        [ -f "${active%/*}/$path" ] || fail "release lacks $path, which a packed check reads"
     done
     call "pwd" one
     [ "$rc" = 0 ] || fail "allow"

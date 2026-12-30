@@ -63,10 +63,8 @@ def check_layout(stage, files):
 
 
 def pack(stage):
-    roots = ["scripts/" + name for name in (
-        "hooks", "lib", "guardrails", "harnesses", "himmelctl/lib", "himmel", "handover",
-        "lanes", "models", "codex", "chokepoints.json", "context-fill.sh", "qmd/vocab-expand.py")]
-    roots += ["VERSION", "marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib"]
+    # All of scripts/: the checks call helpers across its folders.
+    roots = ["scripts", "VERSION", "marketplace/plugins/himmel-ops/hooks", "marketplace/plugins/himmel-bus/lib"]
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", *roots]).decode().split("\0")
     for name in paths[:-1]:
         path = Path(name)
