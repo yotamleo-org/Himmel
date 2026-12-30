@@ -3,8 +3,9 @@
 Pick a starting point. You can move later.
 
 The installer's first question is the install profile. An install profile
-only fills in default answers. The installer still asks every question that
-applies to your answers, so you can change any answer as you go. Nothing is final: you can run the
+only fills in default answers. A first install on a computer asks only the
+main questions and takes the default for the rest, listing them at the end;
+`install --ask-all` asks every question that applies to your answers. Nothing is final: you can run the
 installer again, switch scope, or undo the whole install.
 
 The install profile is one of three separate choices. The second is the
@@ -79,24 +80,24 @@ with its command.
 
 ## This project, or every project?
 
-The second question is the scope.
+A new install is for one project: it lives in that repo's own `.claude/`
+folder, and the installer asks no scope question. Install again in each other
+project you want it in.
 
-- **`project`, the default.** The install lives in this repo's own
-  `.claude/` folder. Install again in each other project you want it in.
-- **`user`.** The install lives in `~/.claude/` and applies once, to every
-  project you open.
+A computer that already has himmel for every project (`user` scope, in
+`~/.claude/`) keeps it, and is still asked for the scope.
 
 ## Where every answer lives
 
 | What | Where | Change it with |
 |---|---|---|
 | Your install answers | `~/.claude/himmel/install-profile.json` (in `$HIMMELCTL_CACHE_DIR` instead, if you set it) | the installer, or `--from-profile` to replay them |
-| Hooks and the status line | `.claude/settings.json` (project scope) or `~/.claude/settings.json` (user scope) | `himmelctl scope set` |
-| Which plugins are on | `~/.claude/settings.json`, whichever scope you install | `himmelctl profile …` |
+| Hooks and the status line | `.claude/settings.json` (the status line in `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | [`himmelctl scope set`](../migrating.md#change-scope) |
+| Which plugins are on | the project's `.claude/settings.json` (`himmel-guard`: `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | `claude plugin install … --scope project`, `himmelctl profile …` |
 | Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |
-| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, whichever scope you install, so a scope move leaves them alone | edit the file; uninstall removes the block |
+| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you copy the [template](../user-scope-claude-md-template.md) there; on a computer with [an existing machine-wide install](../migrating.md#an-existing-machine-wide-install), `adopt.sh --scope user --with-user-rules` adds them too; a scope move leaves them alone | edit the file; uninstall removes a block the installer added |
 
 ## Move between them
 
@@ -131,8 +132,10 @@ plan. The second run finished with exit code 0 and changed these:
   it gained the luna, Telegram bridge and scheduled-job answers.
 - The notes vault was created at `~/Documents/luna` from the luna template. A
   `luna` search collection was added.
-- In the project, no file was added or removed. `.claude/settings.json` gained
-  `LUNA_VAULT_PATH`, which points at the new vault.
+- In the project, no file was added or removed. The committed `.claude/settings.json`
+  gains no vault path. The path is recorded in `~/.himmel/config.json`; for sessions
+  to see it as `LUNA_VAULT_PATH`, run `himmelctl config set luna.vaultPath ~/Documents/luna`
+  and then the installer again.
 - The second install asked more than the first: the vault path, where VM
   checks run, a longer list of scheduled jobs, two health-data questions and
   the Telegram bridge. With the defaults accepted, every scheduled job and
@@ -146,18 +149,6 @@ not installed (the machine had neither `uv` nor `pipx`) and no search daemon
 Scheduled jobs you added before the move are not turned off for you; the
 installer prints the command to disarm each one.
 
-### Change scope
-
-```bash
-himmelctl scope set user --dry-run
-himmelctl scope set user
-```
-
-The first command prints the plan. The second wires the new scope and
-unwires the old one, after you confirm. `himmelctl scope get` prints the scope
-you are on. If an item would end up wired in both scopes, the command refuses
-and changes nothing.
-
 ### More or fewer plugins
 
 ```bash
@@ -166,11 +157,13 @@ himmelctl profile lean
 himmelctl profile enable humanizer@himmel
 ```
 
-`lean`: only the everyday plugins are on. The rest stay installed but off, so
-sessions start small. `full`: all of them are on, so more is ready and every
+A starter install enables one plugin, `himmel-ops`; add another with
+`claude plugin install <name>@<marketplace> --scope project`. On a computer with more
+installed, `lean` keeps only the everyday plugins on, so
+sessions start small. `full`: all installed ones are on, so more is ready and every
 session starts bigger. `enable` turns on just one; `himmelctl profile list`
-shows each plugin and whether it is on. The plugin set applies to your whole
-user, not one project.
+shows each plugin and whether it is on. `himmelctl profile` works on your whole
+user; `claude plugin install … --scope project` adds a plugin to one project.
 
 ### Same setup, another machine
 
