@@ -1721,28 +1721,41 @@ describe.if(process.platform !== "win32")("an alert from a script", () => {
     return { rc, calls, sent: calls.filter((c) => c.verb === "send").map((c) => c.id), kept: existsSync(file) && readFileSync(file, "utf8") === pointer, left: readdirSync(join(dir, "tmp")) };
   }
 
-  test("after a hand-over it reaches the new chief", async () => {
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD] })).toMatchObject({ rc: 0, sent: [NEW] });
-  }, 40_000);
+  let seen: Record<"handedOver" | "settled" | "alone" | "elsewhere" | "slowList" | "noTime" | "slowSend", Awaited<ReturnType<typeof alert>>>;
+  beforeAll(async () => {
+    seen = {
+      handedOver: await alert([row(OLD), row(NEW)], { retired: [OLD] }),
+      settled: await alert([row(OLD, true), row(NEW)]),
+      alone: await alert([row(OLD, true)]),
+      elsewhere: await alert([row(OLD), row(NEW)], { checkout: "/x/other" }),
+      slowList: await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 }),
+      noTime: await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 7 }),
+      slowSend: await alert([row(OLD)], { seconds: 14, sendDelayMs: 30_000 }),
+    };
+  }, 240_000);
 
-  test("a settled chief is passed over for the one that runs", async () => {
-    expect(await alert([row(OLD, true), row(NEW)])).toMatchObject({ rc: 0, sent: [NEW] });
-  }, 40_000);
+  test("after a hand-over it reaches the new chief", () => {
+    expect(seen.handedOver).toMatchObject({ rc: 0, sent: [NEW] });
+  });
 
-  test("with no other chief nothing is sent and the caller takes its old path", async () => {
-    expect(await alert([row(OLD, true)])).toMatchObject({ rc: 3, sent: [] });
-  }, 40_000);
+  test("a settled chief is passed over for the one that runs", () => {
+    expect(seen.settled).toMatchObject({ rc: 0, sent: [NEW] });
+  });
 
-  test("the pointer of another checkout is neither used nor replaced", async () => {
-    expect(await alert([row(OLD), row(NEW)], { checkout: "/x/other" })).toMatchObject({ rc: 3, calls: [], kept: true });
-  }, 40_000);
+  test("with no other chief nothing is sent and the caller takes its old path", () => {
+    expect(seen.alone).toMatchObject({ rc: 3, sent: [] });
+  });
 
-  test("when T3 cannot name the new chief in time, the delivery is unknown and no T3 program is left running", async () => {
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 })).toMatchObject({ rc: 1, calls: [] });
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 7 })).toMatchObject({ rc: 1, calls: [] });
-  }, 40_000);
+  test("the pointer of another checkout is neither used nor replaced", () => {
+    expect(seen.elsewhere).toMatchObject({ rc: 3, calls: [], kept: true });
+  });
 
-  test("a slow send ends by itself before the kill, so it is checked and cleaned up", async () => {
-    expect(await alert([row(OLD)], { seconds: 14, sendDelayMs: 30_000 })).toMatchObject({ rc: 1, left: [] });
-  }, 40_000);
+  test("when T3 cannot name the new chief in time, the delivery is unknown and no T3 program is left running", () => {
+    expect(seen.slowList).toMatchObject({ rc: 1, calls: [] });
+    expect(seen.noTime).toMatchObject({ rc: 1, calls: [] });
+  });
+
+  test("a slow send ends by itself before the kill, so it is checked and cleaned up", () => {
+    expect(seen.slowSend).toMatchObject({ rc: 1, left: [] });
+  });
 });
