@@ -158,7 +158,7 @@ for flag in --help -h; do
     assert_eq "$flag: rc 0" "0" "$rc"
     assert_contains "$flag: prints usage" "[Uu]sage" "$out"
     assert_contains "$flag: documents --versions" "[-]-versions" "$out"
-    assert_not_contains "$flag: never reached the chain" "\\[1/6\\]" "$out"
+    assert_not_contains "$flag: never reached the chain" "\\[1/5\\]" "$out"
     assert_not_contains "$flag: no status table" "update chain status" "$out"
 done
 assert_eq "--help: claude stub never invoked" "" "$(cat "$log1")"
@@ -169,7 +169,7 @@ for flag in --bogus --versoins foo; do
     rc=0; out=$(run_update "$fh" "$TMP/claude-help" "$flag") || rc=$?
     assert_eq "$flag: rc 2" "2" "$rc"
     assert_contains "$flag: names the unknown flag" "unknown.*$flag" "$out"
-    assert_not_contains "$flag: never reached the chain" "\\[1/6\\]" "$out"
+    assert_not_contains "$flag: never reached the chain" "\\[1/5\\]" "$out"
 done
 assert_eq "unknown flag: claude stub never invoked" "" "$(cat "$log1")"
 
@@ -226,7 +226,7 @@ assert_contains "versions: node behind the .nvmrc pin" "^ *node  *behind .*999" 
 assert_contains "versions: npm row present" "^ *npm " "$out"
 assert_contains "versions: bun row present" "^ *bun " "$out"
 assert_contains "versions: plugins row present" "^ *plugins " "$out"
-assert_not_contains "versions: not the chain" "\\[1/6\\]" "$out"
+assert_not_contains "versions: not the chain" "\\[1/5\\]" "$out"
 assert_eq "versions: claude stub never invoked" "" "$(cat "$log3")"
 assert_eq "versions: himmel HEAD unchanged (no pull)" "$before_head" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 assert_eq "versions: himmel tree unchanged" "$before_status" "$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)"

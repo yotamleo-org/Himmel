@@ -5337,7 +5337,7 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-UPD_STEP=7
+UPD_STEP=6
 upd_step "retired entries"
 step codex clear_retired_harness_entries apply
 upd_step "codex plugin"
