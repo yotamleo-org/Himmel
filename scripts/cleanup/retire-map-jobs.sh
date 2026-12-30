@@ -55,7 +55,7 @@ runner_in_use() {
     while IFS= read -r line; do
         [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
         case "$line" in *"$tail"* | *"$(cron_path "$1")"*) return 0 ;; esac
-    done <<<"$CRON_TAB"
+    done <<<"$CRON_TAB" || return 0
     return 1
 }
 
@@ -185,7 +185,7 @@ unregister
 clear_alarms
 
 [ "$TICK_ACTION" != search ] || DROP="${DROP:+$DROP$'\n'}$TICK_ROWS"
-[ -z "$DROP" ] || CRON_TAB="$(drop_rows)"
+if [ -n "$DROP" ] && left="$(drop_rows)"; then CRON_TAB="$left"; fi
 while IFS='|' read -r _ runner _; do remove_runner "$runner"; done <<<"$MAP_JOBS"
 case "$TICK_ACTION" in
     graph | search) remove_runner "$TICK_RUNNER" ;;

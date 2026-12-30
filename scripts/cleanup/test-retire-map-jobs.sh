@@ -174,6 +174,13 @@ for n in graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna; do
     gone "callers: $n.sh, which no live row calls, goes" "$M/$n.sh"
 done
 
+echo "== a full disk, on which bash cannot hand the table to a loop"
+old_install fulldisk both
+printf '#%070000d\n' 0 >> "$TAB"
+OUT="$(trap '' XFSZ; ulimit -f 0; bash "$RETIRE" --check 2>&1)"
+has "fulldisk: the clean-up ran" "scheduled jobs of the code map" "$OUT"
+hasnt "fulldisk: no runner is called unused" "would remove the runner" "$OUT"
+
 echo "== a refresh whose mode cannot be read"
 old_install nomode bogus
 expected_tab both | sed "s#$Q/post-merge#$M/post-merge#" > "$C/want"
