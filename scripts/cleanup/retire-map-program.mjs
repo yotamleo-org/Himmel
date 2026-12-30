@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// retire-map-program.mjs [--check] [project-dir...]: himmel-update runs this once per run.
+// Takes the switch of the graphify plugin that Himmel wrote (`"graphify@himmel": true`) out of the user's settings and
+// of the projects Himmel knows, and keeps a copy of each file it changes. Nothing else in a file changes its value.
+import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const args = process.argv.slice(2);
+const check = args[0] === '--check';
+const projects = check ? args.slice(1) : args;
+const home = process.env.HOME || homedir();
+const PLUGIN = 'graphify@himmel';
+const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
+const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
+const changed = [];
+const failed = [];
+
+function replaceUnlessChanged(file, before, after) {
+  const real = realpathSync(file);
+  const mode = statSync(real).mode & 0o7777;
+  const tmp = `${real}.${process.pid}.tmp`;
+  const copy = join(backups, real.replace(/^[\\/]+|:/g, ''));
+  mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
+  writeFileSync(copy, before, { flag: 'wx', mode: 0o600 });
+  try {
+    writeFileSync(tmp, after, { flag: 'wx', mode: 0o600 });
+    chmodSync(tmp, mode);
+    if (readFileSync(real, 'utf8') !== before) throw new Error('another program changed it');
+    renameSync(tmp, real);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
+for (const file of new Set([user, ...projects.map((dir) => join(dir, '.claude', 'settings.json'))])) {
+  let before;
+  let doc;
+  try {
+    before = readFileSync(file, 'utf8');
+    doc = JSON.parse(before);
+  } catch {
+    continue;
+  }
+  if (doc?.enabledPlugins?.[PLUGIN] !== true) continue;
+  delete doc.enabledPlugins[PLUGIN];
+  try {
+    const indent = before.match(/^[ \t]+(?=")/m)?.[0];
+    const text = JSON.stringify(doc, null, indent) + (before.endsWith('\n') ? '\n' : '');
+    if (!check) replaceUnlessChanged(file, before, before.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text);
+    changed.push(file);
+  } catch (e) {
+    failed.push(`${file} (${e.code || e.message})`);
+  }
+}
+
+if (changed.length) {
+  console.log(`==> attention: the code map (graphify) is off in new sessions; its switch ${check ? 'would go' : 'is gone'} from ${changed.join(', ')}`
+    + `${check ? '' : `; the files as they were: ${backups}`}; the program and every map folder stay`);
+}
+if (failed.length) console.log(`==> attention: the graphify switch is still there, the next update tries again: ${failed.join(', ')}`);

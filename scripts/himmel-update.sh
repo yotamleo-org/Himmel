@@ -1265,6 +1265,17 @@ EOF
     return 0
 }
 
+retire_map_program() {
+    local script="$ROOT/scripts/cleanup/retire-map-program.mjs" dir dirs=()
+    [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
+    while IFS= read -r dir; do
+        [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
+    done <<EOF
+$(_listed_projects)
+EOF
+    node "$script" "$@" ${dirs[@]+"${dirs[@]}"}
+}
+
 _rewire_statusline_file() {
     local settings="$1"
     local match_re='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
@@ -5425,6 +5436,7 @@ UPD_TAIL=(
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
     "hard|graphify|sync_graphify|graphify program pin|graphify"
+    "soft|-|retire_map_program|the graphify plugin switch himmel wrote in Claude settings"
     "soft|graph|sync_graph apply|published code graph|graph data"
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
     "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
@@ -5566,6 +5578,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step env_migration run_env_migration check || true
     upd_step "cron runners"
     run_cron_runner_migration check || true
+    retire_map_program --check || true
     upd_print_parts
     print_status_table
     exit 0
@@ -5641,7 +5654,7 @@ report_running_sessions() {
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 hermes_rc=0
-UPD_STEPS=29
+UPD_STEPS=30
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")

@@ -654,7 +654,7 @@
     },
     "auditor": {
       "generated": true,
-      "purpose": "Read-only codebase, security & graphify auditor (read-only unproven; no shell network)",
+      "purpose": "Read-only codebase and security auditor (read-only unproven; no shell network)",
       "fromProfiles": [
         "auditor"
       ],
@@ -677,9 +677,7 @@
         "brainstorming",
         "writing-plans"
       ],
-      "allowPluginSkills": [
-        "graphify@himmel"
-      ],
+      "allowPluginSkills": [],
       "dropSkills": [
         "gemini-prompting"
       ],
