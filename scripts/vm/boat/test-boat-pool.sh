@@ -350,18 +350,20 @@ check "a wait on an unchanged pool: it waited its time" test "$(cat "$CASE/clock
 check "a wait on an unchanged pool: it looks twice, not every 5 s" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 check "a wait on an unchanged pool: the counter saw the run" test "$once" -gt 0
 rm "$CASE/bin/jq"
+holder_dies_at() {
+    holder=$(sleep 300 >/dev/null 2>&1 & echo $!)
+    printf '#!/usr/bin/env bash\nif [ "$1" = "%s" ] && [ "$(%s "$1")" -ge %s ]; then kill %s 2>/dev/null; while kill -0 %s 2>/dev/null; do sleep 0.02; done; fi\nexec %s "$@"\n' \
+        "$CASE/clock" "$(command -v cat)" "$1" "$holder" "$holder" "$(command -v cat)" >"$CASE/bin/cat" && chmod +x "$CASE/bin/cat"
+}
 clock "$T0"
-sleep 300 >/dev/null 2>&1 &
-holder=$!
+holder_dies_at $((T0 + 10))
 jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
-(for _ in $(seq 1200); do [ "$(cat "$CASE/clock")" -le $((T0 + 10)) ] 2>/dev/null || break; sleep 0.02; done; kill "$holder") &
-freer=$!
-run --max-sandboxes 1 --wait-secs 1000 -- true
-wait "$freer"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
 kill "$holder" 2>/dev/null
-wait "$holder" 2>/dev/null
+rm "$CASE/bin/cat"
 check "a holder that dies while a run waits: the run takes its sandbox" rc_is 0
 check "a holder that dies while a run waits: no new start" said "reused bx_fake2"
+check "a holder that dies while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 30))
 clock "$T0"
 jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
 run --max-sandboxes 1 --wait-secs 55 -- true
@@ -516,6 +518,15 @@ PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
 check "a watcher of an unchanged pool: it still deletes on time" gone bx_fake1
 check "a watcher of an unchanged pool: it deletes without delay" test "$(cat "$CASE/clock")" -le $((T0 + 640))
 check "a watcher of an unchanged pool: it does not look every interval" test "$(grep -c x "$CASE/jq.log")" -le 60
+new_case watch-dead-holder
+run -- true
+holder_dies_at $((T0 + 20))
+jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
+kill "$holder" 2>/dev/null
+rm "$CASE/bin/cat"
+check "a watcher whose holder dies: it deletes the sandbox" gone bx_fake1
+check "a watcher whose holder dies: it does not wait for the lease to end" test "$(cat "$CASE/clock")" -le $((T0 + 700))
 new_case watch-fraction
 run -- true
 jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/default/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/default/pool.json"
