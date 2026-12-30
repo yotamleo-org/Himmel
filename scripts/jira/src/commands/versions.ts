@@ -416,7 +416,7 @@ export function registerVersions(program: Command): void {
     )
     .option(
       '--chief-override <reason>',
-      'With --add, console session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
+      'With --add, chief only: admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
     .option('--by <O-id>', 'The operator record the write carries out; a --remove out of an open declared version needs it (the key\'s newest decision, covering the removal)')
     .action(async (key: string, options: { add?: string; remove?: string; gate?: string; chiefOverride?: string; by?: string }) => {

@@ -28,7 +28,7 @@
 #                        never a persisted retry cache.
 #   --ledger-owned FILE  Ownership comes from the provenance ledger's rows
 #                        instead of the template. TAB-separated
-#                        lines `plugin\t<id>\t<cli_scope>` or
+#                        lines `plugin\t<id>\t<cli_scope>[\t<project path>]` or
 #                        `marketplace\t<name>\t<cli_scope>`; blank and #-lines
 #                        are ignored; any other first field, or an unreadable
 #                        file, is a usage error (exit 2). An empty file is
@@ -134,13 +134,14 @@ persist_scope_map() {
 }
 
 LEDGER_MKT_SCOPES=""
+OWNED_PROJECTS=""
 if [[ -n "$LEDGER_OWNED" ]]; then
   [[ -r "$LEDGER_OWNED" ]] || { echo "ERROR: cannot read --ledger-owned file: $LEDGER_OWNED" >&2; exit 2; }
   _LEDGER_PLUGIN_IDS=""
   _LEDGER_PLUGIN_PAIRS=""
   _LEDGER_MARKETPLACES=""
   _ledger_line_no=0
-  while IFS=$'\t' read -r _lk _lname _lscope || [[ -n "$_lk" ]]; do
+  while IFS=$'\t' read -r _lk _lname _lscope _lproject || [[ -n "$_lk" ]]; do
     _ledger_line_no=$((_ledger_line_no + 1))
     [[ -n "$_lk" ]] || continue
     case "$_lk" in
@@ -148,6 +149,12 @@ if [[ -n "$LEDGER_OWNED" ]]; then
       plugin)
         _LEDGER_PLUGIN_IDS="${_LEDGER_PLUGIN_IDS}${_lname}"$'\n'
         [[ -z "$_lscope" ]] || _LEDGER_PLUGIN_PAIRS="${_LEDGER_PLUGIN_PAIRS}${_lname}"$'\t'"${_lscope}"$'\n'
+        if [[ -n "$_lproject" ]]; then
+          OWNED_PROJECTS="${OWNED_PROJECTS}${_lname}"$'\t'"${_lscope}"$'\t'"${_lproject}"$'\n'
+          if _lresolved="$(cd -- "$_lproject" 2>/dev/null && pwd -P)"; then
+            OWNED_PROJECTS="${OWNED_PROJECTS}${_lname}"$'\t'"${_lscope}"$'\t'"${_lresolved}"$'\n'
+          fi
+        fi
         ;;
       marketplace)
         case $'\n'"$_LEDGER_MARKETPLACES" in
@@ -188,10 +195,14 @@ ownership_jq() {
   local filter="$1"
   shift
   if [[ -n "$LEDGER_OWNED" ]]; then
-    jq --arg owned "$OWNED_MARKETPLACES" --arg specs "$OWNED_SPECS" "$@" '
+    jq --arg owned "$OWNED_MARKETPLACES" --arg specs "$OWNED_SPECS" \
+      --arg projects "$OWNED_PROJECTS" "$@" '
       def owned_row:
         (.id + "\t" + (.scope // "")) as $pair
-        | (($specs | split("\n") | index($pair)) != null);
+        | (.projectPath // "") as $here
+        | ([$projects | split("\n")[] | select(startswith($pair + "\t")) | .[($pair | length) + 1:]]) as $recorded
+        | (($specs | split("\n") | index($pair)) != null)
+          and (($recorded | length) == 0 or ($recorded | index($here)) != null);
       '"$filter"
   else
     jq --arg owned "$OWNED_MARKETPLACES" --arg specs "$OWNED_SPECS" \
@@ -286,7 +297,14 @@ if [[ $MARKETPLACES_ONLY -eq 0 ]]; then
     fi
     echo "WARN: \`claude plugin list --json\` unavailable — falling back to the template set at scope $SCOPE" >&2
     if [[ -n "$LEDGER_OWNED" ]]; then
-      TARGETS="$OWNED_SPECS"$'\n'
+      while IFS=$'\t' read -r ID PLUGIN_SCOPE; do
+        [[ -n "$ID" ]] || continue
+        _pair="$ID"$'\t'"$PLUGIN_SCOPE"$'\t'
+        [[ $'\n'"$OWNED_PROJECTS" != *$'\n'"$_pair"* || $'\n'"$OWNED_PROJECTS" == *$'\n'"$_pair$CURRENT_PROJECT"$'\n'* ]] || continue
+        TARGETS="${TARGETS}${ID}"$'\t'"${PLUGIN_SCOPE}"$'\n'
+      done <<EOF_OWNED
+$OWNED_SPECS
+EOF_OWNED
     else
       while IFS= read -r SPEC; do
         [[ -n "$SPEC" ]] || continue

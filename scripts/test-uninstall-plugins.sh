@@ -457,6 +457,14 @@ run_case
 assert_rc "L6 no-flag behaviour unchanged (rc)" 0 "$rc"
 assert_has "L6 no-flag behaviour unchanged (uninstalls)" 'plugin uninstall handover@himmel --scope user' "$calls"
 
+LEDGER6B="$TMP/ledger6b.tsv"
+printf 'plugin\there@himmel\tproject\t%s\nplugin\tother@himmel\tproject\t%s\n' "$(pwd -P)" "$TMP/project-a" > "$LEDGER6B"
+reset_case
+printf 'DEGRADED' > "$STUB_PLUGINS_JSON"
+run_case_ledger "$LEDGER6B" --plugins-only
+assert_has "L6b listing unavailable: this project's recorded plugin uninstalled" 'plugin uninstall here@himmel --scope project' "$calls"
+assert_not_has "L6b listing unavailable: another project's record removes nothing here" 'plugin uninstall other@himmel' "$calls"
+
 LEDGER7="$TMP/ledger7.tsv"
 printf 'plugin\thimmel-ops@himmel\tproject\nmarketplace\thimmel\tproject\n' > "$LEDGER7"
 reset_case

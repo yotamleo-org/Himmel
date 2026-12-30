@@ -25,7 +25,7 @@ const KILL_GRACE = 5;
 const LOCK_RECLAIM_AGE = 60;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
-function lockReclaimAge(env) {
+export function lockReclaimAge(env) {
   const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
   return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
 }
@@ -35,8 +35,12 @@ function lockWaitMs(env) {
     ? Number(raw) : LOCK_WAIT_MS;
 }
 function takeLock(lock, env, waitMs = lockWaitMs(env), reason = 'ledger-locked-or-unwritable', what = 'ledger') {
-  const onReclaim = (f) => console.error(`api credit-state: reclaimed a stale empty ${what} lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} not running)`);
-  try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim }); } catch (e) {
+  const onReclaim = (f) => {
+    const holder = f.reused ? 'ended, a newer process has its number' : 'not running';
+    console.error(`api credit-state: reclaimed a stale empty ${what} lock ${lock} (age ${f.age}s, holder ${f.pid ?? 'unrecorded'} ${holder})`);
+  };
+  try { acquireDirLock(lock, { waitMs, crashAfterS: lockReclaimAge(env), onReclaim, spareForeignFile: true }); } catch (e) {
+    if (e.code === 'DIRLOCK_FOREIGN_FILE') refuse('lock-path-in-use', 'BANK-UNKNOWN', e.message);
     if (e.code !== 'DIRLOCK') throw e;
     const f = e.facts;
     refuse(reason, 'BANK-UNKNOWN', f.age === null ? `${lock} could not be created`
