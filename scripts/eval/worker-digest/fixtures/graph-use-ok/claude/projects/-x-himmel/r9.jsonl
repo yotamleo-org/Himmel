@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"i0","name":"Read","input":{"file_path":"b.txt"}},{"type":"tool_use","id":"i1","name":"mcp__graphify__query_graph","input":{}},{"type":"tool_use","id":"i2","name":"mcp__qmd__query","input":{"searches":[]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"i0","content":"ok"}]}}
