@@ -126,8 +126,31 @@ export function papersOfHead(db, head) {
   });
 }
 
+const LIST_LIMIT = 100;
+
+export function latestByPr(db, limit = LIST_LIMIT) {
+  const newest = db.prepare(`SELECT * FROM verdicts WHERE pr IS NOT NULL AND verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+    ORDER BY written_at DESC, name LIKE 'import-%', path`);
+  const out = new Map();
+  for (const r of newest.iterate()) {
+    const repo = path.basename(path.dirname(path.dirname(path.dirname(r.path))));
+    const key = `${repo}#${r.pr}`;
+    if (out.has(key)) continue;
+    const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && TICKET.test(p.text) ? 'filed' : 'open' }));
+    out.set(key, { id: r.path, repo, pr: r.pr, branch: r.branch, verdict: r.verdict, cause: r.cause, model: r.model, writtenAt: r.written_at, points });
+    if (out.size === limit) break;
+  }
+  return [...out.values()];
+}
+
+export function paperText(db, file) {
+  if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file) || !stillThere(file)) throw new StateDbError('missing', 'no such paper');
+  return fs.readFileSync(file, 'utf8');
+}
+
 function main([op, arg, ...extra]) {
-  if (!['import', 'add', 'head'].includes(op) || !arg || extra.length) throw new StateDbError('usage', 'verdicts.mjs import <verdicts-dir> | add <paper.md> | head <sha>');
+  const known = op === 'list' ? !arg : ['import', 'add', 'head', 'text'].includes(op) && arg;
+  if (!known || extra.length) throw new StateDbError('usage', 'verdicts.mjs import <verdicts-dir> | add <paper.md> | head <sha> | list | text <paper.md>');
   let R;
   try { R = D.resolveRoot(); } catch (e) {
     if (op === 'add') return 0;
@@ -135,13 +158,16 @@ function main([op, arg, ...extra]) {
   }
   const none = () => {
     if (op === 'add') return 0;
+    if (op === 'list') { process.stdout.write('null\n'); return 0; }
     throw new StateDbError('missing', 'no database with the paper table here; run himmel-state migrate from the primary checkout');
   };
   if (!fs.existsSync(R.dbPath)) return none();
-  const db = op === 'head' ? D.openReader(R.dbPath) : D.openWriter(R.dbPath);
+  const db = op === 'import' || op === 'add' ? D.openWriter(R.dbPath) : D.openReader(R.dbPath);
   try {
     if (!ready(db)) return none();
     if (op === 'add') addPaper(db, arg);
+    else if (op === 'text') process.stdout.write(paperText(db, arg));
+    else if (op === 'list') process.stdout.write(`${JSON.stringify(latestByPr(db))}\n`);
     else process.stdout.write(`${JSON.stringify(op === 'head' ? papersOfHead(db, arg) : importPapers(db, arg))}\n`);
     return 0;
   } finally { db.close(); }

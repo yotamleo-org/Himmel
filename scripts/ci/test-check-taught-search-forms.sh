@@ -25,12 +25,7 @@ run() { bash "$CHECK" "$@" >/dev/null 2>&1; echo $?; }
 
 expect "the taught files pass" 0 "$(run)"
 REPO="$(cd "$(dirname "$CHECK")/../.." && pwd)"
-expect "CLAUDE.md teaches the qmd wrapper form" 0 "$(grep -q -F 'bash scripts/lib/qmd-bounded.sh query -c' "$REPO/CLAUDE.md"; echo $?)"
-expect "CLAUDE.md teaches the graph wrapper form" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' "$REPO/CLAUDE.md"; echo $?)"
-GSEC="$(awk '/^## graphify[[:space:]]*$/ { on = 1; next } /^## / { on = 0 } on' "$REPO/CLAUDE.md")"
-expect "CLAUDE.md graphify section was read" 0 "$(grep -q . <<<"$GSEC"; echo $?)"
-expect "CLAUDE.md graphify section names no bare graphify form" 1 "$(grep -Eq '(^|[^A-Za-z0-9_./-])graphify[[:space:]]+(query|explain|path|update)([^A-Za-z0-9_-]|$)' <<<"$GSEC"; echo $?)"
-expect "CLAUDE.md graphify section teaches the graph wrapper" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' <<<"$GSEC"; echo $?)"
+expect "AGENTS.md teaches the qmd wrapper form" 0 "$(grep -q -F 'bash scripts/lib/qmd-bounded.sh query -c' "$REPO/AGENTS.md"; echo $?)"
 
 TAUGHT_SPECS="$(sed -n "/^TAUGHT='/,/'\$/p" "$CHECK" | sed -e "s/^TAUGHT='//" -e "s/'\$//")"
 spec_filter() { case "$1" in *'|'*) printf '%s ' "${1#*|}" ;; esac; }

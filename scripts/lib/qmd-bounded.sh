@@ -279,6 +279,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
     echo "usage: bash qmd-bounded.sh <qmd verb> [args...]  (deadline: \$QMD_TIMEOUT_SECS, else 300 s)" >&2
     exit 2
   fi
+  [ ! -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ] || { echo "qmd-bounded: the notes search is switched off (qmd-daemon-switch.sh on turns it on); use file search" >&2; exit 2; }  # t13b-ok: reads the operator off flag, starts nothing
   export QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-300}"
   _qmd_cb_ttl="${QMD_EMBED_CIRCUIT_TTL:-300}"
   case "$_qmd_cb_ttl" in '' | *[!0-9]*) _qmd_cb_ttl=300 ;; esac

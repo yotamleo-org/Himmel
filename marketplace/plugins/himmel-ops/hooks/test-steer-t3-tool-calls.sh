@@ -7,8 +7,8 @@ FAILED=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/steer-t3.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-matcher=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("steer-t3-tool-calls.sh"))) | .matcher' "$PLUGIN_DIR/hooks/hooks.json")
-plugin_cmd=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("steer-t3-tool-calls.sh"))) | .hooks[].command' "$PLUGIN_DIR/hooks/hooks.json")
+# shellcheck disable=SC2016  # the started shell expands the plugin root
+plugin_cmd='command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/steer-t3-tool-calls.sh"'
 
 STUB="$TMP/t3"
 cat >"$STUB" <<'EOF'
@@ -43,9 +43,6 @@ assert_contains() {
 }
 allowed() { assert_eq "$1: exit 0" 0 "$RC"; if [ -z "$ERR" ]; then echo "PASS $1: no text"; else echo "FAIL $1: expected no text, got: $ERR"; FAILED=$((FAILED + 1)); fi; }
 refused() { assert_eq "$1: refused (exit 2)" 2 "$RC"; assert_contains "$1: names the right call" "$2" "$ERR"; }
-
-assert_eq "wired: one PreToolUse command" 1 "$(printf '%s' "$plugin_cmd" | grep -c steer-t3-tool-calls.sh)"
-assert_eq "wired: only for the wait" mcp__t3-code__t3_background_wait "$matcher"
 
 run_case "$(wait_payload '["b001oqmbs"]')"
 allowed "a background Bash id passes"

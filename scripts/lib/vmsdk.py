@@ -39,6 +39,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -505,7 +506,9 @@ class VM:
         value = None if self.os == "windows" else _live_test_value()
         return cmd if value is None else f"export HIMMEL_JIRA_LIVE_TEST={shlex.quote(value)}; {cmd}"
 
-    def run(self, cmd, sudo=False, timeout=300):
+    def run(self, cmd, sudo=False, timeout=300, stdin=None):
+        if sudo and stdin is not None:
+            raise VMError("stdin is not supported with sudo")
         if sudo and self.os == "windows":
             raise VMError("sudo is not meaningful on a windows VM")
         cmd = self._live_test_cmd(cmd)
@@ -516,8 +519,41 @@ class VM:
             text = self._read_all(out, _err, timeout)
             return out.channel.recv_exit_status(), text
         _in, out, err = client.exec_command(cmd, timeout=timeout)
+        if stdin is not None:
+            return self._run_with_input(out.channel, stdin, timeout)
         text = self._read_all(out, err, timeout)
         return out.channel.recv_exit_status(), text
+
+    @staticmethod
+    def _run_with_input(channel, data, timeout):
+        channel.set_combine_stderr(True)
+        send_errors, output = [], []
+
+        def send():
+            try:
+                if data:
+                    channel.sendall(data)
+                channel.shutdown_write()
+            except Exception as e:
+                send_errors.append(e)
+
+        writer = threading.Thread(target=send)
+        writer.start()
+        try:
+            while chunk := channel.recv(65536):
+                output.append(chunk)
+            rc = channel.recv_exit_status()
+        except socket.timeout as e:
+            raise GuestSilent(timeout, b"".join(output).decode(errors="replace")) from e
+        finally:
+            try:
+                with contextlib.suppress(EOFError):
+                    channel.close()
+            finally:
+                writer.join()
+        if rc == 0 and send_errors:
+            raise VMError(f"could not send all stdin to the guest: {send_errors[0]}") from send_errors[0]
+        return rc, b"".join(output).decode(errors="replace")
 
     @staticmethod
     def _read_all(out, err, timeout):
@@ -591,7 +627,7 @@ class VM:
             raise VMError(f"port {self.port} is not a loopback NAT forward to guest port 22 "
                           f"of {self.name!r}; refusing to treat it as a test VM")
 
-    def guest_exec(self, cmd, sudo=False, timeout=300):
+    def guest_exec(self, cmd, sudo=False, timeout=300, stdin=None):
         """Run `cmd` in this test VM after `_assert_test_vm`.
 
         Every command is appended to ~/.himmel/vm/guest-exec.log
@@ -602,25 +638,34 @@ class VM:
         log = Path(os.environ.get("HIMMEL_GUEST_EXEC_LOG")
                    or os.path.expanduser("~/.himmel/vm/guest-exec.log"))
         logged = cmd
+        data = None
 
         def record(status):
             stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             row = {"v": 1, "ts": stamp, "host": socket.gethostname(), "source": "vmsdk",
                    "kind": "guest-exec", "vm": self.name, "sudo": int(sudo),
                    "status": status, "cmd": logged}
+            if data is not None:
+                row["stdin_bytes"] = len(data)
+                row["stdin_sha256"] = hashlib.sha256(data).hexdigest()
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with os.fdopen(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
                 os.fchmod(f.fileno(), 0o600)
                 f.write(json.dumps(row) + "\n")
 
         try:
+            if stdin is not None and (sudo or os.environ.get("HIMMEL_VM_E2E_VM") != self.name):
+                raise VMError("stdin requires the selected e2e VM and cannot be used with sudo")
             self._assert_test_vm()
         except VMError as e:
             record(f"refused ({e})".replace("\n", " "))
             raise
         logged = self._live_test_cmd(cmd)
         try:
-            rc, out = self.run(cmd, sudo=sudo, timeout=timeout)
+            if stdin is not None:
+                data = stdin.read()
+            extra = {} if data is None else {"stdin": data}
+            rc, out = self.run(cmd, sudo=sudo, timeout=timeout, **extra)
         except Exception as e:
             record(f"error ({type(e).__name__})")
             raise
@@ -1088,7 +1133,8 @@ class VM:
         ident = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
         argv = ["bash", "scripts/test-install-symmetry-vm.sh",
                 f"{self.user}@localhost", str(self.port), ident]
-        r = subprocess.run(argv, cwd=str(root))
+        r = subprocess.run(argv, cwd=str(root), stdin=subprocess.DEVNULL,
+                           env={**os.environ, "HIMMEL_VM_E2E_VM": self.name})
         return r.returncode
 
 
@@ -1391,10 +1437,13 @@ class TartVM(VM):
         self._client = client
         return client
 
-    def run(self, cmd, sudo=False, timeout=300):
+    def run(self, cmd, sudo=False, timeout=300, stdin=None):
+        if sudo and stdin is not None:
+            raise VMError("stdin is not supported with sudo")
         if sudo:
             cmd = f"sudo -n bash -c {shlex.quote(cmd)}"
-        return super().run(cmd, sudo=False, timeout=timeout)
+        extra = {} if stdin is None else {"stdin": stdin}
+        return super().run(cmd, sudo=False, timeout=timeout, **extra)
 
     def _assert_test_vm(self):
         if not self._running():
@@ -1416,12 +1465,12 @@ def open_vm(name, registry_path=None):
 _USAGE = ("usage: vmsdk.py <vm> "
           "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
-          "exec [--sudo] [--timeout N] -- CMD...|"
+          "exec [--sudo] [--stdin] [--timeout N] -- CMD...|"
           "trigger HANDOVER [--cwd DIR] [--timeout N]>")
 
 
 def _parse_exec_args(rest):
-    """Parse `exec [--sudo] [--timeout N] -- CMD...`; ValueError when malformed."""
+    """Parse `exec [--sudo] [--stdin] [--timeout N] -- CMD...`; ValueError when malformed."""
     if "--" not in rest:
         raise ValueError("missing `--` before the command")
     flags, cmd = rest[:rest.index("--")], rest[rest.index("--") + 1:]
@@ -1432,12 +1481,17 @@ def _parse_exec_args(rest):
         if flags[i] == "--sudo":
             kw["sudo"] = True
             i += 1
+        elif flags[i] == "--stdin":
+            kw["stdin"] = True
+            i += 1
         elif flags[i] == "--timeout" and i + 1 < len(flags) and flags[i + 1].isdigit() \
                 and int(flags[i + 1]) > 0:
             kw["timeout"] = int(flags[i + 1])
             i += 2
         else:
             raise ValueError(f"unknown or incomplete flag {flags[i]!r}")
+    if kw.get("sudo") and "stdin" in kw:
+        raise ValueError("--stdin cannot be used with --sudo")
     return " ".join(cmd), kw
 
 
@@ -1512,6 +1566,8 @@ def main(argv):
                 print(f"exec: {e}", file=sys.stderr)
                 print(_USAGE, file=sys.stderr)
                 return 2
+            if kw.pop("stdin", False):
+                kw["stdin"] = sys.stdin.buffer
             rc, out = vm.guest_exec(guest_cmd, **kw)
             print(out, end="" if out.endswith("\n") else "\n")
             return rc
