@@ -72,6 +72,7 @@ const claudeBashExempt = {
   "auto-approve-safe-bash.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
+  "phase-entry.sh": "The entry that asks the himmel program, with no judgement of its own; the guards behind it are checked here by name",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
