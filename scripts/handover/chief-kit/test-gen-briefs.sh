@@ -150,44 +150,29 @@ for b in "$D1" "$D2"; do
     BD="$(tr '\n' ' ' < "$b" | tr -s ' ')"
     has "$(basename "$b") carries the jira-himmel notes search" "$BD" "scripts/lib/qmd-bounded.sh query -c jira-himmel"
     has "$(basename "$b") carries the luna notes search" "$BD" "scripts/lib/qmd-bounded.sh query -c luna"
-    has "$(basename "$b") carries the graph-lookup directive" "$BD" "scripts/graphify/worker-graph.sh explain"
+    lacks "$(basename "$b") carries no graph-lookup directive" "$BD" "worker-graph"
     has "$(basename "$b") names the graph-qmd: Results bullet" "$BD" "graph-qmd: <what each returned and whether used>"
     lacks "$(basename "$b") leaves no <topic> placeholder" "$BD" "<topic>"
     lacks "$(basename "$b") leaves no <symbol> placeholder" "$BD" "<symbol>"
 done
 has "brief 1 defaults the notes query to the title" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'query -c luna "a plain fix"'
-has "brief 1 defaults the graph symbol to the first Writes path" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'worker-graph.sh explain "scripts/x/"'
 has "brief 1 tells the worker to batch searches and reads" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Batch independent searches and reads into one response.'
 lacks "brief 1 no longer tells the worker to send each search alone" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Send each search as its own tool call'
 has "brief 1 tells the worker to run the search wrapper as the whole command" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Run the wrapper as the whole command: no '"\`cd\`"', pipe, redirect or chained command'
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["search_query"]="brief prior art cite duty"; l[0]["search_symbol"]="brief-lint.sh"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/named.json"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["search_query"]="brief prior art cite duty"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/named.json"
 nout="$(python3 "$SUT" "$WORK/named.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/named-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" 2>&1)"; rc=$?
 NB="$(tr '\n' ' ' < "$WORK/named-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" | tr -s ' ')"
 bash "$HERE/brief-lint.sh" "$WORK/named-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" 2>"$WORK/lintn.err"; lrc=$?
-{ [ "$rc" = 0 ] && [ "$lrc" = 0 ]; } && pass "a leg that names its search_query and search_symbol generates and lints" || fail "named-search generation rc=$rc lint rc=$lrc: $nout $(cat "$WORK/lintn.err")"
+{ [ "$rc" = 0 ] && [ "$lrc" = 0 ]; } && pass "a leg that names its search_query generates and lints" || fail "named-search generation rc=$rc lint rc=$lrc: $nout $(cat "$WORK/lintn.err")"
 has "the named notes query reaches both collections" "$NB" 'query -c jira-himmel "brief prior art cite duty"'
 has "the named notes query reaches the luna collection" "$NB" 'query -c luna "brief prior art cite duty"'
-has "the named graph symbol reaches the directive" "$NB" 'worker-graph.sh explain "brief-lint.sh"'
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["writes"]="none named"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/nowrites.json"
 python3 "$SUT" "$WORK/nowrites.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/nowrites-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1; rc=$?
-NW="$(tr '\n' ' ' < "$WORK/nowrites-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null | tr -s ' ')"
 bash "$HERE/brief-lint.sh" "$WORK/nowrites-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" 2>"$WORK/lint-nw.err"; lrc=$?
 { [ "$rc" = 0 ] && [ "$lrc" = 0 ]; } && pass "a no-writes leg generates and lints" || fail "no-writes rc=$rc lint rc=$lrc: $(cat "$WORK/lint-nw.err")"
-has "a no-writes leg says it has no graph lookup" "$NW" "no graph lookup"
-lacks "a no-writes leg never asks the graph to explain none" "$NW" 'explain "none"'
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["writes"]="Makefile scripts/x/"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/rootfile.json"
-python3 "$SUT" "$WORK/rootfile.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/rootfile-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1
-has "a root-level Writes file (no slash, no dot) still gets the graph lookup" "$(tr '\n' ' ' < "$WORK/rootfile-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null)" 'worker-graph.sh explain "Makefile"'
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["writes"]="none named"; l[0]["search_symbol"]="gen-briefs.py"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/nowrites-sym.json"
-python3 "$SUT" "$WORK/nowrites-sym.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/nwsym-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1
-has "a no-writes leg that names a search_symbol gets the graph lookup" "$(tr '\n' ' ' < "$WORK/nwsym-bucket/$KP-9001-N901-plain-fix-2026-10-08.md" 2>/dev/null)" 'worker-graph.sh explain "gen-briefs.py"'
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["search_query"]="has <topic> in it"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/badq.json"
 python3 "$SUT" "$WORK/badq.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/badq-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1; rc=$?
 [ "$rc" = 1 ] && pass "a search_query with an angle bracket is refused (rc 1)" || fail "bad search_query rc=$rc"
-# shellcheck disable=SC2016  # the command substitution must stay literal text in the fixture
-python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["search_symbol"]="$(touch /tmp/x)"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/subst.json"
-python3 "$SUT" "$WORK/subst.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/subst-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1; rc=$?
-[ "$rc" = 1 ] && pass "a search_symbol with a command substitution is refused (rc 1)" || fail "command-substitution search_symbol rc=$rc"
 # shellcheck disable=SC2016  # literal command substitution and backticks in the fixture title
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["title"]="fix $(touch /tmp/x) and `id`"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/dtitle.json"
 python3 "$SUT" "$WORK/dtitle.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/dtitle-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" >/dev/null 2>&1; rc=$?
@@ -811,7 +796,6 @@ has "the adopter brief's ticket-read line uses himmel's jira CLI" "$(cat "$WORK"
 AB="$(tr '\n' ' ' < "$WORK"/hr/tester/adp/"$KP"-9001-N901-plain-fix-*.md | tr -s ' ')"
 has "the adopter brief searches luna" "$AB" 'query -c luna "a plain fix"'
 has "the adopter brief says it has no Jira mirror" "$AB" "no Jira mirror"
-has "the adopter brief says it has no graph lookup" "$AB" "no graph lookup"
 lacks "the adopter brief names no jira-himmel search" "$AB" "-c jira-himmel"
 lacks "the adopter brief names no worker-graph lookup" "$AB" "worker-graph.sh"
 bash "$HERE/brief-lint.sh" "$WORK"/hr/tester/adp/"$KP"-9001-N901-plain-fix-*.md 2>"$WORK/lint-adp.err"; rc=$?

@@ -12,7 +12,7 @@ usage: cut-next-pre.sh <mac-run program> <report file> [--dry-run]
   --dry-run names the tag and shows its notes: no Mac, no tag, no line.
   The notes come from the merges since the last tag, unless docs/release/<tag>-notes.md is in the commit.
   Run it on a station: a tag made with a GitHub job's own token does not start release.yml.
-  Both paths are full paths. exit: 0 tag cut, or nothing to do; 1 no tag or a failed release, the line says why; 2 usage
+  Both paths are full paths. exit: 0 tag cut, or nothing to do; 1 no tag, a failed release or one that is not the Latest, the line says why; 2 usage
 USAGE
     exit 2
 fi
@@ -65,4 +65,6 @@ for _ in $(seq 60); do
     sleep 15
 done
 [ "$state" = success ] || { line "the tag is set, but its release job ended with '${state:-no answer in 15 minutes}'"; exit 1; }
-line "is out: $("$gh" release view "$tag" --json url --jq .url). The Arch package has to name it next, main is red until then."
+latest=$("$gh" release view --json tagName --jq .tagName)
+[ "$latest" = "$tag" ] || { line "is out, but a new user gets '${latest:-no answer}', the Latest release"; exit 1; }
+line "is out and the Latest release: $("$gh" release view "$tag" --json url --jq .url). The Arch package can name it now."

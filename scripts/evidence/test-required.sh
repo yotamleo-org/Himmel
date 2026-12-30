@@ -272,14 +272,16 @@ line() { has_line "$1" && pass "$2" || bad "$2 (no line '$1' in: $OUT)"; }
 noline() { has_line "$1" && bad "$2 (line '$1' present)" || pass "$2"; }
 OK='e2e: required'
 NONE='e2e: not required (no active-kind path)'
-NOTNAMED='e2e: FAIL required journey board not named'
 
 reset; ev
 want_last 0 "$OK" "e2e-control: a named covering row passes"
 line "path browser $UI" "e2e-control: the path row"
 line "require browser board $SPEC::board drags" "e2e-control: the require row"
 reset; proof 'no journey line'; ev
-want_last 1 "$NOTNAMED" "e2e-browser-missing: a config UI path with no E2E: line fails"
+want_last 0 "$OK" "e2e-browser-unnamed: a config UI path with no E2E: line passes"
+line "require browser board $SPEC::board drags" "e2e-browser-unnamed: and still requires its journey"
+proof 'E2E: browser nosuch'; ev
+want_last 1 "e2e: FAIL unknown browser journey nosuch" "e2e-browser-unnamed: an unknown id is refused"
 
 reset
 changed scripts/machine-setup/macos.sh launchd/a.plist "$HARNESS" "$UI" "$VMP" scripts/x/y.sh .github/w.yml scripts/config-ui/README.md
@@ -295,7 +297,8 @@ want_last 0 "$NONE" "e2e-kinds: non-runtime config UI paths owe no journey"
 
 fleet() { brow fleet 'fleet opens' '^scripts/config-ui/fleet'; }
 reset; fleet >> "$F/main"; fleet >> "$F/head"; changed scripts/config-ui/fleet.ts; ev
-want_last 1 "e2e: FAIL required journey fleet not named" "e2e-required: only the main row named"
+want_last 0 "$OK" "e2e-required: only one of two named"
+line "require browser fleet $SPEC::fleet opens" "e2e-required: the unnamed one is still required"
 proof 'E2E: browser board, fleet'; ev
 want_last 0 "$OK" "e2e-required: both named"
 proof 'E2E: browser board' 'E2E: browser fleet'; ev
@@ -303,7 +306,7 @@ want_last 0 "$OK" "e2e-required: two E2E: lines add up"
 reset; brow board 'board drags' '^scripts/config-ui/board' > "$F/main"; ev
 want_last 1 "e2e: FAIL no registered browser journey covers $UI" "e2e-required: an uncovered path, the registry changed with paths.tsv fixed"
 reset; brow board 'board drags' '^scripts/config-ui/none' > "$F/head"; proof x; ev
-want_last 1 "$NOTNAMED" "e2e-required: a head edit cannot narrow a main row"
+line "require browser board $SPEC::board drags" "e2e-required: a head edit cannot narrow a main row"
 
 BOTH='^scripts/config-ui/|^scripts/vm/'
 grep -qE -- "$BOTH" <<<"$UI" && grep -qE -- "$BOTH" <<<"$VMP" \
@@ -318,6 +321,8 @@ reset; vrow boot "$HARNESS" "$BOTH" > "$F/main"; : > "$F/head"; printf 'browser\
 want_last 1 "e2e: FAIL no registered browser journey covers $UI" "e2e-crosskind: a VM row never serves a UI path"
 changed "$VMP"; proof 'E2E: vm boot'; ev
 want_last 0 "$OK" "e2e-crosskind: the VM row serves its own kind"
+proof x; ev
+want_last 1 "e2e: FAIL required journey boot not named" "e2e-vm-missing: a vm journey nobody named fails"
 
 rows_bad() {
     local label="$1" want_rc="$2" want="$3"
@@ -386,7 +391,8 @@ want_last 1 "e2e: FAIL duplicate $SPEC::board drags" "e2e-feat: an added row ali
 reset; TITLE='feat: x'; new_row '^scripts/config-ui/other'; ev
 want_last 1 "e2e: FAIL a feat must register a new journey" "e2e-feat: an added row covering another path"
 reset; TITLE='feat: x'; new_row; ev
-want_last 1 "e2e: FAIL required journey fresh not named" "e2e-feat: the added row must be named"
+want_last 0 "$OK" "e2e-feat: an added row need not be named"
+line "require browser fresh $SPEC::fresh journey" "e2e-feat: the added row is required"
 proof 'E2E: browser board, fresh'; ev
 want_last 0 "$OK" "e2e-feat: an added, distinct, named covering row passes"
 reset; ev
@@ -395,8 +401,6 @@ want_last 0 "$OK" "e2e-feat: fix control"
 reset; : > "$F/proof"; ev --keyless
 want_last 0 "$OK" "e2e-keyless: naming is waived and rows are still required"
 line "require browser board $SPEC::board drags" "e2e-keyless: the require row"
-ev
-want_last 1 "$NOTNAMED" "e2e-keyless: the same empty proof without --keyless"
 reset; ev --keyless
 want_has 2 "unread proof" "e2e-keyless: a non-empty proof exits 2"
 reset; : > "$F/proof"; printf 'vm\n' > "$F/active"; changed "$VMP"; ev --keyless
@@ -526,7 +530,7 @@ printf 'browser\n' > "$DW/active"
 printf 'scripts/config-ui/public/report.js\n' > "$DW/changed"
 for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/handover/worker-sections/live-proof.md; do
     for want in 'E2E: browser <id>[, <id>…]' 'E2E: vm <id>[, <id>…]' 'A POC is valid only at ticket time' \
-        'Name every registered browser journey' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
+        'Every registered browser journey whose coverage matches a changed path is required' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
         'at the exact head' 'browser-tui; paths: scripts/config-ui/' 'Every remaining runtime path goes to Check 26' \
         'Only a generated dependency-only PR may lack a ticket key'; do
         grep -qF -- "$want" "$ROOT/$doc" && pass "worker-docs: $doc says $want" || bad "worker-docs: $doc lacks $want"

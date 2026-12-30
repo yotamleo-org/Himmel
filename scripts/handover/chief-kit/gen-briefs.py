@@ -13,10 +13,8 @@ session-scratchpad generators.
 workers.json is a list of objects. Required keys per worker: label (N<k>), keys
 (ticket keys, first is the doc's), slug, branch (type/slug), title, desc, why,
 prior, scope, scope_short, commit (prior is optional for a worker whose inherited mode is resume: the brief then reads
-`none found (<the search query>)`). Optional: search_query and search_symbol (the notes query and the graph
-symbol the brief's search directive names for the worker to run; defaults: the title, and the first Writes path;
-a leg whose Writes is `none named` and sets no search_symbol gets no graph lookup, and neither does a leg in an
-adopted repo, which also gets no jira-himmel search),
+`none found (<the search query>)`). Optional: search_query (the notes query the brief's search directive names
+for the worker to run; default: the title; a leg in an adopted repo gets no jira-himmel search),
 writes (a string copied from the ticket's Writes text;
 ONLY this field supplies the brief's Writes paths, never scope or prior. An absolute path under --handover-root (a bucket file)
 stays on the line; any other absolute path is dropped. Missing or empty writes gives
@@ -347,15 +345,11 @@ def load_trust_res():
 SEARCH_BAD_RE = re.compile(r'["`<>\\$!\r\n]')
 
 
-def search_fields(worker):
+def search_query(worker):
     q = worker.get('search_query')
     if q is None:
         q = ' '.join(SEARCH_BAD_RE.sub(' ', worker['title']).split())
-    s = worker.get('search_symbol')
-    if s is None:
-        first = (str(worker.get('writes') or '').split() or [worker['scope_short']])[0].strip('`,')
-        s = None if worker.get('writes') and first.lower() == 'none' else ' '.join(SEARCH_BAD_RE.sub(' ', first).split())
-    return q, (s or None)
+    return q
 
 
 SEARCHING = ('Batch independent searches and reads into one response. '
@@ -364,9 +358,9 @@ SEARCHING = ('Batch independent searches and reads into one response. '
 
 def search_directive(worker, ctx):
     if ctx.get('salus') or (worker.get('wt') and salus_marked(worker['wt'])):
-        return ('This repo is salus-marked (PHI): no notes search and no graph lookup, because a query would send text off this machine. '
+        return ('This repo is salus-marked (PHI): no notes search, because a query would send text off this machine. '
                 'Your Results carry a `graph-qmd: n/a, salus-marked repo` bullet saying so.')
-    q, s = search_fields(worker)
+    q = search_query(worker)
     qmd = shlex.quote(ctx['kit'] + '/scripts/lib/qmd-bounded.sh')
     notes = '`bash %s query -c luna "%s"` (specs, audits and decisions' % (qmd, q)
     if ctx['adapter']:
@@ -374,14 +368,9 @@ def search_directive(worker, ctx):
     else:
         notes = '`bash %s query -c jira-himmel "%s"` (tickets and PRs) and %s' % (qmd, q, notes)
     notes += ')'
-    if ctx['adapter'] or s is None:
-        why = 'an adopter repo has no himmel graph' if ctx['adapter'] else 'it names no code path to look up'
-        return ('Before you design, run %s, and cite what each returned, or write none found with the query you ran. %s'
-                'This leg has no graph lookup (%s). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
-                % (notes, SEARCHING, why))
-    return ('Before you design, run %s, and `bash scripts/graphify/worker-graph.sh explain "%s"`, and cite what each returned, or write none found with the query you ran. %s'
+    return ('Before you design, run %s, and cite what each returned, or write none found with the query you ran. %s'
             'Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, '
-            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, s, SEARCHING))
+            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, SEARCHING))
 
 
 TRUST_LINE = "If your diff touches a pattern in `scripts/ci/ci-trust-paths.txt`, say so in READY (trust-reviewed GO)."
@@ -633,7 +622,7 @@ def validate(worker, i, repo):
         worker.setdefault('commit', PROOF_COMMIT)
         worker.setdefault('live_test', {'none': PROOF_LIVE_TEST})
     if resume and not worker.get('prior'):
-        worker['prior'] = 'none found (%s)' % ' '.join(search_fields(worker)[0].replace('(', ' ').replace(')', ' ').split())
+        worker['prior'] = 'none found (%s)' % ' '.join(search_query(worker).replace('(', ' ').replace(')', ' ').split())
     if not re.fullmatch(r'N[0-9]{1,5}', worker['label']):
         die('worker #%d: label %r is not N<k> with 1-5 digits (the vault token grammar)' % (i, worker['label']))
     if not isinstance(worker['keys'], list) or not all(re.match(r'^[A-Z]+-\d+$', k) for k in worker['keys']):
@@ -702,10 +691,11 @@ def validate(worker, i, repo):
             die('worker %s: %s names a dropped platform (%r); Windows and WSL are dropped, so only a removal worker may touch them (platform_removal true plus a remove/drop/delete/retire/sweep/clean title)' % (worker['label'], k, m.group(0)))
     if re.search(r'<[^<>\s]+>', worker['prior']) or worker['prior'].strip().lower().rstrip('.') == 'none':
         die('worker %s: prior art must be filled (a bare none or a <placeholder> fails brief-lint)' % worker['label'])
-    for k in ('search_query', 'search_symbol'):
-        if k in worker and (not isinstance(worker[k], str) or not worker[k].strip() or SEARCH_BAD_RE.search(worker[k])):
-            die('worker %s: %s must be a non-blank one-line string with no quote, backtick, backslash, dollar sign, exclamation mark or angle bracket (it is pasted inside double quotes into the search directive)' % (worker['label'], k))
-    if not search_fields(worker)[0]:
+    if 'search_query' in worker:
+        q = worker['search_query']
+        if not isinstance(q, str) or not q.strip() or SEARCH_BAD_RE.search(q):
+            die('worker %s: search_query must be a non-blank one-line string with no quote, backtick, backslash, dollar sign, exclamation mark or angle bracket (it is pasted inside double quotes into the search directive)' % worker['label'])
+    if not search_query(worker):
         die('worker %s: the search query is empty; set search_query' % worker['label'])
     if 'grants' in worker:
         validate_grants(worker, repo)
@@ -2668,7 +2658,7 @@ template_version: 3
 > 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
 > 2. Do exactly what the ticket asks, smallest correct change. RED first: a failing test row reproducing the defect, shown failing before the fix: run it as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` with nothing appended (no `>`, `2>&1`, `| tail`, `; echo rc`) and Read the log path its ERR line prints. {extra}{envline}
 > 2a. A new test suite needs no row in scripts/ci/suite-tiers.tsv or scripts/ci/suite-durations.tsv, so add none: with no row it runs in CI as tier pr.
-> 3. Impacted suites: `scripts/cr/impacted-suites.sh` over your diff, a verdict per suite, by the rule in `scripts/cr/pr-check-ref/33-step3-impacted.md`. Run locally the RED rows of the item you build, the suites you changed or added, and every suite `--check` refuses `= CI` for, plus any `Local suites:` line of this brief (copy it into the PR body); a VM-only check goes through the VM queue; write `SUITE <p> = CI` for every other impacted suite you did not change and `--check` accepts (ready-check item 19 reads CI's proof at your head); never run run-shell-tests.sh full or sharded locally.
+> 3. Impacted suites: `scripts/cr/impacted-suites.sh` over your diff, a verdict per suite, by the rule in `scripts/cr/pr-check-ref/33-step3-impacted.md`. Run locally the RED rows of the item you build, the suites you changed or added, and every suite `--check` refuses `= CI` for, plus any `Local suites:` line of this brief (copy it into the PR body); a VM-only check goes through the VM queue; write `SUITE <p> = CI` for every other impacted suite you did not change and `--check` accepts (GitHub's checks at your head are the proof); never run run-shell-tests.sh full or sharded locally.
 > 4. Ship: commit `{commit}`; FIRST-commit trailers `Platforms tested: linux` (shell/script diffs), `Security reviewed: manual — <what you checked>` (non-docs code); `## Ticket coverage` in the PR body (`ready-check.sh --only 7 <pr>`); {shipct}. /pr-check (≤3 rounds; the moment you mark a finding agreed or fixed, write its `SWEEP [<id>@<head>] class=… :: sites=…` line (a one-site finding: `:: single-site search=git grep …`) with `bash scripts/cr/write-verdicts.sh sweep --branch <b> --from-file <f>`, else `clear-review-marker.sh` refuses with exit 14), before the push run `bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>` (title and body saved outside the worktree) until it passes: its prepublish certificate is what lets you push and open the PR, and a later commit needs a fresh check; then push, open the PR, CI green, `ready-check.sh <pr> <full-head>`, then write the `READY <pr> <full-40-hex-head> GREEN` bullet with `append-results.sh` (a bullet only, never a message, as the preface says: the chief's waiter wakes the chief on it and shows it the bullet's text). {judge} {shipmerge} `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`.
 > 5. CI: a shell-unit shard dying with exit 124 in apt-get before any suite ran is a known mirror flake; you may `gh run rerun <id> --failed` once per run and report it.
 """, """

@@ -564,13 +564,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     **A READY wakes you once, already checked**. Started with
     `--workers-from` and the `auto_go` flag off, a worker whose newest marker bullet
     is `READY <pr> <head40> GREEN` wakes you with one line:
-    `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL> disposition=<ok|open:<n>|STALLED> out=<file>`,
+    `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> disposition=<ok|open:<n>|STALLED> out=<file>`,
     plus the tick line. Before waking, the waiter ran `ready-check.sh <pr> <head>`
     (bounded at 165 s: the waiter gives it a limit of 150 s, and 15 s more), one bounded
     `gh pr checks` read (a failed read is `PENDING`, never `GREEN`; a rate-limit
     refusal is `PAUSED`: ready-check already judged CI) and `cr-disposition.sh check
-    <pr> <head>` (read only; `open:?` = it could not evaluate); `coverage=` is
-    ready-check's item 7. The line may end in `after-quota=<gate>` (below), so read
+    <pr> <head>` (read only; `open:?` = it could not evaluate).
+    The line may end in `after-quota=<gate>` (below), so read
     `out=` as a field, not as the last word.
 
     **At quota out a READY stays unspent.** A READY whose checks cannot read wakes

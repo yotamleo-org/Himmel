@@ -241,7 +241,7 @@
 #   WAKE ready-mismatch <value>  the tick's ready-mismatch= carries ALERT: on entering ALERT and
 #                               when its flagged or NO-GO count rises (<inbox>.wait.readymismatch keeps
 #                               `<flagged> <nogo>`, removed when ALERT leaves). The tick line follows.
-#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL>
+#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED>
 #        disposition=<ok|open:<n>|STALLED> out=<file> [after-quota=<caller>]
 #   WAKE ready <pr> <head40> ready-check=STALLED out=<file> [after-quota=<caller>]
 #                               with --workers-from and the auto_go flag off
@@ -255,7 +255,7 @@
 #                               rate-limit refusal PAUSED) and `timeout -k 5 <CHIEF_WAIT_DISPOSITION_TIMEOUT,
 #                               default 90> cr-disposition.sh check <pr> <head> --trust-path
 #                               <ready-check's TRUST-PATH>` (read only; open:? = it could not
-#                               evaluate). coverage= is ready-check's item 7. At quota out the READY
+#                               evaluate). At quota out the READY
 #                               is not spent: a head with a rate-limit marker (see quota-back below)
 #                               runs no check; when every GraphQL route of quota.tsv reads 0 or refused
 #                               the waiter marks the head itself (caller=chief-wait) and runs none; when
@@ -3433,7 +3433,7 @@ stall_clear() {
     [ "$(_ghq_field "$quota_blocked/$1.$2" reason)" != stall ] || rm -f "$quota_blocked/$1.$2"
 }
 ready_wake() {
-    local label ldoc bullet rb pr head rc_out rc trust ci disp drc cov rck dsp outf word aq rcd ci_t disp_t
+    local label ldoc bullet rb pr head rc_out rc trust ci disp drc rck dsp outf word aq rcd ci_t disp_t
     ready_fold=""
     [ -n "$legs_from" ] || return 1
     if auto_go_on; then
@@ -3473,7 +3473,6 @@ ready_wake() {
             return 0
         fi
         if [ "$rc" -eq 0 ]; then rck=PASS; else rck=FAIL; fi
-        if printf '%s\n' "$rc_out" | grep -q '^\[PASS\] 7\.'; then cov=PASS; else cov=FAIL; fi
         if printf '%s\n' "$rc_out" | grep -qx 'TRUST-PATH: yes'; then trust=yes; else trust=no; fi
         heartbeat sampling
         ci="$(ready_ci "$pr" "$head" "$ci_t")"
@@ -3497,7 +3496,7 @@ ready_wake() {
         printf '%s %s\n' "$pr" "$head" >> "$ready_woke_file"
         stall_clear "$pr" "$head"
         ready_hint_drop "$pr" "$head"
-        printf 'WAKE ready %s %s ready-check=%s ci=%s coverage=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$cov" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
+        printf 'WAKE ready %s %s ready-check=%s ci=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
         return 0
     done <<EOF
 $(jq -r "$JQ_WR"'W[]? | [.label, .doc] | @tsv' "$legs_from")
