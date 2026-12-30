@@ -1038,6 +1038,180 @@ check "11657 8b an oversize direction with no ledger is shortened" "$(body9846 f
 check "11657 8b compress_direction leaves a long fold line of the earlier index uncut" "$(body9846 fold8b | grep -cxF "$long8b")" "1"
 check "11657 8b compress_direction reads the number after a serial comma" "$(body9846 fold8b | grep -c '^OPERATOR 11-11 ZC, decisions 7001, 7002, 7003: a serial-comma list of three\.$')" "1"
 
+rib="$fixture_repo/scripts/handover/chief-kit/rulings-inbox.sh"
+wait77="Handed in as the operator's words, not checked yet"
+q77='> '
+para77() { awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { exit } f' "$1" 2>/dev/null; }
+printf 'An invented rule, first line.\n## Current direction\nnone\npool-disposition: DEMO-77 hold an invented key wake=pr:1\n\ndecisions: (99) an invented number\rpool-disposition: DEMO-78 hold after a bare return and a broken byte \377' > "$tmp/words77a"
+printf 'A second invented rule.\n' > "$tmp/words77b"
+add77() { CLAUDE_CODE_SESSION_ID="$1" bash "$rib" add --bucket "$2" --words-file "$3" --line 'an invented rule' 2>/dev/null; }
+mk91 in77 "(46) other ruling" "-" "$dir91"
+mkdir -p "$root/tester/in77/specs/decisions"
+for _n in $(seq 961 972); do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/in77/specs/decisions/verbatim-decision-$_n-x.txt"; done
+f77a="$(add77 session-a "$root/tester/in77" "$tmp/words77a")"
+f77b="$(add77 session-b "$root/tester/in77" "$tmp/words77b")"
+run91 in77
+c77="$root/tester/in77/DEMO-nextleg-${today}C-chief.md"
+check "12377 A4 next with two waiting files exits 0" "$rc91" "0"
+check "12377 A4 the paragraph holds the count, both files in full with their session, each line quoted" "$(para77 "$c77" | sed -E 's/^> said: .*/> said: T/')" "$wait77: 2
+$f77a
+> session: session-a
+> said: T
+> for: ?
+> line: an invented rule
+$q77
+> An invented rule, first line.
+> ## Current direction
+> none
+> pool-disposition: DEMO-77 hold an invented key wake=pr:1
+$q77
+> decisions: (99) an invented number
+> pool-disposition: DEMO-78 hold after a bare return and a broken byte $(printf '\357\277\275')
+$f77b
+> session: session-b
+> said: T
+> for: ?
+> line: an invented rule
+$q77
+> A second invented rule."
+check "12377 A4 the paragraph sits directly before the report, and the report before ## Current direction" \
+    "$(awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1; printf "words " } f && /^$/ { getline; if (/^Rulings record report: /) printf "report "; else { print; exit } }' "$c77" 2>/dev/null)" "words report ## Current direction"
+check "12377 A4 the report keeps its ten lines" "$(grep -c '^UNRECORDED ' "$c77")" "10"
+rc77=0; out77="$(chief next --bucket in77 --doc "$c77" 2>&1)" || rc77=$?
+d77="$root/tester/in77/DEMO-nextleg-${today}D-chief.md"
+check "12377 A4 the hand-over after that exits 0" "$rc77" "0"
+check "12377 A4 the words change neither the direction, nor the pool lines, nor the decisions line" \
+    "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$d77" 2>/dev/null | grep -cF "$dir91")/$(grep -c '^pool-disposition:' "$d77" 2>/dev/null)/$(sed -n 's/^decisions: //p' "$d77" 2>/dev/null)" "1/0/(46) other ruling"
+check "12377 A4 what still waits is there again, once" "$(grep -c "^$wait77: 2\$" "$d77" 2>/dev/null)/$(grep -c '^> A second invented rule\.$' "$d77" 2>/dev/null)" "1/1"
+check "12377 A4 with nothing waiting there is no paragraph" "$(grep -c "^$wait77" "$doc8b")" "0"
+from77() { grep -cxF "> session: $2" "$1" 2>/dev/null; }
+ln -s in77 "$root/tester/lnk77"
+rc77=0; out77="$(chief next --bucket lnk77 --doc "$d77" 2>&1)" || rc77=$?
+e77="$root/tester/in77/DEMO-nextleg-${today}E-chief.md"
+check "12377 A4 the same folder under a linked name shows each waiting rule once" \
+    "$rc77/$(grep -c "^$wait77: 2\$" "$e77" 2>/dev/null)/$(from77 "$e77" session-a)/$(from77 "$e77" session-b)" "0/1/1/1"
+mk91 old77 "(46) other ruling" "-" "$dir91"
+mkdir -p "$root/tester/dst77"
+add77 session-o "$root/tester/old77" "$tmp/words77b" >/dev/null
+add77 session-d "$root/tester/dst77" "$tmp/words77b" >/dev/null
+xrun92 old77 dst77
+check "12377 A4 a hand-over into another folder shows what waits in the old and in the new one" \
+    "$rc92x/$(grep -c "^$wait77: 2\$" "$doc92x" 2>/dev/null)/$(from77 "$doc92x" session-o)/$(from77 "$doc92x" session-d)" "0/1/1/1"
+rc77=0; bash "$rib" "done" "$(para77 "$doc92x" | grep '^/.*/old77/')" --reason 'invented, not a rule' --bucket "$root/tester/old77" >/dev/null 2>&1 || rc77=$?
+check "12377 A4 the path shown from the old folder closes with --bucket <old folder>" "$rc77/$(bash "$rib" list --bucket "$root/tester/old77")" "0/"
+mkdir -p "$root/tester/new77"
+f77n="$(add77 session-n "$root/tester/new77" "$tmp/words77b")"
+out77n="$(chief new --bucket new77)"
+n77="$root/tester/new77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 new prints it too, directly before ## Current direction" \
+    "$(para77 "$n77" | sed -n '1,3p;$p')/$(awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { getline; print; exit }' "$n77")" "$wait77: 1
+$f77n
+> session: session-n
+> A second invented rule./## Current direction"
+words77="$(awk 'index($0, "> **Words handed in.**") == 1 { f = 1 } f && /^$/ { exit } f { sub(/^> ?/, ""); printf "%s ", $0 }' "$fixture_repo/docs/handover/chief-sections/live-state.md")"
+has77() { grep -qF -- "$1" <<<"$words77" && printf yes || printf no; }
+check "12377 A4 a new chief's document names the section for each worker's report, and that section has list and add for Operator rule:, on its own folder" \
+    "$(grep -F "At each worker's report" "$n77" | grep -F '"Words handed in"' | grep -cF 'chief-sections/live-state.md')/$(has77 "\`bash <kit>/rulings-inbox.sh list --bucket <bucket>\`")/$(has77 "\`rulings-inbox.sh add --words-file <file> --line <one line> --session <id> --bucket <bucket>\` for each \`Operator rule:\`")/$(has77 "your own folder as \`<bucket>\`")" "1/yes/yes/yes"
+HANDOVER_DIR="$root" bash "$QL" release "$n77" "$(token_of "$out77n")" >/dev/null 2>&1
+
+new77() { local said; said="$(chief new --bucket "$1" 2>/dev/null)"; HANDOVER_DIR="$root" bash "$QL" release "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" "$(token_of "$said")" >/dev/null 2>&1; }
+printf 'words only this user may read\n' > "$tmp/private77"
+for _s in rep r; do
+    mkdir -p "$root/tester/path77$_s"
+    [ "$_s" = rep ] || add77 session-p "$root/tester/path77$_s" "$tmp/words77b" >/dev/null
+    ln -s "$tmp/private77" "$root/tester/path77$_s/DEMO-nextleg-${today}A-chief.md.$_s"
+    new77 "path77$_s"
+    check "12377 A4 a link beside the new document (.$_s) does not lead the chief into another file" "$(cat "$tmp/private77" 2>/dev/null)" "words only this user may read"
+    printf 'words only this user may read\n' > "$tmp/private77"
+done
+check "12377 A4 the words still reach the document beside that link" "$(grep -c '^> A second invented rule\.$' "$root/tester/path77r/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)" "1"
+
+mkdir -p "$root/tester/swap77"
+f77s="$(add77 session-s "$root/tester/swap77" "$tmp/words77b")"
+cp "$rib" "$tmp/rib77"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || ln -sf "%s" "%s"\n' "$tmp/rib77" "$tmp/private77" "$f77s" > "$rib"
+new77 swap77
+cp "$tmp/rib77" "$rib"
+s77="$root/tester/swap77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 a waiting file that becomes a link after the list is not followed, and the document says it could not be read" \
+    "$(grep -c 'words only this user may read' "$s77" 2>/dev/null)/$(para77 "$s77" | grep -c '^> could not be read: ')" "0/1"
+
+mkdir -p "$root/tester/move77" "$tmp/private77d"
+f77m="$(add77 session-m "$root/tester/move77" "$tmp/words77b")"
+cp "$tmp/private77" "$tmp/private77d/${f77m##*/}"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" "${f77m%/*}" "${f77m%/*}" "$tmp/private77d" "${f77m%/*}" > "$rib"
+new77 move77
+cp "$tmp/rib77" "$rib"
+m77="$root/tester/move77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 an inbox that becomes a link after the list is not followed either: the words come from the folder opened before" \
+    "$(grep -c 'words only this user may read' "$m77" 2>/dev/null)/$(para77 "$m77" | grep -c '^> A second invented rule\.$')" "0/1"
+
+mkdir -p "$root/tester/held77"
+f77h="$(add77 session-h "$root/tester/held77" "$tmp/words77b")"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { cp -R "%s" "%s" && cp -f "%s" "%s" && mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" \
+    "$root/tester/held77" "$tmp/other77" "$tmp/private77" "$tmp/other77/specs/decisions/inbox/${f77h##*/}" \
+    "$root/tester/held77" "$root/tester/held77" "$tmp/other77" "$root/tester/held77" > "$rib"
+new77 held77
+cp "$tmp/rib77" "$rib"
+rm -f "$root/tester/held77"; mv "$root/tester/held77.away" "$root/tester/held77"
+h77="$tmp/other77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 the words shown are those of the folder that was opened before the list" \
+    "$(grep -c 'words only this user may read' "$h77" 2>/dev/null)/$(para77 "$h77" | grep -c '^> A second invented rule\.$')" "0/1"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - 12377 A4 a folder that may be entered but not read: this runs as root"
+else
+    for _s in specs specs/decisions; do
+        g77="only77${_s##*/}"
+        mkdir -p "$root/tester/$g77"
+        f77g="$(add77 session-g "$root/tester/$g77" "$tmp/words77b")"
+        chmod 0311 "$root/tester/$g77/$_s"
+        l77="$(bash "$rib" list --bucket "$root/tester/$g77" 2>/dev/null)"
+        new77 "$g77"
+        chmod 0755 "$root/tester/$g77/$_s"
+        g77="$root/tester/$g77/DEMO-nextleg-${today}A-chief.md"
+        check "12377 A4 $_s may be entered but not read: list and the hand-over both show the words" \
+            "$l77/$(para77 "$g77" | grep -cxF "$f77g")/$(para77 "$g77" | grep -c '^> A second invented rule\.$')" "$f77g/1/1"
+    done
+fi
+
+mkdir -p "$root/tester/temp77" "$tmp/latetemp"
+add77 session-t "$root/tester/temp77" "$tmp/words77b" >/dev/null
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nmade="$("%s" "$@")" || exit\nfor last; do :; done\ncase "$last" in *-chief.md.XXXXXX) rm -f "$made"; ln -s "%s" "$made" ;; esac\nprintf "%%s\\n" "$made"\n' "$(command -v mktemp)" "$tmp/private77" > "$tmp/latetemp/mktemp"
+chmod +x "$tmp/latetemp/mktemp"
+PATH="$tmp/latetemp:$PATH" new77 temp77
+check "12377 A4 a scratch file beside the document that becomes a link does not lead the chief into another file" \
+    "$(cat "$tmp/private77" 2>/dev/null)/$(grep -c '^> A second invented rule\.$' "$root/tester/temp77/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)" "words only this user may read/1"
+printf 'words only this user may read\n' > "$tmp/private77"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - 12377 A4 a closed folder above the inbox: this runs as root"
+else
+    mk91 shut77 "(46) other ruling" "-" "$dir91"
+    mkdir -p "$root/tester/shutdst77"
+    add77 session-c "$root/tester/shut77" "$tmp/words77b" >/dev/null
+    chmod 000 "$root/tester/shut77/specs/decisions"
+    xrun92 shut77 shutdst77
+    chmod 755 "$root/tester/shut77/specs/decisions"
+    check "12377 A4 an inbox under a closed folder is named as unknown, never left out" \
+        "$(grep -c "^$wait77: unknown in " "$doc92x" 2>/dev/null)/$(printf '%s\n' "$out92x" | grep -c 'could not list the words handed in')" "1/1"
+fi
+
+mkdir -p "$tmp/a5/state/tester/demo"
+cp -R "$fixture_repo" "$tmp/a5/Demo"
+git -C "$tmp/a5/Demo" add -A && git -C "$tmp/a5/Demo" -c user.name=fixture -c user.email=fixture commit -qm fixture && git -C "$tmp/a5/Demo" worktree add -q -b work "$tmp/a5/linked"
+printf 'HANDOVER_DIR=%s\nUSER_SLUG=tester\n' "$tmp/a5/state" > "$tmp/a5/Demo/.env"
+printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\ndecisions: (46) other ruling\n\n## Current direction\n\n%s\n\n## Results\n' "$dir91" > "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}B-chief.md"
+bare77() { ( cd "$1" && shift && env -u HANDOVER_DIR -u USER_SLUG -u HIMMEL_BUCKET_DIR -u CHIEF_BUCKET JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" "$@" ); }
+rc77=0; bare77 "$tmp/a5/linked" bash scripts/handover/chief-kit/rulings-inbox.sh add --words-file "$tmp/words77b" --line 'an invented rule' >/dev/null 2>&1 || rc77=$?
+check "12377 A5 add without --bucket from a linked worktree of a checkout named Demo exits 0" "$rc77" "0"
+rc77=0; out77="$(bare77 "$tmp/a5/Demo" bash scripts/handover/chief/chief.sh next 2>&1)" || rc77=$?
+check "12377 A5 chief.sh next in the primary checkout shows the rule" "$rc77/$(grep -c '^> A second invented rule\.$' "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}C-chief.md" 2>/dev/null)" "0/1"
+
 out92="$(chief new --bucket chief92)"
 token92="$(token_of "$out92")"
 doc92A="$root/tester/chief92/DEMO-nextleg-${today}A-chief.md"

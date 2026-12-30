@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --instance <p>] [--profile <p>]...
-# Platform: POSIX bash 3.2+, jq, git.
+# Usage: codex-profiles.sh [--dry-run | --apply | --remove | --check | --smoke | --list | --purposes | --instance <p>] [--profile <p>]...
+# Platform: POSIX bash 3.2+, jq, git, Python 3 with tomllib or tomli.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -17,23 +17,24 @@ AGY="${T3_CP_AGY_PROFILES:-$REPO_ROOT/scripts/t3/antigravity-profiles.sh}"
 PROFILE_ROOT="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
 BASE_HOME="${CODEX_HOME:-$HOME/.codex}"
 T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
-BASE_LINKS="config.toml hooks.json plugins rules AGENTS.md"
+CONFIG="$HERE/profile-config.py"
 SKILL_DIFF_SKIP=(-x .in_use)
 die() { echo "codex-profiles: $2" >&2; exit "$1"; }
 
 MODE=""
 SELECTED=""
+PROFILE_OPTION=no
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--smoke|--list|--purposes)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --smoke, --list, --purposes, --instance"
+        --dry-run|--apply|--remove|--check|--smoke|--list|--purposes)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --remove, --check, --smoke, --list, --purposes, --instance"
             MODE="${1#--}"; shift ;;
         --instance)
-            [ -z "$MODE" ] || [ "$MODE" = instance ] || die 2 "only one of --dry-run, --apply, --check, --smoke, --list, --instance"
+            [ -z "$MODE" ] || [ "$MODE" = instance ] || die 2 "only one of --dry-run, --apply, --remove, --check, --smoke, --list, --instance"
             [ $# -ge 2 ] || die 2 "--instance needs a profile name"
             MODE=instance; SELECTED="$SELECTED $2"; shift 2 ;;
-        --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --purposes | --instance <p>] [--profile <name>]... (got '$1')" ;;
+        --profile) PROFILE_OPTION=yes; [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
+        *) die 2 "usage: codex-profiles.sh [--dry-run | --apply | --remove | --check | --smoke | --list | --purposes | --instance <p>] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
@@ -89,38 +90,69 @@ SELECTED="$(printf '%s\n' "$SELECTED" | tr ' ' '\n' | awk 'NF && !seen[$0]++')"
 for p in $SELECTED; do
     printf '%s\n' "$ALL" | grep -qxF -- "$p" || die 2 "no profile '$p' in $REGISTRY"
 done
-case "$PROFILE_ROOT" in
-    /*) ;;
-    *) die 2 "HIMMEL_CODEX_PROFILE_ROOT must be an absolute path: $PROFILE_ROOT" ;;
-esac
-SQ="'"; BS="$(printf '\134')"
-case "$PROFILE_ROOT" in
-    *[[:space:]]*|*'|'*|*'&'*|*"$BS"*|*"$SQ"*|*'"'*) die 2 "the profile root may not hold a space or any of | & \\ ' \": $PROFILE_ROOT" ;;
-esac
-PROFILE_ROOT="${PROFILE_ROOT%/}"
-
+BASE_HOME="$(python3 -I -c '
+import os, sys
+path = os.path.join(*sys.argv[1:])
+while path != "/" and path.endswith(("/", "/.")):
+    path = path[:-1]
+parent, name = os.path.split(path)
+if name == "..":
+    parent, name = path, ""
+known = parent
+while not os.path.lexists(known):
+    known = os.path.dirname(known)
+if not os.path.exists(known) or ".." in parent[len(known):].split("/"):
+    sys.exit(f"codex-profiles: {path} leads through a folder that does not exist")
+print("/" + os.path.join(os.path.realpath(parent), name).strip("/"))
+' "$PWD" "$BASE_HOME")" || die 2 "cannot resolve CODEX_HOME"
+SHARED="${BASE_HOME%/}/skills/himmel-roles"
+export CODEX_HOME="$BASE_HOME"
 launch_args() {
-    local ro='[]'
+    local role="$1" ro='[]'
     jq -e --arg p "$1" '.profiles[$p].sandbox == "read-only"' "$REGISTRY" >/dev/null 2>&1 && ro='[["-c", "sandbox_mode=\"read-only\""]]'
-    jq -r --argjson ro "$ro" --arg p "$1" --arg q "'" --arg repo "$REPO_ROOT" '.profiles[$p] |= walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end) | $ro + ((.profiles[$p].mcpServers // {}) | to_entries | map(
+    jq -r --slurpfile folders "$WORK/role-$role/folders.json" --arg root "$SHARED" --argjson ro "$ro" --arg p "$1" --arg q "'" --arg repo "$REPO_ROOT" '.profiles[$p] |= walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end) | (if ($folders[0] | length) == 0 then [] else
+          [["-c", ("skills.config=[" + ($folders[0] | map(
+             "{path=" + (($root + "/" + . + "/SKILL.md") | tojson | gsub($q; "\\u0027")) + ",enabled=true}") | join(",")) + "]")]] end)
+        + ((.profiles[$p].mcpServers // {}) | to_entries | map(
         if .value | has("url") then ["-c", ("mcp_servers." + .key + ".url=" + (.value.url | tojson))]
         else ["-c", ("mcp_servers." + .key + ".command=" + (.value.command | tojson))]
             + (if ((.value.args // []) | length) > 0 then ["-c", ("mcp_servers." + .key + ".args=" + (.value.args | tojson))] else [] end) end))
-        | flatten | map(if . == "-c" then . else $q + . + $q end) | join(" ")' "$REGISTRY"
+        | . + $ro | flatten | map(if . == "-c" then . else $q + . + $q end) | join(" ")' "$REGISTRY"
 }
-
-shadow_home() { printf '%s/userdata/providers/codex/codex_%s/shadow' "$T3_HOME" "$1"; }
-
-if [ "$MODE" = instance ]; then
-    p="${SELECTED# }"
-    jq -nc --arg h "$PROFILE_ROOT/$p" --arg s "$(shadow_home "$p")" --arg a "$(launch_args "$p")" '{homePath: $h, shadowHomePath: $s, launchArgs: $a}'
-    exit 0
-fi
 
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || die 2 "cannot load prim.sh"
 WORK="$(tmpdir)" || die 2 "cannot create a scratch dir"
+WORK="$(cd "$WORK" && pwd -P)" || die 2 "cannot resolve the scratch dir"
 trap 'rm -rf "$WORK"' EXIT
+
+config() { python3 -I "$CONFIG" "$@"; }
+if [ "$MODE" = apply ] || [ "$MODE" = remove ]; then
+    config check-home "$BASE_HOME" "$PROFILE_ROOT" "$T3_HOME" || exit 2
+fi
+
+if [ "$MODE" = remove ]; then
+    [ "$SELECTED" = "$ALL" ] && [ "$PROFILE_OPTION" = no ] || die 2 "--remove takes no --profile"
+    snapshot="$(config snapshot "$BASE_HOME")" || exit 2
+    printf '[]\n' > "$WORK/paths.json"
+    config remove "$BASE_HOME" "${snapshot#*:}" "$WORK/shared" "$WORK/paths.json" yes
+    exit "$?"
+fi
+
+stamp="" installed=""
+if [ "$MODE" != instance ]; then
+    if [ -e "$SHARED" ] || [ -L "$SHARED" ]; then installed=yes; fi
+    snapshot="$(config snapshot "$BASE_HOME" 2>"$WORK/config.err")" || {
+        cat "$WORK/config.err" >&2
+        if [ "$MODE" = check ] || [ "$MODE" = smoke ]; then
+            for p in $SELECTED; do echo "NOT OK codex_$p${installed:+; installed}; config.toml cannot be read"; done
+            exit 1
+        fi
+        exit 2
+    }
+    stamp="${snapshot#*:}"
+    if [ "${snapshot%%:*}" = 1 ]; then installed=yes; fi
+fi
 
 canon() {
     local p="$1" rest=""
@@ -197,9 +229,8 @@ fetch_command() {
 }
 
 prepare() {
-    local p="$1" from d n rpath name dir home out
-    out="$WORK/$p"
-    home="$PROFILE_ROOT/$p"
+    local p="$1" from d n rpath name dir out
+    out="$WORK/role-$p"
     mkdir -p "$out/skills"
     : > "$out/nolink"
     from="$(jq -r --arg p "$p" '.profiles[$p].fromAgy // empty' "$REGISTRY")"
@@ -234,7 +265,6 @@ prepare() {
         [ -n "$d" ] || continue
         fence_check "$d"
     done < "$out/pairs"  # read-sink-ok: scratch pairs file under $WORK
-    : > "$out/names"
     [ ! -s "$out/nofetch" ] || return 0
     while IFS="$(printf '\t')" read -r d n; do
         [ -n "$d" ] || continue
@@ -249,280 +279,263 @@ prepare() {
             echo "codex-profiles: REFUSED - the skill $d/$n holds a symlink; a copy would follow it out of the skill" >&2
             exit 3
         fi
-        rewrite_roots "$out/skills/$n" "$n" "$home"
-        printf '%s\n' "$n" >> "$out/names"
     done < "$out/pairs"  # read-sink-ok: scratch pairs file under $WORK
+    if ! find "$out/skills" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; > "$out/folders" ||
+        ! jq -Rs 'split("\n") | map(select(length > 0)) | sort' "$out/folders" > "$out/folders.json"; then
+        die 2 "profile '$p': cannot list staged skill folders"
+    fi
 }
 
 rewrite_roots() {
-    local dir="$1" name="$2" home="$3" f
+    local dir="$1" name="$2" f base target shared quote_roots=""
+    base="$(printf '%s' "$BASE_HOME" | sed 's/[\&|]/\\&/g')"
+    shared="$(printf '%s' "$SHARED" | sed 's/[\&|]/\\&/g')"
+    target="$shared/$name"
+    case "$BASE_HOME" in
+        *[!a-zA-Z0-9_./-]*) quote_roots='s@(^|[=[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
+    esac
     grep -rIl -e CLAUDE_PLUGIN_ROOT -e CLAUDE_SKILL_DIR "$dir" 2>/dev/null | while IFS= read -r f; do
-        sed -e "s|\${CLAUDE_PLUGIN_ROOT}|$home|g" -e "s|\$CLAUDE_PLUGIN_ROOT|$home|g" \
-            -e "s|\${CLAUDE_SKILL_DIR}|$home/skills/$name|g" -e "s|\$CLAUDE_SKILL_DIR|$home/skills/$name|g" "$f" > "$f.cp-new" \
-            && cat "$f.cp-new" > "$f"
-        rm -f "$f.cp-new"
+        sed -E -e "$quote_roots" "$f" > "$WORK/quoted" || exit 2
+        sed -e "s|\${CLAUDE_PLUGIN_ROOT}/skills/|$shared/|g" -e "s|\$CLAUDE_PLUGIN_ROOT/skills/|$shared/|g" \
+            -e "s|\"\${CLAUDE_PLUGIN_ROOT}\"/skills/|\"$shared\"/|g" -e "s|\"\$CLAUDE_PLUGIN_ROOT\"/skills/|\"$shared\"/|g" \
+            -e "s|\${CLAUDE_PLUGIN_ROOT}|$base|g" -e "s|\$CLAUDE_PLUGIN_ROOT|$base|g" \
+            -e "s|\${CLAUDE_SKILL_DIR}|$target|g" -e "s|\$CLAUDE_SKILL_DIR|$target|g" "$WORK/quoted" > "$WORK/rewritten" \
+            && cat "$WORK/rewritten" > "$f" || exit 2
     done
 }
 
-base_skill_entries() {
-    local e
-    for e in "$BASE_HOME"/skills/*; do
-        [ -e "$e" ] || continue
-        e="$(basename "$e")"
-        grep -qxF -- "$e" "$WORK/$1/names" && continue
-        printf '%s\n' "$e"
-    done
+merge_skills() {
+    local p="$1" out="$WORK/role-$1" n prior
+    jq -r '.[]' "$out/folders.json" > "$out/skill-names" || return 2
+    while IFS= read -r n; do
+        prior="$(jq -r --arg n "$n" '.[$n] // empty' "$WORK/owners.json")" || return 2
+        if [ -n "$prior" ]; then
+            if ! diff -rq "${SKILL_DIFF_SKIP[@]}" "$WORK/shared/$n" "$out/skills/$n" >/dev/null; then
+                die 2 "skill '$n' conflicts between profiles '$prior' and '$p'"
+            fi
+            continue
+        fi
+        mv "$out/skills/$n" "$WORK/shared/$n" || return 2
+        jq --arg n "$n" --arg role "$p" '.[$n] = $role' "$WORK/owners.json" > "$WORK/owners.next" \
+            && mv "$WORK/owners.next" "$WORK/owners.json" || return 2
+    done < "$out/skill-names"  # read-sink-ok: scratch names resolved for this role
 }
 
-why_not() {
-    local p="$1" home out why="" n e t l
-    home="$PROFILE_ROOT/$p"; out="$WORK/$p"
-    if [ -s "$out/nofetch" ]; then
-        printf '; pinned skill checkout not fetched (run: %s)' "$(fetch_command "$p")"
-        return 0
+show_status() {
+    local p="$1" old="$PROFILE_ROOT/$1" reason="${2-$why}"
+    if [ "$MODE" = check ] && { [ -d "$old" ] || [ -L "$old" ]; }; then
+        echo "codex-profiles: codex_$p has an old profile home at $old" >&2
     fi
-    if [ ! -d "$home" ] || [ -L "$home" ]; then printf '; home missing'; return 0; fi
-    if [ -s "$out/nolink" ]; then printf '; root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply --profile %s)' "$p"; return 0; fi
-    if [ ! -d "$home/skills" ] || [ -L "$home/skills" ]; then printf '; skills is not a real directory'; return 0; fi
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        if [ ! -d "$home/skills/$n" ] || [ -L "$home/skills/$n" ]; then why="$why; skill $n missing"
-        elif ! diff -rq "${SKILL_DIFF_SKIP[@]}" "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then why="$why; skill $n differs from what apply would write"; fi
-    done < "$out/names"  # read-sink-ok: scratch names file under $WORK
-    for e in "$home"/skills/*; do
-        [ -e "$e" ] || [ -L "$e" ] || continue
-        n="$(basename "$e")"
-        if [ -L "$e" ]; then
-            t="$BASE_HOME/skills/$n"
-            if [ "$(readlink "$e")" != "$t" ] || [ ! -e "$e" ] || grep -qxF -- "$n" "$out/names"; then why="$why; stale link skills/$n"; fi
-        elif ! grep -qxF -- "$n" "$out/names"; then why="$why; stale generated skill $n"; fi
-    done
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        case "$n" in .*) continue ;; esac
-        [ -L "$home/skills/$n" ] || why="$why; no link for the base skill $n"
-    done <<EOF
-$(base_skill_entries "$p")
-EOF
-    for l in $BASE_LINKS; do
-        if [ ! -e "$BASE_HOME/$l" ] && [ ! -L "$BASE_HOME/$l" ]; then
-            if [ -e "$home/$l" ] || [ -L "$home/$l" ]; then why="$why; $l is in the profile home but not in the base home"; fi
-            continue
-        fi
-        [ -L "$home/$l" ] && [ "$(readlink "$home/$l")" = "$BASE_HOME/$l" ] || why="$why; $l is not linked to the base home"
-    done
-    if [ -e "$home/auth.json" ] || [ -L "$home/auth.json" ]; then why="$why; auth.json in the profile home (delete it by hand; the T3 shadow home keeps the login)"; fi
-    printf '%s' "$why"
+    if [ -z "$reason" ]; then
+        echo "OK codex_$p"
+    else
+        echo "NOT OK codex_$p${installed:+; installed}; $reason"
+    fi
 }
 
-apply_profile() {
-    local p="$1" home out n e l t
-    home="$PROFILE_ROOT/$p"; out="$WORK/$p"
-    [ ! -s "$out/nofetch" ] || die 2 "profile '$p': a pinned skill checkout is not fetched; run: $(fetch_command "$p")"
-    [ ! -L "$PROFILE_ROOT" ] && [ ! -L "$home" ] && [ ! -L "$home/skills" ] || die 2 "$home or its skills dir is a symlink; refusing"
-    mkdir -p "$home/skills" || die 2 "cannot create $home"
-    chmod 700 "$home" || die 2 "cannot chmod $home"
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        if [ -d "$home/skills/$n" ] && [ ! -L "$home/skills/$n" ] && diff -rq "${SKILL_DIFF_SKIP[@]}" "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then
-            echo "UNCHANGED $home/skills/$n"
-            continue
-        fi
-        if [ -L "$home/skills/$n" ]; then rm -f "$home/skills/$n" || die 2 "cannot replace $home/skills/$n"
-        else rm -rf "${home:?}/skills/$n" || die 2 "cannot replace $home/skills/$n"; fi
-        cp -R "$out/skills/$n" "$home/skills/$n" || die 2 "cannot write $home/skills/$n"
-        echo "WROTE $home/skills/$n"
-    done < "$out/names"  # read-sink-ok: scratch names file under $WORK
-    for e in "$home"/skills/*; do
-        [ -e "$e" ] || [ -L "$e" ] || continue
-        n="$(basename "$e")"
-        if [ -L "$e" ]; then
-            t="$BASE_HOME/skills/$n"
-            if [ "$(readlink "$e")" != "$t" ] || [ ! -e "$e" ] || grep -qxF -- "$n" "$out/names"; then rm -f "$e" || die 2 "cannot remove $e"; echo "REMOVED link $e"; fi
-        elif ! grep -qxF -- "$n" "$out/names"; then
-            rm -rf "${e:?}" || die 2 "cannot remove $e"
-            echo "REMOVED $e"
-        fi
-    done
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        case "$n" in .*) continue ;; esac
-        [ -L "$home/skills/$n" ] && [ "$(readlink "$home/skills/$n")" = "$BASE_HOME/skills/$n" ] && continue
-        ln -s "$BASE_HOME/skills/$n" "$home/skills/$n" || die 2 "cannot link $home/skills/$n"
-        echo "LINKED $home/skills/$n"
-    done <<EOF
-$(base_skill_entries "$p")
-EOF
-    for l in $BASE_LINKS; do
-        if [ ! -e "$BASE_HOME/$l" ] && [ ! -L "$BASE_HOME/$l" ]; then
-            if [ -L "$home/$l" ]; then rm -f "$home/$l" || die 2 "cannot remove $home/$l"; echo "REMOVED link $home/$l"
-            elif [ -e "$home/$l" ]; then die 2 "$home/$l is in the profile home but not in the base home; remove it by hand"; fi
-            continue
-        fi
-        if [ -L "$home/$l" ] && [ "$(readlink "$home/$l")" = "$BASE_HOME/$l" ]; then continue; fi
-        if [ -e "$home/$l" ] || [ -L "$home/$l" ]; then
-            [ -L "$home/$l" ] || die 2 "$home/$l is a real file or directory; refusing to replace it with a link"
-            rm -f "$home/$l"
-        fi
-        ln -s "$BASE_HOME/$l" "$home/$l" || die 2 "cannot link $home/$l"
-        echo "LINKED $home/$l"
-    done
-}
-
-smoke_line() {
-    printf '%s %s: %s\n' "$1" "$2" "$3"
-    [ "$1" = PASS ] || SMOKE_RC=1
-}
-
-listed_name() {
-    local v
-    v="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^name:/ { v = substr($0, 6); gsub(/^[ \t"\047]+|[ \t"\047\r]+$/, "", v); print v; exit }' "$1/SKILL.md" 2>/dev/null)"
-    printf '%s' "${v:-$(basename "$1")}"
-}
-
-skill_list_text() {
-    jq -r '.. | strings' "$1" 2>/dev/null
-}
-
-run_codex_list() {
-    local chome="$1" cwd="$2" out="$3"
-    ( cd "$cwd" && CODEX_HOME="$chome" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90} codex debug prompt-input > "$out.json" 2> "$out.err" )
+instance_matches() {
+    local p="$1" args
+    args="$(launch_args "$p")" || return 2
+    jq -er --arg i "codex_$p" '
+        .providerInstances[$i] | select(.driver == "codex" and .enabled != false) |
+        .config | objects | select(.enabled != false and
+        ([.homePath, .shadowHomePath] | any(type == "string" and length > 0) | not)) | .launchArgs | strings
+    ' "$T3_HOME/userdata/settings.json" > "$WORK/role-$p/launchArgs" 2>/dev/null || return 1
+    local actual expected
+    actual="$(cat "$WORK/role-$p/launchArgs")" || return 2
+    expected="$(config with-policy "$args" "$actual")" || return 2
+    [ "$actual" = "$expected" ]
 }
 
 run_smoke() {
-    local lrc brc p id home out why shadow e hid text n miss only leaked t settings adapter payload dec nsrv nbin k c hook_extra
-    SMOKE_RC=0
+    local p arg out folders e missing leaked state skill rc=0 home="$WORK/smoke" name real_shared plugin plugin_cache bin
+    local args
+    if ! command -v codex >/dev/null 2>&1; then
+        echo "FAIL skills: no codex binary on PATH"
+        return 1
+    fi
     # shellcheck source=../lib/timeout-bin.sh
     . "$HERE/../lib/timeout-bin.sh"
-    for p in $SELECTED; do
-        id="codex_$p"; home="$PROFILE_ROOT/$p"; out="$WORK/$p"
-        echo "== $id"
-        why="$(why_not "$p")"
-        if [ -n "$why" ]; then
-            smoke_line FAIL home "NOT OK $id$why (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)"
-            continue
-        fi
-        smoke_line PASS home "OK $id: $home"
-        if ! command -v codex >/dev/null 2>&1; then
-            smoke_line FAIL skills "no codex binary on PATH; the skill list was not rendered"
-        else
-            shadow="$WORK/shadow-$p"; mkdir -p "$shadow"
-            for e in "$home"/* "$home"/.[!.]*; do
-                [ -e "$e" ] || [ -L "$e" ] || continue
-                n="$(basename "$e")"
-                case "$n" in auth.json|auth.lock|models_cache*.json|log|memories|tmp) continue ;; esac
-                ln -s "$home/$n" "$shadow/$n"
-            done
-            run_codex_list "$shadow" "$REPO_ROOT" "$WORK/$p.list"; lrc=$?
-            text="$(skill_list_text "$WORK/$p.list.json")"
-            miss=""; n=0
-            while IFS= read -r e; do
-                [ -n "$e" ] || continue
-                n=$((n+1))
-                printf '%s\n' "$text" | grep -qF -- "- $(listed_name "$home/skills/$e"):" || miss="$miss $e"
-            done < "$out/names"  # read-sink-ok: scratch names file under $WORK
-            hid=""
-            if grep -qE '^\[plugins\."himmel-ops@himmel"\]' "$BASE_HOME/config.toml" 2>/dev/null \
-                && awk '/^\[plugins\."himmel-ops@himmel"\]/{f=1;next} /^\[/{f=0} f&&/^enabled *= *true/{r=1} END{exit !r}' "$BASE_HOME/config.toml"; then
-                for e in "$REPO_ROOT"/marketplace/plugins/himmel-ops/skills/*/; do
-                    [ -f "${e}SKILL.md" ] || continue
-                    e="$(basename "$e")"
-                    printf '%s\n' "$text" | grep -qF -- "$e:" || hid="$hid $e"
-                done
-            fi
-            if [ "$lrc" != 0 ] || ! jq -e . "$WORK/$p.list.json" >/dev/null 2>&1; then
-                smoke_line FAIL skills "codex debug prompt-input failed (rc $lrc) or printed nothing: $(head -c 300 "$WORK/$p.list.err")"
-            elif cat "$WORK/$p.list.json" "$WORK/$p.list.err" | grep -qiE 'skills context budget|host skills.*omitted'; then
-                smoke_line FAIL skills "the skill list carries a budget-omission warning (skills context budget was exceeded); fewer skills must fit"
-            elif [ -n "$miss" ]; then
-                smoke_line FAIL skills "$(printf '%s' "$miss" | wc -w | tr -d ' ') of $n profile skills are not listed:$miss"
-            elif [ -n "$hid" ]; then
-                smoke_line FAIL skills "himmel-ops skills are not listed:$hid"
-            else
-                smoke_line PASS skills "all $n profile skills are listed, with no budget-omission warning"
-            fi
-            only=""
-            while IFS= read -r e; do
-                [ -n "$e" ] || continue
-                [ -e "$BASE_HOME/skills/$e" ] || [ -e "$HOME/.agents/skills/$e" ] || only="$only $(listed_name "$home/skills/$e")"
-            done < "$out/names"  # read-sink-ok: scratch names file under $WORK
-            mkdir -p "$WORK/empty"
-            run_codex_list "$BASE_HOME" "$WORK/empty" "$WORK/$p.base"; brc=$?
-            text="$(skill_list_text "$WORK/$p.base.json")"
-            leaked=""
-            for e in $only; do
-                printf '%s\n' "$text" | grep -qF -- "- $e:" && leaked="$leaked $e"
-            done
-            if [ "$brc" != 0 ] || ! jq -e . "$WORK/$p.base.json" >/dev/null 2>&1; then smoke_line FAIL isolation "the default codex home rendered no skill list (rc $brc)"
-            elif [ -n "$leaked" ]; then smoke_line FAIL isolation "the default codex home lists profile-only skills:$leaked"
-            else smoke_line PASS isolation "the default codex home lists none of the $(printf '%s' "$only" | wc -w | tr -d ' ') profile-only skills"; fi
-        fi
-        hook_extra="$(find "$home" -maxdepth 3 -iname '*hook*' ! -type l 2>/dev/null | head -n 1)"
-        if [ -n "$hook_extra" ]; then smoke_line FAIL hooks "the profile home carries a hooks file or directory of its own: $hook_extra"
-        else smoke_line PASS hooks "no hooks of its own; hooks.json and config.toml are the base home's links"; fi
-        adapter="$REPO_ROOT/.codex/codex-hook-adapter.sh"
-        t="$(shadow_home "$p")/auth.json"
-        if [ ! -f "$adapter" ]; then smoke_line FAIL auth "the Codex hook adapter $adapter is missing"
-        else
-            payload="$(jq -cn --arg p "$t" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')"
-            dec="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO_ROOT" bash "$adapter" block-read-secrets.sh 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)"
-            if [ "$dec" = deny ]; then smoke_line PASS auth "a control read of the shadow auth.json was denied through the Codex adapter"
-            else smoke_line FAIL auth "a control read of the shadow auth.json was not denied (decision: ${dec:-none})"; fi
-        fi
-        if [ -e "$(shadow_home "$p")/auth.json" ]; then echo "NOTE login: $id has a sign-in in its shadow home"
-        else echo "NOTE login: $id is not signed in; sign in once from T3 (Settings, Providers, Codex ($p)) or run: CODEX_HOME=$(shadow_home "$p") codex login"; fi
-        settings="$T3_HOME/userdata/settings.json"
-        if [ -f "$settings" ] && jq -e --arg i "$id" --arg h "$home" --arg s "$(shadow_home "$p")" --arg a "$(launch_args "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and (.config.homePath == $h) and (.config.shadowHomePath == $s) and ((.config | if has("launchArgs") then .launchArgs else "" end) == $a)' "$settings" >/dev/null 2>&1; then
-            smoke_line PASS instance "$id is an enabled T3 instance with homePath $home, shadowHomePath $(shadow_home "$p") and the profile's launchArgs"
-        else
-            smoke_line FAIL instance "T3's settings has no enabled $id with homePath $home, shadowHomePath $(shadow_home "$p") and the profile's launchArgs (run: bash scripts/t3/provider-instances.sh --apply --settings-file <settings.json>; an existing entry is never edited, so remove a stale one first)"
-        fi
-        nsrv=0; nbin=0; miss=""
-        for k in $(jq -r --arg p "$p" '(.profiles[$p].mcpServers // {}) | keys[]' "$REGISTRY"); do
-            nsrv=$((nsrv+1))
-            c="$(jq -r --arg p "$p" --arg k "$k" '.profiles[$p].mcpServers[$k].command // empty' "$REGISTRY")"
-            if [ -z "$c" ]; then nbin=$((nbin+1))
-            elif command -v "$c" >/dev/null 2>&1; then nbin=$((nbin+1))
-            else miss="$miss $k(command $c not on PATH)"; fi
-        done
-        if [ -n "$miss" ]; then smoke_line FAIL mcp "not runnable:$miss"
-        else smoke_line PASS mcp "$nsrv MCP servers in launchArgs, $nbin runnable (url servers are not probed)"; fi
+    plugin="$(config plugin-enabled "$BASE_HOME" "$stamp")" || return 2
+    mkdir "$home" || return 2
+    local decision
+    decision="$(jq -cn --arg path "$home/.codex/auth.json" '{hook_event_name:"PreToolUse", tool_name:"Read", tool_input:{file_path:$path}}' |
+        CLAUDE_PROJECT_DIR="$REPO_ROOT" bash "$REPO_ROOT/.codex/codex-hook-adapter.sh" block-read-secrets.sh 2>/dev/null |
+        jq -r '.hookSpecificOutput.permissionDecision // empty')"
+    if [ -f "$REPO_ROOT/scripts/hooks/block-read-secrets.sh" ] && [ "$decision" = deny ]; then
+        echo "PASS auth: the hook adapter denied the synthetic read"
+    else
+        echo "FAIL auth: the hook adapter did not deny the synthetic read"
+        return 1
+    fi
+    for name in config.toml hooks.json plugins rules skills AGENTS.md AGENTS.override.md; do
+        [ -e "$BASE_HOME/$name" ] || continue
+        ln -s "$BASE_HOME/$name" "$home/$name" || return 2
     done
-    exit "$SMOKE_RC"
+    real_shared="$(canon "$SHARED")" || return 2
+    for skill in "$SHARED"/*; do
+        [ ! -d "$skill" ] || printf '%s\n' "${skill##*/}"
+    done > "$WORK/owners" || return 2
+    plugin_cache="$(canon "$BASE_HOME/plugins/cache/himmel/himmel-ops")" || return 2
+    for p in "" $SELECTED; do
+        args=()
+        if [ -n "$p" ]; then
+            config split-args "$(cat "$WORK/role-$p/launchArgs")" > "$WORK/args" || return 2
+            while IFS= read -r -d '' arg; do
+                args+=("$arg")
+            done < "$WORK/args"
+        fi
+        out="$WORK/prompt-$p"
+        if ! (cd "$REPO_ROOT" && CODEX_HOME="$home" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90} \
+            codex debug prompt-input "${args[@]+"${args[@]}"}" hello > "$out.json" 2> "$out.err") \
+            || ! jq -er '.. | strings' "$out.json" > "$out"; then
+            echo "FAIL skills: codex debug prompt-input failed for ${p:-plain}"
+            return 1
+        fi
+        if grep -qiE 'skills context budget|host skills.*omitted' "$out" "$out.err"; then
+            echo "FAIL skills: Codex reported a skill budget omission for ${p:-plain}"
+            rc=1
+        fi
+        config prompt-paths resolve < "$out" > "$out.paths" || return 2
+        folders='[]'
+        [ -z "$p" ] || folders="$(cat "$WORK/role-$p/folders.json")"
+        missing="" leaked=""
+        while IFS= read -r e; do
+            state="$(jq -r --arg n "$e" 'index($n) != null' <<<"$folders")" || return 2
+            skill="$real_shared/$e/SKILL.md"
+            if [ "$state" = true ]; then
+                grep -qxF -- "$skill" "$out.paths" || missing="$missing $e"
+            elif grep -qxF -- "$skill" "$out.paths"; then
+                leaked="$leaked $e"
+            fi
+        done < "$WORK/owners"
+        if [ -n "$missing$leaked" ]; then
+            echo "FAIL skills: ${p:-plain}; missing [$missing]; unexpectedly visible [$leaked]"
+            rc=1
+        elif [ "$plugin" = yes ]; then
+            for e in "$REPO_ROOT"/marketplace/plugins/himmel-ops/skills/*/SKILL.md; do
+                [ -f "$e" ] || continue
+                name="${e%/SKILL.md}"; name="${name##*/}"
+                while IFS= read -r skill; do
+                    case "$skill" in "$plugin_cache"/*/skills/"$name"/SKILL.md|"$e") break ;; esac
+                done < "$out.paths"
+                [ -n "$skill" ] || missing="$missing $name"
+            done
+            if [ -n "$missing" ]; then
+                echo "FAIL skills: ${p:-plain}; himmel-ops skills are not listed: $missing"
+                rc=1
+            else
+                echo "PASS skills: ${p:-plain} shows the expected role and himmel-ops skills"
+            fi
+        else
+            echo "PASS skills: ${p:-plain} shows the expected role skills"
+        fi
+        [ -z "$p" ] && continue
+        jq -r --arg p "$p" '.profiles[$p].mcpServers // {} | .[].command // empty' "$REGISTRY" > "$WORK/mcp-commands" || return 2
+        while IFS= read -r bin; do
+            command -v "$bin" >/dev/null 2>&1 || { echo "FAIL mcp: $p needs '$bin' on PATH"; rc=1; }
+        done < "$WORK/mcp-commands"
+    done
+    return "$rc"
 }
 
-for p in $SELECTED; do
-    if [ "$MODE" = check ] && [ ! -e "$PROFILE_ROOT/$p" ] && [ ! -L "$PROFILE_ROOT/$p" ]; then
-        ( prepare "$p" ); prc=$?
-        [ "$prc" = 0 ] || [ "$prc" = 2 ] || [ "$prc" = 3 ] || exit "$prc"
+why=""
+if [ "$MODE" = instance ]; then
+    p="$SELECTED"
+    prepare "$p"
+    if [ -s "$WORK/role-$p/nofetch" ]; then
+        die 2 "profile '$p': pinned skill checkout not fetched (run: $(fetch_command "$p"))"
+    fi
+    if [ -s "$WORK/role-$p/nolink" ]; then
+        die 2 "profile '$p': root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply)"
+    fi
+    instance_args="$(launch_args "$p")" || die 2 "cannot prepare launchArgs for '$p'"
+    jq -nc --arg a "$instance_args" '{launchArgs:$a}'
+    exit "$?"
+fi
+
+if [ "$MODE" = check ] && [ -z "$installed" ]; then
+    for p in $SELECTED; do
+        why="shared skill folder missing"
+        ( prepare "$p" ); prepare_rc=$?
+        case "$prepare_rc" in 0|2|3) ;; *) exit "$prepare_rc" ;; esac
+        if [ -s "$WORK/role-$p/nofetch" ]; then
+            why="pinned skill checkout not fetched (run: $(fetch_command "$p"))"
+        fi
+        show_status "$p"
+    done
+    exit 1
+fi
+
+mkdir "$WORK/shared" || exit 2
+printf '{}\n' > "$WORK/owners.json"
+roles="$ALL"
+config_mode="$MODE"
+if { [ "$MODE" = check ] || [ "$MODE" = smoke ]; } && [ "$PROFILE_OPTION" = yes ]; then
+    roles="$SELECTED"
+    config_mode=check-selected
+fi
+for p in $roles; do
+    prepare "$p"
+    if [ -s "$WORK/role-$p/nofetch" ]; then
+        why="profile '$p': pinned skill checkout not fetched (run: $(fetch_command "$p"))"
+    elif [ -s "$WORK/role-$p/nolink" ]; then
+        why="profile '$p': root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply)"
     else
-        prepare "$p"
+        merge_skills "$p" || exit 2
     fi
 done
-[ "$MODE" != smoke ] || run_smoke
+if [ -n "$why" ] && [ "$MODE" = apply ]; then die 2 "$why"; fi
+jq --arg root "$SHARED" 'keys | map($root + "/" + . + "/SKILL.md")' "$WORK/owners.json" > "$WORK/paths.json" || exit 2
+jq -r 'keys[]' "$WORK/owners.json" > "$WORK/owners" || exit 2
+while IFS= read -r n; do
+    rewrite_roots "$WORK/shared/$n" "$n" || die 2 "cannot rewrite roots for $n"
+done < "$WORK/owners"
 
-RC=0
+changed=yes
+if [ -d "$SHARED" ] && [ ! -L "$SHARED" ]; then
+    if [ "$config_mode" = check-selected ]; then
+        changed=no
+        while IFS= read -r n; do
+            if [ ! -d "$SHARED/$n" ] || [ -L "$SHARED/$n" ] ||
+                ! find "$SHARED/$n" -type l -print -quit > "$WORK/live-links" ||
+                [ -s "$WORK/live-links" ] ||
+                ! diff -rq "${SKILL_DIFF_SKIP[@]}" "$WORK/shared/$n" "$SHARED/$n" >/dev/null 2>&1; then
+                changed=yes
+                break
+            fi
+        done < "$WORK/owners"
+    elif find "$SHARED" -type l -print -quit > "$WORK/live-links" &&
+        [ ! -s "$WORK/live-links" ] &&
+        diff -rq "${SKILL_DIFF_SKIP[@]}" "$WORK/shared" "$SHARED" >/dev/null 2>&1; then
+        changed=no
+    fi
+fi
+if [ "$MODE" = apply ]; then
+    config apply "$BASE_HOME" "$stamp" "$WORK/shared" "$WORK/paths.json" "$changed" || exit "$?"
+    if [ "$changed" = yes ]; then echo "WROTE $SHARED"; else echo "UNCHANGED $SHARED"; fi
+    exit 0
+fi
+
+config_status="$(config "$config_mode" "$BASE_HOME" "$stamp" "$WORK/shared" "$WORK/paths.json" "$changed")"
+config_rc=$?
+case "$config_rc" in 0|1) ;; *) exit "$config_rc" ;; esac
+[ "$config_rc" = 0 ] || [ -n "$config_status" ] || die 2 "the config check failed without a reason"
+why="${why:-$config_status}"
 for p in $SELECTED; do
-    home="$PROFILE_ROOT/$p"
-    case "$MODE" in
-        dry-run)
-            printf '== codex_%s\nhome: %s\n' "$p" "$home"
-            if [ -s "$WORK/$p/nofetch" ]; then cat "$WORK/$p/nofetch"; fi
-            if [ -s "$WORK/$p/nolink" ]; then cat "$WORK/$p/nolink"; fi
-            printf 'skills (copied, paths rewritten):\n'
-            sed 's/^/  /' "$WORK/$p/names"
-            printf 'linked from %s: skills the base home has, and %s\n' "$BASE_HOME" "$BASE_LINKS"
-            printf 'shadowHomePath: %s\n' "$(shadow_home "$p")"
-            printf 'launchArgs: %s\n' "$(launch_args "$p")"
-            ;;
-        check)
-            why="$(why_not "$p")"
-            if [ -z "$why" ]; then echo "OK codex_$p"; else echo "NOT OK codex_$p$why"; RC=1; fi
-            ;;
-        apply)
-            printf '== codex_%s\n' "$p"
-            apply_profile "$p"
-            ;;
-    esac
+    if [ "$MODE" = smoke ] && [ -z "$why" ] && ! instance_matches "$p"; then
+        show_status "$p" "no enabled T3 entry with the expected launchArgs"
+        smoke_failed=yes
+        continue
+    fi
+    show_status "$p"
+    if [ "$MODE" = dry-run ]; then
+        echo "skills: $SHARED"
+        jq -r '.[] | "  " + .' "$WORK/role-$p/folders.json" 2>/dev/null
+        [ -f "$WORK/role-$p/folders.json" ] && printf 'launchArgs: %s\n' "$(launch_args "$p")"
+    fi
 done
-exit "$RC"
+[ "$MODE" = dry-run ] && exit 0
+[ -z "$why" ] || exit 1
+[ "${smoke_failed:-}" != yes ] || exit 1
+[ "$MODE" != smoke ] || run_smoke

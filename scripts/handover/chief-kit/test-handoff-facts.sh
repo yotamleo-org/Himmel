@@ -20,6 +20,7 @@ has() {
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/handoff-facts-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_QUOTA_DIR="$WORK/quota"
 
 REPO="$WORK/repo"
 git init -q "$REPO" && git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init

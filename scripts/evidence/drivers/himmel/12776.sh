@@ -48,12 +48,17 @@ case "$1 $2" in
         *" --repo example.org/example/himmel --head feat/review --state all "*) cat "$HOME/list" ;;
         *) exit 1 ;;
     esac ;;
-    "pr view") cat "$HOME/pr" ;;
+    "pr view") case " $* " in *" --json title "*) echo 'feat(x): [TKT-1] review' ;; *" --json title,body "*) echo '{"title":"feat(x): [TKT-1] review","body":""}' ;; *) cat "$HOME/pr" ;; esac ;;
     "repo view") echo example/himmel ;;
     *) exit 1 ;;
 esac
 STUB
-chmod +x "$w/bin/gh"
+cat > "$w/bin/jira" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = get ] && printf '%s\tTask\tIn Review\tt\n' "$2"
+STUB
+chmod +x "$w/bin/gh" "$w/bin/jira"
+export JIRA_CMD="$w/bin/jira"
 cat > scripts/api-lane/claude-api.sh <<'STUB'
 printf '%s\n' "$2" >> "$HOME/prompts"
 [ -z "${DIRTY:-}" ] || echo edit >> app

@@ -13,6 +13,7 @@ command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"
 
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
+unset GRAPH_CHANNEL_SIZE_LIMIT GRAPH_CHANNEL_SIZE_WARN GRAPH_CHANNEL_UNPACK_LIMIT
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-publish-channel.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
@@ -114,15 +115,131 @@ BAD_PUSHES="$(awk '{ for (i = 1; i <= NF; i++) if ($i == "push") break; n = NF -
 check_eq "the push check read the logged pushes" 0 "$AWK_RC"
 check_eq "each publisher push names one remote and one refspec, the literal graph-data ref" "" "$BAD_PUSHES"
 
+echo "graph.json is published without blanks, with the same data"
+printf '{"nodes": [{"id": "a", "label": "one, two: three"}], "edges": [], "built_at_commit": "%s"}\n' "$SEED_SHA" > "$SRC/graph.json"
+cp "$SRC/graph.json" "$TMP/spaced.json"
+run_publish
+check_eq "a graph with blanks publishes rc 0" 0 "$PUB_RC"
+published() { git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json; }
+check_eq "the published bytes lose only the blanks between items" \
+    "{\"nodes\":[{\"id\":\"a\",\"label\":\"one, two: three\"}],\"edges\":[],\"built_at_commit\":\"$SEED_SHA\"}" "$(published)"
+if published | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin) != json.load(open(sys.argv[1])))' "$TMP/spaced.json"; then
+    ok "the published graph equals the source as data"
+else
+    bad "the published graph differs from the source as data"
+fi
+if cmp -s "$SRC/graph.json" "$TMP/spaced.json"; then ok "the source graph.json is left as it was"; else bad "the publisher rewrote the source graph.json"; fi
+
+echo "the graph is published packed and plain, with checksums"
+on_branch() { git -C "$BARE" ls-tree --name-only refs/heads/graph-data | tr '\n' ' '; }
+check_eq "the branch carries both forms" "GRAPH_REPORT.md built_at_commit graph.json graph.json.gz graph.json.sha256 manifest.json " "$(on_branch)"
+packed_ok() {
+    git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json.gz > "$TMP/packed.gz"
+    git -C "$BARE" cat-file blob refs/heads/graph-data:graph.json.sha256 > "$TMP/sums"
+    python3 -c 'import gzip,hashlib,sys
+body = open(sys.argv[1], "rb").read()
+raw = gzip.decompress(body)
+want = "%s  graph.json.gz\n%s  graph.json\n" % (hashlib.sha256(body).hexdigest(), hashlib.sha256(raw).hexdigest())
+no_time_no_name = body[3:8] == bytes(5)
+sys.exit(0 if no_time_no_name and want == open(sys.argv[2]).read() else 1)' "$TMP/packed.gz" "$TMP/sums"
+}
+if packed_ok; then ok "the checksums match and the packing holds no time and no name"; else bad "packed file or checksums wrong"; fi
+if python3 -c 'import gzip,sys; sys.stdout.buffer.write(gzip.decompress(open(sys.argv[1], "rb").read()))' "$TMP/packed.gz" | cmp -s - <(published); then
+    ok "the packed file unpacks to the plain one"
+else
+    bad "the packed file differs from the plain one"
+fi
+
+echo "a write error at the last flush publishes nothing"
+mkdir -p "$TMP/full-disk"
+cat > "$TMP/full-disk/sitecustomize.py" <<'PY'
+import builtins, errno, io, os
+real_open = builtins.open
+class Full(io.FileIO):
+    def write(self, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+def opener(file, mode="r", *args, **kwargs):
+    if mode == "wb" and str(file).endswith("/" + os.environ.get("FULL_FILE", "graph.json")):
+        return io.BufferedWriter(Full(file, "w"))
+    return real_open(file, mode, *args, **kwargs)
+builtins.open = opener
+PY
+FLUSH_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "flush"}\n' "$SEED_SHA" > "$SRC/graph.json"
+FULL_FILE=graph.json PYTHONPATH="$TMP/full-disk" run_publish
+check_eq "a failed flush is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal says the graph was not written" "graph.json could not be written without blanks" "$PUB_OUT"
+check_eq "a failed flush leaves the published graph" "$FLUSH_TIP" "$(tip)"
+for full in graph.json.gz graph.json.sha256; do
+    FULL_FILE="$full" PYTHONPATH="$TMP/full-disk" run_publish
+    check_eq "a failed flush of $full is refused rc 2" 2 "$PUB_RC"
+    check_has "$full: the refusal says the graph was not packed" "graph.json could not be packed" "$PUB_OUT"
+    check_eq "a failed flush of $full leaves the published graph" "$FLUSH_TIP" "$(tip)"
+done
+
+echo "a host-path search that fails publishes nothing"
+mkdir -p "$TMP/grep-err"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *var/folders*/graph.json) exit 2 ;; esac' "exec '$(command -v grep)' \"\$@\"" > "$TMP/grep-err/grep"
+chmod +x "$TMP/grep-err/grep"
+SEARCH_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "search"}\n' "$SEED_SHA" > "$SRC/graph.json"
+PATH="$TMP/grep-err:$PATH" run_publish
+check_eq "a failed host-path search is refused rc 4" 4 "$PUB_RC"
+check_has "the refusal says the file was not searched" "file=graph.json rule=host-path-error" "$PUB_OUT"
+check_eq "a failed host-path search leaves the published graph" "$SEARCH_TIP" "$(tip)"
+
+echo "a graph the updater would not unpack is not published"
+UNPACK_TIP="$(tip)"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "rev": "unpack"}\n' "$SEED_SHA" > "$SRC/graph.json"
+GRAPH_CHANNEL_UNPACK_LIMIT=10 run_publish
+check_eq "a graph above the unpack limit is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal names the unpack limit" "file=graph.json rule=unpack-limit" "$PUB_OUT"
+check_eq "a graph above the unpack limit leaves the published one" "$UNPACK_TIP" "$(tip)"
+PUB_CAP="$(sed -n 's/^UNPACK_LIMIT=.*:-\([0-9][0-9]*\)}"$/\1/p' "$PUBLISH")"
+UPD_CAP="$(sed -n 's/.*HIMMEL_UPDATE_GRAPH_MAX_BYTES:-\([0-9][0-9]*\)}.*/\1/p' "$(dirname "$PUBLISH")/../himmel-update.sh")"
+if [ -n "$UPD_CAP" ] && [ "$PUB_CAP" = "$UPD_CAP" ]; then ok "the publisher and the updater hold the same unpack limit"; else bad "unpack limits differ: publisher '$PUB_CAP', updater '$UPD_CAP'"; fi
+
+echo "the size limit and the warning, set low"
+SIZE_TIP="$(tip)"
+SIZE_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+printf '{"nodes": [], "edges": [], "built_at_commit": "%s", "pad": "%s"}\n' "$SEED_SHA" "$(head -c 3000 /dev/urandom | base64 | tr -d '\n')" > "$SRC/graph.json"
+: > "$TMP/alerts.log"
+GRAPH_CHANNEL_SIZE_LIMIT=1000 run_publish
+check_eq "a packed graph above the limit is refused rc 2" 2 "$PUB_RC"
+check_has "the refusal names the file and the rule" "file=graph.json.gz rule=size-limit" "$PUB_OUT"
+check_has "the refusal names the limit" "above the limit of 1000 bytes" "$PUB_OUT"
+check_has "the refusal raises an alert" "fail graph-channel-publish" "$(alerts)"
+check_has "the alert names the file and the limit" "is above the limit of 1000 bytes" "$(alerts)"
+check_eq "a refused graph leaves the published one" "$SIZE_TIP" "$(tip)"
+check_eq "a refused graph is not pushed" "$SIZE_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+GRAPH_CHANNEL_SIZE_WARN=1000 run_publish
+check_eq "a graph above the warning size publishes rc 0" 0 "$PUB_RC"
+check_has "it publishes with a warning" "WARNING graph.json is $(published | wc -c | tr -d ' ') bytes" "$PUB_OUT"
+if [ "$(tip)" != "$SIZE_TIP" ]; then ok "the warned graph is on the branch"; else bad "the warned graph was not pushed: $PUB_OUT"; fi
+GRAPH_CHANNEL_SIZE_LIMIT="$(published | wc -c | tr -d ' ')" run_publish
+check_eq "a graph exactly at the limit is not refused" 0 "$PUB_RC"
+check_has "a graph exactly at the limit stays published plain" " graph.json " "$(on_branch)"
+AT_SIZE="$(published | wc -c | tr -d ' ')"
+GRAPH_CHANNEL_SIZE_WARN="$AT_SIZE" run_publish
+check_has "a graph exactly at the warning size warns" "WARNING graph.json is $AT_SIZE bytes" "$PUB_OUT"
+PLAIN_LIMIT="$(($(published | wc -c) - 1))"
+GRAPH_CHANNEL_SIZE_LIMIT="$PLAIN_LIMIT" run_publish
+check_eq "a plain graph above the limit publishes rc 0" 0 "$PUB_RC"
+check_eq "only the packed graph goes up" "GRAPH_REPORT.md built_at_commit graph.json.gz graph.json.sha256 manifest.json " "$(on_branch)"
+check_has "the message says so" "above the limit of $PLAIN_LIMIT bytes: it is left out and graph.json.gz stands for it" "$PUB_OUT"
+run_publish
+
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
+SAME_PUSHES="$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+check_eq "the six publishes that changed the branch were pushed and logged" 6 "$SAME_PUSHES"
 : > "$TMP/alerts.log"
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"
 check_eq "an unchanged publish leaves the tip where it was" "$SAME_TIP" "$(tip)"
 check_has "an unchanged publish says so" "publish-graph-channel: graph-data unchanged at $SAME_TIP (built at $SEED_SHA)" "$PUB_OUT"
 check_lacks "an unchanged publish does not claim a publish" "published graph-data" "$PUB_OUT"
-check_eq "an unchanged publish runs no push" 2 "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
+check_eq "an unchanged publish runs no push" "$SAME_PUSHES" "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
 check_has "an unchanged publish clears the alert" "clear graph-channel-publish" "$(alerts)"
 printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":3}\n' "$SEED_SHA" > "$SRC/graph.json"
 run_publish
@@ -202,7 +319,7 @@ gate "$CHILD" refs/heads/graph-data
 rm -f "$SHALLOW"
 gate_refuses "a shallow boundary does not make a commit with a parent parentless"
 mkdir -p "$WT.nogrep" && printf '#!/bin/sh\nexit 2\n' > "$WT.nogrep/grep" && chmod +x "$WT.nogrep/grep"
-check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT.nogrep:$PATH" command -v grep)"
+check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT.nogrep:$PATH" bash -c 'command -v grep')"
 PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
 rm -rf "$WT.nogrep"
 gate_refuses "a parent check that cannot run does not count as parentless"
