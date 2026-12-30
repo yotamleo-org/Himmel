@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the list of open threads answers from T3's database and names the unsettled thread; the rights comparison of the profile folds still holds
 # verify: fix
-# mutate: scripts/t3/thread-list.sh::json.dump(open_threads(con), sys.stdout)
-# not-shown: T3's own database; the table here is a scratch one with one unsettled and one settled thread (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/t3/thread-list.sh::json.dump(open_threads(con), sys.stdout)::+1
+# not-shown: T3's own database, a scratch one stands in; what the installed plugins bring, every plugin here is an empty folder (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
