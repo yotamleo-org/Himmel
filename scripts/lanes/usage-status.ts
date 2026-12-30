@@ -58,6 +58,7 @@ import {
 import { fundedMaxPctForBank } from "./funded-max-pct.mjs";
 import {
   CODEX_USAGE_PROBE_REMEDY,
+  claudeOptOutState,
   currentAccountHash,
   formatMeasured,
   formatUnmeasurable,
@@ -199,6 +200,7 @@ const { base, local } = readLaneRegistry();
 const targets = resolveBankTargets(base, local, BANK_IDS) as LaneQuotaTargets;
 const bankCache = new Map<BankId, DisplayResult>();
 let claudeSuffix: string | null = null;
+const optOutState = claudeOptOutState(env, nowMs, fundedMaxPctForBank("claude", env));
 for (const { lane, bank, quota } of targets.withBank) {
   let result = bankCache.get(bank);
   if (!result) {
@@ -214,7 +216,10 @@ for (const { lane, bank, quota } of targets.withBank) {
   if (!active.ok) {
     process.stderr.write(`bank-status: lane '${lane}': ${active.reason} — guard unknown\n`);
   }
-  let line = `${lane} ${guardState(result, active, fundedMaxPctForBank(bank, process.env))} ${detail(result)}`;
+  const state = bank === "claude" && active.ok && optOutState
+    ? optOutState
+    : guardState(result, active, fundedMaxPctForBank(bank, process.env));
+  let line = `${lane} ${state} ${detail(result)}`;
   if (bank === "claude") {
     if (claudeSuffix === null) claudeSuffix = claudeProvenanceSuffix();
     line += claudeSuffix;

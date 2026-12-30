@@ -830,7 +830,10 @@ check "standing lift with a multiline set_by -> INVALID: set_by" 'usage-lift: IN
 follow_lift "$HA" true 42; fcache "$HB" 90 90
 check "standing lift with a numeric set_by -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""; fcache "$HA" 90 90
-check "standing lift, cache still on the origin account -> INVALID: cache-account" \
+check "standing lift set by the user, cache still on the origin account -> VALID" \
+  'usage-lift: VALID' "$(fshow | tail -1)"
+follow_lift "$HB" true '"t"'
+check "standing lift set by another user, cache of another account -> INVALID: cache-account" \
   'usage-lift: INVALID: cache-account' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""
 check "followed lift, seven_day=100 -> SKIPPED-BANK (no extra_usage)" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' fverdict 10 100)"
@@ -879,9 +882,12 @@ mkdir -p "$W/id-un-empty"
 printf '%s\n' '#!/usr/bin/env bash' "if [ \"\${1:-}\" = -un ]; then echo ''; else exec $(command -v id) \"\$@\"; fi" > "$W/id-un-empty/id"; chmod +x "$W/id-un-empty/id"
 follow_lift "$HA" true '""'; fcache "$HB" 90 90
 check "empty id -un and empty set_by never follow -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(PATH="$W/id-un-empty:$PATH" fshow | tail -1)"
-follow_lift "$HA" true "\"$ME\""
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":10,"resets_at":%s}}' "$LRESET" > "$W/fc-noacct.json"
-check "login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
+follow_lift "$HA" true "\"$ME\""
+check "standing lift set by the user, login unreadable and cache without account -> VALID" 'usage-lift: VALID' \
+  "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
+follow_lift "$HA" true '"t"'
+check "standing lift set by another user, login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
   "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
 rm -f "$USAGE_LIFT_FILE"
 lift_followed=true; export lift_followed

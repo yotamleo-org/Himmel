@@ -3196,17 +3196,20 @@ CONTENT that is itself a script writing the lift, a script FILE that writes
 it without being handed its path, variable indirection that never spells the
 name, a bind mount, and interpreter tricks that never spell it. Judge J1855b
 bounds them where the lift is READ: `usage-preflight.sh`
-honours a lift only when it is owner- and mode-checked, well-formed, and
-read against a usage cache stamped with the login's account and a future
-seven_day `resets_at`; anything else is no lift. A one-window lift is also
-bound to the account it was set on and capped by that `resets_at`, so a
-forged one buys at most the rest of the current 7-day window. A standing
-lift ignores its `until` and follows an account switch when its `set_by`
-equals the current user (`set_by` is provenance, not a bound: the same uid
-can write it). So a forged standing lift spends to
-100 % on every account the station logs into, not one. The ceiling still
-holds: five_hour binds under an explicit `CADENCE_USAGE_MAX_PCT`, and either
-window at 100 % refuses, so no lift spends extra_usage. Remaining hook gaps:
+honours a lift only when it is owner- and mode-checked and well-formed. A
+one-window lift also needs a usage cache stamped with the login's account and a
+future seven_day `resets_at`; it is bound to the account it was set on and
+capped by that `resets_at`, so a forged one buys at most the rest of the
+current 7-day window. A standing lift whose `set_by` equals the current user is
+the user's opt-out: it ignores its `until`, holds on every account and needs no
+usage reading (`set_by` is provenance, not a bound: the same uid can write it).
+While it holds, the pre-check, the router and the lane status let a launch go on
+without a usable reading, and `HIMMEL_FLEET_CAP` and the Fable starts cap
+(`spare_cap_6h`) do not refuse. So a forged standing lift spends to 100 % on
+every account the station logs into, not one. The ceiling still holds: five_hour
+binds under an explicit `CADENCE_USAGE_MAX_PCT`, and a last reading of the current
+account at 100 % refuses until its reset has passed, however old it is, so no lift
+spends extra_usage. Remaining hook gaps:
 an edited or planted copy of `scripts/lib/usage-lift.sh` inside a
 worktree is trusted as the repo's script; and a pure-glob source under a
 computed destination (`cp --parents * "$d"`).

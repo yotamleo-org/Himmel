@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeCacheReadings, defaultClaudeCachePath, formatMeasured, guardState, readCodexBankCache, spentNote } from './bank-status-core.mjs';
+import { claudeCacheReadings, claudeOptOutState, defaultClaudeCachePath, formatMeasured, guardState, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, isDormant, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
@@ -689,7 +689,7 @@ function frontierLint(table) {
 export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (snapshot?.spare?.value !== 'yes') return decideOne(table, snapshot, ask, registry);
   const spared = decideOne(table, snapshot, ask, registry);
-  const full = !(snapshot.spare.used < table.spare_cap_6h);
+  const full = !snapshot.opt_out && !(snapshot.spare.used < table.spare_cap_6h);
   if (spared.spare && !full) return spared;
   const plain = decideOne(table, { ...snapshot, spare: undefined }, ask, registry);
   if (spared.spare) plain[plain.refusal ? 'next' : 'reason'] += '; spare cap reached';
@@ -907,11 +907,23 @@ function readSpare(env, deps) {
   }
 }
 
+const optOutState = (env) => claudeOptOutState(env, Date.now(), fundedMaxPctForBank('claude', env));
+
+function withOptOut(registry, statuses, env = process.env) {
+  const state = optOutState(env);
+  if (!state) return statuses;
+  const out = new Map(statuses);
+  for (const { lane, quota } of resolveBankTargets(registry, null, ['claude']).withBank) {
+    if (resolveActiveAccessPath(quota).ok) out.set(lane, { ...out.get(lane), guardState: state });
+  }
+  return out;
+}
+
 function readNativeBank(deps) {
   try {
     if (activeCooldowns(deps.providerHealth ?? readProviderHealth(), deps.now ?? Date.now()).has('anthropic')) return 'spent';
     const registry = deps.registry ?? loadRegistry();
-    return bankOf((deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec)).get('fable')) === 'open' ? 'open' : 'spent';
+    return bankOf((deps.statuses ?? withOptOut(registry, runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec))).get('fable')) === 'open' ? 'open' : 'spent';
   } catch {
     return 'spent';
   }
@@ -939,6 +951,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   if (!table || hasLiveSpare(table, ask.kind)) {
     const env = deps.env ?? process.env;
     snapshot.spare = ask.spare_no ? { value: 'no', account: '?' } : readSpare(env, deps);
+    if (snapshot.spare.value === 'yes' && optOutState(env)) snapshot.opt_out = true;
     snapshot.lane = env.HIMMEL_CLAUDE_LANE || 'native';
     if (!lanes && snapshot.spare.value === 'yes') snapshot.native_bank = readNativeBank(deps);
   }
@@ -954,7 +967,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
     || ask.provider === 'google-antigravity'
     || String(ask.named_lane ?? '').startsWith('antigravity-t3'),
   );
-  const statuses = deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini });
+  const statuses = deps.statuses ?? withOptOut(registry, runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini }));
   snapshot.lanes = {
     parent: { up: true, bank: 'open', egress: 'allow' },
     api: { up: deps.apiUp ?? existsSync(join(REPO_ROOT, 'scripts', 'api-lane')), bank: 'unknown', egress: 'allow' },
@@ -1421,7 +1434,7 @@ function cachedBanks(registry, env = process.env) {
     const note = state === 'spent' ? spentNote(formatMeasured(result[bank].readings ?? []), maxPct, active.path?.windows) : '';
     banks.set(lane, { guardState: state, note });
   }
-  return banks;
+  return withOptOut(registry, banks, env);
 }
 
 function modelInfo(table, data, model) {

@@ -53,9 +53,8 @@ Pass: `usage-preflight` prints the new account's `five_hour` / `seven_day` and
 means there is no usable reading for this account (the cache is still the old
 account's, or its usage values are malformed); refresh again, or check the login.
 
-**4. Check the weekly budget override.** A standing override follows the new login
-with no step: once the cache from step 3 is the new account's, it holds there as it
-did on the old one. A one-window override stays bound to the account that set it,
+**4. Check the weekly budget override.** The operator's standing override holds on the
+new login at once, also before the first reading of the new account. A one-window override stays bound to the account that set it,
 so it voids. Only the operator can set either (`usage-lift.sh set`). Verify:
 
 ```bash
@@ -67,7 +66,8 @@ on <4 hex>…` and then `usage-lift: VALID`; the doctor reports `lift set and VA
 (standing=true, followed)`. Otherwise `show` and the doctor name the reason, and the
 doctor adds its remedy:
 
-- `cache-account`: the usage cache is still the old login's. Refresh it (step 3).
+- `cache-account`: a one-window override, and the usage cache is still the old login's.
+  Refresh it (step 3).
 - `account`: a one-window override set on the old account, which never follows;
   or the new login cannot be read. The operator re-sets it, or you `clear` it.
 - `set_by`: the standing override was set by another user, or written with `USER`
@@ -87,10 +87,12 @@ bash scripts/lib/usage-lift.sh set --standing
 ```
 
 It records `standing:true` in the same operator-only override file (no new state
-path or hook bypass). The policy applies to every fresh window, on every account
+path or hook bypass). The policy applies to every window, on every account
 the station logs into, and defaults `CADENCE_USAGE_MAX_PCT` to 100 for launch checks.
-An explicit ceiling still controls `five_hour`; either usage budget at 100 refuses,
-so no launch starts on extra usage. Plain `set` replaces it with a one-window weekly budget override;
+A missing, old, damaged or foreign reading no longer stops a launch, and neither does
+`HIMMEL_FLEET_CAP`. A managed fleet's own target, a paused fleet and every lock still hold.
+An explicit ceiling still controls `five_hour`; either usage budget at 100 refuses, also
+in an old reading until its reset has passed, so no launch starts on extra usage. Plain `set` replaces it with a one-window weekly budget override;
 `clear` disables it. Agents must never run either form of `set`.
 
 **5. Continue what the limit stopped.** After the login the operator sends one

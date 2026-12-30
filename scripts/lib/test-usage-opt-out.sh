@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# test-usage-opt-out.sh - the usage pre-check with and without the user's standing opt-out.
+# Promise: with the opt-out only a used-up account, a lock, a paused fleet or a money limit stops a launch.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+SUT="$REPO/scripts/lib/usage-preflight.sh"
+LIFT="$REPO/scripts/lib/usage-lift.sh"
+PASS=0; FAIL=0
+W="$(mktemp -d -t usage-opt-out.XXXXXX)" || exit 1
+trap 'rm -rf "$W"' EXIT
+cd "$W" || exit 1
+unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST FLEET_CAP_OK \
+  HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID WORKER_SESSION_LANE \
+  CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR CADENCE_USAGE_BURST_CAP CADENCE_USAGE_MAX_PCT CADENCE_USAGE_MAX_AGE \
+  HIMMEL_API_LANE CADENCE_USAGE_CALLER_PID
+
+export HOME="$W/home"; mkdir -p "$HOME/.himmel/state"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 USAGE_LIFT_FILE="$HOME/.himmel/state/usage-lift.json"
+export GEMINI_QUOTA_AGY="$W/no-agy" GEMINI_QUOTA_STATE_FILE="$W/gq-state"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-usage-opt-out"}}' > "$HOME/.claude.json"
+set_cap() { printf '{"policy":{"HIMMEL_FLEET_CAP":%s}}\n' "$1" > "$HOME/.himmel/config.json"; }
+set_cap 4
+# shellcheck source=usage-cache-identity.sh
+# shellcheck disable=SC1091
+. "$REPO/scripts/lib/usage-cache-identity.sh"
+# shellcheck disable=SC2119
+ME="$(current_account_hash)"; OTHER=0123456789abcdef
+NOW="$(date +%s)"
+
+check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
+  else FAIL=$((FAIL+1)); echo "FAIL - $1: expected '$2' got '$3' (stderr: $(tr '\n' ' ' < "$W/err.log" 2>/dev/null | cut -c1-400))"; fi; }
+
+opt_out() {
+  rm -f "$USAGE_LIFT_FILE"
+  case "$1" in
+    without) return 0 ;;
+    set-by-another) jq -n --arg a "$ME" '{window:"seven_day",until:1,standing:true,account:$a,set_by:"somebody-else"}' ;;
+    *) jq -n --arg a "$OTHER" --arg by "$(id -un)" '{window:"seven_day",until:1,standing:true,account:$a,set_by:$by}' ;;
+  esac > "$USAGE_LIFT_FILE"
+  chmod 600 "$USAGE_LIFT_FILE"
+  [ "$1" != untrusted ] || chmod 666 "$USAGE_LIFT_FILE"
+}
+
+cache() {
+  local account="$1" five_hour="$2" seven_day="$3" age="$4" reset="$5"
+  jq -n --arg a "$account" --argjson f "$five_hour" --argjson s "$seven_day" --argjson at "$((NOW - age))" --argjson r "$reset" \
+    '{account:$a,five_hour:{utilization:$f,resets_at:$r},seven_day:{utilization:$s,resets_at:$r},primaries_refreshed_at:$at}' > "$R/cache.json"
+}
+
+running_workers() {
+  local count="$1" i=0
+  P="$(mktemp -d "$W/proc.XXXXXX")" || exit 1
+  while [ "$i" -lt "$count" ]; do
+    i=$((i + 1))
+    mkdir -p "$P/900$i"; printf claude > "$P/900$i/comm"
+    echo "900$i claude -n HIMMEL-t100$i-worker load doc"
+  done > "$W/ps.data"
+}
+fresh_run() { R="$(mktemp -d "$W/run.XXXXXX")" || exit 1; running_workers "$1"; }
+printf '%s\n' '#!/usr/bin/env bash' "cat '$W/ps.data'" > "$W/ps"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$W/failing"
+chmod +x "$W/ps" "$W/failing"
+
+verdict() {
+  env FLEET_PS_CMD="$W/ps" FLEET_PROC="$P" HIMMEL_FLEET_SLOTS="$R/slots" CADENCE_USAGE_STATUS_CMD="$W/failing" \
+    CADENCE_USAGE_PRODUCER="$W/failing" CADENCE_USAGE_CACHE="$R/cache.json" CADENCE_USAGE_LEDGER="$R/ledger.jsonl" \
+    CADENCE_USAGE_LANE=native CADENCE_USAGE_WORKER=HIMMEL-t9001-new CADENCE_USAGE_CALLER_PID="$$" "$@" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+launch() { verdict CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_SKIP_REFRESH=1 "$@"; }
+
+AHEAD=$((NOW + 3600)); PASSED=$((NOW - 60))
+CASES="no value|-|0|BANK-UNKNOWN|PROCEED
+another account's value|$OTHER 10 50 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
+another account's value at 100|$OTHER 100 100 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
+an old value|$ME 10 99 7200 $AHEAD|0|BANK-STALE|PROCEED
+a damaged file|damaged|0|BANK-UNKNOWN|PROCEED
+a damaged number|$ME 10 \"1.2.3\" 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
+99, current|$ME 99 99 0 $AHEAD|0|PROCEED|PROCEED
+100 of the week, current|$ME 10 100 0 $AHEAD|0|SKIPPED-BANK|SKIPPED-BANK
+100 of five hours, current|$ME 100 10 0 $AHEAD|0|SKIPPED-BANK|SKIPPED-BANK
+100 of the week, old|$ME 10 100 7200 $AHEAD|0|BANK-STALE|SKIPPED-BANK
+100 of five hours, old|$ME 100 10 7200 $AHEAD|0|BANK-STALE|SKIPPED-BANK
+100, old, reset not readable|$ME 10 100 7200 null|0|BANK-STALE|SKIPPED-BANK
+100 beside a damaged number|$ME \"1.2.3\" 100 0 $AHEAD|0|BANK-UNKNOWN|SKIPPED-BANK
+100, old, reset passed|$ME 10 100 7200 $PASSED|0|BANK-STALE|PROCEED
+a fifth worker|$ME 10 20 0 $AHEAD|4|SKIPPED-FLEET|PROCEED"
+
+for state in without untrusted set-by-another with; do
+  opt_out "$state"
+  while IFS='|' read -r name value workers plain opted; do
+    fresh_run "$workers"
+    read -r account five_hour seven_day age reset <<<"$value"
+    case "$account" in
+      -) ;;
+      damaged) printf '{"five_hour":{"utili' > "$R/cache.json" ;;
+      *) cache "$account" "$five_hour" "$seven_day" "$age" "$reset" ;;
+    esac
+    want="$plain"; [ "$state" != with ] || want="$opted"
+    check "opt-out $state: $name" "$want" "$(launch)"
+  done <<<"$CASES"
+
+  fresh_run 0; cache "$OTHER" 100 100 0 "$AHEAD"
+  want=BANK-UNKNOWN; [ "$state" != with ] || want=PROCEED
+  check "opt-out $state: a failed refresh after a switch" "$want" "$(verdict CADENCE_USAGE_LAUNCH=1)"
+
+  fresh_run 0; cache "$ME" 10 20 0 "$AHEAD"
+  mkdir -p "$R/slots/.admit"; echo "$$" > "$R/slots/.admit/pid"; date +%s > "$R/slots/.admit/acquired"
+  check "opt-out $state: a held admission lock still refuses" SKIPPED-FLEET "$(launch FLEET_ADMIT_LAUNCH_WAIT_SECS=1 FLEET_ADMIT_RETRY_ITERS=2)"
+  fresh_run 0; cache "$ME" 10 20 0 "$AHEAD"
+  check "opt-out $state: the first launch of a worker goes on" PROCEED "$(launch)"
+  running_workers 5
+  check "opt-out $state: a second launch of the same worker is refused" SKIPPED-FLEET "$(launch)"
+
+  fresh_run 0; cache "$ME" 10 20 0 "$AHEAD"
+  F="$(mktemp -d "$W/fleet.XXXXXX")" || exit 1
+  bash "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" control init "$F/chief.fleet.json" --target 8 >/dev/null 2>&1
+  check "opt-out $state: a paused fleet still refuses" SKIPPED-FLEET "$(launch FLEET_LAUNCH_MANIFEST="$F/chief.fleet.json")"
+  check "opt-out $state: the pause is the reason" 1 "$(grep -c 'fleet-paused (managed control' "$W/err.log")"
+  set_cap 0
+  check "opt-out $state: a cap of 0 still refuses" SKIPPED-FLEET "$(launch)"
+  set_cap 4
+  check "opt-out $state: the OpenRouter balance still decides" BANK-UNKNOWN "$(verdict CADENCE_USAGE_LANE=openrouter)"
+  check "opt-out $state: a billed start stays off" SKIPPED-BANK "$(launch CADENCE_USAGE_LANE=api)"
+done
+
+opted_out() { if bash "$LIFT" opted-out 2>/dev/null; then echo yes; else echo no; fi; }
+opt_out with; fresh_run 0
+before="$(cat "$USAGE_LIFT_FILE")"
+check "opted-out answers yes without any reading" yes "$(opted_out)"
+launch >/dev/null
+check "the ledger row names the opt-out" true "$(tail -1 "$R/ledger.jsonl" | jq -r .lift)"
+check "the warning names the opt-out" 1 "$(grep -c 'the user has opted out of the usage limits' "$W/err.log")"
+check "nothing rewrites the opt-out" "$before" "$(cat "$USAGE_LIFT_FILE")"
+jq '.standing=false' <<<"$before" > "$USAGE_LIFT_FILE"
+check "a one-window override is no opt-out" no "$(opted_out)"
+for state in without untrusted set-by-another; do
+  opt_out "$state"
+  check "opted-out answers no: $state" no "$(opted_out)"
+done
+
+echo "PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ]

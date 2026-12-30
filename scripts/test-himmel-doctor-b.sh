@@ -691,7 +691,7 @@ c34_ha="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_ha
 c34_hb="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_hash "$t/login-b.json")"
 c34_now="$(date +%s)"
 c34_lift() {
-    jq -cn --arg a "$c34_ha" --argjson s "$1" --arg by "$2" --argjson u "$((c34_now+3600))" \
+    jq -cn --arg a "${3:-$c34_ha}" --argjson s "$1" --arg by "$2" --argjson u "$((c34_now+3600))" \
         '{window:"seven_day",until:$u,standing:$s,account:$a,set_by:$by,set_at:"x"}' > "$t/home/.himmel/state/usage-lift.json"
     chmod 600 "$t/home/.himmel/state/usage-lift.json"
 }
@@ -704,6 +704,13 @@ c34_follow_line() {
 }
 c34_no_hash() { ! grepq "$1" -E '[0-9a-f]{5}'; }
 c34_lift true "$(id -un)"
+c34_line="$(c34_follow_line "$c34_ha")"
+if grepq "$c34_line" -F 'OK   C34-cost-guards: lift set and VALID (standing=true, followed)' && c34_no_hash "$c34_line"; then
+    pass "C34 the user's standing lift holds before the first reading of the new account"
+else
+    fail "C34 standing lift before the first reading -> $c34_line"
+fi
+c34_lift false "$(id -un)" "$c34_hb"
 c34_line="$(c34_follow_line "$c34_ha")"
 if grepq "$c34_line" -F 'lift set but INVALID: cache-account' && grepq "$c34_line" -F 'force a refresh' && c34_no_hash "$c34_line"; then
     pass "C34 cache-account names the cache refresh"
@@ -2846,7 +2853,7 @@ row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run
 printf '%s\n' "$row" > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
-printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c152.sh}" > "$t/tab"
+printf '%s\n' "$row" | sed 's|scripts/tmp-reap[.]sh|scripts/gone-c152.sh|g' > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
 spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
