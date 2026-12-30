@@ -1276,7 +1276,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat joins the shared pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool shared --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1419,12 +1419,12 @@ case_late_loss() {
 }
 boat_prints() {
     local rc
-    env -i HOME="$CASE/home" PATH="$CASE/bin:$PATH" LANG=C /bin/bash "$REPO/scripts/vm/boat/boat-pool.sh" "$@" --billed --pool shared --type default ${boat_rest[@]+"${boat_rest[@]}"} >"$CASE/boat.out" 2>"$CASE/boat.err" </dev/null
+    env -i HOME="$CASE/home" PATH="$CASE/bin:$PATH" LANG=C /bin/bash "$REPO/scripts/vm/boat/boat-pool.sh" "$@" --billed --pool prepublish-google --type default ${boat_rest[@]+"${boat_rest[@]}"} >"$CASE/boat.out" 2>"$CASE/boat.err" </dev/null
     rc=$?
     echo "$rc $(sed -n 's/^boat-pool: //p' "$CASE/boat.err" | tail -n 1)"
 }
 case_all_busy() {
-    local full="every sandbox is busy and the pool is full" reason state="$CASE/home/.himmel/vm/boat-pool/shared"
+    local full="every sandbox is busy and the pool is full" reason state="$CASE/home/.himmel/vm/boat-pool/prepublish-google"
     local -a boat_rest=(--timeout 100 --wait-secs 0 --payload "$CASE/boat-payload" -- true)
     mkdir -p "$state" "$CASE/boat-payload" && cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$state/" && echo x >"$CASE/boat-payload/x" && cp "$F/limits.json" "$CASE/limits"
     for reason in 'active-cap .activeSandboxes=100' 'remote-window-minute .starts.minute.used=100' 'remote-window-hour .starts.hour.used=100'; do
@@ -1613,7 +1613,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool shared --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1623,7 +1623,7 @@ case_left_out_boat_only() {
     check "left-out-boat-only: no machine and no price is asked of Google" test ! -s "$STUB/google.calls" -a ! -e "$STUB/google.status"
 }
 case_left_out_no_start() {
-    local reason state="$CASE/home/.himmel/vm/boat-pool/shared"
+    local reason state="$CASE/home/.himmel/vm/boat-pool/prepublish-google"
     local -a boat_rest=(--timeout 100 --wait-secs 0 --payload "$CASE/boat-payload" -- true)
     mkdir -p "$state" "$CASE/boat-payload" && cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$state/" && echo x >"$CASE/boat-payload/x" && cp "$F/limits.json" "$CASE/limits"
     for reason in 'extra-starts-not-fail .keepGoing.mode="continue"' 'next-start-paid .nextStartDollars=1' 'remote-window-day .starts.day.used=200'; do
@@ -1750,8 +1750,8 @@ machine() {
 real_places() {
     local state="$CASE/home/.himmel/state"
     POOL="$state/google-pool.json" M1="$CASE/machines/203.0.113.1/.machine" MB="$CASE/home/.machine"
-    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/shared" "$MB/tools" "$MB/spool" || exit 1
-    cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$CASE/home/.himmel/vm/boat-pool/shared/"
+    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/prepublish-google" "$MB/tools" "$MB/spool" || exit 1
+    cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$CASE/home/.himmel/vm/boat-pool/prepublish-google/"
     ticket "$CASE/home"
     jq -n --arg key "$HOSTKEY" '{policy: {PREPUBLISH_GOOGLE_HOSTKEY: $key}}' >"$CASE/home/.himmel/config.json"
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
