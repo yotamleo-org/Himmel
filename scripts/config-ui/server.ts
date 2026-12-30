@@ -749,7 +749,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
-    const openedSeen = seen.size, openedUnread = keyStoreUnread;
+    const openedSeen = seen.size;
+    let openedUnread = keyStoreUnread;
     const reader = inner.getReader();
     const dec = new TextDecoder(), enc = new TextEncoder();
     return new ReadableStream<Uint8Array>({
@@ -757,6 +758,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const next = await reader.read();
         if (next.done) return c.close();
         let chunk = next.value;
+        openedUnread &&= keyStoreUnread;
         if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || (keyStoreUnread && !openedUnread)) {
           if (!(await awaitList(storing > 0)) || (keyStoreUnread && !openedUnread)) {
             c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
