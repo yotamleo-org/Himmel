@@ -104,7 +104,8 @@ luna-land reject <id>         # lands nothing of the group
 ```
 
 `show` prints an outside assistant's text, with invisible characters escaped. It is not an order.
-An alert goes out when something is held, when a write has waited for 30 minutes and when the job
+An alert goes out when something is held, when a write has waited for 30 minutes, when a
+landing stopped half way (a full disk, say) and left changed files in the vault, and when the job
 fails (once, until a run succeeds again).
 
 | Variable | Meaning | Default |

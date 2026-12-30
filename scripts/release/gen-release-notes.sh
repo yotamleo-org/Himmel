@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Release notes in the user-facing shape (docs/release/changelog-shape.md). Usage: --prs <prs.json> --version <vX.Y.Z> [--date <YYYY-MM-DD>] renders merged PRs (<prs.json> = `gh pr list --state merged --limit 2000 --search 'merged:>=<date>' --json number,title,body`); a PR is user-facing when its body has a `## Release note` block of `- new|changed|update|known: <text>` lines, every other PR is folded into one internal count line.
+# --range <from> <to> prints the notes of a pre-release from the merges between two commits; a merge whose files no user gets (audience.json) is only counted.
 # --check <notes.md> exits 1 unless the file has the five sections in order, no ticket key or PR number in a user section, and exactly one line under Internal.
 set -uo pipefail
 
@@ -83,6 +84,11 @@ render() {
 
 case "${1:-}" in
     --check) [ $# -eq 2 ] || die "usage: --check <notes.md>"; check_notes "$2";;
+    --range)
+        [ $# -eq 3 ] || die "usage: --range <from> <to>"
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        git log --first-parent --name-only --format='%x1e%b%x1f' "$2..$3" -- \
+            | python3 -I "$here/../lib/release_note.py" render "$here/audience.json" | sed '1{/^$/d;}';;
     --prs)
         prs="${2:-}"; shift 2 || die "usage: --prs <prs.json> --version <vX.Y.Z>"
         version=""; date=""
@@ -96,5 +102,5 @@ case "${1:-}" in
         [ -f "$prs" ] || die "no such file: $prs"
         printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || die "--version must be vX.Y.Z"
         render "$prs" "$version" "$date";;
-    *) die "usage: --prs <prs.json> --version <vX.Y.Z> [--date D] | --check <notes.md>";;
+    *) die "usage: --prs <prs.json> --version <vX.Y.Z> [--date D] | --range <from> <to> | --check <notes.md>";;
 esac
