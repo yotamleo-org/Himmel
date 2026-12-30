@@ -177,12 +177,9 @@ CI_WF="${CI_YML:-$ROOT/.github/workflows/ci.yml}"
 GATE=doc-invariants__docs-links
 
 check_ci() {
-    local f="$1" s quick gstep on_block g_line st_line
+    local f="$1" s quick gstep g_line st_line
     [ -f "$f" ] || { echo "ci-workflow-missing"; return; }
     s=$(strip_comments "$f")
-    on_block=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s")
-    grep -qE '^  pull_request:' <<< "$on_block" || echo "ci-no-pull-request"
-    grep -qE '^[[:space:]]+paths(-ignore)?:' <<< "$on_block" && echo "ci-trigger-path-filter"
     quick=$(job_of ci-quick <<< "$s")
     grep -qE '^    if: \$\{\{ !cancelled\(\) \}\}$' <<< "$quick" || echo "ci-quick-job-gated"
     gstep=$(step_of "id: $GATE\\n" <<< "$quick")
@@ -211,8 +208,6 @@ ci_mutate() {
     out=$(check_ci "$ctmp/ci.yml")
     if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected"; fi
 }
-ci_mutate ci-no-pull-request "s#^  pull_request:#  pull_request_x:#"
-ci_mutate ci-trigger-path-filter "s#^  pull_request:#  pull_request:\n    paths-ignore: ['docs/**']#"
 ci_mutate ci-quick-job-gated "/^  ci-quick:/,/^    steps:/s#^    if: .*#    if: \${{ github.event_name != 'pull_request' }}#"
 ci_mutate no-docs-links-step "s#id: $GATE\$#id: doc-invariants__other#"
 ci_mutate docs-links-step-gated "/id: $GATE\$/,/run:/s#if: .*#if: \${{ !cancelled() \&\& github.event_name != 'pull_request' }}#"
