@@ -30,6 +30,8 @@ antigravity() {
     local mine="$w/himmel" wt="$w/worktree"
     mkdir -p "$mine/.claude" "$w/user" || fail "fixture folders"
     cp -R scripts "$mine/scripts" || fail "fixture copy of scripts"
+    mkdir -p "$mine/marketplace/plugins/himmel-ops/hooks" || fail "fixture folders"
+    cp -R marketplace/plugins/himmel-ops/hooks/. "$mine/marketplace/plugins/himmel-ops/hooks/" || fail "fixture copy of the plugin rules"
     printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n' >"$mine/.claude/settings.json"
     { git init -q -b main "$mine" && git -C "$mine" add .claude && git -C "$mine" commit -q -m init; } || fail "fixture repo"
     git -C "$mine" worktree add -q -b feat/work "$wt" || fail "fixture worktree"
@@ -68,7 +70,7 @@ antigravity() {
     ask deny destroy "a teardown of machines" run_command "$(cmd 'terraform destroy')"
     ask deny stash "a git stash" run_command "$(cmd 'git stash push -m x')"
     ask deny secret "a file read of a secret file" read_file "$(jq -cn '{Path:"/srv/project/.env"}')"
-    ask deny token-shaped "a search holding a token shape" search_web "$(jq -cn --arg q "what is ghp_$(printf 'a%.0s' {1..36})" '{query:$q}')"
+    ask deny "token-shaped string" "a search holding a token shape" search_web "$(jq -cn --arg q "what is ghp_$(printf 'a%.0s' {1..36})" '{query:$q}')"
 }
 
 codex_shell() {
