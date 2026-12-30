@@ -157,6 +157,7 @@ export function numbersOf(db) {
   const rows = db.prepare(`SELECT verdict, head, written_at, model, cause FROM verdicts AS p WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
     AND coalesce(model,'') NOT IN ('auto-go','chief-delta-noop') AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
     AND NOT (name LIKE 'import-pr%' AND EXISTS (SELECT 1 FROM verdicts AS o WHERE o.head=p.head AND o.verdict=p.verdict AND o.written_at=p.written_at AND o.path<>p.path
+      AND substr(o.path, 1, length(o.path) - length(o.qid) - length(o.name) - 4)=substr(p.path, 1, length(p.path) - length(p.qid) - length(p.name) - 4)
       AND ((o.qid=p.qid AND p.name='import-pr' || p.pr || '-' || o.name)
         OR (p.qid='lane-pr' || p.pr AND p.name='import-pr' || p.pr || '-' || o.qid || CASE o.name WHEN 'lane' THEN '' ELSE '-' || o.name END))))`).all();
   const lastYes = new Map();
