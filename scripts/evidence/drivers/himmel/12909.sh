@@ -15,9 +15,9 @@ tree="$PWD"
 base="$(mktemp -d "$HOME/ev12909.XXXXXX")" || fail "no scratch directory" # prim-ok: the suite's folder must sit outside every temp path, so the scratch home sits in the sandbox's disk-backed HOME
 trap 'rm -rf -- "$base"' EXIT
 h="$base/h"
-dot=.
-fx="${dot}himmel-agy-adapter-e2e"
-ot="${dot}himmel-agy-other"
+fx="$(sed -n 's/^fixture_make_dir [^ ]* \([^ ]*\) .*/\1/p' scripts/hooks/test-antigravity-adapter-e2e.sh)"
+[ -n "$fx" ] || fail "the suite names no fixture folder"
+ot="${fx%-adapter-e2e}-other"
 mkdir -p "$h" || fail "scratch home"
 
 there() { if [ -e "$1" ]; then echo present; else echo gone; fi; }

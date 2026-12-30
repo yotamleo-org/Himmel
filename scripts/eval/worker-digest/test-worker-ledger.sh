@@ -792,7 +792,23 @@ check "entries added after a session was digested never move the event watermark
 if ! command -v flock >/dev/null 2>&1; then echo "  skip the status lock: no flock command on this host"; else
   exec 8>"$st.lock"; flock -x 8
   fargs "$d"; "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1 8>&- & bfpid=$!
-  sleep 2
+  "$PY" -I -S - "$bfpid" "$st.lock" <<'PY' || bad "could not observe the status lock"
+import os, sys, time
+
+pid, path = sys.argv[1:]
+inode = str(os.stat(path).st_ino)
+deadline = time.monotonic() + 2
+while time.monotonic() < deadline:
+    try:
+        with open("/proc/locks") as locks:
+            if any(line.split()[1:6] == ["->", "FLOCK", "ADVISORY", "WRITE", pid]
+                   and line.split()[6].endswith(":" + inode) for line in locks):
+                break
+    except (FileNotFoundError, PermissionError):
+        time.sleep(max(0, deadline - time.monotonic()))
+        break
+    time.sleep(0.02)
+PY
   check "a status publication waits for the writer that holds the lock" 'kill -0 "$bfpid" 2>/dev/null'
   flock -u 8; exec 8>&-
   wait "$bfpid" || bad "the blocked run finishes once the lock is free: $(head -c 300 "$d/out")"

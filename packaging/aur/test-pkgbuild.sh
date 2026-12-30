@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pkgbuild.sh -- the AUR package's acceptance test (design
-# §2 and §4.3). Three modes:
+# §2 and §4.3). Four modes:
 #
 #   (default)       CONTAINER. Builds a tarball + git bundle of this checkout's
 #                   HEAD, then runs `--in-container` in archlinux:base-devel
@@ -18,13 +18,13 @@
 #                   `himmelctl update` deferring to pacman, and the hook
 #                   fail-open check against a scratch HOME wired to a prefix
 #                   that is then deleted.
-#   --in-container  internal: the body the default mode runs as root in the
-#                   container (/src = this checkout read-only, /art = artifacts).
+#   --static        no network: PKGBUILD tag vs VERSION, URLs vs upstream slug.
+#   --in-container  internal: the default mode's body, as root (/src, /art).
 #
 # USAGE:
 #   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
 #   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]
-#   test-pkgbuild.sh --in-container
+#   test-pkgbuild.sh --static | --in-container
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage | 3 no usable
 # container runtime (default mode) or no makepkg (--host): not a code failure
 # shellcheck disable=SC2015  # `A && ok || bad`: both helpers return 0, so C never masks a failed A
@@ -37,6 +37,7 @@ mode=container runtime="" image="archlinux:base-devel" keep=0 nc_cmd=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) mode=host ;;
+    --static) mode=static ;;
     --in-container) mode=in-container ;;
     --keep) keep=1 ;;
     --namcap) [ $# -ge 2 ] || usage; nc_cmd="$2"; shift ;;
@@ -59,7 +60,7 @@ finish() {
 
 check_print_only() {
   local f="$1" extra d fn out
-  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'$' "$f")"
+  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'([[:space:]]+# env-literal-ok: .*)?$' "$f")"
   [ -z "$extra" ] && ok "install hooks: every statement is an echo of a literal" || bad "install hooks carry a non-echo statement" "$extra"
   d="$(mktemp -d)" || { bad "install hooks: mktemp failed"; return 0; }
   for fn in post_install post_upgrade pre_remove; do
@@ -96,7 +97,36 @@ hooks_fail_open() {
   [ "$n" -gt 0 ] && [ "$bad_n" -eq 0 ] && ok "$scope hook fail-open: no hook fails closed or errors beyond the known XFAILs" || true
 }
 
+UPSTREAM_SLUG='yotamleo-org/Himmel'
+# shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
+check_static() {
+  local want got urls latest n root="$HERE/../.."
+  check_print_only "$HERE/himmel.install"
+  want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
+  got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
+  latest="$(git -C "$root" -c versionsort.suffix=-pre tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"; latest="${latest#v}"
+  if [ -z "$latest" ]; then
+    [[ "$got" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] && ok "no v* tags: pkgver ($got) is a valid version" || bad "pkgver is not a valid version" "PKGBUILD tag '$got'"
+  elif git -C "$root" rev-parse -q --verify "refs/tags/v$want" >/dev/null; then
+    [ "$got" = "$want" ] && ok "pkgver ($got) matches the tagged VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
+  else
+    [ -n "$want" ] && { [ "$got" = "$want" ] || [ "$got" = "$latest" ]; } && ok "pkgver ($got) matches untagged VERSION ($want) or the latest tag ($latest)" || bad "pkgver matches neither VERSION nor the latest tag" "PKGBUILD tag '$got', VERSION '$want', latest tag '$latest'"
+  fi
+  n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
+  [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
+  urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
+  grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls"
+  [ "$?" = 1 ] \
+    && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
+}
+
+if [ "$mode" = static ]; then
+  check_static
+  finish
+fi
+
 if [ "$mode" = host ]; then
+  check_static
   command -v makepkg >/dev/null 2>&1 || { echo "test-pkgbuild: --host needs makepkg (an Arch host); use the container mode elsewhere" >&2; exit 3; }
   command -v jq >/dev/null 2>&1 || { echo "test-pkgbuild: jq is required" >&2; exit 2; }
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-aur-host.XXXXXX")" || exit 1
@@ -106,7 +136,7 @@ if [ "$mode" = host ]; then
 
   # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines source and sha256sums
   ( . "$b/PKGBUILD"
-    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! printf '%s\n' "${sha256sums[@]}" | grep -qvE '^[0-9a-f]{64}$' ) \
+    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! grep -qvE '^[0-9a-f]{64}$' < <(printf '%s\n' "${sha256sums[@]}") ) \
     && ok "PKGBUILD pins a 64-hex sha256 for every source (no SKIP)" || bad "PKGBUILD sha256sums missing, short or SKIP"
 
   if ( cd "$b" && BUILDDIR="$b/work" SRCDEST="$b" PKGDEST="$b" makepkg -f -d --noconfirm --nocolor >"$tmp/makepkg.log" 2>&1 ); then
@@ -151,7 +181,6 @@ PY
     || bad "install-kind marker missing or wrong" "$(cat "$x/opt/himmel/.himmel-install-kind" 2>&1)"
   [ -x "$x/usr/bin/himmelctl" ] && ok "wrapper is executable" || bad "wrapper is not executable"
   cmp -s "$x/.INSTALL" "$HERE/himmel.install" && ok "the package's .INSTALL is himmel.install" || bad "package .INSTALL differs from himmel.install"
-  check_print_only "$HERE/himmel.install"
 
   nc="${nc_cmd:-namcap}"
   if command -v "${nc%% *}" >/dev/null 2>&1; then

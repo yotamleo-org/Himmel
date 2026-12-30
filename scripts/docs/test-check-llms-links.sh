@@ -8,28 +8,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/check-llms-links.sh"
 
-# shellcheck source=scripts/lib/fixture-tempdir.sh
-# shellcheck disable=SC1091
-. "$HERE/../lib/fixture-tempdir.sh"
-
-FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
-_d=''
-trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
-tracked_fixture_dir() {
-    local d
-    d=$(fixture_mktemp_dir) || return 1
-    printf '%s\n' "$d" >>"$FIXTURE_LIST"
-    printf '%s\n' "$d"
-}
-
-pass=0
-fail=0
-
-ok() { pass=$((pass + 1)); }
-bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
+# shellcheck source=scripts/docs/testlib-doc-checks.sh
+. "$HERE/testlib-doc-checks.sh" || exit 1
 
 setup_repo() {
-  R=$(tracked_fixture_dir) || return 1
+  R=$(mktemp -d "$FIXTURE_ROOT/repo.XXXXXX") || return 1
   git -C "$R" init -q
   git -C "$R" config user.email t@t
   git -C "$R" config user.name t
@@ -44,35 +27,6 @@ run_check() {
   RC=0
   OUT=$(CLAUDE_PROJECT_DIR="$R" HIMMEL_PUBLIC_REMOTE=fixture-org/Himmel \
     bash "$SCRIPT" "$1" 2>&1) || RC=$?
-}
-
-expect() {
-  if [ "$RC" -eq "$1" ]; then
-    ok
-  else
-    bad "$2: expected rc=$1, got rc=$RC"
-    printf '%s\n' "$OUT" | sed 's/^/    /' >&2
-  fi
-}
-
-expect_says() {
-  case "$OUT" in
-    *"$1"*) ok ;;
-    *)
-      bad "$2: output does not mention '$1'"
-      printf '%s\n' "$OUT" | sed 's/^/    /' >&2
-      ;;
-  esac
-}
-
-expect_silent_about() {
-  case "$OUT" in
-    *"$1"*)
-      bad "$2: output should not mention '$1'"
-      printf '%s\n' "$OUT" | sed 's/^/    /' >&2
-      ;;
-    *) ok ;;
-  esac
 }
 
 stub_carve_outs() {
