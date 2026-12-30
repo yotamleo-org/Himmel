@@ -362,7 +362,8 @@ check "(af) no suite ran" "$(sv scripts/x/test-hub1.sh status)" unrun
 hx status 1 "$H1"
 check "(af) status refuses" "$RC" 1
 contains "(af) status names the fallback" "$OUT" "blocked-budget"
-contains "(af) status points at a merge of main" "$OUT" "merge main into the branch"
+contains "(af) status gives advice, not a merge of main" "$OUT" "NEXT: advice only: a green PR merges as it is"
+lacks "(af) status asks for no merge of main" "$OUT" "merge main into the branch"
 hx replay --witness none --recall off
 contains "(af) replay counts the budget fallback" "$OUT" "interaction=1 budget_fallback=1"
 contains "(af) replay T2 counts it as a rebase" "$OUT" "T2 no-rebase share 0/1 = 0.0%"

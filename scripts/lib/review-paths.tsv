@@ -24,6 +24,7 @@ scripts/handover/append-cr-findings.sh
 scripts/handover/append-cr-bugs.sh
 scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh
+scripts/handover/take-back.sh
 scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh
 scripts/telegram/chief-census.sh
@@ -112,6 +113,7 @@ scripts/jira/src/release/fence-ancestry.ts
 scripts/jira/src/env-file.ts
 scripts/jira/src/handover-root.ts
 scripts/jira/src/release/paths.ts
+scripts/jira/src/release/process-mark.ts
 scripts/jira/src/release/sign-lint.ts
 scripts/jira/src/release/engine-core.ts
 scripts/jira/src/release/signer.ts
@@ -137,6 +139,7 @@ scripts/jira/src/release/fence-ancestry.js
 scripts/jira/src/env-file.js
 scripts/jira/src/handover-root.js
 scripts/jira/src/release/paths.js
+scripts/jira/src/release/process-mark.js
 scripts/jira/src/release/sign-lint.js
 scripts/jira/src/release/engine-core.js
 scripts/jira/src/release/signer.js

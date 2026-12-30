@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, request, rule, state,
-  JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing,
+  JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing, withdraw,
   type Ctx, type Decision, type DoorJiraPort, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
 } from './engine.js';
 import { judgeOperatorRows } from './judge-input.js';
@@ -940,6 +940,7 @@ describe('rmRun with the door', () => {
       { key: 'K-4', fixVersions: ['v2'], status: 'In Progress', category: 'In Progress', sector: 'Planning & tracking' },
     ]);
     jira.fv.set('K-4', ['v2']);
+    jira.live.set('K-4', { key: 'K-4', status: 'In Progress', statusCategory: 'In Progress', type: 'Task', priority: 'Medium', fixVersions: ['v2'], resolution: null, sector: 'Planning & tracking', labels: [] });
     ask('K-2', { to_v: 'v2' });
     ask('K-3');
     ask('K-4', { verb: 'REVERSION', from_v: 'v2', to_v: 'v1', why: 'started' });
@@ -1017,6 +1018,337 @@ describe('rmRun with the door', () => {
     expect(queued.at(-1)).toMatchObject({ verb: 'DISCHARGE', key: 'K-2', from: 'rm', evidence: { operator_record: o.id }, state: 'open' });
     expect(Object.keys(queued[0]).sort()).toEqual(Object.keys(reqs[0]).sort());
     expect(reqs.filter((r) => r.req === q.req).at(-1)?.state).toMatch(/^refused/);
+  });
+
+  describe('13286: a move that already happened closes its request', () => {
+    const DONE = { status: 'Done', category: 'Done', resolution: 'Done' };
+    const shown = (fixVersions: string[], o: { live?: string[] | null; done?: boolean } = {}) => {
+      const done = o.done ?? true;
+      mirror([{ key: 'K-2', fixVersions, sector: 'Planning & tracking', ...(done ? DONE : {}) }], '2026-10-21T11:00:00.000Z');
+      jira.fv.set('K-2', fixVersions);
+      const status = done ? 'Done' : 'To Do';
+      if (o.live === null) jira.live.delete('K-2');
+      else jira.live.set('K-2', { key: 'K-2', status, statusCategory: status, type: 'Task', priority: 'Medium', fixVersions: o.live ?? fixVersions, resolution: done ? 'Done' : null, sector: 'Planning & tracking', labels: [] });
+    };
+    const back = () => ask('K-2', { verb: 'REVERSION', from_v: 'v2', to_v: 'v1', why: 'back to v1' });
+    const phases = () => rows<RulingRow>('rulings').map((r) => `${r.id} ${r.phase} ${r.ground}`);
+    const placements = () => Object.fromEntries(state(ctx()).records.filter((r) => r.key === 'K-2').map((r) => [r.version, r.placement]));
+    const lastState = (q: RequestRow) => rows<RequestRow>('requests').filter((r) => r.req === q.req).at(-1)!.state;
+    const manager = (o: Partial<RuledDecision>): Judge => async (input) => input.requests.map((r) => ({
+      req: r.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'fixture', reason: 'a manager ruling', supersedes: [], ...o,
+    }));
+    const MOVED = / REVERSION K-2 move v2→v1 MOVE current .* — door:already:v1: /;
+    const NOTHING = ['RM-RUN R1: nothing pending'];
+
+    it('one receipted ruling, no Jira write but its comment, and nothing left for the next run', async () => {
+      declared2();
+      shown(['v1']);
+      jira.lbl.set('K-2', ['backlog']);
+      const q = back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(phases()).toEqual(['R-R1-0001 intent door:already:v1', 'R-R1-0001 applied door:already:v1', 'R-R1-0001 receipted door:already:v1']);
+      expect(lastState(q)).toBe('ruled:R-R1-0001');
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect([jira.writes, jira.labelPuts.length, jira.posted]).toEqual([0, 0, 1]);
+    });
+
+    it('a ruling an older run left unfinished is voided and its request closed in the same run', async () => {
+      declared2();
+      shown(['v1']);
+      back();
+      const old = manager({ outcome: 'KEEP', op: 'keep', from: 'v2', to: 'v2', ground: 'door:target:v2' });
+      expect(await rmRun(ctx(), old)).toEqual([expect.stringMatching(/^PENDING R-R1-0001: .*readback does not match keep v2→v2/)]);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^VOID R-R1-0001 /), expect.stringMatching(MOVED)]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect(jira.writes).toBe(0);
+    });
+
+    it('two requests that older runs only voided and ruled again close in one run, and the next run has nothing pending', async () => {
+      declared2();
+      const keys = ['K-2', 'K-4'];
+      mirror(keys.map((key) => ({ key, fixVersions: ['v1'], sector: 'Planning & tracking', ...DONE })), '2026-10-21T11:00:00.000Z');
+      for (const key of keys) {
+        jira.fv.set(key, ['v1']);
+        jira.live.set(key, { key, status: 'Done', statusCategory: 'Done', type: 'Task', priority: 'Medium', fixVersions: ['v1'], resolution: 'Done', sector: 'Planning & tracking', labels: [] });
+        ask(key, { verb: 'REVERSION', from_v: 'v2', to_v: 'v1', why: 'back to v1' });
+      }
+      const old = manager({ outcome: 'KEEP', op: 'keep', from: 'v2', to: 'v2', ground: 'door:target:v2' });
+      await rmRun(ctx(), old);
+      const line = (start: string) => expect.stringMatching(new RegExp(`^${start}`));
+      expect(await rmRun(ctx(), old)).toEqual([line('VOID R-R1-0001 '), line('VOID R-R1-0002 '), line('PENDING R-R1-0003: '), line('PENDING R-R1-0004: ')]);
+      expect(await rmRun(ctx(), door)).toEqual([
+        line('VOID R-R1-0003 '), line('VOID R-R1-0004 '),
+        line('RULING R-R1-0005 Q-R1-0001 REVERSION K-2 move v2→v1 MOVE .* door:already:v1: '),
+        line('RULING R-R1-0006 Q-R1-0002 REVERSION K-4 move v2→v1 MOVE .* door:already:v1: '),
+      ]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect([jira.writes, jira.posted]).toEqual([0, 2]);
+    });
+
+    const intoV2 = async () => {
+      vi.stubEnv('HIMMEL_CONSOLE', '1');
+      mirror([{ key: 'K-2', fixVersions: [], sector: 'Planning & tracking' }]);
+      ask('K-2', { to_v: 'v2', evidence: { chief_placement: { reason: 'next', ts: '2026-10-21T10:00:00.000Z' } } });
+      await rmRun(ctx(), door);
+      expect(placements()).toEqual({ v2: 'in' });
+    };
+
+    it('the ruling that placed the key in the old version ends with it, in every count', async () => {
+      declared2();
+      await intoV2();
+      shown(['v1']);
+      back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(placements()).toEqual({ v1: 'in', v2: 'out' });
+      const s = state(ctx());
+      expect(s).toMatchObject({ leaks: { unauthorized: [], ruled_in_non_member: [] }, integrity: [], unfinished_rulings: [] });
+      expect(s.version_lines.v1.days.at(-1)).toMatchObject({ came_in: 1, done: 1, left: 0 });
+      expect(s.version_lines.v2.days.at(-1)).toMatchObject({ came_in: 1, done: 0, left: 1 });
+      expect(s.version_lines.v2.left).toMatchObject([{ key: 'K-2' }]);
+      expect(s.version_lines.v2.apart.counted_not_member.closed).toEqual([]);
+      shown(['v1', 'v2']);
+      expect(state(ctx()).leaks.unauthorized).toEqual(['K-2@v2']);
+    });
+
+    it('a key of the old version\'s frozen baseline counts as moved out of it', async () => {
+      declared2();
+      freeze(ctx(), { version: 'v2', keys: ['K-2'], decision: '106', verbatim: 'v2 frozen' });
+      shown(['v1'], { done: false });
+      back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(state(ctx()).burndown).toMatchObject({ v1: { admitted_open: 1 }, v2: { baseline_open: 0, deferred_out: 1 } });
+    });
+
+    const heldIn = (place: string) => [`HELD Q-R1-0001: K-2 is in ${place}; asked v2→v1, stays open: door:target:v2: the rules keep K-2 at v2, not v1`];
+
+    it('ruling 2, control: a ticket still in the old version is kept there and its request closes with the reason, as before', async () => {
+      declared2();
+      shown(['v2']);
+      back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/ REVERSION K-2 keep v2→v2 KEEP next .* — door:target:v2: /)]);
+      expect(rows<RulingRow>('rulings').at(-1)).toMatchObject({ phase: 'receipted', ground: 'door:target:v2', reason: 'the rules keep K-2 at v2, not v1' });
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect(jira.writes).toBe(0);
+    });
+
+    it.each([[[], 'no version'], [['v9'], 'v9'], [['v1', 'v2'], 'v1, v2'], [['v1', 'v9'], 'v1, v9']])('ruling 3, a ticket in %j: every run says so, rules nothing and keeps the request open; in v1 alone it closes', async (now, place) => {
+      declared2();
+      shown(now);
+      const q = back();
+      expect(await rmRun(ctx(), door)).toEqual(heldIn(place));
+      const before = rows('requests').length;
+      expect(await rmRun(ctx(), door)).toEqual(heldIn(place));
+      expect(rows('requests')).toHaveLength(before + 1);
+      expect(rows('rulings')).toEqual([]);
+      expect(state(ctx()).requests).toMatchObject({ claimed: [q.req], pending_keys: ['K-2'] });
+      shown(['v1']);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect(jira.writes).toBe(0);
+    });
+
+    it('a stale snapshot that shows v1 while Jira shows v2 records no move, and the next run rules the request again', async () => {
+      declared2();
+      shown(['v2'], { live: ['v1'] });
+      const q = back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^VOID R-R1-0001 /)]);
+      expect(lastState(q)).toBe('open');
+      shown(['v2']);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/ keep v2→v2 KEEP next .* — door:target:v2: /)]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect(jira.writes).toBe(0);
+    });
+
+    it.each([[['v1', 'v2'], 'v1, v2'], [['v1', 'v9'], 'v1, v9']])('a stale snapshot that shows v1 while Jira shows %j records nothing, writes nothing and stays open', async (now, place) => {
+      declared2();
+      shown(now, { live: ['v1'] });
+      const q = back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^VOID R-R1-0001 /)]);
+      expect(lastState(q)).toBe('open');
+      shown(now);
+      expect(await rmRun(ctx(), door)).toEqual(heldIn(place));
+      expect(jira.writes).toBe(0);
+    });
+
+    it('a request that stays open does not block the others of its ticket; one of them is ruled per run', async () => {
+      declared2();
+      shown([], { done: false });
+      const a = back();
+      const b = ask('K-2');
+      const c = ask('K-2', { to_v: 'v2' });
+      const place = vi.fn();
+      Object.assign(jira, { placeBacklog: place });
+      expect(await rmRun(ctx(), door)).toEqual([...heldIn('no version'), expect.stringMatching(new RegExp(`^RULING R-R1-0001 ${b.req} INTAKE K-2 .* door:mild: `))]);
+      expect(place.mock.calls).toEqual([['K-2', 'Backlog']]);
+      expect(state(ctx()).requests).toMatchObject({ claimed: [a.req], open: [c.req] });
+    });
+
+    it('the chief cannot grant a request that stays open; after withdraw a new request with the reason moves the ticket', async () => {
+      declared2();
+      shown(['v1', 'v2'], { done: false });
+      const a = back();
+      expect(await rmRun(ctx(), door)).toEqual(heldIn('v1, v2'));
+      const grant = () => ask('K-2', { verb: 'REVERSION', from_v: 'v2', to_v: 'v1', why: 'back to v1', evidence: { chief_placement: { reason: 'pull it in', ts: '2026-10-21T10:00:00.000Z' } } });
+      expect(grant).toThrow(/Q-R1-0001 on K-2 is claimed/);
+      withdraw(ctx(), { req: a.req, reason: 'filed again with the reason' });
+      expect(grant()).toMatchObject({ req: 'Q-R1-0002', state: 'open' });
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^RULING R-R1-0001 Q-R1-0002 REVERSION K-2 move v2→v1 MOVE .* door:chief: pull it in$/)]);
+      expect(jira.fv.get('K-2')).toEqual(['v1']);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+    });
+
+    it('a finished move the engine refuses to record stays open and the run says why; with the cause gone the next run closes it', async () => {
+      vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
+      declared2();
+      shown(['v1']);
+      mirror([{ key: 'K-2', fixVersions: ['v1'], ...DONE }], '2026-10-21T11:00:00.000Z');
+      jira.live.set('K-2', { ...jira.live.get('K-2')!, sector: null });
+      const q = back();
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^HELD Q-R1-0001: the move of K-2 is not recorded, stays open: release rule: a ruling without a sector/)]);
+      expect(rows('rulings')).toEqual([]);
+      expect(state(ctx()).requests.claimed).toEqual([q.req]);
+      shown(['v1']);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+      expect(jira.writes).toBe(0);
+    });
+
+    it('control: a finished move the engine refuses to record does not block the next request of its ticket in the same run', async () => {
+      vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
+      declared2();
+      shown(['v1']);
+      mirror([{ key: 'K-2', fixVersions: ['v1'], ...DONE }], '2026-10-21T11:00:00.000Z');
+      jira.live.set('K-2', { ...jira.live.get('K-2')!, sector: null });
+      const a = back();
+      const b = ask('K-2');
+      expect(await rmRun(ctx(), door)).toEqual([
+        expect.stringMatching(new RegExp(`^HELD ${a.req}: the move of K-2 is not recorded, stays open: `)),
+        expect.stringMatching(new RegExp(`^REFUSED ${b.req}: release rule: a ruling without a sector`)),
+      ]);
+      expect(state(ctx()).requests).toMatchObject({ claimed: [a.req], open: [] });
+    });
+
+    it('a run that died before the readback leaves a ruling the next run voids, also when Jira then shows both versions', async () => {
+      declared2();
+      shown(['v1']);
+      back();
+      const read = vi.spyOn(jira, 'fixVersions').mockRejectedValueOnce(new Error('Jira is down'));
+      expect(await rmRun(ctx(), door)).toEqual(['PENDING R-R1-0001: Jira is down']);
+      read.mockRestore();
+      shown(['v1', 'v2']);
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: 'R-R1-0001', status: 'replay', owner: 'release-manager' }]);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(/^VOID R-R1-0001 /), ...heldIn('v1, v2')]);
+      expect(jira.writes).toBe(0);
+    });
+
+    it('with no live read the request is held, and the next run with one closes it', async () => {
+      declared2();
+      shown(['v1'], { live: null });
+      back();
+      expect(await rmRun(ctx(), door)).toEqual(['HELD Q-R1-0001: K-2 has no live read; the next run rules it']);
+      expect(rows('rulings')).toEqual([]);
+      shown(['v1']);
+      expect(await rmRun(ctx(), door)).toEqual([expect.stringMatching(MOVED)]);
+      expect(await rmRun(ctx(), door)).toEqual(NOTHING);
+    });
+
+    describe('operator records', () => {
+      let clock = 0;
+      beforeEach(() => { clock = Date.parse('2026-10-21T10:00:00.000Z'); });
+      const at = (): Ctx => ({ ...ctx(), now: () => new Date((clock += 1000)) });
+      const said = (op: string, from_v: string | null, to_v: string | null) => operatorDecision(at(), { decision: '900', keys: ['K-2'], op, from_v, to_v, verbatim: 'the words' });
+      const asked = (o: Partial<RequestRow>) => request(at(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console', ...o });
+
+      const staysOpen = async (ground: string) => {
+        const before = rows<RulingRow>('rulings').length;
+        for (let run = 0; run < 2; run++) expect(await rmRun(at(), door)).toEqual([expect.stringMatching(new RegExp(`^HELD Q-R1-\\d+: K-2 is in v1; asked v2→v1, stays open: ${ground}: `))]);
+        expect(rows<RulingRow>('rulings')).toHaveLength(before);
+        expect(state(ctx()).requests.pending_keys).toEqual(['K-2']);
+      };
+
+      it('a ruling that placed the key in the old version stands', async () => {
+        declared2();
+        mirror([{ key: 'K-2', fixVersions: [], sector: 'Planning & tracking' }]);
+        said('add', null, 'v2');
+        asked({ to_v: 'v2' });
+        await rmRun(at(), door);
+        const ruled = rows<RulingRow>('rulings').at(-1)!;
+        expect(ruled).toMatchObject({ phase: 'receipted', authority: { kind: 'operator' } });
+        shown(['v1']);
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen(`door:operator-standing:${ruled.id}`);
+        expect(placements()).toMatchObject({ v2: 'in' });
+      });
+
+      it('it still stands after a later record for the asked version and a manager ruling there', async () => {
+        declared2();
+        mirror([{ key: 'K-2', fixVersions: [], sector: 'Planning & tracking' }]);
+        said('add', null, 'v2');
+        asked({ to_v: 'v2' });
+        await rmRun(at(), door);
+        said('add', null, 'v1');
+        asked({});
+        await rmRun(at(), manager({}));
+        expect(rows<RulingRow>('rulings').at(-1)).toMatchObject({ id: 'R-R1-0002', phase: 'receipted', authority: { kind: 'rm' } });
+        shown(['v1']);
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen('door:operator-standing:R-R1-0001');
+        expect(state(ctx()).records.find((r) => r.key === 'K-2' && r.version === 'v2')).toMatchObject({ placement: 'in', ruling: 'R-R1-0001' });
+      });
+
+      it('a manager ruling that still holds the key in the old version keeps the request open with the number of the operator ruling, and stays visible', async () => {
+        declared2();
+        mirror([{ key: 'K-2', fixVersions: [], sector: 'Planning & tracking' }]);
+        said('add', null, 'v1');
+        asked({});
+        await rmRun(at(), door);
+        asked({ to_v: 'v2' });
+        await rmRun(at(), manager({ to: 'v2' }));
+        expect(rows<RulingRow>('rulings').at(-1)).toMatchObject({ id: 'R-R1-0002', phase: 'receipted', authority: { kind: 'rm' } });
+        shown(['v1']);
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen('door:operator-standing:R-R1-0001');
+        expect(state(ctx()).leaks.ruled_in_non_member).toEqual(['K-2@v2']);
+      });
+
+      it('an older record for the old version that nothing ruled keeps the request open with its number', async () => {
+        declared2();
+        const rec = said('add', null, 'v2');
+        asked({});
+        await rmRun(at(), manager({}));
+        shown(['v1']);
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen(`door:operator:${rec.id}`);
+      });
+
+      it('an operator decision for a third version keeps the request open with its number and stays visible', async () => {
+        declare(ctx(), { project: 'ACME', versions: ['v1', 'v2', 'v3'], decision: '106', verbatim: 'R = v1 + v2 + v3', mode: 'observe' });
+        mirror([{ key: 'K-2', fixVersions: [], sector: 'Planning & tracking' }]);
+        const rec = said('add', null, 'v3');
+        asked({ to_v: 'v3' });
+        await rmRun(at(), door);
+        expect(rows<RulingRow>('rulings').at(-1)).toMatchObject({ id: 'R-R1-0001', phase: 'receipted', authority: { kind: 'operator' } });
+        shown(['v1'], { done: false });
+        const visible = () => {
+          const s = state(ctx());
+          expect(s.decision_drift).toMatchObject([{ o: rec.id, to: 'v3', jira: ['v1'], landed: false }]);
+          expect(s.leaks.unauthorized).toEqual(['K-2@v1']);
+          expect(placements()).toEqual({ v1: 'out', v3: 'in' });
+        };
+        visible();
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen(`door:operator:${rec.id}`);
+        visible();
+      });
+
+      it('a newer record that keeps the key in the old version keeps the request open, because Jira does not show it there', async () => {
+        declared2();
+        shown(['v1']);
+        const rec = said('keep', 'v2', 'v2');
+        asked({ verb: 'REVERSION', from_v: 'v2' });
+        await staysOpen(`door:operator:${rec.id}`);
+      });
+    });
   });
 
   it('a key with two waiting requests is ruled once per run; the later request waits for the next', async () => {

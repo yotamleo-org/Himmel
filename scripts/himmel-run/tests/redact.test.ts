@@ -29,6 +29,12 @@ describe('redact', () => {
     expect(out.length).toBe(1_048_577 + ' token=[REDACTED]'.length);
   });
 
+  it('input just below 1 MiB is cleaned the same way', () => {
+    const head = 'a'.repeat(1_048_575 - ' token=madeupvalue123'.length);
+    const out = redact(`${head} token=madeupvalue123`, DEFAULT_REDACT_PATTERNS);
+    expect(out === `${head} token=[REDACTED]`).toBe(true);
+  });
+
   it('a value lying across the 1 MiB mark is hidden whole', () => {
     const head = 'a'.repeat(1_048_576 - 10);
     const out = redact(`${head} password=madeupvalue123 end`, DEFAULT_REDACT_PATTERNS);

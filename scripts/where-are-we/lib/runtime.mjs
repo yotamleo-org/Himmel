@@ -91,7 +91,7 @@ export function createBudget({ deadlineMs = 75000, deadlineAt, outerDeadlineAt, 
       const ms = Math.min(30000, remaining());
       const graceMs = outerDeadlineAt === undefined ? 200 : Math.min(200, Math.max(1, (outerDeadlineAt - end) / 2));
       return spawnBounded(execFileSync, `${graceMs / 1000}s`, `${ms / 1000}s`, command, args, {
-        ...options, timeout: Math.ceil(ms + 1000), maxBuffer: 64 * 1024 * 1024,
+        ...options, timeout: Math.ceil(ms + graceMs * 1.25), maxBuffer: 64 * 1024 * 1024,
         stdio: lockFd === undefined ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', lockFd],
       });
     },

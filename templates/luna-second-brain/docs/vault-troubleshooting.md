@@ -23,7 +23,9 @@ Re-apply it from there, then put the stash-free hooks back with
 while the last commit is older than two sync intervals. **Cause:** the
 auto-committer (the github-sync Obsidian plugin or `scripts/vault-autosync.sh`)
 staged the paths and its commit was refused by a pre-commit hook, most often
-gitleaks. A refused commit stops silently; the paths stay staged.
+gitleaks. A refused commit stops silently; the paths stay staged. An alert that
+names files the secret scan refused is different for `vault-autosync.sh`: those
+files are left unstaged and the rest is committed and pushed.
 
 <!-- mem:80349365be49 -->
 Diagnose in three commands from the vault root:
@@ -46,18 +48,18 @@ behind. Only add a rule when the template has none for that shape, and add it
 upstream in the template, since `.gitleaks.toml` is template-owned (see below).
 
 <!-- mem:72bb24b5a9c2 -->
-**A secret staged by a parallel session** blocks every vault commit, yours
-included. Never unstage, reset or rewrite another session's staged paths to
-get your own commit through. Tell that session's owner which rule, file and
-line fired; once they fix the file, the next auto-commit sweeps the whole
-staged backlog.
+**A secret staged by a parallel session** blocks every commit that includes it,
+yours too. Never unstage, reset or rewrite another session's staged paths by
+hand to get your own commit through. Tell that session's owner which rule, file
+and line fired. `vault-autosync.sh` leaves only that file out and saves the
+rest; once the owner fixes it, the next run commits it.
 
 ## Upgrading the vault: template-owned files
 
 <!-- mem:a14314bc96a3 -->
 `scripts/upgrade.sh` (the `/luna-upgrade` skill) owns `scripts/`, `docs/`,
 `.pre-commit-config.yaml`, `.gitleaks.toml`, `.gitignore`, `.gitattributes`,
-`.env.example`, `README.md` and the core `.obsidian/*.json` files, and
+`.env.example` and `README.md`, and
 replaces them with the template's copy. A vault-local edit to one of them is
 detected and withheld: the run prints `local edits withheld (not
 overwritten)` and exits 3 (`NEEDS-RECONCILE`). Either upstream the edit to the

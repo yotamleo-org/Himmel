@@ -312,6 +312,14 @@ function validatePickerSpec(errors, name, spec) {
   }
 }
 
+function validateT3Entry(errors, name, spec, profiles) {
+  if (spec.t3Entry !== undefined && typeof spec.t3Entry !== 'boolean') errors.push(`profile "${name}" t3Entry must be a boolean`);
+  if (spec.replacedBy === undefined) return;
+  const to = typeof spec.replacedBy === 'string' && Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
+  if (spec.t3Entry !== false) errors.push(`profile "${name}" replacedBy needs t3Entry false`);
+  if (!to || to.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
+}
+
 function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   if (spec === null) {
     if (name !== 'operator') errors.push(`profile "${name}" must be { enable: [...] } — only "operator" may be null (the never-injected sentinel)`);
@@ -458,6 +466,7 @@ function validateProfiles(errors, registry, profiles, catalogSet, floorSet) {
   if (!Object.hasOwn(profiles, 'operator') || profiles.operator !== null) errors.push('profile "operator" must be present and null (the never-injected sentinel)');
   for (const [name, spec] of Object.entries(profiles)) {
     validateProfileSpec(errors, name, spec, catalogSet, floorSet);
+    if (spec !== null && typeof spec === 'object') validateT3Entry(errors, name, spec, profiles);
     if (spec?.gateAllow === true && registry.gateAllow === undefined) {
       errors.push(`profile "${name}" gateAllow requires the registry gateAllow list`);
     }
@@ -586,13 +595,13 @@ export function resolveProfile(registry, name, opts = {}) {
   }
   const chiefAllow = spec?.chiefAllow === true ? (registry.chiefAllow ?? []) : [];
   const allow = [...chiefAllow, ...mcpAllow];
-  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec, true) };
+  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec) };
   return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...disableOf(spec), ...listingSettings(registry, [name], enabledPlugins, opts) };
 }
 
-const denyOf = (spec, foldDisallowed = false) => {
+const denyOf = (spec) => {
   const deny = Array.isArray(spec?.denyTools) ? [...spec.denyTools] : [];
-  if (foldDisallowed && Array.isArray(spec?.disallowedTools)) for (const t of spec.disallowedTools) if (!deny.includes(t)) deny.push(t);
+  if (Array.isArray(spec?.disallowedTools)) for (const t of spec.disallowedTools) if (!deny.includes(t)) deny.push(t);
   if (spec?.artifact !== true && !deny.includes('Artifact')) deny.push('Artifact');
   return deny.length ? { deny } : {};
 };
