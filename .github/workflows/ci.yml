@@ -1,73 +1,19 @@
 name: CI
 
 on:
-  # PR gating: the cheap ubuntu-only jobs run on every PR so a
-  # non-conventional commit, a secret, a shellcheck warning, or a failing shell
-  # suite blocks merge. Every job here is ubuntu only:
-  # there is no dispatch input that widens a matrix
-  # so neither a PR nor a manual dispatch can occupy a 10x-billed runner. macOS is not in
-  # this file at all: it runs on its own twice-weekly workflow,
-  # macos-cadence.yml, so a macOS red can never turn this run -- or main -- red.
-  # `shell-unit` itself is the aggregating gate over the sharded shell-suite
-  # matrix — see its own comment block below.
-  #
-  # Every job starts at once: a pull request's opened, synchronize or reopened event
-  # starts the cheap and the heavy jobs in one run, and a label event starts none.
-  # The reviewer gate blocks the merge (cr_merge_gate); it does not delay CI, so heavy
-  # runner minutes are spent before review.
-  #
-  # Rename rule: a skipped job reports `skipped` under its real name, which SATISFIES
-  # a required check and, because a check name's latest run wins, replaces an earlier
-  # failure under that name. So a job that can still be skipped on any event
-  # (plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
-  # jira-cli-smoke when ci-quick passed their group) carries `name: <expression>` that
-  # resolves to its literal name only when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
-  # raw expression, never a real name, and a skipped matrix job reports its unexpanded
-  # id, which no result ever uses. A required context then stays missing, never
-  # skipped-green, and a failure stays the latest result. A job that cannot be
-  # skipped (no `if:` beyond `!cancelled()`) keeps its literal name, which is also
-  # its required context. Every later ci.yml writer keeps this rule for any job it
-  # adds or renames. test-ci-go-gate.sh holds it (G2 for every job, G12 against the
-  # real check-runs of PR 3792).
-  #
-  # Security invariants:
-  #   1. A run's runner minutes never satisfy a gate. Merge still needs green required
-  #      contexts at the final head and cr_merge_gate.
-  #   2. Never pull_request_target: a run on a fork PR uses the fork's read-only token
-  #      and no secrets.
-  #   3. Fork PRs: a run from a fork stays subject to "approve and run" for
-  #      outside contributors.
-  #   4. A PR that edits ci.yml runs its own copy of the workflow (the existing
-  #      trust-path risk, ^\.github/ in ci-trust-paths.txt, covered by the
-  #      trust-reviewed GO). The required-context names are literal;
-  #      test-ci-go-gate.sh asserts it.
-  pull_request:
-    types: [opened, synchronize, reopened]
-  # A merge to main starts this workflow. The push runs share one group (see
-  # concurrency below): one runs, only the newest merge waits, so a run can
-  # cover several merges. main-sweep-red.yml reports it like the sweep.
-  push:
-    branches: [main]
-  # A run at an exact sha (a tag cut, a bisect) is a manual dispatch:
-  #   gh workflow run ci.yml --ref main
-  # then check-ci.sh / cut-tag.sh read that run. A dispatch takes no inputs on
-  # purpose: a per-PR all-OS dispatch held 14 of the account's 20
-  # concurrent job slots on 2026-09-29. It runs the ubuntu-only matrix.
+  # The full run on main. A pull request starts pr.yml instead. Every job here is ubuntu only.
+  # main-full.yml starts it at every tenth merged commit and once a night if main moved. The step
+  # "Merge range since the previous main run" lists the merges it covers, and main-sweep-red.yml names
+  # them in the main-red issue.
+  # By hand: gh workflow run ci.yml --ref main
+  # check-ci.sh and cut-tag.sh read that run.
   workflow_dispatch:
-  schedule:
-    # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
-    # below keys on THIS string via github.event.schedule, because the
-    # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    - cron: '17 7 * * *'
-    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape of
-    # the push run too. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
-    # i.e. gaps of 7 h, 7 h, 7 h and 3 h -- cron cannot express an exact 7 h
-    # period because 24 is not a multiple of 7 (`*/7` fires at 00, 07, 14, 21 and
-    # then resets to 00). That is the cron STRING gap only: GitHub fires schedules
-    # late on this repo (the 17 7 nightly was created 4-9 h late over 40 days),
-    # so the real gap can reach ~11-12 h. Tune the hours here;
-    # test-ci-main-cron.sh holds the nominal max gap at 7 h.
-    - cron: '43 1,8,15,22 * * *'
+    inputs:
+      store:
+        description: Take the stored green result of a suite whose inputs did not change (use), or run every suite (ignore)
+        type: choice
+        options: [use, ignore]
+        default: use
 
 permissions:
   contents: read
@@ -81,22 +27,15 @@ env:
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
 # 25-40 min. Three DISJOINT groups (a workflow has one top-level block):
 #   pull_request -> ci-pr-<PR number>: a PR's newer push cancels its older run;
-#   push (main) -> ci-main-push: one running, one waiting, the running one is
+#   main -> ci-main: one running, one waiting (the newest), the running one is
 #                   never cancelled. A re-run (attempt 2+) leaves the group;
-#   everything else (both crons, workflow_dispatch) -> ci-<run_id>: unique to
-#                   the run, so a sweep / the nightly / a dispatch is never
-#                   cancelled nor queued behind anything. No group is
-#                   shared between them: sweeps are hours apart and a
-#                   ~1h45m sweep cannot normally meet the next one. A delayed
-#                   schedule or a manual dispatch can overlap one, and then the
-#                   runs complete out of order (main-sweep-red-issue.sh keeps
-#                   the newest run's verdict by run id).
+#   everything else (another ref, a re-run) -> ci-<run_id>: unique to the run.
 # cancel-in-progress is scoped to pull_request alone, so it stays inert for the
 # run_id groups. A cancelled run only ever belongs to a superseded head: the
 # required checks (incl. the `shell-unit` aggregator) are evaluated on the PR's
 # current head, whose own run this never cancels.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -115,7 +54,7 @@ jobs:
   # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
     name: plan
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PLAN_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 13
     outputs:
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
@@ -344,14 +283,6 @@ jobs:
           JIRA_PROJECT_KEY: HIMMEL
           TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bash scripts/ci/check-hooks-on-pr-range.sh --attest security
-      # The PR-title lint (the squash merge makes the title
-      # main's commit subject) lives in its own workflow,
-      # .github/workflows/pr-title-lint.yml — not here. commit-lint's
-      # `pull_request:` trigger has no `edited` type, so a step here would
-      # never re-run when a title is fixed via `gh pr edit --title`
-      # (judge J1284O F2); it also never threaded the PR author into
-      # TICKET_ID_AUTHOR, so the dependabot[bot] exemption never applied to
-      # a title (judge J1284O F1).
       - id: jira-cli-smoke__npm
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_jira_cli_smoke == 'false') }}
         timeout-minutes: 10
@@ -438,8 +369,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__hook-smoke -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-smoke.sh
-      # The live turn denies `git stash drop` through block-git-stash.sh, which reads
-      # the command with shfmt; without it the deny text names shfmt, not the stash.
+      # The checks of the live turn read a command with shfmt; without it the deny text
+      # names shfmt, not the command.
       # Same pinned, sha-verified release as the shell-unit job; keep in lockstep.
       # The sandboxed claude run rebuilds PATH from /usr/local/bin:/usr/bin:/bin
       # (fakekey-claude.sh), so the binary goes to /usr/local/bin, not GITHUB_PATH.
@@ -648,8 +579,7 @@ jobs:
   # (one-true-awk) — `gawk --posix`/`--lint=fatal` both accept the broken
   # regex (J1288O), so a lint substitute would not catch this class of
   # regression, and Ubuntu PR CI runs everything else under gawk. The only
-  # prior BWK coverage was the nightly macOS shell-unit-shard job (now the
-  # os:macos cadence, macos-cadence.yml), which is advisory to main, so a
+  # prior BWK coverage was the nightly macOS shell-unit-shard job, which was advisory to main, so a
   # regression here previously reached main unnoticed. This job builds a pinned one-true-awk commit from source
   # (never a branch) and runs the gate's own suite under it, gating every PR.
   bwk-awk-mktemp-gate:
@@ -754,7 +684,7 @@ jobs:
           fetch-depth: 2
       # The plan's skip lives on the scan step, not the job: a skipped job reports
       # its raw name expression, which would leave the required git-env-scrub
-      # context missing on a docs-only PR (test-ci-go-gate.sh G13).
+      # context missing on a docs-only PR.
       - name: git-env-scrub (PR changed files)
         if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_git_env_scrub == 'false') }}
         # Fail closed: a checkout that is not a merge commit, a diff that cannot be
@@ -2102,8 +2032,7 @@ jobs:
         if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  # Ubuntu only. macOS (10x) is
-  # NOT here: it is the os:macos cadence, macos-cadence.yml. A red
+  # Ubuntu only. A red
   # nightly job becomes its own split slice — docs/internals/testing.md.
   #
   # This is the working matrix — sharded per OS so the ubuntu
@@ -2452,6 +2381,8 @@ jobs:
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
+          # use: the runner may take the stored green result of a suite whose inputs did not change.
+          SUITE_STORE: ${{ inputs.store }}
           # Keep-floor delegates only suites covered by this matrix and its manifest verifier.
           KEEP_FLOOR_GROUP2: names
           KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
@@ -2522,17 +2453,7 @@ jobs:
   #    job. A bare `needs:` without `always()` would SKIP this job whenever a
   #    shard failed — and a required check that never reports leaves the PR
   #    hanging rather than red.
-  # 4. No setup: this job is a verdict, not work. It DOES check out
-  #    — the report steps below run a repo script, and without a checkout
-  #    `bash scripts/ci/shell-extended-nightly-issue.sh` died with rc=127 on
-  #    the 2026-09-18 nightly, so the alert never fired. A plain checkout
-  #    rather than a sparse `scripts/ci` one: the script sources nothing today,
-  #    but the report steps only run unwatched, on the nightly, so a future `source` of a sibling lib
-  #    would re-break it silently.
-  #
-  # 5. issues:write (beyond the workflow-level contents:read) is needed only
-  #    by the shell-extended-nightly-issue.sh steps below — scoped to this
-  #    job alone.
+  # 4. No setup: this job is a verdict, not work.
   shell-unit:
     needs: [shell-unit-shard, plan]
     if: ${{ always() }}
@@ -2547,7 +2468,6 @@ jobs:
     name: shell-unit${{ github.event_name == 'workflow_dispatch' && ' (dispatch verify)' || '' }} (${{ matrix.os }})
     permissions:
       contents: read
-      issues: write
       actions: read
     strategy:
       matrix:
@@ -2616,6 +2536,12 @@ jobs:
           if grep -qx 'tier pr' shard-selection.txt; then export SUITE_TIER_MODE=pr; fi
           bash scripts/ci/run-shell-tests.sh --list . > shard-discovered.txt
           bash scripts/ci/shard-manifest-verify.sh --dir shard-manifest --shards "$SHARD_TOTAL" --selection shard-selection.txt --discovered shard-discovered.txt --absent-ok "$ABSENT_SHARDS"
+      # A manifest row is `ran <code> <suite>`, or `store <head> <suite>` for a stored green result.
+      - name: How many suites ran, how many came from the store
+        if: ${{ !cancelled() }}
+        run: |
+          cat shard-manifest/manifest-shard*.txt | awk '$1 == "ran" { ran++ } $1 == "store" { stored++; heads[$2] }
+            END { printf "%d run, %d from store", ran, stored; for (h in heads) printf " %s", substr(h, 1, 11); print "" }' | tee -a "$GITHUB_STEP_SUMMARY"
       # The post-merge full sweep is where a
       # selector miss shows up — a suite red on main that the merged PR's
       # impacted selection did not list. Recorded, never blocking: the red
@@ -2661,52 +2587,11 @@ jobs:
             shard-red-suites.txt
           if-no-files-found: ignore
           retention-days: 90
-      - name: Nightly catch (local-tier reds a PR run skips)
-        id: nightly_catch
-        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
-        continue-on-error: true
-        env:
-          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || 8 }}
-        run: |
-          have=$( (ls shard-manifest/manifest-shard*.txt 2>/dev/null || true) | wc -l)
-          if [ "$have" -lt "$SHARD_TOTAL" ]; then
-            echo "nightly_catch_count unavailable (manifests $have of $SHARD_TOTAL)" > nightly-catch.txt
-          elif [ "$have" -gt 0 ]; then
-            awk '$1 == "ran" && $2 != "0" { print $3 }' shard-manifest/manifest-shard*.txt | sort -u > nightly-red-suites.txt
-            bash scripts/ci/nightly-catch.sh --red-file nightly-red-suites.txt > nightly-catch.txt 2>&1 || echo "nightly_catch_count unavailable" > nightly-catch.txt
-          else
-            echo "nightly_catch_count unavailable" > nightly-catch.txt
-          fi
-          { echo "### Nightly catch (${{ github.event.schedule }})"; echo '```'; cat nightly-catch.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cat nightly-catch.txt
-      - name: Upload nightly catch
-        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-catch
-          path: |
-            nightly-catch.txt
-            nightly-red-suites.txt
-          if-no-files-found: ignore
-          retention-days: 90
-      # Scoped to the nightly cron: main-sweep-red reports the main sweep and a
-      # main dispatch but skips the nightly, so without these steps a red
-      # nightly files nothing.
-      - name: Extended-tier nightly issue — clear on green
-        if: success() && github.event.schedule == '17 7 * * *'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/shell-extended-nightly-issue.sh 0 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-      - name: Extended-tier nightly issue — file/refresh on red
-        if: failure() && github.event.schedule == '17 7 * * *'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   ci-gate:
     needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
     if: ${{ always() }}
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.CI_GATE_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -2724,57 +2609,18 @@ jobs:
               *) [ "$result" = success ] || { echo "::error::$job is $result"; rc=1; } ;;
             esac
           done
+          [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
-  # The full guard-corpus replay (every row in a fresh bwrap
-  # sandbox) takes ~143 min on a CI runner (1407s local x ~6; unmeasured here
-  # until the first nightly), far past the 60-min shell-unit-shard cap, so it
-  # runs in its own schedule-only job instead of a shard. PR CI and the
-  # nightly shards run the fast subset (GUARD_CORPUS_TIER=fast). The 240-min
-  # cap is the estimate x1.7; a red here is the nightly's own signal and
-  # gates no PR.
-  guard-corpus-full:
-    if: github.event.schedule == '17 7 * * *'
+  main-sweep-report:
+    needs: ci-gate
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
-    # container) and the setup steps gated on !job.container.id install the
-    # same tools on the host.
-    # --init: an init as PID 1 reaps orphaned descendants, as on the host.
-    # --privileged: bwrap and unshare need user namespaces inside the container.
-    container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --init --user 1001 --privileged
+    timeout-minutes: 5
     permissions:
-      contents: read
-      packages: read
-    timeout-minutes: 240
-    # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
-    env:
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-    # A container's default run shell is sh; this is the host runner's default.
-    defaults:
-      run:
-        shell: bash -e {0}
+      actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Record runner image (apt cache key)
-        if: ${{ !job.container.id }}
-        run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
-      - name: Cache apt debs (guard-corpus)
-        if: ${{ !job.container.id }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/apt-archives
-          key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-guard-corpus-${{ hashFiles('.github/scripts/apt-install.sh') }}
-      - name: Install bubblewrap + socat
-        if: ${{ !job.container.id }}
-        run: bash .github/scripts/apt-install.sh bubblewrap socat
-      - name: Allow unprivileged user namespaces (bwrap sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - name: Full guard-corpus replay
-        run: bash scripts/eval/guard-corpus/test-guard-corpus.sh
+      - name: Report this run (GitHub starts no workflow_run for a run that main-full.yml started)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run main-sweep-red.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"

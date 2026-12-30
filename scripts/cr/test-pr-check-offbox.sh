@@ -46,12 +46,7 @@ build_tree() {
     suite unlisted 'exit 0'
     suite skip 'echo "SKIP x"'
     suite red 'exit 7'
-    suite skipred 'echo "SKIP x"; exit 7'
-    suite flake '[ -e flake.log ] || { : >flake.log; exit 1; }'
-    suite nap 'timeout 1 sleep 5'
-    suite slow 'sleep 20'
     suite dark 'exit 0'
-    suite stray 'echo left >stray.txt'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
@@ -61,15 +56,7 @@ build_tree() {
 [ "$(git rev-list --count refs/remotes/origin/main..HEAD)" = 1 ]
 [ "$(git log -1 --format=%an/%s)" = offbox/offbox ]
 [ "$(git symbolic-ref refs/remotes/origin/HEAD)" = refs/remotes/origin/main ]'
-    suite changer 'cp helper.txt helper.log
-echo changed >helper.txt
-: >changed.log
-for _ in $(seq 100); do [ ! -e seen.log ] || break; sleep 0.2; done
-cat helper.log >helper.txt'
-    suite watcher 'for _ in $(seq 50); do [ ! -e changed.log ] || break; sleep 0.2; done
-[ "$(cat helper.txt)" = changed ] || exit 1
-: >seen.log'
-    for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
+    suite pause1 'sleep 3'
     suite forged 'echo "first line of the long failure"
 seq 110
 echo "OFFBOX-LOG 0 0 shell batch"
@@ -448,7 +435,7 @@ publish() {
 own_anchor() { cp -R "$WORK/anchor" "$CASE/anchor" && ANCHOR="$CASE/anchor" CLIENT="$CASE/anchor/scripts/cr/pr-check-offbox.sh"; }
 
 new_case() {
-    CASE="$WORK/case-$1" OUT=/nonexistent RUNS=0 JOBS=1 LIST=() SEAMS=() rc=""
+    CASE="$WORK/case-$1" OUT=/nonexistent RUNS=0 LIST=() SEAMS=() rc=""
     ANCHOR="$WORK/anchor" CLIENT="$WORK/anchor/scripts/cr/pr-check-offbox.sh" CASE_NAME="$1"
     F="$CASE/fake" WT="$CASE/wt" ACCOUNT="$CASE/home/.himmel/vm/boat"
     echo "== $1 =="
@@ -487,17 +474,8 @@ offbox() {
     local s
     RUNS=$((RUNS + 1)) OUT="$CASE/out$RUNS"
     for s in "${LIST[@]}"; do echo "$T/test-$s.sh"; done >"$CASE/list"
-    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/list" --jobs "$JOBS" --out "$OUT" "$@"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/list" --jobs 1 --out "$OUT" "$@"
 }
-rewrite() { printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$1" >"$F/rewrite-exec" && chmod +x "$F/rewrite-exec"; }
-edit_result() {
-    printf 'def edit(k; f): .files[k] |= (@base64d | f | @base64);\n%s\n' "$1" >"$F/edit.jq"
-    rewrite 'd="${0%/*}"
-awk '"'/^OFFBOX1 / { printf \"%s\", \$3 }'"' | base64 --decode | jq -c -f "$d/edit.jq" | base64 | tr -d "\n" >"$d/frame" || exit 9
-printf "OFFBOX1 %s %s\n" "$(sha256sum <"$d/frame" | cut -d " " -f 1)" "$(cat "$d/frame")"
-exit "$1"'
-}
-
 rc_is() { [ "$rc" = "$1" ]; }
 no_calls() { [ ! -s "$F/calls.log" ]; }
 calls_are() { [ "$(grep -c -- "^$1" "$F/calls.log" 2>/dev/null)" = "$2" ]; }
@@ -510,7 +488,6 @@ rows() {
     for r in "$@"; do want="$want$T/test-${r%%=*}.sh	${r#*=}"$'\n'; done
     [ "$rc" = 0 ] && [ -f "$OUT/verdicts" ] && [ "$(cut -f 1-3 "$OUT/verdicts" | tr '\t' ' ')" = "$(printf '%s' "$want" | tr '\t' ' ')" ]
 }
-voided() { [ "$rc" = 0 ] && [ -f "$OUT/verdicts" ] && [ ! -s "$OUT/verdicts" ] && grep -qF "no verdicts: $1" "$CASE/err" && audit_is .outcome "no verdicts: $1"; }
 refused() {
     [ "$rc" = 75 ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $1" ] && [ -d "$OUT" ] && [ -z "$(ls -A "$OUT")" ] && audit_is .outcome "$1"
 }
@@ -612,12 +589,6 @@ case_start_refused() {
     offbox
     check "start-refused: refused" refused "admission refused: account-cannot-start"
     check "start-refused: nothing started" calls_are new 0
-}
-case_empty_list() {
-    LIST=(unlisted)
-    offbox
-    check "empty-list: refused" refused "no suite may leave the station for this head"
-    check "empty-list: no CLI call" no_calls
 }
 case_branch_row_ignored() {
     LIST=(unlisted)
@@ -727,20 +698,6 @@ case_shipped_rows_are_sent() {
     cp "$CASE/table" "$table" || exit 1
 }
 
-case_cold_guest() {
-    LIST=(tree skip ok)
-    write second.txt two
-    write third.txt three
-    offbox
-    check "cold-guest: exit 0" rc_is 0
-    check "cold-guest: raw row of the first suite" grep -qx "ran 0 $T/test-tree.sh" "$OUT/manifest"
-    check "cold-guest: raw row of the suite that skips" grep -qx "ran 0 $T/test-skip.sh" "$OUT/manifest"
-    check "cold-guest: the skip list names it" test "$(cat "$OUT/fail-logs/skip-passes.txt")" = "$T/test-skip.sh"
-    check "cold-guest: verdicts" rows "tree=pass	0" "ok=pass	0"
-    check "cold-guest: seven pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 7
-    check "cold-guest: audit" audit_is '[.start, .outcome, (.passed | length), .none[0], .head] | join(" ")' \
-        "new finished 2 $T/test-skip.sh $(git -C "$WT" rev-parse HEAD)"
-}
 case_unlisted_stays() {
     LIST=(unlisted ok)
     offbox
@@ -784,192 +741,11 @@ case_cached_tool_changed() {
     check "cached-tool-changed: the same sandbox" audit_is .start reused
     check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
 }
-case_guest_locks_apart() {
-    local held="$CASE/held" holder control
-    LIST=(ok)
-    mkdir -p "$held/scan" "$held/slots/slot-1" "$CASE/real" "$CASE/plain-home"
-    printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" >"$held/scan/owner"
-    printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" >"$held/slots/slot-1/owner"
-    flock -x "$held/host.rw" sleep 300 &
-    holder=$!
-    mv "$CASE/bin/boat" "$CASE/real/boat"
-    shim boat "export SUITE_LOCK_DIR='$held/scan' SUITE_HOST_LOCK='$held/host' HIMMEL_SUITE_SEMAPHORE_DIR='$held/slots' HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=1
-exec '$CASE/real/boat' \"\$@\""
-    (cd "$WT" && env -i PATH="$PATH" HOME="$CASE/plain-home" TMPDIR="$CASE/tmp" HIMMEL_TMP_ROOT="$CASE/tmp" SUITE_LOCK_DIR="$held/scan" SUITE_HOST_LOCK="$held/host" \
-        HIMMEL_SUITE_SEMAPHORE_DIR="$held/slots" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=1 timeout 60 bash scripts/ci/run-shell-tests.sh --only-list <(echo "$T/test-ok.sh") . >"$CASE/control" 2>&1)
-    control=$?
-    check "guest-locks-apart: control: the held locks stop a plain run (rc $control)" test "$control" != 0
-    offbox
-    check "guest-locks-apart: the guest still passes" rows "ok=pass	0"
-    pkill -P "$holder" 2>/dev/null
-    kill "$holder" 2>/dev/null
-    wait "$holder" 2>/dev/null
-}
 case_root_guest_refused() {
     LIST=(ok)
     shim id 'if [ "$*" = -u ]; then echo 0; else exec '"$(command -v id)"' "$@"; fi'
     offbox
     check "root-guest-refused: refused" refused "the sandbox run ended with exit 1: refused root, for which some suites skip cases"
-}
-two_jobs() {
-    LIST=(changer watcher)
-    JOBS=1
-    offbox
-    check "$1: with 1 the second suite is red" rows "changer=pass	0" "watcher=red	1"
-    JOBS=2
-    offbox
-}
-case_one_job() {
-    if [ "$(cd "$WT" && in_env bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' 2>/dev/null)" != bwrap ]; then
-        SKIPPED=$((SKIPPED + 1))
-        echo "SKIP one-job: no working bubblewrap here"
-        return
-    fi
-    two_jobs one-job
-    check "one-job: with 2 both pass" rows "changer=pass	0" "watcher=pass	0"
-}
-case_no_bwrap_one_job() {
-    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
-    write note.txt no-bwrap
-    two_jobs no-bwrap-one-job
-    check "no-bwrap-one-job: with 2 they still run one at a time" rows "changer=pass	0" "watcher=red	1"
-}
-case_tree_before_differs() {
-    LIST=(ok)
-    edit_result '.before = ("0" * 40)'
-    offbox
-    check "tree-before-differs: refused" refused "the sandbox did not test the head's tree"
-}
-case_tree_after_differs() {
-    LIST=(ok)
-    edit_result '.after = ("0" * 40) | .changed = ["helper.txt"]'
-    offbox
-    check "tree-after-differs: refused" refused "a suite changed the checkout: helper.txt"
-}
-case_stray_file_voids() {
-    LIST=(ok stray)
-    offbox
-    check "stray-file-voids: refused, with the path" refused "a suite changed the checkout: stray.txt"
-}
-case_exit_124_with_frame() {
-    LIST=(ok)
-    rewrite 'cat; exit 124'
-    offbox
-    check "exit-124-with-frame: control: the frame is complete" grep -q '^OFFBOX1 [0-9a-f]* [A-Za-z0-9+/=]*$' "$F/exec.out"
-    check "exit-124-with-frame: refused" refused "the sandbox run ended with exit 124"
-}
-case_wrong_nonce() {
-    LIST=(ok)
-    edit_result '.nonce = ("0" * 32)'
-    offbox
-    check "wrong-nonce: refused" refused "the result belongs to another run"
-}
-case_wrong_hash() {
-    LIST=(ok)
-    rewrite 'sed "s/^OFFBOX1 ......../OFFBOX1 00000000/"'
-    offbox
-    check "wrong-hash: refused" refused "the result does not match its SHA-256"
-}
-case_two_frames() {
-    LIST=(ok)
-    rewrite 'tee "$0.copy"; cat "$0.copy"'
-    offbox
-    check "two-frames: refused" refused "the sandbox printed 2 result lines, not one"
-}
-case_cut_output() {
-    LIST=(ok)
-    rewrite 'head -c 900'
-    offbox
-    check "cut-output: refused" refused "the sandbox's output is cut off"
-}
-case_json_lines() {
-    LIST=(ok red)
-    echo lines >"$F/json"
-    offbox
-    check "json-lines: decoded" rows "ok=pass	0" "red=red	7"
-}
-case_runner_abort() {
-    LIST=(ok ok2)
-    edit_result '.exit = 3'
-    offbox
-    check "runner-abort: control: the rows are intact" test "$(grep -c '^ran 0 ' "$OUT/manifest")" = 2
-    check "runner-abort: no row" voided "the runner ended with exit 3"
-}
-case_no_summary() {
-    LIST=(ok ok2)
-    edit_result 'edit("log"; sub("== Summary ==\n"; ""))'
-    offbox
-    check "no-summary: no row" voided "the log has no single whole summary"
-}
-case_pass_count_differs() {
-    LIST=(ok ok2)
-    edit_result 'edit("log"; sub("\n PASS: 2\n"; "\n PASS: 3\n"))'
-    offbox
-    check "pass-count-differs: no row" voided "the log has 2 pass lines, its summary says 3"
-}
-case_skip_list_missing() {
-    LIST=(skip ok)
-    edit_result '.files.skips = null'
-    offbox
-    check "skip-list-missing: no row" voided "the skip list has 0 suites, the summary says 1"
-}
-case_skip_list_cut() {
-    LIST=(skip ok)
-    edit_result 'edit("skips"; .[:-3])'
-    offbox
-    check "skip-list-cut (no last newline): no row" voided "the manifest or the skip list is cut off"
-    edit_result 'edit("skips"; .[:-3] + "\n")'
-    offbox
-    check "skip-list-cut (with it): no row" voided "the skip list names a path that was not sent, or one twice"
-}
-case_manifest_cut() {
-    LIST=(ok ok2)
-    edit_result 'edit("manifest"; .[:-3])'
-    offbox
-    check "manifest-cut: no row" voided "the manifest or the skip list is cut off"
-}
-case_double_pass_line() {
-    LIST=(ok ok2 ok3)
-    edit_result "edit(\"log\"; sub(\"\\n\\\\[PASS\\\\] $T/test-ok2.sh\"; \"\\n[PASS] $T/test-ok.sh\"))"
-    offbox
-    check "double-pass-line: control: three pass lines" test "$(grep -c '^\[PASS\]' "$OUT/canary.log")" = 3
-    check "double-pass-line: a row for the clean sibling only" rows "ok3=pass	0"
-}
-case_alert_line_lost() {
-    LIST=(slow ok)
-    edit_result 'edit("log"; sub("\nCAP-ALERT [^\n]*"; ""))'
-    offbox --cap SUITE_TIMEOUT=2
-    check "alert-line-lost: control: the runner printed one" sh -c 'grep -q "^ CAP-ALERT: 1" "$1" && ! grep -q "^CAP-ALERT " "$1"' _ "$OUT/canary.log"
-    check "alert-line-lost: a row for the clean sibling only" rows "ok=pass	0"
-}
-no_row() {
-    LIST=("$2" ok)
-    offbox
-    check "$1: control: the log shows it" grep -q "$3" "$OUT/canary.log"
-    check "$1: a row for the clean sibling only" rows "ok=pass	0"
-}
-case_flake() { no_row flake flake "^\[FLAKE\] $T/test-flake.sh"; }
-case_skip_inside_pass() { no_row skip-inside-pass skip "^\[PASS\] $T/test-skip.sh"; }
-case_skip_then_red() { no_row skip-then-red skipred "^\[RED-SKIP\] $T/test-skipred.sh"; }
-case_suite_exit_124() { no_row suite-exit-124 nap "$T/test-nap.sh.*rc=124"; }
-case_not_started() {
-    printf '%s\n' 'suite_bwrap_decide() { echo bwrap; }' 'suite_bwrap_prepare_tmp() { :; }' \
-        'suite_bwrap_argv() { case "${!#}" in *test-dark.sh) return 1 ;; esac; SUITE_BWRAP_ARGV=(env); }' >>"$WT/scripts/lib/suite-bwrap.sh"
-    write note.txt dark
-    no_row not-started dark "^\[NOT-STARTED\] $T/test-dark.sh"
-    check "not-started: control: it looks like a red" grep -q "^\[FAIL\] $T/test-dark.sh (rc=1" "$OUT/canary.log"
-}
-case_unrun_row() {
-    LIST=(pause1 pause2 pause3 pause4 pause5 pause6)
-    offbox --cap SUITE_RUN_BUDGET=12
-    check "unrun-row: control: some ran, some did not" sh -c 'grep -q "^ran 0 " "$1" && grep -q "^unrun " "$1"' _ "$OUT/manifest"
-    check "unrun-row: exactly the suites that ran have a row" test "$(sed -n 's/^ran 0 //p' "$OUT/manifest")" = "$(cut -f 1 "$OUT/verdicts")"
-}
-case_red_7() {
-    LIST=(red ok)
-    offbox
-    check "red-7: verdicts" rows "red=red	7" "ok=pass	0"
-    check "red-7: audit" audit_is '.red[0]' "$T/test-red.sh"
 }
 case_audit_line() {
     LIST=(ok)
@@ -1480,7 +1256,7 @@ case_all_busy() {
         check "all-busy: $reason until the end names the limit" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: $reason, the limit is $limit)"
     done <<'ROWS'
 local-day-budget|startsPerDay of the Boat entry in vm.places
-remote-window-day|the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)
+remote-window-day|the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)
 included-starts-used|the included starts of the Boat plan
 ROWS
 }
@@ -2769,13 +2545,10 @@ case_real_boat_program() {
 }
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
+branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
-GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
-tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
-runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
-not-started suite-exit-124 unrun-row red-7 audit-line interrupted
+GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"

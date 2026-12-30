@@ -861,7 +861,7 @@ shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
-`inject-where-are-we.sh`, `graphify-freshness-advisory.sh`) measured 0.3–0.9 s
+`inject-where-are-we.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
 to 2.2 s p95 with several benchmark and panel processes competing at once. Which
 hook is slowest changes run to run; the ceiling does not. Under real concurrent
@@ -1052,9 +1052,9 @@ resolves under all three.)
 
 ### SessionStart chaining — `--chain --lifecycle`
 
-The dispatcher's SessionStart half. Block 1's four warn-only injectors
-(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`,
-`graphify-freshness-advisory`) each ran as its own node launch; `--lifecycle`
+The dispatcher's SessionStart half. Block 1's three warn-only injectors
+(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`)
+each ran as its own node launch; `--lifecycle`
 (which **requires** `--chain`) collapses them to one entry, one launcher.
 SessionStart hooks are warn-only — Claude injects plain stdout as context and
 there is no permission gate — so the PreToolUse combining rules above are all
@@ -4102,6 +4102,11 @@ resolve, `/proc/self/root`/symlinks, rootless podman (treated the same), and
 a container COMMAND arg that literally equals a privesc flag (rare FP → use
 the bypass). Spec: `scripts/hooks/test-block-docker-privesc.sh`.
 
+When `jq` cannot run (status 124 or higher), a call that names docker or podman
+is refused with `jq` and its status in the message; any other call passes. When
+`cat`, `tr` or `sed` cannot run, the check does that step in bash and applies
+its normal rules.
+
 ### `block-merged-pr-commit.sh` — merged-PR branch commit guard
 
 Fires on Bash/PowerShell. Blocks a `git commit` whose target branch has an
@@ -4680,30 +4685,21 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
-time and only the newest merge waits behind it; a running one is not cancelled.
-Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
-ubuntu-only fast tier, by the nightly cron `17 7 * * *`
-(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
-`github.event.schedule`, not `event_name`), and by
-`gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
+`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+time and only the newest waits behind it; a running one is not cancelled.
+`gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
+keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break surfaces within about two run lengths and can span several
-  merges.** The run's "Merge range since the previous main run" step summary
+- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green**; a merge
-  superseded while waiting has none. The red signal is the newest completed
-  push, cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
-  nightly — recognised by a non-skipped guard-corpus-full (the script also
-  still matches a `windows-latest` job, which no longer runs) —
-  is skipped entirely, because its tier=all `shell-unit` has the same job name as
-  the fast sweep's and an extended-only red would otherwise be closed by the next
-  fast sweep; extended reds go to `shell-extended-nightly-issue.sh`). The issue
+- **A merge with no run at its sha is unknown, neither red nor green**; most
+  merges have none. The red signal is the newest completed
+  run on main
+  (`main-sweep-red.yml`). The issue
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate

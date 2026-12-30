@@ -343,9 +343,14 @@ run_codex t3_mcp_server_update '{}' deny "PRF MCP server update refused by polic
 run_codex t3_mcp_server_update '{}' deny "PRF direct-server MCP server update refused by policy" 'mcp-policy: refusing' mcp__t3_code_direct__
 run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
 echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
+run_claude_chain t3_project_delete '{}' deny "PRF T3 project delete refused by policy" 'mcp-policy: refusing'
+run_codex t3_project_delete '{}' deny "PRF T3 project delete refused by policy" 'mcp-policy: refusing'
+run_codex t3_project_delete '{}' deny "PRF direct-server T3 project delete refused by policy" 'mcp-policy: refusing' mcp__t3_code_direct__
+run_antigravity t3_project_delete '{}' deny "PRF T3 project delete refused by policy" 'mcp-policy: refusing'
+echo "PRF ran: t3_project_delete (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update | t3_thread_launch | delegate_task) continue ;; esac
+    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update | t3_project_delete | t3_thread_launch | delegate_task) continue ;; esac
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done
