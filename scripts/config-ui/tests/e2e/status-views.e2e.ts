@@ -126,7 +126,7 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
 
 test("Workflow lists the steps of a change and marks the open pull requests", async ({ page }) => {
   const openPullRequests = [{ repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" }];
-  await open(page, "Workflow", { ...model, openPullRequests, shipped: { minutes: 25, changes: 3 } });
+  await open(page, "Workflow", { ...model, prBase: "https://github.com/o/n", openPullRequests, shipped: { minutes: 25, changes: 3 } });
   await expect(page.locator(".w21-ship > li")).toHaveCount(9);
   if (!HOST) await expect(page.getByRole("heading", { name: "How a change ships today" })).toBeVisible();
   await expect(page.locator('[data-ship="merge"] .w21-at')).toContainText("PR #7");
