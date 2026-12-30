@@ -591,6 +591,7 @@ _views_differ() {
         _strip_to_st "$tok"
         [ "$tok" = "$TOOL_CWD" ] || is_path_like "$st" || _exists_under_cwd "$st" || continue
         a="$(_abs "$tok")"
+        case "$a/" in */../*) return 0 ;; esac
         r="$(_resolve "$a")" || return 0
         c="$(_resolve "$(_normalize "$a")")" || return 0
         a="$(_normalize "$a")"
