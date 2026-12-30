@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/cut-next-pre.sh - from a green full run of main to the next pre-release, without a hand on it.
-# Usage: cut-next-pre.sh <mac-run program> <report file> [--dry-run]
-#   <mac-run program> <case> <commit> <trial tag>: installs that commit on a throwaway Mac; 0 good, 3 no machine, anything else bad.
+# standalone-cli: operator — the chief or a timer on a station starts it; usage: <mac-run program> <report file> [--dry-run]
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${1:-}" != /* || "${2:-}" != /* || ! "${3:-}" =~ ^(--dry-run)?$ ]] || [ ! -x "$1" ]; then
     cat >&2 <<'USAGE'
 usage: cut-next-pre.sh <mac-run program> <report file> [--dry-run]
+  <mac-run program> is called with <case> <commit> <trial tag>, installs that commit on a throwaway Mac; 0 good, 3 no machine, anything else bad.
   <report file> gets one tab-separated line for a tag, or for a reason why there is none; "nothing to do" is only printed.
   --dry-run names the tag and shows its notes: no Mac, no tag, no line.
   The notes come from the merges since the last tag, unless docs/release/<tag>-notes.md is in the commit.

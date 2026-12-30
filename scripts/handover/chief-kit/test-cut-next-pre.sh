@@ -6,7 +6,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/cut-next-pre-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/fixture-tempdir.sh"
+tmp="$(fixture_mktemp_dir)" || exit 2
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
