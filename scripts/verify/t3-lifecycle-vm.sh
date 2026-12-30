@@ -487,6 +487,7 @@ seed_script() {
 set -e
 mkdir -p "$HOME/.claude" "$HOME/.t3-harness"
 echo "adopter file: install and uninstall must not touch it" >"$HOME/t3-adopter-keep.txt"
+[ -e "$HOME/.claude.json" ] || echo '{}' >"$HOME/.claude.json"
 f="$HOME/.claude/settings.json"
 [ -f "$f" ] || echo '{}' >"$f"
 jq '.env.T3_ADOPTER_CANARY = "keep" | .permissions.allow = (((.permissions.allow // []) + ["Bash(t3-adopter-canary:*)"]) | unique)' "$f" >"$f.t3"
@@ -578,6 +579,7 @@ verdict() {
         offenders="$offenders"$'\n'"adopter settings not preserved by uninstall"
     fi
     seed_file_kept || offenders="$offenders"$'\n'"adopter file not preserved by uninstall"
+    vexec 'test -f ~/.claude.json' || offenders="$offenders"$'\n'"adopter .claude.json not preserved by uninstall"
     grep . <<<"$offenders" || true
 }
 

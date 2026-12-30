@@ -231,6 +231,19 @@ check "a failed adopter seed is a setup failure, not a verdict" inlib '
 check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
 check "mac leftovers scan runs under bash, not the guest zsh" inlib 'vmux() { case "$1" in "bash -c "*) return 0;; *) return 1;; esac; }; mac_leftovers'
 if command -v jq >/dev/null 2>&1; then
+    adopter() { HOME="$TMP/adopter" inlib '
+        vexec() { bash -c "$1"; }
+        BE=linux-arch
+        inventory() { :; }
+        inv_offenders() { :; }
+    '"$1"; }
+    check "the adopter starts with a Claude config" adopter 'seed_adopter && [ -f "$HOME/.claude.json" ]'
+    echo '{"projects":{}}' >"$TMP/adopter/.claude.json"
+    check "seeding keeps an existing Claude config" adopter 'seed_adopter && grep -q projects "$HOME/.claude.json"'
+    echo '{"projects":{},"tipsHistory":{}}' >"$TMP/adopter/.claude.json"
+    check "the uninstall verdict allows Claude to update its config" adopter 'o="$(verdict unused)" && [ -z "$o" ]'
+    rm "$TMP/adopter/.claude.json"
+    check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
     mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
     echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
