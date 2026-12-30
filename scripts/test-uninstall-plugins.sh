@@ -362,6 +362,10 @@ ln -s "$TMP/p43-default" "$TMP/xdg43/qmd/index.sqlite"
 printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 XDG_CACHE_HOME="$TMP/xdg43" run_case --plugins-only --scope-map "$TMP/p43-default"
 assert_rc "RED43 scope map is the default index: nothing is appended" 1 "$(wc -l < "$TMP/p43-default" | tr -d ' ')"
+printf 'the user index\n' > "$TMP/p43-reindex"
+printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
+QMD_INDEX_PATH="$TMP/p43-reindex" run_case --plugins-only --scope-map "$TMP/p43-reindex"
+assert_rc "RED43 scope map is the reindex database: nothing is appended" 1 "$(wc -l < "$TMP/p43-reindex" | tr -d ' ')"
 
 TEMPLATE="$TMP/template.json"
 reset_case

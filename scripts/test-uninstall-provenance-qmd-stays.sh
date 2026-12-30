@@ -231,15 +231,12 @@ check "RED42 index behind a folder link: still reached by its path" "$(_same42 "
 
 echo "==== RED43: linked folders, the audit folder, the search tool link and an empty folder ===="
 _left42() { [ -L "$1" ] && echo left || echo gone; }
-_linked43="telegram bridge cadence cache"
-case "$(cd "$SUITE_TMP" && pwd -P)" in
-  /var/*|/private/var/*) _linked43=""; echo "n/a - RED43 linked folders: a folder under /var is refused before the index is looked at" ;;
-esac
-for _c in $_linked43; do
+_out43="$(mktemp -d /tmp/uninstall-prov-out.XXXXXX)" || exit 1
+for _c in telegram bridge cadence cache; do
   new_case "linked-$_c"
-  _dl43="$SUITE_TMP/set-elsewhere-$_c"
-  _index42 "$SUITE_TMP/real-elsewhere-$_c/my.db"
-  ln -s "$SUITE_TMP/real-elsewhere-$_c" "$_dl43"
+  _dl43="$_out43/set-elsewhere-$_c"
+  _index42 "$_out43/real-elsewhere-$_c/my.db"
+  ln -s "$_out43/real-elsewhere-$_c" "$_dl43"
   case "$_c" in
     telegram) CASE_TG_DIR="$_dl43" ;;
     bridge) CASE_BRIDGE_DIR="$_dl43" ;;
@@ -248,11 +245,13 @@ for _c in $_linked43; do
   esac
   out42=$(INDEX_PATH="$_dl43/my.db" run_uninstall --yes --purge-state --skip-plugins --skip-hooks); rc42=$?
   unset CASE_TG_DIR CASE_BRIDGE_DIR CASE_CACHE_DIR QMD_CADENCE_BAT_DIR
+  [ "$rc42" = 0 ] || printf '%s\n' "$out42" | grep -E 'ERROR|refus' >&2
   check "RED43 linked $_c folder on the index path: exit status" "$rc42" "0"
   check "RED43 linked $_c folder on the index path: the link stays" "$(_left42 "$_dl43")" "left"
   check "RED43 linked $_c folder on the index path: kept for the index" \
     "$(_has42 "$out42" "kept: $_dl43 (INDEX_PATH leads into it")" "1"
 done
+rm -rf -- "$_out43"
 
 new_case audit-elsewhere
 _old43="$CASE_DIR/audit/backups/20000101T000000Z-0000"
@@ -270,6 +269,12 @@ ln -s "$HOME/.claude/himmel/real.sqlite" "$CASE_DIR/cwd/.qmd/index.sqlite"
 out42=$(INDEX_PATH="$CASE_DIR/other.db" _run43); rc42=$?
 check "RED43 project index with INDEX_PATH set elsewhere: exit status" "$rc42" "0"
 check "RED43 project index with INDEX_PATH set elsewhere: still reached" "$(_same42 "$CASE_DIR/cwd/.qmd/index.sqlite")" "same"
+
+new_case reindex-db
+_index42 "$HOME/.claude/himmel/reindex.db"
+out42=$(unset INDEX_PATH; QMD_INDEX_PATH="$HOME/.claude/himmel/reindex.db" _run43); rc42=$?
+check "RED43 the reindex job's database (QMD_INDEX_PATH): exit status" "$rc42" "0"
+check "RED43 the reindex job's database (QMD_INDEX_PATH): untouched" "$(_same42 "$HOME/.claude/himmel/reindex.db")" "same"
 
 new_case empty-folder
 mkdir -p "$HOME/.himmel/cache"

@@ -96,6 +96,7 @@ run() {
 is_search_index() {
   local f d
   [[ -z "${INDEX_PATH:-}" || ! "$1" -ef "$INDEX_PATH" ]] || return 0
+  [[ -z "${QMD_INDEX_PATH:-}" || ! "$1" -ef "$QMD_INDEX_PATH" ]] || return 0
   for f in "${HOME:-}/.cache/qmd"/*.sqlite ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME/qmd"/*.sqlite}; do
     [[ ! "$1" -ef "$f" ]] || return 0
   done

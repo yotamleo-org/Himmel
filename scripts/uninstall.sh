@@ -638,16 +638,19 @@ dir_holds() {
 
 _INDEX_START=""
 _INDEX_LOST=1
-_INDEX_BY_ENV=0
+_INDEX_BY_ENV=""
 index_path_inside() {
-  local dir="$1" d dirs="" rc="$_INDEX_LOST" by_env=1
+  local dir="$1" d dirs="" job="" rc="$_INDEX_LOST" by=INDEX_PATH
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
+  [ -z "${QMD_INDEX_PATH:-}" ] || job=$(index_path_dirs "$QMD_INDEX_PATH") || rc=2
   while IFS= read -r d; do
     [ -n "$d" ] || continue
-    [ "$d" != = ] || { by_env=0; continue; }
-    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then _INDEX_BY_ENV=$by_env; return 0; fi
+    case "$d" in =*) by="${d#=}"; continue ;; esac
+    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then _INDEX_BY_ENV=$by; return 0; fi
   done <<EOD || rc=2
 $dirs
+=QMD_INDEX_PATH
+$job
 =
 $_INDEX_START
 EOD
@@ -659,8 +662,8 @@ keep_for_index() {
   local rc=0
   index_path_inside "$1" || rc=$?
   case "$rc" in
-    0) if [ "$_INDEX_BY_ENV" -eq 1 ]; then
-         echo "  kept: $1 (INDEX_PATH leads into it, and your search index is never deleted)"
+    0) if [ -n "$_INDEX_BY_ENV" ]; then
+         echo "  kept: $1 ($_INDEX_BY_ENV leads into it, and your search index is never deleted)"
        else
          echo "  kept: $1 (your search index is reached through it, and is never deleted)"
        fi ;;
