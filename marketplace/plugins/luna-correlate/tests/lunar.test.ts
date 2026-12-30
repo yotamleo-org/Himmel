@@ -9,7 +9,7 @@ const NEW_MOONS = ["2000-01-06", "2017-08-21", "2024-04-08", "2026-08-12"];
 const FULL_MOONS = ["2000-01-21", "2018-07-27", "2022-11-08", "2025-03-14", "2026-03-03"];
 
 test("law: it is dark at every published new moon and bright at every published full moon", () => {
-  for (const d of NEW_MOONS) expect(lunarIllumination(d), d).toBeLessThan(0.06);
+  for (const d of NEW_MOONS) expect(lunarIllumination(d), d).toBeLessThan(0.05);
   for (const d of FULL_MOONS) expect(lunarIllumination(d), d).toBeGreaterThan(0.94);
 });
 

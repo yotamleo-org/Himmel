@@ -100,8 +100,10 @@ import { extractClaims, verifyClaims } from "$lib_url";
 const THROW = () => { throw new Error("unavailable"); };
 const repo = (owner, stars) => ({ owner: owner && { login: owner }, stargazers_count: stars });
 let bad = 0;
+const url = "https://github.com/x/bar";
 function law(name, kind, text, dossier, deps, want, stars) {
-  for (const [place, claims] of [["bio", extractClaims(text, [])], ["tweet or resolved link", extractClaims("", [text])]]) {
+  for (const [place, claims] of [["bio", extractClaims(text, [])], ["tweet or resolved link", extractClaims("", [text])],
+    ["resolved link and another tweet", extractClaims("building things", text.startsWith(url + " ") ? [url, text.slice(url.length + 1)] : ["", text])]]) {
     const asked = claims.find(c => c.kind === kind);
     const got = verifyClaims({ handle: "x", repos: { login: "x" }, account: {}, claims, ...dossier }, deps).find(c => c.kind === kind);
     if (!asked || got.text !== asked.text || got.status !== want || (stars !== undefined && got.stars !== stars)) {
@@ -111,7 +113,6 @@ function law(name, kind, text, dossier, deps, want, stars) {
   }
 }
 
-const url = "https://github.com/x/bar";
 for (const login of ["x", "X", null]) {
   for (const [name, ghFn, match] of [
     ["same owner", () => repo("x", 7), true], ["same owner, other case", () => repo("X", 7), true],
