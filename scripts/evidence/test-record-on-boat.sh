@@ -99,7 +99,6 @@ case "$verb" in
                 : > "$SUITE/stored"
                 [ "$#" != 8 ] || [ "$6 $7" != "bash -c" ] || printf "bash -c '%s'" "${last//\'/$q}" > "$SUITE/stored"
                 [ "$mode" != tool ] || { printf '{"exitCode":2,"stderr":"noise\\nEVIDENCE-REFUSED tool-checksum bun\\n"}\n'; exit 1; }
-                [ "$mode" != claim ] || { printf '{"exitCode":1,"stderr":"EVIDENCE-RECORDED side=before claim=fails\\nEVIDENCE-REFUSED claim-mismatch side=after exit=1\\nrecord: claim line read: fixture\\u001b last line\\nnoise\\n"}\n'; exit 1; }
                 if [ "$mode" = stop ]; then kill -TERM "$PPID"; exit 1; fi
                 rm -rf "$SUITE/remote"
                 : > "$SUITE/out"
@@ -116,6 +115,7 @@ case "$verb" in
                 [ "$mode" != media ] || printf 'x\n' >> "$SUITE/remote/after/recording.mp4"
                 [ "$mode" != nomutant ] || rm -rf "$SUITE/remote/mutant"
                 [ "$mode" != rc ] || { printf '{"exitCode":1}\n'; exit 1; }
+                [ "$mode" != claim ] || { printf '{"exitCode":1,"stderr":"EVIDENCE-RECORDED side=before claim=fails\\nEVIDENCE-REFUSED claim-mismatch side=after exit=1\\nrecord: claim line read: fixture\\u001b last line\\nnoise\\n"}\n'; exit 1; }
                 printf '{"exitCode":0}\n' ;;
             *) echo setup >> "$SUITE/calls"; printf '%s' "$last" > "$SUITE/setup";printf '{"exitCode":0}\n' ;;
         esac ;;
