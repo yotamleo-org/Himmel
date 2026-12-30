@@ -221,20 +221,21 @@ emit() {
 _opt_out_used_up() {
   local account
   account=$(current_account_hash)
-  [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" --argjson ceiling "$MAX_PCT" '
+  [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" '
       def num: if type == "number" then . elif type == "string" then (try tonumber catch 0) else 0 end;
-      def epoch: if type == "number" then . elif type != "string" then null
+      def epoch: if type == "number" then (if . > 0 then . else null end) elif type != "string" then null
         elif test("\\A[0-9]+\\z") then tonumber
-        else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch null) end;
-      def used_up($limit): type == "object" and (.utilization | num) >= $limit
-        and ((.resets_at | epoch) as $at | $at == null or $at > $now);
-      .account == $account and ((.five_hour | used_up($ceiling)) or (.seven_day | used_up(100)))' "$CACHE" >/dev/null 2>&1
+        else [try (capture("\\A(?<day>[0-9-]{10})[T ](?<time>[0-9:]{8})([.][0-9]+)?(?<sign>Z|[+-])(?<h>[0-9]{2})?:?(?<m>[0-9]{2})?\\z")
+          | (.day + "T" + .time + "Z" | fromdateiso8601)
+            - ((.h // "0" | tonumber) * 60 + (.m // "0" | tonumber)) * (if .sign == "-" then -60 else 60 end)) catch null][0] end;
+      .account == $account and any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
+        and ((.resets_at | epoch) as $at | $at == null or $at > $now))' "$CACHE" >/dev/null 2>&1
 }
 emit_unusable() {
   [ "$opt_out" = true ] || emit "$1"
   lift=true
   if _opt_out_used_up; then
-    echo "bank-preflight: the last reading of this account is at its limit and its reset is not known to have passed — skipping worker=$WORKER" >&2
+    echo "bank-preflight: the last reading of this account is 100% and its reset is not known to have passed — skipping worker=$WORKER" >&2
     _third_party_fallback_hint
     emit SKIPPED-BANK
   fi
@@ -1047,8 +1048,11 @@ if [ "$LANE" = claudex ]; then
   esac
 fi
 
+if [ "$opt_out" = true ] && [ "$MAX_PCT" != 100 ]; then
+  printf "bank-preflight: the user's usage opt-out wins over CADENCE_USAGE_MAX_PCT=%q — only 100%% of the current account refuses\n" "$MAX_PCT" >&2
+  MAX_PCT=100
+fi
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
-[ "$opt_out" != true ] || MAX_PCT=$(awk -v b="$MAX_PCT" 'BEGIN{print (b>100 ? 100 : b+0)}')
 is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
 
 _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
@@ -1166,7 +1170,10 @@ if [ "$lift" = true ]; then
 else
   over "$sd" && over_sd=true
 fi
-if [ "$opt_out" = true ] && ! _opt_out_used_up; then over_fh=false; over_sd=false; fi
+if [ "$opt_out" = true ]; then
+  over_sd=false
+  if _opt_out_used_up; then over_fh=true; else over_fh=false; fi
+fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2
   _third_party_fallback_hint

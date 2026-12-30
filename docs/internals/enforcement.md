@@ -3207,10 +3207,10 @@ While it holds, the pre-check, the router and the lane status let a launch go on
 without a usable reading; `HIMMEL_FLEET_CAP`, the Fable starts cap (`spare_cap_6h`)
 and a lower `LANE_FUNDED_MAX_PCT` do not refuse, and `fleet-manifest.sh` accepts a
 target above the cap. A cap of 0 and a fleet's own target still refuse. So a forged standing lift spends to 100 % on
-every account the station logs into, not one. The ceiling still holds: five_hour
-binds under an explicit `CADENCE_USAGE_MAX_PCT`, and a last reading of the current
-account at 100 % refuses until its reset has passed, however old it is, so no lift
-spends extra_usage. Remaining hook gaps:
+every account the station logs into, not one. An explicit
+`CADENCE_USAGE_MAX_PCT` does not refuse either, and one output line says so. The
+ceiling that still holds: a last reading of the current account at 100 % refuses
+until its reset has passed, however old it is, so no lift spends extra_usage. Remaining hook gaps:
 an edited or planted copy of `scripts/lib/usage-lift.sh` inside a
 worktree is trusted as the repo's script; and a pure-glob source under a
 computed destination (`cp --parents * "$d"`).

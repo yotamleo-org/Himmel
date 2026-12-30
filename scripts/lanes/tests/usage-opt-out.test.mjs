@@ -30,6 +30,7 @@ const OPT_OUTS = {
   'set by another': { account: ME, set_by: 'somebody-else', mode: 0o600 },
   with: { account: OTHER, set_by: userInfo().username, mode: 0o600 },
 };
+const clock = (epoch, minutes, zone) => new Date((epoch + minutes * 60) * 1000).toISOString().replace(/\.000Z$/, zone);
 const CASES = [
   ['no value', null, 'unknown', 'funded'],
   ["another account's value", reading(OTHER, 100, 100), 'spent', 'funded'],
@@ -42,6 +43,8 @@ const CASES = [
   ['100, old', reading(ME, 10, 100, { age: 7200 }), 'spent', 'spent'],
   ['100, old, reset not readable', reading(ME, 10, 100, { age: 7200, reset: null }), 'unknown', 'spent'],
   ['100, old, reset passed', reading(ME, 10, 100, { age: 7200, reset: NOW - 60 }), 'unknown', 'funded'],
+  ['100, old, reset passed, written as +01:00', reading(ME, 10, 100, { age: 7200, reset: clock(NOW - 60, 60, '+01:00') }), 'unknown', 'funded'],
+  ['100, old, reset ahead, written as -05:30', reading(ME, 10, 100, { age: 7200, reset: clock(NOW + 3600, -330, '.123456-05:30') }), 'spent', 'spent'],
 ];
 
 function station(optOut, cache, more = {}, limits = {}) {

@@ -77,6 +77,8 @@ activate() {
 }
 
 AHEAD=$((NOW + 3600)); PASSED=$((NOW - 60))
+PASSED_EAST="$(jq -n --argjson t "$((PASSED + 3600))" '$t | todate | sub("Z$"; "+01:00")')"
+AHEAD_WEST="$(jq -n --argjson t "$((AHEAD - 19800))" '$t | todate | sub("Z$"; ".123456-05:30")')"
 CASES="no value|-|0|BANK-UNKNOWN|PROCEED
 another account's value|$OTHER 10 50 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
 another account's value at 100|$OTHER 100 100 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
@@ -94,6 +96,9 @@ a list in place of a number|$ME 10 [100] 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
 100 beside a damaged number|$ME \"1.2.3\" 100 0 $AHEAD|0|BANK-UNKNOWN|SKIPPED-BANK
 100 of the week beside a damaged five-hour window|broken-window $ME 100|0|BANK-UNKNOWN|SKIPPED-BANK
 100, old, reset passed|$ME 10 100 7200 $PASSED|0|BANK-STALE|PROCEED
+100, old, reset passed, written as +01:00|$ME 10 100 7200 $PASSED_EAST|0|BANK-STALE|PROCEED
+100, old, reset ahead, written as -05:30|$ME 10 100 7200 $AHEAD_WEST|0|BANK-STALE|SKIPPED-BANK
+100, old, reset of 0|$ME 10 100 7200 0|0|BANK-STALE|SKIPPED-BANK
 a fifth worker|$ME 10 20 0 $AHEAD|4|SKIPPED-FLEET|PROCEED"
 
 for state in without untrusted set-by-another with; do
@@ -115,15 +120,29 @@ for state in without untrusted set-by-another with; do
   fresh_run 0; cache "$ME" 100 10 0 "$AHEAD"
   want=PROCEED; [ "$state" != with ] || want=SKIPPED-BANK
   check "opt-out $state: 100 of five hours under a ceiling set above 100" "$want" "$(launch CADENCE_USAGE_MAX_PCT=150)"
-  fresh_run 0; cache "$ME" 95 10 0 "$AHEAD"
-  check "opt-out $state: a five-hour ceiling set by hand still holds" SKIPPED-BANK "$(launch CADENCE_USAGE_MAX_PCT=90)"
-
-  fresh_run 0; cache "$ME" 95 10 7200 "$AHEAD"
-  want=BANK-STALE; [ "$state" != with ] || want=SKIPPED-BANK
-  check "opt-out $state: that ceiling and an old value" "$want" "$(launch CADENCE_USAGE_MAX_PCT=90)"
-  fresh_run 0; cache "$ME" 95 '"1.2.3"' 0 "$AHEAD"
-  want=BANK-UNKNOWN; [ "$state" != with ] || want=SKIPPED-BANK
-  check "opt-out $state: that ceiling beside a damaged number" "$want" "$(launch CADENCE_USAGE_MAX_PCT=90)"
+  while IFS='|' read -r name five_hour seven_day age ceiling plain opted; do
+    fresh_run 0; cache "$ME" "$five_hour" "$seven_day" "$age" "$AHEAD"
+    want="$plain"; [ "$state" != with ] || want="$opted"
+    case "$state $name" in "set-by-another 95 of the week,"*) want=PROCEED ;; esac
+    check "opt-out $state: $name" "$want" "$(launch CADENCE_USAGE_MAX_PCT="$ceiling")"
+    want=0; [ "$state" != with ] || want=1
+    check "opt-out $state: $name: one line says the opt-out wins" "$want" "$(grep -c 'opt-out wins over CADENCE_USAGE_MAX_PCT' "$W/err.log")"
+  done <<CEILINGS
+95 of five hours, ceiling 90|95|10|0|90|SKIPPED-BANK|PROCEED
+95 of the week, ceiling 90|10|95|0|90|SKIPPED-BANK|PROCEED
+95 of five hours, old, ceiling 90|95|10|7200|90|BANK-STALE|PROCEED
+95 beside a damaged number, ceiling 90|95|"1.2.3"|0|90|BANK-UNKNOWN|PROCEED
+a ceiling of 0|10|10|0|0|SKIPPED-BANK|PROCEED
+a ceiling that is no number|10|10|0|abc|BANK-UNKNOWN|PROCEED
+100 of five hours, ceiling 90|100|10|0|90|SKIPPED-BANK|SKIPPED-BANK
+100 of the week, old, ceiling 90|10|100|7200|90|BANK-STALE|SKIPPED-BANK
+CEILINGS
+  fresh_run 0; cache "$ME" 10 100 0 "$AHEAD"; mv "$R/cache.json" "$R/full.json"; cache "$ME" 10 95 0 "$AHEAD"
+  printf '%s\n' '#!/usr/bin/env bash' "cp '$R/full.json' '$R/cache.json'" > "$R/fills-up"; chmod +x "$R/fills-up"
+  want=PROCEED; [ "$state" != with ] || want=SKIPPED-BANK
+  check "opt-out $state: the week fills up while the check runs" "$want" "$(launch CADENCE_USAGE_STATUS_CMD="$R/fills-up")"
+  fresh_run 0; cache "$ME" 10 10 0 "$AHEAD"; launch >/dev/null
+  check "opt-out $state: no ceiling set, no line about one" 0 "$(grep -c 'opt-out wins' "$W/err.log")"
 
   fresh_run 0; cache "$OTHER" 100 100 0 "$AHEAD"
   want=BANK-UNKNOWN; [ "$state" != with ] || want=PROCEED
