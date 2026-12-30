@@ -5359,6 +5359,7 @@ function withoutRetiredLanes(local) {
   for (const key of ['profileAllowlist', 'profileAllowlistScope']) {
     if (Array.isArray(out[key])) out[key] = out[key].filter(keep);
   }
+  if (!keep(out.defaultImplLane)) delete out.defaultImplLane;
   return out;
 }
 function lanesBasePath() {

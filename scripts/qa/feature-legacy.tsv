@@ -255,7 +255,6 @@ scripts/test-himmel-update-check.sh	install
 scripts/test-himmel-update-clis.sh	install
 scripts/test-himmel-update-drift.sh	install
 scripts/test-himmel-update-graph-fetch.sh	install
-scripts/test-himmel-update-hermes.sh	install
 scripts/test-himmel-update-migrations.sh	install
 scripts/test-himmel-update-no-mirror.sh	install
 scripts/test-himmel-update-plugin-refresh.sh	install
