@@ -51,11 +51,12 @@ function roleCatalog(repo: string) {
   try {
     const profiles = Object.entries(definitions).map(([name, p]) => ({
       name: id(name), inherited: p === null,
+      resultOnly: name === "graphify", probeOnly: p?.readiness === true,
       readOnly: ["Write", "Edit", "NotebookEdit"].every((tool) => p?.disallowedTools?.includes(tool)),
       gate: p?.gateAllow === true, chief: p?.chiefAllow === true, vm: p?.vmLaunch === true,
       workflowsDisabled: p?.disableWorkflows === true,
     }));
-    const routes = table.rows.flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
+    const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
       const isolatedRule = { ...row, when: undefined };
       const result = decide({ ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
       return {

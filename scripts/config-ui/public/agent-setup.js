@@ -23,7 +23,7 @@ function table(harness, rows) {
 
 function boundaries(p) {
   if (p.inherited) return "Operator settings";
-  return [p.readOnly && "Read-only", p.gate && "Worker gates", p.chief && "Chief gates",
+  return [p.resultOnly && "Result tool only", p.probeOnly && "Probe tools only", p.readOnly && "Read-only", p.gate && "Worker gates", p.chief && "Chief gates",
     p.vm && "VM launch", p.workflowsDisabled && "Workflows disabled"].filter(Boolean).join(", ") || "Standard";
 }
 
@@ -39,7 +39,7 @@ function roleCatalog(catalog) {
     const kinds = [...new Set(routes.filter((r) => r.profiles.includes(p.name)).map((r) => r.kind))];
     return `<tr><td>${esc(p.name)}</td><td>${esc(kinds.join(", ") || "—")}</td><td>${esc(boundaries(p))}</td></tr>`;
   }).join("");
-  return `<section class="card">${heading}<p class="sub">The role sets the default model and effort. The assigned agent can use any listed Claude profile. Actual assignments depend on availability.</p>` +
+  return `<section class="card">${heading}<p class="sub">The role sets the default model and effort. The assigned agent can use any listed Claude profile. Actual assignments depend on availability. Each row is one rule on its own: when several rules match a task, such as a large change to protected files, the review or effort can differ.</p>` +
     `<details><summary>Role routes (${routes.length})</summary><div class="tw"><table class="tbl" aria-label="Role routes"><thead><tr><th>Role and rule</th><th>Assigned agent</th><th>Model</th><th>Effort</th><th>Claude profiles</th><th>Review</th></tr></thead><tbody>${roles}</tbody></table></div></details>` +
     `<details><summary>Profile permissions (${profiles.length})</summary><div class="tw"><table class="tbl" aria-label="Profile permissions"><thead><tr><th>Profile</th><th>Explicitly listed for</th><th>Permission flags</th></tr></thead><tbody>${permissions}</tbody></table></div></details></section>`;
 }
