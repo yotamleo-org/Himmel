@@ -2655,10 +2655,8 @@ _c45_refresh() {
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
     local ref="${QMD_REFRESH_STAMP:-$(dirname "$idx")/refresh-stamp}" mt status
-    if [ ! -f "$ref" ]; then
-        ref="$idx"
-        if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$idx" ]; then ref="$idx-wal"; fi
-    fi
+    if [ ! -f "$ref" ] || [ "$idx" -nt "$ref" ]; then ref="$idx"; fi
+    if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$ref" ]; then ref="$idx-wal"; fi
     mt="$(stat -c %Y "$ref" 2>/dev/null || stat -f %m "$ref" 2>/dev/null)" || return 0
     [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
     status="$(bash "$REPO_ROOT/scripts/luna/qmd-cadence.sh" status 2>/dev/null)" || {
