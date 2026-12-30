@@ -1,5 +1,5 @@
 // Offline real-route/outbox controls. Only the Telegram transport is replaced.
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, spyOn, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync, chmodSync, existsSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -358,13 +358,13 @@ test('X01-7 / X02-4: the completion marker outlives a failed cursor commit, so a
   expect(sent).toEqual(['ordinary reply']);
   failOwed = false;
   writeFileSync(join(dirOf(f), readdirSync(dirOf(f)).find(n => n.includes('.retry-'))!), '{"attempts":1,"next":0}');
-  const real = { ...bus };
+  const atomicWrite = bus.atomicWrite;
   let writes = 0;
-  mock.module('./bus', () => ({ ...real, atomicWrite: async (path: string, data: string) => {
+  const spy = spyOn(bus, 'atomicWrite').mockImplementation(async (path: string, data: string) => {
     if (path.endsWith('outbox.jsonl.cursor') && ++writes === 2) throw new Error('injected: cursor write failed');
-    return real.atomicWrite(path, data);
-  } }));
-  try { await flushOutboxes(f.root, send); } finally { mock.module('./bus', () => real); }
+    return atomicWrite(path, data);
+  });
+  try { await flushOutboxes(f.root, send); } finally { spy.mockRestore(); }
   expect(writes).toBeGreaterThanOrEqual(2);
   await flushOutboxes(f.root, send);
   expect(sent.filter(t => t === 'ordinary reply')).toHaveLength(1);
