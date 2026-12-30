@@ -38,6 +38,7 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/load-dotenv.sh"       "$CLONE/scripts/lib/load-dotenv.sh" \
     && cp "$src_scripts/lib/resolve-bun.sh"        "$CLONE/scripts/lib/resolve-bun.sh" \
     && cp "$src_scripts/lib/vm-mode.sh"           "$CLONE/scripts/lib/vm-mode.sh" \
+    && cp "$src_scripts/lib/vm-ssh-opts.sh"       "$CLONE/scripts/lib/vm-ssh-opts.sh" \
     && cp "$src_scripts/lib/claude-version.sh"    "$CLONE/scripts/lib/claude-version.sh" \
     && cp "$src_scripts/lib/update-channel.sh"    "$CLONE/scripts/lib/update-channel.sh" \
     && cp "$src_scripts/lib/plugin-cache-drift.sh"    "$CLONE/scripts/lib/plugin-cache-drift.sh" \

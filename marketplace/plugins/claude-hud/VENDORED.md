@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   f0734d1658b731c64ff46bbb8fed3c6f51565aaf3ffc07393339af35d36cc042  # sha256 over VENDORED.manifest
+vendored_tree_hash:   126da52de77bb6a3931ad5ccde05ad25c5140ba0b9a02c39dc0c664d33238596  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -63,6 +63,13 @@ protected: editing it without bumping the pin trips the guard.
 > makes the drift guard protect *more* upstream files, not fewer.
 
 ## Fork delta
+
+- **Coverage tool removed:** the `c8` dev dependency is
+  dropped and `test:coverage` uses Node's own `--experimental-test-coverage`.
+  `c8` pulled in `glob` and `minimatch` versions with open advisories
+  (GHSA-qxr8-q827-836c, GHSA-c859-jr93-m5j4); the fixed releases would have
+  added a new package to the tree. No shipped file changes. Drop this entry when
+  a re-vendor brings an upstream tree without those versions.
 
 - **Per-worktree `git status` cache:** `getGitStatus` in `src/git.ts` (built
   to `dist/git.js`) keeps the whole parsed status (branch, ahead/behind, file counts, line

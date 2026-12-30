@@ -40,20 +40,29 @@ func TestPolicyFileAsToday(t *testing.T) {
 	write(filepath.Join(base, "lib", "policy-home.cjs"), "exports.policyConfigPath = () => "+string(quoted)+";\n")
 	write(registry, `{"guards":[{"id":"made-up","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"made-up.sh"}],"limits":{"made.up":{"type":"integer","default":7}}}`)
 
-	for _, c := range []struct {
+	type form struct {
 		label string
 		text  *string
-	}{
-		{"missing", nil},
-		{"empty", new("")},
-		{"not JSON", new("{x")},
-		{"a list", new("[]")},
-		{"null", new("null")},
-		{"policy a list", new(`{"policy":[]}`)},
-		{"policy null", new(`{"policy":null}`)},
-		{"policy a string", new(`{"policy":"x"}`)},
-		{"policy.guards a list", new(`{"policy":{"guards":[]}}`)},
-	} {
+		// A guard list of the wrong form is a broken file, not a default.
+		broken bool
+	}
+	forms := []form{
+		{label: "missing"},
+		{label: "empty", text: new("")},
+		{label: "not JSON", text: new("{x")},
+		{label: "a list", text: new("[]")},
+		{label: "null", text: new("null")},
+		{label: "policy a list", text: new(`{"policy":[]}`)},
+		{label: "policy null", text: new(`{"policy":null}`)},
+		{label: "policy a string", text: new(`{"policy":"x"}`)},
+	}
+	for _, list := range []string{"guards", "workflowGuards"} {
+		for name, value := range map[string]string{"a list": "[]", "a string": `"x"`, "a number": "1"} {
+			forms = append(forms, form{list + " " + name, new(`{"policy":{"` + list + `":` + value + `}}`), true})
+		}
+		forms = append(forms, form{label: list + " null", text: new(`{"policy":{"` + list + `":null}}`)})
+	}
+	for _, c := range forms {
 		if err := os.Remove(cfg); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
@@ -83,6 +92,12 @@ func TestPolicyFileAsToday(t *testing.T) {
 				if e := json.Unmarshal(program.Bytes(), &got); e != nil {
 					t.Fatal(e)
 				}
+			}
+			if c.broken && kind == "guard" && (want.Value != "enforce" || want.Layer != "error") {
+				t.Errorf("%s: today %v", c.label, want)
+			}
+			if c.broken && kind == "limit" && err == nil {
+				t.Errorf("%s: today gives a limit %v", c.label, want)
 			}
 			if (err != nil) != (refused != nil) || want != got {
 				t.Errorf("%s, %s: program %v %v, today %v %v", c.label, kind, got, refused, want, err)
