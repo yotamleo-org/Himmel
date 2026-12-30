@@ -92,7 +92,7 @@ done
 entries=$(sed -n 's/^  entry: //p' "$MANIFEST" 2>/dev/null)
 while IFS= read -r entry; do
     [ -z "$entry" ] && continue
-    if [ -f "$ROOT/$entry" ]; then
+    if [ -f "$ROOT/${entry%% *}" ]; then
         echo "PASS T7 entry exists: $entry"
     else
         echo "FAIL T7 entry missing: $entry"
