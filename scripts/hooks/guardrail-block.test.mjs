@@ -6,6 +6,7 @@ import fs, { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, unli
 import { join, dirname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 import { statusDetail, sanitizedGitEnv, findPackOffset, readObject, readHeadBlob, applyDelta, readHeadOid } from './guardrail-block.mjs';
 
@@ -23,6 +24,7 @@ function makeBashStub() {
   return stub;
 }
 const BASH = makeBashStub();
+const REAL_BASH = createRequire(import.meta.url)('./run-hook-with-bash.js').resolveBash();
 process.on('exit', () => { try { rmSync(dirname(BASH), { recursive: true, force: true }); } catch { } });
 
 test('bash fixture uses an executable suffix only on Windows', () => {
@@ -89,7 +91,7 @@ function hooks(data) {
 
 function installStatusData(data, { nodePath, bashPath, himmelRepo }) {
   const lib = join(HERE, '..', 'lib', 'wire-pretooluse-hooks.sh');
-  const specs = JSON.parse(execFileSync('bash', [lib, '--print-trio', himmelRepo, '--node', nodePath, '--bash', bashPath], { encoding: 'utf8' }));
+  const specs = JSON.parse(execFileSync(REAL_BASH, [lib, '--print-trio', himmelRepo, '--node', nodePath, '--bash', bashPath], { encoding: 'utf8' }));
   data.hooks = data.hooks || {};
   const groups = data.hooks.PreToolUse || [];
   for (const spec of specs) {
