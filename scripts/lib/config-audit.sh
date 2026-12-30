@@ -850,8 +850,11 @@ function sayRenamed(all) {
 function besideLoss(p, was, is) {
   if (p.kind !== "lost keys" || !was.digests) return "";
   const d = diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))), to = p.renames.map((r) => r[1]);
-  lossNames.set(path.resolve(p.path), eventNames(p.file, d));
-  return keyNames(eventNames(p.file, { ...d, keys_added: d.keys_added.filter((k) => !to.includes(k)), keys_removed: [] }));
+  const more = eventNames(p.file, { ...d, keys_added: d.keys_added.filter((k) => !to.includes(k)), keys_removed: [] });
+  const said = eventNames(p.file, { keys_added: to, keys_removed: [...p.lost.slice(0, 20), ...p.renames.map((r) => r[0])], keys_changed: [] });
+  // only what the text shows, which cuts a long list
+  lossNames.set(path.resolve(p.path), { added: `${said.added || ""} ${(more.added || "").slice(0, 300)}`, removed: said.removed, changed: (more.changed || "").slice(0, 300) });
+  return keyNames(more);
 }
 function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (!snap) { if (!readOnly) { saveWatch(live); keepHealthy(); } return []; }
@@ -937,8 +940,8 @@ try {
       const live = snapshot(), snap = loadWatch();
       watch(false, live, snap);
       const done = recordDrift(live, snap);
-      // beside a loss, a change counts as known only when it is on record with its names, where a record is kept
-      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set); sayRenamed(beside.all); }
+      // beside a loss, a change counts as known only when it is on record with its names; without a record only a rename does, which is said here
+      if (beside && !unsure && (done || (stateless && beside.all.some((p) => p.kind === "renamed")))) { saveWatch(beside.set); sayRenamed(beside.all); }
       if (done) mark(LAST_PASS, new Date().toISOString());
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
   }
