@@ -842,7 +842,7 @@ export function writeHeading(db, { actor, role, data = {} }, { check } = {}) {
     const before = cur && { text: JSON.parse(cur.body).text };
     if (before?.text === text) { out = { id, existing: true }; return; }
     const log = { write: tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n, why, ...(before ? { before } : {}) };
-    const body = { id, ...(cur ? { prev: cur.event_id } : { type: 'heading' }), state: 'open', data: { text }, log };
+    const body = { id, ...(cur ? { prev: cur.event_id, state: 'open' } : { type: 'heading' }), data: { text }, log };
     const r = tx.append({ ...who, kind: cur ? 'row.set' : 'row.open', subject: id, body, source_key: rowKey({ id, prev: cur?.event_id ?? 0, state: 'open' }) });
     if (r.duplicate) throw new StateDbError('row-conflict', 'the heading already had this change');
     scan(check, tx, r.id);
