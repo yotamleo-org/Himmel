@@ -327,8 +327,9 @@ assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the
 assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
 git -C "$repo" checkout -q main 2>/dev/null
 gap_root="$(git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
-gap_found="$(mint gap-2 "$(mint gap-1 "$gap_root")")"
-gap_head="$(mint gap-3 "$gap_found")"
+gap_found="$gap_root"
+for n in 1 2 3 4 5 6; do gap_found="$(mint "gap-$n" "$gap_found")"; done
+gap_head="$(mint gap-head "$gap_found")"
 gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
 agreed_row rr-gap "$gap_found" gap-1
 git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
