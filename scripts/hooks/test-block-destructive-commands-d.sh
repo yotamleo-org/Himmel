@@ -552,8 +552,7 @@ done
 mkdir "$_fake/noexec"
 for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$_fake/noexec/$t"; done
 printf '#!/bin/sh\n' > "$_fake/noexec/grep"
-. "$(dirname "$HOOK")/../lib/canon-path.sh"
-_jq_dir=$(canon_path "$(dirname "$(type -P jq)")") || exit 1
+_jq_dir=$(dirname "$(type -P jq)")
 _noexec() { printf '%s' "$(j_bash "$1")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" --read-only "$_jq_dir" -- env PATH="$_fake/noexec" bash "$HOOK" >/dev/null; }
 for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
     _rc=0; _msg=$(_noexec "$c" 2>&1) || _rc=$?
