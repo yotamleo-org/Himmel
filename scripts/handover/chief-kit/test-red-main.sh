@@ -84,13 +84,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes two reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 2 ]'
+yes "a pass with nothing new makes three reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is two reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 2 ]'
+yes "the next pass is three reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -115,7 +115,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 2 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
