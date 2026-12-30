@@ -74,15 +74,18 @@ function t3Command(): { cmd: string[]; env: Record<string, string | undefined> }
 
 export const hasT3Program = (): boolean => Bun.which(t3Command().cmd[0], { PATH: process.env.PATH ?? "" }) !== null;
 
-export const spawnT3Cli: T3Cli = async (args) => {
+const t3Cli = (msLeft: () => number): T3Cli => async (args) => {
+  const ms = msLeft();
+  if (ms <= 0) throw new Error("no time is left to ask t3");
   const { cmd, env } = t3Command();
   const p = Bun.spawn([...cmd, ...args], { ...SPAWN_OWN_GROUP, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<null>((done) => { timer = setTimeout(() => { killTree(p.pid, (s: string) => p.kill(s as any)); done(null); }, T3_CLI_KILL_MS); });
+  const timedOut = new Promise<null>((done) => { timer = setTimeout(() => { killTree(p.pid, (s: string) => p.kill(s as any)); done(null); }, ms); });
   const out = await Promise.race([Promise.all([new Response(p.stdout).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer));
   if (!out || out[1] !== 0) throw new Error(`t3 ${args.slice(0, 2).join(" ")} ${out ? `exited ${out[1]}` : "timed out"}`);
   return out[0];
 };
+export const spawnT3Cli: T3Cli = t3Cli(() => T3_CLI_KILL_MS);
 
 export async function readLiveChief(root: string, checkout = projectPath()): Promise<{ chief: LiveChief; ageMs: number } | null> {
   try {
@@ -185,7 +188,7 @@ async function sendAlert(root: string, timeout: number, key?: string): Promise<n
   const tool = process.env.T3_SEND_BIN;
   const targets = tool ? ["chief-alert-t3", root, tool] : ["--real", "chief-alert-t3"];
   const guard = join(anchor, "scripts/lib/test-run-guard");
-  if (Bun.spawnSync([BASH_BIN, guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
+  if (Bun.spawnSync([BASH_BIN, guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode === 77) return 77;
   const project = process.env.T3_SEND_PROJECT || anchor;
   if (!pointsAt(root, project)) return 3;
   const text = await Bun.stdin.text();
@@ -205,7 +208,8 @@ async function sendAlert(root: string, timeout: number, key?: string): Promise<n
   let rc = known ? await send(known) : 6;
   if (rc === 4 || rc === 6) {
     process.env.T3_SEND_PROJECT = project;
-    const next = await within(end - Date.now() - 8000, refreshLiveChief(root).catch(() => null), () => null);
+    let next: LiveChief | null;
+    try { next = await refreshLiveChief(root, t3Cli(() => end - Date.now() - 8000)); } catch { return 1; }
     if (!next || next.thread === known) return 3;
     rc = await send(next.thread);
   }

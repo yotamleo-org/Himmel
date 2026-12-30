@@ -897,7 +897,7 @@ eq "T3: an unconfirmed watch send and a later merge block page the operator once
 t3_case t3-bun-off-path
 mkdir -p "$CASE/home/.bun/bin" "$CASE/tools"
 ln -s "$TMP/bin/bun" "$CASE/home/.bun/bin/bun"
-for tool in bash cat dirname uname git realpath getent cut id; do
+for tool in bash cat dirname uname git realpath getent cut id stat; do
     found=$(PATH=/usr/bin:/bin command -v "$tool") && ln -s "$found" "$CASE/tools/$tool"
 done
 rc=0
@@ -906,6 +906,16 @@ rc=0
   export HOME="$CASE/home" PATH="$CASE/tools" BRIDGE_ROOT="$CASE/bridge" BUN_LOG="$CASE/bun.log"
   chief_alert_t3 'from a timer' ) || rc=$?
 eq "T3: bun found only under the home directory still reaches the chief" '0 from a timer' "$rc $(cat "$CASE/bun.log")"
+
+t3_case t3-broken-guard
+mkdir -p "$CASE/lib"
+printf 'exit 2\n' > "$CASE/lib/test-run-guard"
+rc=0
+# shellcheck disable=SC1090,SC2030,SC2031  # each case keeps its environment to itself
+( . "$LIB"; unset MERGE_WATCH_ALERT_BRIDGE_ROOT; _MBA_LIB_DIR="$CASE/lib"
+  export BRIDGE_ROOT="$CASE/bridge" BUN_LOG="$CASE/bun.log"
+  chief_alert_t3 'the guard is broken' ) || rc=$?
+eq "T3: only the guard's refusal stops an alert, not a guard that fails" '0 the guard is broken' "$rc $(cat "$CASE/bun.log" 2>/dev/null)"
 
 t3_case t3-hermetic
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
