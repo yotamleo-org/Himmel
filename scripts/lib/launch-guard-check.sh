@@ -160,7 +160,7 @@ primary="$(primary_checkout_root "$dir" 2>/dev/null)" || primary=""
 [ -n "$primary" ] || refuse "not a git work tree"
 is_state_repo "$primary" && refuse "single-writer state repo"
 
-reason="$(node "$HERE/launch-guard-p.mjs" "$anchor" "$dir/.claude/settings.json" --adopted "$dir" 2>&1 >/dev/null)" \
+reason="$(CLAUDE_CONFIG_DIR="$(claude_config_dir)" node "$HERE/launch-guard-p.mjs" "$anchor" "$dir/.claude/settings.json" --adopted "$dir" 2>&1 >/dev/null)" \
   || refuse "${reason:-launch-guard-p failed}"
 echo "guarded: project $dir"
 exit 0

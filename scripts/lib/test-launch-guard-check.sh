@@ -134,6 +134,10 @@ run "$tmp/adopter"; expect "changed_command_refused" 1 "adopted chain differs: r
 broken; jset "$SH" '(.hooks.PreToolUse[].matcher) |= "Bash"'
 run "$tmp/adopter"
 case "$RC:$OUT" in "1:matcher for "*": re-run adopt --repair-matchers") pass "short_matcher_refused" ;; *) fail "short_matcher_refused" "rc=$RC out=[$OUT]" ;; esac
+broken; jset "$SH" 'del(.hooks.PreToolUse[].hooks[].type)'
+run "$tmp/adopter"; expect "hook_without_command_type_refused" 1 "adopted chain differs: re-run adopt"
+broken; mkdir -p "$HOME/cfg-tilde" && printf '{}\n' > "$HOME/cfg-tilde/settings.json"
+run "$tmp/adopter" CLAUDE_CONFIG_DIR='~/cfg-tilde'; expect "tilde_config_dir_passes" 0 "guarded: project $tmp/adopter"
 broken; : > "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
 run "$tmp/adopter"; expect "empty_script_refused" 1 "guard script missing: re-run adopt"
 broken; rm "$tmp/adopter/scripts/hooks/block-read-secrets.sh"

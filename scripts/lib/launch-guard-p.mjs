@@ -44,7 +44,7 @@ function owned(spec, groups) {
   const out = [];
   for (const g of groups) {
     for (const h of Array.isArray(g.hooks) ? g.hooks : []) {
-      if (h && typeof h.command === 'string' && re.test(h.command)) out.push({ matcher: g.matcher, command: h.command });
+      if (h && h.type === 'command' && typeof h.command === 'string' && re.test(h.command)) out.push({ matcher: g.matcher, command: h.command });
     }
   }
   return out;

@@ -3310,13 +3310,13 @@ async function applyLaneProfileStep(answers) {
   try {
     const { file: laneAllowlistFile, scope: laneAllowlistScope } = adopterProfileLib.resolveLaneAllowlistFile(repoRoot());
     const recorded = provBefore(laneAllowlistFile, { scope: laneAllowlistScope, cls: 'keep' });
-    const { ids, preservedLegacyGlobal, file, prior, writer } = await adopterProfileLib.persistProfileLaneAllowlist(answers.lanes || [], repoRoot());
+    const { ids, preservedLegacyGlobal, file, prior, priorMode, writer } = await adopterProfileLib.persistProfileLaneAllowlist(answers.lanes || [], repoRoot());
     recorded();
     console.log(`lane profile: allowlisted ${ids.length > 0 ? ids.join(', ') : '(none)'}; unselected adopter-profile lanes are suppressed-by-profile`);
     if (preservedLegacyGlobal) console.log('lane profile: preserved legacy global allowlist semantics');
     return () => {
       try {
-        adopterProfileLib.restoreProfileLaneAllowlist(file, prior, writer);
+        adopterProfileLib.restoreProfileLaneAllowlist(file, prior, writer, priorMode);
         console.error('himmelctl: install did not complete — restored the previous lane profile allowlist');
       } catch (e) {
         console.error(`himmelctl: could not restore the previous lane profile allowlist at ${file}: ${e && e.message ? e.message : e}`);

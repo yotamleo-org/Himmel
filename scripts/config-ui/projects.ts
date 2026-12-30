@@ -65,7 +65,8 @@ function canRun(env: Env, path: string): boolean {
   if (!himmelTree(path)) return true;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return "{}"; } };
   const shared = read(join(path, ".claude", "settings.json"));
-  const layers = [read(join(env.CLAUDE_CONFIG_DIR || join(home(env), ".claude"), "settings.json")), shared, read(join(path, ".claude", "settings.local.json"))];
+  const cfg = (env.CLAUDE_CONFIG_DIR?.trim() || join(home(env), ".claude")).replace(/^~(?=\/|$)/, () => home(env));
+  const layers = [read(join(cfg, "settings.json")),shared, read(join(path, ".claude", "settings.local.json"))];
   try {
     const off = layers.map((t) => JSON.parse(t)?.disableAllHooks).filter((v) => v !== undefined).pop();
     if (off === true) return false;

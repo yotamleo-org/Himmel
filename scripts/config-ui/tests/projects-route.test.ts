@@ -225,6 +225,9 @@ test("a himmel checkout with its hooks disabled or a hook script gone is not pro
   writeFileSync(local, JSON.stringify({ disableAllHooks: true }));
   expect(await isProtected(env, tree)).toBe(false);
   rmSync(local);
+  mkdirSync(join(dir, "tilde"), { recursive: true });
+  writeFileSync(join(dir, "tilde", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+  expect(await isProtected({ ...env, CLAUDE_CONFIG_DIR: "~/tilde" }, tree)).toBe(false);
   rmSync(join(tree, "scripts", "hooks", "block-read-secrets.sh"));
   expect(await isProtected(env, tree)).toBe(false);
 }, 30000);
