@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openTelemetryWriter } from '../db.mjs';
 import { ingestJsonl } from '../ingest-jsonl.mjs';
 import { ingestT3 } from '../ingest-t3.mjs';
-import { readLegTrajectoryTelemetry, readPhaseCostTelemetry, readStoreCoverage, readT3ToolTelemetry, uiReadsTelemetry } from '../read.mjs';
+import { readFreshToolRows, readLegTrajectoryTelemetry, readPhaseCostTelemetry,readStoreCoverage, readT3ToolTelemetry, uiReadsTelemetry } from '../read.mjs';
 
 const NOW = '2026-12-10T12:00:00.000Z';
 const jsonl = rows => rows.map(r => JSON.stringify(r) + '\n').join('');
@@ -200,4 +200,20 @@ test('a store with just T3 ingested reports missing JSONL coverage', t => {
   assert.equal(readPhaseCostTelemetry(w.env).state, 'missing');
   assert.equal(readT3ToolTelemetry(w.env).state, 'ok');
   assert.equal(readStoreCoverage(w.env).t3.state, 'ok');
+});
+
+test('a locked telemetry store does not hold up the freshness check', t => {
+  const { env } = world(t);
+  fs.mkdirSync(env.HIMMEL_TELEMETRY_DB_DIR, { mode: 0o700 });
+  const file = join(env.HIMMEL_TELEMETRY_DB_DIR, 'himmel-telemetry.db');
+  const writer = new DatabaseSync(file);
+  try {
+    fs.chmodSync(file, 0o600);
+    writer.exec('CREATE TABLE t(a); BEGIN EXCLUSIVE');
+    const started = performance.now();
+    assert.equal(readFreshToolRows(env), null);
+    assert.ok(performance.now() - started < 1000);
+  } finally {
+    writer.close();
+  }
 });

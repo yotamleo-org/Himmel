@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Exit: 0 for every handled outcome (a hold, a skip and a failed run included);
 # 1 when the tick cannot work (no primary checkout or main, unreadable crontab,
-# a dead lock it cannot remove); 2 on usage or a caller that is not the armed
-# runner; 3 when keyword-lag.py is missing (the graph half's step still runs first).
+# failed lock call or dead lock it cannot remove); 2 on usage or an unarmed
+# caller; 3 when keyword-lag.py is missing (the graph half's step still runs first).
 set -u
 
 pmr_decide() {
@@ -403,8 +403,15 @@ pmr_half_step() {
 
     if command -v flock >/dev/null 2>&1; then
         exec 8>"$PMR_STATE/$pfx.flock"
-        if ! flock -n 8; then # prim-ok: probes a per-half lock held for the whole run; with_lock cannot hold it across the half
+        rc=0
+        flock -n 8 || rc=$? # prim-ok: probes a per-half lock held for the whole run; with_lock cannot hold it across the half
+        if [ "$rc" -ne 0 ]; then
             exec 8>&-
+            if [ "$rc" -ne 1 ]; then
+                printf 'post-merge-refresh: ERR %s cannot take %s (lock call exit %s)\n' "$half" "$PMR_STATE/$pfx.flock" "$rc" >&2
+                TICK_FAILED=1
+                return 0
+            fi
             pmr_skip "$half" live-lock
             return 0
         fi
@@ -819,11 +826,11 @@ pmr_sample() {
 git -C "$PMR_PRIMARY" rev-parse --git-dir >/dev/null 2>&1 || die "$PMR_PRIMARY is not a git checkout"
 mkdir -p "$PMR_STATE" || die "cannot create $PMR_STATE"
 
+TICK_FAILED=0
 [ "$HALVES" = both ] && pmr_half keyword
 pmr_sample
 SAMPLE_RC=$?
 pmr_half graph
-TICK_FAILED=0
 pmr_after
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
 [ "$TICK_FAILED" = 0 ] || exit 1

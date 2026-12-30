@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the two API lane JSON price files are gone and the OpenAI and Gemini lane budgets price every lane model from model-prices.tsv, the table the statusline and cost screen read
-# mutate: scripts/verify/llm-health-budget.mjs:66
+# mutate: scripts/verify/llm-health-budget.mjs::try { row = apiPriceFor(provider, model, loadPrices()); } catch { refuse('price table is unreadable'); }
 # not-shown: a launcher settling a live call (it needs a provider key and network) and the statusline and cost screen rendering
 set -u
 

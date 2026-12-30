@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: chief.sh next cuts a direction line it shortened earlier again, so the Current direction index holds its byte budget across successions, and prints the overrun when the per-ruling floor holds it over
 # verify: fix
-# mutate: scripts/handover/chief/chief.sh:1784
+# mutate: scripts/handover/chief/chief.sh::rows.append((ln, ln[:dm.end()], ln[dm.end():])); continue
 set -u
 # not-shown: a real chief doc at takeover and the live Read tool token count (https://docs.anthropic.com/en/docs/claude-code/overview); the rulings are synthetic
 

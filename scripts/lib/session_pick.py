@@ -3,6 +3,8 @@
 """Which recorded sessions may a count open? Decides it from names, folders, marks and dates, and opens no session itself.
 
 A session that worked in a private (salus) folder stays out, and so does every session about which one of the checks is in doubt.
+A name is private when it holds salus or phi, or a name from the list that the leak scan reads (HIMMEL_LEAK_DENYLIST, else
+~/.claude/himmel-leak-denylist.txt, one name per line). Without that list, or with an empty one, no session may be opened.
 The checks, in this order:
   1. The name of the record folder. It belongs to a worktree of the project, is no link, names nothing private, and is shorter than the CUT
      characters at which Claude Code cuts it. A ticket number in it must be in the local ticket copy, and that ticket must name nothing private.
@@ -14,7 +16,8 @@ The checks, in this order:
      change came when these days began or later. So a session that began before these days and was last changed after them is in, also when
      no line comes from them: count by the dates of the lines. On FIRST_DAY every new session surely ran with that hook, so no caller can
      go below it.
-A folder that is left out by 1 or 2 is counted, and nobody looks into it.
+A folder that is left out by 1 or 2 is counted, and only the file names in it are read. A session is left out whole when its id stands
+anywhere in a name there, at the top level or one level below. When a folder of records cannot be listed, no session may be opened.
 
 Two things cannot be seen from outside: a session that was copied from a marked one has no mark of its own, and a session begun in a/b has the
 same coded name as a worktree called a-b.
@@ -50,7 +53,7 @@ CHECKOUT = 'himmel'
 USES = ('numbers',)
 UUID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 MARK = re.compile(r'[A-Za-z0-9-]{1,64}')
-SALUS = re.compile(r'salus|luna-medic|(?<![a-z])phi(?![a-z])', re.I)
+SALUS = re.compile(r'salus|(?<![a-z])phi(?![a-z])', re.I)
 CUT = 200
 LINK = ''
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,9 +67,9 @@ FOLDERS = {'salus-name': 'name says private',
            'gone': 'does not exist now, or a link',
            'foreign': 'exists, but is no worktree of the main checkout',
            'rooted': 'marked or listed as private',
-           'holds': 'a listed private folder lies inside',
-           'unlisted': 'cannot be listed'}
+           'holds': 'a listed private folder lies inside'}
 SESSIONS = {'no-id': 'unclear file name',
+            'elsewhere': 'also has records in a left-out folder',
             'link': 'a link among its files',
             'no-main': 'main record not found',
             'marked': 'marked as private',
@@ -121,7 +124,21 @@ def load(path):
     return module
 
 
-def private_check(main):
+def private_names():
+    path = os.environ.get('HIMMEL_LEAK_DENYLIST') or home('.claude', 'himmel-leak-denylist.txt')
+    try:
+        with open(path, encoding='utf-8') as f:
+            listed = [line.rstrip('\r\n') for line in f]
+    except (OSError, UnicodeDecodeError):
+        raise Stop('the list of private names is missing or cannot be read') from None
+    listed = [name for name in listed if name.strip() and not name.startswith('#')]
+    if not listed:
+        raise Stop('the list of private names is empty')
+    written = [coded(name) for name in listed if re.search('[A-Za-z0-9]', name)]
+    return re.compile('|'.join([SALUS.pattern, *map(re.escape, listed + written)]), re.I)
+
+
+def private_check(main, secret):
     """(why a folder is private, from names, markers and lists only, or None; salus_marked(), which also asks git)
 
     It needs both checks of the repository and every list they read. salus_marked() says yes to every folder when it cannot read one of its
@@ -143,7 +160,7 @@ def private_check(main):
 
     def private(folder):
         real = os.path.realpath(folder).rstrip('/') + '/'
-        if SALUS.search(folder) or SALUS.search(real) or salus_rooted(folder, roots) \
+        if secret.search(folder) or secret.search(real) or salus_rooted(folder, roots) \
                 or marked_or_listed(os.path.abspath(folder)) or marked_or_listed(os.path.realpath(folder)):
             return 'rooted'
         return 'holds' if any((root.rstrip('/') + '/').startswith(real) for root in roots) else None
@@ -191,7 +208,7 @@ def linked_git(folder):
         if not pointer:
             return False
         admin = os.path.join(folder, pointer[1])
-    return any(os.path.islink(path) for path in [admin, *(os.path.join(admin, n) for n in ('HEAD', 'commondir', 'gitdir'))])
+    return any(os.path.islink(path) for path in [admin, *(os.path.join(admin, n) for n in ('HEAD', 'commondir', 'gitdir', 'worktrees'))])
 
 
 def is_worktree(folder, main):
@@ -216,23 +233,23 @@ def is_worktree(folder, main):
     return back == os.path.realpath(folder)
 
 
-def ticket_is_plain(number, tickets, known):
+def ticket_is_plain(number, tickets, known, secret):
     if number not in known:
         try:
             with open(os.path.join(tickets, f'{CHECKOUT.upper()}-{number}.md'), encoding='utf-8') as f:
-                known[number] = not SALUS.search(f.read())
+                known[number] = not secret.search(f.read())
         except (OSError, UnicodeDecodeError):
             known[number] = False
     return known[number]
 
 
-def name_reason(name, beginnings, strangers, tickets, known):
+def name_reason(name, beginnings, strangers, tickets, known, secret):
     """Why the name of a record folder leaves it out, or None.
 
     A clear ticket number stands behind the project's name or at the very beginning. Every other number that may be a ticket is looked up
     too: one of 4 or 5 digits, and one that is written without the hyphen or runs into a word.
     """
-    if SALUS.search(name):
+    if secret.search(name):
         return 'salus-name'
     own = next((b for b in beginnings if name.startswith(b)), None)
     if not own or name.startswith(strangers):
@@ -243,7 +260,7 @@ def name_reason(name, beginnings, strangers, tickets, known):
     clear = re.findall(rf'(?<![a-z0-9]){CHECKOUT}-([0-9]+)(?![a-z0-9])', rest) + re.findall(r'^([0-9]{4,5})(?=-[a-z]|$)', rest)
     maybe = re.findall(rf'{CHECKOUT}-*([0-9]+)', rest) + re.findall(r'(?<![a-z0-9])([0-9]{4,5})(?![a-z0-9])', rest)
     for numbers, reason in ((clear, 'ticket'), (maybe, 'number')):
-        if not all(ticket_is_plain(n, tickets, known) for n in numbers):
+        if not all(ticket_is_plain(n, tickets, known, secret) for n in numbers):
             return reason
     return None
 
@@ -287,9 +304,24 @@ def listing(folder):
                 sub = os.path.join(e.path, 'subagents')
                 if e.is_symlink() or os.path.islink(sub):
                     out.append((e.name, False, LINK))
-                elif os.path.lexists(sub):
-                    helpers(e.name, sub)
+                    continue
+                try:
+                    os.lstat(sub)
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                helpers(e.name, sub)
     return out
+
+
+def named(folder):
+    """The session ids that stand anywhere in a name of a left-out folder, at its top level and one level below, in any case of letters."""
+    with os.scandir(folder) as it:
+        entries = list(it)
+    names = [e.name for e in entries]
+    for e in entries:
+        if e.is_dir():
+            names += os.listdir(e.path)
+    return {found.group() for name in names for found in UUID.finditer(name.lower())}
 
 
 def times(paths):
@@ -316,8 +348,10 @@ def times(paths):
     return out
 
 
-def session_reason(sid, files, marked, known, start, end):
+def session_reason(sid, files, elsewhere, marked, known, start, end):
     """Why a session is left out, or None. One bad file leaves out the whole session. A file changed before it was made is a copy."""
+    if sid in elsewhere:
+        return 'elsewhere'
     if any(path == LINK for _, _, path in files):
         return 'link'
     if any(path is None for _, _, path in files):
@@ -356,11 +390,12 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     worktrees = [os.path.abspath(root) for root in ([worktrees] if isinstance(worktrees, str) else worktrees)]
     tickets = tickets or home('.himmel', 'state', 'jira-mirror', CHECKOUT.upper())
     marked = marks(marks_place(marks_folder))
-    private, salus_marked = private_check(main)
+    secret = private_names()
+    private, salus_marked = private_check(main, secret)
     folders, strangers, absent = existing(worktrees)
     beginnings = [coded(root + '/') for root in worktrees]
     left = {'use': use, 'main_checkout': main_checkout, 'absent': absent, 'folders': Counter(), 'sessions': Counter()}
-    plain, found = {}, {}
+    plain, found, elsewhere = {}, {}, set()
     try:
         with os.scandir(records) as it:
             entries = sorted((e for e in it if e.is_symlink() or e.is_dir()), key=lambda e: e.name)
@@ -371,16 +406,18 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
             reason = 'main' if not main_checkout else 'cut-name' if len(e.name) >= CUT \
                 else 'gone' if os.path.islink(main) or not os.path.isdir(main) else private(main)
         else:
-            reason = name_reason(e.name, beginnings, strangers, tickets, plain)
+            reason = name_reason(e.name, beginnings, strangers, tickets, plain, secret)
         if not reason and e.is_symlink():
             reason = 'cut-name'
         if not reason and e.name != coded(main):
             reason = place_reason(folders.get(e.name, []), main, private, salus_marked)
-        if not reason:
-            try:
+        try:
+            if reason:
+                elsewhere |= named(e.path)
+            else:
                 rows = listing(e.path)
-            except OSError:
-                reason = 'unlisted'
+        except OSError:
+            raise Stop('a folder of records cannot be listed, so no session can be checked') from None
         if reason:
             left['folders'][reason] += 1
             continue
@@ -392,7 +429,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     known = times([path for sid, files in found.items() if sid not in marked for _, _, path in files if path])
     taken = []
     for sid, files in found.items():
-        reason = session_reason(sid, files, marked, known, start, end)
+        reason = session_reason(sid, files, elsewhere, marked, known, start, end)
         if reason:
             left['sessions'][reason] += 1
         else:
@@ -428,7 +465,7 @@ def report(taken, left):
     lines = [f"use: {left['use']}", f"main checkout: {'in, as asked' if left['main_checkout'] else 'out'}",
              f'sessions taken: {len(taken)}', f"sessions left out: {sum(left['sessions'].values())}"]
     lines += [f"  {text}: {left['sessions'][key]}" for key, text in SESSIONS.items()]
-    lines += [f"folders left out, nobody looked into them: {sum(left['folders'].values())}"]
+    lines += [f"folders left out, only their file names were read: {sum(left['folders'].values())}"]
     lines += [f"  {text}: {left['folders'][key]}" for key, text in FOLDERS.items()]
     lines += [f"folders of worktrees that don't exist here: {left['absent']}"]
     return '\n'.join(lines)

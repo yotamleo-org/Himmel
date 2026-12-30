@@ -57,7 +57,8 @@ function tiles(v) {
   const closed = v.shift.closed !== null;
   const n = v.shipped.length;
   const shipped = v.mergedUnread ? t("g-ship", "✓", "Shipped", "?", "could not be read") : t("g-ship", "✓", "Shipped", n, `${n} PR${n === 1 ? "" : "s"}`);
-  return `<div class="tiles three">${closed ? t("g-chief", "◆", "Chiefs", v.chiefs.length, "") + shipped + t("g-carry", "→", "Carried", v.carried.length, tally(v.carried, "stage"))
+  const carried = v.carriedUnread ? t("g-carry", "→", "Carried", "?", "could not be read") : t("g-carry", "→", "Carried", v.carried.length, tally(v.carried, "stage"));
+  return `<div class="tiles three">${closed ? t("g-chief", "◆", "Chiefs", v.chiefs.length, "") + shipped + carried
     : t("g-wait", "!", "Waiting on you", v.waiting.length, tally(v.waiting, "kind")) + t("g-run", "▶", "Running now", v.running.length, tally(v.running, "stage")) + shipped}</div>`;
 }
 
@@ -133,8 +134,9 @@ function shippedHtml(v, ui) {
 }
 
 function carriedHtml(v) {
-  if (!v.carried.length) return none("Nothing carried over.");
-  return `<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, c.url)}</li>`).join("")}</ul>`;
+  const unread = v.carriedUnread ? none("The running agents could not be read at the cut: this list may be short.") : "";
+  if (!v.carried.length) return unread || none("Nothing carried over.");
+  return `${unread}<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, c.url)}</li>`).join("")}</ul>`;
 }
 
 const links = (ui, v) => `<p class="sub"><a href="#/shift${v && v.shift && v.shift.closed ? "/" + encodeURIComponent(v.shift.id) : ""}" data-act="refresh-shift">refresh</a> · See also <a href="#/status">Status</a> · <a href="${fleetOf(ui)}">Fleet</a>.</p>`;
@@ -158,7 +160,7 @@ export function renderShift(v, ui) {
     closed ? "" : sec("sh-waiting", "g-wait need", "Waiting on you", v.waiting.length, waitingHtml(v)),
     closed ? "" : `<div class="sh-cols">${sec("sh-running", "g-run", "Running now", v.running.length, runningHtml(v))}${shipped}</div>`,
     closed ? shipped : "",
-    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carried.length, carriedHtml(v)) : "",
+    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carriedUnread ? null : v.carried.length, carriedHtml(v)) : "",
   ].join("");
   return pg(page + head + body + links(ui, v) + foot);
 }

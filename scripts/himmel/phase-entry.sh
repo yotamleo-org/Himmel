@@ -175,15 +175,16 @@ pin_program() {
     LC_ALL=C awk -v name="$name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
-        NR == 1 { program = substr($0, 19); if (index($0, "PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
-        NR == 2 { if (index($0, "PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 19))) no(); next }
-        { if (index($0, "PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
-          value = substr($0, 18, length($0) - 18)
+        NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
+        NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
+        NR == 3 { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); next }
+        { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
+          value = substr($0, 25, length($0) - 25)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
           if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
           if (last == name) { found = 1; index_sha = part[2] } }
-        END { if (bad || NR < 2 || !found) exit 1; print program, index_sha }
+        END { if (bad || NR < 3 || !found) exit 1; print program, index_sha }
     ' "$1"
 }
 

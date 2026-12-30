@@ -103,11 +103,13 @@ exit 1
 GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
-printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$GH_STUB_DIR/2599"
+git init -q "$WORK/hrepo" && git -C "$WORK/hrepo" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && HEAD40="$(git -C "$WORK/hrepo" rev-parse HEAD)" && cd "$WORK/hrepo" || { echo "FAIL: head fixture repo"; exit 1; }
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/2599"
 n=0
 for qid_letter in j2599a: ACME-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
     n=$((n + 1)); qid="${qid_letter%%:*}"; letter="${qid_letter#*:}"
-    printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" > "$WORK/spec$n.json"
+    printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "%s", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" "$HEAD40" > "$WORK/spec$n.json"
     out="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec$n.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
         --bucket "$WORK/judge$n" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" \
         ${letter:+--letter "$letter"} 2>/dev/null)"
@@ -168,7 +170,7 @@ for t in "S-N2802-7023775e$gen" "ab-$gen-pid1" "$aws" "$pat" "S-$gen-abcd" "Z-$s
     n=$((n + 1))
     if [ -n "$GRAMMAR" ] && fullmatch "$t"; then fail "RED grammar admits secret-shaped token #$n"; else pass "RED grammar refuses a secret-shaped token"; fi
 done
-printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" > "$WORK/spec-secret.json"
+printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "%s", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" "$HEAD40" > "$WORK/spec-secret.json"
 err="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec-secret.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
     --bucket "$WORK/judge-secret" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" 2>&1 >/dev/null)"
 case "$err" in *"qid '$gen' must be"*) pass "RED gen-judge-brief refuses a high-entropy qid" ;;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the five chief-kit gate scripts each refuse, with exit 96, a seam override carried by a session that has no claude ancestor
 # not-shown: the other trust-path closures (relay-write, chief-kill, pr-check-literal, ci-trust-paths), and a seam mismatch against a live claude ancestor
-# mutate: scripts/handover/chief-kit/go-batch.sh:15
+# mutate: scripts/handover/chief-kit/go-batch.sh::chokepoint_seam_guard scripts/handover/chief-kit/go-batch.sh || exit 96
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

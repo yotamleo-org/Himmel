@@ -206,6 +206,35 @@ dedicated worktree and classifies its exit code. The backend is
 otherwise; with `GRAPHIFY_API_BATCH=0` a failed chunk call follows the [API lane's fallback rule](api-lane.md), while the default batch mode submits through the Message Batches API and has no alert or fallback) or `ollama` (opt-in, local, needs a GPU); `api` and `cli` are
 aliases, resolved by `scripts/lib/llm-backend.sh`. Any other value refuses (rc 1) before any work.
 
+For the Himmel code graph, set `GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3` in the
+environment of the `claude-cli` pass to open a **Graphify extraction** thread
+per uncached chunk. The default is `direct`. Use T3 nightly
+`0.1.19-nightly.20261226.6833` or later with `thread start --local`,
+`--output-schema` and `--wait --json`. Register the primary checkout
+in T3 and use the same Claude subscription as the usage check. From the
+primary checkout, preview the profile update and then install it.
+
+```bash
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --settings-file ~/.t3/userdata/settings.json
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+The `graphify` profile has an empty strict MCP configuration. Its
+`PreToolUse` hook permits only T3's `mcp__t3-code__t3_submit_output`.
+The instance defaults to `ENABLE_TOOL_SEARCH=false` so submission needs
+no tool lookup. Verify this setting and hook before enabling the route.
+That hook limits the tools the model can call, not the hooks Claude runs
+itself: the thread starts in the checkout, so the session-start and other
+hooks of the checkout and of the enabled plugins run as in any session there.
+The direct route uses a config folder without hooks.
+T3 keeps the prompt in the thread. Check usage there
+because the `claude-t3` graph log has no token counts from the provider.
+
+The pass skips unless the usage check says `PROCEED`. Stop an extraction
+in T3. Interrupting Graphify alone can leave a thread running. When
+Graphify reports failed chunks, the pass merges the good chunks, records
+the failed files for backoff and exits 5 without retrying via direct Claude.
+
 | rc | meaning | cadence result |
 |---|---|---|
 | 0 | ok, no change since the last pass (no-op), or on `claude-api` a batch submitted or still pending (graph untouched) | green; clears the `graph-semantic-<slug>` alert |
@@ -287,12 +316,29 @@ for free.
 **Size.** GitHub refuses a file above 100 MB (104857600 bytes). The published
 `graph.json` is written without the blanks after commas and colons; the data
 and its order are those of the source, which stays as it is. The host-path and
-secret scans read the published form. Before the push the publisher compares
-every file with the limit. Above it, nothing is pushed, the message and the
-alert name the file, its size and the limit, and the last published graph stays
-on the branch. From 90 MB (94371840 bytes) on it warns on stderr and still
-publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and `GRAPH_CHANNEL_SIZE_WARN` set other
-byte values for a test.
+secret scans read that plain form, before it is packed.
+
+The graph goes up twice: as `graph.json.gz` (gzip level 9, with no time and no
+file name inside, so an unchanged graph gives the same bytes) and, while it is
+at or below the limit, as plain `graph.json`. `graph.json.sha256` holds the
+SHA-256 of the packed file and of its unpacked content. Once the plain file is
+above the limit, only the packed one is published, and the publisher says so. A
+graph above the 512 MiB that `himmel-update.sh` unpacks is not published at all
+(`GRAPH_CHANNEL_UNPACK_LIMIT` lowers it for a test). Neither side takes a
+host-path search that failed for a clean file.
+
+Before the push the publisher compares every file with the limit. A file other
+than the plain `graph.json` that is above it stops the publication: nothing is
+pushed, the message and the alert name the file, its size and the limit, and the
+last published graph stays on the branch. From 90 MB (94371840 bytes) on it
+warns on stderr and still publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and
+`GRAPH_CHANNEL_SIZE_WARN` set other byte values for a test.
+
+**An installation with an older `himmel-update.sh`** reads only the plain
+`graph.json`. Once that file is no longer published, its run reports
+`graph-data has no graph.json`, stays AST-only and leaves the `graphify-out/` it
+has as it was. A run that is itself bringing the newer script can still report
+this, because it started as the old one; the next update takes the packed graph.
 
 **Fetching (every other station).** `himmel-update.sh` runs `sync_graph`
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
@@ -305,6 +351,13 @@ after `sync_graphify`, and its status table shows a `graph` row. It fetches
   (`HIMMEL_UPDATE_GRAPH_MAX_BEHIND` changes the limit);
 - the fetched bytes contain no host path;
 - the `built_at_commit` file matches the commit inside `graph.json`.
+
+It takes `graph.json.gz` first, and plain `graph.json` only when the branch has
+no packed one. The packed file and its unpacked content must both match
+`graph.json.sha256`, and unpacking stops above 512 MiB
+(`HIMMEL_UPDATE_GRAPH_MAX_BYTES`). A packed graph that is damaged, too large or
+does not match installs nothing: the run names the reason and the graph already
+in `graphify-out/` stays.
 
 The files are staged in a temp folder, then moved into `graphify-out/`
 with one rename per file. The fetch then stamps the semantic manifest

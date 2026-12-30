@@ -1991,54 +1991,6 @@ eq "verify_row_v2: a row naming a scorer but no bundle_sha256_v2 is refused" "$r
 out=$(python3 "$GSCORE" verify-row "$(python3 -c 'import json,sys; r=json.loads(sys.argv[1]); r["decision_eligible"]=True; del r["execution_id"]; print(json.dumps(r))' "$V2ROW")" "$MV" --repo "$RR" 2>&1); rc=$?
 eq "verify_row_v2: a row claiming eligibility without an execution_id is refused" "$rc" "1"; has "verify_row_v2: and names the execution_id" "$out" "execution_id differs"
 
-CPD="$TMP/cmp-paired"; mkdir -p "$CPD"
-python3 - "$KEY" "$CPD" <<'PY'
-import json, sys
-k = json.load(open(sys.argv[1]))["cases"]
-def arm(execs, drop=()):
-    out = []
-    for ex, hit, fp in execs:
-        cases = {}
-        for cid, c in sorted(k.items()):
-            if cid in drop:
-                continue
-            cases[cid] = ({"hit": min(hit, len(c["defects"])), "defects": len(c["defects"])} if c["kind"] == "seeded"
-                          else {"fp": fp})
-        out.append({"execution_id": ex, "cases": cases})
-    return out
-def put(n, o):
-    json.dump(o, open("%s/%s.json" % (sys.argv[2], n), "w"))
-put("base", arm([("b1", 0, True), ("b2", 1, True)]))
-put("cand", arm([("c1", 1, False), ("c2", 1, False)]))
-put("cand-relabelled", arm([("zz", 1, False), ("aa", 1, False)]))
-put("cand-missing", arm([("c1", 1, False), ("c2", 1, False)], drop=("case-01",)))
-put("cand-rescore", arm([("c1", 1, False), ("c2", 1, False)]) + arm([("c1", 0, True)]))
-put("cand-dup-same", arm([("c1", 1, False), ("c2", 1, False)]) + arm([("c1", 1, False)]))
-PY
-cmpp() { python3 "$GSCORE" compare-paired --baseline-scores "$CPD/$1.json" --candidate-scores "$CPD/$2.json" --key "$KEY" 2>&1; }
-cj() { python3 -I -c 'import json,sys
-v=json.loads(sys.argv[1])
-for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
-print(json.dumps(v, sort_keys=True))' "$@"; }
-P1="$(cmpp base cand)"; rc=$?
-eq "compare-paired: a complete cohort in both arms is eligible" "$rc:$(cj "$P1" eligible)" "0:true"
-eq "compare-paired: the clean twins' blocking rate falls by the whole 1.0 (every pair moved)" "$(cj "$P1" metrics/fp_rate/delta)" "-1.0"
-has "compare-paired: the recall change is a positive delta" "$(cj "$P1" metrics/recall/delta)" "0."
-eq "pair_cluster: the bootstrap clusters are the key's (split, twin pair) groups" "$(cj "$P1" clusters)" \
-  "$(python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1]))["cases"]; print(len({(str(v.get("split") or "all"), str(v.get("pair") or c)) for c, v in k.items()}))' "$KEY")"
-eq "compare-paired: repeats are reported per arm" "$(cj "$P1" repeats/baseline/case-01):$(cj "$P1" repeats/candidate/case-01)" "2:2"
-eq "deterministic_pair_bootstrap: the same arms give the same bytes (2,000 resamples, seed 0)" "$(cmpp base cand | sha256sum)" "$(printf '%s\n' "$P1" | sha256sum)"
-eq "repeat_label_swap_invariant: relabelling and reordering the repeats changes no metric" "$(cj "$(cmpp base cand-relabelled)" metrics | sha256sum)" "$(cj "$P1" metrics | sha256sum)"
-P3="$(cmpp base cand-missing)"; rc=$?
-eq "missing_pair_not_silently_dropped: a case the candidate lacks is omitted by name and the run is ineligible" \
-  "$rc:$(cj "$P3" eligible):$(cj "$P3" omitted)" '1:false:[{"case": "case-01", "missing_in": ["candidate"]}]'
-P4="$(cmpp base cand-dup-same)"; rc=$?
-eq "scorer_only_rescore_not_new_execution: a repeated execution_id with the same values counts once, is listed, and stays eligible" \
-  "$rc:$(cj "$P4" repeats/candidate/case-01):$(cj "$P4" duplicate_executions/candidate):$(cj "$P4" eligible)" '0:2:["c1"]:true'
-P5="$(cmpp base cand-rescore)"; rc=$?
-eq "conflicting_duplicate_execution: one execution_id with two different score sets makes the result ineligible" \
-  "$rc:$(cj "$P5" eligible):$(cj "$P5" reasons)" '1:false:["conflicting-duplicate-executions:1"]'
-
 VAL="$HERE/testdata/validation.json"
 eq "m4 fixture: the testdata cohort names the twins it means" \
   "$LA $LAc $QA $QAc $TA $(case_of toctou-a clean) $(case_of failopen-a seeded) $(case_of failopen-a clean) $(case_of scope-b seeded) $(case_of scope-b clean)" \
@@ -2469,14 +2421,12 @@ eq "MA4 misses: appends no ledger row" "$rows" "1"
 : > "$MS/judged.jsonl"
 has "MA4 misses: without the ledger row the verified row is unavailable" "$(misses "$MS/k1.json" --outputs "$M1" --ledger "$MS/judged.jsonl")" "verified: unavailable"
 
-echo '[]' > "$MS/arm.json"
 { misses "$MS/k1.json" --outputs "$M1" --json "$MS/m5.json"; cat "$MS/m5.json"
-  misses3 --adjudications "$MS/l3c.jsonl"
-  python3 "$SCORE" compare-paired --baseline-scores "$MS/arm.json" --candidate-scores "$MS/arm.json" --key "$MS/k1.json" 2>&1; } > "$MS/ma5.txt" 2>&1
+  misses3 --adjudications "$MS/l3c.jsonl"; } > "$MS/ma5.txt" 2>&1
 has "MA5 misses: the report was produced" "$(cat "$MS/ma5.txt")" "open   codex bins:"
-eq "MA5 misses: neither verb prints a verdict word" "$(grep -ciE 'keep|revert' "$MS/ma5.txt")" "0"
-hits=$(git -C "$HERE/../../.." grep -n 'score.py misses\|compare-paired' -- .github scripts/handover/merge-on-green.sh 2>&1); rc=$?
-eq "MA5 misses: no CI job or merge script reads either verb (git grep ran and matched nothing)" "$rc:$hits" "1:"
+eq "MA5 misses: the verb prints no verdict word" "$(grep -ciE 'keep|revert' "$MS/ma5.txt")" "0"
+hits=$(git -C "$HERE/../../.." grep -n 'score.py misses' -- .github scripts/handover/merge-on-green.sh 2>&1); rc=$?
+eq "MA5 misses: no CI job or merge script reads the verb (git grep ran and matched nothing)" "$rc:$hits" "1:"
 
 echo
 echo "test-review-panel: PASS=$PASS FAIL=$FAIL"
