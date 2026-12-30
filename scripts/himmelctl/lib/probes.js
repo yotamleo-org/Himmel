@@ -2599,11 +2599,9 @@ const PROBES = {
 };
 
 const LEGACY_USER_SETTINGS_IDS = new Set(['claude-plugins-pluginSet', 'himmel-ops-plugin', 'wiring-statusline']);
-let legacyUserSettings = false;
-function setLegacyUserSettings(on) { legacyUserSettings = Boolean(on); }
 
 function runProbe(item, ctx) {
-  if (legacyUserSettings && ctx && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
+  if (ctx?.legacyUserSettings && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
     ctx = Object.assign({}, ctx, { scope: 'user' });
   }
   const type = item.probe && item.probe.type;
@@ -2623,4 +2621,4 @@ function runProbe(item, ctx) {
   }
 }
 
-module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, setLegacyUserSettings, verifyPluginSet, isStarterProject };
+module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, verifyPluginSet, isStarterProject };

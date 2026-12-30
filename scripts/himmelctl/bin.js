@@ -2253,11 +2253,8 @@ function projectTargetIsHimmelCheckout() {
   return Boolean(targetGit) && Boolean(cloneGit) && targetGit === cloneGit;
 }
 
-function resolveLegacyProjectScope(answers, readOnly) {
-  if (answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope()) {
-    if (readOnly) probesLib.setLegacyUserSettings(true);
-    else answers.scope = 'user';
-  }
+function usesLegacyUserSettings(answers) {
+  return answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope();
 }
 
 function displayCommand(cmd) {
@@ -3952,7 +3949,7 @@ async function cmdStatus(args) {
     return 2;
   }
   const cachedAnswers = loadProfile(profilePath);
-  resolveLegacyProjectScope(cachedAnswers, true);
+  const legacyUserSettings = usesLegacyUserSettings(cachedAnswers);
 
   if (args.items) {
     const known = new Set(manifest.items.map((i) => i.id));
@@ -3969,13 +3966,13 @@ async function cmdStatus(args) {
 
   const here = path.resolve(process.cwd());
   const givenHere = stateLib.listTargets({ forDir: here }).length > 0;
-  const fromClone = scope === 'project' && !cachedAnswers.devOverlay && !givenHere && projectTargetIsHimmelCheckout();
+  const fromClone = scope === 'project' && !legacyUserSettings && !cachedAnswers.devOverlay && !givenHere && projectTargetIsHimmelCheckout();
   const installs = fromClone ? stateLib.listTargets() : [];
-  const emptyClone = fromClone && !args.items && !stateLib.load().targets[here] && !existingUserScope();
+  const emptyClone = fromClone && !args.items && !stateLib.load().targets[here];
 
   const report = installs.length > 0 || emptyClone
     ? statusReportLib.installedProjectsReport({ manifest, answers: cachedAnswers, itemIds: args.items, projects: installs })
-    : statusReportLib.statusReport({ manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items });
+    : statusReportLib.statusReport({ manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, legacyUserSettings });
   report.givenScope = givenHere;
 
   if (args.json) {
@@ -4473,7 +4470,7 @@ async function cmdEnsure(args) {
     return 2;
   }
   const cachedAnswers = loadProfile(profilePath, !args.dryRun);
-  resolveLegacyProjectScope(cachedAnswers);
+  if (usesLegacyUserSettings(cachedAnswers)) cachedAnswers.scope = 'user';
   let profileMtime;
   try {
     profileMtime = fs.statSync(profilePath).mtime.toISOString();

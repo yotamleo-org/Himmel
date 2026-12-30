@@ -72,6 +72,12 @@ function launchGuardVerdict(dir) {
   return `refused:${reason}`;
 }
 
+function reportProbe(item, ctx) {
+  const probe = probesLib.runProbe(item, ctx);
+  if (!probe.ownStatusLine) return probe;
+  return { ...probe, actual: 'n/a', detail: `${probe.detail} — your own status line, left alone` };
+}
+
 function projectRows({ manifest, projectPath, itemIds, answers }) {
   const byId = new Map(manifest.items.map((it) => [it.id, it]));
   const deadline = probesLib.statusDeadline(process.env);
@@ -82,12 +88,12 @@ function projectRows({ manifest, projectPath, itemIds, answers }) {
     const item = byId.get(id);
     if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
     if (!fs.existsSync(projectPath)) return { id, actual: 'absent', detail: 'project folder is gone' };
-    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline, profile));
+    const probe = reportProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline, profile));
     return { id, actual: probe.actual, detail: probe.detail };
   });
 }
 
-function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState }) {
+function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState, legacyUserSettings }) {
   let items = manifest.items;
   if (itemIds) {
     const wanted = new Set(itemIds);
@@ -147,10 +153,13 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       continue;
     }
     const ctx = ctxForItem(item, answers, targetPath, scope, runDeadline, target.profile);
-    const probe = probesLib.runProbe(item, ctx);
+    ctx.legacyUserSettings = legacyUserSettings;
+    const probe = reportProbe(item, ctx);
     let severity;
     let detail = probe.detail;
-    if (probe.actual === 'present') {
+    if (probe.ownStatusLine) {
+      severity = 'n/a';
+    } else if (probe.actual === 'present') {
       severity = 'green';
     } else if (probe.actual === 'degraded' || probe.actual === 'starting') {
       severity = 'degraded';
@@ -264,10 +273,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
     }
-    if (item.id === 'wiring-statusline' && probe.ownStatusLine) {
-      severity = 'n/a';
-      detail = `${probe.detail} — your own status line, left alone`;
-    }
     if (optIn && !named && scope === 'project' && target.profile === 'core' && !answers.devOverlay
         && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
         && !(optIn === '--with-qmd' ? triedSearch : selected.includes(optIn))) {
@@ -302,7 +307,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
 }
 
 function installedProjectsReport({ manifest, answers, itemIds, projects }) {
-  probesLib.setLegacyUserSettings(false);
   const state = stateLib.load();
   const station = Object.keys(OPT_IN_ITEM_FLAGS).filter((id) => !itemIds || itemIds.includes(id));
   const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station, state: { targets: {} } });
