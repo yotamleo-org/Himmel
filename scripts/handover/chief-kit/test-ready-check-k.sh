@@ -475,6 +475,19 @@ reset_stubs; t3_fixture; RUN_MODE=only7 t3_run "$TS_NEW"
 check "21 t3: --only 7 refuses it too: exit 1" "$rc" "1"
 contains "21 t3: --only 7 prints the FAIL" "$out" "[FAIL] 21."
 unset RUN_MODE
+reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
+check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"
+contains "21 t3: ...it is a WARN" "$out" "[WARN] 21. ticket comments of $KP-100 not checked"
+unset TS_FAIL
+python3 -I -c 'import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:earlier", "2026-11-24T08:00:00.000Z"))
+con.commit()' "$T3_DATA/statev2.sqlite"
+reset_stubs; t3_fixture; t3_fixture "thread:earlier"; t3_run "$TS_NEW"
+contains "21 t3: several threads: the earliest start counts" "$out" "newer than the T3 agent's start (2026-11-24T08:00:00.000Z)"
+reset_stubs; t3_fixture; printf '{"kind":"lineage",\n' >> "$LEDGER"; t3_run "$TS_NEW"
+check "21 t3: unreadable author rows: exit 1" "$rc" "1"
+contains "21 t3: ...refused with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the author rows"
 
 adopter_checks='{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build","integration_id":15368},{"context":"deploy-gate","integration_id":999}]}}'
 reset_stubs
