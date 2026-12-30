@@ -15,6 +15,8 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
+
+setup_repair_fixture() {
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-repair-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
@@ -174,6 +176,10 @@ launched() {
 }
 none_launched() { sleep 1; [ -f "$W/repair-ran" ] && wc -l < "$W/repair-ran" | tr -d ' ' || echo 0; }
 nofile() { [ -e "$RDIR/$1" ] && echo 1 || echo 0; }
+}
+
+fields_and_retries() {
+setup_repair_fixture
 
 reset; heldrec 3 2
 out1="$(tick)"; out2="$(tick)"
@@ -349,6 +355,11 @@ reset; reviewed; ATTEMPT_FAIL=1 tick >/dev/null
 out="$(tick)"
 check '1i the next tick with a working CLI launches once' 1 "$(launched 1)"
 check '1i and the field is quiet again' '' "$(field repair "$out")"
+return "$fails"
+}
+
+owners_and_wakes() {
+setup_repair_fixture
 export TICK_RMRUN_LAUNCHER="$W/bin/deadlaunch"
 
 deadpid() { sleep 60 & local p=$!; kill "$p"; wait "$p" 2>/dev/null; echo "$p"; }
@@ -606,6 +617,16 @@ check '9591: with release: none an --emit-fp tick leaves the failed repair unrep
 all="$(tick)
 $(tick)"
 check '9591: with release: none the failed repair is still warned of once' 1 "$(warns "$all")"
+return "$fails"
+}
+
+fields_and_retries &
+fields_pid=$!
+owners_and_wakes &
+owners_pid=$!
+fails=0
+wait "$fields_pid" || fails=$?
+wait "$owners_pid" || fails=$((fails + $?))
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

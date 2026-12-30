@@ -658,14 +658,13 @@ test("T16: a settings input carrying sandbox or permissions keys is merged, with
   } finally { f.cleanup(); }
 });
 
-test("T16 (R7-6): the excluded commands are arm-resume.sh and jira create, one allow rule each, on a granted spawn only; no other jira verb and never headed-arm-worker.sh", () => {
+test("T16 (R7-6): the one excluded command is jira create, with one allow rule, on a granted spawn only; no other jira verb and never headed-arm-worker.sh", () => {
   const f = envelopeFixture();
   try {
-    const arm = `bash ${f.p("primary")}/scripts/handover/arm-resume.sh`;
     const jira = `node ${f.p("primary")}/scripts/jira/dist/index.js`;
     const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
-    expect(s.sandbox.excludedCommands).toEqual([`${arm} *`, `${jira} create *`]);
-    expect(s.permissions.allow.filter((r: string) => r.includes("arm-resume.sh"))).toEqual([`Bash(${arm}:*)`]);
+    expect(s.sandbox.excludedCommands).toEqual([`${jira} create *`]);
+    expect(s.permissions.allow.filter((r: string) => r.includes("arm-resume.sh"))).toEqual([]);
     expect(s.permissions.allow.filter((r: string) => r.includes("index.js"))).toEqual([`Bash(${jira} create:*)`]);
     expect(JSON.stringify(s)).not.toContain("headed-arm-worker");
     expect(s.sandbox.filesystem.allowWrite).not.toContain(f.p("handovers/u/himmel/release/v9"));
