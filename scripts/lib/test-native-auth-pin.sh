@@ -420,13 +420,13 @@ done
 
 guest_run() {
   (
-    url="$1"; token="$2"; marks="$3"; owner="${4:-$(id -u)}"
+    url="$1"; token="$2"; marks="$3"; owner="${4:-$(id -u)}"; env_owner="${6:-$(id -u)}"
     [ -z "${5:-}" ] || shopt -s "$5"
     export ANTHROPIC_BASE_URL="$url" ANTHROPIC_AUTH_TOKEN="$token" ANTHROPIC_API_KEY=k ANTHROPIC_MODEL=m CLAUDE_CODE_USE_BEDROCK=1
     . "$lib"
     case "$marks" in
       real) ;;
-      *) eval "native_auth_pin_guest_files() { NATIVE_AUTH_PIN_GUEST_ID='$td/$marks/identity'; NATIVE_AUTH_PIN_GUEST_ENV='$td/$marks/env'; NATIVE_AUTH_PIN_GUEST_OWNER='$owner'; }" ;;
+      *) eval "native_auth_pin_guest_files() { NATIVE_AUTH_PIN_GUEST_ID='$td/$marks/identity'; NATIVE_AUTH_PIN_GUEST_ENV='$td/$marks/env'; NATIVE_AUTH_PIN_GUEST_ID_OWNER='$owner'; NATIVE_AUTH_PIN_GUEST_ENV_OWNER='$env_owner'; }" ;;
     esac
     native_auth_pin_env; prc=$?
     left=$(native_auth_pin_left 2>/dev/null)
@@ -464,7 +464,7 @@ check "G10 the mark's place cannot be set from the environment" \
 check "G11 outside a guest the planted pair is named as left over" \
   "$(export ANTHROPIC_BASE_URL="$or" ANTHROPIC_AUTH_TOKEN=ibsec_handmade; . "$lib"; native_auth_pin_left)" \
   "ANTHROPIC_AUTH_TOKENANTHROPIC_BASE_URL"
-check "G12 the mark's files belong to another user: stripped" "$(guest_run "$or" ibsec_made guest "$(($(id -u) + 1))")" "0 stripped absent []"
+check "G12 the identity file belongs to another user: stripped" "$(guest_run "$or" ibsec_made guest "$(($(id -u) + 1))")" "0 stripped absent []"
 chmod o+w "$td/quoted/env"
 if [ -n "$(find "$td/quoted/env" -perm -0002)" ]; then
   check "G13 a mark file that others may write: stripped" "$(guest_run "$or" ibsec_made quoted)" "0 stripped absent []"
@@ -479,6 +479,12 @@ check "G17 a look-alike the pin cannot unset is still named as left over" \
 check "G18 an exported command function cannot stand in for the mark" \
   "$(command() { case "${2:-}" in find) echo forged ;; grep) return 0 ;; *) builtin command "$@" ;; esac; }; export -f command; guest_run "$or" ibsec_made real)" \
   "0 stripped absent []"
+if [ "$(id -u)" != 0 ]; then
+  check "G19 the key file belongs to neither root nor the running user: stripped" \
+    "$(guest_run "$or" ibsec_made guest "" "" "$(($(id -u) + 1))")" "0 stripped absent []"
+fi
+check "G20 the real places ask root for the identity file and take the running user's key file" \
+  "$(. "$lib"; native_auth_pin_guest_files; echo "$NATIVE_AUTH_PIN_GUEST_ID_OWNER $NATIVE_AUTH_PIN_GUEST_ENV_OWNER")" "0 $(id -u)"
 
 rm -rf "$td"
 if [ "$fails" -eq 0 ]; then

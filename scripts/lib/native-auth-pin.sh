@@ -6,7 +6,8 @@
 native_auth_pin_guest_files() {
   NATIVE_AUTH_PIN_GUEST_ID=/etc/instabox/identity
   NATIVE_AUTH_PIN_GUEST_ENV=/run/instabox/secrets/env
-  NATIVE_AUTH_PIN_GUEST_OWNER=0
+  NATIVE_AUTH_PIN_GUEST_ID_OWNER=0
+  NATIVE_AUTH_PIN_GUEST_ENV_OWNER=$EUID
 }
 
 native_auth_pin_guest_sealed() {
@@ -14,13 +15,14 @@ native_auth_pin_guest_sealed() {
 }
 
 native_auth_pin_guest_key() {
-  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV NATIVE_AUTH_PIN_GUEST_OWNER _token _want
+  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV NATIVE_AUTH_PIN_GUEST_ID_OWNER NATIVE_AUTH_PIN_GUEST_ENV_OWNER _token _want
   native_auth_pin_guest_files
   [ "${ANTHROPIC_BASE_URL-}" = "https://openrouter.ai/api" ] || return 1
   _token=${ANTHROPIC_AUTH_TOKEN-}
   [[ $_token == ibsec_* && $_token != *[!A-Za-z0-9_-]* ]] || return 1
-  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ID" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
-  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ID" "$NATIVE_AUTH_PIN_GUEST_ID_OWNER" || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" 0 ||
+    native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" "$NATIVE_AUTH_PIN_GUEST_ENV_OWNER" || return 1
   _want="export OPENROUTER_TEST_API_KEY="
   /usr/bin/grep -qxF -e "$_want$_token" -e "$_want'$_token'" -e "$_want\"$_token\"" "$NATIVE_AUTH_PIN_GUEST_ENV" 2>/dev/null
 }
