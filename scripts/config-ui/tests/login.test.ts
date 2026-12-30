@@ -338,6 +338,19 @@ test("/api/mode says in a header whether the caller holds a session, and only to
   }
 });
 
+test("13824: /api/mode reads no secret, however old the last read is", async () => {
+  const b = boot({ noIdle: true, extra: { HIMMEL_SECRETS_KEYRING: "" } });
+  const ask = (path: string) => fetch(b.base + path, { headers: { "x-himmel-token": TOKEN } });
+  expect((await ask("/api/projects")).status).toBe(200);
+  const tool = join(b.home, "..", "kbin", KEYRING_TOOL), seen = `${b.k.store}.calls`;
+  writeFileSync(tool, readFileSync(tool, "utf8").replace("\n", '\necho x >> "$KSTUB_STORE.calls"\n'));
+  b.advance(60_000);
+  expect((await ask("/api/mode")).status).toBe(200);
+  expect(existsSync(seen)).toBe(false);
+  await ask("/api/projects");
+  expect(existsSync(seen)).toBe(true);
+});
+
 test("the login hash is stored in the keyring, never the password, and no login file is written", () => {
   const dir = mkdtempSync(join(tmpdir(), "ui-login-vault-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

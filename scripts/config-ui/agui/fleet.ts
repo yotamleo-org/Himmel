@@ -490,6 +490,12 @@ export function t3Nodes(opts: { script: string; env: Record<string, string | und
   return read ? t3TreeOf(read.rows, opts.env, redact)?.nodes ?? null : null;
 }
 
+export async function t3Owners(opts: { script: string; env: Record<string, string | undefined> } & OwnedSeams, redact: (s: string) => string): Promise<Pick<Fleet, "t3Tree" | "t3Threads">> {
+  const store = t3StoreOf(opts);
+  const tree = store ? t3TreeOf(store.rows, opts.env, redact) : null;
+  return { t3Tree: tree, t3Threads: store && tree ? t3ThreadsOfTree(tree, await ownedOf(opts, store)) : null };
+}
+
 const pidsOf = (owned: OwnedPid[]) => {
   const shared = owned.filter((o) => o.shared).map((o) => o.pid);
   return { pids: owned.map((o) => o.pid), ...(shared.length ? { sharedPids: shared } : {}) };
