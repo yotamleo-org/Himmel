@@ -287,6 +287,12 @@ out="$(run_notes_step "$WORKFLOW" v1.0.0 0 0 "$tags_list")"
 out="$(run_notes_step "$WORKFLOW" v0.9.0 0 0 "$tags_list")"
 [[ "$out" == *"--generate-notes"* && "$out" != *"made with"* && "$out" == *"rc=0"* ]] \
   && ok "step: first tag (no predecessor) -> generated notes, no start tag" || bad "step: first-tag branch" "got: $out"
+for row in 'v1.0.0 true v1.0.0' 'v1.1.0-pre.1 true v1.1.0-pre.1' 'v1.0.0-pre.1 false v1.0.0' 'v1.0.0 false v1.1.0-pre.1'; do
+  read -r row_tag row_latest row_newest <<< "$row"
+  out="$(run_notes_step "$WORKFLOW" "$row_tag" 1 0 "$row_newest"$'\n'"$tags_list")"
+  [[ "$out" == *"--latest=$row_latest"* && "$out" != *"--prerelease"* && "$out" == *"rc=0"* ]] \
+    && ok "step: $row_tag with $row_newest as the newest version -> Latest $row_latest" || bad "step: Latest for $row_tag" "got: $out"
+done
 out="$(run_notes_step "$WORKFLOW" v1.0.0 1 1 "$tags_list")"
 [ "$out" = "rc=0" ] && ok "step: release already exists -> clean exit, no create" || bad "step: exists skip" "got: $out"
 out="$(run_notes_step "$WORKFLOW" 'v1/../x' 1 0 "$tags_list")"

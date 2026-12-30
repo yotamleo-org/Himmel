@@ -98,20 +98,19 @@ hooks_fail_open() {
 }
 
 UPSTREAM_SLUG='yotamleo-org/Himmel'
+OLDEST='1.1.3-pre.1'
+# shellcheck source=scripts/lib/release-check.sh
+. "$HERE/../../scripts/lib/release-check.sh"
+in_range() { release_tag_parts "$1" >/dev/null && release_tag_parts "$2" >/dev/null && ! release_is_older "$2" "$1" && ! release_is_older "$1" "$OLDEST"; }
 # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
 check_static() {
-  local want got urls latest n root="$HERE/../.."
+  local want got urls n
   check_print_only "$HERE/himmel.install"
   want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
-  latest="$(git -C "$root" -c versionsort.suffix=-pre tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"; latest="${latest#v}"
-  if [ -z "$latest" ]; then
-    [[ "$got" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] && ok "no v* tags: pkgver ($got) is a valid version" || bad "pkgver is not a valid version" "PKGBUILD tag '$got'"
-  elif git -C "$root" rev-parse -q --verify "refs/tags/v$want" >/dev/null; then
-    [ "$got" = "$want" ] && ok "pkgver ($got) matches the tagged VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
-  else
-    [ -n "$want" ] && { [ "$got" = "$want" ] || [ "$got" = "$latest" ]; } && ok "pkgver ($got) matches untagged VERSION ($want) or the latest tag ($latest)" || bad "pkgver matches neither VERSION nor the latest tag" "PKGBUILD tag '$got', VERSION '$want', latest tag '$latest'"
-  fi
+  in_range "$got" "$want" && ok "pkgver ($got) is VERSION ($want) or an earlier version, none before $OLDEST" || bad "pkgver is newer than VERSION, older than $OLDEST, or no version" "PKGBUILD tag '$got', VERSION '$want'"
+  in_range 1.1.3 1.1.3 && in_range 1.1.3-pre.1 1.1.4 && ! in_range 1.1.2 1.1.4 && ! in_range 1.1.5-pre.1 1.1.4 && ! in_range '' 1.1.4 \
+    && ok "RED: a version before $OLDEST, one after VERSION and an empty one are refused" || bad "the range of accepted versions is wrong"
   n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
   [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
