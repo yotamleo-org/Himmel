@@ -4501,7 +4501,11 @@ except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
 check_ticket_comments_t3() {
     local key="$1" branch ledger ids root="" docs="" doc cj out rc start cid created who snippet tid missing="" n_bad=0 n_checked=0 args=() tids=()
     if [ "$ONLY7" -eq 1 ]; then
-        branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null) || branch=""  # swallow-ok: no branch leaves the check to the caller, which names what it lacks
+        if ! branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName') || [ -z "${branch//$'\r'/}" ]; then
+            echo "[FAIL] 21. ticket comments of $key cannot be checked: the PR head branch is unreadable, so a T3 agent's start record cannot be looked up"
+            mark_fail
+            return 0
+        fi
     else
         branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: as above
     fi
@@ -4549,7 +4553,7 @@ EOF
     start=$(python3 -I -c "$C21_T3_START" "${T3_USERDATA:-${HOME:-}/.t3/userdata}" "${tids[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
     if [ "$rc" -ne 0 ] || [ -z "$start" ]; then
         echo "[FAIL] 21. $key: comment(s)$missing have no TICKET-SEEN line and the T3 agent's start record cannot be read (${start:-python3 exit $rc}), so none can be ruled older than the agent"
-        echo "       read them (jira comments $key), act on them, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body"
+        echo "       read them (jira comments $key), act on them, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body or a worker doc"
         mark_fail
         return 0
     fi
@@ -4564,12 +4568,12 @@ EOF
         [ -n "$cid" ] || continue
         if [ "$cid" = checked ]; then n_checked="$created"; continue; fi
         n_bad=$((n_bad + 1))
-        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the T3 agent's start ($start), with no 'TICKET-SEEN $cid' line in the PR body: \"$snippet\""
+        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the T3 agent's start ($start), with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
     done <<EOF
 $out
 EOF
     if [ "$n_bad" -gt 0 ]; then
-        echo "       read it (jira comments $key), act on it, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body"
+        echo "       read it (jira comments $key), act on it, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body or a worker doc"
         mark_fail
     else
         echo "[PASS] 21. ticket comments of $key: $n_checked newer than the T3 agent's start ($start), each has its TICKET-SEEN line"

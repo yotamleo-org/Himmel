@@ -474,6 +474,9 @@ contains "21 t3: ...names the missing thread" "$out" "T3 has no record of thread
 reset_stubs; t3_fixture; RUN_MODE=only7 t3_run "$TS_NEW"
 check "21 t3: --only 7 refuses it too: exit 1" "$rc" "1"
 contains "21 t3: --only 7 prints the FAIL" "$out" "[FAIL] 21."
+reset_stubs; t3_fixture; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
+check "21 t3: --only 7 with an unreadable head branch: exit 1" "$rc" "1"
+contains "21 t3: ...check 21 refuses with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
 unset RUN_MODE
 reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
 check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"

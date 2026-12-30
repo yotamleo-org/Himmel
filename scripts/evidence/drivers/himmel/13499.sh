@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the ready check refuses a T3 Code agent's change while a ticket comment newer than the agent's thread has no TICKET-SEEN line in the pull request body, and passes it with the line
+# evidence: the ready check refuses a T3 Code agent's change while a ticket comment newer than the agent's thread has no TICKET-SEEN line in the pull request body or a worker doc, and passes it with the line in the body
 # verify: fix
 # mutate: scripts/handover/chief-kit/ready-check.sh::! check_ticket_comments_t3 "$key" || return 0
 # not-shown: a real pull request on GitHub; the answers of gh and jira are made up (https://github.com/cli/cli is not run)
@@ -27,12 +27,14 @@ export HANDOVER_DIR="$tmp/no-docs" T3_USERDATA="$tmp/t3-data"
 line() {
     reset_stubs
     HOME="$tmp/t3-home" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:$tid" --actor launcher --worktree "$REPO" >/dev/null || exit 1
-    STUB_BODY="$1" RUN_HOME="$tmp/t3-home" RUN_JIRA_CMD="$tmp/bin/jira-c" run 2>&1 | grep -m1 -F "] 21. "
+    local rc=0 out
+    out=$(STUB_BODY="$1" RUN_HOME="$tmp/t3-home" RUN_JIRA_CMD="$tmp/bin/jira-c" run 2>&1) || rc=$?
+    echo "rc=$rc $(grep -m1 -F "] 21. " <<<"$out")"
 }
 bare=$(line "$GREEN_BODY")
 seen=$(line "$GREEN_BODY"'"'"'\nTICKET-SEEN 10001 widened\n'"'"')
 echo "without the line: $bare"
 echo "with the line: $seen"
-[[ $bare == "[FAIL] 21. "*"comment 10001"* && $seen == "[PASS] 21. "* ]] || { echo "EVIDENCE-CLAIM fails: the two lines above"; exit 1; }
+[[ $bare == "rc=1 [FAIL] 21. "*"comment 10001"* && $seen == "rc=0 [PASS] 21. "* ]] || { echo "EVIDENCE-CLAIM fails: the two lines above"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
 ' "$PWD/$kit/evidence-13499"
