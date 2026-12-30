@@ -192,7 +192,9 @@ function writeLocal(file, update) {
     try {
       // an existing file keeps its own mode, not the umask's
       const mode = existsSync(file) ? statSync(file).mode & 0o777 : undefined;
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode });
+      // a new file every time: a leftover at this name would keep its mode, or lead elsewhere
+      rmSync(tmp, { force: true });
+      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { flag: 'wx', mode });
       if (mode !== undefined) chmodSync(tmp, mode);
       renameSync(tmp, file);
     } catch (e) {

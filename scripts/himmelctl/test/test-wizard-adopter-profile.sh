@@ -1606,7 +1606,9 @@ const lib = require(libPath);
   // the install's own write, then its rollback, keep a private file private
   fs.writeFileSync(file, '{"lanes":[]}\n');
   fs.chmodSync(file, 0o600);
+  fs.symlinkSync(victim, `${file}.tmp.${process.pid}`);
   writer.writeProfileAllowlist(file, ['codex'], ['codex']);
+  if (fs.readFileSync(victim, 'utf8') !== 'keep') fail('the profile write went through a leftover at its temp name');
   const written = (fs.statSync(file).mode & 0o777).toString(8);
   if (written !== '600') fail('the profile write must keep the file mode, got ' + written);
   lib.restoreProfileLaneAllowlist(file, Buffer.from('{"lanes":[]}\n'), writer);
