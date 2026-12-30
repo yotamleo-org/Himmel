@@ -124,7 +124,6 @@ for (const name of ['operator', 'user', 'bare']) {
       'handover@himmel', 'himmel-ops@himmel', 'qmd@himmel',
       'lean-skills@himmel',
       'find-docs@himmel',
-      'graphify@himmel',
     ];
     const expected = name === 'operator' ? null : {
       enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && id === 'pstack@himmel')])),
@@ -1956,14 +1955,13 @@ test('worker family keeps the floor, and drops lean-skills on native only on wor
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-test('graphify@himmel is enabled only in the user and auditor profiles', () => {
+test('graphify@himmel is known and no profile enables it', () => {
   const id = 'graphify@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    const want = name === 'user' || name === 'auditor';
-    assert.equal(p[id], want, `${name}: ${id} enabled must be ${want}`);
+    assert.equal(p[id], false, `${name}: ${id} must be off`);
   }
 });
 
