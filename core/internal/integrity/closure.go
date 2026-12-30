@@ -374,7 +374,7 @@ func isNameRune(r rune) bool {
 
 var continues = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*\\$`)
 
-var breaksSource = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)(?:\s+[^` + jsWS + `\\]*)?\\$`)
+var breaksSource = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^` + jsWS + `\\"']*(?:"[^"\\]*)?))?\\$`)
 
 // A source statement may go on over a line continuation. It is read joined as
 // well, never instead, so nothing the line-by-line scan finds is lost.
@@ -384,13 +384,15 @@ func continuedSources(raw []string) []string {
 		if commentLine.MatchString(raw[i]) || !breaksSource.MatchString(raw[i]) {
 			continue
 		}
-		line, j := raw[i], i
-		for continues.MatchString(line) && j+1 < len(raw) {
+		var line strings.Builder
+		j := i
+		for continues.MatchString(raw[j]) && j+1 < len(raw) {
+			line.WriteString(raw[j][:len(raw[j])-1])
 			j++
-			line = line[:len(line)-1] + raw[j]
 		}
 		if j > i {
-			out = append(out, line)
+			line.WriteString(raw[j])
+			out = append(out, line.String())
 		}
 	}
 	return out

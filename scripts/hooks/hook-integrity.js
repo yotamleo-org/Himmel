@@ -926,17 +926,19 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
 
 // A source statement may go on over a line continuation. It is read joined as
 // well, never instead, so nothing the line-by-line scan finds is lost.
-const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+[^\s\\]*)?\\$/;
+const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^\s\\"']*(?:"[^"\\]*)?))?\\$/;
 const CONTINUES = /(?<!\\)(?:\\\\)*\\$/;
 
 function continuedSources(raw) {
   const out = [];
   for (let i = 0; i < raw.length; i++) {
     if (/^\s*#/.test(raw[i]) || !BREAKS_SOURCE.test(raw[i])) continue;
-    let line = raw[i];
+    const parts = [raw[i]];
     let j = i;
-    while (CONTINUES.test(line) && j + 1 < raw.length) line = line.slice(0, -1) + raw[++j];
-    if (j > i) out.push(line);
+    while (CONTINUES.test(raw[j]) && j + 1 < raw.length) {
+      parts.push(parts.pop().slice(0, -1), raw[++j]);
+    }
+    if (j > i) out.push(parts.join(''));
   }
   return out;
 }

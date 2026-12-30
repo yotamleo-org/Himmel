@@ -136,6 +136,10 @@ func TestClosureParityWithNodeOnContinuedSource(t *testing.T) {
 		return p
 	}
 	lib := write("a.sh", "")
+	if err := os.Mkdir(filepath.Join(root, "lib dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spaced := write("lib dir/b.sh", "")
 	const self = `"$(dirname "$0")/a.sh"`
 	cases := []struct {
 		name, body string
@@ -149,6 +153,7 @@ func TestClosureParityWithNodeOnContinuedSource(t *testing.T) {
 		{"after a trailing comment", "x=1 # note \\\nsource \\\n" + self, []string{lib}, false},
 		{"unknown name on the next line", "source \\\n \"$ELSEWHERE/a.sh\"", []string{}, true},
 		{"break inside the name", "source ./a\\\n.sh", []string{lib}, false},
+		{"quoted name with a space", "source \"./lib dir/\\\nb.sh\"", []string{spaced}, false},
 		{"other text after a dot", "jq 'else . end' \\\n x", []string{}, false},
 		{"comment does not go on", "# source \\\n\"$ELSEWHERE/a.sh\"", []string{}, false},
 		{"escaped backslash does not go on", "echo source \\\\\n\"$ELSEWHERE/a.sh\"", []string{}, false},
