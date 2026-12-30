@@ -103,7 +103,7 @@ test('recover through the saved head from either side of 002, with no inherited 
   f.db.close();
   fs.renameSync(f.dbPath, f.dbPath + '.saved');
   assert.equal(expected[3].length, 1);
-  for (const [file, applied] of [[older, ['002-rows.sql', '003-merges-slices.sql']], [saved.file, []]]) {
+  for (const [file, applied] of [[older, ['002-rows.sql', '003-merges-slices.sql', '004-verdicts.sql']], [saved.file, []]]) {
     const result = JSON.parse(ok('restore', file, f.ledger, head.hash));
     assert.deepEqual(result.applied, applied);
     assert.equal(result.hash, head.hash);
@@ -152,8 +152,8 @@ test('a copy taken at 002 is recovered before and after 003 is applied', () => {
   ok('migrate', 'pending');
   ok('export', f.ledger);
   const at3 = JSON.parse(ok('backup', 'verified', f.ledger));
-  assert.match(path.basename(at3.file), /^verified-003-/);
-  assert.deepEqual(restored(at2.file, at3.hash), ['003-merges-slices.sql']);
+  assert.match(path.basename(at3.file), /^verified-004-/);
+  assert.deepEqual(restored(at2.file, at3.hash), ['003-merges-slices.sql', '004-verdicts.sql']);
   assert.match(ok('rebuild', f.ledger), /zero differences/);
 });
 
@@ -314,7 +314,7 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   const rows = lines(ledgerFile(f.ledger)).map((l) => JSON.parse(l));
   assert.equal(rows.length, f.db.prepare('SELECT count(*) c FROM events').get().c);
   assert.deepEqual(rows.map((r) => r.id), rows.map((_, i) => i + 1));
-  assert.ok(rows.every((r) => r.schema === 3 && typeof r.prev === 'string' && typeof r.hash === 'string'));
+  assert.ok(rows.every((r) => r.schema === 4 && typeof r.prev === 'string' && typeof r.hash === 'string'));
   const rb = f.cli(['rebuild', f.ledger]);
   assert.equal(rb.status, 0, rb.stdout + rb.stderr);
   assert.match(rb.stdout, /zero differences/);
@@ -362,7 +362,7 @@ for (const legacy of [false, true]) {
       M.setTicketProofMeta(tx, { ticket: 'PROJ-1', needs_model_call: true, proof_target: 'container' }, ev());
     }, { fence: f.fence });
     assert.equal(f.db.prepare('SELECT count(*) c FROM events').get().c, before + 2);
-    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '3');
+    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '4');
     assert.equal(M.verifyChain(f.db).ok, true);
     assert.equal(f.cli(['export', f.ledger]).status, 0);
     const rb = f.cli(['rebuild', f.ledger]);

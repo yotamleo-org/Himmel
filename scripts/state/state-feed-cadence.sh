@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: test run import, worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look. run-hourly: test run import, worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -24,6 +24,7 @@ CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
+RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/chief-kit/red-main.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
@@ -115,6 +116,7 @@ cmd_run() {
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
+    timeout -k 5 120 bash "$RED_MAIN" look || echo "WARN state-feed: the look for a red main failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"

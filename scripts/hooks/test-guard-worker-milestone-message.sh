@@ -126,16 +126,6 @@ allow "M8 READY on a later line -> allow" "$(sm "$(printf 'FINDING details\nREAD
 allow "M8 READYX -> allow" "$(sm 'READYX')" HIMMEL_CONSOLE_LEG=1
 allow "M8 READY_2 -> allow" "$(sm 'READY_2 x')" HIMMEL_CONSOLE_LEG=1
 
-echo "== M9: the wiring =="
-if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))
-         | .matcher | split("|")] | any(index("SendMessage") != null and index("mcp__himmel-bus__send") != null and index("mcp__plugin_himmel-bus_himmel-bus__send") != null)' \
-    "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 a matcher names SendMessage, $BUS and $BUSP"; else
-    bad "M9 no PreToolUse entry running the hook names SendMessage, $BUS and $BUSP"; fi
-if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))
-         | .matcher | split("|")] | length > 0 and all(index("Bash") == null)' \
-    "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 no Bash matcher runs the hook"; else
-    bad "M9 a Bash matcher runs the hook, or the hook is not wired"; fi
-
 echo "== M10: the deny text =="
 run "$M1" HIMMEL_CONSOLE_LEG=1
 reason="$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"

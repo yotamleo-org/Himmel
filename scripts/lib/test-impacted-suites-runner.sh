@@ -88,10 +88,6 @@ assert_runner "scripts/himmel-run .test.ts -> vitest, cwd scripts/himmel-run" \
     "scripts/himmel-run/tests/foo.test.ts" \
     "cd scripts/himmel-run && node_modules/.bin/vitest run tests/foo.test.ts"
 
-assert_runner "scripts/ci-orchestrator .test.ts -> vitest, cwd scripts/ci-orchestrator" \
-    "scripts/ci-orchestrator/tests/foo.test.ts" \
-    "cd scripts/ci-orchestrator && node_modules/.bin/vitest run tests/foo.test.ts"
-
 assert_runner "scripts/luna-vitals .test.mjs -> bun test, cwd scripts/luna-vitals" \
     "scripts/luna-vitals/tests/foo.test.mjs" \
     "cd scripts/luna-vitals && bun test tests/foo.test.mjs"

@@ -1,0 +1,37 @@
+---
+title: "A row on the list of work"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: free
+    lg1: taken
+    lg2: done
+    lg3: gone
+  }
+  class lg0 yellow
+  class lg1 blue
+  class lg2 teal
+  class lg3 tan
+  s0: Not on the list
+  s1: Open
+  s2: Answered
+  s3: Taken
+  s4: Delivered
+  s5: Taken, time run out
+  [*] --> s0
+  s0 --> s1: somebody asks
+  s1 --> s2: anybody answers
+  s1 --> s3: anybody takes it
+  s2 --> s4: the answer arrives
+  s3 --> s1: the holder gives it back
+  s3 --> s2: the holder answers
+  s3 --> s5: the time runs out
+  s5 --> s1: anybody gives it back
+  s5 --> s3: anybody takes it
+  s5 --> s2: anybody answers
+  class s0 tan
+  class s1 yellow
+  class s2 teal
+  class s3 blue
+  class s4 tan
+  class s5 yellow
