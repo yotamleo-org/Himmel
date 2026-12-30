@@ -78,10 +78,14 @@ start_stub() {
     AUTHFILE="$pf.auth"
 }
 
-run_proof() {
+proof() {
     local url="$1"
     shift
-    OUT=$(env QMD_MCP_URL="$url" QMD_HTTP_AUTH_FILE="$TMP/token" "$@" timeout 60 bash "$PROOF" 2>&1)
+    env QMD_MCP_URL="$url" QMD_HTTP_AUTH_FILE="$TMP/token" "$@" timeout 60 bash "$PROOF" 2>&1
+}
+
+run_proof() {
+    OUT=$(proof "$@")
     RC=$?
 }
 
@@ -94,7 +98,18 @@ assert_eq "(a) the daemon saw the bearer token" "Bearer $TOKEN" "$(cat "$AUTHFIL
 assert_lacks "(a) bearer token not printed" "$TOKEN" "$OUT"
 
 start_stub b "B,D3"
-run_proof "$URL" QMD_BURST_N=2 QMD_BURST_LIMIT=2
+proof "$URL" QMD_BURST_N=2 QMD_BURST_LIMIT=2 >"$TMP/b" &
+b_pid=$!
+start_stub b3 "B,BD3"
+proof "$URL" QMD_BURST_N=2 QMD_BURST_BUSY_MAX=2 >"$TMP/b3" &
+b3_pid=$!
+start_stub c "D0.2,H"
+proof "$URL" QMD_BURST_N=2 QMD_BURST_CURL_CAP=2 >"$TMP/c" &
+c_pid=$!
+
+wait "$b_pid"
+RC=$?
+OUT=$(<"$TMP/b")
 assert_eq "(b) slow admitted call: exit 1" 1 "$RC"
 assert_has "(b) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(b) names the limit breach" "over the 2 s limit" "$OUT"
@@ -103,14 +118,16 @@ start_stub b2 "D0.1,D3"
 run_proof "$URL" QMD_BURST_N=1 QMD_BURST_BUSY_MAX=2
 assert_eq "(b2) N=1 plain result passes" 0 "$RC"
 
-start_stub b3 "B,BD3"
-run_proof "$URL" QMD_BURST_N=2 QMD_BURST_BUSY_MAX=2
+wait "$b3_pid"
+RC=$?
+OUT=$(<"$TMP/b3")
 assert_eq "(b3) slow Busy reply: exit 1" 1 "$RC"
 assert_has "(b3) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(b3) names the busy window" "busy window" "$OUT"
 
-start_stub c "D0.2,H"
-run_proof "$URL" QMD_BURST_N=2 QMD_BURST_CURL_CAP=2
+wait "$c_pid"
+RC=$?
+OUT=$(<"$TMP/c")
 assert_eq "(c) never-answering call: exit 1" 1 "$RC"
 assert_has "(c) verdict line" "BURST-FAIL" "$OUT"
 assert_has "(c) names the timeout" "no reply" "$OUT"

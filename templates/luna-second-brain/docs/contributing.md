@@ -56,6 +56,4 @@ guardrails are welcome.
 ## License
 
 MIT — this skeleton ships inside the himmel repository and is covered by
-its root `LICENSE`. Bundled `.obsidian` plugins retain their own upstream
-licenses (see each plugin's `LICENSE`/`LICENCE` file under
-`.obsidian/plugins/`).
+its root `LICENSE`.

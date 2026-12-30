@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: pr-check-finish.sh --prepublish with no --pr still gates an already-open PR's unresolved threads, refuses a --pr that belongs to another branch or is closed or a fork PR, and passes when no PR is open
 # not-shown: the real context, review-round and check-ci scripts and a live GitHub, replaced by stubs
-# mutate: scripts/cr/pr-check-finish.sh:129
+# mutate: scripts/cr/pr-check-finish.sh::[ "$prepublish" = 0 ] || ci_args=("$pr_num" --threads-only)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

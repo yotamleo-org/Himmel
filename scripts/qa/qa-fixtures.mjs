@@ -37,21 +37,22 @@ word=$(head -1 run.cfg)
 case "$word" in
   holds) echo "Model checking completed. No error has been found."; echo "12 distinct states found"; exit 0 ;;
   breaks) echo "Error: Invariant OneOwner is violated."; echo "9 distinct states found"; exit 12 ;;
-  hangs) sleep 30 ;;
+  hangs) echo "TLC2 Version 2.19 of 08 August 2024"; echo "Starting... (2026-12-24 07:12:05)"; sleep 30 ;;
+  parses) echo "TLC2 Version 2.19 of 08 August 2024"; echo "Semantic processing of module Naturals"; sleep 30 ;;
   dies) echo "java.lang.OutOfMemoryError"; exit 1 ;;
   short) echo "stopped"; exit 0 ;;
   floods) echo "Error: Invariant OneOwner is violated."; head -c 17000000 /dev/zero; exit 12 ;;
 esac
 `;
 
-export function station(dir, { main = 'holds', control = 'breaks', expect = 'holds', replay = [{ cmd: ['bash', 'test-thing.sh'] }], blob = null, timeoutS = 5 } = {}) {
+export function station(dir, { main = 'holds', control = 'breaks', expect = 'holds', replay = [{ cmd: ['bash', 'test-thing.sh'] }], blob = null, timeoutS = 5, limitS = 20 } = {}) {
   const java = put(dir, 'bin/java', FAKE_JAVA);
   chmodSync(java, 0o755);
   const jar = put(dir, 'tla2tools.jar', 'jar');
   const files = { 'model/M.tla': '---- MODULE M ----\n====\n', 'model/M.cfg': `${main}\n`, 'model/C.cfg': `${control}\n# control\n` };
   for (const [rel, text] of Object.entries(files)) put(join(dir, 'bucket'), rel, text);
   const registry = {
-    v: 1, tlc: { version: 'test', sha256: sha256('jar'), jvm_timeout_s: timeoutS, total_timeout_s: 20, heap_mb: 64, processors: 1, workers: 1 }, replay: { timeout_s: 20, breach: '^\\s*FAIL\\b' }, not_registered: [],
+    v: 1, tlc: { version: 'test', sha256: sha256('jar'), jvm_timeout_s: timeoutS, total_timeout_s: limitS, heap_mb: 64, processors: 1, workers: 1 }, replay: { timeout_s: limitS, breach: '^\\s*FAIL\\b' }, not_registered: [],
     models: [{ id: 'thing', spec: 'model/M.tla', config: 'model/M.cfg', sha256: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, sha256(v)])), expect, violates: expect === 'witness' ? ['OneOwner'] : [], controls: control === null ? [] : [{ spec: 'model/M.tla', config: 'model/C.cfg' }], synced: { commit: '0'.repeat(40), blobs: { 'thing.sh': blob } }, replay }],
   };
   saveRegistry(registry, join(dir, 'registry.json'));

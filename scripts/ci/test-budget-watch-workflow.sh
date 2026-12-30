@@ -49,7 +49,7 @@ check_file() {
     grep -qE 'continue-on-error' <<< "$s" && echo "continue-on-error"
     grep -qE '\$\{\{[[:space:]]*secrets\.' <<< "$s" && echo "secrets-interpolated"
     grep -qE '^    timeout-minutes:[[:space:]]*10[[:space:]]*$' <<< "$s" || echo "no-timeout"
-    grep -qF 'budget-watch' "$list" && echo "on-red-list"
+    grep -qxF 'budget-watch' "$list" && echo "on-red-list"
     grep -qF 'budget-watch' "$redwf" && echo "on-red-list"
     grep -qE 'budget-watch|budgets\.mjs nightly' "$ci" && echo "in-ci-yml"
     step=$(step_of "actions/upload-artifact@" <<< "$s")

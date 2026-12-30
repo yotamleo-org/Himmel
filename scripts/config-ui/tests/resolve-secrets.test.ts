@@ -14,10 +14,14 @@ afterEach(() => { while (stops.length) stops.pop()!(); if (dir) rmSync(dir, { re
 
 function hangable(k: ReturnType<typeof stubKeyring>) {
   const bin = join(dir, "kbin");
-  renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
-  writeFileSync(join(bin, "secret-tool"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi\nexec "$(dirname "$0")/secret-tool.real" "$@"\n');
-  chmodSync(join(bin, "secret-tool"), 0o755);
-  return { hang: () => writeFileSync(`${k.store}.hang`, ""), release: () => rmSync(`${k.store}.hang`, { force: true }), slow: () => writeFileSync(`${k.store}.slow`, "") };
+  const delayed = (tool: string, first = "") => {
+    renameSync(join(bin, tool), join(bin, `${tool}.real`));
+    writeFileSync(join(bin, tool), `#!/usr/bin/env bash\n${first}[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then s="$(cat "$KSTUB_STORE.slow")"; rm -f "$KSTUB_STORE.slow"; sleep "\${s:-2}"; fi\nexec "$(dirname "$0")/${tool}.real" "$@"\n`);
+    chmodSync(join(bin, tool), 0o755);
+  };
+  delayed("secret-tool");
+  if (process.platform === "darwin") delayed("security", '[ "$1" = find-generic-password ] || exec "$(dirname "$0")/security.real" "$@"\n');
+  return { hang: () => writeFileSync(`${k.store}.hang`, ""), release: () => rmSync(`${k.store}.hang`, { force: true }), slow: (seconds = "") => writeFileSync(`${k.store}.slow`, seconds) };
 }
 
 function boot(now?: () => number, extra: Record<string, string> = {}, setup?: (d: string) => Record<string, string>, serverOpts: Record<string, unknown> = {}) {
@@ -55,9 +59,32 @@ test("a keyring that hangs does not stall another request: the second answers wh
   const t0 = Date.now();
   const first = b.get("/api/projects");
   const second = await b.get("/api/projects");
-  expect(second.status).toBe(200);
+  expect(second.status).toBe(503);
   expect(Date.now() - t0).toBeLessThan(5_000);
-  expect((await first).status).toBe(200);
+  expect((await first).status).toBe(503);
+});
+
+test("the first answer after the start, store answering after 3 s", async () => {
+  const b = boot();
+  b.k.put("FIRECRAWL_API_KEY", SECRET);
+  b.h.slow("3");
+  expect(await (await b.preview()).text()).not.toContain(SECRET);
+});
+
+test("the first answer after the start, store read timing out", async () => {
+  let t = Date.now();
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "1000" });
+  b.k.put("FIRECRAWL_API_KEY", SECRET);
+  b.h.hang();
+  const refused = await b.preview();
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get("retry-after")).toBe("2");
+  const why = await refused.text();
+  expect(why).toContain("the secrets read failed");
+  expect(why).not.toContain(SECRET);
+  b.h.release();
+  t += 6_000;
+  await masked(await b.preview());
 });
 
 test("a timed-out read does not shrink the list: a value masked once stays masked", async () => {
@@ -88,9 +115,12 @@ test("a value stored while the list is reused is masked from the next response a
 });
 
 test("a value stored while a slow read is in flight is masked from the next response", async () => {
-  const b = boot(undefined, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
-  b.h.hang();
+  let t = Date.now();
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
   const { previewId } = await (await b.preview()).json() as { previewId: string };
+  b.h.hang();
+  t += 6_000;
+  expect((await b.preview()).status).toBe(200);
   writeFileSync(join(dir, "root", ".env"), `FIRECRAWL_API_KEY=${SECRET}\n`);
   const ran = await b.run(previewId);
   expect(ran.status).toBe(200);
@@ -144,6 +174,26 @@ test("resolveSecretsAsync serves the same names as resolveSecrets and leaves the
   expect(sync).toEqual({ FIRECRAWL_API_KEY: SECRET });
   expect(viaAsync).toEqual(sync);
   expect(ticks).toBeGreaterThan(0);
+});
+
+test("a key store that does not answer in time counts as unread", async () => {
+  dir = mkdtempSync(join(tmpdir(), "cfgui-rs-"));
+  const k = stubKeyring(dir);
+  hangable(k).hang();
+  writeFileSync(join(dir, "kbin", "busctl"), '#!/usr/bin/env bash\n[ -e "$KSTUB_STORE.silent" ] && exec sleep 30\necho "b false"\n');
+  const lib = await import("../../lib/resolve-secrets.mjs");
+  const root = join(dir, "root");
+  mkdirSync(root);
+  const failures = async (store: string) => {
+    const failed: number[] = [];
+    await lib.resolveSecretsAsync(root, ["FIRECRAWL_API_KEY"], { ...k.env, KSTUB_STORE: store, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" }, (s: number) => failed.push(s));
+    return failed;
+  };
+  const noSuchName = join(dir, "empty.tsv"), silent = join(dir, "silent.tsv");
+  writeFileSync(noSuchName, "");
+  writeFileSync(`${silent}.silent`, "");
+  writeFileSync(`${silent}.hang`, "");
+  expect(await Promise.all([failures(k.store), failures(silent), failures(noSuchName)])).toEqual([[3], [3], []]);
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

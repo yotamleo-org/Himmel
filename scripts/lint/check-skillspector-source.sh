@@ -27,7 +27,16 @@ URL="pypi\\.org/project/skillspector([^A-Za-z0-9._-]|\$)"
 PATTERN="$INSTALL|$PIN|$URL"
 
 rc=0
-out="$(git -C "$ROOT" grep -nIiE "$PATTERN" -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh')" || rc=$?
+files=()
+while IFS= read -r -d '' f; do
+    files+=("$f")
+done < <(git -C "$ROOT" grep --no-color --no-full-name -lzIiF skillspector -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh'; printf '%s\0' "$?")
+last=$((${#files[@]} - 1))
+rc="${files[$last]}"
+unset "files[$last]"
+if [ "$rc" -eq 0 ]; then
+    out="$(git --literal-pathspecs -C "$ROOT" grep -nIiE "$PATTERN" -- "${files[@]}")" || rc=$?
+fi
 case "$rc" in
     0)
         printf '%s\n' "$out"

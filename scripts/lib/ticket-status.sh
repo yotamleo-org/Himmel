@@ -748,6 +748,22 @@ ts_owed_lines() {
     python3 -I "$_TS_LIB_DIR/pr_remainder.py" --owed-lines
 }
 
+ts_owed_text_ok() {
+    case "$1" in *$'\n'*|*$'\037'*) return 1 ;; esac
+    [ -z "${2:-}" ] || [[ "$2" =~ ^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}$ ]]
+}
+
+ts_owed_refused() {
+    local who due ask text found=1
+    while IFS=$'\t' read -r who due ask text; do
+        [ -n "$who" ] || continue
+        ts_owed_text_ok "$text" "$due" && continue
+        printf '%s\n' "$ask"
+        found=0
+    done
+    return "$found"
+}
+
 ts_owed_chief_paths() {
     local ans owed text paths found=1
     local re='(^|[[:space:]`'"'"'"(,;[])(\.\.?/)*(([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(sh|bash|py|mjs|cjs|js|ts|tsx|json|jsonl|tsv|yml|yaml|md|toml)|([A-Za-z0-9_][A-Za-z0-9_.-]*/){2,})([[:space:]`'"'"'"),;:.]|$)'

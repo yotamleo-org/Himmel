@@ -22,7 +22,7 @@ KEY_RE = re.compile(r'^[A-Z][A-Z0-9]*-[0-9]+$')
 WHY_RE = re.compile(r'^# why (\S+) listed (.+) tier (\d+)$')
 HELD_RE = re.compile(r'held by fill-order r(\d+): bucket (\S+) \((.*)\)$')
 FILL_ORDER_RE = re.compile(r'^(stale )?r(\d+) (.+?) overlay=(\S+)(?: (.*))?$')
-CLOSE_TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'IN-PROGRESS', 'PARTIAL-TODO')
+CLOSE_TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'CITED-DONE', 'IN-PROGRESS', 'PARTIAL-TODO')
 FRESH_ROWS = ('LOCAL', 'LOCAL?', 'CLOUD')
 
 

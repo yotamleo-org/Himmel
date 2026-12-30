@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Read, Write
-description: X/Twitter media enrichment — download tweet video/GIF/images, transcribe locally, apply a slide digest.
+description: X/Twitter media enrichment — download tweet video/GIF/images, transcribe locally, apply a slide digest. Use when X clips are parked for media.
 argument-hint: "[vault-path] [--limit N] [--dry-run] [--include-evidence] [--include-done] [--whisper-model M]"
 ---
 
@@ -265,7 +265,23 @@ clips that still need their one fxtwitter probe, then clips that already failed
 (`media_last_error` set), newest `date_clipped` first within each group. A clip
 its probe finds is enriched before the next probe runs. So a clip that fails
 every night (a multi-hour video that never downloads in time) cannot hold the
-queue, and a new clip is reached the night it arrives. A backfill is a series of
+queue. When the `--limit` cap leaves clips out, half of the run goes to the
+waiting clips longest without a turn, failed before or not, alternating with the
+head of that order: clips never attempted first, then by `media_attempted_at`,
+the oldest `date_clipped` first among equals. Every clip a run starts or probes
+gets that stamp, also one the budget cuts off. A post that is confirmed deleted
+gets `enrichment_state: degraded_terminal`.
+
+A failed clip counts `media_tries`. After the third try it gets
+`media_enrichment_status: unavailable`, keeps the cause in `media_last_error`,
+leaves the queue and, unless it still waits for its thread, goes
+`degraded_terminal` with `terminal_reason: media_unavailable`. A page that shows
+no media always counts. A download error, a timeout or a partial result counts
+only when the same run fetched another clip in full, so a network outage counts
+nothing. A download that kept segments for the next run never counts. A clip
+behind a login wall counts no try: it records `media_blocked_rev` and takes no
+place in a limited run until the fetcher's `MEDIA_FETCH_REV` changes;
+`--limit 0` still takes it. A backfill is a series of
 budgeted runs: repeat the Step 2 command, each run one foreground Bash call with
 the tool timeout at 600000, until it prints no `remaining` and no `not started`
 line.

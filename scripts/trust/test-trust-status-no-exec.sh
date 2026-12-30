@@ -2,7 +2,6 @@
 # The installed CLI inspects project recorders as data, never code.
 set -uo pipefail
 root="$(git rev-parse --show-toplevel)" || exit 1
-if command -v cygpath >/dev/null 2>&1; then root="$(cygpath -m "$root")" || exit 1; fi
 node - "$root" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -21,7 +20,6 @@ fs.mkdirSync(home);
 const env = {
   ...process.env,
   HOME: home,
-  USERPROFILE: home,
   HIMMELCTL_REPO_ROOT: root,
   HIMMELCTL_CACHE_DIR: path.join(home, 'cache'),
   HIMMEL_LUNA_CONFIG_PATH: path.join(home, 'luna-config.json'),

@@ -102,18 +102,26 @@ fixture() {
 }
 
 echo "3. the auto-graders calibration plumbing drives the mocked api lanes with no collision"
+calibrations=()
 for s in $SUBSTRATES; do
   d="$(fixture "$s" "$(model_of "$s")")"
-  : >"$TMP/fake.log"
-  bash "$RUN" calibration "$d" --auto-graders --subject "$s" --json --no-ledger >"$TMP/cal.json" 2>"$TMP/cal.err"; rc=$?
+  : >"$d/fake.log"
+  LQ_FAKE_LOG="$d/fake.log" bash "$RUN" calibration "$d" --auto-graders --subject "$s" --json --no-ledger >"$d/cal.json" 2>"$d/cal.err" &
+  calibrations+=("$!")
+done
+i=0
+for s in $SUBSTRATES; do
+  d="$TMP/fx-$s"
+  wait "${calibrations[i]}"; rc=$?
+  i=$((i + 1))
   sv="$(dg_vendor "$s")"
   clash=0
   while read -r _ m _; do
     [ -z "$m" ] || [ "$(dg_vendor "$m")" != "$sv" ] || clash=1
-  done <"$TMP/fake.log"
+  done <"$d/fake.log"
   check "$s: exit 0 (never 64), every grader call is another vendor, 6 calls" \
-    '[ "$rc" -eq 0 ] && [ "$clash" -eq 0 ] && [ "$(wc -l <"$TMP/fake.log" | tr -d " ")" -eq 6 ]'
-  [ "$rc" -eq 0 ] || sed 's/^/    cal: /' "$TMP/cal.err"
+    '[ "$rc" -eq 0 ] && [ "$clash" -eq 0 ] && [ "$(wc -l <"$d/fake.log" | tr -d " ")" -eq 6 ]'
+  [ "$rc" -eq 0 ] || sed 's/^/    cal: /' "$d/cal.err"
 done
 d="$(fixture claude-api "$(model_of claude)")"
 : >"$TMP/fake.log"
@@ -137,6 +145,9 @@ bash "$RUN" calibration "$d" --judge1-model gpt-x --judge1-lane openai-api --jud
 check "a grader of a named --subject's vendor exits 64" '[ "$rc" -eq 64 ] && grep -qF "disjoint-graders" "$TMP/o3.err" && grep -qF "same vendor (openai)" "$TMP/o3.err" && [ ! -s "$TMP/fake.log" ]'
 bash "$RUN" calibration "$d" --auto-graders --judge2-model gpt-y --json --no-ledger >/dev/null 2>"$TMP/o4.err"; rc=$?
 check "--auto-graders with an explicit grader is refused" '[ "$rc" -eq 64 ] && grep -qF "picks the graders" "$TMP/o4.err"'
+: >"$TMP/fake.log"
+env -u HIMMEL_BILLED_OK bash "$RUN" calibration "$d" --auto-graders --subject claude --json --no-ledger >/dev/null 2>"$TMP/o6.err"; rc=$?
+check "--auto-graders without HIMMEL_BILLED_OK is refused before any grader call" '[ "$rc" -ne 0 ] && grep -qF "HIMMEL_BILLED_OK" "$TMP/o6.err" && [ ! -s "$TMP/fake.log" ]'
 bash "$RUN" calibration "$d" --judge1-model gpt-x --judge1-lane openai-api --judge2-model gemini-x --judge2-lane gemini-api --json --no-ledger >/dev/null 2>"$TMP/o5.err"; rc=$?
 check "disjoint explicit api graders run" '[ "$rc" -eq 0 ] && grep -qF "openai-api gpt-x" "$TMP/fake.log" && grep -qF "gemini-api gemini-x" "$TMP/fake.log"'
 
