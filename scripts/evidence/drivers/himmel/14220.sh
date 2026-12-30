@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: on a made-up order of work every line shows one state, the tickets on main and what the open rest waits for, and a ticket has the same state among the dropped work, run by Bun (https://bun.com/docs/runtime) on the model of the Status page
 # tools: bun
-# mutate: scripts/config-ui/status-model.ts::    const why = open.find((s) => s.why)?.why;
+# mutate: scripts/config-ui/status-model.ts::    const why = open.find((s) => s.why && (s.state === "unknown") === (state === "unknown"))?.why;
 # not-shown: the page in a real browser (the Playwright journey of 14220 in scripts/config-ui/tests/e2e/status.e2e.ts, https://playwright.dev) and the live records
 set -u
 

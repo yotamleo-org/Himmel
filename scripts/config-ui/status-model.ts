@@ -276,7 +276,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const bucket = i ? bucketOf(i) : undefined;
     const letGo = () => (v.state === "letgo" ? v.note : pieces.find((p) => p.state === "letgo")?.note);
     if (bucket === "wont") return { state: "letgo", why: plain(letGo() || `closed in Jira as ${i!.res || i!.sn}`) };
-    if (bucket === "done") return { state: "main" };
+    // A record that let the piece go says more than a closed ticket with no merged change.
+    const gone = v.state === "letgo" || (pieces.length > 0 && pieces.every((p) => p.state === "letgo"));
+    if (bucket === "done") return gone && !f.git?.get(key)?.length ? { state: "letgo", why: plain(letGo() ?? "") } : { state: "main" };
     const said = new Set<OrderState>([...(rows.length ? [v.state] : []), ...pieces.map((p) => p.state)]);
     const open = prsOf.get(key) ?? [], live = sessions.get(key) ?? [], building = live.some((s) => s.kind === "build");
     const waiting = rows.find((r) => r.state === "waiting"), waitFor = waiting ? plain(waitWords(waiting)) : "";
@@ -295,7 +297,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       const step = stepOf(i, { prs: [], sessions: live, openBlockers: blockers, held: holds.length > 0 });
       if (/^(review|checks|go)\//.test(step)) return { state: "review" };
       if (step.startsWith("agent/")) return { state: "working" };
-      if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds) };
+      if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds).replace(/^Waiting for /, "") };
     }
     // A piece of dropped work carries its own record of nobody having it.
     if (i && said.has("nobody")) return { state: "nobody" };
@@ -322,7 +324,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (!counted.length) return { ...r, state: "letgo" as const, ...(all[0].why ? { why: all[0].why } : {}) };
     const open = counted.filter((s) => s.state !== "main"), of = counted.length, done = of - open.length;
     const state = (["review", "working", "part", "waits", "nobody", "unknown"] as const).find((x) => open.some((s) => s.state === x)) ?? "main";
-    const why = open.find((s) => s.why)?.why;
+    // Only an unknown row names an unread source; any other row names what an open ticket waits for.
+    const why = open.find((s) => s.why && (s.state === "unknown") === (state === "unknown"))?.why;
     return { ...r, state, done, of, ...(why ? { why } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];

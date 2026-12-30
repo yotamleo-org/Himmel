@@ -736,12 +736,14 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
 
 if (!OWN) test("14220: every line of the order shows a state and what it waits for, the same as among the dropped work", async ({ page }) => {
   await open(page, "ordered");
-  const lines: [string, string][] = [["On main", "PROJ-5"], ["In review", "PROJ-2"], ["Built", "PROJ-32"], ["Waits", "PROJ-33"], ["Part", "PROJ-34"], ["Silent ticket", "PROJ-2,PROJ-7"], ["Never built", "PROJ-40"], ["Unread", "PROJ-7"]];
-  for (const [what, keys] of lines) execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", "--behind", what, "--tickets", keys, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const lines: [string, string][] = [["On main", "PROJ-5"], ["In review", "PROJ-2"], ["Under way", "PROJ-32"], ["Waits", "PROJ-33"], ["Part", "PROJ-34"], ["Silent ticket", "PROJ-2,PROJ-7"], ["Never built", "PROJ-40"], ["Unread", "PROJ-7"]];
+  for (const [what, keys] of lines) execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", "--behind", what, "--tickets", keys, "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
   await page.reload();
+  await view(page, "breakdown");
   const line = (what: string) => page.locator(".w21-order li").filter({ has: page.locator("b", { hasText: what }) });
   await expect(page.locator(".w21-order li")).toHaveCount(lines.length);
-  await expect(page.locator(".w21-order span[data-state]")).toHaveText(["on main", "in review", "being built", "waits", "part on main", "in review", "let go", "not known"]);
+  const words = ["on main", "in review", "being built", "waits", "part on main", "in review", "let go", "not known"];
+  for (const [n, [what]] of lines.entries()) await expect(line(what).locator("span[data-state]")).toHaveText(words[n]);
   await expect(line("Waits")).toContainText("Waits for: the palette");
   await expect(line("Silent ticket")).toContainText("0 of 2 on main");
   await expect(line("Never built")).toContainText("Let go: closed in Jira as Won't Do");

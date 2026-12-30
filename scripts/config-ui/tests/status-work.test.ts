@@ -17,9 +17,10 @@ test("13085: the lines of the database are the order of work, front, behind and 
   const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "absent", stale: false }]));
   const facts = { jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
     db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows } } as unknown as Facts;
+  const bare = { state: "unknown", why: "the line names no ticket" };
   expect(buildStatus(facts, null, NOW).model.order).toStrictEqual({ title: "The order of work", rows: [
-    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
-    { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
+    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "unknown", done: 0, of: 2, why: "the Jira copy could not be read" }, { title: "second", keys: [], place: "front", ...bare },
+    { title: "after", keys: [], place: "behind", note: "waits for a word", ...bare }, { title: "late", keys: [], place: "parked", ...bare },
   ] });
   rows.splice(0, rows.length, line("gone", "dropped", 1));
   expect(buildStatus(facts, null, NOW).model.order).toBeNull();

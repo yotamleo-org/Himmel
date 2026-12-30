@@ -58,7 +58,7 @@ test("14220: a ticket has the same state in the order and among the dropped work
   const piece = (key: string) => dbRow(`p-${key}`, "piece", "open", { audit: "a", key, text: `Piece ${key}` });
   const m = build(["PROJ-1", "PROJ-2", "PROJ-3"], {
     issues: [issue(1), issue(2), issue(3)], prs: ["PROJ-1"], merged: ["PROJ-2"],
-    rows: [piece("PROJ-1"), piece("PROJ-2"), piece("PROJ-3")],
+    rows: [dbRow("l", "list", "open", { text: "ledger" }), piece("PROJ-1"), piece("PROJ-2"), piece("PROJ-3")],
   });
   const dropped = Object.fromEntries(m.work!.audit!.pieces.map((p) => [p.key, p.state]));
   expect(m.order!.rows.map((r) => r.state)).toEqual(["review", "main", "nobody"]);

@@ -426,19 +426,19 @@ test("13085: a row with no ticket stays in its place with its title and reads as
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
-    { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
-    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6", "PROJ-8"] },
+    { title: "Counting is wrong", state: "review", done: 0, of: 2, why: "the chief’s decision", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "working", done: 0, of: 1, keys: ["PROJ-11"] },
+    { title: "The calendar opens late", state: "main", done: 1, of: 1, keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", done: 0, of: 1, why: "PROJ-21", keys: ["PROJ-6", "PROJ-8"] },
   ] });
 });
 
-test("13085: a row says nothing when the page knows no reason for it to wait", async () => {
+test("14220: a row whose tickets say nothing reads as not known, and a blocker shows beside a silent ticket", async () => {
   const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
-  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys })));
+  expect((await orderOf(quiet)).rows.map((r) => [r.state, r.why ?? ""])).toEqual([["unknown", ""], ["unknown", ""], ["unknown", ""], ["waits", "PROJ-21"]]);
 });
 
-test("13085: a blocked row says nothing when the sessions or the database cannot be read", async () => {
+test("14220: a blocked row reads as not known when the sessions or the database cannot be read", async () => {
   for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
-    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
+    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toMatchObject([{ title: "Reports wait", state: "unknown", why: expect.stringContaining("could not be read") }]);
   }
 });
 
