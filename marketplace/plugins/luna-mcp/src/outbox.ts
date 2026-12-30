@@ -1,13 +1,15 @@
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { KEY_ID } from "./auth.js";
 
+export const MAX_OUTBOX_BYTES = 200 * 2 * 512 * 1024;
 export const AGENT = /^[A-Za-z0-9 _-]{1,32}$/;
 export const REQUEST_FILE = /^\d{20}-[0-9a-f-]{36}\.json$/;
 
 export const WriteRequestSchema = z.strictObject({
-  v: z.literal(1),
+  v: z.literal([1, 2]),
   seq: z.number().int().nonnegative(),
   id: z.uuid(),
   keyId: z.string().regex(KEY_ID),
@@ -56,6 +58,7 @@ export interface View {
 
 export interface Outbox {
   put(r: Omit<WriteRequest, "v" | "seq" | "at">): Promise<WriteRequest>;
+  hasRoom(r: Omit<WriteRequest, "v" | "seq" | "at">): Promise<boolean>;
   view(keyId: string): Promise<View>;
   current(keyId: string, path: string): Promise<LiveNote | "absent" | null>;
   live(keyId: string): Promise<LiveNote[]>;
@@ -68,7 +71,13 @@ export const requestFileName = (r: WriteRequest): string => `${String(r.seq).pad
 
 const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "ENOENT";
 
-export function createOutbox(dir: string, stateFile: string, now: () => number): Outbox {
+const stateHome = (env: NodeJS.ProcessEnv): string => env["XDG_STATE_HOME"] || join(env["HOME"] || homedir(), ".local", "state");
+const dataHome = (env: NodeJS.ProcessEnv): string => env["XDG_DATA_HOME"] || join(env["HOME"] || homedir(), ".local", "share");
+
+export const defaultOutboxDir = (env: NodeJS.ProcessEnv): string => env["LUNA_MCP_OUTBOX_DIR"] || join(stateHome(env), "himmel", "luna-mcp-outbox");
+export const defaultLandDir = (env: NodeJS.ProcessEnv): string => env["LUNA_LAND_DIR"] || join(dataHome(env), "himmel-luna-land");
+
+export function createOutbox(dir: string, stateFile: string, now: () => number, maxBytes = MAX_OUTBOX_BYTES): Outbox {
   let last = 0;
 
   async function requests(): Promise<WriteRequest[]> {
@@ -127,12 +136,18 @@ export function createOutbox(dir: string, stateFile: string, now: () => number):
   }
 
   return {
+    async hasRoom(input) {
+      const ended = new Set((await rows()).filter((r) => r.state !== "waiting" && r.state !== "held").map((r) => r.id));
+      let bytes = Buffer.byteLength(JSON.stringify(input));
+      for (const r of await requests()) if (!ended.has(r.id)) bytes += Buffer.byteLength(JSON.stringify(r));
+      return bytes <= maxBytes;
+    },
     async put(input) {
       const seen = [...(await requests()), ...(await rows())].reduce((max, r) => Math.max(max, r.seq), last);
       const at = now();
       const seq = Math.max(at * 1000, seen + 1);
       last = seq;
-      const request = WriteRequestSchema.parse({ v: 1, seq, ...input, at: new Date(at).toISOString() });
+      const request = WriteRequestSchema.parse({ v: 2, seq,...input, at: new Date(at).toISOString() });
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const temp = join(dir, `.tmp-${request.id}`);
       try {

@@ -120,6 +120,20 @@ describe("outbox", () => {
     assert.deepEqual(await r.outbox.live("key-one"), []);
   });
 
+  it("has no room once the live requests pass its limit", async (t) => {
+    const r = await rig(t);
+    const small = createOutbox(r.dir, r.stateFile, r.clock.now, 2000);
+    const big = (): Input => input({ result: "x".repeat(700) });
+    assert.equal(await small.hasRoom(big()), true);
+    const first = await small.put(big());
+    const second = await small.put(big());
+    assert.equal(await small.hasRoom(big()), false);
+    await writeRows(r.stateFile, [row(first, "held")]);
+    assert.equal(await small.hasRoom(big()), false);
+    await writeRows(r.stateFile, [row(first, "landed"), row(second, "refused")]);
+    assert.equal(await small.hasRoom(big()), true);
+  });
+
   it("another key sees nothing", async (t) => {
     const r = await rig(t);
     await r.outbox.put(input());

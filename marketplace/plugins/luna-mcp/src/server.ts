@@ -11,7 +11,7 @@ import { bearerGate, canWrite, checkHostAndOrigin, defaultKeysFile, KeyStore, pr
 import { dispatch, fail, type DispatchResult } from "./core/dispatch.js";
 import { OPERATIONS } from "./core/operations.js";
 import { WRITE_OPERATIONS, WRITES_PER_MINUTE } from "./core/write-ops.js";
-import { createOutbox, type Outbox } from "./outbox.js";
+import { createOutbox, defaultLandDir, defaultOutboxDir, type Outbox } from "./outbox.js";
 import { createSecretScan, type SecretScan } from "./write-policy.js";
 import { createEgress, PURPOSE, type Egress } from "./egress.js";
 import { createQmdProxy, RateLimiter, type QmdProxy } from "./qmd-proxy.js";
@@ -344,8 +344,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: positiveInt(env, "LUNA_MCP_PORT", 8190, 0, 65535),
     searchPerMinute: positiveInt(env, "LUNA_MCP_SEARCH_RATE_PER_MIN", 10, 1, 600),
     searchTimeoutMs: positiveInt(env, "LUNA_MCP_SEARCH_TIMEOUT_MS", 45000, 100, 120000),
-    outboxDir: env["LUNA_MCP_OUTBOX_DIR"] || join(env["XDG_STATE_HOME"] || join(env["HOME"] || homedir(), ".local", "state"), "himmel", "luna-mcp-outbox"),
-    landDir: env["LUNA_LAND_DIR"] || join(env["XDG_DATA_HOME"] || join(env["HOME"] || homedir(), ".local", "share"), "himmel-luna-land"),
+    outboxDir: defaultOutboxDir(env),
+    landDir: defaultLandDir(env),
   };
 }
 
