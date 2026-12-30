@@ -135,7 +135,7 @@ test('a model id starts nothing where the tests of this computer go to a test ma
 
 test('a model id starts nothing where no test may start on this computer, or where nobody can tell', (t) => {
   const h = harness(t, [GOOD, { 'thing.sh': 'echo bad\n' }]);
-  for (const [TESTS_HERE, status, said] of [['off', 3, /no test may start on this computer \(PREPUBLISH_TESTS_HERE is off\).*--tests github/], ['unreadable', 2, /a made-up reason\n.*cannot tell whether a test may start.*--tests github/]]) {
+  for (const [TESTS_HERE, status, said] of [['off', 3, /no test may start on this computer \(PREPUBLISH_TESTS_HERE is off\).*GitHub runs the suites/], ['unreadable', 2, /a made-up reason\n.*cannot tell whether a test may start.*GitHub runs the suites/]]) {
     const r = h.run('thing', { TESTS_HERE });
     assert.equal(r.status, status, r.stderr);
     assert.match(r.stderr, said);

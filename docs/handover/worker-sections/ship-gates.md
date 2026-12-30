@@ -1,6 +1,7 @@
 # Worker shipping gates
 
-1. Commit with the ticket key and the required first-commit attestations.
+1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
+   Commit with the ticket key and the required first-commit attestations.
 2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
    of your worktree (git ignores it). No review round and no judge brief starts without it:
 
@@ -55,7 +56,12 @@
    (check both names of a rename) or the lane requires a signed verdict.
    If the diff or trust list cannot be verified, request the judge.
    Run `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
-   On exit 0 for the same head, post READY directly if no judge is required.
+   On exit 0 for the same head, with or without a judge, run
+   `bash scripts/handover/chief-kit/row.sh ready <pr>` from your worktree: it records READY as a row,
+   with the test runs imported for that head, and a judge brief written after that names them. On its
+   exit 0 send no READY message; on exit 9, if no judge is required, post READY as a message; on exit 3
+   mend or wait for what it names, then run it again. A lane whose READY is a doc bullet writes the
+   bullet as well, once no judge is owed.
 
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the

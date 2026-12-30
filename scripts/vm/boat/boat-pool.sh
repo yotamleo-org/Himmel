@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# boat-pool.sh — a warm pool of boat.dev sandboxes: a reused sandbox costs no start, and an idle one is deleted.
+# boat-pool.sh — a warm pool of boat.dev sandboxes. Only an awake sandbox costs no start to reuse.
 # standalone-cli: operator — suite and proof runs on warm sandboxes by hand
 # Usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> -- <cmd...> | fanout --worktree <wt> --suites-file <file> | status [--json] | reap [--watch] | drain
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SELF="$HERE/boat-pool.sh"
 # shellcheck source=lib/boat-gates.sh
@@ -66,11 +66,60 @@ now() {
     BOAT_NOW="$NOW"
 }
 pause() {
-    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then now; printf '%s\n' $((NOW + $1)) >"$HIMMEL_BOAT_CLOCK"; else sleep "$1"; fi
+    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then now; printf '%s\n' $((NOW + $1)) >"$HIMMEL_BOAT_CLOCK"; return; fi
+    if [ -n "${POOL:-}" ] && { [ -p "$POOL/tick" ] || mkfifo "$POOL/tick" 2>/dev/null || [ -p "$POOL/tick" ]; } && [ -r "$POOL/tick" ] && [ -w "$POOL/tick" ]; then
+        read -r -t "$1" <>"$POOL/tick" || :
+    else
+        sleep "$1"
+    fi
+}
+pool_text() {
+    POOL_TEXT=""
+    [ ! -e "$POOL/pool.json" ] || IFS= read -r -d '' POOL_TEXT <"$POOL/pool.json" || :
+}
+holders_alive() {
+    local rest="$1"
+    while [[ "$rest" =~ \"pid\":[[:space:]]*([0-9]+) ]]; do
+        kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || return 1
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
+}
+before_expiry() {
+    local rest="$1" due
+    REPLY="$2"
+    now
+    while [[ "$rest" =~ \"until\":[[:space:]]*([0-9]+) ]]; do
+        due=$((BASH_REMATCH[1] + 1 - NOW))
+        [ "$due" -ge "$REPLY" ] || REPLY="$due"
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
+}
+wait_change() {
+    local began="$SECONDS"
+    SLEPT=0
+    while :; do
+        pause "$2"
+        SLEPT=$((SLEPT + $2))
+        [ "$SLEPT" -ge $((SECONDS - began)) ] || SLEPT=$((SECONDS - began))
+        [ "$SLEPT" -lt "$3" ] || return 0
+        pool_text
+        [ "$POOL_TEXT" = "$1" ] && holders_alive "$1" || return 0
+    done
 }
 
 boat_cli() {
-    ${CLI_SECS:+timeout -k 2 "$CLI_SECS"} env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
+    set -- env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
+    if [ -z "${CLI_SECS:-}" ]; then
+        "$@"
+    elif command -v timeout >/dev/null 2>&1; then
+        timeout -k 2 "$CLI_SECS" "$@"
+    else
+        python3 -I -c 'import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)' "$CLI_SECS" "$@"
+    fi
 }
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
 need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on PATH"; }
@@ -191,8 +240,8 @@ admit_start() {
     local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
     ! boat_closed || { echo closed; return 4; }
-    units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
-        '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
+    units="$(state_read | jq --arg type "$TYPE" --arg wake "${1-}" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
+        '[.sandboxes[].type, ($type | select($wake == ""))] | map(if . == "small" then $small else $default end) | add // 0')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
     wallet="$(boat_wallet_record "$PLAN")"
     reason="$(jq -rn --argjson l "$limits" --argjson wallet "$wallet" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) "$BOAT_WALLET_JQ"'
@@ -220,10 +269,18 @@ admit_start() {
 }
 
 cli_reason() {
-    local text
+    local raw text
     # read-sink-ok: $1 is always this script's own stderr capture ($SCRATCH/new.err or the sync work file $w.err)
-    text="$(head -c 400 "$1" 2>/dev/null | tr -cd 'A-Za-z0-9 _.,:=/-' | cut -c1-160)"
-    if [ -z "$text" ] || boat_key_shaped "$text"; then text="no readable reason"; fi
+    raw="$(head -c 400 "$1" 2>/dev/null)"
+    if [[ ! "$raw" =~ [^[:space:]] ]] && [ -n "${2-}" ]; then
+        raw="$(jq -rs '[.[] | objects | select(.event == "error" or .event == null)
+            | (.error, .error.message?, .message) | strings | select(test("\\S"))] | last // empty' <<<"$2" 2>/dev/null)" || raw=""
+    fi
+    text="$(printf '%s' "$raw" | head -c 400 | tr -cd 'A-Za-z0-9 _.,:=/-' | cut -c1-160)"
+    if boat_key_shaped "$raw" || boat_key_shaped "$text"; then text="no readable reason"
+    elif [[ ! "$text" =~ [^[:space:]] ]]; then
+        if [ -n "${3-}" ]; then text="exit $3, see https://status.boat.dev"; else text="no readable reason"; fi
+    fi
     printf '%s' "$text"
 }
 
@@ -319,7 +376,6 @@ claim() {
     boat_lock_wait "$left" || rc=4
     WAITED=$((WAITED + SECONDS - since))
     if [ "$rc" != 0 ]; then
-        unplace "$slot"
         log "the account's lock stayed busy for $((SECONDS - since)) seconds"
         log "admission refused: active-cap"
         return "$rc"
@@ -332,7 +388,6 @@ claim() {
         if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
     else rc=$?; fi
     boat_unlock
-    unplace "$slot"
     if [ "$rc" = 5 ]; then log "$reason"; else refused_start "$reason"; fi
     return "$rc"
 }
@@ -357,7 +412,7 @@ start_one() {
         --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
     [ -z "$reason" ] || { refused_start "$reason"; return 4; }
-    [ "$PLAN" != paid100 ] || claim "$slot" || return
+    [ "$PLAN" != paid100 ] || claim "$slot" || { rc=$?; unplace "$slot"; return "$rc"; }
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
     [ -z "$FROM" ] || set -- "$@" --from "$FROM"
@@ -365,7 +420,7 @@ start_one() {
     rc=$?
     id="$(jq -rs '[.[] | objects] | (map(select(.event == "ready")) + .) | map(.id | strings) | first // empty' <<<"$new" 2>/dev/null)" || id=""
     if [ "$rc" != 0 ] || ! [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]]; then
-        log "the start was refused or failed, and it is not retried: $(cli_reason "$SCRATCH/new.err")"
+        log "the start was refused or failed, and it is not retried: $(cli_reason "$SCRATCH/new.err" "$new" "$rc")"
         tx '.sandboxes |= map(if .slot == $slot then .state = "lost" | .busy = null else . end) | {state: ., out: null}' --arg slot "$slot" >/dev/null || die 2 "$MALFORMED"
         if reconcile_slot "$slot"; then forget "$slot"; grant_done "$slot"; else log "slot $slot may hold a sandbox; reap retries its cleanup"; fi
         return 4
@@ -391,22 +446,74 @@ day_budget_left() {
     used="$(state_read | jq --argjson now "$NOW" '[.starts[] | select($now - . < 86400)] | length')" && [ -n "$used" ] || { echo state-malformed; return 4; }
     [ "$used" -lt "$DAY_BUDGET" ] || { echo local-day-budget; return 4; }
 }
+reuse_one() {
+    local id="$1" slot="$2" rows state reason booked rc
+    rows="$(listing "himmel-pool-slot=$slot")" &&
+        state="$(jq -er --arg id "$id" '[.. | objects | select(.id == $id)]
+            | if length == 0 then "gone" else select(length == 1) | .[0].state | strings | select(length > 0) end' <<<"$rows")" ||
+        { log "cannot tell whether $id is awake"; return 4; }
+    case "$state" in
+        ready|idle|running) log "reused $id (0 starts)"; return 0 ;;
+        stopped|archived|asleep|sleeping) ;;
+        *) log "$id is no longer usable"; return 3 ;;
+    esac
+    if [ "$PLAN" = paid100 ]; then
+        claim "$slot" || return
+    else
+        reason="$(admit_start wake)" || { refused_start "$reason"; return 4; }
+    fi
+    now
+    booked="$(tx 'if any(.sandboxes[]; .slot == $slot and .busy.pid == $pid) | not then {state: ., out: "lease-lost"}
+        elif ([.starts[] | select($now - . < 86400)] | length) >= $budget then {state: ., out: "local-day-budget"}
+        else {state: (.starts = ([.starts[] | select($now - . < 86400)] + [$now])
+            | .sandboxes |= map(if .slot == $slot then .busy.until = ($now + 900) else . end)), out: "ok"} end' \
+        --arg slot "$slot" --argjson pid "$$" --argjson budget "$DAY_BUDGET" --argjson now "$NOW")" || die 2 "$MALFORMED"
+    if [ "$booked" != '"ok"' ]; then
+        grant_done "$slot"
+        refused_start "$(jq -r . <<<"$booked")"
+        return 4
+    fi
+    CLI_SECS=600 boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
+    rc=$?
+    grant_done "$slot"
+    if [ "$rc" != 0 ]; then
+        log "cannot resume $id"
+        drop "$id" || log "cannot delete $id; reap retries it"
+        return 4
+    fi
+    log "reused $id (1 start)"
+}
 lease() {
     local out old_id old_slot reason rc
     CAPACITY=""
     now
-    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
+    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
+            | select(.id | IN($ready[]) | not)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
-                out: {action: "reuse", id: $pick.id, worktree: $pick.worktree}}
+                out: {action: "reuse", id: $pick.id, slot: $pick.slot, worktree: $pick.worktree}}
+          elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
           elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
           else ([.sandboxes[] | select(.state == "warm" and .busy == null and .config != $config)] | sort_by(.last_used) | first) as $old
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
                 out: {action: "evict", id: $old.id, slot: $old.slot}} end end' \
-        --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
+        --arg verb "$verb" --argjson ready "${2:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
-        reuse) LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"; log "reused $LEASE_ID (0 starts)" ;;
+        reuse)
+            LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
+            reuse_one "$LEASE_ID" "$(jq -r .slot <<<"$out")" || {
+                rc=$?
+                if [ "$rc" = 3 ]; then
+                    drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
+                    lease "$@"
+                    return
+                fi
+                tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
+                    --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
+                return "$rc"
+            } ;;
+        acquire) start_one free || return; LEASE_ID="$NEW_ID"; return 0 ;;
         start) start_one hold || return; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"
@@ -422,12 +529,18 @@ lease() {
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
             forget "$old_slot" || die 2 "$MALFORMED"
             log "deleted idle $old_id of another configuration to make room"
-            lease "$1"
+            lease "$@"
             return ;;
         full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
         *) return 3 ;;
     esac
-    HELD="$HELD$LEASE_ID "
+    if [ "$verb" = acquire ]; then
+        now
+        tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null | .last_used = $now else . end) | {state: ., out: null}' \
+            --arg id "$LEASE_ID" --argjson pid "$$" --argjson now "$NOW" >/dev/null || die 2 "$MALFORMED"
+    else
+        HELD="$HELD$LEASE_ID "
+    fi
 }
 may_extend() {
     local reason open waited=0 asked=0
@@ -488,7 +601,7 @@ manifest() {
     while IFS= read -r -d '' p; do
         [ -f "$wt/$p" ] || continue
         secret_path "$p" && continue
-        printf '%s\0' "$p"
+        printf '%s\0' "$p" || return 1
     done <"$out.z" >"$out"
 }
 
@@ -598,6 +711,26 @@ def unlock(name, parent=None):
 def stop(error):
     raise error
 
+def modes(root):
+    for _, _, files, parent in os.fwalk(root, onerror=stop):
+        if stat.S_IMODE(os.fstat(parent).st_mode) != 0o755:
+            os.fchmod(parent, 0o755)
+        for name in files:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            mode = 0o755 if st.st_mode & stat.S_IXUSR else 0o644
+            if stat.S_IMODE(st.st_mode) == mode:
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            try:
+                current = os.fstat(fd)
+                if not os.path.samestat(st, current) or current.st_nlink != 1:
+                    raise OSError("checkout file changed")
+                os.fchmod(fd, mode)
+            finally:
+                os.close(fd)
+
 def reuse(src, dst, entry):
     st = os.lstat(src)
     if not stat.S_ISREG(st.st_mode):
@@ -661,6 +794,9 @@ if verb == "expected":
 elif verb == "sum":
     with open(args[0], "rb") as f:
         digest(f.read())
+elif verb == "modes":
+    modes(args[0])
+    print("OK")
 elif verb == "walk":
     if not stat.S_ISDIR(os.lstat(args[0]).st_mode):
         sys.exit(1)
@@ -698,7 +834,13 @@ tree_local() { python3 -I -c "$TREE_PY" "$@"; }
 tree_remote() {
     local id="$1" out
     shift
-    out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
+    out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin
+        command -v python3 >/dev/null || { echo no-python3; exit 0; }
+        exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
+    if jq -e '.exitCode == 0 and .stdoutTruncated == false and .stdout == "no-python3\n"' <<<"$out" >/dev/null 2>&1; then
+        log "python3 is missing on $id"
+        return 127
+    fi
     jq -ej 'select(.exitCode == 0 and .stdoutTruncated == false) | .stdout' <<<"$out" 2>/dev/null
 }
 as_committed() (
@@ -722,12 +864,17 @@ send_files() {
         if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
     fi
     judge "$wt" "$BASE" "$list" "$list.stage" || return 2
+    if [ "$list" = "$w.all" ]; then tree_local modes "$list.stage" >/dev/null || return 1; fi
     may_send || return 1
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
-    boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && find . -type d -exec chmod 755 {} + && find . -type f -perm -u+x -exec chmod 755 {} + &&
-        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+    local answer rc=0
+    answer="$(tree_remote "$1" modes "$DEST")" || rc=$?
+    if [ "$rc" != 127 ] || [ "$2" != full ]; then
+        [ "$rc" = 0 ] && [ "$answer" = OK ] || { log "cannot record the synced checkout on $1: cannot set file modes"; return 1; }
+    fi
+    boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && git init -q . && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
         </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $1"; return 1; }
 }
 sync_difference() {
@@ -739,7 +886,7 @@ sync_difference() {
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
     send_files "$id" "$wt" "$w.need" || return $?
-    record_checkout "$id" || return 1
+    record_checkout "$id" warm || return 1
     want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
     answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
     [ "$answer" = "$want" ] || { log "the checkout on $id differs from a full copy, or the compare gave no readable answer"; return 1; }
@@ -751,7 +898,7 @@ sync_whole() {
     boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return $?
-    record_checkout "$id" || return 1
+    record_checkout "$id" full || return 1
     log "synced $n changed, 0 removed to $id"
 }
 sync_tree() {
@@ -895,7 +1042,7 @@ setup() {
 worktree_root() {
     local top
     [ -n "$WT" ] && [ -d "$WT" ] || die 2 "--worktree must name a directory"
-    WT="$(cd "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
+    WT="$(CDPATH='' cd -- "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
     top="$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" && [ "$(cd "$top" && pwd -P)" = "$WT" ] || die 2 "--worktree must be the root of a git worktree"
 }
 stage_payload() {
@@ -909,11 +1056,11 @@ stage_payload() {
 }
 idle_ids() {
     now
-    state_read | jq -r --argjson now "$NOW" --arg config "$CONFIG" '.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config) | .id'
+    state_read | jq -c --argjson now "$NOW" --arg config "$CONFIG" '[.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config) | .id]'
 }
 
 cmd_acquire() {
-    local ids
+    local ids rows ready fresh=""
     read_places
     boat_listed
     if [ "$PLACED" = 1 ]; then
@@ -926,11 +1073,19 @@ cmd_acquire() {
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
-        [ "$(grep -c . <<<"$ids")" -lt "$COUNT" ] || break
-        start_one free
+        ready="$ids"
+        if jq -e --arg fresh "$fresh" 'any(.[]; . != $fresh)' <<<"$ids" >/dev/null; then
+            rows="$(listing "himmel-pool=$LABEL")" || die 4 "cannot list the pool's sandboxes"
+            ready="$(jq -c --argjson ids "$ids" --arg fresh "$fresh" '[.. | objects | select(.id | IN($ids[]))]
+                | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id) as $awake
+                | $ids | map(select(. == $fresh or IN($awake[])))' <<<"$rows")" || exit 4
+        fi
+        [ "$(jq length <<<"$ready")" -lt "$COUNT" ] || break
+        lease "" "$ready"
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
+        fresh="$LEASE_ID"
     done
-    printf '%s\n' "$ids"
+    jq -r '.[]' <<<"$ready"
 }
 
 boat_allows() {
@@ -1137,7 +1292,7 @@ offer_instabox() {
 }
 
 cmd_run() {
-    local rc tries=0 offered=0 head="" machine="" dest="" url=""
+    local rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
@@ -1159,6 +1314,8 @@ cmd_run() {
     local before=""
     [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
     while [ -z "$INSTA_ID" ]; do
+        pool_text
+        seen="$POOL_TEXT"
         lease "$WT"
         rc=$?
         if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
@@ -1172,8 +1329,10 @@ cmd_run() {
             5) exit 2 ;;
             *)
                 [ "$WAITED" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
-                pause 5
-                WAITED=$((WAITED + 5))
+                left=$((WAIT - WAITED))
+                before_expiry "$seen" $((left < 60 ? left : 60))
+                wait_change "$seen" 5 "$REPLY"
+                WAITED=$((WAITED + SLEPT))
                 tidy
                 continue ;;
         esac
@@ -1335,7 +1494,7 @@ cmd_status() {
 }
 
 cmd_reap() {
-    local rc left
+    local rc left next ttl
     need_cli
     setup
     if [ "$WATCH" = 0 ]; then
@@ -1349,9 +1508,16 @@ cmd_reap() {
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"
-        left="$(state_read | jq '.sandboxes | length')" && [ -n "$left" ] || die 2 "$MALFORMED"
+        now
+        pool_text
+        ttl=null
+        [ "$IDLE_SET" = 0 ] || ttl="$IDLE_TTL"
+        next="$(state_read | jq -r --argjson ttl "$ttl" '"\(.sandboxes | length) \([.sandboxes[]
+            | if .busy != null then .busy.until + 1 elif .state == "warm" then .last_used + ($ttl // .idle_ttl) else 0 end] | min // 0 | floor)"')" &&
+            [ -n "$next" ] || die 2 "$MALFORMED"
+        left="${next% *}"
         if [ "$left" = 0 ]; then rm -f "$POOL/watcher.pid"; exit 0; fi
-        pause "$INTERVAL"
+        wait_change "$POOL_TEXT" "$INTERVAL" $((${next#* } - NOW))
     done
 }
 

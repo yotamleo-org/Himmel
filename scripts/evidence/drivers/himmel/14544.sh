@@ -35,7 +35,7 @@ step() {
     [ "$got" = "drift check: $2, alerts sent: $3" ] || bad="$bad [$1]"
 }
 
-printf 'TELEGRAM_GROUP_CHAT_ID=x\nHANDOVER_DIR=x\n' > "$conf"
+printf 'TELEGRAM_ALERTS_CHAT_ID=x\nHANDOVER_DIR=x\n' > "$conf"
 audit watch || fail "the pass before the database exists failed"
 printf 'HANDOVER_DIR=x\n' > "$conf"
 node --no-warnings "$repo/scripts/state/himmel-state.mjs" enable >/dev/null 2>&1 || { echo "setup: the state database cannot be enabled"; exit 2; }

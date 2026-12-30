@@ -62,12 +62,14 @@ if [ $# -gt 0 ]; then
     [ "$selected" = 1 ] || : > "$d/imp"
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
+    has_final_receipt=0
     if [ -n "$common" ]; then
         {
-            awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" 2>/dev/null  # swallow-ok: advisory
-            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
-            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
         } >> "$d/ran"
+        [ ! -s "$d/ran" ] || has_final_receipt=1
+        awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
     fi
     git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"  # swallow-ok: advisory; an empty list names the suite
     for run in "$@"; do
@@ -93,8 +95,10 @@ if [ $# -gt 0 ]; then
             fi
             secs=$(awk -v s="$s" '{for (i = 1; i < NF - 1; i++) if ($i == "[FAIL]" && $(i + 1) == s) {v = $NF; sub(/s\)$/, "", v); if (v ~ /^[0-9]+$/ && v + 0 >= m) {m = v + 0; f = 1}}} END {if (f) print m; else print "null"}' "$d/log") || secs=null
             left=null
-            if [ -s "$d/ran" ]; then
-                if grep -Fxq -- "$s" "$d/ran"; then left=false; else left=true; fi
+            if grep -Fxq -- "$s" "$d/ran"; then
+                left=false
+            elif [ "$has_final_receipt" = 1 ]; then
+                left=true
             fi
             case "$s" in
                 *.sh)

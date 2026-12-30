@@ -748,9 +748,13 @@ function rereadAgrees(snap, ps) {
 }
 
 const lossesOf = (snap, live) => (snap ? problems(snap, live).filter(isLoss) : []);
-// The same names as TELEGRAM_OLD_KEYS in himmel-doctor.sh. Losing only these does not
-// make a file seen for the first time an unrecorded change.
-const RETIRED_KEYS = ["TELEGRAM_GROUP_CHAT_ID", "TELEGRAM_ALERTS_CHAT_ID", "TELEGRAM_STATUS_CHAT_ID"];
+// Read TELEGRAM_OLD_KEYS from himmel-doctor.sh so retired keys stay in one place.
+// Losing only these does not make a file seen for the first time an unrecorded change.
+const RETIRED_KEYS = (() => {
+  const b = E.CA_DOCTOR ? read(E.CA_DOCTOR) : null;
+  const m = b && /^TELEGRAM_OLD_KEYS="([^"]+)"$/m.exec(b.toString("utf8"));
+  return m ? m[1].split(/\s+/).filter(Boolean) : [];
+})();
 function observed(snap, live) {
   const losses = lossesOf(snap, live);
   const lost = new Set(losses.filter((p) => p.kind !== "lost keys" || p.lost.some((k) => !RETIRED_KEYS.includes(k))).map((p) => path.resolve(p.path)));
@@ -961,6 +965,7 @@ _ca_node() {
         CA_CONF="$dir/himmel.conf" CA_LOCAL="$dir/himmel.conf.local" CA_JSON="$dir/config.json" \
         CA_STATION="$dir" CA_STATE_LIB="$_CA_DIR/../state/config-audit-events.mjs" \
         CA_DIRLOCK="$_CA_DIR/dir-lock.mjs" CA_SCOPE="$_CA_DIR/env-copy-scope.cjs" \
+        CA_DOCTOR="$_CA_DIR/../himmel-doctor.sh" \
         CA_NAMES="$_CA_DIR/load-dotenv.sh
 $_CA_DIR/himmel-secrets
 $_CA_DIR/../../.env.example" \

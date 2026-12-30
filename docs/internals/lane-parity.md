@@ -426,6 +426,7 @@ record never taints them.
 | `guard:mcp-policy.sh` | has | has | has |
 | `guard:orchestrator-inline-guard.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:peer-taint-gate.sh` | has | has | has |
+| `guard:phase-entry.sh` | has | gap-ticketed: .codex/hooks.json: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |
 | `guard:read-clamp.sh` | has | has | has |
 | `guard:record-subagent-state.sh` | has | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions | structural: a recorder, not a deny-guard; it records Claude Code subagents for the chief wrap check, which reads only Claude sessions |
 | `guard:redirect-webfetch-walled-hosts.sh` | has | structural: no URL-fetch tool: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: there is no read_url_content arm yet, add the walled-host redirect when it lands |
