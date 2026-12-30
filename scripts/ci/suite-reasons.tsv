@@ -3,6 +3,7 @@ skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
 skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + the OpenRouter test key, which CI has not; run it directly with bash on a rented test machine that holds the key
+key	scripts/statusline/test-usage-fetch-scheduled.sh	the upload check sends it to InstaBox with the placeholder of the OpenRouter test key
 skip	scripts/testing/test-fakekey-claude-startup.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-claude-mock-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-consult-sandbox.sh	needs the pinned claude CLI, bwrap, socat and unshare -rn; the claude-startup job in ci.yml runs it
