@@ -130,8 +130,8 @@ bash <himmel>/scripts/memory/check-memory-truth.sh
 The audit flags oversized or unreachable notes, broken links and wikilinks,
 load limits and stale notes. The read-only truth check reports missing paths
 on main (`dead-path`), waits on Done tickets (`closed-wait`), corrected errors
-that return ([`known-wrong`](references/known-wrong-ledger.md)), retired model
-IDs (`stale-model`), invalid options (`dead-flag`) and directions to use
+that return ([`known-wrong`](references/known-wrong-ledger.md)), model IDs that
+are no longer current (`stale-model`), invalid options (`dead-flag`) and directions to use
 removed lanes (`stale-lane`).
 Doctor `C105-memory-truth` counts these. Send each note to its reader batch.
 Then read
