@@ -42,7 +42,7 @@ function sender(results: Record<string, { ok: boolean; detail: string; settled?:
   return { sent, send };
 }
 
-async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
+async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { chat_id?: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
   const out: { text: string; name?: string }[] = [];
   await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, what, async (_c, text, name) => { out.push({ text, name }); }, send, { t3: cli });
   await chiefDeliveriesIdle();
@@ -600,6 +600,31 @@ describe("ack", () => {
     expect(none.err).toContain("no Telegram line reached this thread");
     expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "7")).code).toBe(1);
     expect(lines()).toHaveLength(1);
+  });
+
+  const sentBy = (r: string, session: string): any[] => {
+    const file = join(r, "sessions", session, "outbox.jsonl");
+    return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.text) : [];
+  };
+
+  test("a reply with the words alone sends nothing when unmarked lines came from two chats", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender(); const run = cliRun(r);
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    await route(r, cli, send, plain("two"), { chat_id: -100, message_id: 41 });
+    const out = await run({ T3CODE_THREAD_ID: OLD }, "reply", "all merged");
+    expect(out.code).toBe(1);
+    expect(out.err).toContain("name the chat");
+    expect([...sentBy(r, "__chat__"), ...sentBy(r, "group_-100")]).toEqual([]);
+  });
+
+  test("a reply with the words alone goes to the unmarked line, not to a later marked one in another chat", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender(); const run = cliRun(r);
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    await route(r, cli, send, plain("two"), { chat_id: -100, message_id: 41 });
+    await ackLastLine(r, OLD, 41);
+    expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "all merged")).code).toBe(0);
+    expect(sentBy(r, "__chat__")).toEqual([expect.objectContaining({ text: "all merged", reply_to_message_id: 40 })]);
+    expect(sentBy(r, "group_-100")).toEqual([]);
   });
 
   test("the CLI verb reads the thread from T3CODE_THREAD_ID, and a reply from a thread is bound to it", async () => {

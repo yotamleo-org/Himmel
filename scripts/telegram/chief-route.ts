@@ -4081,9 +4081,11 @@ if (import.meta.main) {
     let replyTo: number | undefined;
     if (verb === "reply" && flags.owed === undefined && args.length === 1 && !/^(operator|-?\d+)$/.test(args[0])) {
       const lines = T3_THREAD_ID.test(own) ? (readLines(defaultRoot(), own)?.lines ?? []) : [];
-      const waiting = [...new Set(lines.filter(l => !l.marked).map(l => l.chat))];
-      if (waiting.length > 1) { console.error(`[chief-route] reply: unmarked lines came from chats ${waiting.join(" and ")}, so name the chat: reply <chat_id> <text>`); process.exit(1); }
-      const last = lines.at(-1);
+      const unmarked = lines.filter(l => !l.marked);
+      const answerable = unmarked.length ? unmarked : lines;
+      const chats = [...new Set(answerable.map(l => l.chat))];
+      if (chats.length > 1) { console.error(`[chief-route] reply: lines came from chats ${chats.join(" and ")}, so name the chat: reply <chat_id> <text>`); process.exit(1); }
+      const last = answerable.at(-1);
       if (!last) { console.error("[chief-route] reply: no Telegram line reached this thread, so name the chat: reply <chat_id> <text>"); process.exit(1); }
       [chat, rest, replyTo] = [String(last.chat), args, last.message_id];
       flags.kind ??= "chief-reply";
