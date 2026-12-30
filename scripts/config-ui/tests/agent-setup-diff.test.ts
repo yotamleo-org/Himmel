@@ -126,6 +126,7 @@ test("GET /api/agent-setup serves the scan; any other method is refused", async 
     expect(profiles.find((p: any) => p.name === "auditor")).toMatchObject({ readOnly: true, gate: false });
     expect(profiles.find((p: any) => p.name === "graphify")).toMatchObject({ resultOnly: true });
     expect(profiles.find((p: any) => p.name === "readiness")).toMatchObject({ probeOnly: true });
+    expect(profiles.find((p: any) => p.name === "t3-relay")).toMatchObject({ denied: ["Agent", "Task"] });
     expect(profiles.find((p: any) => p.name === "worker-impl")).toMatchObject({ readOnly: false, gate: true });
     expect(JSON.stringify(body.catalog)).not.toContain("Bash(");
     expect(JSON.stringify(body)).not.toContain(SECRET);
@@ -144,20 +145,21 @@ test("the catalog preserves model labels and distinguishes absent, empty and fil
   table.claude_instances = { audit: [], research: ["claudeAgent_bad name", "claudeAgent_auditor"] };
   const lanes = join(dir, "scripts/lanes");
   put(join(lanes, "routing-table.json"), JSON.stringify(table));
-  put(join(lanes, "plugin-profiles.json"), JSON.stringify({ profiles: { auditor: {}, "bad name": {} } }));
+  put(join(lanes, "plugin-profiles.json"), JSON.stringify({ profiles: { auditor: {}, relay: { denyTools: ["Agent"] }, "bad name": {} } }));
   put(join(lanes, "lanes.json"), JSON.stringify({ lanes: [{
     id: "opus", class: "claude-tier",
     models: [{ id: "vendor/Model One", model_class: "deep", chains: ["helper"], efforts: ["medium"] }],
   }] }));
   const setup = scanAgentSetup({ HOME: "", HIMMEL_REPO: dir }, Date.now());
   const { routes, profiles } = setup.catalog!;
-  expect(profiles.map((p) => p.name)).toEqual(["auditor"]);
+  expect(profiles.map((p) => p.name)).toEqual(["auditor", "relay"]);
   expect(routes.find((r: any) => r.kind === "audit")).toMatchObject({ model: "vendor/Model One", profiles: [] });
   expect(routes.find((r: any) => r.kind === "research").profiles).toEqual(["auditor"]);
   expect(routes.find((r: any) => r.kind === "extract").profiles).toBeNull();
   const html = renderAgentSetup(setup);
   expect(html).toContain("<td>vendor/Model One</td>");
   expect(html).toContain("<td>None listed</td>");
+  expect(html).toContain("<td>Set by the role or caller</td><td>Tools denied: Agent</td>");
   expect(html.match(/<td>Unrestricted<\/td>/g)).toHaveLength(1);
 });
 

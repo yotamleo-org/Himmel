@@ -192,12 +192,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
   Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
-project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (Tool health
-shows tool-call failure and denial rates by model and lane. On **Hook wiring**, measured runs cover agents
-with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
-`#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
-approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list,
-and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/board` (the one per-version page: a drift banner, a version strip, and
+  project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (Tool health
+  shows tool-call failure and denial rates by model and lane. On **Hook wiring**, measured runs cover agents
+  with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
+  `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
+  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list,
+  and a Roles & Profiles list of the role routes and profile permissions this checkout defines), `#/board` (the one per-version page: a drift banner, a version strip, and
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),

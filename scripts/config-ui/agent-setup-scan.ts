@@ -56,6 +56,7 @@ function roleCatalog(repo: string) {
       readOnly: ["Write", "Edit", "NotebookEdit"].every((tool) => p?.disallowedTools?.includes(tool)),
       gate: p?.gateAllow === true, chief: p?.chiefAllow === true, vm: p?.vmLaunch === true,
       workflowsDisabled: p?.disableWorkflows === true,
+      denied: [...new Set([p?.denyTools, p?.disallowedTools].flatMap((list) => Array.isArray(list) ? list.map((tool) => id(tool)) : []))].filter(Boolean),
     })).filter((p) => p.name);
     const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
       const isolatedRule = { ...row, when: undefined };
