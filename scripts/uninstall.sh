@@ -791,6 +791,16 @@ remove_native_gate_hooks() {
   return "$rc"
 }
 
+GEXCL_REMOVED=""
+warn_opened_by_git_exclude() {
+  local p open=""
+  [ -n "$GEXCL_REMOVED" ] || return 0
+  for p in .env .claude/settings.local.json; do
+    if [ -e "$HOOKS_REPO_ROOT/$p" ] && ! git -C "$HOOKS_REPO_ROOT" check-ignore -q -- "$p"; then open="$open $p"; fi
+  done
+  [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
+}
+
 remove_git_exclude() {
   local common f tmp grep_rc=0
   if ! command -v git >/dev/null 2>&1; then
@@ -821,11 +831,7 @@ remove_git_exclude() {
     && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
     && guarded mv -f -- "$tmp" "$f"; then
     echo "  removed himmel's lines from $f"
-    local p open=""
-    for p in .env .claude/settings.local.json; do
-      if [ -e "$HOOKS_REPO_ROOT/$p" ] && ! git -C "$HOOKS_REPO_ROOT" check-ignore -q -- "$p"; then open="$open $p"; fi
-    done
-    [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
+    GEXCL_REMOVED=1
     return 0
   fi
   rm -f -- "$tmp"
@@ -3487,6 +3493,8 @@ EOF
     fi
   fi
 fi
+
+warn_opened_by_git_exclude
 
 if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
   {

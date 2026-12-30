@@ -704,6 +704,12 @@ snapshot_user_edits() {
     return 0
   fi
   PRE_EDITED=1
+  [[ -f "$marker" ]] || return 0
+  local f users=""
+  for f in $USER_EDITED; do
+    grep -qxF -- "$(git -C "$TARGET" hash-object -- "$f" 2>/dev/null)" "$marker" || users+="$f "
+  done
+  USER_EDITED="${users:-$USER_EDITED}"
 }
 
 commit_install() {
