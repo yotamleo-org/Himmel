@@ -101,6 +101,7 @@ MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
+if [ "$*" = "api -i user" ] && [ "${GH_TOKEN:-}" = ghp_CHECKCILOSTTOKEN ]; then exit 1; fi
 if [ "$*" = "api -i user" ] && [ -n "${GH_STUB_ACCOUNTS:-}" ]; then printf '\n{"id":%s}\n' "$([ "${GH_TOKEN:-}" = ghp_CHECKCIREADTOKEN ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
@@ -2863,6 +2864,13 @@ _s9_off; unset GH_STUB_ACCOUNTS
 rm -rf "$STUBDIR/quota"
 assert_rc 0 "first read token on the main account: the run ends green"
 check_eq "first read token on the main account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCILOSTTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token of unknown account: the run ends green"
+check_eq "first read token of unknown account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
 _s9_main_watch_ok() { if [ "$(tok_count '^main pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^read pr checks .*--watch')" -eq 0 ]; then echo yes; else echo no; fi; }
 for _s9_rl in 0 not-a-number; do
     _s9_on; export GH_STUB_RL_REMAINING="$_s9_rl"
@@ -3568,5 +3576,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 372 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 372"; exit 1; fi
+if [ "$COUNT" -ne 373 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 373"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

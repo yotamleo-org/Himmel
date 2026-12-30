@@ -609,7 +609,7 @@ _export_read_token_if_usable() {
     local rem tok="${_GHR_TOK:-}"
     export -n tok
     [ -n "$tok" ] || return 0
-    if [ -n "${_GHR_TOK2:-}" ] && [ "$(_ghr_class read "$tok")" = main ]; then tok="$_GHR_TOK2"; export -n tok; fi
+    if [ -n "${_GHR_TOK2:-}" ] && [ "$(_ghr_class read "$tok")" != other ] && [ "$(_ghr_class read2 "$_GHR_TOK2")" = other ]; then tok="$_GHR_TOK2"; export -n tok; fi
     rem=$(GH_TOKEN="$tok" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 10} gh api rate_limit --jq .resources.graphql.remaining 2>/dev/null) || return 0
     case "$rem" in ''|*[!0-9]*|0) return 0 ;; esac
     export GH_TOKEN="$tok"
