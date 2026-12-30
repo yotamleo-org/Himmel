@@ -2878,6 +2878,45 @@ else
     assert_audit_has "2380-5: a broken marker warns but does not block the merge" "MERGED repo="
 fi
 
+vk_dir="$MOG_SUITE_TMP/vk"
+mkdir -p "$vk_dir/bin"
+cat >"$vk_dir/bin/ps" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+    args=) awk -v p="$4" '$1 == p { $1 = ""; $2 = ""; sub(/^ +/, ""); print }' "$VK_TABLE" ;;
+    ppid=) awk -v p="$4" '$1 == p { print $2 }' "$VK_TABLE" ;;
+esac
+EOF
+chmod +x "$vk_dir/bin/ps"
+cat >"$vk_dir/table" <<'EOF'
+600 1 claude --agent scripts/handover/merge-on-green.sh
+650 600 bash
+700 650 bash scripts/handover/test-merge-on-green.sh
+710 700 bash /x/scripts/handover/merge-on-green.sh
+720 710 bash /x/bin/gh pr merge
+EOF
+vk_bound=" && [ \"\$pid\" != \"\$MOG_SUITE_PID\" ]"
+vk_src=$(<"$MOG_VICTIM_SH")
+printf '%s\n' "${vk_src/"$vk_bound"/}" >"$vk_dir/unbounded.sh"
+vk_cmp=$(diff "$MOG_VICTIM_SH" "$vk_dir/unbounded.sh" | grep -c '^[<>]')
+[ "$vk_cmp" -gt 0 ] || fail "kill-stub bound: the unbounded mutant equals the real walk -- the mutation did not apply"
+vk_good=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID=700 MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH"); vk_good_rc=$?
+vk_bad=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID=700 MOG_VICTIM_START=720 bash "$vk_dir/unbounded.sh"); vk_bad_rc=$?
+if [ "$vk_good_rc" = 0 ] && [ "$vk_good" = 710 ]; then
+    pass
+else
+    fail "kill-stub bound: the walk must pick the merge-on-green.sh below the suite (710), got rc=$vk_good_rc '$vk_good'"
+fi
+if [ "$vk_bad_rc" != 0 ] || [ -z "$vk_bad" ]; then
+    fail "kill-stub bound: the unbounded mutant crashed or printed nothing (rc=$vk_bad_rc) -- proves nothing"
+elif [ "$vk_bad" = 600 ]; then
+    pass
+else
+    fail "kill-stub bound: the unbounded mutant picked '$vk_bad', not the agent (600) -- the seam row is not exercising the bound"
+fi
+vk_unset=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID="" MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH")
+if [ -z "$vk_unset" ]; then pass; else fail "kill-stub bound: with no suite pid the walk must pick nothing, got '$vk_unset'"; fi
+
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

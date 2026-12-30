@@ -442,6 +442,7 @@ rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
 
 MOG_ANCHOR_GIT=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" run_mog 0 "2919-d: marker unset, no GO → merged (operator path unchanged)"
 assert_audit_lacks "2919-d: no chief-go refusal" "chief-go"
+case "$(realpath "$LAST_GH_LOG")" in "$(realpath "$MOG_SUITE_TMP")"/*) ;; *) fail "2919-b/d: the gh log is outside the suite scratch" ;; esac
 if [ "$(cat "$LAST_GH_LOG")" = "$GO_B_GHLOG" ]; then pass; else fail "2919-b/d: beyond naming PR 77 in its one PR query, the gated merge's gh calls differ from the unmarked merge's"; fi
 
 HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
@@ -475,7 +476,7 @@ MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude GO_GATE_SRC="$VOICE_BROKEN_GATE" VOICE_INBO
     run_mog 0 "7735-c: control — a gate that honours the voice line merges" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
 rm -rf "$GO_ROOT"
 
-TP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-tp.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+TP_ROOT=$(mktemp -d "${TMPDIR:?}/mog-tp.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 TP_ROOT=$(cd "$TP_ROOT" && pwd)
 TP_GO="$TP_ROOT/.locks/go"
 TP_CI='[{"filename":".github/workflows/ci.yml"}]'
@@ -696,7 +697,7 @@ MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST
     tp_run 0 "3895-h4: no trust list, scp-form github.com origin names another repo → merged"
 rm -rf "$TP_ROOT"
 
-RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:?}/mog-3142-rc127-gogate.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
 head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC5_TRUNC_GOGATE"; then
     fail "RC-5 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
@@ -704,15 +705,15 @@ elif ! grep -q '^chief_worker()' "$RC5_TRUNC_GOGATE"; then
     fail "RC-5 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC5_PRE_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
-    rc5_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-pre.XXXXXX")
+    rc5_pre_mutant=$(mktemp "${TMPDIR:?}/mog-3142-rc127-pre.XXXXXX")
     cp "$SCRIPT_DIR/fixtures/red-control/merge-on-green.pre-rc127-fix.sh" "$rc5_pre_mutant" 2>/dev/null
     if [ ! -s "$rc5_pre_mutant" ]; then
         fail "RC-5 setup: could not extract the pre-round-3-fix merge-on-green.sh from head $RC5_PRE_SHA"
     else
-        rc5_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc5_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc127-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc5_go_root=$(cd "$rc5_go_root" && pwd)
         rc5_sha=0123456789abcdef0123456789abcdef01234567
-        rc5_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc5_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc127-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc5_gh="$rc5_tmp/gh.log"; : > "$rc5_gh"
         rc5_clear="$rc5_tmp/clear.log"; : > "$rc5_clear"
         rc5_audit="$rc5_tmp/audit.log"
@@ -736,11 +737,11 @@ else
         fi
         rm -rf "$rc5_tmp" "$rc5_go_root"
 
-        rc5_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc5_post_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc127-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc5_post_gh="$rc5_post_tmp/gh.log"; : > "$rc5_post_gh"
         rc5_post_clear="$rc5_post_tmp/clear.log"; : > "$rc5_post_clear"
         rc5_post_audit="$rc5_post_tmp/audit.log"
-        rc5_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc127-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc5_post_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc127-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc5_post_go_root=$(cd "$rc5_post_go_root" && pwd)
         GO_GATE_SRC="$RC5_TRUNC_GOGATE" mog_build_fixture "$rc5_post_tmp" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
         rc5_post_err="$rc5_post_tmp/stderr.log"
@@ -765,7 +766,7 @@ else
 fi
 rm -f "$RC5_TRUNC_GOGATE"
 
-RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-gogate.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:?}/mog-3142-rc67-gogate.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
 head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC67_TRUNC_GOGATE"; then
     fail "RC-6/RC-7 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
@@ -773,23 +774,23 @@ elif ! grep -q '^chief_worker()' "$RC67_TRUNC_GOGATE"; then
     fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC67_PRE_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
-    rc67_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-pre.XXXXXX")
+    rc67_pre_mutant=$(mktemp "${TMPDIR:?}/mog-3142-rc67-pre.XXXXXX")
     cp "$SCRIPT_DIR/fixtures/red-control/merge-on-green.pre-rc4-fix.sh" "$rc67_pre_mutant" 2>/dev/null
     if [ ! -s "$rc67_pre_mutant" ]; then
         fail "RC-6/RC-7 setup: could not extract the pre-round-4-fix merge-on-green.sh from head $RC67_PRE_SHA"
     else
         rc67_sha=0123456789abcdef0123456789abcdef01234567
 
-        rc6_bin=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-bin.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc6_bin=$(mktemp -d "${TMPDIR:?}/mog-3142-rc6-bin.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         cat > "$rc6_bin/go_gate" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
         chmod +x "$rc6_bin/go_gate"
 
-        rc6_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc6_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc6-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc6_go_root=$(cd "$rc6_go_root" && pwd)
-        rc6_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc6_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc6-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc6_gh="$rc6_tmp/gh.log"; : > "$rc6_gh"
         rc6_clear="$rc6_tmp/clear.log"; : > "$rc6_clear"
         rc6_audit="$rc6_tmp/audit.log"
@@ -813,9 +814,9 @@ EOF
         fi
         rm -rf "$rc6_tmp" "$rc6_go_root"
 
-        rc6_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc6_post_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc6-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc6_post_go_root=$(cd "$rc6_post_go_root" && pwd)
-        rc6_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc6-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc6_post_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc6-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc6_post_gh="$rc6_post_tmp/gh.log"; : > "$rc6_post_gh"
         rc6_post_clear="$rc6_post_tmp/clear.log"; : > "$rc6_post_clear"
         rc6_post_audit="$rc6_post_tmp/audit.log"
@@ -843,9 +844,9 @@ EOF
         go_gate() { exit 0; }
         export -f go_gate
 
-        rc7_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc7_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc7-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc7_go_root=$(cd "$rc7_go_root" && pwd)
-        rc7_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc7_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc7-fixture.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc7_gh="$rc7_tmp/gh.log"; : > "$rc7_gh"
         rc7_clear="$rc7_tmp/clear.log"; : > "$rc7_clear"
         rc7_audit="$rc7_tmp/audit.log"
@@ -869,9 +870,9 @@ EOF
         fi
         rm -rf "$rc7_tmp" "$rc7_go_root"
 
-        rc7_post_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc7_post_go_root=$(mktemp -d "${TMPDIR:?}/mog-3142-rc7-post-go.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc7_post_go_root=$(cd "$rc7_post_go_root" && pwd)
-        rc7_post_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-3142-rc7-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
+        rc7_post_tmp=$(mktemp -d "${TMPDIR:?}/mog-3142-rc7-post.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
         rc7_post_gh="$rc7_post_tmp/gh.log"; : > "$rc7_post_gh"
         rc7_post_clear="$rc7_post_tmp/clear.log"; : > "$rc7_post_clear"
         rc7_post_audit="$rc7_post_tmp/audit.log"
@@ -899,7 +900,7 @@ EOF
 fi
 rm -f "$RC67_TRUNC_GOGATE"
 
-ob_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-owe spool.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+ob_tmp=$(mktemp -d "${TMPDIR:?}/mog-owe spool.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 ob_day() { python3 -I -c 'import datetime, sys; print(datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
 ob_d2=$(ob_day 2); ob_d3=$(ob_day 3)
 ob_arrow=$'\xe2\x86\x92'
@@ -1468,45 +1469,6 @@ STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1
     run_mog 0 "S2: an unreadable declaration files no fold request and still merges" -- --jira-transition
 assert_audit_has "S2: an unreadable declaration reads fold-request=failed" "fixversion=failed fold-request=failed"
 assert_jira_log_lacks "S2: an unreadable declaration files no request" "release request"
-
-vk_dir="$MOG_SUITE_TMP/vk"
-mkdir -p "$vk_dir/bin"
-cat >"$vk_dir/bin/ps" <<'EOF'
-#!/usr/bin/env bash
-case "$2" in
-    args=) awk -v p="$4" '$1 == p { $1 = ""; $2 = ""; sub(/^ +/, ""); print }' "$VK_TABLE" ;;
-    ppid=) awk -v p="$4" '$1 == p { print $2 }' "$VK_TABLE" ;;
-esac
-EOF
-chmod +x "$vk_dir/bin/ps"
-cat >"$vk_dir/table" <<'EOF'
-600 1 claude --agent scripts/handover/merge-on-green.sh
-650 600 bash
-700 650 bash scripts/handover/test-merge-on-green.sh
-710 700 bash /x/scripts/handover/merge-on-green.sh
-720 710 bash /x/bin/gh pr merge
-EOF
-vk_bound=" && [ \"\$pid\" != \"\$MOG_SUITE_PID\" ]"
-vk_src=$(<"$MOG_VICTIM_SH")
-printf '%s\n' "${vk_src/"$vk_bound"/}" >"$vk_dir/unbounded.sh"
-vk_cmp=$(diff "$MOG_VICTIM_SH" "$vk_dir/unbounded.sh" | grep -c '^[<>]')
-[ "$vk_cmp" -gt 0 ] || fail "kill-stub bound: the unbounded mutant equals the real walk -- the mutation did not apply"
-vk_good=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID=700 MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH"); vk_good_rc=$?
-vk_bad=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID=700 MOG_VICTIM_START=720 bash "$vk_dir/unbounded.sh"); vk_bad_rc=$?
-if [ "$vk_good_rc" = 0 ] && [ "$vk_good" = 710 ]; then
-    pass
-else
-    fail "kill-stub bound: the walk must pick the merge-on-green.sh below the suite (710), got rc=$vk_good_rc '$vk_good'"
-fi
-if [ "$vk_bad_rc" != 0 ] || [ -z "$vk_bad" ]; then
-    fail "kill-stub bound: the unbounded mutant crashed or printed nothing (rc=$vk_bad_rc) -- proves nothing"
-elif [ "$vk_bad" = 600 ]; then
-    pass
-else
-    fail "kill-stub bound: the unbounded mutant picked '$vk_bad', not the agent (600) -- the seam row is not exercising the bound"
-fi
-vk_unset=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID="" MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH")
-if [ -z "$vk_unset" ]; then pass; else fail "kill-stub bound: with no suite pid the walk must pick nothing, got '$vk_unset'"; fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"
