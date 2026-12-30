@@ -285,27 +285,30 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (bucket === "done") return gone && !f.git?.get(key)?.length ? { state: "letgo", why: plain(letGo() ?? "") } : { state: "main" };
     const said = new Set<OrderState>([...(rows.length ? [v.state] : []), ...pieces.map((p) => p.state)]);
     const open = prsOf.get(key) ?? [], live = sessions.get(key) ?? [], building = live.some((s) => s.kind === "build");
-    const waiting = rows.find((r) => r.state === "waiting"), waitFor = waiting ? plain(waitWords(waiting)) : "";
+    // The wait of the open rest, in the list's words: a row that waits first, then any row still open.
+    const written = [...rows.filter((r) => r.state === "waiting"), ...rows.filter((r) => LIVE.includes(r.state) && r.state !== "waiting")].map(waitWords).find(Boolean);
+    const waitFor = plain(written ?? "") || pieces.find((p) => p.waits)?.waits || "", why = waitFor ? { why: waitFor } : {};
     const onMain = !!f.git?.get(key)?.length || said.has("main");
     const rest = open.length > 0 || building || said.has("part") || said.has("working") || said.has("waits") || !!openChildren.get(key) || !!db?.openSubtasks.get(key) || !!db?.partial.has(key)
       || rows.some((r) => LIVE.includes(r.state)) || (pieces.length > 1 && pieces.some((p) => p.state === "nobody"));
-    const partly = { state: "part" as const, ...(waitFor ? { why: waitFor } : {}) };
+    const partly = { state: "part" as const, ...why };
     if (onMain) return rest ? partly : { state: "main" };
-    if (open.length) return { state: "review" };
+    if (open.length) return { state: "review", ...why };
     if (said.size === 1 && said.has("letgo")) return { state: "letgo", why: plain(letGo() ?? "") };
     if (said.has("part")) return partly;
-    if (building || said.has("working")) return { state: "working" };
-    if (said.has("waits")) return { state: "waits", why: waitFor || pieces.find((p) => p.waits)?.waits || "nothing is named" };
+    if (building || said.has("working")) return { state: "working", ...why };
+    if (said.has("waits")) return { state: "waits", why: waitFor || "nothing is named" };
     if (i) {
       const blockers = i.blockedBy.filter(isOpenKey), holds = holdsOf.get(key) ?? [];
       const step = stepOf(i, { prs: [], sessions: live, openBlockers: blockers, held: holds.length > 0 });
-      if (/^(review|checks|go)\//.test(step)) return { state: "review" };
-      if (step.startsWith("agent/")) return { state: "working" };
+      if (/^(review|checks|go)\//.test(step)) return { state: "review", ...why };
+      if (step.startsWith("agent/")) return { state: "working", ...why };
       if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds).replace(/^Waiting for /, "") };
     }
-    // A piece of dropped work carries its own record of nobody having it.
-    if (said.has("nobody") && (i || pieces.length)) return { state: "nobody" };
-    const unread = (["jira", "db", "git", "github", "t3"] as const).find((id) => f.sources[id].state !== "ok");
+    // A record that nobody has it stands, unless a source that could show otherwise failed. A source this computer does not have hides nothing.
+    const ids = ["jira", "db", "git", "github", "t3"] as const, failed = ids.find((id) => ["error", "reading"].includes(f.sources[id].state));
+    if (!work?.failed?.ledger && !failed && said.has("nobody") && (i || pieces.length)) return { state: "nobody", ...why };
+    const unread = failed ?? ids.find((id) => f.sources[id].state !== "ok");
     const lost = work?.failed?.ledger ? "the list of open work" : unread ? SOURCE_NAMES[unread] : "";
     return { state: "unknown", ...(lost ? { why: `${lost} could not be read` } : {}) };
   };

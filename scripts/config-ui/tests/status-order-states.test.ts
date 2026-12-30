@@ -88,3 +88,14 @@ test("14220: a ticket the Jira copy does not hold has the same state on its line
   };
   expect([both(["PROJ-1"]), both([])]).toEqual([["main", "main"], ["nobody", "nobody"]]);
 });
+
+test("14220: a row that is still open names what it waits for, on a part and on nobody", () => {
+  const rows = [work("a", "open", "PROJ-1", { main: "part", waits: "a judge" }), work("b", "open", "PROJ-2", { waits: "a change to merge" })];
+  expect(shown(build(["PROJ-1", "PROJ-2"], { issues: [issue(1), issue(2)], rows }))).toEqual([["part", "0/1", "a judge"], ["nobody", "0/1", "a change to merge"]]);
+});
+
+test("14220: nobody is not said while a source that could show otherwise failed", () => {
+  const rows = [work("a", "open", "PROJ-1", { who: "" })];
+  expect(shown(build(["PROJ-1"], { issues: [issue(1)], rows, unread: ["t3"] }))).toEqual([["unknown", "0/1", "the live sessions could not be read"]]);
+  expect(shown(build(["PROJ-1"], { issues: [issue(1)], rows }))).toEqual([["nobody", "0/1", ""]]);
+});
