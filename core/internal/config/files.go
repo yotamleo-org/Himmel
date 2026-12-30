@@ -41,8 +41,13 @@ func operatorConfig(path string) (map[string]any, error) {
 		return nil, err
 	}
 	m, ok := doc.(map[string]any)
-	if !ok || (m["policy"] != nil && !isRecord(m["policy"])) {
+	if !ok {
 		return nil, errors.New("invalid policy")
+	}
+	for _, v := range []any{m["policy"], member(m["policy"], "guards"), member(m["policy"], "workflowGuards")} {
+		if v != nil && !isRecord(v) {
+			return nil, errors.New("invalid policy")
+		}
 	}
 	return m, nil
 }

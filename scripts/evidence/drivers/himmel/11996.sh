@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an rtk rewrite with no permissionDecision is suppressed, so the original command meets the permission rules, and a decided one is forwarded
 # verify: fix
-# mutate: scripts/hooks/rtk-hook-guard.sh:57
+# mutate: scripts/hooks/rtk-hook-guard.sh::grep -Eq '"permissionDecision"[[:space:]]*:' <<< "$out" || return 0
 set -u
 # not-shown: the auto-mode batch behaviour of a live model session (https://code.claude.com/docs/en/hooks); rtk is stubbed
 

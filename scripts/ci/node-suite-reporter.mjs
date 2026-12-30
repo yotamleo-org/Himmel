@@ -8,14 +8,13 @@
 //        --test-reporter-destination=<file> \
 //        --test-reporter=spec --test-reporter-destination=stdout <globs>
 
-import { resolve } from 'node:path';
+import { writeSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 
-function line(event) {
-  if (!event || (event.type !== 'test:pass' && event.type !== 'test:fail')) return '';
+function line(event, entryFile) {
   const d = event.data;
-  if (!d || typeof d.file !== 'string') return '';
   return JSON.stringify({
-    file: d.file,
+    file: entryFile ?? d.file,
     name: typeof d.name === 'string' ? d.name : '',
     nesting: Number.isInteger(d.nesting) ? d.nesting : 0,
     fail: event.type === 'test:fail',
@@ -25,25 +24,62 @@ function line(event) {
   }) + '\n';
 }
 
+function commandData(text) {
+  return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+}
+
+function writeNow(text) {
+  const idle = new Int32Array(new SharedArrayBuffer(4));
+  let left = Buffer.from(text);
+  while (left.length > 0) {
+    try {
+      left = left.subarray(writeSync(1, left));
+    } catch (error) {
+      if (error.code !== 'EAGAIN') throw error;
+      Atomics.wait(idle, 0, 0, 10);
+    }
+  }
+}
+
 export default async function* nodeSuiteReporter(source) {
   const started = new Set();
   const finished = new Set();
+  const pending = [];
   for await (const event of source) {
-    const out = line(event);
-    if (out) yield out;
     const d = event?.data;
     if (typeof d?.file !== 'string') continue;
     const file = resolve(d.file);
-    if (event.type === 'test:summary') finished.add(file);
+    if (event.type === 'test:pass' || event.type === 'test:fail') {
+      if (typeof d.entryFile === 'string') yield line(event, d.entryFile);
+      else pending.push(event);
+    }
+    if (event.type === 'test:summary') {
+      finished.add(file);
+      const legacyResults = d.counts && !d.entryFile ? d.counts.tests + d.counts.suites : 0;
+      const firstInFile = pending.length - legacyResults;
+      for (const [i, result] of pending.entries()) {
+        yield line(result, firstInFile >= 0 && i >= firstInFile ? file : undefined);
+      }
+      pending.length = 0;
+    }
     if (event.type === 'test:enqueue' && d.nesting === 0 && resolve(d.name) === file) started.add(file);
   }
+  for (const result of pending) yield line(result);
+  const refused = [];
   if (started.size === 0) {
     process.exitCode = 1;
     console.error('node-suite-reporter: no test file reported its start');
+    refused.push('no test file reported its start');
   }
   for (const file of started) {
     if (finished.has(file)) continue;
     process.exitCode = 1;
     console.error(`node-suite-reporter: ${file} did not report the end of its run`);
+    refused.push(`${relative(process.cwd(), file)} did not report the end of its run: it ran no node:test test, or its process ended early`);
+  }
+  if (refused.length > 0 && process.env.GITHUB_ACTIONS === 'true') {
+    process.once('exit', () => {
+      for (const why of refused) writeNow(`::error title=node-suite-reporter::${commandData(why)}\n`);
+    });
   }
 }

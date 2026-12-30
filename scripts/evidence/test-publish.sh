@@ -94,9 +94,10 @@ cat > "$FX/$DRV" <<'SH'
 # evidence: the fixture claim
 # not-shown: the fixture path
 # size: 160x45
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: the thing is missing"; exit 1; fi
+if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: the thing is missing"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"
 SH
+printf 'head\n' > "$FX/head-marker"
 fg add -A && fg commit -q -m driver
 HEAD40="$(fg rev-parse HEAD)"
 HEAD12="${HEAD40:0:12}"
