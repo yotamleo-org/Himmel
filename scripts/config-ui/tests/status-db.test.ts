@@ -140,6 +140,19 @@ test("a database that is switched off says so, and a missing one is an error the
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
 });
 
+test("the goal, the lines and each write that moved one come from the same read", () => {
+  const f = readDbFacts(seed({ work: true, top: true }).env), last = f.orderLog.at(-1)!;
+  expect(f.rows.filter((r) => r.type === "heading").map((r) => r.body.text)).toEqual(["Get the calendar onto everybody's phone"]);
+  expect(f.rows.filter((r) => r.type === "line").map((r) => r.state).sort()).toEqual(["behind", "behind", "front", "front", "front", "front", "parked"]);
+  expect([last.why, last.changes.length, last.changes[0].after.rank]).toEqual(["phones first", 4, 1]);
+  expect(readDbFacts(seed({ work: true }).env).orderLog).toEqual([]);
+});
+
+test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
+  expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
+  expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
+});
+
 test("a database path outside the scratch root is refused through env too", () => {
   const s = seed(), other = seed();
   expect(readDbFacts(s.env).tickets).toHaveLength(7);

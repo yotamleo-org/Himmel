@@ -285,10 +285,10 @@ function cmdImport([, op, file, flag, ...extra]) {
   return incomplete ? 1 : 0;
 }
 
-const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line|heading <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line', 'heading'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
@@ -309,7 +309,7 @@ function cmdRow([, op, json, ...rest]) {
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : op === 'heading' ? D.writeHeading(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
     if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();

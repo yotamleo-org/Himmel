@@ -420,8 +420,8 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
 });
 
-test("13085: a row with no ticket stays in its place with its title and no state word", async () => {
-  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", undefined], ["Loading is slow", "being built"]]);
+test("13085: a row with no ticket stays in its place with its title, its state not known", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", "not known"], ["Loading is slow", "being built"]]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
@@ -431,15 +431,19 @@ test("13085: the order of work is the record's overlay, in its order, each row w
   ] });
 });
 
-test("13085: a row says nothing when the page knows no reason for it to wait", async () => {
+test("14220: a row says 'not known' when the page knows no reason for it to wait", async () => {
   const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
-  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys })));
+  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys, state: "not known" })));
 });
 
-test("13085: a blocked row says nothing when the sessions or the database cannot be read", async () => {
+test("14220: a blocked row is 'not known' when the sessions or the database cannot be read", async () => {
   for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
-    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
+    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"], state: "not known" }]);
   }
+});
+
+test("14220: a row with one ticket on main and a silent one says part on main, and counts them", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-1", "PROJ-7"]]])).rows).toStrictEqual([{ title: "Counting is wrong", keys: ["PROJ-1", "PROJ-7"], state: "part on main", onMain: "1 of 2 on main" }]);
 });
 
 test("the step times are served from the station's state folder, and only there", async () => {

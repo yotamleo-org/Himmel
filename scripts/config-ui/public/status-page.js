@@ -4,7 +4,7 @@ import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
-import { nowView, totalLine, writtenLine } from "./status-now.js";
+import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
@@ -164,7 +164,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);
@@ -186,7 +186,7 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
     }
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());

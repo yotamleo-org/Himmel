@@ -109,7 +109,7 @@ test("a step row with actor proof is an owed proof, as close-facts.sh says", () 
 
 const HEAD = "a".repeat(40), OLD = "b".repeat(40);
 const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
-const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], signed: [], parked: [], gone: [], ...x });
+const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], orderLog: [], signed: [], parked: [], gone: [], ...x });
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
 const read = (rows: { key: string; branch?: string }[] = [], unread = false) => ({ rows, unread });
@@ -367,4 +367,11 @@ test("pending questions keep their reading mark even when an imported operator l
   const rows = [{ id: "list:needs", type: "list", state: "open", owner: null, changed: "2026-01-15T11:55:00Z", body: { text: "needs", written: "2026-01-15T11:55:00Z" } }];
   const f = world([{ k: 1 }], { db: db({ rows }), outsideReading: true, questions: null, specsRead: false });
   expect(build(f).model.owed.reading).toEqual(["questions"]);
+});
+
+test("14220: a line says its state and what it waits for, and a ticket named only in its sentence changes neither", () => {
+  const line = (id: string, rank: number, body: Record<string, unknown>) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, ...body } });
+  const rows = [line("a", 1, { runs: "merged:PROJ-9", sentence: "Begins after PROJ-2." }), line("b", 2, { sentence: "BEING BUILT: half done", runs: "now" }), line("c", 3, { sentence: "PROJ-1 is done." })];
+  const got = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model.order!.rows.map((r) => [r.title, r.state, r.wait]);
+  expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
 });
