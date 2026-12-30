@@ -797,7 +797,7 @@ for mode38 in keep purge retry unmarked; do
     prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
       --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
     prov_end ok >/dev/null )
-  [ "$mode38" = unmarked ] || : > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
+  [ "$mode38" = unmarked ] || echo himmel > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
   [ "$mode38" != retry ] || rm -f "$GLOBAL38"
   flag38="--purge-state"; [ "$mode38" != keep ] || flag38=""
   run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null
@@ -807,7 +807,8 @@ for mode38 in keep purge retry unmarked; do
   elif [ "$mode38" != keep ]; then
     check "RED38: the user's qmd is back at the global path" "$(cat "$GLOBAL38/marker.txt" 2>/dev/null)" "the users own"
     check "RED38: it is a folder again, not himmel's link" "$([ -L "$GLOBAL38" ] && echo link || echo folder)" "folder"
-    check "RED38: nothing is left under the backup name" "$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"
+    check "RED38: the marker install wrote is gone" "$([ -e "$GLOBAL38/.himmel-moved-aside" ] && echo yes || echo no)" "no"
+    check "RED38: nothing is left under the backup name""$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"
   else
     check "RED38: without --purge-state the copy stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
     check "RED38: without --purge-state the link stays" "$(readlink "$GLOBAL38")" "$CASE_QMD_FORK_DIR"
