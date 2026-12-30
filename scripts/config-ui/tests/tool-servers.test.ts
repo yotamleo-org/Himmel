@@ -14,9 +14,10 @@ afterEach(() => {
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const json = (file: string, v: unknown) => put(file, JSON.stringify(v));
 const HELLO = JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} });
+const EVENTS = "event: endpoint\ndata: /messages\n\n";
 const serve = (status: number, body = HELLO) => {
   const seen: Request[] = [];
-  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { seen.push(req); return new Response(`${body}SECRET-BODY`, { status }); } });
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { seen.push(req); return new Response(body, { status }); } });
   servers.push(s);
   return { url: `http://127.0.0.1:${s.port}/SECRET-PATH?key=SECRET-QUERY`, seen };
 };
@@ -33,7 +34,7 @@ function station() {
     local: { command: "there", args: ["SECRET-ARG"], env: { SECRET_NAME: "SECRET-ENV" } },
     gone: { command: "/nonexistent/SECRET-CMD" },
     quiet: { url: "http://127.0.0.1:1/SECRET-QUIET" },
-  }, projects: { [repo]: { disabledMcpServers: ["quiet"] } } });
+  }, projects: { [repo]: { disabledMcpServers: ["quiet"], hasTrustDialogAccepted: true } } });
   json(join(repo, ".mcp.json"), { mcpServers: { shared: { command: "there" }, declined: { url: up.url }, pending: { url: up.url } } });
   json(join(repo, ".claude", "settings.json"), { enabledMcpjsonServers: ["shared"], disabledMcpjsonServers: ["declined"] });
   put(join(home, ".codex", "config.toml"), [
@@ -120,6 +121,48 @@ test("Codex reads a project's settings only when it trusts the project, and they
   expect(no.both.agents.find((a) => a.agent === "Codex")?.on).toBe(true);
   expect(no.mine.answers).toEqual({ state: "off", reason: "not loaded: Codex does not trust the project" });
   expect(no["kit-srv"]).toBeUndefined();
+});
+
+test("only a real reply to the question counts, and a stream server and a plain one are asked apart", async () => {
+  const { env, home } = station();
+  const half = serve(200, '{"jsonrpc":"2.0"}'), sorry = serve(200, '{"jsonrpc":"2.0","id":1,"error":{"code":1}}'), events = serve(200, EVENTS);
+  json(join(home, ".gemini", "antigravity", "mcp_config.json"), { mcpServers: {
+    half: { serverUrl: half.url }, sorry: { serverUrl: sorry.url }, both: { serverUrl: events.url } } });
+  json(join(home, ".claude.json"), { mcpServers: { both: { type: "sse", url: events.url } } });
+  const { row } = await rows(env);
+  expect(row.half.answers.state).toBe("no");
+  expect(row.sorry.answers).toEqual({ state: "no", reason: "it answers with an error" });
+  expect(events.seen.map((r) => r.method).sort()).toEqual(["GET", "POST"]);
+  expect(row.both.answers.state).toBe("no");
+});
+
+test("Claude Code loads a project's servers only when it trusts the project, and its local answer wins", async () => {
+  const { env, home, repo } = station();
+  json(join(home, ".claude", "settings.json"), { enableAllProjectMcpServers: true });
+  json(join(home, ".claude.json"), {});
+  expect((await rows(env)).row.pending.answers).toEqual({ state: "off", reason: "not loaded: Claude Code does not trust the project" });
+  json(join(home, ".claude.json"), { projects: { [dirname(repo)]: { hasTrustDialogAccepted: true } } });
+  expect((await rows(env)).row.pending.agents[0].on).toBe(true);
+  json(join(repo, ".claude", "settings.local.json"), { enableAllProjectMcpServers: false });
+  expect((await rows(env)).row.pending.answers).toEqual({ state: "off", reason: "not loaded: waiting for approval" });
+});
+
+test("a later request follows the settings as they are, without a rescan", async () => {
+  const { env, home, up } = station();
+  const { answeredInventory } = await import("../tool-inventory");
+  await answeredInventory(env, 0, true);
+  json(join(home, ".claude.json"), { mcpServers: {} });
+  const before = up.seen.length;
+  const inv = await answeredInventory(env, 0);
+  expect(inv.servers.find((s) => s.name === "web")?.agents.map((a) => a.agent)).toEqual(["Codex"]);
+  expect(up.seen.length).toBe(before);
+});
+
+test("a project's plugin settings add to the user's, they do not replace them", async () => {
+  const { env, home, repo } = station();
+  put(join(home, ".codex", "config.toml"), `[plugins."kit@mk".mcp_servers.kit-srv]\nenabled = false\n[projects."${repo}"]\ntrust_level = "trusted"\n`);
+  put(join(repo, ".codex", "config.toml"), `[plugins."kit@mk".mcp_servers.other]\nenabled = false\n`);
+  expect((await rows(env)).row["kit-srv"].agents[0].on).toBe(false);
 });
 
 test("an address nothing listens on reads cannot connect", async () => {

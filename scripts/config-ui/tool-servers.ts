@@ -35,6 +35,12 @@ function newest(dir: string): string | null {
   } catch { return null; }
 }
 
+function merged(a: unknown, b: unknown): Record<string, any> {
+  const out: Record<string, any> = { ...(isObj(a) ? a : {}) };
+  for (const [k, v] of Object.entries(isObj(b) ? b : {})) out[k] = isObj(v) && isObj(out[k]) ? merged(out[k], v) : v;
+  return out;
+}
+
 export function pluginServers(dir: string, kind: ".claude-plugin" | ".codex-plugin"): { servers: Map<string, unknown>; bad: boolean } {
   const servers = new Map<string, unknown>();
   const take = (map: unknown) => { for (const [k, s] of named(map)) if (isObj(s) && !servers.has(k)) servers.set(k, s); };
@@ -53,7 +59,6 @@ export function codexAndAntigravity(env: Env, home: string, repo: string): { ent
   const codexHome = env.CODEX_HOME || join(home, ".codex");
   const own = toml(join(codexHome, "config.toml")), project = toml(join(repo, ".codex", "config.toml"));
   const trusted = isObj(own.v?.projects) && isObj(own.v.projects[repo]) && own.v.projects[repo].trust_level === "trusted";
-  const merged = (a: unknown, b: unknown) => ({ ...(isObj(a) ? a : {}), ...(isObj(b) ? b : {}) }) as Record<string, any>;
   const user = new Map(named(own.v?.mcp_servers)), local = new Map(named(project.v?.mcp_servers));
   for (const name of new Set([...user.keys(), ...local.keys()])) {
     const spec = merged(user.get(name), trusted ? local.get(name) : undefined);
@@ -117,18 +122,27 @@ function bare(url: string): string | null {
   } catch { return null; }
 }
 
-async function speaks(r: Response): Promise<boolean> {
+function reply(text: string): "result" | "error" | null {
+  for (const part of [text, ...text.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5))]) {
+    try {
+      const m = JSON.parse(part);
+      if (isObj(m) && m.jsonrpc === "2.0" && m.id === 1) return isObj(m.result) ? "result" : isObj(m.error) ? "error" : null;
+    } catch {}
+  }
+  return null;
+}
+
+async function read(r: Response, enough: (seen: string) => boolean): Promise<string> {
   const reader = r.body?.getReader();
-  if (!reader) return false;
-  const text = new TextDecoder(), reply = /"jsonrpc"\s*:/;
+  const text = new TextDecoder();
   let seen = "";
-  while (seen.length < 65536 && !reply.test(seen)) {
+  while (reader && seen.length < 65536 && !enough(seen)) {
     const { done, value } = await reader.read();
     if (done) break;
     seen += text.decode(value, { stream: true });
   }
-  reader.cancel().catch(() => {});
-  return reply.test(seen);
+  reader?.cancel().catch(() => {});
+  return seen;
 }
 
 function programFound(command: string, env: Env): boolean {
@@ -145,11 +159,14 @@ async function ask(spec: unknown, env: Env): Promise<Answer> {
     const stream = s.type === "sse";
     try {
       const r = await fetch(to, { method: stream ? "GET" : "POST", redirect: "manual", signal: AbortSignal.timeout(WAIT_MS), headers: { "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json, text/event-stream" }, ...(stream ? {} : { body: HELLO }) });
-      if (r.ok && (stream ? (r.headers.get("content-type") ?? "").startsWith("text/event-stream") : await speaks(r))) {
-        if (stream) r.body?.cancel().catch(() => {});
-        return { state: "yes" };
-      }
-      r.body?.cancel().catch(() => {});
+      if (r.ok && stream) {
+        const opens = /^event:\s*endpoint\s*$/m;
+        if (opens.test(await read(r, (seen) => opens.test(seen)))) return { state: "yes" };
+      } else if (r.ok) {
+        const got = reply(await read(r, (seen) => reply(seen) !== null));
+        if (got === "result") return { state: "yes" };
+        if (got === "error") return { state: "no", reason: "it answers with an error" };
+      } else r.body?.cancel().catch(() => {});
       if (r.status === 401 || r.status === 403) return { state: "yes", reason: "it asks for a sign-in, which this check does not send" };
       if (r.status === 404) return { state: "no", reason: "nothing at its address (HTTP 404)" };
       if (r.status >= 500) return { state: "no", reason: `server error (HTTP ${r.status})` };
@@ -176,7 +193,7 @@ export async function answerServers(rows: ServerRow[], entries: Entry[], env: En
     for (const e of entries) {
       if (e.name !== row.name || !e.on) continue;
       const s = isObj(e.spec) ? e.spec : {};
-      const key = JSON.stringify([s.url, s.serverUrl, s.httpUrl, s.command]);
+      const key = JSON.stringify([s.url, s.serverUrl, s.httpUrl, s.command, s.type === "sse"]);
       const t = targets.get(key) ?? { spec: e.spec, agents: new Set<Agent>() };
       t.agents.add(e.agent);
       targets.set(key, t);

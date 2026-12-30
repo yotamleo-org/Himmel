@@ -7,7 +7,7 @@
 // on server with an address whether it answers, sending no credential; it starts no server.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { answerServers, codexAndAntigravity, pluginServers, serverRows, type Entry, type ServerRow } from "./tool-servers";
 
 type Env = Record<string, string | undefined>;
@@ -168,10 +168,17 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   for (const k of projectServers) note(k, "mcp-project");
   const projectOff = new Set<unknown>([here, ...Object.values(settings).map((s) => s.v)].flatMap((v) => (isObj(v) && Array.isArray(v.disabledMcpjsonServers) ? v.disabledMcpjsonServers : [])));
   const approvals = [here, ...Object.values(settings).map((s) => s.v)].filter(isObj);
-  const approved = (k: string) => approvals.some((v) => v.enableAllProjectMcpServers === true || (Array.isArray(v.enabledMcpjsonServers) && v.enabledMcpjsonServers.includes(k)));
+  const all = [settings.local, settings.project, settings.user].map((s) => s.v).concat(here).find((v) => isObj(v) && typeof v.enableAllProjectMcpServers === "boolean")?.enableAllProjectMcpServers === true;
+  const approved = (k: string) => all || approvals.some((v) => Array.isArray(v.enabledMcpjsonServers) && v.enabledMcpjsonServers.includes(k));
+  const projects = user.state === "ok" && isObj(user.v.projects) ? user.v.projects : {};
+  let trusted = false;
+  for (let dir = repo; !trusted; dir = dirname(dir)) {
+    trusted = isObj(projects[dir]) && projects[dir].hasTrustDialogAccepted === true;
+    if (dir === dirname(dir)) break;
+  }
   for (const k of projectServers) {
-    const off = projectOff.has(k) || disabled.has(k), waiting = !off && !approved(k);
-    entries.push({ name: k, agent: "Claude Code", from: "project", on: !off && !waiting, spec: specOf(project.v, k), ...(waiting ? { why: "not loaded: waiting for approval" } : {}) });
+    const off = projectOff.has(k) || disabled.has(k), waiting = off ? null : !trusted ? "not loaded: Claude Code does not trust the project" : approved(k) ? null : "not loaded: waiting for approval";
+    entries.push({ name: k, agent: "Claude Code", from: "project", on: !off && !waiting, spec: specOf(project.v, k), ...(waiting ? { why: waiting } : {}) });
   }
   source("mcp-project", "$HIMMEL_REPO/.mcp.json", project.state, { servers: projectServers.length });
   for (const k of pluginMcp.keys()) note(k, "mcp-plugins");
@@ -230,5 +237,6 @@ export function readToolInventory(env: Env, now: number, rescan = false): Invent
 
 export async function answeredInventory(env: Env, now: number, rescan = false): Promise<Inventory> {
   const inv = readToolInventory(env, now, rescan);
-  return { ...inv, servers: await answerServers(inv.servers, asked.get(inv) ?? [], env, env.HOME || homedir()) };
+  const live = scanToolInventory(env, now, { clis: false });
+  return { ...inv, servers: await answerServers(live.servers, asked.get(live) ?? [], env, env.HOME || homedir()) };
 }
