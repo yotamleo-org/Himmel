@@ -62,8 +62,9 @@ printf '%s\n' '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope"
   > "$HIMMELCTL_CACHE_DIR/install-profile.json"
 
 out=$(status_from "$repo_root") || fail "a: status failed: $out"
-[ "$(rows "$out" '[.items[] | select(.project == null)] | length')" -gt 0 ] || fail "a: with no recorded install nothing was looked at: $out"
-ok "a: no recorded install, the clone is judged as before"
+jq -e 'any(.items[]; .id == "qmd-binary") and all(.items[]; .id != "pre-commit-hooks" and .id != "wiring-pretooluse")' <<< "$out" >/dev/null \
+  || fail "a: the clone was treated as a project: $out"
+ok "a: no recorded project, only station tools are checked"
 
 s1="$work/s1"
 mkdir -p "$s1" || fail "cannot create $s1"
@@ -89,6 +90,12 @@ rm -f "$s1/.git/hooks/pre-commit" || fail "c: cannot remove the hook"
 out=$(status_from "$repo_root") || fail "c: status failed: $out"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" != green ] || fail "c: a removed hook still reads green: $out"
 ok "c: a broken item of a recorded install is reported"
+
+touch "$s1/.pre-commit-config.yaml" || fail "cannot stage project config"
+out=$(cd "$repo_root" && node "$wizard" status --items pre-commit --json) || fail "pre-commit status failed"
+jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "pre-commit" and .desired)] | length == 1' <<< "$out" >/dev/null \
+  || fail "project dependency missing: $out"
+rm "$s1/.pre-commit-config.yaml" || fail "cannot clear project config"
 
 out=$(status_from "$s1") || fail "d: status failed: $out"
 bad=$(rows "$out" '[.items[] | select((.id == "jira-cli-dist-build" or (.id | startswith("qmd"))) and (.severity == "red" or .severity == "degraded")) | .id] | join(" ")')

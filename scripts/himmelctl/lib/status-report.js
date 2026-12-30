@@ -97,7 +97,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   const state = passedState || stateLib.load();
   const targetKey = scope === 'user' ? 'user' : path.resolve(targetPath);
   const scopedAnswers = Object.assign({}, answers, { scope });
-  const target = state.targets[targetKey] || stateLib.deriveTarget(manifest, scopedAnswers);
+  const target = state.targets[targetKey] || stateLib.deriveTarget(manifest, scopedAnswers, targetPath);
 
   let configDoc = null;
   let configLoadError = null;
@@ -127,7 +127,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     const persistedDesired = Boolean(entry && entry.enabled);
     const cfgDesired = configDesiredOverride(item.id, configDoc);
     const recordedOverlay = !passedState && !persistedDesired && !cfgDesired
-      && stateLib.recordedDesired(target, entry, item, scopedAnswers);
+      && stateLib.recordedDesired(target, entry, item, scopedAnswers, targetPath);
     const desired = persistedDesired || cfgDesired || recordedOverlay;
     if (!desired) {
       results.push({
@@ -301,12 +301,20 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
 
 function installedProjectsReport({ manifest, answers, itemIds, projects }) {
   probesLib.setLegacyUserSettings(false);
+  const state = stateLib.load();
   const station = Object.keys(OPT_IN_ITEM_FLAGS).filter((id) => !itemIds || itemIds.includes(id));
-  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station });
+  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station, state: { targets: {} } });
   report.gone = [];
   for (const project of projects) {
     if (!fs.existsSync(project.path)) { report.gone.push(project.path); continue; }
-    const ids = project.items.filter((id) => !itemIds || itemIds.includes(id));
+    const expected = new Set(project.items);
+    if (expected.has('wiring-pretooluse')) expected.add('guardrail-scope');
+    if (fs.existsSync(path.join(project.path, '.pre-commit-config.yaml'))) expected.add('pre-commit');
+    const target = state.targets[project.path];
+    for (const [id, entry] of Object.entries(target?.items || {})) {
+      if (entry.enabled) expected.add(id);
+    }
+    const ids = [...expected].filter((id) => !OPT_IN_ITEM_FLAGS[id] && (!itemIds || itemIds.includes(id)));
     const one = statusReport({ manifest, scope: 'project', targetPath: project.path, answers, itemIds: ids });
     report.items.push(...one.items.map((row) => Object.assign(row, { project: project.path })));
     for (const key of Object.keys(report.summary)) report.summary[key] += one.summary[key];

@@ -1655,11 +1655,9 @@ do_core() {
 }
 
 given_items_from_files() {
-  local settings="$TARGET/.claude/settings.json"
   [[ $DRY_RUN -eq 1 ]] && return 0
-  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 && -s "$settings" ]]; then
-    jq -e '(.enabledPlugins // {}) | length > 0' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(claude-plugins-pluginSet)
-    jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(himmel-ops-plugin)
+  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]]; then
+    GIVEN_ITEMS+=(claude-plugins-pluginSet himmel-ops-plugin)
   fi
   local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
   if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then

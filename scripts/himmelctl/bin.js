@@ -3948,10 +3948,11 @@ async function cmdStatus(args) {
 
   const here = path.resolve(process.cwd());
   const givenHere = stateLib.listTargets({ forDir: here }).length > 0;
-  const installs = scope === 'project' && !cachedAnswers.devOverlay && !givenHere
-    && projectTargetIsHimmelCheckout() && !stateLib.load().targets[here] ? stateLib.listTargets() : [];
+  const fromClone = scope === 'project' && !cachedAnswers.devOverlay && !givenHere && projectTargetIsHimmelCheckout();
+  const installs = fromClone ? stateLib.listTargets() : [];
+  const emptyClone = fromClone && !args.items && !stateLib.load().targets[here] && !existingUserScope();
 
-  const report = installs.length > 0
+  const report = installs.length > 0 || emptyClone
     ? statusReportLib.installedProjectsReport({ manifest, answers: cachedAnswers, itemIds: args.items, projects: installs })
     : statusReportLib.statusReport({ manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items });
   report.givenScope = givenHere;
@@ -4023,6 +4024,10 @@ function recordGivenProject(dir) {
   for (const id of GIVEN_ITEM_IDS) {
     const item = manifest.items.find((i) => i.id === id);
     if (!item) continue;
+    if (item.install?.type === 'plugins' && which('claude')) {
+      items.push(id);
+      continue;
+    }
     try {
       const probe = probesLib.runProbe(item, { repoRoot: repoRoot(), targetPath: dir, scope: 'project', env: process.env, scopeFileOnly: true });
       if (probe.actual !== 'absent') items.push(id);
