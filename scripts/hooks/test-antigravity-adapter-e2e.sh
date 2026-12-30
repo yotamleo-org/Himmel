@@ -2081,8 +2081,8 @@ FAKE_TOKEN="ghp_$(printf 'a%.0s' {1..36})"
 assert_deny "a token-shaped search query is refused" "block-token-shaped-web-query" \
     "$(make_pre search_web "$(jq -cn --arg q "what is $FAKE_TOKEN" '{query:$q}')")"
 assert_pass "control: an ordinary search query passes" "$(make_pre search_web '{"query":"ghp token prefix"}')"
-assert_deny "a sleepless busy loop is refused" "busy-loop guard" "$(cmd_pre 'while true; do :; done')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
-assert_pass "control: a loop that sleeps passes" "$(cmd_pre 'while true; do sleep 1; done')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
+assert_deny "a command that loads the machine is refused" "busy-loop guard" "$(cmd_pre 'yes > /dev/null')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
+assert_pass "control: output cut off after three lines passes" "$(cmd_pre 'yes | head -n 3')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
 
 RT_NONCE="R-5e6f7a8b"
 rt_args() { jq -cn --arg t "$1" '{task:$t,role:"design",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }

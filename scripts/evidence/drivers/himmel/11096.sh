@@ -103,10 +103,10 @@ antigravity() {
     good="$(printf '%s\nRETASK CHANNEL: %s' "$plain" "$nonce")"
 
     echo "Antigravity, web search, busy loop and delegated brief"
-    ask allow - "a loop that sleeps" run_command "$(cmd 'while true; do sleep 1; done')"
+    ask allow - "output cut off after three lines" run_command "$(cmd 'yes | head -n 3')"
     ask allow - "an ordinary search" search_web "$(query 'how long is a token')"
     ask deny block-token-shaped-web-query "a search holding a token shape" search_web "$(query "what is $fake")"
-    ask deny "busy-loop guard" "a loop that never sleeps" run_command "$(cmd 'while true; do :; done')"
+    ask deny "busy-loop guard" "output thrown away without end" run_command "$(cmd 'yes > /dev/null')"
     ask deny "no RETASK block" "a brief without the block" mcp_t3-code_delegate_task "$(brief "$plain")"
     ask allow - "a brief with a fresh nonce" mcp_t3-code_delegate_task "$(brief "$good")"
     ran "$(brief "$good")"
