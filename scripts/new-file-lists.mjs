@@ -166,7 +166,7 @@ async function report(dir, revs) {
       for (const [file, kind] of JSON.parse(out)) {
         if (!added.has(file)) throw new Error('unknown file');
         if (kind === 'reader') add(file, version, 'READ_ONLY if this only reads', quote(file) + ',');
-        else if (kind === 'writer') add(file, writers, 'WRITER_TABLE — confirm this is a manual write', "{ site: " + quote(file) + ", mechanism: 'hand', machine: false },");
+        else if (kind === 'writer') add(file, writers, 'WRITER_TABLE for a manual write, or READ_ONLY in ' + version + ' if it only reads or quotes one', "{ site: " + quote(file) + ", mechanism: 'hand', machine: false },");
         else throw new Error('invalid classification');
       }
     }),
