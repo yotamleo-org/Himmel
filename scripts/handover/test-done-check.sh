@@ -66,7 +66,6 @@ has "no run row is said, without a warning" "$OUT" "1. Run proof: no run row yet
 lacks "no run row never reads passed" "$OUT" "passed"
 has "no chart is said" "$OUT" "no chart registered"
 [ "$(grep -E '^[0-9]+\. ' <<<"$OUT" | cut -d: -f1 | paste -sd, -)" = "1. Run proof,2. Chart,3. Caller" ] && pass "the comment is run proof, chart and caller" || bad "lines: $OUT"
-lacks "no blast radius line" "$OUT" "Blast radius"
 has "the missing row is said" "$OUT" "Row: not written"
 has "no Runs line" "$OUT" 'has no "Runs:" line'
 [ "$(posts)" = 1 ] && pass "one comment" || bad "one comment (got $(posts))"

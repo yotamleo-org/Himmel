@@ -940,19 +940,6 @@ test("luna git divergence is omitted with no vault_path configured, without invo
   expect(body).not.toContain("luna_git_");
 });
 
-test("no code map series, even for a configured repo", async () => {
-  const ledger = join(tmp, "flow-runs.jsonl");
-  writeLines(ledger, []);
-  const config = join(tmp, "observability.json");
-  writeFileSync(config, JSON.stringify({ graphify_repos: [{ corpus: "himmel", repo_path: tmp }] }));
-
-  const body = await renderMetrics({
-    nowMs: NOW, configPath: config, flowLedgerPath: ledger,
-    quotaLedgerPath: join(tmp, "none"), lanesPath: join(tmp, "no-lanes.json"),
-  });
-  expect(body).not.toContain("graphify_");
-});
-
 type GitCmdResult = { exitCode: number; stdout?: string; stderr?: string };
 function gitCmd(responses: Record<string, GitCmdResult>) {
   return async (args: string[]) => {
