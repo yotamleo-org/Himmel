@@ -39,7 +39,7 @@ finished answer looks like, not what the answer should be.
 handover root.** `headed-arm-worker.sh` refuses (exit 15) any worker or judge whose
 doc's `resume_cwd` resolves inside the handover root (symlinks followed) — the root commonly lives in an Obsidian vault, and a judge
 whose working tree is there hung it twice. Write `resume_cwd` as an absolute
-path (a leading `~` is not expanded by `arm-resume.sh`) and `mkdir -p` it
+path (a leading `~` is not expanded at launch) and `mkdir -p` it
 before launch: a `resume_cwd` that is not yet a directory is ignored and the
 judge falls back to the chief's own cwd. A judge that needs a real worktree
 uses one under the repo's `.claude/worktrees/` instead.
@@ -94,12 +94,11 @@ template_version: 1
 > call with no clear precedent, a Sonnet worker returning the question as above
 > its tier.>
 
-> **Prior art (required):** <related tickets, prior fixes and graph
-> neighbours for THIS question, each with its source — pointers to what exists,
+> **Prior art (required):** <related tickets and prior fixes
+> for THIS question, each with its source — pointers to what exists,
 > never the chief's own conclusion (the judge stays blind). The chief fills
 > it at dispatch from one `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c <name>`
-> search over `jira-himmel` + the vault collection (lex+vec), plus one
-> `bash <primary checkout>/scripts/graphify/worker-graph.sh query` when code structure matters. If the
+> search over `jira-himmel` + the vault collection (lex+vec). If the
 > search found nothing, write `none found (<the query you ran>)`; a bare
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
@@ -357,6 +356,11 @@ gathering, per the rule below.>
 > 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
 >    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
 >    any finding it names is a NO-GO.
+> 6. **Does it really work?** Look for good evidence that the change works for the
+>    user or the flow. Before and after where that makes sense. Otherwise another
+>    verification, named, with the reason why it fits this case; a removal is shown
+>    by the flow running without the part. Missing or weak evidence is a NO-GO, and
+>    so is a lasting test that only says a removed thing is gone.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if

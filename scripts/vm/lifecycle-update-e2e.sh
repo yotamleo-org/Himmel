@@ -236,9 +236,10 @@ gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && d="$HOME/rt-rtk
 gstep invA "bash $WORKDIR/inventory.sh A"
 gstep guard-optin "jq '. + {guardPlugin: true}' $SRC/docs/setup/profiles/adopter-project.install-profile.json >$WORKDIR/profile-project.json"
 for scope in project user; do
-    from=""
+    from="" seam=""
     [ "$scope" != project ] || from=" --from-profile $WORKDIR/profile-project.json"
-    gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope$from >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
+    [ "$scope" != user ] || seam=" HIMMEL_USER_SCOPE_INSTALL=1"
+    gstep "install-$scope" "cd $GHOME/proj && $GENV$seam node $SRC/scripts/himmelctl/bin.js install --scope $scope$from --without-search >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
 done
 gstep invB "bash $WORKDIR/inventory.sh B"
 gstep ledger-B "L=\${HIMMEL_PROVENANCE_DIR:-$GHOME/.himmel}/provenance.jsonl; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl || exit 1; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"

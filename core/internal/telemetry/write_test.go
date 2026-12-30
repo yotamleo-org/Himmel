@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -17,7 +18,18 @@ const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE hook_run_members(run_id,ord,budget,occurrence,reason,deny_line);
  CREATE TABLE guard_events(ts,day,kind,session,hook,detail);`
 
-func TestTransaction(t *testing.T) {
+func closedWrite(t *testing.T, path string, e Event, log io.Writer) *sql.DB {
+	t.Helper()
+	db := write(path, e, log)
+	if db != nil {
+		t.Cleanup(func() { _ = db.Close() })
+	}
+	return db
+}
+
+func TestTransaction(t *testing.T) { synctest.Test(t, testTransaction) }
+
+func testTransaction(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +96,9 @@ func TestNoCreateAndWALGate(t *testing.T) {
 	}
 }
 
-func TestLiveWAL(t *testing.T) {
+func TestLiveWAL(t *testing.T) { synctest.Test(t, testLiveWAL) }
+
+func testLiveWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -113,12 +127,12 @@ func TestLiveWAL(t *testing.T) {
 	}
 	var log bytes.Buffer
 	event := Event{Start: time.Now(), Blocking: true, Verdict: "allow", Members: []Member{{Name: "one", Outcome: "a"}}}
-	Write(path, event, &log)
+	closedWrite(t, path, event, &log)
 	if n := size(); n < 4<<20 || log.Len() != 0 {
 		t.Fatal(n, log.String())
 	}
 	event.Blocking = false
-	Write(path, event, &log)
+	closedWrite(t, path, event, &log)
 	if n := size(); n >= 64<<10 || log.Len() != 0 {
 		t.Fatal(n, log.String())
 	}
@@ -127,16 +141,20 @@ func TestLiveWAL(t *testing.T) {
 		t.Fatal(count, e)
 	}
 	execSQL("DELETE FROM meta WHERE key='min_writer'")
-	Write(path, event, &log)
+	closedWrite(t, path, event, &log)
 	if !strings.Contains(log.String(), "invalid min_writer") {
 		t.Fatal(log.String())
 	}
 	log.Reset()
 	execSQL("BEGIN IMMEDIATE")
 	start := time.Now()
-	Write(path, event, &log)
+	writer := closedWrite(t, path, event, &log)
 	execSQL("ROLLBACK")
 	if !strings.Contains(log.String(), "locked") || time.Since(start) > time.Second {
 		t.Fatal(time.Since(start), log.String())
+	}
+	var wait int
+	if e := writer.QueryRow("PRAGMA busy_timeout").Scan(&wait); e != nil || wait > 50 {
+		t.Fatal(wait, e)
 	}
 }

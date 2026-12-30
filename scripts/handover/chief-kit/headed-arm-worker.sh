@@ -2496,28 +2496,6 @@ if [ -n "$PROFILE" ]; then
         unset -v _pf_repo_common _pf_anchor_common _pf_repo_prefix
     fi
     unset -v _pf_anchor
-    if [ "$READINESS" -eq 0 ] && [ "${WORKER_SESSION_REPO_MAP:-0}" = 1 ]; then
-        REPO_MAP_CMD="${HEADED_ARM_WORKER_REPO_MAP:-$HERE/../../graphify/repo-map.py}"
-        _rm_timeout="${WORKER_SESSION_REPO_MAP_TIMEOUT:-30}"
-        # shellcheck source=scripts/lib/timeout-bin.sh
-        . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
-        _rm_graph="<no git repo>"
-        if [ -n "${_TIMEOUT_BIN:-}" ] \
-            && _rm_common="$(git -C "${HEADED_ARM_REPO:-$HERE/../../..}" rev-parse --path-format=absolute --git-common-dir)" \
-            && _rm_graph="$(dirname "$_rm_common")/graphify-out/graph.json" \
-            && _rm_map="$("$_TIMEOUT_BIN" -k 5 "$_rm_timeout" "$REPO_MAP_CMD" --graph "$_rm_graph" --max-tokens "${WORKER_SESSION_REPO_MAP_TOKENS:-2000}")" \
-            && { printf '%s\n\n' "$_rm_map"; cat "$WORKER_SESSION_PROFILE_PREFACE"; } > "$WORKER_SESSION_PROFILE_PREFACE.map" \
-            && mv "$WORKER_SESSION_PROFILE_PREFACE.map" "$WORKER_SESSION_PROFILE_PREFACE"; then
-            echo "$(date +%F_%T) headed-arm-worker: repo-map=on graph=$_rm_graph tokens=${WORKER_SESSION_REPO_MAP_TOKENS:-2000}" >> "$LOG"
-        else
-            _rm_rc=$?
-            _rm_why="rc=$_rm_rc"
-            [ "$_rm_rc" = 124 ] && _rm_why="timed out after ${_rm_timeout}s"
-            [ -n "${_TIMEOUT_BIN:-}" ] || _rm_why="no GNU timeout to bound the generator"
-            rm -f "$WORKER_SESSION_PROFILE_PREFACE.map"
-            echo "$(date +%F_%T) headed-arm-worker: WARN repo-map not injected (graph=$_rm_graph, $_rm_why); launching without it" >> "$LOG"
-        fi
-    fi
     if [ "$READINESS" -eq 0 ] && [ -n "${WORKER_SESSION_PROFILE_MCP_CONFIG:-}" ]; then
         if ! printf '%s\n' "$MCP_CONFIG_JSON" > "$WORKER_SESSION_PROFILE_MCP_CONFIG"; then
             echo "headed-arm-worker: --profile $PROFILE: cannot write mcp config to $WORKER_SESSION_PROFILE_MCP_CONFIG" >&2

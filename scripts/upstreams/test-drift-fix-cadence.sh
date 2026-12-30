@@ -336,6 +336,11 @@ cp "$state/tab" "$state/tab.single"
 grep -F "# HIMMEL-DriftFix" "$state/tab.single" | head -1 >>"$state/tab"
 out=$(cron_env bash "$CADENCE" status 2>&1)
 assert_has "$out" "[DUPLICATE: 2 cron entries]" "status flags a doubled drift worker with its count"
+sed '/# HIMMEL-DriftFix/s/^/#/' "$state/tab.single" >"$state/tab"
+out=$(cron_env bash "$CADENCE" status 2>&1)
+assert_has "$out" "not armed  HIMMEL-DriftFix" "a commented-out drift entry reads as not armed"
+assert_has "$out" "ARMED      HIMMEL-ForkResync" "the live entry beside it still reads as armed"
+assert_rc 3 "arm without --force does not switch a commented-out entry back on" cron_env bash "$CADENCE" arm
 cp "$state/tab.single" "$state/tab"
 out=$(cron_env bash "$CADENCE" disarm --dry-run 2>&1)
 assert_has "$out" "DRY" "disarm --dry-run is a preview"
@@ -422,6 +427,8 @@ assert_has "$runbook" "OWED to the operator (<command>)" "drift-fix report templ
 assert_has "$runbook" "not a failed run" "drift-fix says an OWED fork is not a failed run"
 assert_has "$flatbook" "never retry the push" "drift-fix reports a failed plain push and never retries it"
 assert_has "$runbook" "ls-remote --exit-code fork refs/heads/himmel-main-upstream-" "drift-fix proves the new refs are free before it pushes"
+assert_has "$runbook" "bash scripts/himmel-update.sh --skip hermes,env_migration,codex" "drift-fix's unattended catch-up leaves Hermes, the key migration and Codex to a person"
+assert_lacks "$runbook" "bash scripts/worktree.sh prune" "drift-fix removes only its own worktree"
 resyncbook=$(cat "$SCRIPT_DIR/../../.claude/commands/fork-resync.md")
 assert_lacks "$resyncbook" 'resync-fork.sh <name> --push`' "fork-resync no longer allows resync-fork.sh --push to publish"
 assert_has "$resyncbook" "git -C <clone> push --atomic fork HEAD:refs/heads/himmel-main-upstream-" "fork-resync publishes a new branch and tag with a plain push"

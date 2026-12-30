@@ -21,7 +21,7 @@ W="$(mktemp -d)" || exit 1
 W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
-unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR
+unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR HIMMEL_CONFIG_DIR DOCTORCAD_WORKTREE_PRUNE
 
 P="$W/primary"; WT="$W/wt"
 mkdir -p "$P/scripts/luna" "$P/scripts/lib"
@@ -30,6 +30,7 @@ cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$P/s
 cp "$DIR/doctor-cadence.sh" "$P/scripts/doctor-cadence.sh" 2>/dev/null || true
 cp "$DIR/doctor-counts.sh" "$P/scripts/doctor-counts.sh" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
+cp "$REAL_ROOT/scripts/lib/worktree-ceiling.sh" "$REAL_ROOT/scripts/lib/load-dotenv.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/cadence-alert.sh"
 cat > "$P/scripts/himmel-doctor.sh" <<'SH'
 #!/usr/bin/env bash
@@ -375,7 +376,22 @@ done
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C80-overlap"; run_cad
 : > "$STUB_WHERE"
+mkdir -p "$P/scripts/audits"
+export AUDITS="$W/audits.log" RUN_LOCK="$STATE/.run-lock"; : > "$AUDITS"
+cat > "$P/scripts/audits/nightly.py" <<'PY'
+import fcntl, os
+with open(os.environ["RUN_LOCK"], "a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = "free"
+    except BlockingIOError:
+        state = "held"
+with open(os.environ["AUDITS"], "a") as out:
+    out.write(state + "\n")
+PY
 export STUB_GATE="$W/doctor.release"
+ln -s "$(command -v python3)" "$W/no-flock-bin/python3"
+ln -s "$(command -v nice)" "$W/no-flock-bin/nice"
 PATH="$W/no-flock-bin" run_cad & first_pid=$!
 i=0
 while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
@@ -383,10 +399,13 @@ while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); d
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} bash "$P/scripts/doctor-cadence.sh" run >/dev/null 2>&1; overlap_rc=$?
 check "overlapping cadence exits cleanly" 0 "$overlap_rc"
 check "overlapping cadence does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
+check "overlapping cadence does not start a second daily audit" 0 "$(wc -l < "$AUDITS" | tr -d ' ')"
 PATH="$W/no-flock-bin" run_cad; check "Perl flock fallback exits cleanly on overlap" 0 $?
 check "Perl flock fallback does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 touch "$STUB_GATE"
 wait "$first_pid"; check "first concurrent cadence completes" 0 $?
+check "the daily audit runs under the run lock" "held" "$(cat "$AUDITS")"
+rm -rf "$P/scripts/audits"
 unset STUB_GATE
 check "overlapping cadence files one persisting WARN ticket" 1 "$(jira_n create)"
 : > "$STUB_WHERE"
@@ -450,6 +469,10 @@ grep -F '# HIMMEL-Doctor' "$FAKE_CRON.single" | head -1 >> "$FAKE_CRON"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in *'[DUPLICATE: 2 cron entries]'*) pass "a doubled entry is flagged with its count" ;; *) fail "a doubled entry is flagged with its count ($st)" ;; esac
 check "a doubled entry prints one ARMED line" 1 "$(printf '%s\n' "$st" | grep -c '^ARMED')"
+sed 's/^/#paused# /' "$FAKE_CRON.single" > "$FAKE_CRON"
+st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
+case "$st" in "not armed  HIMMEL-Doctor"*) pass "a commented-out entry reads as not armed" ;; *) fail "a commented-out entry reads as not armed ($st)" ;; esac
+bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; check "arm without --force does not switch a commented-out entry back on (rc 3)" 3 $?
 cp "$FAKE_CRON.single" "$FAKE_CRON"
 doctor_out "" ""
 "$W/runner/doctor-cadence.sh" >/dev/null 2>&1; check "the generated runner exits 0 on a clean doctor" 0 $?
@@ -791,6 +814,19 @@ case "$(cat "$STATE/worktree-prune.log")" in *"rc 3"*) pass "a failing prune is 
 gc_reset
 DOCTORCAD_WORKTREE_PRUNE=off run_cad_ok "a run with the prune turned off"
 check "DOCTORCAD_WORKTREE_PRUNE=off skips the prune" "doctor" "$(cat "$GC_LOG")"
+mkdir -p "$HOME/.himmel"
+printf '%s\n' '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run on a computer whose config turns the prune off"
+check "the config switch skips the prune with no env set" "doctor" "$(cat "$GC_LOG")"
+gc_reset
+DOCTORCAD_WORKTREE_PRUNE=on run_cad_ok "a run whose env says on against the config"
+check "the env cannot lift the config switch" "doctor" "$(cat "$GC_LOG")"
+printf '{' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run whose config cannot be read"
+check "an unreadable config skips the prune" "doctor" "$(cat "$GC_LOG")"
+rm -f "$HOME/.himmel/config.json"
 gc_reset
 mv "$WT_SH" "$WT_SH.off"
 run_cad_ok "a run whose primary has no worktree.sh"

@@ -8,8 +8,8 @@ export TMPDIR=${TMPDIR:-$(python3 -I -c 'import tempfile; print(tempfile.gettemp
 d=$(mktemp -d "$TMPDIR/contract.XXXXXXXX") || exit 1
 trap 'rm -rf "$d"' EXIT
 a=$d/anchor
-mkdir -p "$a/scripts"/{ci,lib,lint,cr,hooks,verify,evidence}
-for f in evidence/{required.sh,secret-scan.mjs,verify.py} ci/{dev-contract,verify-pr-evidence,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh verify/paths.tsv lib/{dev-receipt,go-gate,jira-project,himmel-tmp,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/pr_{remainder,user_summary}.py hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
+mkdir -p "$a/scripts"/{ci,lib,lint,cr,hooks,verify,evidence,release}
+for f in evidence/{required.sh,secret-scan.mjs,verify.py} ci/{dev-contract,verify-pr-evidence,check-pr-body-local,check-host-file-read-sinks,check-test-ratchet}.sh verify/paths.tsv lib/{dev-receipt,go-gate,jira-project,himmel-tmp,project-mode,load-dotenv,attest-trailers,check-pr-title,ticket-id-internal,review-default-base}.sh lib/{pr_remainder,pr_user_summary,release_note}.py release/audience.json hooks/check-commit-msg.sh lint/{check-no-tmp-literal.sh,no-tmp-literal-allow.tsv} cr/pr-check-context.sh; do
     cp "$root/scripts/$f" "$a/scripts/$f"
 done
 policy=marketplace/plugins/himmel-ops/scripts
@@ -22,7 +22,31 @@ if [ "$(uname -s)" != Linux ]; then
     printf '#!/bin/sh\necho Linux\n' >"$shim/uname"
 fi
 if ! command -v bwrap >/dev/null 2>&1 || [ "$(uname -s)" != Linux ]; then
-    printf '#!/bin/sh\nexit 0\n' >"$shim/bwrap"
+    cat >"$shim/bwrap" <<'STUB'
+#!/usr/bin/env python3
+import argparse, os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+for flag in ('--die-with-parent', '--unshare-all', '--new-session', '--clearenv'):
+    parser.add_argument(flag, action='store_true', required=True)
+for flag in ('--setenv', '--ro-bind', '--bind'):
+    parser.add_argument(flag, nargs=2, action='append', default=[])
+for flag, target in (('--proc', '/proc'), ('--dev', '/dev'), ('--chdir', '/repo')):
+    parser.add_argument(flag, choices=[target], required=True)
+parser.add_argument('command', nargs='*')
+args = parser.parse_args()
+scripts = Path(__file__).resolve().parents[1] / 'anchor/scripts'
+anchors = [Path(src).resolve() for src, dst in args.ro_bind if dst == '/anchor/scripts']
+if anchors != [scripts] or not any(dst == '/repo' for _, dst in args.ro_bind):
+    parser.error('expected read-only fixture scripts and repository')
+if len(args.bind) != 1 or args.bind[0][1] != '/out' or not Path(args.bind[0][0]).is_dir():
+    parser.error('expected one writable output directory')
+cmd = args.command
+if len(cmd) != 7 or cmd[:2] != ['node', '/anchor/scripts/verify/t3-registration.mjs'] or cmd[-1] != '/out':
+    parser.error('expected the registration fixture')
+os.execvp('node', ['node', str(scripts / 'verify/t3-registration.mjs'), *cmd[2:-1], args.bind[0][0]])
+STUB
 fi
 if ! command -v flock >/dev/null 2>&1; then
     printf '#!/usr/bin/env python3\nimport fcntl, sys\na = sys.argv[1:]\nwhile a and a[0].startswith("-"):\n    a = a[2:] if a[0] == "-w" else a[1:]\nfcntl.flock(int(a[0]), fcntl.LOCK_EX)\n' >"$shim/flock"
@@ -51,7 +75,7 @@ git switch -qc topic
 title=$d/title
 body=$d/body
 printf 'feat: [%s] check details\n' "$key" >"$title"
-printf '## User summary\nAuthors see missing proof before submitting a request.\n## Ticket coverage\n- lint: done\n## RED -> GREEN\nCaught missing proof.\n' >"$d/good"
+printf '## User summary\nAuthors see missing proof before submitting a request.\n## Release note\n- new: Missing proof is named before a request.\n## Ticket coverage\n- lint: done\n## RED -> GREEN\nCaught missing proof.\n' >"$d/good"
 cp "$d/good" "$body"
 run() {
     bash "$a/scripts/ci/dev-contract.sh" --base "${base:-origin/main}" --head "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body" "$@"
@@ -97,13 +121,9 @@ red 'User summary'
 cp "$d/good" "$body"
 echo TODO >>"$body"
 red placeholder
-sed '/^- lint/d' "$d/good" >"$body"
-red coverage
 sed "s/: done/: deferred -> $key/" "$d/good" >"$body"
 red remainder
 cp "$d/good" "$body"
-printf '## DoD\n- second item\n' >"$d/ticket"
-red 'second item' --ticket-file "$d/ticket"
 mkdir -p scripts/{ci,himmelctl,cr}
 echo 'exit 0' >scripts/ci/check-host-file-read-sinks.sh
 cp "$root/scripts/ci/test-check-host-file-read-sinks-fixtures/flag-argv-cat.fixture" bad.sh

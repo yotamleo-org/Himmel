@@ -42,6 +42,9 @@ HIMMEL_UPDATE_VM_ACK=<rollback point path> bash scripts/himmel-update.sh --only 
 The path must exist. The full update ignores the ack: it is an operator action,
 never an unattended one.
 
+`vm.pool` and `vm.registry` in the same file set the after-report clone pool and extra
+VMs; see [vms.md](vms.md). A malformed value is a config error (exit 2), never a silent default.
+
 The install wizard (`himmelctl`) asks `vm.mode` (and, for `remote`, the ssh
 target, port and identity, checked with the resolver's own rules) right before
 the cadences question, whenever a cadence that wants VM proof (`vm_proof` in
@@ -96,7 +99,7 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | Field | Kinds | Meaning |
 | --- | --- | --- |
 | `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
-| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name |
+| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name. The last check has no day number of its own: with no `boat` `startsPerDay` the Boat account's limits are the only ones, and it never pays for a Boat start; InstaBox keeps its own money rules |
 | `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
 | `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |

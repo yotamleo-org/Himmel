@@ -40,7 +40,7 @@ A driver is one bash file at `scripts/evidence/drivers/<project>/<number>.sh`, c
 
 A driver must not ask the station's key store when somebody runs it directly. One that starts the config page puts `NODE_ENV: "test"` in the server's environment. Any other driver that needs it writes the line `export HIMMEL_SECRETS_KEYRING=off`, the only line that names a key store and passes the driver scan. `scripts/evidence/test-driver-key-store.sh` counts the calls of every driver that uses the config page's code.
 
-The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
+The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure. The refusal is followed by `record: claim line read: <the last line>`, taken from the scanned and cleaned transcript; `record-on-boat.sh` passes both lines on.
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
 
@@ -130,7 +130,7 @@ No machine check proves that behaviour is unchanged. So a change whose driver sa
 
 | Profile | Caller | Reuse |
 |---|---|---|
-| `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
+| `collect`, `prepublish` | by hand | A signed receipt and a signed Before cache are reused. |
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
 | `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 for `refactor`, with both outputs compared; After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 
@@ -165,6 +165,10 @@ No layer prints a matched value. A finding is a class and a file (and line), nev
 ## Host and operator prerequisite
 
 The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease per bundle. Everything it holds is public. Before the first live publish, confirm that the station `gh` token has upload access to it.
+
+Use the directory printed by `compose.mjs build`. The default directory and release tag share a 12-character fingerprint of the ticket, repository, PR number, base and head. A replacement PR for the same commit gets its own bundle. Retrying the same comparison selects the same location. Publishing still refuses to replace assets whose bytes differ.
+
+Earlier bundles used the first 12 characters of the head commit. Use their original paths and receipts for verification. The full commit IDs remain in each manifest.
 
 ## Proof binding
 

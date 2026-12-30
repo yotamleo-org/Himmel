@@ -441,7 +441,7 @@ echo "== Case 11: known slow suite budget and explicit override =="
 sb11=$(mktemp -d -t himmel-suite-budget.XXXXXX) || { fail "11: mktemp failed"; sb11=""; }
 if [ -n "$sb11" ]; then
 mkdir -p "$sb11/scripts/handover" "$sb11/bin"
-cat > "$sb11/scripts/handover/test-arm-resume-identity.sh" <<'SHEOF'
+cat > "$sb11/scripts/handover/test-pr-merge.sh" <<'SHEOF'
 #!/usr/bin/env bash
 command -p sleep 1
 exit 0
@@ -451,9 +451,9 @@ cat > "$sb11/bin/sleep" <<'SHEOF'
 printf '%s\n' "$1" > "$SLEEP_LOG"
 command -p sleep 5
 SHEOF
-chmod +x "$sb11/scripts/handover/test-arm-resume-identity.sh" "$sb11/bin/sleep"
+chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2350; [ "$(uname -s)" != "Darwin" ] || want11=4700
+want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
@@ -905,13 +905,11 @@ rm -rf "$sb14i"
 fi
 
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
-out14k=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts/handover 2>&1); rc14k=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-n14k=$(printf '%s\n' "$out14k" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-if [ "$rc14j" -eq 0 ] && [ "$rc14k" -eq 0 ] && [ "$n14j" -eq 4 ] && [ "$n14k" -eq 3 ]; then
-  pass "14j: production SUITE_TIER table classifies 4 suites in a full scan and 3 in a scripts/handover subtree scan"
+if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 1 ]; then
+  pass "14j: production SUITE_TIER table classifies 1 suite in a full scan"
 else
-  fail "14j: expected 4 full / 3 subtree tier skips; rc=$rc14j/$rc14k got $n14j/$n14k"
+  fail "14j: expected 1 tier skip; rc=$rc14j got $n14j"
 fi
 
 echo "== Case 15: docs-only fast lane (--changed-since) =="
@@ -1030,8 +1028,7 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
-  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-e.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
@@ -1055,10 +1052,6 @@ else
   check_timeout_2267 "scripts/hooks/test-block-destructive-commands-d.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879-b.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879-b.sh" "1700"
 
   check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"

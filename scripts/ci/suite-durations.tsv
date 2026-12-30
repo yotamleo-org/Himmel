@@ -114,6 +114,7 @@ scripts/security/test-security-audit-cadence.sh	8
 # the ledger-drift-2026-11-25 logs print it, and LD11 replays them against this file.
 # The row of the deleted scripts/handover/chief-kit/test-critic-policy.sh stays for the
 # same reason.
+# Suites removed since then have their rows in that folder's removed-rows.tsv.
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
 marketplace/plugins/himmel-bus/tests/test-cli.sh	40
@@ -345,10 +346,7 @@ scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
-scripts/cr/test-pr-check-prepublish.sh	105
-scripts/cr/test-pr-check-prepublish-b.sh	265
-scripts/cr/test-pr-check-prepublish-c.sh	195
-scripts/cr/test-pr-check-prepublish-d.sh	250
+scripts/cr/test-pr-check-prepublish.sh	66
 scripts/cr/test-pr-check-rounds-b.sh	220
 scripts/cr/test-pr-check-rounds-c.sh	220
 scripts/cr/test-pr-check-rounds-d.sh	220
@@ -458,7 +456,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	105
 scripts/graphify/test-refresh-graph-map-resume.sh	24
 scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
@@ -546,8 +543,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
 scripts/handover/chief-kit/test-ready-check-e.sh	481
-scripts/handover/chief-kit/test-ready-check-f.sh	253
-scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-h.sh	400
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
@@ -590,23 +585,6 @@ scripts/handover/chief/test-chief-c.sh	480
 scripts/handover/chief/test-chief.sh	241
 scripts/handover/test-append-cr-bugs.sh	1
 scripts/handover/test-append-cr-findings.sh	0
-scripts/handover/test-arm-resume-1879-b.sh	166
-scripts/handover/test-arm-resume-1879.sh	216
-scripts/handover/test-arm-resume-at-pty.sh	12
-scripts/handover/test-arm-resume-bank-refresh.sh	3
-scripts/handover/test-arm-resume-base.sh	7
-scripts/handover/test-arm-resume-bus-rebind.sh	19
-scripts/handover/test-arm-resume-context.sh	27
-scripts/handover/test-arm-resume-cron.sh	41
-scripts/handover/test-arm-resume-fast.sh	345
-scripts/handover/test-arm-resume-long-gap.sh	9
-scripts/handover/test-arm-resume-profile.sh	5
-scripts/handover/test-arm-resume-proxy.sh	16
-scripts/handover/test-arm-resume-queue-lock.sh	87
-scripts/handover/test-arm-resume-seam-scrub.sh	16
-scripts/handover/test-arm-resume-source-key.sh	6
-scripts/handover/test-arm-resume-tier.sh	29
-scripts/handover/test-arm-resume-wrapper-coverage.sh	0
 scripts/handover/test-artifact-sync.sh	1
 scripts/handover/test-auto-commit.sh	3
 scripts/handover/test-breadcrumb.sh	3
@@ -614,7 +592,6 @@ scripts/handover/test-bug.sh	1
 scripts/handover/test-bugs-dashboard.sh	0
 scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-cache-health-line.sh	0
-scripts/handover/test-cap-reset-time.sh	3
 scripts/handover/test-compound-distill.sh	5
 scripts/handover/test-compound-extract.sh	1
 scripts/handover/test-fleet-slice-exec.sh	10
@@ -648,7 +625,6 @@ scripts/handover/test-resolve-active-item-report.sh	1
 scripts/handover/test-resolve-active-item.sh	1
 scripts/handover/test-resume-armed.sh	0
 scripts/handover/test-resume-context.sh	0
-scripts/handover/test-resume-slot.sh	4
 scripts/handover/test-resume.sh	2
 scripts/handover/test-retask-doc-bus.sh	0
 scripts/handover/test-ruling-bullet-docs.sh	1
@@ -1137,8 +1113,6 @@ scripts/afk/test-suggest-allowlist.sh	0
 scripts/parity/test-guard-conformance.sh	0
 scripts/parity/test-t12-no-bloat-lib.sh	0
 scripts/parity/test-t13a-allowlist.sh	0
-scripts/parity/test-t13b-daemon-prose.sh	12
-scripts/parity/test-t13b-relocation.sh	0
 scripts/parity/test-ws5-invariants.sh	0
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	11
 scripts/qmd/test-ensure-qmd-daemon.sh	163
@@ -1355,7 +1329,6 @@ scripts/handover/chief-kit/test-stuck-scan.sh	1
 scripts/handover/chief-kit/test-tick-busedge.sh	12
 scripts/handover/chief-kit/test-version-status-audit.sh	2
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	11
-scripts/handover/test-arm-resume-identity.sh	35
 scripts/handover/test-merge-on-green-jira-end-state.sh	14
 scripts/himmelctl/test/test-wizard-secrets-step.sh	2
 scripts/hooks/test-guard-worker-cache-ttl.sh	2
@@ -1566,6 +1539,7 @@ scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
 scripts/models/test-prompt-targets.sh	4
+scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
 scripts/ci/test-budgets.sh	12
@@ -1579,6 +1553,9 @@ scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	248
 scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	81
+scripts/cr/test-pr-check-offbox-b.sh	200
+scripts/cr/test-pr-check-offbox-c.sh	200
+scripts/cr/test-pr-check-offbox-d.sh	200
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
@@ -1618,7 +1595,7 @@ scripts/handover/chief-kit/test-proof-launch.sh	126
 scripts/handover/chief-kit/test-ready-check-25e.sh	322
 scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	132
 scripts/handover/chief-kit/test-ready-check-live.sh	67
-scripts/handover/chief-kit/test-ready-check-proof-wiring.sh	86
+scripts/handover/chief-kit/test-ready-check-fetch.sh	60
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
 scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13

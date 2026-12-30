@@ -21,12 +21,19 @@ test("13085: the lines of the database are the order of work, front, behind and 
     { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
     { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
   ] });
+  rows.splice(0, rows.length, line("gone", "dropped", 1));
+  expect(buildStatus(facts, null, NOW).model.order).toBeNull();
 });
 
 test("without a list in the database there is no work to show, not an empty list", () => {
   expect(workOf([], [], asIs, NOW)).toBeNull();
   expect(workOf([need("a", 1)], [], asIs, NOW)).toBeNull();
-  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+  expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
+});
+
+test("a list that could not be read carries since when", () => {
+  const broken = { ...list("needs", 9), body: { text: "needs", written: ago(9), failed: ago(2) } };
+  expect(workOf([broken, list("ledger", 1)], [], asIs, NOW)!.failed).toEqual({ needs: ago(2) });
 });
 
 test("a row that somebody wrote without any copied list is shown all the same", () => {
@@ -85,6 +92,21 @@ test("the operator's points come in their order, without ticket numbers, and a c
   expect(got[1].todo).toBe("`login ***`");
 });
 
+test("rows come by place, then rank, and one without either comes last", () => {
+  const w = workOf([
+    list("ledger", 1), row("none", "running"), row("late", "running", { place: "5", rank: "2" }), row("unranked", "running", { place: "5" }),
+    row("first", "running", { place: "5", rank: "1" }), row("front", "running", { place: "1", rank: "9" }),
+  ], [], asIs, NOW)!;
+  expect(ids(w.running)).toEqual(["front", "first", "late", "unranked", "none"]);
+  expect(w.total).toBe(5);
+});
+
+test("a row carries the session on its ticket and its open pull requests, and a pull request no row names is kept apart", () => {
+  const links = { busy: new Set(["PROJ-7"]), prs: [{ number: 41, ticket: "PROJ-7" }, { number: 8100, ticket: null }, { number: 8102, ticket: null }, { number: 9, ticket: "PROJ-2" }] };
+  const w = workOf([list("ledger", 1), row("a", "running", { where: "PROJ-7" }), row("b", "waiting", { where: "PR 8100 8102", wakes: "main:#9000" })], [], asIs, NOW, links)!;
+  expect([w.running[0].busy, w.running[0].prs, w.waiting[0].busy, w.waiting[0].prs, w.waiting[0].wakes, w.offRows]).toEqual([true, [41], false, [8100, 8102], "main:#9000", [9]]);
+});
+
 test("an improvement that runs and was silent for hours is marked silent", () => {
   const w = workOf([list("ledger", 1), row("quiet", "running", { kind: "improve", since: ago(4) }), row("lively", "running", { kind: "improve" }), row("order", "open", { kind: "improve", who: "" })], [], asIs, NOW)!;
   expect(Object.fromEntries(w.faster.map((r) => [r.id, r.why]))).toEqual({ quiet: "silent", lively: undefined, order: undefined });
@@ -100,4 +122,9 @@ test("14470: a line for nobody that somebody has claimed is shown as theirs", ()
   const w = workOf([list("order", 1), row("a", "open", nobody), row("b", "claimed", nobody, "worker-1")], [], asIs, NOW)!;
   const seen = new Map([...w.faster, ...w.dropped].map((r) => [r.id, [r.who, r.stage]]));
   expect([seen.get("a"), seen.get("b")]).toEqual([["", "nobody"], ["worker-1", undefined]]);
+});
+
+test("the reference of a row goes through the path filter", () => {
+  const w = workOf([list("ledger", 1), row("x", "open", { kind: "improve", src: "ledger:/srv/notes/plan.md" })], [], (s) => s.replace(/\/srv\/\S+/, "[path]"), NOW)!;
+  expect(w.faster.map((r) => r.ref)).toEqual(["[path]"]);
 });

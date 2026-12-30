@@ -71,9 +71,22 @@ else
   [ "$n" -gt 0 ] && echo "worker-graph: NOTE graph built at ${built:0:9} is $n commits behind this worktree's HEAD; recent changes are missing" >&2
 fi
 
+from_index() {
+  local gbin
+  gbin="$(command -v graphify)" && command -v python3 >/dev/null 2>&1 || return 10
+  bounded "$CALL_SECS" python3 -I "$(dirname "${BASH_SOURCE[0]}")/map-index.py" explain "$out/graph.json" "$gbin" "$@"
+}
+indexed=0
+if [ "$sub" = explain ] && { [ "$#" = 2 ] || { [ "$#" = 3 ] && [ "${3:-}" = --all ]; }; } && [ "${2#-}" = "${2:-}" ]; then
+  ans="$(from_index "${@:2}")"; rc=$?
+  case "$rc" in 0|3) indexed=1 ;; esac
+fi
+
 WEAK_BUDGET=2000
 rationale=0
-GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1 | grep -q -- '--rationale' && rationale=1
+help_text=""
+[ "$indexed" = 1 ] || help_text="$(GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1)"
+case "$help_text" in *--rationale*) rationale=1 ;; esac
 has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() posa=() flga=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
 for a in "${@:2}"; do
   args+=("$a")
@@ -123,7 +136,9 @@ if [ "$sub" = query ] && [ "$has_seed" = 0 ] && [ -n "$question" ] && command -v
   esac
 fi
 [ "$has_budget" = 1 ] || set -- "$@" --budget "$budget"
-if [ "${#seeds[@]}" -gt 0 ]; then
+if [ "$indexed" = 1 ]; then
+  :
+elif [ "${#seeds[@]}" -gt 0 ]; then
   tmp="$(tmpdir)" || exit 1
   trap 'rm -rf "$tmp"' EXIT
   half=$((budget / 2))
@@ -139,7 +154,7 @@ else
   ans="$(GRAPHIFY_OUT="$out" bounded "$CALL_SECS" graphify "$@")"; rc=$?
 fi
 case "$rc" in 124|137) echo "worker-graph: graphify ran past ${CALL_SECS}s and was stopped" >&2 ;; esac
-if [ "$sub" = explain ] && [ -n "$question" ] && [ "${ans#Ambiguous: }" != "$ans" ] && command -v python3 >/dev/null 2>&1; then
+if [ "$sub" = explain ] && [ -n "$question" ] && [ "${ans#Ambiguous: }" != "$ans" ] && [ "${ans#*in different files.}" = "$ans" ] && command -v python3 >/dev/null 2>&1; then
   fid="$(printf '%s\n' "$ans" | python3 -I -c '
 import json, os, re, sys
 ids = re.findall(r"^\s+id: (\S+)$", sys.stdin.read(), re.M)

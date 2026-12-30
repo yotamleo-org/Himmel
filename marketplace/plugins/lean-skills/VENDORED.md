@@ -133,6 +133,16 @@ for sessions with no router. Both deviation rows of this change are checked by
 `hooks/test-note-superpowers-prefix.sh`. A re-vendor copies upstream over them:
 redo all of it.
 
+deviation=skills/brainstorming/builder-check-prompt.md marker=unavailable
+
+The builder check uses a field of work for `[DOMAIN]` and keeps the
+constraint that the author is unavailable. Leave out the expert persona.
+
+deviation=skills/requesting-code-review/code-reviewer.md marker=Compare
+
+The review opens with the comparison to make. Omit the senior reviewer
+persona and the instruction to lead with praise. Keep the Strengths section.
+
 deviation=skills/brainstorming/SKILL.md marker=approval-gate>
 
 Deviation, for the Claude 5.6 models, which follow emphasis literally and
@@ -160,6 +170,16 @@ The script now follows a link before it applies the `..` after it, as the
 system does when it opens the file, and refuses a `..` after a link with no
 target. Drop it when upstream does the same. A re-vendor copies upstream over it.
 
+deviation=skills/finishing-a-development-branch/SKILL.md marker=--ignored
+
+Deviation: upstream removes a worktree without listing its ignored files. Step 2 now
+lists every ignored entry and keeps the worktree unless it is released; Step 6
+lists them again, as the row above says. Both listings show every file, because `status.showUntrackedFiles=no` would
+otherwise leave them empty. A re-vendor copies upstream over it: redo it.
+
+The grilling completion line also takes "every fact looked up" from
+`mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194`.
+
 ## Findings on obra/superpowers 7.1.0
 
 Five review findings on text copied from 7.1.0. Upstream's `dev` branch had
@@ -167,7 +187,7 @@ repaired none of them on 2026-12-25. Check each again at the next re-vendor.
 
 | Finding | Place in 7.1.0 | Decision |
 |---|---|---|
-| Cleanup deletes ignored files unasked | `finishing-a-development-branch/SKILL.md`, Step 6 | not repaired here: a separate change to Step 6 lists ignored files |
+| Cleanup deletes ignored files unasked | `finishing-a-development-branch/SKILL.md`, Step 6 | repaired here, row above |
 | A worktree that starts from a newer remote main passes the base check | `using-git-worktrees/SKILL.md`, Step 1a | won't fix: nothing is lost, and it matters only for work on an older branch |
 | No brief for later tasks once a task has deleted the plan | `subagent-driven-development/scripts/task-brief` | won't fix: it stops with an error, and a repair has to keep a copy of the plan |
 | `..` behind a link names another plan | `subagent-driven-development/scripts/sdd-workspace` | repaired here, row above |

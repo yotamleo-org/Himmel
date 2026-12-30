@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+tests_github_routed=""
+tests_github_remember() { tests_github_routed=$1; }
+
 tests_github_refusal() {
     local base=$1 mb=$2 tip=$3 branch=${4:-} pr=${5:-} dir rc=0
     dir=$(tmpdir) || { echo "no scratch directory"; return 1; }
@@ -66,7 +69,6 @@ tests_github_replay_gaps() {
 tests_github_rulings() {
     printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
         scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh
-    printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
     printf '%s\t2912\n' scripts/jira/live/jira-live.test.ts
 }
 
@@ -114,6 +116,13 @@ tests_github_lacks() {
 tests_github_live_run() {
     local text=${1//$'\r'/} said
     said=$(grep '^live-run:' <<< "$text") && [[ $said =~ ^live-run:\ $2\ passed\ [1-9][0-9]*\ red\ 0\ sha256\ [0-9a-f]{64}$ ]]
+}
+
+tests_github_route() {
+    local key="$4 $3"$'\n'"$1"
+    if [ -n "$tests_github_routed" ] && [ -f "$tests_github_routed" ] && [ "$(< "$tests_github_routed")" = "$(printf '%s' "$key")" ]; then return 0; fi
+    go_check_verdict_route "$1" "$2" "$3" "$4" "" "$5" || return
+    [ -z "$tests_github_routed" ] || printf '%s' "$key" > "$tests_github_routed" || true
 }
 
 tests_github_yes() (
@@ -175,7 +184,7 @@ tests_github_yes() (
             elif grep -q '^pr:' <<< "$header" || ! grep -Fxq "branch: $branch" <<< "$header"; then why="$entry is not for branch $branch before its pull request"
             elif grep -q '^origin:' <<< "$header" && ! grep -Fxq "origin: $origin" <<< "$header"; then why="$entry is for another repository"
             elif grep -Eiq '^[[:blank:]]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[[:blank:]]*:|^delta:' <<< "${snap//$'\r'/}"; then why="$entry judges only a part"
-            elif said=$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" "" "$checkout"); then echo "$entry"; exit 0
+            elif said=$(tests_github_route "$snap" "$anchor" "$head" "$qid" "$checkout"); then echo "$entry"; exit 0
             else why=$said; fi
         done
     done <<< "$qids"

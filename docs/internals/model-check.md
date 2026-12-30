@@ -40,8 +40,9 @@ The chief supplies these paths in the launching shell:
   skip without the pinned jar, and a missing-Java test matched loosely on
   ENOENT), a later change in `test/render.test.ts` (`608952484`,
   the render test uses a temp cache dir and a temp HOME for npm), and the
-  re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), instead requires
-  `19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383`.
+  re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), and a change in
+  `worker.ts` (on Node a view that throws prints only the message), instead requires
+  `aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee`.
   `test-model-check-report.sh` fails if the vendored tree in the checkout stops
   hashing to this pin.
   That variant changes `run.ts` to forbid automatic installation and includes
@@ -109,7 +110,7 @@ registry's suites from the PR head on private checkouts, without network where
 change you do not trust there, or where no test may run. With
 `PREPUBLISH_OFFBOX` on `google` or `boat-google` a model id starts nothing: the
 script says so, exits 3 and writes no report. The run of a covered change is asked
-for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)). Java (`JAVA`) and the pinned jar are the same.
+for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#before-a-merge)). Java (`JAVA`) and the pinned jar are the same.
 The replay takes the registry's own model files from the state bucket, not the
 `.tla` argument.
 

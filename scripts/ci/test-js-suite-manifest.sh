@@ -113,8 +113,10 @@ if command -v bun >/dev/null 2>&1; then
   (cd "$REPO/bun" && bun test --reporter=junit --reporter-outfile="$T/bun.xml" .) > "$T/bun.log" 2>&1
   write_manifest "$T/m2.txt" --report bun "$T/bun.xml" bun
   if [ "$wrc" = 0 ]; then ok "M2: writer exit 0"; else bad "M2: writer exit $wrc"; fi
-  same_lines "M2: bun pass/fail/all-skipped, nested describe, crash and empty give no line, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
-    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" "skip bun/allskip.test.ts" \
+  crash=()
+  case "$(bun --version)" in 1.[0-4].*) ;; *) crash=("ran 1 bun/crash.test.ts") ;; esac
+  same_lines "M2: bun pass/fail/all-skipped, nested describe, load crash (1.5.0 on) and empty, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
+    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" ${crash[@]+"${crash[@]}"} "skip bun/allskip.test.ts" \
     "skip bun/describe-skip.test.ts" "skip bun/todo.test.ts" "ran 0 bun/mixed.test.ts"
   one_notice "M9 (bun): mixed file reads ran 0 with one js-suite-mixed notice" "$T/m2.txt.stdout" bun/mixed.test.ts
 elif [ "${HIMMEL_REQUIRE_BUN_TEST:-}" = 1 ]; then
@@ -416,23 +418,19 @@ if grep -qF 'echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"' <<< "$shard"; th
 else bad "W1 shell-unit-shard: does not export HIMMEL_REQUIRE_BUN_TEST=1 through GITHUB_ENV"; fi
 nstep=$(step_of shell-unit-shard 'actions/setup-node@')
 ncond=$(sed -n 's/^[[:space:]]*if:[[:space:]]*//p' <<< "$nstep")
-if grep -qE "node-version: '26\.13\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
-  ok "W1 shell-unit-shard: setup-node 26.13.1 whose only condition is !job.container.id"
-else bad "W1 shell-unit-shard: no setup-node 26.13.1 step gated only on !job.container.id (if: '$ncond')"; fi
+if grep -qE "node-version: '26\.15\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
+  ok "W1 shell-unit-shard: setup-node 26.15.1 whose only condition is !job.container.id"
+else bad "W1 shell-unit-shard: no setup-node 26.15.1 step gated only on !job.container.id (if: '$ncond')"; fi
 
 w2_glob() {
   grep -oE "'$2[^']*'" "$1" | tr -d "'" | LC_ALL=C sort -u
 }
-rc_f="$ROOT/scripts/handover/chief-kit/ready-check.sh"
 fr_f="$ROOT/scripts/cr/ci-fail-record.sh"
-pa=$(w2_glob "$rc_f" js-suite-manifest-); pc=$(w2_glob "$fr_f" js-suite-manifest-)
-na=$(w2_glob "$rc_f" manifest-js-); nc=$(w2_glob "$fr_f" manifest-js-)
-if [ "$(grep -c . <<< "$pa")" = 1 ] && [ "$pa" = "$pc" ] && [ "$(grep -c . <<< "$na")" = 1 ] && [ "$na" = "$nc" ]; then
-  ok "W2: ready-check.sh and ci-fail-record.sh read one artifact glob ($pa) and one file glob ($na)"
-else bad "W2: the readers' JS globs differ or are not one each: ready-check [$pa] [$na], ci-fail-record [$pc] [$nc]"; fi
-if grep -E 's17_download_settled_manifests .* ' "$rc_f" | grep -qF -- "'$pa' '$na'"; then
-  ok 'W2 ready-check.sh passes the JS artifact and filename patterns to the settled-run reader'
-else bad 'W2 ready-check.sh does not pass the JS artifact and filename patterns to the settled-run reader'; fi
+pc=$(w2_glob "$fr_f" js-suite-manifest-)
+nc=$(w2_glob "$fr_f" manifest-js-)
+if [ "$(grep -c . <<< "$pc")" = 1 ] && [ "$(grep -c . <<< "$nc")" = 1 ]; then
+  ok "W2: ci-fail-record.sh reads one artifact glob ($pc) and one file glob ($nc)"
+else bad "W2: the reader's JS globs are not one each: ci-fail-record [$pc] [$nc]"; fi
 for kv in "-p:$pc" "-name:$nc"; do
   v=$(grep -F -- "='${kv#*:}'" "$fr_f" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
   if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$fr_f"; then ok "W2 ${fr_f##*/}: ${kv%%:*} reads \$$v"
@@ -446,13 +444,13 @@ for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-su
   art=$art_x; out_x=$out
   suffix=${art_x#js-suite-manifest-}
   # shellcheck disable=SC2254
-  case "$art_x" in $pa) a_ok=1 ;; *) a_ok=0 ;; esac
+  case "$art_x" in $pc) a_ok=1 ;; *) a_ok=0 ;; esac
   # shellcheck disable=SC2254
-  case "${out_x##*/}" in $na) n_ok=1 ;; *) n_ok=0 ;; esac
+  case "${out_x##*/}" in $nc) n_ok=1 ;; *) n_ok=0 ;; esac
   if [ -n "$art" ] && [ "$a_ok" = 1 ] && [ "$n_ok" = 1 ] && [ "${out_x##*/}" = "manifest-js-$suffix.txt" ] && [ "$(dirname "$out")/" = "$(sed -nE 's/^[[:space:]]+path: //p' <<< "$ustep" | head -n 1)" ]; then
-    case "$suffix" in "$job"|"$job"-x) ok "W2 $job: artifact $art and --out $out match the readers' globs and name the job"; w2_n=$((w2_n + 1)) ;;
+    case "$suffix" in "$job"|"$job"-x) ok "W2 $job: artifact $art and --out $out match the reader's globs and name the job"; w2_n=$((w2_n + 1)) ;;
       *) bad "W2 $job: artifact $art does not name its job as js-suite-manifest-${job}[-\${{ matrix.pkg }}]" ;; esac
-  else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
+  else bad "W2 $job: artifact [$art] / --out [$out] do not match the reader's globs [$pc] [$nc] or each other"; fi
 done
 [ "$w2_n" = 6 ] || bad "W2: $w2_n of 6 JS jobs checked"
 
@@ -680,7 +678,9 @@ unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
     git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
     while IFS= read -r -d '' f; do
-        case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
+        if [[ "$f" == scripts/telemetry/tests/*.test.mjs && "$f" != scripts/telemetry/tests/*/* ]]; then
+            continue
+        fi
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$T/js-tests"
 )"

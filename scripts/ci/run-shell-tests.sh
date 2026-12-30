@@ -118,7 +118,7 @@
 #                      runner stops BETWEEN suites once it is spent and names
 #                      what did not run, instead of running until morning.
 #                      A cap overrun is rerun only if a full cap still fits
-#                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
+#                      inside HOME_CANARY_TIMEOUT when set, else inside it
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
 #                      runner the CPU count, capped at 4, except on Windows).
 #                      Each suite keeps its own log, rc, cap and retry; its
@@ -309,8 +309,6 @@ _suite_timeout_for() {
       if [ "${SUITE_TIER_MODE:-all}" = fast ] || [ "${GUARD_CORPUS_TIER:-}" = fast ]; then printf '1800'; else printf '10800'; fi ;;
     scripts/hooks/test-block-destructive-commands-[abcd].sh|*/scripts/hooks/test-block-destructive-commands-[abcd].sh)
       printf '1200' ;;
-    scripts/handover/test-arm-resume-identity.sh|*/scripts/handover/test-arm-resume-identity.sh)
-      printf '2350' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
     scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
@@ -353,10 +351,6 @@ _suite_timeout_for() {
       printf '700' ;;
     scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
       printf '2400' ;;
-    scripts/handover/test-arm-resume-1879.sh|scripts/handover/test-arm-resume-1879-b.sh|*/scripts/handover/test-arm-resume-1879.sh|*/scripts/handover/test-arm-resume-1879-b.sh)
-      printf '1700' ;;
-    scripts/handover/test-arm-resume-queue-lock.sh|*/scripts/handover/test-arm-resume-queue-lock.sh)
-      printf '650' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -376,7 +370,7 @@ SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 retry_budget=$SUITE_RUN_BUDGET
 case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
-  *) [ "$((10#$HOME_CANARY_TIMEOUT))" -lt "$retry_budget" ] && retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
+  *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"
@@ -425,7 +419,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
@@ -508,9 +501,6 @@ SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended
-scripts/handover/test-arm-resume-identity.sh  extended
-scripts/handover/test-arm-resume-1879.sh  extended
-scripts/handover/test-arm-resume-1879-b.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
@@ -2764,7 +2754,7 @@ fi
 live_root=""
 live_hard_standalone=""
 live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -2812,7 +2802,7 @@ _live_env() {
   local _v _set=""
   [ -n "$live_root" ] || return 0
   for _v in $live_dirs; do [ -z "${!_v:-}" ] || _set="$_set $_v"; done
-  for _v in ${!HIMMEL_CONSOLE_@} ${!HIMMEL_INBOX@}; do unset "$_v"; done
+  for _v in $(compgen -v HIMMEL_CONSOLE_) $(compgen -v HIMMEL_INBOX); do unset "$_v"; done
   for _v in $live_dirs; do unset "$_v"; done
   for _v in $live_files $_set; do export "$_v=$live_root/state/$_v"; done
   if _live_is_hard "$1"; then unset HIMMEL_SUITE_SCHED_REAL; else export HIMMEL_SUITE_SCHED_REAL=1; fi
@@ -3700,6 +3690,13 @@ fi
 if [ "$budget_expired" -eq 1 ]; then
   printf 'ERROR: run budget of %ss expired — these suites never ran:\n%s' \
     "$SUITE_RUN_BUDGET" "$unrun_suites" >&2
+  if [ "$fail" -eq 0 ]; then
+    ran_out='ran out of time: no suite failed; the suites named above did not run'
+  else
+    ran_out="ran out of time, and $fail suite(s) failed"
+  fi
+  printf '%s\n' "$ran_out" >&2
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Shard ran out of time::%s\n' "$ran_out"
 fi
 
 SUITE_RC127_FLOOR=10

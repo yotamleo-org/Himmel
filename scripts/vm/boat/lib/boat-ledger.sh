@@ -255,7 +255,7 @@ boat_grant() {
         [ -n "$end" ] && [ "$end" -le "$at" ] || end="$at"
     done
     reason="$(jq -rn --arg kind "$kind" --argjson l "$limits" --argjson c "$caps" --argjson wallet "$wallet" --argjson open "$open" \
-        --argjson end "$end" --argjson now "$BOAT_NOW" --argjson longest "$longest" --arg extra "$extra" "$BOAT_WALLET_JQ"'
+        --argjson end "$end" --argjson now "$BOAT_NOW" --argjson longest "$longest" --arg extra "$extra" --arg only "${INCLUDED_ONLY:-0}" "$BOAT_WALLET_JQ"'
         ($open | length) as $granted
         | ([["wallet", "balanceDollars"], ["activeSandboxes"], ["maxActiveSandboxes"], ["planIncluded", "vmHoursRemaining"],
             (("minute", "hour", "day") as $k | ["starts", $k, "limit"], ["starts", $k, "used"])]
@@ -276,7 +276,8 @@ boat_grant() {
                         | start_limit($l; $k; if $extra == "wallet" then $wallet else null end) as $limit
                         | if ($limit | type) != "number" then "missing-counter"
                           elif $w.used + $granted + 1 <= ($limit * ($c[$k + "_share"] // $c.share) | floor) then empty else "remote-window-" + $k end) end),
-                  (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end))
+                  (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end)),
+            (if $only == "1" and $kind != "extend" and $l.nextStartDollars != 0 then "included-starts-used" else empty end)
           ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac
     [ -z "$reason" ] || { echo "$reason"; return 4; }
@@ -308,12 +309,25 @@ boat_reservation() {
     jq -cn --argjson w "$1" --argjson m "$2" --argjson p "$3" '{wall: $w, weighted: ($w * $m), hours: ($w * $m / 3600), usd: ($w * $m / 3600 * $p)}'
 }
 
+boat_pool_starts() (
+    set -o pipefail
+    local root file
+    root="$(dirname "$BOAT_STATE")/boat-pool"
+    [ ! -d "$root" ] || [ -r "$root" ] || return 1
+    for file in "$root"/*/pool.json; do
+        [ -e "$file" ] || continue
+        jq -ce -s 'select(length == 1) | .[0].starts | select(type == "array" and all(.[]; type == "number"))' "$file" || return 1
+    done | jq -cs 'add // []'
+)
+
 boat_admission() {
     local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" reason allow key wallet
     key="$(boat_limits_key "$plan")"
     allow="$(boat_plan_limits "$plan" "$key" 2>/dev/null)" || { printf '%s\n' "$allow"; return 4; }
     wallet="$(boat_wallet_record "$plan")"
-    reason="$(jq -rn --argjson wallet "$wallet" --arg plan "$plan" --arg key "${key:-trial}" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
+    local pool
+    pool="$(boat_pool_starts)" || { echo missing-counter; return 4; }
+    reason="$(jq -rn --argjson pool "$pool" --argjson wallet "$wallet" --arg plan "$plan" --arg key "${key:-trial}" --argjson allow "$allow" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
         --argjson o "$override" --argjson b "$budgets" --slurpfile s "$BOAT_STATE/starts.jsonl" \
         --slurpfile e0 <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]') \
         --argjson now "$BOAT_NOW" --arg skip "$skip" "$BOAT_WALLET_JQ"'
@@ -343,7 +357,7 @@ boat_admission() {
                     ($mine | map(select(.result == "unknown" or (.answered_at // 0) >= $at)) | length) as $pending
                     | ungranted(if $w.used + $pending + 1 <= ($limit * 0.8 | floor) then empty else "remote-window-" + $k end),
                       (($limit * ($allow[$k + "_share"] // $allow.share) | floor) as $own
-                        | if ($mine | length) + 1 <= ([$own, ($o[$k] // $own)] | min) then empty else "local-window-" + $k end)
+                        | if ($mine | length) + ([$pool[] | select($now - . < $span)] | length) + 1 <= ([$own, ($o[$k] // $own)] | min) then empty else "local-window-" + $k end)
                   else "missing-counter" end),
             (if ([open[] | select(.state | IN("intent", "awaiting", "live", "live-after-write-off"))] | length) + 1 <= cap then empty else "concurrency" end),
             (if $plan == "trial" then

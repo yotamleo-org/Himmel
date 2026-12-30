@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Promise: ready-check.sh refuses a bad call, a stale head or anchor, a red or pending check, an open thread and a PR with no review record.
+# Promise: ready-check.sh refuses a bad call, a stale head or anchor, a red or pending check and an open thread.
 # shellcheck disable=SC2059  # the key prefix is spliced into printf format strings on purpose
 # shellcheck disable=SC2015,SC2030,SC2031,SC2034,SC2153,SC2154
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
+
+check_snapshot() (
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -33,9 +35,6 @@ contains "green: overall verdict" "$out" "READY-CHECK PASS"
 contains "green: check 1 passes" "$out" "[PASS] 1."
 contains "green: check 2 passes" "$out" "[PASS] 2."
 contains "green: check 3 passes" "$out" "[PASS] 3."
-contains "green: check 4 passes" "$out" "[PASS] 4."
-contains "green: check 5 passes" "$out" "[PASS] 5."
-contains "green: check 6 passes" "$out" "[PASS] 6."
 contains "green: names the diff read as the chief's job" "$out" "stays the chief's own judgement"
 check "13869 green: one reading of the file list" "$(grep -c '^api --paginate repos/[^ ]*/pulls/77/files ' "$GH_LOG")" "1"
 
@@ -44,25 +43,25 @@ STUB_HEAD_AFTER=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 : > "$GH_LOG"
 rc=0; out="$(run)" || rc=$?
 check "13869 head moves during the reading: exit 1" "$rc" "1"
-contains "13869 head moves during the reading: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+contains "13869 head moves during the reading: the files count as unread" "$out" "[FAIL] 9. cannot read PR files"
 
 reset_stubs
 STUB_FILES_PARTIAL=1
 rc=0; out="$(run)" || rc=$?
 check "13869 the reading fails halfway: exit 1" "$rc" "1"
-contains "13869 the reading fails halfway: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+contains "13869 the reading fails halfway: the files count as unread" "$out" "[FAIL] 9. cannot read PR files"
 
 reset_stubs
 STUB_FILES="$GREEN_FILES"$'\nzz-last.md' STUB_FILES_SHORT=1
 rc=0; out="$(run)" || rc=$?
 check "13869 the listing comes back short: exit 1" "$rc" "1"
-contains "13869 the listing comes back short: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+contains "13869 the listing comes back short: the files count as unread" "$out" "[FAIL] 9. cannot read PR files"
 
 reset_stubs
 STUB_SNAPSHOT_FAIL=1
 rc=0; out="$(run)" || rc=$?
 check "unreadable snapshot: exit 1" "$rc" "1"
-for item in 1 2 3 5 6 7; do
+for item in 1 2 3; do
     contains "unreadable snapshot: check $item fails" "$out" "[FAIL] $item."
 done
 
@@ -246,6 +245,13 @@ crb_dt=$((SECONDS - crb_t0))
 contains "deadline: a stalled confirmation fails item 2 closed" "$out" "[FAIL] 2."
 notcontains "deadline: a stalled confirmation prints no CodeRabbit WARN" "$out" "[WARN] 2. CodeRabbit"
 check "deadline: both stalled status reads are cut at 20 s each, run took ${crb_dt}s, under 50" "$((crb_dt < 50))" "1"
+
+[ "$fails" -eq 0 ]
+)
+
+check_reviews() (
+# shellcheck source=tests/testlib-ready-check.sh
+. "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 SNYK_ERR='{"context":"security/snyk (yotamleo)","state":"ERROR","createdAt":"2026-01-01T08:10:00Z"}'
 BUILD_OK='{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}'
@@ -464,74 +470,18 @@ check "stale-cache-thread-opened: exit 1" "$rc" "1"
 contains "stale-cache-thread-opened: check 3 fails" "$out" "[FAIL] 3. unresolved review threads = 1"
 RUN_CACHE=
 
-reset_stubs
-seed_ledger_missing
-rc=0; out="$(run)" || rc=$?
-check "no-ledger-row: exit 1" "$rc" "1"
-contains "no-ledger-row: check 4 fails" "$out" "[FAIL] 4."
-seed_ledger_ok
+[ "$fails" -eq 0 ]
+)
 
-reset_stubs
-saved_sha="$SHA"
-SHA=$(git -C "$REPO" rev-parse HEAD)
-for model in claude claude-floor codex-adv; do
-    : > "$LEDGER"
-    (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
-        --branch b --head "$SHA" --model "$model" --status ok) || exit 1
-    rc=0; out="$(run)" || rc=$?
-    check "$model session-avail: exit 1" "$rc" "1"
-    contains "$model session-avail: check 4 fails" "$out" "[FAIL] 4."
-done
-SHA="$saved_sha"
-
-for kind in finding score usage; do
-    printf '{"kind":"%s","head":"%s","model":"codex","status":"ok"}\n' "$kind" "$SHA" > "$LEDGER"
-    rc=0; out="$(run)" || rc=$?
-    check "$kind-ok: exit 1" "$rc" "1"
-    contains "$kind-ok: check 4 fails" "$out" "[FAIL] 4."
-done
-
-for kind in evidence judge-go; do
-    for row_branch in feat/"$kp"-100-thing other-branch ''; do
-        printf '{"kind":"%s","branch":"%s","head":"%s","status":"ok"}\n' "$kind" "$row_branch" "$SHA" > "$LEDGER"
-        rc=0; out="$(run)" || rc=$?
-        if [ "$kind:$row_branch" = judge-go:feat/"$kp"-100-thing ]; then
-            check "$kind own-branch: exit 0" "$rc" "0"
-            contains "$kind own-branch: check 4 passes" "$out" "[PASS] 4."
-        else
-            check "$kind on branch '$row_branch': exit 1" "$rc" "1"
-            contains "$kind on branch '$row_branch': check 4 fails" "$out" "[FAIL] 4."
-        fi
-    done
-    printf '{"kind":"%s","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok"}\n' "$kind" "$SHA" > "$LEDGER"
-    STUB_PR_BRANCH=''
-    rc=0; out="$(run)" || rc=$?
-    check "$kind unreadable-branch: exit 1" "$rc" "1"
-    contains "$kind unreadable-branch: check 4 fails" "$out" "[FAIL] 4."
-    unset STUB_PR_BRANCH
-done
-
-reset_stubs
-printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
-check "judge-go-row: exit 0" "$rc" "0"
-contains "judge-go-row: check 4 passes" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok"
-
-printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok","source":"judge:q1/delta-noop-%s"}\n' "$SHA" "$SHA" > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
-check "13392 judge-go-row of a carry record: exit 1" "$rc" "1"
-contains "13392 judge-go-row of a carry record: check 4 fails" "$out" "[FAIL] 4."
-
-printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"b","head":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef","status":"ok","source":"judge:q1/judge"}\n' > "$LEDGER"
-rc=0; out="$(run)" || rc=$?
-check "judge-go-other-head: exit 1" "$rc" "1"
-contains "judge-go-other-head: check 4 fails" "$out" "[FAIL] 4."
-
+check_snapshot &
+snapshot_pid=$!
+status=0
+check_reviews || status=1
+wait "$snapshot_pid" || status=1
 echo "---"
-if [ "$fails" -eq 0 ]; then
+if [ "$status" -eq 0 ]; then
     echo "ALL PASS"
-    exit 0
 else
-    echo "$fails FAILED"
-    exit 1
+    echo "FAILED"
 fi
+exit "$status"
