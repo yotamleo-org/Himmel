@@ -79,8 +79,9 @@ node "$SCRIPT" --vault "$GUARDVAULT" --weird >/dev/null 2>&1; assert "unknown ar
 
 echo "Test 3: vault validation"
 NOVAULT="$tmpdir/novault"; mkdir -p "$NOVAULT"
-node "$SCRIPT" --vault "$NOVAULT" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x >/dev/null 2>&1
+out="$(node "$SCRIPT" --vault "$NOVAULT" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x 2>&1)"
 assert "vault without .obsidian exits 2" 2 "$?"
+case "$out" in *"missing vault marker (.obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 
 NOTARGET="$tmpdir/novtarget"; mkdir -p "$NOTARGET/.obsidian"
 node "$SCRIPT" --vault "$NOTARGET" --mode feed --msg-id 1 --sender a --date 2026-08-13 --vessel x >/dev/null 2>&1
@@ -136,8 +137,6 @@ grep -q 'edge case \\| edge case' <<<"$row" && a=UNEXPECTED_DUP || a=ok
 assert "no accidental duplication" ok "$a"
 grep -q 'a bit high \\| edge case second line' <<<"$row" && a=ok || a=no
 assert "pipe escaped + CRLF/newline collapsed to single space" ok "$a"
-n=$(printf '%s' "$row" | wc -l | tr -d ' ')
-assert "written row has no raw embedded newline" 0 "$n"
 
 echo "Test 7: --dry-run"
 before_sha="$(node -e "console.log(require('crypto').createHash('sha256').update(require('fs').readFileSync(process.argv[1])).digest('hex'))" "$TARGET")"

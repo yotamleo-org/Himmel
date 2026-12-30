@@ -65,6 +65,11 @@ put node/describe-skip.test.mjs "import { describe, it } from 'node:test'; descr
 put node/todo.test.mjs "import test from 'node:test'; test.todo('a'); test('b', { todo: true }, () => { throw new Error('x'); });"
 put node/parent.test.mjs "import test from 'node:test'; test('p', async (t) => { await t.test('c', { skip: true }, () => {}); });"
 put node/mixed.test.mjs "import test from 'node:test'; test('a', () => {}); test.skip('b', () => {});"
+put wrapped/helper.mjs "import test from 'node:test'; export default (...args) => test(...args);"
+put wrapped/pass.test.mjs "import test from './helper.mjs'; test('same', () => {});"
+put wrapped/fail.test.mjs "import test from './helper.mjs'; test('same', () => { throw new Error('x'); });"
+put wrapped/skip.test.mjs "import test from './helper.mjs'; test('same', { skip: true }, () => {});"
+put wrapped/parent.test.mjs "import test from './helper.mjs'; test('same', async t => { await t.test('c', { skip: true }, () => {}); });"
 put bun/pass.test.ts "import { test, expect } from 'bun:test'; test('a', () => { expect(1).toBe(1); });"
 put bun/fail.test.ts "import { test, expect, describe } from 'bun:test'; test('ok', () => {}); describe('d', () => { test('bad', () => { expect(1).toBe(2); }); });"
 put bun/allskip.test.ts "import { test } from 'bun:test'; test.skip('a', () => {}); test.skip('b', () => {});"
@@ -96,14 +101,22 @@ else
     "ran 0 node/pass.test.mjs" "ran 1 node/fail.test.mjs" "skip node/allskip.test.mjs" "ran 1 node/crash.test.mjs" \
     "skip node/describe-skip.test.mjs" "skip node/todo.test.mjs" "skip node/parent.test.mjs" "ran 0 node/mixed.test.mjs"
   one_notice "M9 (node): mixed file reads ran 0 with one js-suite-mixed notice" "$T/m1.txt.stdout" node/mixed.test.mjs
+
+  (cd "$REPO" && node --test --test-concurrency=2 --test-reporter="$REPORTER" \
+     --test-reporter-destination="$T/wrapped.jsonl" wrapped/*.test.mjs) > "$T/wrapped.log" 2>&1
+  write_manifest "$T/wrapped.txt" --report node "$T/wrapped.jsonl" .
+  same_lines "M1: parallel tests declared by one helper count for their entry files" "$T/wrapped.txt" \
+    "ran 0 wrapped/pass.test.mjs" "ran 1 wrapped/fail.test.mjs" "skip wrapped/skip.test.mjs" "skip wrapped/parent.test.mjs"
 fi
 
 if command -v bun >/dev/null 2>&1; then
   (cd "$REPO/bun" && bun test --reporter=junit --reporter-outfile="$T/bun.xml" .) > "$T/bun.log" 2>&1
   write_manifest "$T/m2.txt" --report bun "$T/bun.xml" bun
   if [ "$wrc" = 0 ]; then ok "M2: writer exit 0"; else bad "M2: writer exit $wrc"; fi
-  same_lines "M2: bun pass/fail/all-skipped, nested describe, crash and empty give no line, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
-    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" "skip bun/allskip.test.ts" \
+  crash=()
+  case "$(bun --version)" in 1.[0-4].*) ;; *) crash=("ran 1 bun/crash.test.ts") ;; esac
+  same_lines "M2: bun pass/fail/all-skipped, nested describe, load crash (1.5.0 on) and empty, describe-all-skipped, todo-only, mixed" "$T/m2.txt" \
+    "ran 0 bun/pass.test.ts" "ran 1 bun/fail.test.ts" ${crash[@]+"${crash[@]}"} "skip bun/allskip.test.ts" \
     "skip bun/describe-skip.test.ts" "skip bun/todo.test.ts" "ran 0 bun/mixed.test.ts"
   one_notice "M9 (bun): mixed file reads ran 0 with one js-suite-mixed notice" "$T/m2.txt.stdout" bun/mixed.test.ts
 elif [ "${HIMMEL_REQUIRE_BUN_TEST:-}" = 1 ]; then
@@ -200,6 +213,22 @@ rc=0; node "$T/m8c.mjs" > "$T/m8c.out" 2>&1 || rc=$?
 if [ "$rc" = 1 ] && grep -qx 'node-suite-reporter: no test file reported its start' "$T/m8c.out"; then ok "M8: a run in which no file reported its start fails"
 else bad "M8: no file reported its start: rc=$rc output: $(head -3 "$T/m8c.out")"; fi
 
+cat > "$T/legacy.mjs" <<EOF
+import reporter from '$REPORTER';
+const file = 'wrapped/pass.test.mjs';
+const events = [
+  { type: 'test:enqueue', data: { file, name: file, nesting: 0 } },
+  { type: 'test:fail', data: { file: 'node/crash.test.mjs', name: 'node/crash.test.mjs' } },
+  { type: 'test:pass', data: { file: 'wrapped/helper.mjs', name: 'same', details: { type: 'test' } } },
+  { type: 'test:summary', data: { file, counts: { tests: 1, suites: 0 } } },
+];
+for await (const chunk of reporter(events)) process.stdout.write(chunk);
+EOF
+(cd "$REPO" && node "$T/legacy.mjs") > "$T/legacy.jsonl" || bad "M8: legacy reporter failed"
+write_manifest "$T/legacy.txt" --report node "$T/legacy.jsonl" .
+same_lines "M8: without entryFile the summary excludes a preceding file failure" "$T/legacy.txt" \
+  "ran 1 node/crash.test.mjs" "ran 0 wrapped/pass.test.mjs"
+
 put ends/whole.test.mjs "import test from 'node:test'; test('a', () => {}); test.skip('b', () => {});"
 put ends/skipped.test.mjs "import test from 'node:test'; test.skip('a', () => {});"
 put ends/top.test.mjs "import test from 'node:test'; test('a', () => {}); process.exit(0);"
@@ -222,6 +251,44 @@ m13 '1:top' "a file without its end record fails the run (1)" top
 m13 '1:inside' "a file without its end record fails the run (2)" inside
 m13 '1:hook' "a file without its end record fails the run (3)" hook
 m13 '1:inside' "one of several files without its end record fails the run and is the one named" whole inside skipped
+
+put ends/plain.test.mjs "console.log('ok');"
+m14() {
+  local actions="$1"
+  (cd "$REPO" && GITHUB_ACTIONS="$actions" node --test --test-reporter="$REPORTER" --test-reporter-destination="$T/m14.jsonl" \
+     --test-reporter=spec --test-reporter-destination=stdout ends/whole.test.mjs ends/plain.test.mjs) > "$T/m14.log" 2>&1
+}
+want='::error title=node-suite-reporter::ends/plain.test.mjs did not report the end of its run: it ran no node:test test, or its process ended early'
+rc=0; m14 true || rc=$?
+if [ "$rc" = 1 ] && [ "$(tail -n 1 "$T/m14.log")" = "$want" ]; then ok "M14: on GitHub the last line names the file and why the run is red"
+else bad "M14: on GitHub: rc=$rc last line: $(tail -n 1 "$T/m14.log")"; fi
+rc=0; m14 '' || rc=$?
+grc=0; grep -q '^::error' "$T/m14.log" || grc=$?
+if [ "$rc" = 1 ] && [ "$grc" = 1 ]; then ok "M14: outside GitHub no annotation line is printed"
+else bad "M14: outside GitHub: rc=$rc grep=$grc"; fi
+
+cat > "$T/m15.mjs" <<EOF
+import reporter from '$REPORTER';
+const files = process.argv[2] === 'odd' ? ['a%\r\nb.test.mjs'] : Array.from({ length: 2000 }, (_, i) => 'many/file-' + i + '.test.mjs');
+const events = files.map((file) => ({ type: 'test:enqueue', data: { file, name: file, nesting: 0 } }));
+process.stdout.write('');
+for await (const chunk of reporter(events)) process.stdout.write(chunk);
+process.on('exit', () => {
+  const { user, system } = process.cpuUsage();
+  process.stderr.write('cpu-ms ' + Math.round((user + system) / 1000) + '\\n');
+});
+EOF
+want='::error title=node-suite-reporter::a%25%0D%0Ab.test.mjs did not report the end of its run: it ran no node:test test, or its process ended early'
+rc=0; (cd "$REPO" && GITHUB_ACTIONS=true node "$T/m15.mjs" odd) > "$T/m15.out" 2> /dev/null || rc=$?
+if [ "$rc" = 1 ] && [ "$(cat "$T/m15.out")" = "$want" ]; then ok "M15: a percent sign and a line break in a file name stay inside the one annotation"
+else bad "M15: an odd file name: rc=$rc output: $(head -3 "$T/m15.out")"; fi
+(cd "$REPO" && GITHUB_ACTIONS=true node "$T/m15.mjs" many 2> "$T/m16.err") | { sleep 3; cat; } > "$T/m16.out"
+got=$(grep -c '^::error title=node-suite-reporter::many/file-[0-9]*\.test\.mjs did not report the end of its run: it ran no node:test test, or its process ended early$' "$T/m16.out")
+if [ "$got" = 2000 ]; then ok "M15: a slow reader of a full pipe still gets every annotation"
+else bad "M15: a slow reader got $got of 2000 annotations"; fi
+cpu=$(sed -n 's/^cpu-ms \([0-9]*\)$/\1/p' "$T/m16.err")
+if [ -n "$cpu" ] && [ "$cpu" -lt 1500 ]; then ok "M15: waiting for the slow reader takes little processor time"
+else bad "M15: waiting for the slow reader took [$cpu] ms of processor time"; fi
 
 m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
 m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }
@@ -351,9 +418,9 @@ if grep -qF 'echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"' <<< "$shard"; th
 else bad "W1 shell-unit-shard: does not export HIMMEL_REQUIRE_BUN_TEST=1 through GITHUB_ENV"; fi
 nstep=$(step_of shell-unit-shard 'actions/setup-node@')
 ncond=$(sed -n 's/^[[:space:]]*if:[[:space:]]*//p' <<< "$nstep")
-if grep -qE "node-version: '26\.13\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
-  ok "W1 shell-unit-shard: setup-node 26.13.1 whose only condition is !job.container.id"
-else bad "W1 shell-unit-shard: no setup-node 26.13.1 step gated only on !job.container.id (if: '$ncond')"; fi
+if grep -qE "node-version: '26\.15\.1'" <<< "$nstep" && [ "$ncond" = '${{ !job.container.id }}' ]; then
+  ok "W1 shell-unit-shard: setup-node 26.15.1 whose only condition is !job.container.id"
+else bad "W1 shell-unit-shard: no setup-node 26.15.1 step gated only on !job.container.id (if: '$ncond')"; fi
 
 w2_glob() {
   grep -oE "'$2[^']*'" "$1" | tr -d "'" | LC_ALL=C sort -u
@@ -615,7 +682,9 @@ unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
     git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
     while IFS= read -r -d '' f; do
-        case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
+        if [[ "$f" == scripts/telemetry/tests/*.test.mjs && "$f" != scripts/telemetry/tests/*/* ]]; then
+            continue
+        fi
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$T/js-tests"
 )"

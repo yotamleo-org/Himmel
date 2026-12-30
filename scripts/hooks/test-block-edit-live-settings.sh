@@ -4296,6 +4296,26 @@ assert_rc "N1-18 control: the same alias inside the scratch cd form denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"f=pathlib.Path('out.txt').replace"$'\n'"f('$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
 assert_rc "N1-19 control: a one-argument pathlib .replace() whose literal holds a comma denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "import pathlib"$'\n'"pathlib.Path('out.txt').replace('x,' and '$AGY_GEM_CFG/hooks.json')")" HOME="$T3H")"
+N1TT="$(env -u TMPDIR mktemp -d -t n1tmp.XXXXXX)" || { echo "FATAL: cannot make the N1TT folder" >&2; exit 1; }
+N1TT="$(cd -P "$N1TT" && pwd -P)" || { echo "FATAL: cannot resolve the N1TT folder" >&2; exit 1; }
+N1TH="$N1TT/home"
+mkdir -p "$N1TH/.gemini/config" "$N1TH/.t3/userdata" "$N1TH/himmel_tmp/n1" || { echo "FATAL: cannot build the N1TT fixture dirs" >&2; exit 1; }
+printf '{}\n' > "$N1TH/.t3/userdata/settings.json" || { echo "FATAL: cannot write the N1TT fixture" >&2; exit 1; }
+assert_rc "N1-51 control: an absolute write into the gemini config of a second home denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TH/.gemini/config/hooks.json','w').write('x')"$'\n'"EOF" HOME="$N1TH")"
+assert_rc "N1-52 control: the same write inside the scratch cd form denies" 2 \
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TH/himmel_tmp/n1" "open('$N1TH/.gemini/config/hooks.json','w').write('x')")" HOME="$N1TH")"
+assert_rc "N1-53 control: an absolute write into the T3 settings file of a second home denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TH/.t3/userdata/settings.json','w').write('x')"$'\n'"EOF" HOME="$N1TH")"
+assert_rc "N1-54 control: an append into the gemini config of a second home denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TH/.gemini/config/hooks.json','a').write('x')"$'\n'"EOF" HOME="$N1TH")"
+assert_rc "N1-55 control: an absolute write into the session registry of a second config folder denies" 2 \
+    "$(bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TT/cfg/sessions/a.json','w').write('x')"$'\n'"EOF" HOME="$T3H" CLAUDE_CONFIG_DIR="$N1TT/cfg")"
+mkdir -p "$N1TT/repo/scripts/harnesses"
+cp -R "$(dirname "$HOOK")" "$(dirname "$HOOK")/../lib" "$N1TT/repo/scripts/" || { echo "FATAL: cannot copy the hook" >&2; exit 1; }
+assert_rc "N1-56 control: an absolute write into the live harness folder of a second checkout denies" 2 \
+    "$(HOOK="$N1TT/repo/scripts/hooks/$(basename "$HOOK")" bash_rc_of "$WT2" "python3 - <<'EOF'"$'\n'"open('$N1TT/repo/scripts/harnesses/a.json','w').write('x')"$'\n'"EOF" HOME="$T3H")"
+rm -rf "$N1TT"
 n1_esc_body() {
     printf '%s\n%s\n%s' "d = ''" "x = d.replace('\\', ',$2(\"$1\",chr(119))$3,') + d.replace('#', 'y')" ")"
 }

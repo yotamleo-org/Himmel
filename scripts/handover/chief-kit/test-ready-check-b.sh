@@ -23,7 +23,7 @@ seed_disp() {
     printf '{"kind":"amend","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","finding_id":"codex-imp","artifact":"diff","perspective":"off","target_head":"%s","set":{"disposition":"%s"},"source":"judge:j1","attest":["ci-green","no-data-loss","no-weakened-guard"],"pr":%s,"mac":"%s"}\n' "$br" "$hd" "$fh" "$d" "$pr" "$mac" >> "$LEDGER"
 }
 seed_judge_go() {
-    printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/delta-noop-%s"}\n' "$SEED_BRANCH" "$1" "$1" >> "$LEDGER"
+    printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/judge"}\n' "$SEED_BRANCH" "$1" >> "$LEDGER"
 }
 BODY50='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
 BODY201='## Ticket coverage\n- ask one: deferred -> '"$KP"'-201\n'

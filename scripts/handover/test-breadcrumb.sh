@@ -1,28 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/handover/breadcrumb.sh.
-#
-# Hermetic: every test pins HANDOVER_DIR to a temp root and operates on a temp
-# git repo — never touches real handover state or the live repo (standing rule).
-#
-# Covers:
-#   write
-#     1.  auto-detect branch/head/base from git → breadcrumb JSON written.
-#     2.  explicit flags + --completed (multi) → fields round-trip.
-#     3.  --out override path.
-#     4.  missing --ticket → exit 1.
-#   resolve
-#     5.  FRESH: head_sha == current HEAD → exit 0, deterministic NEXT STEP.
-#     6.  MISSING breadcrumb → exit 3, DEGRADED, reconstruct from git + jira.
-#     7.  STALE: repo advanced (HEAD moved) → exit 3, DEGRADED, head-mismatch.
-#     8.  STALE: branch diverged → exit 3, DEGRADED, branch-mismatch.
-#     9.  CORRUPT breadcrumb → exit 3, DEGRADED corrupt.
-#    10.  ticket derived from branch when --ticket omitted.
-#    11.  --jira-cmd stub enriches; --no-jira skips; jira failure → git-only.
-#    12.  never silently degrades to raw repo state (degraded ALWAYS flags + exit 3).
-#   epic-done resume self-test
-#    13.  deleted breadcrumb → flagged recovery; valid breadcrumb → deterministic.
-#   usage
-#    14.  missing/unknown subcommand → exit 1.
+# Tests for scripts/handover/breadcrumb.sh using a temp HANDOVER_DIR and temp git repo.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -272,6 +249,24 @@ if [ "$(uname -s)" = Linux ]; then
         echo "  SKIP: setsid missing, detached-caller row not run"
     fi
 fi
+
+echo "TEST 22: FRESH skips Jira lookup; DEGRADED still runs it"
+HEADN=$(git -C "$REPO" rev-parse HEAD)
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --head-sha "$HEADN" \
+    --branch feat/acme-477-resolver --next-step "proceed" >/dev/null 2>&1
+JIRA_SENTINEL="$TMP_ROOT/jira-called"
+JIRA_SPY="$TMP_ROOT/jira-spy.sh"
+printf '#!/usr/bin/env bash\ntouch "%s"\necho "ACME-477\tTask\tIn Progress\ttitle"\n' "$JIRA_SENTINEL" > "$JIRA_SPY"
+chmod +x "$JIRA_SPY"
+rm -f "$JIRA_SENTINEL"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "bash $JIRA_SPY" 2>&1) || rc=$?
+case "$rc" in 0) pass "FRESH with jira-cmd exits 0";; *) fail "want rc=0, got $rc" "$out";; esac
+if [ ! -e "$JIRA_SENTINEL" ]; then pass "FRESH skips unused Jira lookup"; else fail "FRESH invoked Jira lookup unnecessarily"; fi
+printf '{"branch":"feat/acme-477-resolver","head_sha":"0000000000000000000000000000000000000000","next_step":"old"}\n' > "$BC"
+rm -f "$JIRA_SENTINEL"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "bash $JIRA_SPY" 2>&1) || rc=$?
+case "$rc" in 3) pass "DEGRADED with jira-cmd exits 3";; *) fail "want rc=3, got $rc" "$out";; esac
+if [ -e "$JIRA_SENTINEL" ]; then pass "DEGRADED still invokes Jira lookup"; else fail "DEGRADED skipped Jira lookup"; fi
 
 echo "TEST 14: usage errors"
 rc=0; out=$(bash "$SCRIPT" 2>&1) || rc=$?

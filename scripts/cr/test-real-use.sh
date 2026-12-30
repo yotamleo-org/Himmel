@@ -262,5 +262,121 @@ start feat/old-merged
 assert_eq "$rc" 0 "round: an older branch that merged main goes on ($out)"
 assert_has "$out" "cut before" "round: and says why"
 
+ledger="$HOME/.himmel/state/real-use.jsonl"
+assert_eq "$([ -s "$ledger" ] && echo rows)" rows "ledger: judged packets left rows"
+
+git -C "$repo" checkout -q main
+printf 'FIXED_WAIVERS\n' > "$repo/scripts/cr/real-use.py"
+git -C "$repo" commit -q -am substance
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+branch feat/s main docs/s.md
+ask() {
+    out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/s 2>&1)"; rc=$?
+}
+printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
+use() {
+    printf '## real use\nmachine: m\ncommand: %s\nlog: %s\neffect: it printed it.\nseen: %s\n' "$1" "$tmp/s.log" "$2" > "$repo/review-packet.md"
+}
+use 'bash scripts/x.sh' 'printed the new line'
+start feat/s
+assert_eq "$rc" 0 "substance: a round starts on a good packet ($out)"
+ask
+assert_eq "$rc" 0 "substance: a real command whose effect is in the log goes through ($out)"
+for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h' 'x-tool -h --head abc' 'CI=1 npm test' 'env A=b pytest'; do
+    use "$c" 'printed the new line'
+    ask
+    assert_eq "$rc" 1 "substance: '$c' is refused"
+    assert_has "$out" "start the feature itself" "substance: '$c' names the change to make"
+done
+use 'bash scripts/x.sh' 'printed something else'
+ask
+assert_eq "$rc" 1 "substance: an effect the log does not show is refused"
+assert_has "$out" "does not show" "substance: and says so"
+use 'bash scripts/x.sh' "HEAD: $(h)"
+printf 'HEAD: %s\n' "$(h)" >> "$tmp/s.log"
+ask
+assert_eq "$rc" 1 "substance: the head line of the log is no effect"
+printf '## real use\nmachine: m\ncommand: c\nlog: review-packet.md\neffect: e\nseen: machine: m, the head %s\n' "$(h)" > "$repo/review-packet.md"
+ask
+assert_has "$out" "its own log" "substance: the packet is not its own log"
+use 'bash scripts/x.sh' ''
+ask
+assert_eq "$rc" 1 "substance: no seen line is refused"
+printf '## real use\nmachine: m\ncommand: c\nrun: run-42\nhead: %s\neffect: e\nseen: printed the new line\n' "$(h)" > "$repo/review-packet.md"
+ask
+assert_eq "$rc" 1 "substance: a run id with no log is refused"
+printf 'real use: none, because the change is text only\n' > "$repo/review-packet.md"
+ask
+assert_eq "$rc" 1 "substance: a waiver in free words is refused"
+assert_has "$out" "tests-only, text-only, after-merge" "substance: and lists the fixed words"
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+before="$(grep -c . "$ledger")"
+ask
+assert_eq "$rc" 0 "substance: a fixed waiver word goes through ($out)"
+judge feat/s 20
+assert_eq "$(($(grep -c . "$ledger") - before))" 1 "ledger: one row for one packet at one head"
+assert_has "$(tail -n 1 "$ledger")" '"waiver": "text-only"' "ledger: the row names the waiver word"
+
+branch feat/code main scripts/x.sh
+for w in text-only tests-only; do
+    printf 'real use: none, because %s\n' "$w" > "$repo/review-packet.md"
+    out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+    assert_eq "$rc" 1 "substance: $w does not waive a code change"
+    assert_has "$out" "does not cover scripts/x.sh" "substance: $w names the file"
+done
+
+printf 'real use: none, because after-merge\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+assert_eq "$rc" 1 "substance: after-merge with no ticket key is refused"
+assert_has "$out" "needs the ticket key" "substance: and says what is missing"
+printf 'real use: none, because after-merge ACME-7\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: after-merge with the key goes through ($out)"
+
+branch feat/mixed main docs/m.md
+printf 'echo ok\n' > "$repo/scripts/test-m.sh"
+git -C "$repo" add scripts/test-m.sh && git -C "$repo" commit -q -m tests
+printf '## test runs\nnone, because the row is about the waiver\n## real use\nnone, because text-only, tests-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/mixed 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: text and tests are covered by both words together ($out)"
+
+git -C "$repo" checkout -q feat/s
+printf 'run of %s\nsum 4f0c9a1b77e2 lines 1234567890\n' "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' 'sum 4f0c9a1b77e2 lines 1234567890'
+ask
+assert_eq "$rc" 0 "substance: a sum or a number is an effect ($out)"
+short="$(h)"; short="HEAD: ${short:0:8}"
+printf '%s\n' "$short" >> "$tmp/s.log"
+use 'bash scripts/x.sh' "$short"
+ask
+assert_eq "$rc" 1 "substance: a short head line is no effect"
+
+branch feat/doccode main docs/build.sh
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/doccode 2>&1)"; rc=$?
+assert_eq "$rc" 1 "substance: a script under docs is no text"
+assert_eq "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$ledger")" 0o600 "ledger: only its owner reads it"
+assert_has "$(tail -n 1 "$ledger")" '"source": "real-use", "kind": "packet"' "ledger: a row carries the envelope"
+head -c 1000000 /dev/zero > "$ledger"
+ask
+assert_eq "$(wc -c < "$ledger.1" | tr -d ' ')" 1000000 "ledger: a full file is moved aside"
+assert_eq "$(grep -c . "$ledger")" 1 "ledger: and the new one starts with this row"
+
+git -C "$repo" checkout -q feat/s
+printf 'run of %s\ndeployed %s to the demo host\n' "$(h)" "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' "deployed $(h) to the demo host"
+ask
+assert_eq "$rc" 0 "substance: a true line that names the head is an effect ($out)"
+printf 'run of %040d\nan older run printed this\nrun of %s\nthe new run\n' 0 "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' 'an older run printed this'
+ask
+assert_eq "$rc" 1 "substance: a line of an older run is no effect of this head"
+assert_has "$out" "only before this head" "substance: and says where it stands"
+
+branch feat/umlaut main 'docs/über.md'
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/umlaut 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: a page with an umlaut in its name is text ($out)"
+
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'

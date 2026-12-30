@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the local CodeRabbit adapter deletes a coderabbit-local branch left behind by a dead run, and keeps a live run's branch, a worktree's branch and every other branch
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:310
+# mutate: scripts/cr/coderabbit-local.mjs::try { reapOrphanBranches(root); } catch (e) { warn('orphan branches', e); }
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md), a real failed branch deletion (the fixture plants the branch it would leave) and macOS
 
@@ -17,7 +17,6 @@ trap 'rm -rf "$w"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@localhost GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@localhost
 repo="$w/repo"
 git init -q -b main "$repo" || fail "fixture repo"
-git -C "$repo" config core.hooksPath /dev/null || fail "fixture config"
 echo one > "$repo/a.txt"
 { git -C "$repo" add . && git -C "$repo" commit -qm base && git -C "$repo" checkout -qb feat; } || fail "fixture base"
 echo two > "$repo/a.txt"

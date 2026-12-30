@@ -39,7 +39,7 @@ const sectorsOf = (d, t) => {
   return own ? { has: (i) => own.includes(i) || d.themes[i] === NO_SECTOR } : { has: () => true };
 };
 const projAttr =(t) => (t.project ? ` data-rm-project="${esc(t.project)}"` : "");
-const sectorPick = (t, d) => `<select class="rm-theme" data-rm-theme-key="${t.k}"${projAttr(t)} aria-label="Sector of ${esc(idOf(t))}">${d.themes.map((x, i) => [x, i]).filter(([, i]) => sectorsOf(d, t).has(i)).map(([x, i]) =>
+const sectorPick = (t, d) => `<select class="rm-theme" data-rm-theme-key="${t.k}"${projAttr(t)} aria-label="Sector of ${esc(idOf(t))}">${d.themes.map((x, i) => [x, i]).filter(([x, i]) => (d.areas ? i === t.theme || x === NO_SECTOR || d.areas.includes(x) : sectorsOf(d, t).has(i))).map(([x, i]) =>
   `<option value="${x === NO_SECTOR ? "" : esc(x)}"${t.theme === i ? " selected" : x === NO_SECTOR ? " disabled" : ""}>${esc(x)}</option>`).join("")}${
   t.backend === "local" ? `<option value="" data-rm-new>new sector…</option>` : ""}</select>`;
 
