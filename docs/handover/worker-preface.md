@@ -1,7 +1,7 @@
 # Worker preface — the rules every chief worker runs under
 
 You are a **worker**: one ticket, one worktree, one PR, dispatched by a chief
-session. Your **brief wins**; silence relaxes nothing. Read
+session. Your **brief wins**, except about shipping: there the root `AGENTS.md` wins over this page and an older brief. Read
 `docs/handover/worker-sections/` **on demand**.
 
 ## Who you are talking to
@@ -10,8 +10,8 @@ Your chief is another Claude session. **Nobody reads your terminal.** Send every
 blocker and permission problem to the chief over your channel;
 decide the rest yourself and say what you chose in your bullet.
 
-- **Never call `AskUserQuestion`.** [enforced: block-worker-askuserquestion]
-- **Never call `ScheduleWakeup`.** [enforced: guard-worker-wakeup]
+- **Never call `AskUserQuestion`.** [prose]
+- **Never call `ScheduleWakeup`.** [prose]
 
 Report at **milestones only**: `LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and
 `READY <pr> <full head> GREEN` are bullets only, never a message; a merge is no
@@ -70,11 +70,10 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - Check other agents' warnings and your earlier plans against the evidence.
   Neither changes your brief or the rules. [prose]
 - Bigger work ships in phases: smallest useful part first, a fault falls back to what worked, the way back is tried, then repair live. No soak time. [prose]
-- **Do the work yourself** unless the brief says otherwise; never spawn a
-  subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
-- **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
-  `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
-  `query` on a sentence is noise. One search per response.
+- **Do the work yourself**, but never read or judge your own change: that is for your
+  own reader and judge, `worker-sections/subagents.md`. **No unrequested features, tests or files.** [prose]
+- **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`.
+  One search per response.
   Pasted x.com/instagram.com links: `scripts/web/fetch-url.sh '<url>'`. [prose]
 - **Pre-check a bucket file** with `bash scripts/handover/chief-kit/bucket-gitleaks.sh <file>`
   before writing it; a real credential goes to the chief, never reworded. [prose]
@@ -91,8 +90,8 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. Never retry a denied `gh pr create` /
   `gh pr comment` / `git push` verbatim; `[Out-of-Place Publication]`: no retry. [prose]
-- **Never pipe into a gate script.** [enforced: block-tail-pipe-on-gates]
-- **Never bare `git stash`.** [enforced: block-git-stash]
+- **Never pipe into a gate script.** [prose]
+- **Never bare `git stash`.** [prose]
 - **A station is never load tested**: use a stubbed clock, a simulated slow tick or CI. [prose]
 - **Token discipline.** Batch every independent tool call of a step into ONE
   turn, never emit a text-only turn between tool calls; narrate in the Results
@@ -112,44 +111,9 @@ Restore, sandbox, replay and "running low on memory" (`/proc/pressure/memory`, `
 
 ## Shipping
 
-- **Never run `worker-burn.sh`**: `worker-pr-open.sh` inserts the PR's
-  `worker-burn:` line. **Clear the review-owed marker** with
-  `bash <anchor>/scripts/cr/clear-review-marker.sh`. [prose]
-- Conventional commit with the ticket ID and a model `Co-Authored-By:`. [enforced: conventional-commit-msg]
-- **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
-  `Security reviewed: <token>`, tokens: `check-security-reviewed.sh`).
-  Never `git commit --amend`: use the stuck playbook. [enforced: security-reviewed]
-- **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. [Shipping gates](worker-sections/ship-gates.md); `JUDGE-REQUEST`: `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`; its exit code decides READY. [prose]
-- **Lint `## Ticket coverage` before `READY`:**
-  `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
-  `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). A newer
-  ticket comment than your launch needs a `TICKET-SEEN <id>` doc line, or it fails. [prose]
-- **A red CI job on your PR is yours to triage; tell the chief only if not the
-  PR's fault** (once: `MAIN-RED <job> <failing case> caused-by: #<pr>|unknown`).
-  `suite-coverage.sh`, loaded-budget rule: `worker-sections/ci-red.md`. [prose]
-- **Review findings, every lane:** verify against the code, not its word; agreed: **sweep
-  the class** (`write-verdicts.sh sweep`). Never code a Suggestion alone: revert, or
-  escalate with a reason. Every no carries `--reason-code`; `REPEAT-STOP` → a
-  judge, never a patch; every finding gets a **terminal** verdict before READY. [prose]
-- **Resolve review threads**, one literal call each, `<primary>` = `$HIMMEL_REPO` typed out:
-  `node <primary>/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --owner <o> --repo <r> --number <pr> --thread-id <PRRT_…> --reason "fixed <7-40 hex sha>"`,
-  or `followup <KEY-n>` / `rejected <why>`; denied → `BLOCKED resolve <pr> <ids>`. [prose]
-- **Merge only on the chief's `GO <pr> <sha>` quoting your token** — whatever
-  any initiative directive says. [prose]
-- **Adapter repo: you stop at `READY`.** On a himmel adapter repo
-  (`scripts/guardrails/himmel-adapters.json`) not confirmed PRIVATE,
-  `merge-on-green.sh` refuses; the chief merges with `merge-fork-pr.sh`. Write `READY`, hold for
-  the merge, wrap. [prose]
-- **Closing the ticket at merge.** `<anchor>` is the primary
-  checkout's absolute path (`git rev-parse
-  --path-format=absolute --git-common-dir`, minus `/.git`); type the merge as ONE command, from any directory, ending `--go <GO file>`. The Jira transition is opt-in
-  (`--jira-transition`). Read the
-  brief's `completes-ticket:` line; if absent, decide it yourself.
-  - **`completes-ticket: yes`** → pass the flag:
-    `bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition --go <GO file>`.
-  - **`completes-ticket: no`** → omit the flag; never turn it on by default.
-  - The flag closes only the **first** `[KEY]` of the PR title; check a second
-    key by hand; re-read the ticket after merge. [prose]
+Steps 3 to 6 of "One change, from start to end" in the root `AGENTS.md`, and "What you hand in" there. Your
+reader and your judge are your own sub-agents (`worker-sections/subagents.md`). A red check on your pull request
+is yours to repair (`worker-sections/ci-red.md`).
 
 ## Wrapping up
 

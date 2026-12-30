@@ -343,13 +343,14 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
   const found = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;
-  const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
+  const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" || work.failed?.needs ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
     state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
   };
   const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
   const model: StatusModel = {
+    desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,

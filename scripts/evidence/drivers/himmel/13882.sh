@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: five merge faults have ticket-to-merge rows, the missing-jq driver is retired, the other four remain, and the clean chain passes while two planted faults fail with the expected text.
+# evidence: four merge faults have ticket-to-merge rows, the missing-jq driver is retired, the other three remain, and the clean chain passes while two planted faults fail with the expected text.
 # verify: fix
 # mutate: scripts/ci/path-faults.tsv::FAIL - b: go.sh refuses a first judge below the strong class
-# not-shown: only the faults of the first judge and of the merge guard without jq are planted here, the other three rows are only read, and the check that keeps the whole list honest is not built yet (https://github.com/yotamleo-org/Himmel)
+# not-shown: only the faults of the first judge and of the merge guard without jq are planted here, the other two rows are only read, and the check that keeps the whole list honest is not built yet (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
@@ -24,7 +24,6 @@ row() {
 judge="FAIL - b: go.sh refuses a first judge below the strong class (exit 10)"
 guard="FAIL - e: the merge guard refuses a merge when jq is missing"
 for red in "$judge" "$guard" \
-    "FAIL - floor: ready-check.sh accepts the same-model floor under the operator's claude-only policy" \
     "FAIL - target: the refusal says why" \
     "FAIL - d: ready-check.sh fails a proof that names an unregistered browser journey"; do
     brk="$(row "$red")" || fail "missing or invalid row for '$red'"
@@ -33,7 +32,7 @@ for red in "$judge" "$guard" \
         printf '%s\t%s\n' "$brk" "$red" >> "$w/picked" || fail "cannot record fault"
     fi
 done
-for n in 12939 12999 13043 9296; do
+for n in 12999 13043 9296; do
     [ -f "scripts/evidence/drivers/himmel/$n.sh" ] || fail "missing retained driver $n"
 done
 [ ! -e scripts/evidence/drivers/himmel/13107.sh ] || fail "missing-jq driver is still here"

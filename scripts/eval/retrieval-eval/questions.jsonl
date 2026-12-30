@@ -46,7 +46,7 @@
 {"id":"q46","kind":"where","src":"grep","q":"guard that refuses a bare qmd search command","gold":["scripts/hooks/block-bare-qmd-query.sh"],"reason":[]}
 {"id":"q47","kind":"how","src":"graphify","q":"how is the stored rationale added to graphify query output","gold":["scripts/graphify/worker-graph.sh"],"reason":[]}
 {"id":"q48","kind":"what","src":"graphify","q":"what does the MUST_RUN chain do when a security guard times out","gold":["marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js","docs/internals/enforcement.md"],"reason":["deny"]}
-{"id":"q49","kind":"where","src":"grep","q":"which CI jobs run on self-hosted runners","gold":[".github/workflows/ci.yml"],"gold1":["docs/internals/ci-orchestrator.md","docs/internals/ci-image.md"],"reason":[]}
+{"id":"q49","kind":"where","src":"grep","q":"which CI jobs run on self-hosted runners","gold":[".github/workflows/ci.yml"],"gold1":["docs/internals/ci-image.md"],"reason":[]}
 {"id":"q50","kind":"where","src":"qmd","q":"definition of chief, worker, judge, relay and chain","gold":["docs/glossary.md"],"reason":[]}
 {"id":"h01","kind":"why","src":"heldout","split":"heldout","q":"why must every npm project commit a lockfile","gold":["docs/security/npm-policy.md"],"reason":["lockless install"]}
 {"id":"h02","kind":"what","src":"heldout","split":"heldout","q":"when may a ticket that ships a feature be marked Done","gold":["docs/internals/live-proof-test.md"],"gold1":["marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md"],"reason":[]}
@@ -72,4 +72,3 @@
 {"id":"h22","kind":"what","src":"heldout","split":"heldout","q":"what is the uv.lock pinning rule for python dependencies","gold":["docs/security/python-policy.md"],"reason":[]}
 {"id":"h23","kind":"what","src":"heldout","split":"heldout","q":"where are the recurring review finding classes recorded that a diff is checked against before the critics run","gold":["docs/internals/known-findings.md"],"gold1":["scripts/cr/known-findings.json"],"reason":[]}
 {"id":"h24","kind":"how","src":"heldout","split":"heldout","q":"what does ready-check.sh verify before a worker reports READY","gold":["scripts/handover/chief-kit/ready-check.sh"],"gold1":["docs/internals/ship-tail-model-free.md","docs/handover/worker-preface.md"],"reason":[]}
-{"id":"h25","kind":"what","src":"heldout","split":"heldout","q":"how does ci-orchestrator prioritize and throttle jobs","gold":["docs/internals/ci-orchestrator.md"],"reason":[]}

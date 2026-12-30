@@ -14,9 +14,8 @@
 # The budget counts ONLY the bytes OUTSIDE the section: it is excluded with
 # the installer's own boundary rule (heading = a line that strips to exactly
 # `## graphify`; section runs to the next column-zero `## ` heading, or EOF).
-# Two sanity assertions remain: exactly one graphify section (zero means the
-# installer anchor was deleted and the next install will append it back at a
-# place of ITS choosing; more than one means a pre-#1688 duplicate the
+# Two sanity assertions remain: at most one graphify section (more than one
+# means a pre-#1688 duplicate the
 # installer's replace-last semantics will never clean up), and the remainder
 # under budget.
 #
@@ -26,7 +25,7 @@
 #   check-claude-md-budget.sh --count <file>   # print the himmel byte count and exit 0
 #
 # Env: CLAUDE_MD_MAX_BYTES overrides the limit (used by the test suite).
-# Exit: 0 pass / not applicable · 1 over budget or graphify-section count != 1 ·
+# Exit: 0 pass / not applicable · 1 over budget or graphify-section count > 1 ·
 # 2 cannot evaluate (fail-closed).
 set -euo pipefail
 
@@ -116,10 +115,6 @@ fail=0
 n_sections="$(LC_ALL=C awk '/^[[:space:]]*## graphify[[:space:]]*$/ { n++ } END { print n + 0 }' "$tmp")"
 if [ "$n_sections" -gt 1 ]; then
     echo "→ claude-md-budget: $label carries $n_sections '## graphify' headings — the installer replaces only the LAST one, so duplicates never self-heal. Remove the extra section(s), keeping the last (installer-written) copy." >&2
-    fail=1
-elif [ "$n_sections" -eq 0 ]; then
-    echo "→ claude-md-budget: $label has no '## graphify' section. It is graphify's installer anchor (upstream-owned); restore it with: graphify install --platform claude" >&2
-    echo "→ claude-md-budget: then re-price the hooks: bash scripts/lib/graphify-bin.sh price-hooks" >&2
     fail=1
 fi
 

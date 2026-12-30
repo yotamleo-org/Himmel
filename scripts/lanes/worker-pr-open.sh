@@ -99,12 +99,6 @@ if [ -z "$body" ]; then
     exit 1
 fi
 
-if ! grep -Eq '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)' <<< "$body"; then
-    if git diff --name-only "origin/$BASE...HEAD" 2>/dev/null | bash "$HERE/../lib/attest-trailers.sh" needs 2>/dev/null | grep -x security >/dev/null; then
-        echo "WARN worker-pr-open: PR body has no RED-then-GREEN line (ready-check item 13 requires one for code PRs, e.g. 'RED -> GREEN: test-x.sh failed before the change, passes after it')" >&2
-    fi
-fi
-
 if [ -n "$HUMANIZED_BODY" ]; then
     if python3 -I "$HERE/../../marketplace/plugins/himmel-ops/scripts/humanizer-facts.py" "$BODY_FILE" "$HUMANIZED_BODY"; then
         body=$(cat "$HUMANIZED_BODY")
@@ -430,7 +424,7 @@ update_body_check() {
     [ "$rc" -ne 0 ] || return 0
     printf '%s\n' "ERR worker-pr-open: the body breaks a rule or could not be checked (see above); the PR body is unchanged. The rules:" \
         "  - Remaining: is a line of its own, never a list line; it names plain work that is left, without 'owed ->'" \
-        "  - a code change has a line 'RED -> GREEN: what failed before and passes now'" >&2
+        "  - a change of code shows its proof under '## Proof': before and after, or one sentence that names the check that fits" >&2
     return 1
 }
 
@@ -493,7 +487,7 @@ if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
     exit 1
 fi
 rm -f "$find_open_err"
-existing_pr=$(printf '%s\n' "$existing_pr" | head -n 1)
+existing_pr=${existing_pr%%$'\n'*}
 
 if [ -z "$existing_pr" ]; then
     core_spec_fresh || exit 1
@@ -564,7 +558,7 @@ if [ -z "$existing_pr" ]; then
         exit 1
     fi
     rm -f "$create_err"
-    url=$(printf '%s\n' "$out" | head -n 1)
+    url=${out%%$'\n'*}
     number=${url##*/}
     size_note_real
 else

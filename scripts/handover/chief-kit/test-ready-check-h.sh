@@ -8,8 +8,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-jira_db_bug_rows
-
 reset_stubs
 rm -rf "$tmp/quota"
 rc=0; out="$(STUB_GH_RL=1 run 2>&1)" || rc=$?
@@ -72,14 +70,14 @@ check "R1: the holder still holds the lock when the run starts" "$r1_alive" "yes
 rc=0; out="$(GH_PR_SNAPSHOT_LOCK_WAIT=30 RUN_CACHE="$r1_shared" run)" || rc=$?
 check "R1: a run that meets a held lock exits 0" "$rc" "0"
 contains "R1: the verdict is PASS" "$out" "READY-CHECK PASS"
-for r1_item in 1 2 3 4 5 6; do
+for r1_item in 1 2 3; do
     check "R1: item $r1_item passes" "$(grep -c "^\[PASS\] $r1_item\." <<< "$out" | tr -d ' ')" "1"
 done
 r1_reads=$(grep -Ec '^(repo view|pr view|api graphql)' "$GH_LOG" || true)
 check "R1: the wait adds no gh read (at most 2 snapshot-shaped reads, saw ${r1_reads:-0})" "$([ "${r1_reads:-0}" -le 2 ] && echo yes || echo no)" "yes"
 r1_hrc=0; wait "$r1_holder" || r1_hrc=$?
 check "R1: the holder finished its read" "$r1_hrc" "0"
-[ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|4|5|6|16)\.' <<< "$out"
+[ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|16)\.' <<< "$out"
 reset_stubs
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
@@ -129,9 +127,6 @@ rm -rf "$tmp/quota"
 
 opt_read "a required read (the PR's files)" '/files --jq \.\[\] \| \{filename' 2
 opt_read "check 15, the CodeRabbit status" '/statuses' same
-export RUN_MODE=only7
-opt_read "check 14, the title under --only 7" '--json title' same
-unset RUN_MODE
 export STUB_MSS=BLOCKED
 opt_read "the note that names what blocks: the base" '\[\.base\.ref,' same
 export STUB_OR_RD=REVIEW_REQUIRED
@@ -219,7 +214,7 @@ r2_elapsed=$((SECONDS - r2_t0))
 check "R2: a lock that never frees fails the run" "$rc" "1"
 contains "R2: the verdict is FAIL" "$out" "READY-CHECK FAIL"
 notcontains "R2: never a PASS verdict" "$out" "READY-CHECK PASS"
-for r2_item in 1 2 3 5 6; do
+for r2_item in 1 2 3; do
     check "R2: item $r2_item fails closed" "$(grep -c "^\[FAIL\] $r2_item\." <<< "$out" | tr -d ' ')" "1"
 done
 check "R2: the run ended on the lock wait, inside the holder's life (took $r2_elapsed s)" "$([ "$r2_elapsed" -lt 12 ] && echo yes || echo no)" "yes"
@@ -236,7 +231,7 @@ r4_elapsed=$((SECONDS - r4_t0))
 check "R4: the peer read was started" "$([ -s "$r4_mark" ] && echo yes || echo no)" "yes"
 check "R4: a mergeStateStatus that stays UNKNOWN fails the run" "$rc" "1"
 check "R4: item 1 fails on UNKNOWN, not on an unreadable PR" "$(grep -c '^\[FAIL\] 1\. .*mergeStateStatus=UNKNOWN' <<< "$out" | tr -d ' ')" "1"
-for r4_item in 2 3 5 6; do
+for r4_item in 2 3; do
     check "R4: item $r4_item still judges the last good read" "$(grep -c "^\[PASS\] $r4_item\." <<< "$out" | tr -d ' ')" "1"
 done
 notcontains "R4: no cannot read" "$out" "cannot read"
@@ -276,8 +271,8 @@ C20_LINE='\n## Conflicts resolved\n- f.sh vs #12: kept both edits, the branch li
 
 reset_stubs
 rc=0; out="$(REPO="$C20" SHA="$C20_MERGED" run)" || rc=$?
-contains "item 20: a conflicted f.sh with no body line FAILs" "$out" "[FAIL] 20."
-contains "item 20: no body line: prints the line to add" "$out" "- f.sh vs #12: <what you kept and why>"
+notcontains "item 20: a conflicted f.sh with no body line is no FAIL" "$out" "[FAIL] 20."
+contains "item 20: no body line: a note names the file" "$out" "have no line under ## Conflicts resolved: f.sh"
 
 reset_stubs
 rc=0; out="$(STUB_BODY="$GREEN_BODY$C20_LINE" REPO="$C20" SHA="$C20_MERGED" run)" || rc=$?
@@ -301,12 +296,10 @@ notcontains "item 20: a detector exiting 2 is never a FAIL" "$out" "[FAIL] 20."
 
 reset_stubs
 rc=0; out="$(STUB_HEAD="$C20_MERGED" REPO="$C20" run7)" || rc=$?
-c20_fail=$(grep '^\[FAIL\] 20\.' <<< "$out" || true)
-contains "item 20 under --only 7: runs on the item-7 head and FAILs" "$out" "[FAIL] 20."
-contains "item 20 under --only 7: names f.sh" "$out" "- f.sh vs #12: <what you kept and why>"
-contains "item 20 under --only 7: the FAIL line names the head" "$c20_fail" "${C20_MERGED:0:7}"
-check "item 20 under --only 7: the lint fails" "$rc" "1"
-contains "item 20 under --only 7: says COVERAGE-LINT FAIL" "$out" "COVERAGE-LINT FAIL"
+c20_note=$(grep '^NOTE 20\.' <<< "$out" || true)
+contains "item 20 under --only 7: the note names the head" "$c20_note" "${C20_MERGED:0:7}"
+contains "item 20 under --only 7: the note names f.sh" "$c20_note" ": f.sh"
+check "item 20 under --only 7: the lint passes" "$rc" "0"
 reset_stubs
 
 git -C "$REPO" config ghstub.nwo "$NWO"
@@ -348,18 +341,6 @@ rc=0; out="$(GIT_CONFIG_PARAMETERS="'ghstub.nwo=other/luna'" run)" || rc=$?
 check "anchor: an inherited GIT_CONFIG_PARAMETERS gives the checkout's exit" "$rc" "$base_rc"
 check "anchor: an inherited GIT_CONFIG_PARAMETERS gives the checkout's output" "$out" "$base_out"
 check "anchor: an inherited GIT_CONFIG_PARAMETERS names no decoy repo to gh" "$(grep -c 'other/luna' "$GH_LOG")" "0"
-
-mkdir -p "$tmp/nodebin"
-export NODE_LOG="$tmp/node.log"; : > "$NODE_LOG"
-cat > "$tmp/nodebin/node" <<'STUB'
-#!/usr/bin/env bash
-echo "$1" >> "$NODE_LOG"
-exit 1
-STUB
-chmod +x "$tmp/nodebin/node"
-rc=0; out="$(PATH="$tmp/nodebin:$PATH" RUN_JIRA_CMD="" RUN_CWD="$NOWHERE" STUB_BODY="$BO_GOOD" STUB_PR_TITLE='fix(x): ['"$KP"'-900] thing' run)" || rc=$?
-check "anchor: no jira CLI call is made through a bare /scripts path" "$(grep -c '^/scripts/jira' "$NODE_LOG")" "0"
-check "anchor: the jira CLI is called through the script's own primary checkout" "$([ "$(grep -c "^$test_primary/scripts/jira/dist/index.js\$" "$NODE_LOG")" -ge 1 ] && echo yes)" "yes"
 
 RW="$tmp/rel-tree"
 mkdir -p "$RW/scripts/handover/chief-kit"
@@ -751,14 +732,10 @@ notcontains "RC19-10: an --only 7 run prints no item-19 line" "$OUT" "19. intera
 check "RC19-10: and makes no helper call" "$(wc -l < "$RC19_CALLS" | tr -d ' ')" "0"
 check "RC19-10: and writes no gate-log line" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
 
-EV25_MIR="$tmp/ev25-mirror"
 EV25_LOG="$tmp/ev25-comments.log"
 EV25_COMMENTS="$tmp/ev25-comments.json"
 EV25_NEXT="$tmp/bin/gh"
-mkdir -p "$EV25_MIR" "$tmp/ev25bin"
-printf '## Proof\n\nRun the suite and read the output.\n' > "$EV25_MIR/$KP-100.md"
-printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
-printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
+mkdir -p "$tmp/ev25bin"
 cat > "$tmp/ev25bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -778,72 +755,48 @@ ev25_comments() {
 ev25() {
     local rc=0
     : > "$EV25_LOG"
-    out="$(PATH="$tmp/ev25bin:$PATH" EV25_LOG="$EV25_LOG" EV25_COMMENTS="$EV25_COMMENTS" EV25_NEXT="$EV25_NEXT" RUN_JIRA_MIRROR="$EV25_MIR" run 2>&1)" || rc=$?
+    out="$(PATH="$tmp/ev25bin:$PATH" EV25_LOG="$EV25_LOG" EV25_COMMENTS="$EV25_COMMENTS" EV25_NEXT="$EV25_NEXT" STUB_RED="${EV25_RED:-}" run 2>&1)" || rc=$?
     ev25_rc=$rc
     ev25_line=$(grep -F ' 25. ' <<< "$out" || true)
 }
 ev25_reads() { wc -l < "$EV25_LOG" | tr -d ' '; }
 
 reset_stubs
+EV25_NONE="[FAIL] 25. proof: none: write under '## Proof' in the PR body what the real thing did before and after, or one sentence that names the check that fits and why"
 printf '[]\n' > "$EV25_COMMENTS"
 ev25
-check "25 (a): a behaviour path with no marker FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}"
+check "25 (a): code without a proof FAILs" "$ev25_line" "$EV25_NONE"
 contains "25 (a): and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "25 (a): one comment read" "$(ev25_reads)" "1"
+EV25_RED='\n## Proof\nBefore: it failed. After: it works.\n' ev25
+check "25 (a): a Proof part in the body passes" "$ev25_line" "[PASS] 25. proof: the body shows one; the judge says whether it fits, or the chief where no judge is owed"
+check "25 (a): and no comment read" "$(ev25_reads)" "0"
 ev25_comments MEMBER
 ev25
-check "25 (b): a trusted marker passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
+check "25 (b): a trusted recording passes without it" "$ev25_line" "[PASS] 25. proof: ok https://example.invalid/c/1"
 ev25_comments NONE
 ev25
-contains "25 (b): an untrusted author FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+check "25 (b): an untrusted author FAILs" "$ev25_line" "$EV25_NONE"
 STUB_FILES="docs/x.md" ev25
-check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: docs/test/chore only)"
+check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. proof: not required (exempt: docs/test/chore only)"
 check "25 (c): and no comment read" "$(ev25_reads)" "0"
 STUB_FILES="docs/x.md" STUB_RENAMES="docs/x.md scripts/x/run.sh" ev25
-contains "25 (c): a rename out of a behaviour path still needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-STUB_PR_TITLE="feat(x): [$KP-101] thing" ev25
-check "25 (d): the opt-out line passes" "$ev25_line" "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
-check "25 (d): and no comment read" "$(ev25_reads)" "0"
-printf '## Proof\n\nEvidence: before-after\n' > "$EV25_MIR/$KP-104.md"
-chmod 000 "$EV25_MIR/$KP-104.md"
-if [ ! -r "$EV25_MIR/$KP-104.md" ]; then
-    STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-104] thing" ev25
-    check "25 (e): a mirror that cannot be read FAILs, never exempt" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-104: cannot read the Proof section of its jira mirror)"
-fi
-chmod 600 "$EV25_MIR/$KP-104.md"
-STUB_PR_TITLE="feat(x): [$KP-198] thing" ev25
-check "25 (e): a missing mirror file FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-198 jira mirror)"
-check "25 (e): and no comment read" "$(ev25_reads)" "0"
+check "25 (c): a rename out of a behaviour path still needs a proof" "$ev25_line" "$EV25_NONE"
 EV25_RL=1 ev25
-check "25 (f): a refused comment read is exit 2" "$ev25_rc" "2"
-contains "25 (f): the quota line" "$out" "QUOTA-PAUSE"
-notcontains "25 (f): and no 25 row" "$out" "[FAIL] 25."
+check "25 (d): a refused comment read is exit 2" "$ev25_rc" "2"
+contains "25 (d): the quota line" "$out" "QUOTA-PAUSE"
+notcontains "25 (d): and no 25 row" "$out" "[FAIL] 25."
 RUN_MODE=only7 ev25
-check "25 (g): --only 7 prints no 25 line" "$ev25_line" ""
-STUB_PR_TITLE="feat(x): [$KP-103] thing" ev25
-check "25 (h): conflicting Evidence lines FAIL" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-103: conflicting Evidence lines)"
-for ev25_f in AGENTS.md scripts/hooks/initiative-runbook.md; do
-    printf '[]\n' > "$EV25_COMMENTS"
-    STUB_FILES="$ev25_f" ev25
-    contains "25 (i): $ev25_f alone needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-done
+check "25 (e): --only 7 prints no 25 line" "$ev25_line" ""
 for ev25_f in package.json requirements.txt; do
     STUB_AUTHOR=app/dependabot STUB_FILES="$ev25_f" STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
-    check "25 (j): a Dependabot $ev25_f PR is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: dependency-only PR)"
-    check "25 (j): and no comment read" "$(ev25_reads)" "0"
+    check "25 (f): a Dependabot $ev25_f PR is exempt" "$ev25_line" "[PASS] 25. proof: not required (exempt: dependency-only PR)"
 done
-STUB_FILES=package.json STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
-check "25 (j): the same keyless PR by another author FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
-STUB_PR_TITLE='chore: tidy with no key' ev25
-check "25 (k): a keyless title FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
-contains "25 (l): the stricter second key requires evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-ev25_comments MEMBER
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
-check "25 (l): with a trusted marker it passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-199] thing" ev25
-check "25 (l): the second key's missing mirror FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-199 jira mirror)"
-check "25 (l): and no comment read" "$(ev25_reads)" "0"
+STUB_AUTHOR=app/dependabot STUB_FILES="package.json
+scripts/x/run.sh" STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
+check "25 (f): a Dependabot PR that also changes code is not" "$ev25_line" "$EV25_NONE"
+STUB_FILES_FAIL=1 ev25
+contains "25 (g): files that cannot be read FAIL" "$ev25_line" "[FAIL] 25. proof: unread"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

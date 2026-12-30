@@ -430,6 +430,7 @@ esac'
     ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
     swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
+    swap "$keeper" 'rented=/etc/' 'rented="$HOME"/.machine/'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -713,7 +714,7 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
-    for part in b c d e f g h i j k 25e; do
+    for part in b c d e h i j k 25e; do
         check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
             grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
     done
@@ -2116,6 +2117,7 @@ case_setup_git() {
     mv "$M1/installed" "$CASE/installed"
     check "setup-git: the run's programs are put over the system's folder for the jobs" grep -q "front:$M1/system-bin $M1/system-bin\$" "$M1/mounts"
     check "setup-git: the run's node is among them" grep -qx node "$M1/front"
+    check "setup-git: the machine is marked as rented" test -f "$M1/himmel-rented-machine"
     check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
     check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
     check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"

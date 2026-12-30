@@ -2,7 +2,7 @@
 //   node route.mjs verify --brief <path> ...  the decision again on a brief's own inputs
 //   node route.mjs verify --helper ...        the decision on one ROUTE line
 //   node route.mjs explain <kind>
-//   node route.mjs table --lint
+//   node route.mjs table --lint | --helper-doc
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -43,6 +43,8 @@ export function loadTable(path = TABLE_PATH) {
   const table = JSON.parse(readFileSync(path, 'utf8'));
   return { ...table, ...modelData?.derivedRungs() };
 }
+
+export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
 
 const loadRegistry = () => applyLanePolicy(loadBaseRegistry());
 const present = (v) => v !== undefined && v !== null && v !== '';
@@ -1031,7 +1033,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only', 'no-record']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'helper-doc', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only', 'no-record']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -1886,6 +1888,37 @@ function lintPins(table, agents, registry) {
   return gaps;
 }
 
+const HELPER_WORK = [
+  ['Worker-brief or `workers.json` drafting, wave prep', 'brief-drafter'],
+  ['Ticket audit (still open, fixed or partial)', 'ticket-auditor'],
+  ['Read-only audit or research with qmd, graphify, Jira read, web and the notes vault', 'auditor'],
+  ['Per-page docs review', 'page-reviewer'],
+  ['A specified edit list ending in a machine check', 'edit-runner'],
+  ['Other bulk or mechanical Haiku work (a Haiku child never spawns)', 'haiku-worker'],
+  ['A verdict-grade judge call (never a spec or plan critic round or a closure check)', 'judge', 'judge-ro'],
+  ['Comment cleanup (`/no-comments`)', 'comment-sicko'],
+  ["A closure round's writer (applies the findings in place)", 'closure-writer'],
+  ["A closure round's critic (spec or plan, both kinds; never a judge, decision 1606)", 'closure-critic'],
+];
+
+export function helperDoc(table, agents) {
+  const code = (v) => `\`${v}\``;
+  const own = agents.filter((a) => !a.name.includes(':'));
+  const named = new Set(HELPER_WORK.flatMap(([, ...names]) => names));
+  const groups = [...HELPER_WORK, ...own.filter((a) => !named.has(a.name)).map((a) => [a.description, a.name])];
+  const rows = groups.flatMap(([work, ...names]) => {
+    const byPin = new Map();
+    for (const a of own.filter((x) => names.includes(x.name)).sort((x, y) => names.indexOf(x.name) - names.indexOf(y.name))) {
+      const pin = `${code(a.model)} | ${code(a.effort)}`;
+      byPin.set(pin, [...(byPin.get(pin) ?? []), code(a.name)]);
+    }
+    return [...byPin].map(([pin, list]) => `| ${work} | ${list.join(', ')} | ${pin} |`);
+  });
+  const hard = decide(table, { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} }, { kind: 'hard-call' });
+  rows.push(`| The one hard call | ${code('general-purpose')} | ${code(hard.alias)} | ${code(hard.effort)} |`);
+  return ['| Helper kind | Agent | Model | Effort |', '|---|---|---|---|', ...rows, ''].join('\n');
+}
+
 export function lintTable(table, { registry, agents, paragraphs }) {
   const kinds = new Set(table.rows.flatMap((r) => r.kinds));
   const byName = new Map(agents.map((a) => [a.name, a]));
@@ -2049,22 +2082,24 @@ export function main(argv) {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
         deps.registry = loadRegistry();
-        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table, deps });
-        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask, deps.registry), deps.registry),
-          (a) => ledgerRows(table, ask, a, who, Boolean(flags.record)));
+        const all = withSites(table);
+        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table: all, deps });
+        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(all, snap, ask, decide(all, snap, ask, deps.registry), deps.registry),
+          (a) => ledgerRows(all, ask, a, who, Boolean(flags.record)));
         print(answer);
         return answer.refusal ? 3 : 0;
       }
       case 'verify': return verifyCommand(table, flags, path, who);
       case 'table': {
         if (flags['check-resilience']) {
-          const gaps = resilienceGaps(table, loadRegistry());
+          const gaps = resilienceGaps(withSites(table), loadRegistry());
           for (const g of gaps) fail(g);
           if (gaps.length === 0) process.stdout.write(`table resilience: ok (${table.version}, every slot keeps >= ${table.resilience.min_families ?? 2} vendor families after any one provider is removed)\n`);
           return gaps.length === 0 ? 0 : 1;
         }
-        if (!flags.lint) { fail('table needs --lint or --check-resilience'); return 2; }
-        const gaps = lintTable(table, lintInputs());
+        if (flags['helper-doc']) { process.stdout.write(helperDoc(table, lintInputs().agents)); return 0; }
+        if (!flags.lint) { fail('table needs --lint, --helper-doc or --check-resilience'); return 2; }
+        const gaps = lintTable(withSites(table), lintInputs());
         for (const g of gaps) fail(g);
         for (const note of modelData?.ladderNotes(loadRegistry()) ?? []) process.stdout.write(`table lint: note: ${note}\n`);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);

@@ -34,6 +34,11 @@ run() {
         --mirror "$FX/mirror" --tz UTC "$@"
 }
 
+help=$("$FLEET" --help)
+check "help exits successfully" "$?" 0
+check "help omits internal arguments" "$(printf '%s\n' "$help" | grep -Ec '(^|[[:space:]])here([[:space:]]|$)|--label')" 0
+check "help describes the worker manifest" "$(printf '%s\n' "$help" | grep -c 'fleet manifest')" 1
+
 OUT=$(run --since 2026-10-25T00:00:00Z 2>/dev/null); RC=$?
 check "runs over the fixture cohort (exit 0)" "$RC" "0"
 

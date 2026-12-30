@@ -9,7 +9,7 @@ const REPO = join(HERE, '..', '..');
 const PLUGIN = 'plugin/';
 const PLUGIN_HOOKS = join(REPO, 'marketplace', 'plugins', 'himmel-ops', 'hooks');
 
-export const BASELINE_MAX = 15;
+export const BASELINE_MAX = 1;
 
 export function baselineRows(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
