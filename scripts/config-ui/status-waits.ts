@@ -25,10 +25,25 @@ function scan(dir: string, ending: string, deep: boolean, rowOf: (name: string, 
 
 const numberIn = (text: string) => { if (!/^\d+$/.test(text)) throw new Error("not a number"); return Number(text); };
 
+function tipOf(common: string, branch: string): string | null {
+  const ref = `refs/heads/${branch}`;
+  if (existsSync(join(common, ref))) return readFileSync(join(common, ref), "utf8").trim();
+  const packed = join(common, "packed-refs");
+  if (!existsSync(packed)) return null;
+  return readFileSync(packed, "utf8").split("\n").find((l) => l.endsWith(` ${ref}`))?.split(" ")[0] ?? null;
+}
+
+function passed(common: string, branch: string): boolean {
+  const record = join(common, "cr-prepublish", branch);
+  if (!existsSync(record)) return false;
+  const tip = tipOf(common, branch);
+  return tip === null || /^head (\S+)$/m.exec(readFileSync(record, "utf8"))?.[1] === tip;
+}
+
 function readRounds(common: string): Read {
   const dir = join(common, "cr-review-rounds");
   return scan(dir, ".round", true, (branch, text) => {
-    const key = keyOf(branch), over = numberIn(text.trim()) < LIMIT || existsSync(join(dir, `${branch}.start.bak`)) || existsSync(join(common, "cr-prepublish", branch));
+    const key = keyOf(branch), over = numberIn(text.trim()) < LIMIT || existsSync(join(dir, `${branch}.start.bak`)) || passed(common, branch);
     return key && !over ? { key, branch } : null;
   });
 }

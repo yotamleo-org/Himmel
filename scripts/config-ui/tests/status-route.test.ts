@@ -77,6 +77,8 @@ function withRecords() {
   execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
   for (const n of [36, 40, 41]) put(at.round(`feat/proj-${n}-x`), n === 40 ? "2\n" : "3\n");
   put(join(src.repo, ".git/cr-prepublish/feat/proj-41-x"), "passed\n");
+  put(join(src.repo, ".git/refs/heads/feat/proj-36-x"), `${HEAD}\n`);
+  put(join(src.repo, ".git/cr-prepublish/feat/proj-36-x"), `short 1\nbranch feat/proj-36-x\nhead ${"b".repeat(40)}\n`);
   for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
   put(at.ack("feat+proj-42-x.ack"), page(1000));
   put(at.ack("feat+proj-43-x.1000.wack"), page(1000));

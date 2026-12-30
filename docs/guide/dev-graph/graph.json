@@ -735,7 +735,7 @@
         "who": "check",
         "place": "an automatic check on the line",
         "plain": "Before anything leaves the machine: no push or force push to main, the test and safety lines are present, the pull request could merge, and the last check has passed at this exact commit.",
-        "detail": "The checks that run on every push. The last check reads the title, the text, the review record and the test results of this commit. A push without its pass is refused, and with it nobody has to type the upload.",
+        "detail": "The checks that run on every push. The last check reads the title, the text and the commit messages, lints shell files, scans for secrets and runs the tests of the touched piece where it can. A push without its pass is refused, and with it nobody has to type the upload.",
         "stage": "build"
       }
     },
@@ -869,7 +869,7 @@
         "who": "check",
         "place": "an automatic check on the line",
         "plain": "After three rounds only one short round is left, and it blocks only on a critical finding or one that shows a flow broken today.",
-        "detail": "Three rounds, then one extra round that reviews only what changed. Beyond that, the chief must grant one more.",
+        "detail": "Three rounds, then one extra round that reviews only what changed. Beyond that the chief can grant one more; a short round also opens after every finding of the extra round is fixed, or once for a red CI run.",
         "changes": [
           {
             "text": "Rounds after the first review only what changed since the round before.",
@@ -1116,7 +1116,7 @@
         "who": "chief",
         "place": "on the line",
         "plain": "The chief checks the commit, CI, open threads, open review findings, the release note, the signed spec of a core change, the recorded proof where one is asked, and whether the change touches a trust path.",
-        "detail": "The readiness check. A change a Codex worker built also needs a judge's signed GO or a signed lane verdict for this exact commit. A FAIL sends the change back to READY.",
+        "detail": "The readiness check. A change a Codex worker built also needs a judge's signed GO or a signed lane verdict for this commit, or for an earlier one when only clean merges of main lie between. A FAIL sends the change back to READY.",
         "changes": [
           {
             "text": "When the check passes and a signed judge GO, or a plain GO case, is on the same commit, a script runs it with no chief turn.",
@@ -4065,10 +4065,10 @@
         }
       ],
       "gates": [
-        "CI: every required check, with all jobs started at once.",
+        "CI: every required check.",
         "The readiness check.",
         "A recorded proof: where the ticket asks for a before and after, the pull request needs it for this commit.",
-        "A change a Codex worker built: a judge's signed GO, or a signed lane verdict, for this exact commit.",
+        "A change a Codex worker built: a judge's signed GO, or a signed lane verdict, for this commit or for an earlier one when only clean merges of main lie between.",
         "Conflicts: a file resolved by hand with no line about it in the text is noted, and does not stop the merge.",
         "The judge, on a trust path or when the brief asks."
       ],
