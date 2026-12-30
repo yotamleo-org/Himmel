@@ -27,11 +27,33 @@ function card(p, view) {
     `<pre class="jp-text">${esc(open ? text ?? "loading…" : "")}</pre></details></article>`;
 }
 
+const REASON = { ...CAUSE, ci: "the tests were not green yet", "outside-code": "something outside the change was in the way", authority: "it needed your ruling", "thin-question": "the judge was not given enough to decide" };
+const UNNAMED = "not named in the paper";
+
+const num = (n) => n.toLocaleString("en-GB");
+const share = (part, all) => (all ? `${Math.round((100 * part) / all)} %` : "–");
+const week = (from) => new Date(`${from}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const table = (heads, rows) => `<table><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const answers = (label, x) => [label, num(x.go), num(x.nogo), share(x.nogo, x.go + x.nogo)];
+
+function numbers(n, faults, open) {
+  if (!n) return `<p class="sub">The numbers could not be read just now.</p>`;
+  const flipped = n.reasons.reduce((sum, r) => sum + r.flipped, 0);
+  return `<details class="card jn" data-numbers${open ? " open" : ""}><summary>Numbers: ${num(n.nogo)} no in ${num(n.go + n.nogo)} answers</summary>` +
+    `<h3>By week</h3>${table(["Week from", "Yes", "No", "No share"], n.weeks.map((w) => answers(week(w.from), w)))}` +
+    `<h3>Why the judge said no</h3><p>${num(flipped)} of ${num(n.nogo)} noes later became a yes on the same commit.</p>` +
+    table(["Reason", "No", "Later yes"], n.reasons.map((r) => [REASON[r.cause] || "the paper gives no reason", num(r.nogo), num(r.flipped)])) +
+    `<h3>By judge model</h3><p>This does not compare the models: they were not given the same questions.</p>` +
+    table(["Judge", "Yes", "No", "No share"], n.models.map((m) => answers(m.model || UNNAMED, m))) +
+    (faults ? `<h3>Kinds of faults</h3><p>${esc(faults.note)}</p>${table(["Kind of fault", "Share of noes", "Earliest cheaper catch"], faults.rows.map((r) => [r.kind, r.share, r.catch]))}` : "") +
+    `</details>`;
+}
+
 export function renderJudges(model, view) {
   const head = `<section class="jp-page"><h2>Judges</h2>`;
   if (!model) return `${head}<p class="sub">${view.err ? "The papers could not be read just now." : "loading…"}</p></section>`;
   if (model.state === "absent") return `${head}<p class="sub">The database has no paper table yet.</p></section>`;
   if (model.state === "error") return `${head}<p class="sub">The papers could not be read: ${esc(model.reason)}.</p></section>`;
   const body = model.papers.length ? model.papers.map((p) => card(p, view)).join("") : `<p class="sub">No paper is in the database yet.</p>`;
-  return `${head}<p class="sub">The newest answer for each of the 100 pull requests answered last.${view.err ? " This is the last good read." : ""}</p>${body}</section>`;
+  return `${head}<p class="sub">The newest answer for each of the 100 pull requests answered last.${view.err ? " This is the last good read." : ""}</p>${numbers(model.numbers, model.faults, view.numbers)}${body}</section>`;
 }
