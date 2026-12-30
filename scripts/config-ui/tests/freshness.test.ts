@@ -169,6 +169,7 @@ test("in service mode the updater runs in its own systemd scope, so restarting t
     expect((await s.post("/api/rebuild-stale")).status).toBe(202);
     await until(() => audit(f).length === 2);
     expect(readFileSync(seen, "utf8")).toStartWith("--user --scope ");
+    expect(readFileSync(seen, "utf8")).toContain(lockFile(f, "rebuild.lock") + " ");
   } finally { s.stop(); }
 });
 
