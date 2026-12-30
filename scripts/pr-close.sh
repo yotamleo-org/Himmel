@@ -33,7 +33,7 @@ close_pr() {
 }
 
 # shellcheck disable=SC2016
-closed_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){pullRequests(states:CLOSED,first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number title headRefName closedAt comments(last:20){nodes{body createdAt author{__typename}}}}}}}'
+closed_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){pullRequests(states:CLOSED,first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number title headRefName closedAt comments(last:100){nodes{body createdAt author{__typename login}}}}}}}'
 # shellcheck disable=SC2016
 refs_query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){defaultBranchRef{name} refs(refPrefix:"refs/heads/",first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{name target{... on Commit{oid committedDate author{name}}} open:associatedPullRequests(states:OPEN){totalCount} associatedPullRequests(last:20){nodes{number state}}}}}}'
 
@@ -48,7 +48,7 @@ on_main() {
     merged="$(git merge-tree --write-tree origin/main "$oid" 2>/dev/null)"
     case "$?" in
         0) ;;
-        1) echo "no, conflicts with main"; return ;;
+        1) echo "unknown, conflicts with main"; return ;;
         *) echo "unknown, no trial merge"; return ;;
     esac
     tree="$(git rev-parse 'origin/main^{tree}')"
@@ -68,9 +68,10 @@ list() {
         | (.closedAt | fromdateiso8601) as $at
         | select([.comments.nodes[]
             | (.createdAt | fromdateiso8601) as $said
-            | select($said >= $at - 600)
-            | select((.body | startswith($marker))
-                or ((.author.__typename // "") != "Bot" and $said <= $at + 600))] == [])
+            | select((.body | test("^Superseded by #[0-9]"))
+                or ($said >= $at - 600 and ((.body | startswith($marker))
+                    or ($said <= $at + 600
+                        and ((.author.__typename // "") != "Bot" or .author.login == "dependabot")))))] == [])
         | "| #\(.number) | \(.closedAt[0:10]) | \(.headRefName | cell) | \(.title | cell) |"')" \
         || { echo "pr-close: closed pull requests not parsed" >&2; exit 1; }
     branches="$(printf '%s' "$refs" | jq -r '
