@@ -658,6 +658,23 @@ else
   fail "P18: mktemp failed"
 fi
 
+echo "== P24: a finished suite is reported while an earlier lane still runs =="
+for p24_wait in auto poll; do
+  if sb=$(mk_sandbox); then
+    cat > "$sb/scripts/test-a.sh" <<SHEOF
+#!/usr/bin/env bash
+for _ in {1..100}; do grep -q "PASS.*/test-b.sh" "$sb/out" && exit 0; sleep 0.1; done
+exit 1
+SHEOF
+    mk_suite "$sb" test-b.sh 5
+    SUITE_JOBS=2 SUITE_LANE_WAIT="$p24_wait" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then pass "P24: the later lane's line came first ($p24_wait)"; else fail "P24: ($p24_wait) rc=$rc; out: $(cat "$sb/out")"; fi
+    rm -rf "$sb"
+  else
+    fail "P24: mktemp failed"
+  fi
+done
+
 echo "== P19: run-alone suites run first in a bin-packed shard and the shard's suite set is unchanged =="
 if sb=$(mk_sandbox); then
   for _n in a b d f; do mk_suite "$sb" "test-$_n.sh" 3; done
