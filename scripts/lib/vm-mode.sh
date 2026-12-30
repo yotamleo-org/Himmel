@@ -110,7 +110,7 @@ if not isinstance(p, dict):
 out = []
 for k in ("source", "snapshot", "prefix"):
     if k in p:
-        if not isinstance(p[k], str) or not NAME.fullmatch(p[k]):
+        if not isinstance(p[k], str) or not NAME.fullmatch(p[k]) or (k == "prefix" and "." in p[k]):
             print("note=vm.pool.%s is not a plain name" % k); sys.exit(0)
         out.append("%s=%s" % (k, p[k]))
 if "max" in p:
