@@ -40,7 +40,7 @@ Each computer has its own search index and crontab. Run
 `bash scripts/luna/qmd-cadence.sh status` there and, if it reports `not armed`,
 choose a time that avoids other long jobs and set it with
 `bash scripts/luna/qmd-cadence.sh arm --time HH:MM`.
-Doctor check C45 warns when the local server is running,
+`/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
 
 ## Registry cadences (offered by the install wizard)
