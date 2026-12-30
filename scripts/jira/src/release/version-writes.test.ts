@@ -108,13 +108,21 @@ describe('writer table', () => {
     expect(unclassified({ ...repoSources(), [file]: 'await put(p, { fields: { fixVersions: [{ name: v }] } });' })).toEqual([file]);
   });
 
-  it('a proof script runs offline on made-up tickets and is no source; the same write anywhere else still fails', () => {
-    const text = 'node "$JIRA" edit "$k" --add-fix-version "$v"';
-    expect(NOT_SOURCE.test('scripts/evidence/drivers/himmel/1.sh')).toBe(true);
-    for (const file of ['scripts/evidence/drivers/live/himmel/1.sh', 'scripts/evidence/new-writer.sh', 'scripts/x/scripts/evidence/drivers/himmel/1.sh']) {
-      expect(NOT_SOURCE.test(file), file).toBe(false);
-      expect(unclassified({ [file]: text })).toEqual([file]);
-    }
+  it('a proof script with a made-up ticket file is no writer; one with a real write, or the same file elsewhere, still fails', () => {
+    const file = 'scripts/evidence/drivers/himmel/1.sh';
+    const ticket = String.raw`printf 'key: %s\nfixVersions: ["v1"]\n' "$1" > "$w/mirror/$1.md"`;
+    expect(versionWriteSites(ticket)).toHaveLength(1);
+    expect(unclassified({ [file]: ticket })).toEqual([]);
+    for (const other of ['scripts/evidence/drivers/live/himmel/1.sh', 'scripts/evidence/new-writer.sh']) expect(unclassified({ [other]: ticket })).toEqual([other]);
+    for (const write of [
+      'node "$JIRA" edit "$k" --add-fix-version "$v"',
+      'jira fix-version "$k" --add "$v"',
+      "await setFixVersion(key, 'add', v);",
+      "import { setFixVersion as stamp } from './versions.js';\nawait stamp(key, 'add', v);",
+      `curl -X PUT -d '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
+      'await put(p, { fields: { fixVersions: wanted } });',
+      "await request('POST', '/issue', { fields: { fixVersions: wanted } });",
+    ]) expect(unclassified({ [file]: `${ticket}\n${write}` }), write).toEqual([file]);
   });
 
   it('j7042a F1: a bare-variable body in a new file fails the inventory', () => {
