@@ -203,6 +203,8 @@ printf 'my-own-notes/\n' >> "$ts/.git/info/exclude"
 mkdir -p "$ts/sub"
 printf 'KEY=fixture\n' > "$ts/.env"
 printf 'KEY=fixture\n' > "$ts/sub/.env"
+git -C "$ts" worktree add -q "$un_home/trial-linked" -b linked
+printf 'KEY=fixture\n' > "$un_home/trial-linked/.env"
 out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/channels/telegram" \
   BRIDGE_ROOT="$un_home/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$un_home/.claude/himmel" \
   HIMMEL_PROVENANCE_DIR="$un_home/.himmel" \
@@ -211,7 +213,8 @@ out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/chan
 grep -qxF 'my-own-notes/' "$ts/.git/info/exclude" || fail "uninstall dropped the user's own exclude line"
 grep -qF -e 'HIMMEL:exclude' -e '.claude/settings.local.json' "$ts/.git/info/exclude" \
   && fail "himmel's exclude lines survived uninstall"
-grepq "$out_un" -F 'git no longer ignores: .claude/settings.local.json .env sub/.env -- do not commit' || fail "uninstall did not warn that .env is no longer ignored: $out_un"
+grepq "$out_un" -F 'git no longer ignores: .claude/settings.local.json .env sub/.env ' || fail "uninstall did not warn that .env is no longer ignored: $out_un"
+grepq "$out_un" -F 'trial-linked/.env -- do not commit' || fail "uninstall did not name the linked worktree's .env: $out_un"
 echo "ok: uninstall removes himmel's exclude lines, keeps the user's and names what is no longer ignored"
 
 for when in before between; do

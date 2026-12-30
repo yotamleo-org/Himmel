@@ -793,9 +793,13 @@ remove_native_gate_hooks() {
 
 GEXCL_REMOVED=""
 warn_opened_by_git_exclude() {
-  local p open=""
+  local p w pre open=""
   [ -n "$GEXCL_REMOVED" ] || return 0
-  while IFS= read -r p; do open="$open $p"; done < <(git -C "$HOOKS_REPO_ROOT" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json)
+  while IFS= read -r w; do
+    pre="$w/"
+    [ ! "$w" -ef "$HOOKS_REPO_ROOT" ] || pre=""
+    while IFS= read -r p; do open="$open $pre$p"; done < <(git -C "$w" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json 2>/dev/null)
+  done < <(git -C "$HOOKS_REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
   [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
 }
 
