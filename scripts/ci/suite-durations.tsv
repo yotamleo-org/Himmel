@@ -244,6 +244,7 @@ scripts/ci/test-jira-cli-smoke.sh	0
 scripts/ci/test-knockout-gate.sh	15
 scripts/ci/test-ledger-drift.sh	2
 scripts/ci/test-lockfile-advisory-floor.sh	0
+scripts/ci/test-macos-breakage.sh	1
 scripts/ci/test-main-sweep-red-issue.sh	3
 scripts/ci/test-main-sweep-red-workflow.sh	0
 scripts/ci/test-orphan-census.sh	0
@@ -1288,6 +1289,7 @@ scripts/setup/test-dedupe-plugin-installs.sh	28
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	1
 scripts/handover/chief-kit/test-drift-summary.sh	2
 scripts/test-doctor-status-drift.sh	1
+scripts/ci/test-yaml-to-json.sh	1
 scripts/lib/test-afk-sudo.sh	113
 scripts/lib/test-config-audit.sh	56
 scripts/telegram/test-config-restore.sh	1
@@ -1533,6 +1535,7 @@ scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
+scripts/ci/test-protected-limits.sh	1
 scripts/ci/test-dev-contract.sh	46
 scripts/ci/test-docs-check-workflow.sh	41
 scripts/ci/test-ship-gate-Judge-and-settle.sh	65

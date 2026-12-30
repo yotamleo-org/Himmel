@@ -253,6 +253,8 @@ else
     if [ "$(tr '\n' ';' < "$ctmp/npm.log")" = "ci --ignore-scripts;run build;" ]; then ok "the gate installs without lifecycle scripts, then builds"; else bad "npm calls: $(tr '\n' ';' < "$ctmp/npm.log")"; fi
     gate_run live docs/page.html '<a href="/Himmel/">again</a>'
     if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a site with live links builds and passes"; else bad "a clean site: rc=$gate_rc out: $gate_out"; fi
+    gate_run other scripts/other.sh x
+    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "a full run builds the site after a change elsewhere"; else bad "a change elsewhere: rc=$gate_rc out: $gate_out"; fi
     gate_run buildfail docs/page.html x 1
     if [ "$gate_rc" -eq 7 ]; then ok "a failing site build fails the gate with npm's status"; else bad "a failing build: rc=$gate_rc out: $gate_out"; fi
 fi

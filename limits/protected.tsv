@@ -1,5 +1,5 @@
 # Inventory of enforced numeric limits that live outside limits/soft.tsv. It points at each limit; it enforces nothing.
-# Each home stays the authority for its number, under its own review.
+# Each home stays the authority for its number, under its own review. A test checks that every row still finds its number.
 # Columns, separated by one tab: id, value, unit, home, needle, class, note.
 #   value   one number, or - when a family of numbers is held by the function or test the needle names
 #   home    the repo file that holds the number

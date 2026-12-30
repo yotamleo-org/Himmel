@@ -92,6 +92,7 @@ scripts/ci/test-ci-pr-fail-fast.sh
 scripts/ci/test-ci-push-concurrency.sh
 scripts/ci/test-fork-drift-issue.sh
 scripts/ci/test-impacted-selection.sh
+scripts/ci/test-macos-breakage.sh
 scripts/ci/test-main-sweep-red-workflow.sh
 scripts/ci/test-orphan-census.sh
 scripts/ci/test-os-verify-workflow.sh

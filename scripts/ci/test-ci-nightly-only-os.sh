@@ -75,6 +75,18 @@ else
   bad "shell-unit-shard: failed-suite logs upload does not cover a cancelled (timed-out) shard"
 fi
 step="$(awk '/^      - name: Install \+ enable at\/atd/ {f=1; print; next} f && /^      - / {f=0} f' <<< "$blk")"
+if grep -Eq '^        timeout-minutes: [0-9]+$' <<< "$step"; then
+  ok "shell-unit-shard: at/atd install step has its own timeout-minutes"
+else
+  bad "shell-unit-shard: at/atd install step has no step-level timeout-minutes"
+fi
+HELPER_SH="$ROOT/.github/scripts/apt-install.sh"
+if grep -Eq '^ +bash \.github/scripts/apt-install\.sh at bubblewrap socat$' <<< "$step" \
+   && ! grep -q 'apt-get ' <<< "$step"; then
+  ok "shell-unit-shard: at/atd install goes through apt-install.sh (at bubblewrap socat)"
+else
+  bad "shell-unit-shard: at/atd install does not call apt-install.sh for at bubblewrap socat"
+fi
 if grep -Eq '\|\|[[:space:]]*true[[:space:]]*$' <<< "$(grep -E 'atd' <<< "$step" | grep -v '^ *#')"; then
   bad "shell-unit-shard: at/atd start swallows a failure with || true"
 else
@@ -85,6 +97,29 @@ if grep -Eq '^ +(sudo )?systemctl is-active --quiet atd \|\| \{ echo "[^"]+" >&2
 else
   bad "shell-unit-shard: at/atd step has no 'systemctl is-active --quiet atd || { echo ...; exit 1; }' check"
 fi
+# shellcheck disable=SC2016  # the patterns match helper source text literally
+if [ ! -f "$HELPER_SH" ]; then
+  bad "shell-unit-shard: apt-install.sh helper missing"
+else
+  if grep -Fq 'apt() { $SUDO timeout -k 10 "$1" "$APT_GET"' "$HELPER_SH" \
+     && [ "$(grep -c '"\$APT_GET"' "$HELPER_SH")" -eq 1 ] \
+     && [ "$(grep -c 'DPkg::Lock::Timeout=' "$HELPER_SH")" -ge 2 ]; then
+    ok "shell-unit-shard: every helper apt call is timeout-bounded and carries DPkg::Lock::Timeout"
+  else
+    bad "shell-unit-shard: helper has an unbounded apt call or lacks DPkg::Lock::Timeout"
+  fi
+  t_c="$(sed -n 's/^T_CACHED="${APT_T_CACHED:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
+  t_p="$(sed -n 's/^T_PLAIN="${APT_T_PLAIN:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
+  t_a="$(sed -n 's/^T_ALT="${APT_T_ALT:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
+  apt_sum=$(( ${t_c:-0} + ${t_p:-0} + 2 * ${t_a:-0} ))
+  cap_min="$(grep -Eo '^        timeout-minutes: [0-9]+$' <<< "$step" | grep -Eo '[0-9]+$')"
+  if [ -n "$cap_min" ] && [ "$apt_sum" -gt 0 ] && [ "$apt_sum" -le $((cap_min * 60)) ]; then
+    ok "shell-unit-shard: at/atd install worst-case apt time (${apt_sum}s) fits the step cap (${cap_min}m)"
+  else
+    bad "shell-unit-shard: at/atd install worst-case apt time (${apt_sum}s) exceeds the step cap (${cap_min:-none}m)"
+  fi
+fi
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1
