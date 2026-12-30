@@ -565,12 +565,12 @@ const NAME = "JIRA_API_TOKEN";
 
 type Spy = { urls: string[]; bodies: { url: string; body: string }[]; store: string[]; logs: string[]; cookies: string[]; replaced: string[]; history: string[]; went: string[]; tabStorage: Map<string, string> };
 
-function browser(base: string, lagMode = 0) {
+function browser(base: string, lagMode = 0, alsoAnswer: string[] = []) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
   const real = globalThis.fetch;
   let open = 0, opened = 0;
-  const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token"]);
+  const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token", ...alsoAnswer]);
   const fetchStub = async (url: string, init: { headers?: Record<string, string>; body?: unknown } = {}) => {
     const path = String(url).split("?")[0];
     spy.urls.push(String(url));
@@ -809,7 +809,7 @@ test("Log in opens in a new tab, so the working tab keeps its token and its next
 
 test("14535: a config page opened with a refused key keeps saying how to open a new link", async () => {
   const s = boot({ noIdle: true });
-  await onPage(browser(s.base), "#t=stale-token&page=config", async (p) => {
+  await onPage(browser(s.base, 0, ["/api/feed"]), "#t=stale-token&page=config", async (p) => {
     expect(p.staleLink()).toBe(`${STALE_LINK}.`);
   });
 });
