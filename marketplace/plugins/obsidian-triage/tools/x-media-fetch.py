@@ -1852,6 +1852,27 @@ def parse_args(argv):
     return ap.parse_args(argv)
 
 
+def _sound_hold_file() -> Path:
+    """A computer that wants videos with sound checked by eye creates this file,
+    empty. The first such clip written is named in it, and every other one stays
+    pending until the file is removed."""
+    return _home() / ".himmel" / "state" / "x-media-sound-hold"
+
+
+def _sound_held(relpath: str) -> bool:
+    hold = _sound_hold_file()
+    if not hold.is_file():
+        return False
+    named = hold.read_text(encoding="utf-8").strip()
+    return bool(named) and named != relpath
+
+
+def _note_first_sound(relpath: str):
+    hold = _sound_hold_file()
+    if hold.is_file() and not hold.read_text(encoding="utf-8").strip():
+        hold.write_text(relpath + "\n", encoding="utf-8")
+
+
 def enrich_batch(args, selected, matched_total, remaining, run):
     """Download media, transcode/transcribe any video items, recompress + copy
     images into the vault, then write ONE ## Crawled content section per clip
@@ -1868,6 +1889,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     enriched = 0
     partial = 0
     failed = 0
+    held = 0
     n_selected = 0
     misses = []
     py = scrapling_python()
@@ -1920,6 +1942,18 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             videos = [(i, f) for i, f in enumerate(files, start=1)
                       if f.suffix.lower() in VIDEO_EXTS]
             expected_videos = len(videos)
+            if _sound_held(relpath) and (
+                    subs or any(_has_audio_stream(f) for _, f in videos)):
+                text, has_crlf = read_clip(p)
+                fm, fm_raw, body, present = parse_frontmatter(text)
+                if not write_markers(p, text, fm_raw, body, has_crlf,
+                                     status="deferred", error="sound_held",
+                                     permanent=False):
+                    print(f"marker write REVERTED - hold NOT recorded for "
+                          f"{relpath}", file=sys.stderr)
+                print(f"- {relpath}: video with sound, held for the eye check")
+                held += 1
+                continue
             transcripts, videos_failed = (
                 transcribe_videos(videos, args.whisper_model) if videos
                 else ([], []))
@@ -2023,6 +2057,8 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                                    last_error="partial_media:" + descriptor,
                                    enriched=False, extra=extra)
                 if ok:
+                    if transcripts:
+                        _note_first_sound(relpath)
                     print(f"~ {relpath}: partial "
                           f"({len(slide_embeds)}/{expected_images} slides"
                           f"{qual_suffix}, "
@@ -2041,6 +2077,8 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 print(f"v {relpath}: {len(slide_embeds)} slides{qual_suffix} + "
                       f"{len(transcripts)} transcript{src_note}"
                       f"{'' if backend == 'subs' else f' [{backend}]'}")
+                if transcripts:
+                    _note_first_sound(relpath)
                 finish_enrichment(args, p, slug, videos, transcripts)
                 enriched += 1
             else:
@@ -2061,6 +2099,9 @@ def enrich_batch(args, selected, matched_total, remaining, run):
         print(f"x-media-fetch: probed {run['probed']}, {n_selected} selected")
     print(f"\nx-media-fetch: {n_selected} selected, {enriched} enriched, "
           f"{partial} partial, {failed} failed")
+    if held:
+        print(f"x-media-fetch: {held} held (video with sound; remove "
+              f"{_sound_hold_file()} once the first is checked)")
     if remaining > 0:
         print(f"x-media-fetch: {matched_total} matched, {n_selected} "
               f"processed, {remaining} remaining (capped by --limit; pass "
