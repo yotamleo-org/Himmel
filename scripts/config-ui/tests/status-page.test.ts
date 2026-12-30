@@ -649,7 +649,7 @@ test("with a picked step whose stage is still being read, Show more counts nothi
   const said = (ui: Patch) => draw(ui, unread).el.find((e) => e.className === "w21-more").map((b) => b.textContent);
   expect(said({ by: "prio", step: "todo/design,review/open" })).toEqual(["Show more", "Show more"]);
   expect(said({ by: "prio", prio: "Low", promise: String(model.tickets[1].promise), step: "todo/design,review/open" })).toEqual(["Show more"]);
-  const paged = draw({ step: "todo/design,review/open", prefs: { look: "fill", bar: "row", pct: false, per: 25 } }, unread).el;
+  const paged = draw({ by: "prio", prio: "Low", promise: String(model.tickets[1].promise), step: "todo/design,review/open", prefs: { look: "fill", bar: "row", pct: false, per: 25 } }, unread).el;
   expect(paged.find((e) => e.className === "w21-pager")[0].tags("span")[0].textContent).toBe("Page 1");
 });
 
