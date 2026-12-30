@@ -879,7 +879,7 @@ ts_derive() {
         if [ "$TS_LOCK_HELD" = yes ]; then
             TS_LOCK_SEEN=true; TS_GONE=0
         elif [ "$TS_LOCK_HELD" = no ] && [ "$TS_LOCK_SEEN" = true ]; then
-            [ "${TS_EVENT:-}" != sweep ] || TS_GONE=$((TS_GONE + 1))
+            [ "${TS_EVENT:-}" != sweep ] || [ "$TS_GONE" -ge 2 ] || TS_GONE=$((TS_GONE + 1))
             [ "$TS_GONE" -lt 2 ] || TS_WORKER_STATE=wrapped
         fi
     fi
