@@ -52,7 +52,7 @@ func TestEngineParity(t *testing.T) {
 	}
 	for _, rel := range []string{
 		"handover/chief-kit/salus_marked.py", "lib/test-run-guard",
-		"qmd/vocab-expand.py", "himmelctl/lib/config-keys.json",
+		"himmelctl/lib/config-keys.json",
 		"hooks/block-agy-salus-egress.sh", "hooks/block-himmel-config-writes.sh",
 	} {
 		copyFile(t, filepath.Join(source, "scripts", rel), filepath.Join(root, "scripts", rel))
