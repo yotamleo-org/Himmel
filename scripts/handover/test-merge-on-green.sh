@@ -3012,7 +3012,8 @@ mog_nogo_setup() {
         fi
         [ -z "${MOG_PENDING_BROKEN:-}" ] || spec=""
         mkdir -p "$pdir"
-        printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-11-02T00:00:00Z\ndispatched-epoch: 1793577600\n%s\n' "$MOG_PENDING" "$GO_SHA" "$spec" > "$pdir/77.$GO_SHA.$MOG_PENDING"
+        local mhead=${MOG_PENDING_HEAD:-$GO_SHA}
+        printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-11-02T00:00:00Z\ndispatched-epoch: 1793577600\n%s\n' "$MOG_PENDING" "$mhead" "$spec" > "$pdir/77.$mhead.$MOG_PENDING"
     fi
     for rec in $MOG_NOGO; do
         IFS=, read -r q v t x h p <<< "$rec"
@@ -3055,6 +3056,11 @@ no_merge_call "13632 late: no merge call"
 MOG_PENDING=P MOG_PENDING_BROKEN=1 MOG_NOGO="" mog_nogo_run 17 "13632 broken: an unreadable marker refuses the merge → exit 17"
 assert_err_has "13632 broken: stderr says why" "whether a judge is still running is unknown"
 no_merge_call "13632 broken: no merge call"
+MOG_PENDING=P MOG_NOGO_LATE=1 MOG_PENDING_BROKEN=1 MOG_NOGO="" mog_nogo_run 17 "13632 late broken: a marker that turns up unreadable before the merge call refuses → exit 17"
+assert_audit_has "13632 late broken: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+no_merge_call "13632 late broken: no merge call"
+MOG_PENDING=P MOG_NOGO="P,GO,2026-11-03T00:00:00Z" mog_nogo_run 0 "13632 answered: a marker with its judge's verdict beside it merges"
+assert_audit_has "13632 answered: MERGED recorded" "MERGED repo="
 MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
 no_merge_call "11770-b: no merge call"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after K's ci NO-GO and naming it supersedes it → merged"
@@ -3142,6 +3148,33 @@ assert_audit_lacks "11523-nogo-after-last-read: no retry" "MERGE-RETRY"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-after-last-read: expected exactly the one refused merge call"; fi
 
 GO_X=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^"); GO_XX=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^")
+MOG_PENDING=P MOG_PENDING_HEAD="$GO_X" MOG_NOGO="" mog_nogo_run 28 "13632 earlier head: a marker at an earlier head holds the merge → exit 28"
+assert_err_has "13632 earlier head: stderr names the judge and head" "judge P has no verdict yet for head ${GO_X:0:8}"
+no_merge_call "13632 earlier head: no merge call"
+MOG_PENDING=P MOG_PENDING_HEAD="$GO_X" MOG_NOGO="J,GO,2026-11-03T00:00:00Z" mog_nogo_run 0 "13632 earlier head cleared: a judge GO at the head clears it"
+STUB_PR_TITLE='fix(x): [ACME-1] restart' MOG_NOGO_LATE=1 STUB_LAND_ON_CHECKS=1 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 MOG_PENDING=P MOG_NOGO="" \
+    mog_nogo_run 28 "13632 during wait: a judge sent out while a restarted required check is awaited holds the retry → exit 28"
+assert_audit_has "13632 during wait: audited as a skip" "SKIPPED reason=judge-reading"
+assert_audit_has "13632 during wait: the wait ran" "RESTART-PROBE result=restart"
+assert_audit_lacks "13632 during wait: no retry" "MERGE-RETRY"
+if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "13632 during wait: expected exactly the one refused merge call"; fi
+assert_status_row "13632 during wait: the restart row records stop-refused" '.event == "merge-restart" and .result == "stop-refused" and .key == "ACME-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
+assert_status_row "13632 during wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-stop" and .key == "ACME-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
+MOG_CLONE="$MOG_SUITE_TMP/clone13632"
+git clone -q "$GO_READY_REPO" "$MOG_CLONE" || fail "13632 second clone (setup: clone)"
+mog_clone_setup() { mog_nogo_setup "$1" && git -C "$1" config --unset "url.$1/origin.git.insteadOf"; }
+mog_clone_run() {
+    MOG_NOGO_SCOPE=""
+    MOG_CWD="$MOG_CLONE" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP="$1" HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+        run_mog "$2" "$3" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+    [ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
+}
+MOG_PENDING=P MOG_NOGO="" mog_clone_run mog_clone_setup 28 "13632 second clone: a merge pressed from another clone of himmel reads the same marker → exit 28"
+assert_err_has "13632 second clone: stderr names the judge" "judge P has no verdict yet"
+no_merge_call "13632 second clone: no merge call"
+MOG_PENDING=P MOG_NOGO="" mog_clone_run mog_nogo_setup 17 "13632 second clone: an anchor origin that cannot be read refuses → exit 17"
+assert_err_has "13632 second clone: stderr says why" "cannot be told from an adopted repository"
+rm -rf "$MOG_CLONE"
 MOG_SIDE="$MOG_SUITE_TMP/side56"; mkdir -p "$MOG_SIDE"
 git clone -q --bare "$GO_READY_REPO" "$MOG_SIDE/r.git"; MOG_SIDE="$MOG_SIDE/r.git"
 MOG_FAR=$(git -C "$MOG_SIDE" -c user.name=t -c user.email=t@example.invalid commit-tree -p "$GO_X" -m far "$GO_X^{tree}")

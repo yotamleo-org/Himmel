@@ -2217,6 +2217,12 @@ ng_rec "$HSCOPE" P GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
 allowed "10i: the judge's own verdict did not clear the direct merge"
 
 ng_reset
+ng_mark P "$OLD"
+refused "10i: the direct merge passed a marker at an earlier head" "judge P has no verdict yet"
+ng_rec "$HSCOPE" Q GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+allowed "10i: a judge GO at the head did not clear the earlier mark"
+
+ng_reset
 mkdir -p "$LN_G/$HSCOPE/judge-pending"
 allowed "10j: an empty judge-pending folder refused"
 ng_mark P "$NH"

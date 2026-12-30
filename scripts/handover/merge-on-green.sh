@@ -1346,8 +1346,15 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
-        nogo_nwo=$nwo
-        nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
+        if ! nogo_own=$(go_origin_slug "$himmel_repo"); then
+            nogo_why="the origin of $himmel_repo cannot be read, so himmel cannot be told from an adopted repository"
+            nogo_rc=2
+        elif [ "$nogo_own" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
+            nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
+        else
+            nogo_nwo=$nwo
+            nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
+        fi
     else
         nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
     fi
