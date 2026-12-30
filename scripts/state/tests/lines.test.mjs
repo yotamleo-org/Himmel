@@ -136,7 +136,7 @@ test('a helper thread id is taken as owner and after ended:', () => {
   s.ok('shift', '--front', 'Bind', '--by', 't', '--why', 'asked', '--owner', id);
   const [line] = s.rows('list');
   s.ok('shift', '--behind', line.id, '--by', 't', '--why', 'later', '--runs', `ended:${id}`);
-  assert.deepEqual([s.rows('list')[0].body.owner, s.rows('list')[0].body.runs], [id, `ended:${id}`]);
+  assert.deepEqual([s.rows('list')[0].owner, s.rows('list')[0].body.runs], [id, `ended:${id}`]);
 });
 
 test('the command still answers when it is run through a symlinked path', () => {
