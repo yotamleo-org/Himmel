@@ -1980,10 +1980,12 @@ mkdir -p "$LUNA/private" "$HIMMEL/inner-vault" "$WS/phi-linked"
 : > "$LUNA/private/x.md"; : > "$HIMMEL/inner-vault/n.md"
 ln -s "$LUNA/private" "$WS/private-link"; ln -s "$HIMMEL/inner-vault" "$WS/inner-link"
 printf '%s\n' "$WS/private-link" > "$WS/phi-linked/egress-denylist"
-run_fence deny no "$HIMMEL" "L17 a private folder listed through a link is private by its real name" \
-    "graphify update $LUNA/private/x.md --backend claude-cli" CLAUDE_GLM_CONFIG_DIR="$WS/phi-linked"
-run_fence deny no "$HIMMEL" "L18 a vault set through a link is the vault by its real name" \
-    "graphify update $HIMMEL/inner-vault/n.md" LUNA_VAULT_PATH="$WS/inner-link"
+RW="$(cd "$WS" && pwd -P)"
+REAL_ROOTS=(LUNA_VAULT_PATH="$RW/luna" HANDOVER_DIR="$RW/handover" GRAPHIFY_HIMMEL_ROOT="$RW/himmelco")
+run_fence deny no "$RW/himmelco" "L17 a private folder listed through a link is private by its real name" \
+    "graphify update $RW/luna/private/x.md --backend claude-cli" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phi-linked"
+run_fence deny no "$RW/himmelco" "L18 a vault set through a link is the vault by its real name" \
+    "graphify update $RW/himmelco/inner-vault/n.md" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phicfg" LUNA_VAULT_PATH="$RW/inner-link"
 L19_WORDS="$(printf 'why %.0s' {1..3000})"
 L19_T0="$(timer_start)"
 run_fence deny no "$HIMMEL" "L19 a long question before a refused folder is still refused" \
