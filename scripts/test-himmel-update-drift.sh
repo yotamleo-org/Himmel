@@ -76,6 +76,8 @@ case "$1" in
       items="$items"'{"id":"qmd-index","kind":"vault","desired":true,"actual":"degraded","severity":"degraded","detail":"2/3 collections registered (missing: skills)"}'
     fi
     if [ -f "$FIX/project" ]; then
+      [ -n "$items" ] && items="$items,"
+      items="$items"'{"id":"wiring-pretooluse","desired":true,"actual":"absent","severity":"red","detail":"missing wiring"}'
       items="$(printf '%s' "$items" | sed "s|\"id\":|\"project\":\"$(cat "$FIX/project")\",\"id\":|g")"
     fi
     gone=""
@@ -120,8 +122,10 @@ mkdir -p "$TMP/my app" || exit 1
 run_update drift
 [ "$(cat "$FIX/ensure.pwd" 2>/dev/null)" = "$(cat "$FIX/project")" ] \
     && assert_pass "ensure runs inside the project" || assert_fail "ensure ran in: $(cat "$FIX/ensure.pwd" 2>/dev/null)"
-grep -q 'remedy: cd .*app && himmelctl status --items luna-sources\|remedy: ensure cannot fix' <<< "$OUT" \
-    && assert_pass "the row carries a remedy" || assert_fail "no remedy: $OUT"
+grep -qF "remedy: cd $(printf '%q' "$(cat "$FIX/project")") && himmelctl status --items wiring-pretooluse  (then: himmelctl ensure --items wiring-pretooluse)" <<< "$OUT" \
+    && assert_pass "the project remedy quotes the path" || assert_fail "no project remedy: $OUT"
+grep -qF 'remedy: ensure cannot fix credentials' <<< "$OUT" \
+    && assert_pass "credential failures keep the manual remedy" || assert_fail "no credential remedy: $OUT"
 grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
     && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
 

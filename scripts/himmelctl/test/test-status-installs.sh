@@ -34,6 +34,7 @@ git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
 git config --global init.defaultBranch main || fail "git config failed"
 printf '{"statusLine":{"type":"command","command":"echo my-own-statusline"}}\n' > "$HOME/.claude/settings.json"
+cp "$HOME/.claude/settings.json" "$work/user-before.json" || fail "cannot save user settings"
 
 core_bin="$work/core-bin"; node_dir="$work/node-bin"
 build_hermetic_bin "$core_bin" git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
@@ -73,6 +74,9 @@ git -C "$s1" commit -q --allow-empty -m init || fail "git commit failed"
 ( cd "$s1" && bash "$adopt" --profile core --scope project --target "$s1" ) > "$work/adopt.log" 2>&1 \
   || { cat "$work/adopt.log" >&2; fail "b: adopt.sh --scope project failed"; }
 
+local_settings="$s1/.claude/settings.local.json"
+jq 'del(.statusLine)' "$local_settings" > "$work/inherit.json" || fail "cannot prepare inherited status line"
+cp "$work/inherit.json" "$local_settings" || fail "cannot stage inherited status line"
 out=$(status_from "$repo_root") || fail "b: status failed: $out"
 [ "$(rows "$out" '[.items[] | select(.project == null and (.id == "jira-cli-dist-build" or (.id | startswith("qmd")) | not))] | length')" = 0 ] \
   || fail "b: a project row of the clone itself: $out"
@@ -81,12 +85,12 @@ out=$(status_from "$repo_root") || fail "b: status failed: $out"
 [ "$(jq --arg p "$s1" '[.items[] | select(.project == $p)] | length' <<< "$out")" -gt 0 ] || fail "b: no row for $s1: $out"
 [ "$(rows "$out" '[.items[] | select(.project != null and (.id == "jira-cli-dist-build" or .id == "pre-commit" or (.id | startswith("qmd"))))] | length')" = 0 ] \
   || fail "b: an item the install never gave is judged: $out"
-[ "$(rows "$out" '[.items[] | select(.id == "wiring-statusline" and (.severity == "red" or .severity == "degraded"))] | length')" = 0 ] \
-  || fail "b: the user's own status line is judged: $out"
+jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-statusline") | .severity] == ["n/a"]' <<< "$out" >/dev/null \
+  || fail "b: user status line missing or judged: $out"
+cmp "$work/user-before.json" "$HOME/.claude/settings.json" || fail "b: user settings changed"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" = green ] || fail "b: hooks not green: $out"
 ok "b: from the clone the recorded project is judged, not the clone, and the own status line is left alone"
 
-local_settings="$s1/.claude/settings.local.json"
 mkdir -p "$work/scripts/statusline" || fail "cannot create custom status folder"
 touch "$work/scripts/statusline/mine.js" || fail "cannot create custom status script"
 jq --arg cmd "node \"$work/scripts/statusline/mine.js\"" '.statusLine.command = $cmd' "$local_settings" > "$work/own.json" || fail "cannot set custom command"
@@ -99,7 +103,8 @@ cmp "$work/own.json" "$local_settings" || fail "ensure rewrote a custom command"
 
 rm -f "$s1/.git/hooks/pre-commit" || fail "c: cannot remove the hook"
 out=$(status_from "$repo_root") || fail "c: status failed: $out"
-[ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" != green ] || fail "c: a removed hook still reads green: $out"
+hooks_of() { jq -r --arg p "$1" '[.items[] | select(.project == $p and .id == "pre-commit-hooks") | .severity] | join(",")' <<< "$out"; }
+[ "$(hooks_of "$s1")" = degraded ] || fail "c: missing hook not reported: $out"
 ok "c: a broken item of a recorded install is reported"
 
 touch "$s1/.pre-commit-config.yaml" || fail "cannot stage project config"
@@ -111,8 +116,8 @@ rm "$s1/.pre-commit-config.yaml" || fail "cannot clear project config"
 out=$(status_from "$s1") || fail "d: status failed: $out"
 bad=$(rows "$out" '[.items[] | select((.id == "jira-cli-dist-build" or (.id | startswith("qmd"))) and (.severity == "red" or .severity == "degraded")) | .id] | join(" ")')
 [ -z "$bad" ] || fail "d: an optional item the install did not choose is flagged: $bad"
-[ "$(rows "$out" '[.items[] | select(.id == "wiring-statusline" and (.severity == "red" or .severity == "degraded"))] | length')" = 0 ] \
-  || fail "d: the user's own status line is judged inside the project: $out"
+jq -e '[.items[] | select(.id == "wiring-statusline" or .id == "qmd-binary") | .severity] == ["n/a","n/a"]' <<< "$out" >/dev/null \
+  || fail "d: custom line or optional qmd missing or judged inside the project: $out"
 ok "d: inside the project, unchosen optional items and the own status line are n/a"
 
 s2="$work/s2"
@@ -122,21 +127,20 @@ git -C "$s2" commit -q --allow-empty -m init || fail "git commit failed"
 ( cd "$s2" && bash "$adopt" --profile core --scope project --target "$s2" ) > "$work/adopt2.log" 2>&1 \
   || { cat "$work/adopt2.log" >&2; fail "e: adopt.sh --scope project failed"; }
 out=$(status_from "$repo_root") || fail "e: status failed: $out"
-hooks_of() { jq -r --arg p "$1" '[.items[] | select(.project == $p and .id == "pre-commit-hooks") | .severity] | join(",")' <<< "$out"; }
 [ "$(hooks_of "$s2")" = green ] || fail "e: the healthy project is not green: $out"
-[ "$(hooks_of "$s1")" != green ] || fail "e: the broken project reads green: $out"
+[ "$(hooks_of "$s1")" = degraded ] || fail "e: the broken project is not degraded: $out"
 ok "e: of two projects only the broken one is reported"
 
 c44=$(cd "$repo_root" && HIMMEL_DOCTOR_FRESHNESS_SKIP=1 HIMMEL_DOCTOR_SKILL_INDEX_QMD="$core_bin/npm" \
   bash "$repo_root/scripts/himmel-doctor.sh" --only C44 --no-color 2>&1)
-grep -q 'INFO C44-skill-index' <<< "$c44" || grep -q 'INFO.*qmd-index not wanted' <<< "$c44" \
+grep -q 'INFO.*C44-skill-index.*qmd-index not wanted' <<< "$c44" \
   || fail "f: C44 on a healthy starter install is not INFO: $c44"
 ok "f: doctor C44 stays INFO"
 
 mkdir -p "$HOME/.config/qmd" || fail "cannot create the qmd config dir"
 printf 'collections:\n  himmel:\n    path: /nonexistent\n' > "$HOME/.config/qmd/index.yml"
 out=$(status_from "$repo_root") || fail "g: status failed: $out"
-[ "$(rows "$out" '[.items[] | select((.id | startswith("qmd")) and (.severity == "red" or .severity == "degraded"))] | length')" -gt 0 ] \
+[ "$(rows "$out" '[.items[] | select(.id == "qmd-binary") | .severity] | join(",")')" = red ] \
   || fail "g: a chosen qmd that is broken is not reported: $out"
 ok "g: a chosen qmd that is broken stays visible from the clone"
 plan=$(cd "$repo_root" && node "$wizard" ensure --items qmd-binary --dry-run) || fail "starter repair failed: $plan"
