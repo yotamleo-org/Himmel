@@ -962,7 +962,10 @@ assert_absent "13211: no closed shift reads to open" "to open" "$co"
 SH_FILE_NOEND="$SH_DIR/shifts-noend.jsonl"
 jq -c '.chiefs[0].span.end = null | .chiefs[0].span.open = true' <<< "$ROW_DAY" > "$SH_FILE_NOEND"
 SHIFTS_FILE="$SH_FILE_NOEND" MORNING_TODAY=2026-10-29 run_script --since "$MARKER" --out "$SH_DIR/noend.md" >/dev/null
-assert_contains "9361: a chief with no end mark is said to have none" "| IC-roadmap-chief | 08:00 to 20:00 (no end mark) |" "$(cat "$SH_DIR/noend.md")"
+assert_contains "9361: a chief still open at the close is said to be" "| IC-roadmap-chief | 08:00 to 20:00 (open at the close) |" "$(cat "$SH_DIR/noend.md")"
+jq -c '.chiefs[0].span.end = "2026-10-28T11:00:00+01:00" | .chiefs[0].span.open = true' <<< "$ROW_DAY" > "$SH_FILE_NOEND"
+SHIFTS_FILE="$SH_FILE_NOEND" MORNING_TODAY=2026-10-29 run_script --since "$MARKER" --out "$SH_DIR/nomark.md" >/dev/null
+assert_contains "9361: a chief that stopped early without a mark is said to have none" "| IC-roadmap-chief | 08:00 to 11:00 (no end mark) |" "$(cat "$SH_DIR/nomark.md")"
 if grepq "$co" -E '^> Written: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$'; then pass "13211: the report carries the time it was written"; else fail "13211: the report carries the time it was written"; fi
 
 echo "TEST: a day whose stored cost counts copied T3 Code sessions is left out, with the reason; the day before keeps its sum"
