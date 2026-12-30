@@ -339,6 +339,24 @@ run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
 
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a wait on an unchanged pool: exit 125" rc_is 125
+check "a wait on an unchanged pool: it waited its time" test "$(cat "$CASE/clock")" -ge $((T0 + 55))
+check "a wait on an unchanged pool: it looks twice, not every 5 s" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+rm "$CASE/bin/jq"
+clock "$T0"
+(for _ in $(seq 1200); do [ "$(cat "$CASE/clock")" -le $((T0 + 10)) ] 2>/dev/null || break; sleep 0.02; done
+    jq '.sandboxes[0].busy = null' "$CASE/pool/default/pool.json" >"$CASE/freed" && mv "$CASE/freed" "$CASE/pool/default/pool.json") &
+run --max-sandboxes 1 --wait-secs 1000 -- true
+wait
+check "a sandbox freed while a run waits: the run takes it" rc_is 0
+check "a sandbox freed while a run waits: no new start" said "reused bx_fake2"
+
 echo "== extra starts from the wallet =="
 new_case wallet
 jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
@@ -480,6 +498,12 @@ check "the watcher exits 0 once the pool is empty" rc_is 0
 check "the watcher deleted the idle sandbox" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "the watcher waited out the idle TTL" test "$(cat "$CASE/clock")" -ge $((T0 + 600))
 check "the watcher left no pid file" test ! -e "$CASE/pool/default/watcher.pid"
+new_case watch-quiet
+run -- true
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
+check "a watcher of an unchanged pool: it still deletes on time" gone bx_fake1
+check "a watcher of an unchanged pool: it does not look every interval" test "$(grep -c x "$CASE/jq.log")" -le 60
 clock "$T0"
 EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
