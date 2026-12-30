@@ -1549,7 +1549,7 @@ classify_clause() {
     esac
 
     case "$s" in
-        bash|sh|*/bash|*/sh)
+        bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
             j=$((i+1))
             while [ "$j" -lt "$n" ]; do
                 fs="$(_strip_cmd "${toks[$j]}")"
@@ -1563,7 +1563,8 @@ classify_clause() {
                         classify_clause ${1+"$@"}
                         return
                         ;;
-                    -*) j=$((j+1)); continue ;;
+                    [-+]*[oO]) j=$((j+2)); continue ;;
+                    [-+]*) j=$((j+1)); continue ;;
                     *)
                         classify_clause "${toks[@]:$j}"
                         return

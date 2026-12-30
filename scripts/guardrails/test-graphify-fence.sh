@@ -399,6 +399,12 @@ run_fence deny no "$HIMMEL" "chained safe;salus -> deny overall" \
 
 run_fence deny no "$HIMMEL" "bash -c salus -> deny" \
     "bash -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+for nested in "zsh -lc" "dash -lc" "ksh -c" "bash -o pipefail -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+    run_fence allow no "$HIMMEL" "$nested grep for the word -> allow" \
+        "$nested \"grep graphify $HIMMEL/scripts/thing.sh\""
+done
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"
