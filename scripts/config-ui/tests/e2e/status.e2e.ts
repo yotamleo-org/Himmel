@@ -451,15 +451,20 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
 });
 
 if (!OWN) test("14259: a view picked while a read is landing is not written over", async ({ page }) => {
-  const repainted = page.waitForResponse("**/api/mode").then((r) => r.finished());
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/mode", async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.route("**/api/status", async (route) => {
     const response = await route.fetch();
-    await repainted;
     await page.evaluate(() => history.replaceState(null, "", "#/status?view=needs"));
     await route.fulfill({ response });
   }, { times: 1 });
   await open(page, "jira");
   expect(await page.evaluate(() => location.hash)).toContain("view=needs");
+  release();
   await page.evaluate(() => dispatchEvent(new HashChangeEvent("hashchange")));
   await expect(status(page)).toHaveAttribute("data-view", "needs");
   expect(problems).toEqual([]);
