@@ -481,11 +481,11 @@ emit_runner() {
 cmd_status() {
     cron_read
     echo "qmd-cadence status:"
-    local entry sched n_entries dup=""
-    entry=$(printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_REINDEX" | head -1 || true)
-    if [ -n "$entry" ]; then
-        sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-        n_entries=$(printf '%s\n' "$CRON_TAB" | grep -cF "# $TASK_REINDEX" || true)
+    local entries sched n_entries dup=""
+    entries=$(printf '%s\n' "$CRON_TAB" | awk -v marker="# $TASK_REINDEX" '!/^[[:space:]]*#/ && index($0, marker)')
+    if [ -n "$entries" ]; then
+        sched=$(printf '%s\n' "$entries" | awk 'NR == 1 {print $1, $2, $3, $4, $5}')
+        n_entries=$(printf '%s\n' "$entries" | grep -c .)
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
         echo "ARMED      $TASK_REINDEX (cron: $sched)$dup$(task_summary "$TASK_REINDEX")"
     else
