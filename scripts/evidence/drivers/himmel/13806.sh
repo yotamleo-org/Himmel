@@ -34,7 +34,7 @@ chmod +x "$w/ok" "$w/owed" "$w/git"
 echo "1. one station pulse run, its time handed to the real owed-events program"
 PULSE_STATE_DIR="$w/state" PULSE_REPO="$repo" PULSE_UNIT_DIR="$w/units" PULSE_OWED="$w/owed" PULSE_GIT="$w/git" \
     PULSE_SYNC="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_FOCUS="$w/ok" PULSE_BOARD="$w/ok" PULSE_ALERT="$w/ok" \
-    bash scripts/observability/station-state-pulse.sh run >/dev/null 2>&1
+    HANDOVER_DIR="$w/bucket" bash scripts/observability/station-state-pulse.sh run >/dev/null 2>&1
 record="$(cat "$w/state/health/owe_spool.json" 2>/dev/null)"
 printf '   owed step: %s\n' "$(printf '%s' "$record" | grep -oE '"last_rc":[0-9]+')"
 

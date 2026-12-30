@@ -346,7 +346,7 @@ assert_eq "update step apply: config.toml cleared" "$(cat "$TMP/want-config.toml
 OUT="$(step apply)"
 assert_has "update step second apply: nothing to remove" "nothing to remove" "$OUT"
 assert_eq "the update applies the step before the codex and antigravity installers" "1" \
-    "$(awk '/^update_codex apply/{c=NR} /^clear_retired_harness_entries apply/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
+    "$(awk '/^step codex update_codex apply/{c=NR} /^clear_retired_harness_entries apply/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
 assert_eq "the check path runs the step too" "1" \
     "$(awk '/^    clear_retired_harness_entries check/{print 1; exit}' "$REPO_ROOT/scripts/himmel-update.sh")"
 

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { reportsAround, countedReport } from "./reports-around";
 import { readRoles, saveRoles } from "../api-roles-settings";
 
 const TOKEN = "t".repeat(64);
@@ -18,7 +19,7 @@ function boot() {
   for (const d of [home, root, project, credit]) mkdirSync(d);
   const accounts = Object.fromEntries(["A", "B"].map((l) => [l, { organization_id: `org-${l}`, cycle_id: `cycle-${l}`, cap_usd: "25.00" }]));
   writeFileSync(join(credit, "config.json"), JSON.stringify({ version: 1, ledger_path: join(credit, "ledger.json"), accounts }));
-  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_API_CREDIT_CONFIG: join(credit, "config.json"), HIMMEL_API_CREDIT_SNAPSHOT: join(credit, "snapshot.json"), HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_IDLE_MS: "60000", CADENCE_ALERT_DEDUPE_DIR: join(dir, "dedupe") };
+  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_API_CREDIT_CONFIG: join(credit, "config.json"), HIMMEL_API_CREDIT_SNAPSHOT: join(credit, "snapshot.json"), HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_IDLE_MS: "60000", CADENCE_ALERT_DEDUPE_DIR: join(dir, "dedupe"), ...countedReport(dir) };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root, projectRoot: project, env });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${s.port}`;
@@ -32,7 +33,7 @@ function boot() {
   const plantSentinel = () => { mkdirSync(dedupe, { recursive: true }); writeFileSync(join(dedupe, "graph-key-A.planted"), ""); };
   const sentinel = () => existsSync(join(dedupe, "graph-key-A.planted"));
   const tagA = () => writeFileSync(join(credit, "ledger.json"), JSON.stringify({ version: 1, accounts: { A: { organization_id: "org-A", cycle_id: "cycle-A", discrepancy: false, jobs: {}, key_rejected_at: 1700000000 } } }));
-  return { dir, credit, env, get, post, rolesFile, plantSentinel, sentinel, tagA };
+  return { base, dir, credit, env, get, post, rolesFile, plantSentinel, sentinel, tagA };
 }
 
 function stub(dir: string, name: string, source: string) {
@@ -125,4 +126,9 @@ else { writeFileSync(${JSON.stringify(recorded)}, readFileSync(0, "utf8")); cons
   const saved = await saveRoles({ zzz: ["A"] }, b.env, { rolesCli });
   expect(saved.status).toBe(200);
   expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({ version: 1, roles: { zzz: ["A"] } });
+});
+
+test("14316: saving a role map invalidates the cached health report", async () => {
+  const b = boot();
+  expect(await reportsAround(b.base, TOKEN, () => b.post({ judge: ["B"] }))).toEqual({ status: 200, reports: [1, 2] });
 });

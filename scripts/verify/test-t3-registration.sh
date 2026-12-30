@@ -20,10 +20,36 @@ FAIL=0
 cat > "$ROOT/repo/scripts/codex/codex-profiles.sh" <<'EOF'
 #!/usr/bin/env bash
 root="$HOME/.himmel/codex-profiles"
+legacy="${0%/*}/../../fixture-legacy"
 case "$1" in
-    --apply) for p in design creative; do [ -d "$root/$p/skills" ] || { mkdir -p "$root/$p/skills"; echo "WROTE $root/$p"; }; done ;;
+    --apply)
+        if [ -f "$legacy" ]; then
+            for p in design creative; do [ -d "$root/$p/skills" ] || { mkdir -p "$root/$p/skills"; echo "WROTE $root/$p"; }; done
+        else
+            for p in design creative; do
+                skill="$CODEX_HOME/skills/himmel-roles/$p/SKILL.md"
+                if [ ! -f "$skill" ]; then
+                    mkdir -p "$(dirname "$skill")"
+                    printf '# %s\n' "$p" > "$skill"
+                    printf '\n[[skills.config]]\npath = "%s"\nenabled = false\n' "$skill" >> "$CODEX_HOME/config.toml"
+                    echo "WROTE $skill"
+                fi
+            done
+        fi ;;
     --check) echo "OK codex_$3" ;;
-    --instance) jq -nc --arg h "$root/$2" --arg s "$T3CODE_HOME/userdata/providers/codex/codex_$2/shadow" '{homePath:$h,shadowHomePath:$s,launchArgs:""}' ;;
+    --instance)
+        if [ -f "$legacy" ]; then
+            jq -nc --arg h "$root/$2" --arg s "$T3CODE_HOME/userdata/providers/codex/codex_$2/shadow" '{homePath:$h,shadowHomePath:$s,launchArgs:""}'
+        elif [ -f "${legacy%legacy}noargs" ]; then
+            echo '{"launchArgs":""}'
+        elif [ -f "${legacy%legacy}elsewhere" ]; then
+            other="$CODEX_HOME/skills/other/SKILL.md"
+            mkdir -p "${other%/*}"
+            printf '# other\n' > "$other"
+            jq -nc --arg a "-c 'skills.config=[{path=\"$other\",enabled=true}]'" '{launchArgs:$a}'
+        else
+            jq -nc --arg a "-c 'skills.config=[{path=\"$CODEX_HOME/skills/himmel-roles/$2/SKILL.md\",enabled=true}]'" '{launchArgs:$a}'
+        fi ;;
 esac
 EOF
 cat > "$ROOT/repo/scripts/t3/provider-instances.sh" <<'EOF'
@@ -162,6 +188,16 @@ OUT="$(jq -r '[.verdict,.evidence,.cleanup.ports_closed,.cleanup.scratch_removed
 RC=$?
 check "receipt records the verdict and cleanup" 0 "FIXTURE_PASS fixture true true"
 assert_clean positive
+entry_form() {
+    : > "$ROOT/repo/fixture-$1"
+    git -C "$ROOT/repo" add "fixture-$1"
+    git -C "$ROOT/repo" -c user.name=t -c user.email=t@example.invalid commit -qm "$1"
+    probe ok; check "$2" "$3" "$4"
+    git -C "$ROOT/repo" reset -q --hard HEAD~1
+}
+entry_form legacy "an old entry with its own home still registers" 0 "t3-registration: FIXTURE_PASS"
+entry_form elsewhere "an entry that names a skill outside the shared folder" 1 "FAIL WRONG_HOME"
+entry_form noargs "an entry that names no skill" 1 "FAIL WRONG_HOME"
 
 probe missing;     check "missing instance" 1 "FAIL MISSING_INSTANCE"
 probe sticky;      check "instance surviving removal on restart" 1 "FAIL CONTROL_PASSED"

@@ -172,6 +172,8 @@ MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAP
               "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
 CHIEF_TITLE = re.compile(r"(?:^|-)chief(?:-|$)")
 CHIEF_TITLE_BYTES = re.compile(rb'"customTitle":"(?:[^"]*-)?chief(?:-|")')
+T3_DOC_TITLE = re.compile(r"^chief-|-chief$")
+T3_CHIEF_WORD = re.compile(r"(?<![\w-])(?:(?:sub|lane)-?)?chief(?![\w-])", re.I)
 REFUSED = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])")
 MILESTONE = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:%s)\b" % "|".join(MILESTONES))
 PREFIX = r"^(?:[ \t]*\d+[:\t])?[ \t]*"
@@ -607,6 +609,17 @@ def claude_sessions(cutoff):
     return out
 
 
+def registered_chiefs():
+    root = os.environ.get("CP_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "cp")
+    try:
+        with open(os.path.join(root, "chief-target.json"), errors="replace") as fh:
+            entries = json.load(fh)["chiefs"].values()
+        return {e["threadId"] for e in entries
+                if isinstance(e, dict) and e.get("state") == "active" and isinstance(e.get("threadId"), str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
 def t3_sessions(cutoff):
     if not os.path.isfile(t3_db):
         raise OSError("no database")
@@ -614,11 +627,23 @@ def t3_sessions(cutoff):
     try:
         con.execute("PRAGMA query_only=ON")
         stems = [os.path.basename(f)[:-3] for f in glob.glob(os.path.join(bucket, "chief-*.md"))]
+        columns = {c[1] for c in con.execute("PRAGMA table_info(orchestration_v2_projection_threads)")}
+        payload = "CASE WHEN json_valid(payload_json) THEN payload_json END" if "payload_json" in columns else "NULL"
+        rows = con.execute(
+            "SELECT thread_id, title, created_at, updated_at, archived_at, "
+            "json_extract({0}, '$.lineage.parentThreadId'), json_extract({0}, '$.lineage.relationshipToParent'), "
+            "coalesce(json_extract({0}, '$.providerInstanceId'), json_extract({0}, '$.modelSelection.instanceId')) "
+            "FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL".format(payload)).fetchall()
+        delegators = {r[5] for r in rows if r[5] and r[6] == "subagent"}
+        registered = registered_chiefs()
         out = []
-        for tid, title, created, updated in con.execute(
-                "SELECT thread_id, title, created_at, updated_at FROM orchestration_v2_projection_threads "
-                "WHERE deleted_at IS NULL AND archived_at IS NULL"):
-            if not (CHIEF_TITLE.search(title) or any(st in title for st in stems)):
+        for tid, title, created, updated, archived, parent, _, instance in rows:
+            if archived is not None:
+                continue
+            if not (tid in registered
+                    or str(instance or "").endswith("_chief")
+                    or (tid in delegators and T3_CHIEF_WORD.search(title))
+                    or (not parent and (T3_DOC_TITLE.search(title) or any(st in title for st in stems)))):
                 continue
             try:
                 if ts(updated).timestamp() < cutoff:
@@ -837,6 +862,8 @@ def live_checkpoint():
     write_atomic(live_path, {"schema": 1, "generated_at": iso(now), "active_minutes": active_minutes,
                              "claude": sources["claude"], "t3": sources["t3"], "sessions": sessions})
     print("chief-load-live: %s" % live_path)
+    print("chief-load-live: a listed T3 session gets its record row once it leaves the active list, "
+          "because the record holds one row per shift")
     return 1 if failed else 0
 
 

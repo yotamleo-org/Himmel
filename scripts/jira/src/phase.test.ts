@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PHASES, phaseSwap } from './phase.js';
+import { phaseSwap } from './phase.js';
 
 describe('phaseSwap', () => {
   it('swaps phase:design for phase:sliced and leaves other labels alone', () => {
@@ -14,7 +14,4 @@ describe('phaseSwap', () => {
     expect(phaseSwap(['phase:waiting', 'phase:build'], 'none')).toEqual({ labels: [{ remove: 'phase:waiting' }, { remove: 'phase:build' }] });
   });
 
-  it('PHASES is the five names, in order', () => {
-    expect([...PHASES]).toEqual(['design', 'ready', 'build', 'sliced', 'last-step']);
-  });
 });

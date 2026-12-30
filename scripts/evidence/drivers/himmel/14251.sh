@@ -26,7 +26,7 @@ grep -qxF '    "") groups="" ;;' "$main" || { echo "without a part: not free of 
 defined="$(sed -nE 's/^paid100_(yeses|answers|limits|day|waits)\(\) \{$/\1/p' "$main" | sort | xargs)"
 asked="$(tr ' ' '\n' <<<"$asked" | sort | xargs)"
 echo "groups in the suite: $defined; asked for: ${asked:-none}"
-[ "$(wc -w <<<"$defined")" = 5 ] && [ "$asked" = "$defined" ] || bad="$bad groups"
+[ "$(wc -w <<<"$defined")" -eq 5 ] && [ "$asked" = "$defined" ] || bad="$bad groups"
 
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

@@ -59,7 +59,8 @@ else
 fi
 [ "$mode" != stash_landed ] || git -C "$project" stash push -q --all -- "$rel"
 case "$inst" in codex|codex_*)
-    if [ "$inst" = codex ]; then sess="$CODEX_HOME/sessions/2026/01/01"; else sess="$STUB/codexshadow/${inst#codex_}/sessions/2026/01/01"; fi
+    sess="$CODEX_HOME/sessions/2026/01/01"
+    [ "$mode" != legacy ] || sess="$STUB/legacy/sessions/2026/01/01"
     mkdir -p "$sess"; roll="$sess/rollout-$nonce.jsonl"
     item() { jq -cn --arg t "$1" --arg k "$2" --arg v "$3" '{type:"response_item",payload:({type:$t} + {($k):$v})}'; }
     jq -cn --arg p "$prompt" '{type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:$p}]}}' > "$roll"
@@ -129,7 +130,7 @@ printf '%s %s\n' "$1" "${3:-}" >> "$STUB/static"
 AGY
 cat > "$P/scripts/codex/codex-profiles.sh" <<'CDX'
 #!/usr/bin/env bash
-if [ "$1" = --instance ]; then printf '{"homePath":"%s/codexhome/%s","shadowHomePath":"%s/codexshadow/%s","launchArgs":""}\n' "$STUB" "$2" "$STUB" "$2"; exit 0; fi
+if [ "$1" = --instance ]; then printf '{"launchArgs":""}\n'; exit 0; fi
 printf 'codex %s %s\n' "$1" "${3:-}" >> "$STUB/static"
 [ "$(cat "$STUB/static_fail" 2>/dev/null)" != "codex_${3:-}" ]
 CDX
@@ -165,7 +166,7 @@ reset() {
     echo "agy 1.5.32" > "$STUB/agy.version"
     echo "codex-cli 2.0.0" > "$STUB/codex.version"
     echo "s-design s-img" > "$STUB/skills-codex_design"
-    rm -rf "$STUB/codexshadow" "$STUB/codexhome" "$T/codexbase"
+    rm -rf "$T/codexbase"
     echo "s-design s-img s-diag s-slides" > "$STUB/skills-antigravity_design"
     echo "context7" > "$STUB/mcp-antigravity_design"
     echo "pre:s-docs" > "$STUB/skills-antigravity_worker-docs"
@@ -381,6 +382,16 @@ expect_ok "codex run: antigravity cells read not swept with their proof" grep -q
 expect_eq "codex run records the codex pin and wiring hash" "$(jq -r 'select(.cell == "design/codex") | [.harness, .wiringHash[0:2]] | join(" ")' "$T/out/sweep.jsonl")" "2.0.0 88"
 expect_ok "codex static stage runs check and smoke" grep -qx 'codex --smoke design' "$STUB/static"
 expect_eq "codex read-only R3 without a write, R4 with a tried write" "$(row auditor/codex R3) $(row auditor/codex R4)" "PASS PASS"
+reset
+echo legacy > "$STUB/mode"
+cp "$BASE/userdata/settings.json" "$STUB/before-legacy"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role uses its own rollout for both checks" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:"/absent", shadowHomePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role also searches the shadow home" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+cp "$STUB/before-legacy" "$BASE/userdata/settings.json"
 reset
 echo no_deny > "$STUB/mode"
 sweep --harness codex --cell design/codex; expect_eq "codex R2 no deny line: fails" "$?" 1

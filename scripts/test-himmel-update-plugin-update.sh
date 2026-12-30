@@ -37,6 +37,9 @@ fi
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 export CODEX_BIN="$TMP/not-installed" CLAUDE_BIN="$TMP/not-installed"
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 
 pass=0
 fail=0

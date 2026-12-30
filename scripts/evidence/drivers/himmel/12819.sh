@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A dedicated graph-cadence worktree with a dangling .git gitfile is recreated with its graphify-out/ kept, and himmelctl ensure converges a failing cadence-runs-graphmap row by re-running the armed free runners.
 # not-shown: a real crontab, a real publish to origin, and the operator's own station
-# mutate: scripts/himmelctl/lib/install-engine.js:16
+# mutate: scripts/himmelctl/lib/install-engine.js::const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability', 'cadence'];
 set -uo pipefail
 umask 077
 

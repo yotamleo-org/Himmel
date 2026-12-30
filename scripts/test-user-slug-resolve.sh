@@ -40,6 +40,7 @@ ISOLATED_HOME="$TMP_ROOT/home"
 mkdir -p "$ISOLATED_HOME"
 export HOME="$ISOLATED_HOME"
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM 2>/dev/null || true
+export GIT_CONFIG_NOSYSTEM=1
 
 gh() {
     if [ "$1" = "api" ] && [ "$2" = "user" ]; then

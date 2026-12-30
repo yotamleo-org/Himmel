@@ -43,6 +43,7 @@ import { pathToFileURL } from "node:url";
 
 const [root, here, day, jsonOut, top] = process.argv.slice(1);
 const { foldUsageCall, UsageError } = await import(pathToFileURL(join(here, "..", "lanes", "model-price.mjs")).href);
+const { callRank, isCopied, madeFirst } = await import(pathToFileURL(join(here, "copied-calls.mjs")).href);
 
 const pad = (n) => String(n).padStart(2, "0");
 const hourOf = (ts) => {
@@ -89,7 +90,6 @@ const refuse = (key, code) => {
   else if (!lost.has(key) || code < lost.get(key)) lost.set(key, code);
 };
 const calls = new Map();
-const earlier = (a, b) => { const i = a.findIndex((v, n) => v !== b[n]); return i >= 0 && a[i] < b[i]; };
 
 const recent = new Set();
 for (const f of files) {
@@ -126,7 +126,7 @@ for (const f of files) {
     const hour = hourOf(r.timestamp);
     if (hour === null) { refuse(folded.key, "no-timestamp"); continue; }
     first = Math.min(first, Date.parse(r.timestamp));
-    const copy = Boolean(r.forkedFrom) || (typeof r.sessionId === "string" && r.sessionId !== f.session);
+    const copy = isCopied(r) || (typeof r.sessionId === "string" && r.sessionId !== f.session);
     const u = folded.next.usage;
     seen.set(folded.key, { ...folded.next, hour, copy, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead, out: u.output });
   }
@@ -138,11 +138,11 @@ for (const f of files) {
   for (const [key, t] of seen) {
     let id = `${f.path}|${key}`;
     if (!key.startsWith("o:")) id = key;
-    const owner = { session: f.session, sub: f.sub, path: f.path, rank: [t.copy, f.sub, first, f.born, f.path] };
+    const owner = { session: f.session, sub: f.sub, path: f.path, rank: callRank({ copy: t.copy, sub: f.sub, first, born: f.born, path: f.path }) };
     const had = calls.get(id);
     if (!had) { calls.set(id, { owner, use: t, files: 1 }); continue; }
     had.files += 1;
-    if (earlier(owner.rank, had.owner.rank)) had.owner = owner;
+    if (madeFirst(owner.rank, had.owner.rank)) had.owner = owner;
     if (t.out > had.use.out || (t.out === had.use.out && t.hour > had.use.hour)) had.use = t;
   }
 }

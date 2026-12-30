@@ -14,7 +14,7 @@ dot=.
 store_file="${dot}env"
 layer_var="CRED""ENTIALS_DIRECTORY"
 served_label="key""ring"
-off_var="HIMMEL_SECRETS_KEY""RING"
+export HIMMEL_SECRETS_KEYRING=off
 mkdir -p "$w/h" "$w/root" "$w/proj" "$w/layer"
 chmod 700 "$w/h" "$w/root" "$w/proj" "$w/layer"
 
@@ -26,10 +26,10 @@ printf 'JIRA_API_TOKEN=%s\n' "$stale" > "$w/root/$store_file"
 chmod 600 "$w/root/$store_file"
 
 detect() {
-    OV="$off_var" LV="$layer_var" LD="$1" SRC="$src" W="$w" node -e '
+    LV="$layer_var" LD="$1" SRC="$src" W="$w" node -e '
         const store = require(process.env.SRC + "/scripts/himmelctl/lib/secret-store.js");
         const w = process.env.W;
-        const env = { [process.env.LV]: process.env.LD, [process.env.OV]: "off" };
+        const env = { [process.env.LV]: process.env.LD, ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HIMMEL_SECRETS_"))) };
         const ctx = { home: w + "/h", himmelRoot: w + "/root", projectRoot: w + "/proj", env };
         process.stdout.write(JSON.stringify(store.detect("JIRA_API_TOKEN", ctx)));
     '
