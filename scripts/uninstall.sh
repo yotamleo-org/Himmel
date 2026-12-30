@@ -878,6 +878,7 @@ warn_opened_by_git_exclude() {
 remove_git_exclude() {
   local common f tmp grep_rc=0
   if ! command -v git >/dev/null 2>&1; then
+    [ -f "$HOOKS_REPO_ROOT/.git" ] || grep -qsxF '# BEGIN HIMMEL:exclude' "$HOOKS_REPO_ROOT/.git/info/exclude" || return 0
     echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
     return 1
   fi
@@ -908,7 +909,7 @@ remove_git_exclude() {
     GEXCL_REMOVED=1
     return 0
   fi
-  rm -f -- "$tmp"
+  guarded run rm -f -- "$tmp"
   echo "  ERROR: could not remove himmel's lines from $f" >&2
   return 1
 }
