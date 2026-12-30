@@ -252,7 +252,10 @@ cmd_status() {
     platform="$(pick_platform)" || { echo "not armed  $TASK_NAME (no supported scheduler here)"; return 0; }
     load_state "$platform" || return 1
     if armed_"$platform"; then
-        echo "ARMED      $TASK_NAME ($platform)"
+        local dup="" n=0
+        [ "$platform" != cron ] || n=$(cron_entry | grep -c .)
+        [ "$n" -le 1 ] || dup=" [DUPLICATE: $n cron entries]"
+        echo "ARMED      $TASK_NAME ($platform)$dup"
         if [ "$platform" = systemd ]; then
             echo "  timer      enabled: $("$SYSTEMCTL_BIN" --user is-enabled "$UNIT_NAME.timer" 2>/dev/null || echo unknown), active: $("$SYSTEMCTL_BIN" --user is-active "$UNIT_NAME.timer" 2>/dev/null || echo unknown)"
         fi

@@ -96,6 +96,7 @@
       "script": "scripts/himmel-update-cadence.sh",
       "description": "hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron",
       "requires": "none",
+      "needs_git": true,
       "recommended": false
     }
   ]

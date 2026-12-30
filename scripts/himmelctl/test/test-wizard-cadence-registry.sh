@@ -104,4 +104,15 @@ for want in 'hourly free structural (AST)' 'daily semantic refresh' 'luna graph 
 done
 echo "ok: case d — the graphmap description says hourly structural, daily semantic and Luna opt-in, with no weekly wording (registry and installer page)"
 
+offered=$("$node_bin" -e "
+const { offeredCadenceRows } = require('$repo_root/scripts/himmelctl/bin.js');
+const has = () => offeredCadenceRows('none').some((r) => r.id === 'himmel-update');
+process.env.HIMMELCTL_REPO_ROOT = '$repo_root';
+const inCheckout = has();
+process.env.HIMMELCTL_REPO_ROOT = '$repo_root/scripts';
+console.log(inCheckout + ',' + has());
+")
+[ "$offered" = "true,false" ] || fail "case e: himmel-update is offered only from a git checkout (got: $offered)"
+echo "ok: case e — himmel-update is offered only from a git checkout"
+
 echo "PASS"
