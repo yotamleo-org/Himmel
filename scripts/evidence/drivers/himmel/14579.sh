@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: judge papers have one database row each, and the Status page draws them in plain words: per pull request the answer and its open points
 # mutate: scripts/config-ui/public/judges.js::<p class="jp-say">
-# not-shown: the paper writer adding the row (test-write-verdict.sh runs it), the real paper store, a live database, the browser and the page server (judges.e2e.ts runs them)
+# not-shown: the paper writer adding the row (test-write-verdict.sh runs it), the real paper store, a live database, the browser and the page server (config-ui.e2e.ts runs them)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
