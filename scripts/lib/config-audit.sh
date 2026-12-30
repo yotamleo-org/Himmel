@@ -813,7 +813,7 @@ function recordDrift(live, snap) {
   // the loss alert stands for a change when it names all of it; an earlier one that is still untold is told by itself
   const inLoss = (d) => {
     const n = lossNames.get(d.path);
-    return n ? ["added", "removed", "changed"].every((k) => words(d[k]).every((w) => words(n[k]).includes(w))) : d === fresh.filter((x) => x.path === d.path).at(-1);
+    return n ? ["added", "removed", "changed"].every((k) => words(d[k]).every((w) => words(n[k]).includes(w))) : !unsure && d === fresh.filter((x) => x.path === d.path).at(-1);
   };
   const tell = fresh.filter((d) => !covered.has(d.path) || !inLoss(d));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
@@ -940,8 +940,8 @@ try {
       const live = snapshot(), snap = loadWatch();
       watch(false, live, snap);
       const done = recordDrift(live, snap);
-      // beside a loss, a change counts as known only when it is on record with its names; without a record only a rename does, which is said here
-      if (beside && !unsure && (done || (stateless && beside.all.some((p) => p.kind === "renamed")))) { saveWatch(beside.set); sayRenamed(beside.all); }
+      // beside a loss, a change counts as known when it is on record with its names; without a record every change does, as it does without a loss
+      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set); sayRenamed(beside.all); }
       if (done) mark(LAST_PASS, new Date().toISOString());
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
   }
