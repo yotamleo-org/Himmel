@@ -101,7 +101,8 @@ make_guest() {
     local name number=$((uid + 1)) installed=0 state
     name="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')"
     if [ ! -x "$sshd" ]; then
-        sudo -n apt-get update -qq </dev/null >"$own/sshd.log" 2>&1 &&
+        sudo -n systemctl mask ssh.socket ssh.service </dev/null >"$own/sshd.log" 2>&1 &&
+            sudo -n apt-get update -qq </dev/null >>"$own/sshd.log" 2>&1 &&
             sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server </dev/null >>"$own/sshd.log" 2>&1 || installed=1
         sudo -n systemctl disable --now ssh.socket ssh.service </dev/null >>"$own/sshd.log" 2>&1
         state=$(sudo -n systemctl is-active ssh.socket ssh.service </dev/null 2>>"$own/sshd.log" | tr '\n' ' ')
@@ -132,6 +133,9 @@ make_guest() {
         [ ! -f "$door/sshd.pid" ] || return 0
         sleep 0.5
     done
+    : >"$HOME/.offbox-unclean"
+    tainted=1
+    echo "offbox-guest: the guest's ssh server left no pid file and cannot be stopped, so the machine is marked as not clean" >&2
     return 1
 }
 # shellcheck disable=SC2329

@@ -264,7 +264,8 @@ case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
-    program "$login/apt-get" '[ "$1" = download ] || exit 0
+    program "$login/apt-get" '[ "$1" != install ] || echo install >>"$HOME/.machine/ssh-calls"
+[ "$1" = download ] || exit 0
 want=${!#}
 [ ! -e "$HOME/.machine/gone-${want%%=*}" ] || exit 1
 cp "'"$WORK"'/debs/${want%%=*}" "./${want%%=*}.deb"
@@ -276,9 +277,11 @@ for deb in "$@"; do
 done >>"$HOME/.machine/packages"'
     program "$login/usermod" ':'
     program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
+[ ! -e "$HOME/.machine/sshd-mute" ] || exit 0
 nohup sleep 120 >/dev/null 2>&1 &
 echo "$!" | tee "$(sed -n "s/^PidFile //p" "$2")" >"$HOME/.machine/sshd-pid"'
-    program "$login/systemctl" '[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
+    program "$login/systemctl" '[ "$1" != mask ] || echo mask >>"$HOME/.machine/ssh-calls"
+[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -2433,8 +2436,13 @@ case_install_guest() {
     check "install-guest: a server that will not stop leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
     kill "$(cat "$MB/sshd-pid")"
     rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-stays" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    : >"$MB/sshd-mute" && cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: a server that leaves no pid file leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-mute" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
     printf 'active\ninactive\n' >"$MB/ssh-state"
     ask google
+    check "install-guest: the system ssh service is masked before it is installed" test "$(tr '\n' ' ' <"$MB/ssh-calls")" = "mask install "
     check "install-guest: a system ssh service that does not stop gives no guest" test ! -e "$MB/sshd-config" -a "$(install_row)" = "red 3"
     check "install-guest: and leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
 }
