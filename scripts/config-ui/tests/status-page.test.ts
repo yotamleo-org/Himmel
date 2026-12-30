@@ -237,7 +237,7 @@ test("13711: in Live the header bar and the column heads count the same tickets,
       const unmount = status.mount();
       try {
         await status.load();
-        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.s, Number(h.tags("b")[0].textContent)] as const);
+        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.s, Number(h.tags("b")[0].textContent) || 0] as const);
         const bar = new Map(host.tags("button").filter((b) => b.dataset.stage).map((b) => [b.dataset.stage, Number(b.attrs["aria-label"].split(": ")[1])]));
         expect(heads.length).toBeGreaterThan(0);
         for (const [stage, n] of heads) expect([stage, bar.get(stage!) ?? 0]).toEqual([stage, n]);
