@@ -60,7 +60,7 @@
 #           SUITE <path> = SKIP <reason>          (reason required)
 #           SUITE <path> = BLOCKED <denial>       (denial required)
 #           SUITE <path> = CI                     (CI runs it)
-#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust and core lists name no changed file or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
+#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust and core lists name no changed file or a judge's signed yes for --branch (no --record needed, then nothing is recorded) is there; main's coverage and tiers decide), never with
 #       HIMMEL_SUITES_LOCAL=1 set: a test-*.sh that
 #       scripts/handover/suite-coverage.sh says runs in PR CI, or a JS/TS suite
 #       --runner maps, that is not on the CI-skips list and, for a vitest suite,
@@ -686,8 +686,8 @@ fi
 if [ "$record" -eq 1 ] && { [ "$check" -eq 0 ] || [ -z "$rec_branch" ] || [ -z "$rec_head" ]; }; then
     echo "impacted-suites.sh: --record requires --check, --branch <name> and --head <sha>" >&2; exit 2
 fi
-if [ "$record" -eq 0 ] && { [ -n "$rec_branch" ] || [ -n "$rec_head" ]; }; then
-    echo "impacted-suites.sh: --branch and --head require --record" >&2; exit 2
+if [ "$record" -eq 0 ] && { [ -n "$rec_head" ] || { [ -n "$rec_branch" ] && [ "$tests_github" -eq 0 ]; }; }; then
+    echo "impacted-suites.sh: --head requires --record, and --branch requires --record or --tests-github" >&2; exit 2
 fi
 if [ -n "$from_file" ] && [ "$check" -eq 0 ]; then
     echo "impacted-suites.sh: --from-file requires --check" >&2; exit 2

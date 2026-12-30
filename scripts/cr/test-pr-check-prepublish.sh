@@ -2897,6 +2897,20 @@ PLACE
     if [ "$part" = b ]; then
     rm -f "$LOG.listed"; pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && [ ! -e "$LOG.listed" ] && pg_verified
     wb_row "PG1 a protected file with a judge's signed yes for this branch and head is left to GitHub without a list made beside the check, and verify accepts it"
+    pg_real() {
+        local list=$pg/scripts/cr/impacted-suites.sh held=0
+        cp "$list" "$wb/list-stand-in" && cp "$root/scripts/cr/impacted-suites.sh" "$list" || return 1
+        pg_change pg1r && sy_yes pg1r "$head" topic - || held=1
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        [ "$rc" = 0 ] && [[ "$out" == *'FILES-ONLY:'* ]] && ! grep -Fq "$head" .git/cr-critic-scores.jsonl || held=1
+        REVIEW=14 wb_check
+        wb_refused review '' && [[ "$out" != *'FAIL suites'* ]] || held=1
+        unset REVIEW
+        cp "$wb/list-stand-in" "$list" || return 1
+        return "$held"
+    }
+    pg_real
+    wb_row "PG1 the real selection program takes the yes on a files-only run and on a refused full run, and records no row"
     pg_change pg2 && sy_yes pg2 "$head" topic 7 && OPEN_PR=7 pg_ok && OPEN_PR=7 pg_verified
     wb_row "PG2 the same with an open pull request that the yes names"
     pg_change pg3 && pg_no "no judge's signed GO names this version"

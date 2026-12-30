@@ -1018,10 +1018,10 @@ suites_github() {
     return "$rc"
 }
 suites_github_row() {
-    local -a keep=()
-    [ "$files_only" = 1 ] || [ "$failed" = 1 ] || keep=(--record --branch "$branch" --head "$tip")
+    local -a keep=(--branch "$branch")
+    [ "$files_only" = 1 ] || [ "$failed" = 1 ] || keep+=(--record --head "$tip")
     awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1
-    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" ${keep[@]+"${keep[@]}"} --tests-github --ci-rest-into "$tmp/impacted"
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" "${keep[@]}" --tests-github --ci-rest-into "$tmp/impacted"
 }
 left_out_answers() {
     local log=$cert.suites cert=$cert file
