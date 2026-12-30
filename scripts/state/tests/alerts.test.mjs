@@ -98,10 +98,10 @@ test('AL4 a message that reached nobody is due again, without the inbox Telegram
 
 test('AL5 without a database, or with a log of its own, a caller tells as before and keeps no row', () => {
   const s = sandbox({ enabled: false });
-  for (let i = 0; i < 2; i++) s.sink('fail', 'state-feed', 'the feed failed', '/x.log');
+  for (let i = 0; i < 2; i++) s.sink('fail', 'state-feed', 'the feed failed', '/x.log', 'old data');
   assert.deepEqual([s.telegram().length, s.inbox().length], [1, 0]);
   const t = sandbox();
-  spawnSync('bash', [SINK, 'fail', 'state-feed', 'the feed failed', '/x.log'], { env: { ...t.env, CADENCE_ALERT_FILE: t.at('own.log') } });
+  spawnSync('bash', [SINK, 'fail', 'state-feed', 'the feed failed', '/x.log', 'old data'], { env: { ...t.env, CADENCE_ALERT_FILE: t.at('own.log') } });
   assert.deepEqual([t.rows().length, t.telegram().length], [0, 1]);
 });
 
@@ -184,7 +184,7 @@ test('AL12 a change that got no review is a line for the chief, once per cause, 
   const s = sandbox();
   for (const n of [1, 1, 2]) run(s, missed(n), n);
   assert.deepEqual([s.telegram(), s.inbox().length], [[], 1]);
-  assert.match(s.inbox()[0], /^critic-review\/fix_1: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
+  assert.match(s.inbox()[0], /^critic-review\/[\w-]+-fix_1: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
   assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 1 got no review'], ['open', 1, 'PR 2 got no review']]);
   run(s, 'critic_alert_over', 2);
   assert.deepEqual(s.rows().map((r) => r.state), ['open', 'done']);
@@ -216,18 +216,24 @@ test('AL13 a job of the notes search is no failure while that is switched off: n
   assert.match(open[0].body.text, /^the notes search is switched off on purpose since \d{4}-\d\d-\d\d \d\d:\d\d$/);
   s.sink('fail', 'state-feed', 'the feed failed', '/x.log');
   assert.equal(s.inbox().length, 2, 'another job is still a failure');
+  s.sink('fail', 'post-merge-keyword', 'repeated failures', '/x.log');
+  assert.equal(s.inbox().length, 2);
   fs.rmSync(off);
-  s.sink('clear', 'qmd-reindex');
-  assert.equal(s.rows().filter((r) => r.state === 'open' && r.body.worker === 'qmd-reindex').length, 0);
+  s.sink('fail', 'qmd-reindex', 'rc-4', '/x.log');
+  assert.deepEqual(s.rows().filter((r) => r.state === 'open' && r.body.worker === 'qmd-reindex').map((r) => r.body.text), ['it ended with code 4'], 'on again and failed: only the failure is open');
   const plain = sandbox({ enabled: false });
   fs.writeFileSync(path.join(plain.state, 'qmd-daemon.off'), '');
   plain.sink('fail', 'qmd-reindex', 'rc-10', '/x.log');
   assert.deepEqual([plain.inbox(), plain.telegram()], [[], []]);
+  plain.sink('fail', 'state-feed', 'broke with a private word', '/x.log');
+  assert.deepEqual([plain.inbox().length, plain.telegram()], [1, []]);
+  assert.doesNotMatch(plain.inbox()[0], /private word/);
 });
 
 test('AL14 of two calls at once only one tells; a failed telling is due at once, a lost one after ten minutes', () => {
   const s = sandbox(), fail = (time) => s.direct(`2026-01-01T${time}.000Z`, 'fail', 'job', 'it broke', '/x.log', '', '');
   const [line] = fail('10:00:00');
+  assert.equal(fail('10:00:00').length, 0, 'the same millisecond');
   assert.equal(fail('10:00:01').length, 0);
   s.direct('2026-01-01T10:00:02.000Z', 'untold', line.split('\t')[1]);
   assert.equal(fail('10:00:03').length, 1);
@@ -245,7 +251,7 @@ test('AL15 a sender that tells every report gets each one, and the row counts th
 
 test('AL16 two findings of one check are two rows, and a caller that asks hears that a telling failed', () => {
   const s = sandbox(), out = s.at('doctor.log');
-  fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: a.json is missing', 'FAIL C74-config-missing: b.json is missing', 'FAIL C118-sudo-chat: 3 members'));
+  fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: /one/.env is missing', 'FAIL C74-config-missing: /two/.env is missing', 'FAIL C118-sudo-chat: 3 members'));
   fs.writeFileSync(s.at('down'), '');
   const strict = () => spawnSync('bash', [SINK, 'findings', 'himmel-doctor', out], { env: { ...s.env, CADENCE_ALERT_EXIT_ON_SEND_FAIL: '1' } }).status;
   assert.equal(strict(), 1);

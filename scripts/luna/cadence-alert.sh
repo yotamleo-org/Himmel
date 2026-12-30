@@ -83,7 +83,8 @@ escalate() {
     sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
     [ ! -e "$sentinel" ] || return 0
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
-    case "$cause" in unknown*) tell_chief "$text" "alert $worker" && told=1 ;; esac
+    # without rows nothing has looked for a secret in these words, so the inbox gets the name only
+    case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
     [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
     : > "$sentinel" 2>/dev/null \
         || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
@@ -105,7 +106,7 @@ case "${1:-}" in
         cause="${cause//$'\n'/ }" todo="${todo//$'\n'/ }"
         mkdir -p "$(dirname "$alert_file")" "$dedupe_dir" 2>/dev/null
         case "$worker" in
-            qmd-* | post-merge-search*)
+            qmd-* | post-merge-keyword* | post-merge-*search*)
                 if [ -e "$search_off" ]; then
                     printf '%s %s switched-off %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$log" >> "$alert_file"
                     since="$(date -r "$search_off" '+%Y-%m-%d %H:%M' 2>/dev/null)"

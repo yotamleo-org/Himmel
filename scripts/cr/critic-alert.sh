@@ -37,14 +37,19 @@ critic_loud_alert() {
     else
         echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
     fi
-    _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
+    _cra_route_chief "$(printf '%s' "$text" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
 }
 
 # The change under review, as the name its alert row has.
 _cra_worker() {
-    case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr '[:upper:]' '[:lower:]')" in *salus*) printf 'critic-review/private'; return ;; esac  # swallow-ok: outside a repository the folder's name is read
-    printf 'critic-review/%s' "$(printf '%s' "${CR_TARGET_BRANCH:-${REVIEW_BRANCH:-${CR_TARGET_PR:-unknown}}}" | tr -c 'A-Za-z0-9_-' '_')"
+    local repo change
+    repo="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr -c 'A-Za-z0-9_\n-' '_')"  # swallow-ok: outside a repository the folder's name is read
+    change="${CR_TARGET_BRANCH:-${REVIEW_BRANCH:-${CR_TARGET_PR:-unknown}}}"
+    case "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" in
+        *salus*) printf 'critic-review/private-%s' "$(printf '%s' "$change" | cksum | cut -d' ' -f1)" ;;
+        *) printf 'critic-review/%s-%s' "$repo" "$(printf '%s' "$change" | tr -c 'A-Za-z0-9_-' '_')" ;;
+    esac
 }
 
 # This change has its review, so the alert about the missing one is over.

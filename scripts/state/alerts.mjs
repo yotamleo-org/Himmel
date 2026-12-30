@@ -21,14 +21,14 @@ const flat = (s) => String(s ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').tr
 const cut = (s, n) => { const t = flat(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 /** The words of a text without its paths, hashes and numbers, so the same fault in another file is the same cause. An exit code stays. */
-export function causeOf(text) {
-  const words = flat(text).replace(/(?:[\w.~@-]*\/)+[\w.@-]+(?::\d+)?/g, '').replace(/\b(?=[a-f]*\d)[0-9a-f]{7,}\b/g, '')
+export function causeOf(text, paths = false) {
+  const words = (paths ? flat(text) : flat(text).replace(/(?:[\w.~@-]*\/)+[\w.@-]+(?::\d+)?/g, '')).replace(/\b(?=[a-f]*\d)[0-9a-f]{7,}\b/g, '')
     .replace(/\brc[-= ]?\d+|(?<![A-Za-z\d])\d+/g, (m) => (m.startsWith('rc') ? m : 'n'));
   return cut([...new Set(words.split(/[;:,]\s+/).map(flat).filter(Boolean))].join('; '), 300);
 }
 
-/** A check can fail for several things at once, so the cause is the check and what it says. */
-const finding = (level, id, text) => ({ cause: cut(`${id}: ${causeOf(text)}`, 300), text: `${id}: ${flat(text)}`, level });
+/** A check can fail for several things at once, so the cause is the check and what it says, with the file it names. */
+const finding = (level, id, text) => ({ cause: cut(`${id}: ${causeOf(text, true)}`, 300), text: `${id}: ${flat(text)}`, level });
 
 /** The findings in the output of the doctor, each with the step it names. */
 export function findingsOf(log) {
@@ -49,7 +49,7 @@ function partsOf(worker, reason) {
 const whoOf = (worker, { cause, level }, why) => (!NO_CAUSE.test(why) && (FOR_YOU.test(worker) || (level === 'FAIL' && CHECKS_FOR_YOU.test(cause))) ? 'you' : 'chief');
 const sighting = (worker, part, more) => ({ worker, cause: part.cause, data: {
   text: cut(flat(part.text).replace(/^rc-(\d+)$/, 'it ended with code $1'), 600), why: cut(more.why, 400), todo: cut(part.todo ?? more.todo, 400), log: cut(more.log, 400),
-  who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level),
+  who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level), off: part.level === 'OFF',
 } });
 const withheld = (s) => ({ ...s, cause: 'withheld', data: { ...s.data, text: WITHHELD, why: '', todo: '' } });
 
@@ -65,10 +65,10 @@ const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b
   && !beside.some((r) => within(r.body.told, at, DAY) || within(r.body.claim, at, CLAIM_MS));
 
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
-function seen(cur, { worker, cause, data }, at, rows) {
+function seen(cur, { worker, cause, data }, at, rows, call) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
   const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}) };
-  if (due({ ...was, ...next }, at, besideOf(rows, was))) next.claim = at;
+  if (due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };
 }
 const ended = (cur, at, why = '') => ({ cur, kind: 'row.close', state: 'done', data: { over: at, ...(why ? { ended: why } : {}) } });
@@ -126,38 +126,39 @@ function importHistory(R, db, { log, sent }, at) {
   }, plain);
 }
 
-function sight(R, db, sightings, at) {
+function sight(R, db, sightings, at, call) {
   const once = [...new Map(sightings.map((s) => [keyOf(s), s])).values()];
   writeEach(R, db, once, (rows, some) => {
     const have = new Map(rows.map((r) => [keyOf(r.body), r]));
-    return some.map((s) => seen(have.get(keyOf(s)), s, at, rows));
+    return some.map((s) => seen(have.get(keyOf(s)), s, at, rows, call));
   }, withheld);
 }
 
 const messageOf = ({ worker, text, why, todo, log }) => [`${worker}: ${text.replace(/\.$/, '')}.`, why && `Cause: ${why.replace(/\.$/, '')}.`, todo && `Do: ${todo.replace(/\.$/, '')}.`, log && `Log: ${log}`].filter(Boolean).join(' ');
 
 /** What is to be told now about one worker: who, the row and the words, one line each. */
-const tellLines = (db, worker, at) => readRows(db).filter((r) => r.state === 'open' && r.body.worker === worker && r.body.claim === at)
+const tellLines = (db, worker, call) => readRows(db).filter((r) => r.state === 'open' && r.body.worker === worker && r.body.call === call && r.body.claim)
   .map((r) => [r.body.who, r.id, messageOf(r.body)].join('\t'));
 
 const USAGE = 'alert fail <worker> <reason> <log> <cause> <do> | off <worker> <text> <log> | findings <worker> <doctor output> | told <id> | untold <id> | clear <worker> | close <id> <why>';
 
 /** Returns the lines to print. history: {log, sent} of cadence-alert.sh, read once, before the first row. */
 export function alert(R, db, [op, ...a], history = {}, at = D.now()) {
-  const bad = () => { throw new StateDbError('usage', USAGE); };
+  const bad = () => { throw new StateDbError('usage', USAGE); }, call = crypto.randomInt(2 ** 40).toString(36);
   if (op === 'fail' && a.length === 5) {
     const [worker, reason, log, why, todo] = a;
     importHistory(R, db, history, at);
-    sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at);
-    return tellLines(db, worker, at);
+    sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at, call);
+    write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === worker && r.body.off).map((r) => ended(r, at)));
+    return tellLines(db, worker, call);
   }
   if ((op === 'findings' && a.length === 2) || (op === 'off' && a.length === 3)) {
     const worker = a[0], log = a.at(-1), parts = op === 'off' ? [{ cause: causeOf(a[1]), text: a[1], level: 'OFF' }] : findingsOf(fs.readFileSync(log, 'utf8'));
     const found = parts.map((p) => sighting(worker, p, { log }));
     importHistory(R, db, history, at);
-    sight(R, db, found, at);
+    sight(R, db, found, at, call);
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === worker && r.body.last !== at).map((r) => ended(r, at)));
-    return tellLines(db, worker, at);
+    return tellLines(db, worker, call);
   }
   if (op === 'clear' && a.length === 1) {
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === a[0]).map((r) => ended(r, at)));
