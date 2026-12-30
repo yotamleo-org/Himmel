@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: When the merge commit of a pull request cannot be read, the request for a fresh CI run stops with a message and leaves the pull request open.
 # verify: fix
-# mutate: scripts/handover/chief-kit/fresh-ci.sh::err "cannot read merge commit $mc"
+# mutate: scripts/handover/chief-kit/fresh-ci.sh::    read_merge_parents || return 1
 # not-shown: the real service (https://docs.github.com/en/rest); gh is a stand-in here
 set -u
 
