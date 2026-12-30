@@ -1,10 +1,11 @@
+// Promise: Fleet and the run stream agree on which journals are unique and inside the project roots.
 import { test, expect, afterEach } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
-import { journalStream, resolveJournal } from "../agui/sse.ts";
+import { journalStream, resolveJournal, resolveJournals } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
@@ -39,6 +40,24 @@ function boot(h: string, extra: Extra = {}) {
   cleanup.push(() => s.stop());
   return s;
 }
+test("one census keeps distinct runs, aliases, collisions and escaped journals separate", async () => {
+  const h = home(), other = RUN.replace(/^0/, "1"), escaped = RUN.replace(/^0/, "2");
+  const unique = journal(h, "a", RUN, ""), second = journal(h, "b", other, "");
+  const outside = join(h, "outside");
+  writeFileSync(outside, "");
+  symlinkSync(outside, join(h, ".claude/projects/a", escaped + ".jsonl"));
+  symlinkSync(unique, join(h, ".claude/projects/b", RUN + ".jsonl"));
+  const runs = [RUN, other, escaped, RUN, "../bad", null];
+  const first = await resolveJournals(h, runs);
+  expect(first.size).toBe(2);
+  expect(first.get(RUN)).toEqual({ path: unique });
+  expect(first.get(other)).toEqual({ path: second });
+  journal(h, "a", other, "");
+  const next = await resolveJournals(h, runs);
+  expect(next.get(other)).toEqual({ status: 409 });
+  expect(next.get(RUN)).toEqual({ path: unique });
+});
+
 const get = (port: number, run: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", ...headers }, signal });
 
