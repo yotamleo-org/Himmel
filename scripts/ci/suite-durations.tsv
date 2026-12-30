@@ -1425,6 +1425,7 @@ scripts/himmelctl/test/test-jira-token-probe.sh	14
 scripts/hooks/test-antigravity-adapter-e2e.sh	405
 scripts/hooks/test-block-antigravity-read-fence.sh	2
 scripts/hooks/test-guard-unwrap-deny-text.sh	4
+scripts/hooks/test-readiness-session.sh	106
 scripts/lib/test-attest-trailers.sh	2
 scripts/lib/test-fleet-control.sh	4
 scripts/lib/test-fleet-runtime.sh	271
