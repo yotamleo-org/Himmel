@@ -5654,7 +5654,7 @@ report_running_sessions() {
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 hermes_rc=0
-UPD_STEPS=30
+UPD_STEPS=29
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")

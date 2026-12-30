@@ -85,6 +85,8 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
+    mkdir "$clone/scripts/cleanup"
+    cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
@@ -149,14 +151,18 @@ git -C "$CHECKOUT_DIR" checkout --quiet -- file.txt
 
 echo "Test 2: clean apply run -> six-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
-fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2"
+fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2/.claude"
+printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' > "$fake_home_2/.claude/settings.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
+settings_2=$(cat "$fake_home_2/.claude/settings.json")
+assert_not_contains "clean run: the graphify switch himmel wrote is gone" "graphify@himmel" "$settings_2"
+assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-assert_contains "clean run: the apply step total matches the steps run" "\\[30/30\\] harness profiles (" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[29/29\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -247,7 +253,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[30/30\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[29/29\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
