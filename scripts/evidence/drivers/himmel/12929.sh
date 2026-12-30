@@ -44,7 +44,7 @@ want="$(jq -r '. as $d | $d.profiles["worker-docs"] as $r | ((($d.base // []) - 
 for name in $got; do echo "  plugin: $name;"; done
 [ -n "$want" ] && [ "$got" = "$want" ] || fail "worker-docs does not resolve its role plugin set"
 
-echo "4. antigravity-hook-adapter.sh, a himmel-bus read"
+echo "4. antigravity-hook-adapter.sh, a playwright snapshot"
 unset HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HANDOVER_DIR
 . "$t/scripts/lib/sha256-bin.sh"
 adapter() {
@@ -54,13 +54,13 @@ adapter() {
     art="$T3CODE_HOME/$providers/$hex/antigravity-acp/brain/conv-1"
     mkdir -p "$art" || fail "no artifact directory"
     jq -cn --arg cwd "$t" --arg art "$art" '{hookEventName:"PreToolUse",conversationId:"conv-1",cwd:$cwd,artifactDirectoryPath:$art,
-        transcriptPath:($art + "/transcript_full.jsonl"),toolCall:{id:"call_1",name:"call_mcp_tool",args:{ServerName:"himmel-bus",ToolName:"read",Arguments:{}}}}' \
+        transcriptPath:($art + "/transcript_full.jsonl"),toolCall:{id:"call_1",name:"call_mcp_tool",args:{ServerName:"playwright",ToolName:"browser_snapshot",Arguments:{}}}}' \
         | bash "$t/scripts/hooks/antigravity-hook-adapter.sh" 2>"$w/err"
 }
-out="$(adapter antigravity_worker-docs)" || fail "the adapter exited non-zero for worker-docs"
-[ -z "$out" ] || fail "the adapter does not allow himmel-bus on the generated worker-docs profile"
-echo "  worker-docs: allowed;"
-adapter antigravity_no-such-profile | grep -q 'does not declare' || fail "the adapter allows himmel-bus outside a declaring profile"
+out="$(adapter antigravity_worker-e2e)" || fail "the adapter exited non-zero for worker-e2e"
+[ -z "$out" ] || fail "the adapter does not allow playwright on the generated worker-e2e profile"
+echo "  worker-e2e: allowed;"
+adapter antigravity_no-such-profile | grep -q 'does not declare' || fail "the adapter allows playwright outside a declaring profile"
 echo "  no profile: denied;"
 
 echo "5. profile-launch-sweep.sh, the chief cell without --operator-chief"

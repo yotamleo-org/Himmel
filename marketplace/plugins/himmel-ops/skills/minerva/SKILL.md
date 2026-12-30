@@ -66,9 +66,8 @@ met, go on to 1b; never end at a shared understanding.
 
 **Prior art before design.** Before the first grill round, run
 `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"`
-(tickets and PRs), `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"`
-(specs, audits and decisions) and
-`bash <primary checkout>/scripts/graphify/worker-graph.sh explain "<symbol>"`,
+(tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"`
+(specs, audits and decisions),
 and cite what each returned in the spec, or write none found with the query
 you ran. Batch independent searches and reads into one response. Run the
 wrapper as the whole command: no `cd`, pipe, redirect or chained command.

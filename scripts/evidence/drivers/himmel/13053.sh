@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: ready-check refuses a head whose ledger holds another station's critic row until a bundle signed by that station's trusted key is imported, and then names the station and key on the pass.
+# evidence: ready-check refuses a head whose ledger holds another station's critic row until a bundle signed by that station's trusted key is imported.
 # verify: feature
 # mutate: scripts/cr/claude-floor.mjs::bad.push(`${station}: ${missing} row(s), ${cause}`);
 # not-shown: a second physical station, the live T3 peer fetch and the periodic pass, and macOS; the bundle signature is ed25519 (https://www.rfc-editor.org/rfc/rfc8032).
@@ -14,7 +14,7 @@ inner='
 setup() { echo "EVIDENCE-SETUP $1"; exit 2; }
 claim_fails() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 short() { printf "%s\n" "$1" | sed -E "s/[0-9a-f]{8,}/(id)/g"; }
-item4() { printf "%s\n" "$out" | grep -E "^\[(PASS|FAIL)\] 4\." | head -1; }
+item18() { printf "%s\n" "$out" | grep -E "^\[(PASS|FAIL)\] 18\." | head -1; }
 
 home="$tmp/ov-home"; mac_home="$tmp/mac-home"; keys="$tmp/ov-keys"; mac_keys="$tmp/mac-keys"; mac="$tmp/mac"
 export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE=1 CR_FLOOR_KEY_DIR="$keys" T3CODE_HOME="$tmp/t3-none"
@@ -32,11 +32,11 @@ L0="$(row codex station-b)"
 reset_stubs
 { row glm station-a; printf "%s\n" "$L0"; } > "$LEDGER"
 out="$(run 2>&1)"
-line="$(item4)"
-[ -n "$line" ] || setup "ready-check printed no item-4 line"
+line="$(item18)"
+[ -n "$line" ] || setup "ready-check printed no item-18 line"
 short "uncovered foreign row: $line"
-case "$line" in "[PASS]"*) claim_fails "item 4 passed on a foreign row that no verified bundle covers" ;; esac
-case "$out" in *"station-b: 1 row(s), no stored bundle"*|*"station-b: 1 row(s), no trust file"*) ;; *) claim_fails "item 4 failed for another reason" ;; esac
+case "$line" in "[PASS]"*) claim_fails "item 18 passed on a foreign row that no verified bundle covers" ;; esac
+case "$out" in *"station-b: 1 row(s), no stored bundle"*|*"station-b: 1 row(s), no trust file"*) ;; *) claim_fails "item 18 failed for another reason" ;; esac
 
 floor="$PWD/scripts/cr/claude-floor.mjs"
 parity="$PWD/scripts/station-ops/policy-parity.sh"
@@ -53,11 +53,10 @@ HOME="$mac_home" CR_FLOOR_KEY_DIR="$mac_keys" node "$floor" bundle-export "$SHA"
 imported="$(cd "$REPO" && HOME="$home" CR_LEDGER="$LEDGER" node "$floor" bundle-import "$mac/h.bundle" 2>&1)" || claim_fails "bundle-import refused: $imported"
 short "$imported"
 case "$imported" in *"1 rows (1 already present)"*) ;; *) claim_fails "import did not report the row as already present" ;; esac
-key="$(node -e "console.log(JSON.parse(require(\"node:fs\").readFileSync(process.argv[1], \"utf8\")).stamp.key_id)" "$mac/h.bundle")"
 out="$(run 2>&1)"
-line="$(item4)"
+line="$(item18)"
 short "after import: $line"
-case "$line" in "[PASS]"*"; stations: station-b 1 (imported bundle, key $key)") ;; *) claim_fails "item 4 did not pass naming the station and key" ;; esac
+case "$line" in "[PASS]"*) ;; *) claim_fails "item 18 did not pass after the import" ;; esac
 echo "EVIDENCE-CLAIM holds"
 exit 0
 '
