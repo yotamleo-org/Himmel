@@ -190,6 +190,8 @@ signed-in [Claude Code](https://claude.com/claude-code)
 (`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the local UI
 (the installer warns if `claude` is missing and never checks sign-in):
 
+gitleaks is needed before your first commit: the commit hook refuses without it.
+
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
 mkdir ~/try-himmel && cd ~/try-himmel
