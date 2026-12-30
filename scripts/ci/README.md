@@ -58,6 +58,23 @@ jobs into one result.
 
 ---
 
+## Reading a shell suite failure
+
+`run-shell-tests.sh` shows the last 100 lines of a failed suite's output.
+In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
+of dashes ends its log. The next verdict belongs to `test-pass.sh`.
+
+```text
+[FAIL] test-fail.sh
+----- last 100 lines -----
+    ...
+    1 FAILURES
+--------------------------
+[PASS] test-pass.sh
+```
+
+---
+
 ## Secret-free rail
 
 The jobs run with **zero `${{ secrets.* }}` interpolation** in `ci.yml`.
