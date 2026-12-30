@@ -335,7 +335,7 @@ else bad "FIFO without a peer: rc=$RC $OUT"; fi
 mkdir -p "$TMP/stuckstub"
 printf '#!/bin/bash\nsleep 60 &\nwait\n' > "$TMP/stuckstub/bwrap"; chmod +x "$TMP/stuckstub/bwrap"
 OUT=$(staged env PATH="$TMP/stuckstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
-if [ "$RC" = 125 ] && [[ "$OUT" == *'the sandbox was not set up within 2s'* ]]; then ok 'a launch whose setup never finishes is ended with a reason, children included'
+if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ]; then ok 'a launch whose setup never finishes is ended with a reason, children included'
 else bad "stuck setup: rc=$RC $OUT"; fi
 OUT=$(staged env SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 30 bash "$SRUNNER" -- bash -c 'sleep 4; echo RAN' 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$OUT" = RAN ]; then ok 'the setup bound does not end a command that runs longer than it'
