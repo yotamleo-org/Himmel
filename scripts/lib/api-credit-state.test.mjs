@@ -1683,17 +1683,19 @@ test('credit recovery distinguishes a reused PID from a live lock holder', () =>
   assert.match(readFileSync(pidFile, 'utf8'), new RegExp(`^(?!${process.pid}\\n)[1-9]\\d*\\n$`));
 });
 
-test('credit recovery reuses a read-only PID sidecar beside a stale lock', () => {
-  const { f, ledger } = layout();
-  staleLock(ledger);
-  const pidFile = `${ledger}.pid`;
-  writeFileSync(pidFile, '99999999\n');
-  chmodSync(pidFile, 0o400);
-  assert.equal(f.call('status').verdict, 'PROCEED');
-  assert.equal(existsSync(ledger), false);
-  assert.equal(statSync(pidFile).mode & 0o200, 0o200);
-  assert.match(readFileSync(pidFile, 'utf8'), /^(?!99999999\n)[1-9]\d*\n$/);
-});
+for (const stale of [false, true]) {
+  test(`credit recovery reuses a read-only PID sidecar ${stale ? 'beside a stale lock' : 'without a lock directory'}`, () => {
+    const { f, ledger } = layout();
+    if (stale) staleLock(ledger);
+    const pidFile = `${ledger}.pid`;
+    writeFileSync(pidFile, '99999999\n');
+    chmodSync(pidFile, 0o400);
+    assert.equal(f.call('status').verdict, 'PROCEED');
+    assert.equal(existsSync(ledger), false);
+    assert.equal(statSync(pidFile).mode & 0o200, 0o200);
+    assert.match(readFileSync(pidFile, 'utf8'), /^(?!99999999\n)[1-9]\d*\n$/);
+  });
+}
 
 test('credit recovery preserves a file moved into the ledger sidecar path while recovering a read-only PID', () => {
   const { f, ledger, at } = layout();

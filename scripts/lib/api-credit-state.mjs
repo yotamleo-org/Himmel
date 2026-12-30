@@ -25,7 +25,7 @@ const KILL_GRACE = 5;
 const LOCK_RECLAIM_AGE = 60;
 const SOURCES = ['operator-console-snapshot', 'automatic-snapshot'];
 const LOCK_WAIT_MS = 5000;
-function lockReclaimAge(env) {
+export function lockReclaimAge(env) {
   const raw = env?.HIMMEL_API_LOCK_RECLAIM_S;
   return /^[1-9][0-9]{0,5}$/.test(raw ?? '') ? Number(raw) : LOCK_RECLAIM_AGE;
 }

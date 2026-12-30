@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACCOUNTS, configPathFor, creditPaths, realPathOf } from './api-credit-state.mjs';
+import { ACCOUNTS, configPathFor, creditPaths, lockReclaimAge, realPathOf } from './api-credit-state.mjs';
 import { rolesPathFor } from './api-roles.mjs';
 import supportedModels from './supported-models.cjs';
 
@@ -101,7 +101,8 @@ function takeLock(lock) {
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     const asked = Date.now();
-    try { mkdirSync(lock, { mode: 0o700 }); return asked; } catch (e) {
+    const started = performance.now();
+    try { mkdirSync(lock, { mode: 0o700 }); return { asked, started }; } catch (e) {
       if (e.code !== 'EEXIST') stop(`no pin written: ${lock} cannot be made (${reason(e)})`);
       if (Date.now() >= deadline) stop(`no pin written: the lock ${lock} is held`);
       Atomics.wait(sleeper, 0, 0, 50);
@@ -113,9 +114,15 @@ const sameFile = (seen, held) => seen?.dev === held.dev && seen.ino === held.ino
 
 function set(env, key, account, ttl, kept, now) {
   const { store, lock } = checkPaths(env);
-  const asked = takeLock(lock);
+  const { asked, started } = takeLock(lock);
+  const returned = Date.now();
+  const reclaimMs = lockReclaimAge(env) * 1000;
   const lost = () => stop(`no pin written: the lock ${lock} this write took is gone or is now another folder`);
-  const madeHere = (folder) => folder?.isDirectory() && Math.abs(Number(folder.mtimeMs) - asked) <= LOCK_MTIME_SLACK_MS;
+  const madeHere = (folder) => folder?.isDirectory()
+    && performance.now() - started < reclaimMs
+    && returned >= asked && returned - asked < reclaimMs
+    && Number(folder.mtimeMs) >= asked - LOCK_MTIME_SLACK_MS
+    && Number(folder.mtimeMs) <= returned + LOCK_MTIME_SLACK_MS;
   let held;
   try { held = openSync(lock, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch (e) {
     if (e.code === 'ENOENT') lost();

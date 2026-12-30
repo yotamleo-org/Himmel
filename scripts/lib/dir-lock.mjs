@@ -13,15 +13,17 @@ const holderPid = (lock) => {
 const recordHolder = (lock, pid = process.pid) => {
   try { writeFileSync(`${lock}.pid`, `${pid}\n`, { mode: 0o600 }); } catch { }
 };
-function inspectPidFile(file, { holder, restoreWrite = false } = {}) {
+function inspectPidFile(file, { holder, restoreWrite = false, expected } = {}) {
   const writing = holder !== undefined;
   let fd;
   try {
-    const flags = writing ? constants.O_RDWR | constants.O_CREAT : constants.O_RDONLY;
+    let flags = writing ? constants.O_RDWR : constants.O_RDONLY;
+    if (writing && !expected) flags |= constants.O_CREAT;
     fd = openSync(file, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     const stat = fstatSync(fd);
     if (!writing && stat.nlink === 0) return null;
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('must be a regular file with one name');
+    if (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino)) throw new Error('was replaced while taking the lock');
     const text = readFileSync(fd, 'utf8').trim();
     const pid = text === '' ? null : Number(text);
     if (pid !== null && (!/^\d+$/.test(text) || !Number.isSafeInteger(pid) || pid <= 0)) {
@@ -87,7 +89,11 @@ function removeSidecar(lock, spareForeignFile) {
 const lockId = (lock) => { const s = statSync(lock); return `${s.ino}-${Math.floor(s.mtimeMs)}`; };
 function saveHolder(lock, holder = process.pid, spareForeignFile) {
   if (!spareForeignFile) return recordHolder(lock, holder);
-  try { inspectPidFile(`${lock}.pid`, { holder }); } catch (e) { releaseDirLock(lock); throw e; }
+  const file = `${lock}.pid`;
+  try {
+    const seen = inspectPidFile(file, { restoreWrite: true });
+    inspectPidFile(file, { holder, expected: seen?.stat });
+  } catch (e) { releaseDirLock(lock); throw e; }
 }
 function takeGuard(stem, options) {
   const spent = [];

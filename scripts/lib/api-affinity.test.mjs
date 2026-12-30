@@ -455,6 +455,9 @@ function actor(f, args, env, hold) {
   writeFileSync(at('preload.mjs'), `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
 const real = { ...fs };
 const where = ${JSON.stringify(hold)};
+const now = Date.now;
+let beforeMkdir = where === 'before';
+if (beforeMkdir) Date.now = () => now() - (beforeMkdir ? 1500 : 0);
 const wait = () => {
   real.writeFileSync(${JSON.stringify(at('reached'))}, '1');
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
@@ -471,6 +474,7 @@ fs.renameSync = (from, to) => {
   }
   return real.renameSync(from, to); };
 fs.mkdirSync = (path, options) => {
+  if (path === ${JSON.stringify(f.lock)}) beforeMkdir = false;
   let made;
   try { made = real.mkdirSync(path, options); } catch (e) {
     if (e.code === 'EEXIST' && path === ${JSON.stringify(f.lock)}) real.writeFileSync(${JSON.stringify(at('blocked'))}, '1');
@@ -590,6 +594,30 @@ test('S1 lock D: two sets for two keys keep both pins', async () => {
 });
 
 const LOST_LOCK = /the lock .* this write took is gone or is now another folder/;
+
+test('S1 a slow mkdir can publish and remove its own lock', async () => {
+  const f = fixture();
+  const { stderr } = await writer(f, 'before').end();
+  assert.equal(stderr, '');
+  assert.ok(pins(f)[KEY]);
+  nothingLeft(f);
+});
+
+test('S1 a paused pin leaves a snapshot published by a refresh that has released the lock', async () => {
+  const f = fixture();
+  const pin = writer(f, 'made');
+  await pin.until('reached');
+  utimesSync(f.lock, new Date(0), new Date(0));
+  const refresh = refresher(f);
+  const { stdout } = await refresh.end();
+  assert.equal(JSON.parse(stdout).verdict, 'PROCEED');
+  assert.equal(existsSync(f.lock), false);
+  pin.go();
+  const { stderr } = await pin.end();
+  oneNote({ status: 0, stderr }, LOST_LOCK);
+  assert.equal(readFileSync(f.store, 'utf8'), refresh.published());
+  nothingLeft(f);
+});
 
 for (const stage of ['made', 'create']) {
   test(`S1 paused pin leaves a refresh's replacement lock alone at ${stage}`, async () => {
