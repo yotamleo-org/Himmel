@@ -84,6 +84,11 @@ tree_on_disk() (
     export GIT_INDEX_FILE="$run/index.$1"
     git read-tree "$commit" && git add -A && git write-tree
 )
+for module in core controlplane; do
+    [ ! -f "$co/$module/go.mod" ] ||
+        (cd "$co/$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
+        die "cannot download the Go modules of $module"
+done
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
 if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
@@ -111,7 +116,7 @@ fi
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
     SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
-    HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 ${caps[@]+"${caps[@]}"})
+    HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1
 "${suite_env[@]}" SUITE_JOBS="$jobs" bash scripts/ci/run-shell-tests.sh --only-list "$payload/list" . </dev/null >"$result/log" 2>&1
 code=$?
