@@ -60,6 +60,7 @@ case "$3" in
     fetch) exit "${FETCH_RC:-0}" ;;
     rev-parse) cat "$PULSE_HEAD_FILE"; exit 0 ;;
     diff) cat "$PULSE_DIFF_FILE"; exit 0 ;;
+    remote) printf '%s\n' "${ORIGIN_URL:-}"; exit 0 ;;
 esac
 exit 0
 EOF
@@ -1036,6 +1037,10 @@ contains "42 of two active T3 chiefs the newest doc wins" "$calls" "th-new"
 contains "42 the other gets it once when it becomes the newest" "$calls" "th-old"
 : > "$W/b.md"; touch -t 202601010000 "$W/a.md"; pulse
 check "42 and switching back repeats nothing" "$sends" 0
+printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-own","doc":"%s/a.md","nwo":"acme/app","primary":true},"b":{"state":"active","mode":"t3","threadId":"th-other","doc":"%s/b.md","nwo":"acme/else","primary":true}}}\n' "$W" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
+rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; ORIGIN_URL=git@github.com:Acme/App.git pulse
+contains "42 the chief of this repository is told, though another chief has a newer doc" "$calls" "th-own"
+lacks "42 and the chief of another repository is not" "$calls" "th-other"
 
 cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
 
