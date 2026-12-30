@@ -101,8 +101,7 @@ SQL = {
             f"AND deleted_at IS NULL AND archived_at IS NULL AND {OVERRIDE} IS NOT 'settled' "
             f"AND ({OVERRIDE} IS NOT NULL OR {SETTLED_AT} IS NULL)",
     "thread": f"SELECT payload_json FROM {P}threads WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL",
-    "runs": "SELECT run_id, ordinal, status, requested_at, completed_at, json_extract(payload_json, '$.startedAt'), "
-            "json_extract(payload_json, '$.restartCancelledBackgroundWork'), json_type(payload_json, '$.startedAt') "
+    "runs": "SELECT run_id, ordinal, status, requested_at, completed_at, payload_json "
             f"FROM {P}runs INDEXED BY {P}runs_thread_ordinal_idx WHERE thread_id = ?",
     "lists": "SELECT provider_thread_id, provider_session_id, json_extract(payload_json, '$.pendingBackgroundTasks'), driver "
              f"FROM {P}provider_threads INDEXED BY {P}provider_threads_thread_idx WHERE thread_id = ?",
@@ -220,11 +219,19 @@ class T3:
         shaped(shaped(body, NEEDED)["lineage"], ("parentThreadId", "relationshipToParent"))
         for link in body["pullRequests"]:
             shaped(link, (), LINK)
-        runs = [dict(zip(("id", "ordinal", "status", "asked", "ended", "started", "note", "startedAt"), row)) for row in self.rows("runs", thread_id)]
-        for run in runs:
-            shaped([name for name, kind in run.items() if kind], ("startedAt",))
-            for work in json.loads(run["note"] or "[]"):
+        runs = []
+        for rid, ordinal, status, asked, ended, payload in self.db.execute(SQL["runs"], (thread_id,)):
+            turn = shaped(json.loads(payload), ("startedAt",))
+            note = turn.pop("restartCancelledBackgroundWork", None) or []
+            for work in note:
                 shaped(work, (), LOSS)
+            # Absence is normal, but a list of the same loss records under another key is ambiguous.
+            for value in turn.values():
+                if isinstance(value, list) and value and all(
+                        isinstance(item, dict) and "id" in item and item.keys() <= LOSS for item in value):
+                    raise Unreadable("T3 may have renamed the background work loss note")
+            runs.append({"id": rid, "ordinal": ordinal, "status": status, "asked": asked, "ended": ended,
+                         "started": turn["startedAt"], "note": note})
         begun = [r for r in runs if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
         tasks, active_list = {}, body.get("activeProviderThreadId")
         latest = max(begun, key=lambda r: (r["ended"] or r["started"] or r["asked"], r["ordinal"]), default=None)
@@ -259,7 +266,7 @@ class T3:
 
 
 def loss_note(thread):
-    return json.loads((thread["latest"] or {}).get("note") or "[]")
+    return (thread["latest"] or {}).get("note", [])
 
 
 def remember(t3, thread, old, now):
