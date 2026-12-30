@@ -170,9 +170,9 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const seen = [cur.body.head, `#${cur.body.pr}`]; // the head moves after the last pass; the number stays
+    const seen = [cur.body.head, `#${cur.body.pr}`];
     const landed = seen.some(onIt) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
-    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue; // closed as lost is for good, so an untold squash merge stays open
+    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue;
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
