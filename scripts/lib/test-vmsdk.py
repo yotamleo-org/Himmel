@@ -6,6 +6,7 @@ Hermetic tests mock `vbox` and the SSH client, so they run on any box. The
 failed) when ubuntu_new is not up on 127.0.0.1:2222.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -212,6 +213,30 @@ class TestConstruction(unittest.TestCase):
                 with self.assertRaises(vmsdk.VMError) as cm:
                     vmsdk.VM("ubuntu_new")
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
+
+    def _config_vm(self, name, registry):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        cfg = Path(tmp) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"registry": registry}}))
+        env = {"HIMMEL_VM_MODE_CONFIG": str(cfg), "ubuntu_vm_user": "osboxes",
+               "ubuntu_vm_pass": "pw", "other_pass": "pw2"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+                return vmsdk.VM(name)
+
+    def test_config_registry_entry_with_only_validated_fields_constructs(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2240, "himmel", "pw"))
+
+    def test_config_registry_override_of_shipped_entry_keeps_its_credentials(self):
+        vm = self._config_vm("ubuntu_new", {"ubuntu_new": {"os": "ubuntu", "ssh_port": 2250}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2250, "himmel", "pw"))
+
+    def test_config_registry_own_user_env_is_not_shadowed_by_inherited_user(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240,
+                                                 "user_env": "ubuntu_vm_user", "pass_env": "other_pass"}})
+        self.assertEqual((vm.user, vm.password), ("osboxes", "pw2"))
 
     def test_vm_entry_back_compat_unchanged(self):
         import tempfile
@@ -992,6 +1017,8 @@ class TestProvisionE2E(unittest.TestCase):
             self.assertNotIn("\\", str(a))
         self.assertEqual(sr.call_args.kwargs.get("cwd"),
                          str(Path(vmsdk.__file__).resolve().parents[2]))
+        self.assertEqual(sr.call_args.kwargs["env"]["HIMMEL_VM_E2E_VM"], vm.name)
+        self.assertEqual(sr.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
     def test_run_e2e_windows_not_implemented(self):
         vm = self._windows()
@@ -2679,6 +2706,70 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.VM, "guest_exec", return_value=(7, "")):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
+
+    def test_cli_exec_passes_binary_stdin_to_guest_exec(self):
+        stream = io.BytesIO(b"archive\x00\n")
+        with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+             mock.patch.object(vmsdk.sys, "stdin", mock.Mock(buffer=stream)), \
+             mock.patch.object(vmsdk.VM, "guest_exec", return_value=(0, "")) as guest_exec:
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--stdin", "--", "cat"]), 0)
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--sudo", "--stdin", "--", "cat"]), 2)
+        guest_exec.assert_called_once_with("cat", stdin=stream)
+
+    def test_guest_exec_only_reads_stdin_for_the_named_running_vm(self):
+        vm = self._vm(port=2235)
+        data = b"archive\x00\n"
+        with mock.patch.object(vm, "_assert_test_vm") as assert_vm, \
+             mock.patch.object(vm, "_live_test_cmd", side_effect=lambda command: command), \
+             mock.patch.object(vm, "run", return_value=(0, "")) as run:
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": "another-vm"}):
+                stream = io.BytesIO(data)
+                with self.assertRaises(vmsdk.VMError):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                assert_vm.assert_not_called()
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": vm.name}):
+                assert_vm.side_effect = vmsdk.VMError("not running")
+                with self.assertRaisesRegex(vmsdk.VMError, "not running"):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                run.assert_not_called()
+                assert_vm.side_effect = None
+                self.assertEqual(vm.guest_exec("cat", stdin=stream), (0, ""))
+        run.assert_called_once_with("cat", sudo=False, timeout=300, stdin=data)
+        row = json.loads(self.log.read_text().splitlines()[-1])
+        self.assertEqual(row["stdin_bytes"], len(data))
+        self.assertEqual(row["stdin_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertNotIn("archive", self.log.read_text())
+
+    def test_run_drains_output_while_sending_binary_stdin(self):
+        vm = self._vm(port=2235)
+        received, eof = threading.Event(), threading.Event()
+        client = mock.Mock()
+        channel = mock.Mock()
+        channel.recv_exit_status.return_value = 0
+        client.exec_command.return_value = (None, mock.Mock(channel=channel), None)
+
+        def send(data):
+            self.assertTrue(received.wait(2))
+
+        def receive(size):
+            if not received.is_set():
+                self.assertTrue(channel.set_combine_stderr.called)
+                received.set()
+                return b"warning\n"
+            self.assertTrue(eof.wait(2))
+            return b""
+
+        channel.sendall.side_effect = send
+        channel.recv.side_effect = receive
+        channel.shutdown_write.side_effect = eof.set
+        channel.close.side_effect = EOFError
+        with mock.patch.object(vm, "ssh", return_value=client), \
+             mock.patch.object(vmsdk, "_live_test_value", return_value=None):
+            self.assertEqual(vm.run("cat", stdin=b"input\x00\n"), (0, "warning\n"))
+        channel.sendall.assert_called_once_with(b"input\x00\n")
+        channel.close.assert_called_once_with()
 
     def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
         class _Silent:

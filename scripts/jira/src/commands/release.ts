@@ -24,13 +24,14 @@ import { defaultRoot } from './mirror.js';
 import { sectorField, sectorOf } from './sector.js';
 import { fetchVersions, setFixVersion } from './versions.js';
 import { checkConsoleOverride } from './intake-gate.js';
+import { chiefCall, type ChiefCall } from '../release/chief-thread.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
 import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
@@ -39,6 +40,7 @@ import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/le
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from '../release/decision-drift.js';
+import { strandedBlockers } from '../release/stranded.js';
 import { applyDecision, type ApplyOptions } from '../release/decision-apply.js';
 import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
@@ -113,10 +115,10 @@ export function evidenceFence(evidence: Record<string, unknown>): string | undef
   return FENCED.find((k) => k in evidence && !(k === 'remainder' && evidence[k] === false));
 }
 
-function chiefReasonOf(ctx: Ctx, raw: string): string {
+function chiefReasonOf(ctx: Ctx, raw: string, call: ChiefCall): string {
   let reason: string;
   try {
-    reason = checkConsoleOverride(raw);
+    reason = checkConsoleOverride(raw, call);
     operatorFence(ctx);
   } catch (e) {
     throw new RequestRefused(`release request: --chief-reason refused: ${(e as Error).message.replace(/--chief-override/g, '--chief-reason')}`);
@@ -173,13 +175,6 @@ export async function ticketFacts(ctx: Ctx, key: string): Promise<TicketFacts | 
   }
 }
 
-/**
- * Refuses a request the release manager could only reject: a placeholder why,
- * an INTAKE for a ticket the
- * mirror reads as closed outside the release, or a REVERSION / DISCHARGE from a
- * version the mirror does not hold the key in. No mirror, or an undeclared
- * release, skips the key checks.
- */
 export function refuseRequest(ctx: Ctx, o: {
   verb: Verb; key: string; from_v: string | null; to_v: string | null; why: string; evidence?: Record<string, unknown>;
   origin: Origin; ticket?: TicketFacts | null; decision?: string;
@@ -272,6 +267,11 @@ export function renderState(s: StateOut, budgets: Record<string, number> = {}): 
   out.push(`leaks: unauthorized ${s.leaks.unauthorized.join(', ') || 'none'}; ruled-in non-member ${s.leaks.ruled_in_non_member.join(', ') || 'none'}`);
   out.push(`requests: open ${s.requests.open.join(', ') || 'none'}; claimed ${s.requests.claimed.join(', ') || 'none'}`);
   for (const c of s.remainder_conflicts ?? []) out.push(`remainder: ${c.parent} cannot close without ${c.child} (${c.phase} ${c.req}); ${c.owner}: ${c.next}`);
+  if (s.stranded_blockers === null) out.push('stranded: not checked, the Jira mirror or the release ledger cannot be read');
+  for (const e of s.stranded_blockers ?? []) {
+    const other = e.blocker_at === null ? `out of ${e.blocked_at}` : `to ${e.blocker_at}`;
+    out.push(`stranded: ${e.blocked} (${e.blocked_at}) waits on ${e.blocker} (${e.blocker_at ?? 'no version'}); chunk ${e.chunk.join(', ')}; move ${e.blocker} to ${e.blocked_at} or ${e.blocked} ${other}, or end the dependency`);
+  }
   for (const u of s.unfinished_rulings ?? []) out.push(u.status === 'blocked'
     ? `unfinished: ${u.ruling} ${u.phase} ${u.key} ${u.op}; blocked: ${u.observed ?? 'membership unknown'}; ${u.owner}: ${u.next}`
     : `unfinished: ${u.ruling} ${u.phase} ${u.key} ${u.op}; ${u.owner} runs \`${u.next}\``);
@@ -403,7 +403,6 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
 
 const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
 
-/** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
 
 export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Getter {
@@ -430,7 +429,6 @@ const runGh = (args: string[]): string => execFileSync('gh', args, { encoding: '
 
 const TEST_RUN_GUARD = join(dirname(fileURLToPath(import.meta.url)), '../../../lib/test-run-guard');
 
-/** A test on the station never writes the live release queue. Only exit 77 refuses. */
 function refuseTestWrite(verb: string): void {
   let root: string;
   try {
@@ -444,18 +442,12 @@ function refuseTestWrite(verb: string): void {
 
 export { refuseTestJiraPost };
 
-/**
- * A test on the station never mints a release key. The default path is asked about as real
- * (`--real`): homedir() follows a fixture HOME, so that path alone can look temp. A named key dir
- * is judged by its path, so a test may mint under a temp one. Only exit 77 refuses.
- */
 export function refuseTestKeyMint(release: string): void {
   const real = process.env.HIMMEL_RELEASE_KEY_DIR === undefined ? ['--real'] : [];
   const r = spawnSync('bash', [TEST_RUN_GUARD, 'check', ...real, 'jira-release-key-mint', releaseKeyPath(release)], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 77) throw new Error('release operator declare: refused, nothing was written');
 }
 
-/** The release verbs that write to Jira: apply sets fix versions and posts the receipt; rm-run applies. */
 const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run', 'decision-apply']);
 
 async function applyAndReport(ctx: Ctx, oId: string, o: ApplyOptions): Promise<void> {
@@ -521,6 +513,10 @@ async function driftOf(release: string, o: { version?: string; keys?: string; mi
     if (!r) console.log(`NONE ${key}`);
     else if (r.terminal) console.log(`TERMINAL ${key}`);
     else if (r.landed === true) console.log(`OK ${r.o} ${key}`);
+  }
+  for (const e of strandedBlockers(l, issues)) {
+    if (o.version && e.blocked_at !== o.version && e.blocker_at !== o.version) continue;
+    console.log(`STRANDED ${e.blocked} ${e.blocked_at} blocked-by ${e.blocker} ${e.blocker_at ?? 'none'} chunk ${e.chunk.join(',')}`);
   }
   console.log(`DRIFT ${release}${o.version ? ` ${o.version}` : ''}: ${drift.length} rows`);
   if (drift.length) process.exitCode = 1;
@@ -704,6 +700,17 @@ export function registerRelease(program: Command): void {
       else if (report.status === 'error') process.exitCode = 2;
     });
 
+  rel.command('unfork <release>')
+    .description('Take out the last row of a release log when two runs wrote it and the row before it from the same state (the chief); without --apply it only shows the row')
+    .requiredOption('--log <name>', FORK_LOGS.join(' | '))
+    .option('--apply', 'Keep a full copy beside the log, take the row out and record it in fork-repairs.jsonl')
+    .action((release: string, o: { log: string; apply?: boolean }) => {
+      if (!FORK_LOGS.includes(o.log as ForkLog)) throw new Error(`release unfork: --log is one of ${FORK_LOGS.join(', ')}`);
+      const got = repairFork(ctxFor(release), { log: o.log as ForkLog, apply: o.apply === true });
+      console.log(`${o.apply ? `REMOVED from ${got.log}.jsonl, full copy in ${got.copy}` : `WOULD REMOVE from ${got.log}.jsonl`}: ${JSON.stringify(got.removed)}`);
+      if (o.apply) console.log('Run the command that wrote this row again.');
+    });
+
   rel.command('repair-state <release>')
     .description('Print the version repair\'s one state record (off|idle|running|held|lost, reason, signature, held keys, the operator command, the launch-attempt clock); a crashed run reads lost')
     .option('--json', 'Print the record as JSON')
@@ -748,9 +755,11 @@ export function registerRelease(program: Command): void {
       }
       const ctx = ctxFor(release, o.mirrorRoot);
       if (o.chiefReason !== undefined) {
-        const reason = chiefReasonOf(ctx, o.chiefReason);
+        const call = chiefCall();
+        const reason = chiefReasonOf(ctx, o.chiefReason, call);
+        const { thread } = call;
         await neverOut(ctx, o.key, ver(o.to));
-        Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
+        Object.assign(evidence, { chief_placement: { reason, ...(thread && { thread }), ts: ctx.now().toISOString() } });
       }
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');

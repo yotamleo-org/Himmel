@@ -2,22 +2,20 @@
 # test-suggest-missing-path.sh — suite for the PostToolUseFailure missing-path hint.
 # The suite is the spec.
 #
-# The behaviour rows run the INSTALLED hooks.json command with CLAUDE_PLUGIN_ROOT on
-# this plugin dir, so a hook that is not wired (or wired to the wrong event or
-# matcher) prints nothing and fails the moved-file rows. The timing row runs the
-# script directly: it measures the hook, not node's start-up.
+# The hook is on no list. The behaviour rows start it the way a plugin list would.
+# The timing row runs the script directly: it measures the hook, not node's start-up.
 #
 # Usage: bash marketplace/plugins/himmel-ops/hooks/test-suggest-missing-path.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN_DIR="$(cd "$HERE/.." && pwd)"
-HIMMEL_ROOT="$(cd "$HERE/../../../.." && pwd)"
 FAILED=0
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/missing-path.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-plugin_cmd=$(jq -r '.hooks.PostToolUseFailure[] | select(.matcher == "Bash") | .hooks[].command | select(contains("suggest-missing-path.sh"))' "$PLUGIN_DIR/hooks/hooks.json")
+# shellcheck disable=SC2016  # the started shell expands the plugin root
+plugin_cmd='command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/suggest-missing-path.sh"'
 
 REPO="$TMP/repo"
 HANDOVER="$TMP/handovers"
@@ -75,14 +73,6 @@ assert_empty() {
         FAILED=$((FAILED + 1))
     fi
 }
-
-assert_eq "wired: one Bash-matched PostToolUseFailure command" 1 "$(printf '%s' "$plugin_cmd" | grep -c suggest-missing-path.sh)"
-if git -C "$HIMMEL_ROOT" grep -q suggest-missing-path -- .claude/settings.json 2>/dev/null; then
-    echo "FAIL not wired in .claude/settings.json"
-    FAILED=$((FAILED + 1))
-else
-    echo "PASS not wired in .claude/settings.json"
-fi
 
 run_case "$(payload Bash "Exit code 127
 bash: scripts/handover/chief-kit/queue-lock.sh: No such file or directory" "$REPO")"

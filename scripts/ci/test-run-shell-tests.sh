@@ -162,16 +162,38 @@ exit 0
 SHEOF
 cat > "$sb2/test-fail.sh" <<'SHEOF'
 #!/usr/bin/env bash
+echo "start of long log"
+for ((i=1; i<=100; i++)); do echo "case $i"; done
+echo "1 FAILURES"
 exit 1
 SHEOF
 chmod +x "$sb2/test-pass.sh" "$sb2/test-fail.sh"
 
-out2=$(bash "$RUNNER" "$sb2" 2>&1)
+out2=$(SUITE_JOBS=1 bash "$RUNNER" "$sb2" 2>&1)
 rc2=$?
 if [ "$rc2" -eq 1 ]; then
   pass "failing suite -> exit 1"
 else
   fail "failing suite -> expected exit 1 got $rc2; output: $out2"
+fi
+excerpt=$(awk '
+  /^\[FAIL\] .*\/test-fail\.sh / { print "[FAIL] test-fail.sh"; failed=NR }
+  failed && NR == failed+1 && /^----- last 100 lines -----$/ {
+    print; print "    ..."; header=NR; next
+  }
+  header && NR < header+100 {
+    if ($0 != ("    case " (NR-header+1))) exit
+    next
+  }
+  header && NR == header+100 && /^    1 FAILURES$/ { print; summary=NR }
+  summary && NR == summary+1 && /^-+$/ { print; closed=NR }
+  closed && NR == closed+1 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
+' <<<"$out2")
+if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of long log" &&
+   [[ "$(cat "$(dirname "$RUNNER")/README.md")" == *"$excerpt"* ]]; then
+  pass "2: the documented log separates the truncated failure from the following pass"
+else
+  fail "2: log differs from the documented failure and pass: $excerpt"
 fi
 rm -rf "$sb2"
 fi
@@ -1028,10 +1050,12 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
-  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-e.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-go.sh" "1200"
+  check_timeout_2267 "scripts/handover/test-merge-on-green.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"

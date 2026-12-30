@@ -1,9 +1,8 @@
 // The local Jira copy and the promise files, read for the Status page. Each Jira file is parsed once, and again only when its
 // size or time changes. This is the one file to remove when these fields live in the state database.
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { mirrorFile, parseIssue } from "./roadmap";
+import { mirrorEntry, mirrorFile } from "./roadmap";
 import type { Issue } from "./status-model";
 import type { StatusModel } from "./status-types";
 
@@ -40,12 +39,15 @@ export function createMirror(dir: string, project: string, clean: (title: string
     let changed = todo.length > 0;
     for (const name of heads.keys()) if (!seen.has(name)) { heads.delete(name); changed = true; }
     for (let i = 0; i < todo.length; i += BATCH) {
-      await Promise.all(todo.slice(i, i + BATCH).map(async ({ name, size, mtime }) => {
-        const parsed = parseIssue(await readFile(join(dir, name), "utf8").catch(() => ""), project);
-        if (!parsed) { heads.set(name, { size, mtime, issue: heads.get(name)?.issue ?? null, bad: true }); return; }
+      for (const { name, size, mtime } of todo.slice(i, i + BATCH)) {
+        let parsed;
+        try { parsed = mirrorEntry(join(dir, name), project).parsed; } catch { }
+        if (!parsed) { heads.set(name, { size, mtime, issue: heads.get(name)?.issue ?? null, bad: true }); continue; }
         const { body: _body, ...issue } = parsed;
-        heads.set(name, { size, mtime, issue: { ...issue, title: clean(issue.title) }, bad: false });
-      }));
+        issue.title = clean(issue.title);
+        heads.set(name, { size, mtime, issue, bad: false });
+      }
+      if ((i + BATCH) % 1024 === 0) Bun.gc(true);
       await turn();
     }
     if (changed) {

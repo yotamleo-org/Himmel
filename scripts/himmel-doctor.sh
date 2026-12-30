@@ -2,20 +2,7 @@
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
 # consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
-#
-#   bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
-#                         [--only C<n>[,C<n>...]]
-#
-# Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
-# scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
-# --json: stdout carries ONLY one {sev,id,msg,remedy} object per
-# finding (one per emit() call, OK rows included); every other line goes to
-# stderr. Same checks, same exit code. Needs jq.
-# --only: run just the named checks (C29, or c29,C40), in-process
-# and serially. A subset run never publishes the statusline counts. A full run
-# runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
-# HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
-# row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -78,6 +65,35 @@ CLAUDE_DIR_R="${CLAUDE_DIR:-${HOME:-}/.claude}"
 SETTINGS="$CLAUDE_DIR_R/settings.json"
 REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
+for _tool in claude codex; do
+    command -v "$_tool" >/dev/null 2>&1 && continue
+    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin; do
+        if [ -x "$_dir/$_tool" ]; then PATH="$PATH:$_dir"; break; fi
+    done
+done
+
+usage() {
+    cat <<'USAGE'
+himmel-doctor.sh — diagnose common himmel-harness health problems, print a
+severity-grouped report with remediation, and (on request) file ONE
+consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+
+  bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
+                        [--only C<n>[,C<n>...]]
+
+Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
+scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
+--json: stdout carries ONLY one {sev,id,msg,remedy} object per
+finding (one per emit() call, OK rows included); every other line goes to
+stderr. Same checks, same exit code. Needs jq.
+--only: run just the named checks (C29, or c29,C40), in-process
+and serially. A subset run never publishes the statusline counts. A full run
+runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
+HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
+row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+USAGE
+}
+
 DO_FIX=0; DO_FILE=0; DO_JSON=0; REPO_FLAG=""; USE_COLOR=1; ONLY=""
 [ -t 1 ] || USE_COLOR=0
 while [ $# -gt 0 ]; do
@@ -97,7 +113,7 @@ while [ $# -gt 0 ]; do
         --root) [ -n "${2:-}" ] || { echo "himmel-doctor: --root needs a path" >&2; exit 2; }
                 shift ;;
         --no-color) USE_COLOR=0 ;;
-        -h|--help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "himmel-doctor: unknown arg '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -314,6 +330,26 @@ EOF
     fi
 }
 
+_c7_batch_lookup() {
+    # shellcheck disable=SC2016
+    local root="$1" q='query($owner:String!,$name:String!' body="" i=0 b tcmd out
+    local -a args=()
+    shift
+    for b in "$@"; do
+        q="$q,\$b$i:String!"
+        body="$body b$i:pullRequests(headRefName:\$b$i,states:MERGED,first:1){totalCount}"
+        args+=(-f "b$i=$b")
+        i=$((i + 1))
+    done
+    q="$q){repository(owner:\$owner,name:\$name){$body}}"
+    tcmd="$(_bs_timeout_cmd)"
+    out="$(cd "$root" 2>/dev/null && ${tcmd:+"$tcmd" "${BRANCH_SHIPPED_TIMEOUT:-10}"} "${GH_CMD:-gh}" api graphql \
+        -f "query=$q" -F 'owner={owner}' -F 'name={repo}' "${args[@]}" 2>/dev/null)"
+    printf '%s' "$out" | jq -rRs --argjson n "$i" '(try fromjson catch {}) as $r | range($n)
+        | . as $i | (($r | .data?.repository?["b\($i)"]?.totalCount?) // null) as $c
+        | if ($c | type) != "number" then "unknown" elif $c > 0 then "merged" else "none" end' 2>/dev/null
+}
+
 check_c7() {
     local wt_root="${DOCTOR_WORKTREE_ROOT:-$REPO_ROOT}"
     # shellcheck source=scripts/lib/branch-shipped.sh
@@ -322,6 +358,9 @@ check_c7() {
 
     local warned=0 info_emitted=0
     local wt_path="" wt_branch="" is_locked=0 is_detached=0
+    local n=0 probe_until="" probe_secs="${DOCTOR_C7_PROBE_SECS:-15}"
+    local -a paths=() branches=()
+    case "$probe_secs" in ''|*[!0-9]*) probe_secs=15 ;; *) probe_secs=$((10#$probe_secs)) ;; esac
 
     _c7_eval_record() {
         [ -n "$wt_path" ] || return 0
@@ -337,27 +376,41 @@ check_c7() {
         if [ "$is_detached" = 1 ] || [ -z "$wt_branch" ]; then
             return 0
         fi
-        branch_has_merged_pr "$wt_branch" "$wt_root"
-        local brc=$?
-        if [ "$brc" -eq 0 ]; then
-            local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
-            if [ -n "$(git -C "$wt_path" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
-                c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
-            elif [ -n "$(git -C "$wt_path" ls-files --others --exclude-standard 2>/dev/null)" ]; then
-                c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
-            fi
-            emit WARN C7-shipped \
-                "worktree $wt_path (branch $wt_branch) maps to a MERGED PR — shipped work lingering" \
-                "$c7_remedy"
-            warned=$((warned+1))
-        elif [ "$brc" -eq 2 ]; then
-            if [ "$info_emitted" -eq 0 ]; then
-                emit INFO C7-shipped \
-                    "merged-PR worktree scan skipped (forge unreachable)" \
-                    "ensure gh is authenticated and retry; or manually prune stale worktrees"
-                info_emitted=1
-            fi
+        paths[n]="$wt_path"; branches[n]="$wt_branch"; n=$((n + 1))
+    }
+
+    _c7_git() {
+        local left=$((probe_until - SECONDS)) tcmd
+        [ "$left" -gt 0 ] || return 1
+        tcmd="$(_bs_timeout_cmd)"
+        ${tcmd:+"$tcmd" "$left"} git -C "$@" 2>/dev/null
+    }
+
+    _c7_warn_shipped() {
+        local path="$1" branch="$2" dirty untracked
+        local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        [ -n "$probe_until" ] || probe_until=$((SECONDS + probe_secs))
+        if ! dirty="$(_c7_git "$path" status --porcelain --untracked-files=no)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$dirty" ]; then
+            c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
+        elif ! untracked="$(_c7_git "$path" ls-files --others --exclude-standard)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$untracked" ]; then
+            c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
         fi
+        emit WARN C7-shipped \
+            "worktree $path (branch $branch) maps to a MERGED PR — shipped work lingering" \
+            "$c7_remedy"
+        warned=$((warned+1))
+    }
+
+    _c7_skipped() {
+        [ "$info_emitted" -eq 0 ] || return 0
+        emit INFO C7-shipped \
+            "merged-PR worktree scan skipped (forge unreachable)" \
+            "ensure gh is authenticated and retry; or manually prune stale worktrees"
+        info_emitted=1
     }
 
     while IFS= read -r line; do
@@ -381,6 +434,48 @@ check_c7() {
 $(git -C "$wt_root" worktree list --porcelain 2>/dev/null)
 EOF
     _c7_eval_record
+
+    local i=0 j forge asked=0 looked=0 silent=0 answered verdict
+    forge="$(cd "$wt_root" 2>/dev/null && forge_detect 2>/dev/null)" || forge=""
+    if [ "$forge" = github ] && command -v jq >/dev/null 2>&1; then
+        local -a ask=() ask_at=()
+        for ((j = 0; j < n; j++)); do
+            case "${branches[j]}" in main|master|HEAD) continue ;; esac
+            ask[asked]="${branches[j]}"; ask_at[asked]=$j; asked=$((asked + 1))
+        done
+        while [ "$i" -lt "$asked" ]; do
+            answered=0; j=$i
+            while IFS= read -r verdict; do
+                case "$verdict" in
+                    merged) _c7_warn_shipped "${paths[ask_at[j]]}" "${ask[j]}"; answered=$((answered + 1)) ;;
+                    none) answered=$((answered + 1)) ;;
+                esac
+                j=$((j + 1))
+            done <<< "$(_c7_batch_lookup "$wt_root" "${ask[@]:i:100}")"
+            looked=$((looked + answered))
+            [ "$answered" -gt 0 ] || silent=$((silent + 1))
+            [ "$silent" -lt 2 ] || break
+            i=$((i + 100))
+        done
+        if [ "$looked" -lt "$asked" ]; then
+            if [ "$looked" -eq 0 ]; then
+                _c7_skipped
+            else
+                HEAVY_INCOMPLETE=1
+                emit WARN C7-shipped "merged-PR worktree scan is not judged healthy: looked at $looked of $asked branches" \
+                    "retry: bash scripts/himmel-doctor.sh --only C7"
+                warned=$((warned + 1))
+            fi
+        fi
+    else
+        for ((j = 0; j < n; j++)); do
+            branch_has_merged_pr "${branches[j]}" "$wt_root"
+            case $? in
+                0) _c7_warn_shipped "${paths[j]}" "${branches[j]}" ;;
+                2) _c7_skipped ;;
+            esac
+        done
+    fi
 
     if [ "$warned" -eq 0 ] && [ "$info_emitted" -eq 0 ]; then
         emit OK C7-shipped "no lingering merged-PR worktrees"
@@ -895,6 +990,15 @@ check_c23() {
     n_aged="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE" && $5=="1"' | grep -c . || true)"
     n_landed="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | grep -c . || true)"
     n_stale="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="STALE"' | grep -c . || true)"
+    local partial
+    partial="$(printf '%s\n' "$tsv" | sed -n 's/^PARTIAL \([0-9]*\) \([0-9]*\)$/\1 of \2/p')"
+    if [ -n "$partial" ]; then
+        HEAVY_INCOMPLETE=1
+        emit WARN C23-unlanded \
+            "unlanded-work scan ran out of time, not judged healthy: looked at $partial unmerged branches, at least ${n_aged:-0} aged unlanded among them" \
+            "bash scripts/himmel-doctor.sh --only C23   # alone it has no time budget"
+        return
+    fi
     if [ "${n_aged:-0}" -gt 0 ]; then
         emit WARN C23-unlanded \
             "$n_aged aged unlanded local branch(es) (of $n_unlanded unlanded, ${n_landed:-0} landed-elsewhere, ${n_stale:-0} stale) — work committed but never opened as a PR, sitting past the age threshold" \
@@ -1845,7 +1949,7 @@ c100_python_error() {
 }
 
 check_c100_fleet() {
-    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
+    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader held
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     root="$(doctor_handover_root 2>/dev/null)" || root=""
     if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -1924,7 +2028,21 @@ PY
             found=1; continue
         fi
         answer_reader="$(cat <<'PY'
-import os, sys, json
+import glob, os, re, sys, json
+
+def readable(path):
+    return os.path.isfile(path) and os.access(path, os.R_OK)
+
+def archived_copy(doc):
+    if not isinstance(doc, str) or not doc or '\x00' in doc or os.path.lexists(doc):
+        return None
+    parent, name = os.path.split(doc)
+    archive = os.path.join(parent, 'archive')
+    for month in sorted(glob.glob(os.path.join(glob.escape(archive), '*'))):
+        path = os.path.join(month, name)
+        if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)) and readable(path):
+            return path
+    return None
 
 def clean(value):
     text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
@@ -1950,12 +2068,16 @@ for item in data['legacy_unknown']:
     print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
 for item in data['launched']:
     doc = item.get('doc')
-    if not isinstance(doc, str) or '\x00' in doc or not os.path.isfile(doc) or not os.access(doc, os.R_OK):
+    moved = archived_copy(doc)
+    if moved:
+        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
+    elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -1964,7 +2086,9 @@ PY
                              "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
                 LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
                 UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
-                            "the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
+                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
             esac
         done <<< "$picked"
         if [ "$legacy_n" -gt 0 ]; then
@@ -2114,6 +2238,15 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_graph_size() {
+    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
+    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || { emit WARN C33-graph-size "graph size not compared: graph-size.py failed" "bash scripts/himmel-update.sh"; return 0; }
+    [ -n "$line" ] || return 0
+    local what="graph shrunk" when="if the shrink was wanted"
+    case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac
+    emit WARN C33-graph-size "$what: $line" "$when: bash $(printf '%q' "$SELF_DIR")/graphify/check-graph-freshness.sh --out $(printf '%q' "$out") --accept-size   # if not, rebuild the graph; bash scripts/graphify/check-graph-freshness.sh --out <same dir> names how"
+}
+
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || [ -d "$mark" ] || return 0
@@ -2130,6 +2263,7 @@ check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
     _c33_station_delivery
+    _c33_graph_size
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -2650,10 +2784,31 @@ _c45_boot_unit() {
     emit WARN C45-qmd-boot-unit "qmd is running but $unit is not enabled for every boot (state: ${out:-unknown}) -- it will not start after a reboot or login" "$fix"
 }
 
+_c45_refresh() {
+    [ "$_C45_LIVE" = 1 ] || return 0
+    local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
+    [ -f "$idx" ] || return 0
+    local ref="${QMD_REFRESH_STAMP:-$(dirname "$idx")/refresh-stamp}" mt status
+    if [ ! -f "$ref" ] || [ "$idx" -nt "$ref" ]; then ref="$idx"; fi
+    if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$ref" ]; then ref="$idx-wal"; fi
+    mt="$(stat -L -c %Y "$ref" 2>/dev/null || stat -L -f %m "$ref" 2>/dev/null)" || return 0
+    [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
+    status="$(bash "$SELF_DIR/luna/qmd-cadence.sh" status 2>/dev/null)" || status=""
+    if grep -Eq '^not armed[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit WARN C45-qmd-refresh "the local qmd index is over two days old and no refresh is scheduled on this computer" \
+            "bash scripts/luna/qmd-cadence.sh arm"
+    elif grep -Eq '^ARMED[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit OK C45-qmd-refresh "qmd refresh is scheduled on this computer"
+    else
+        emit INFO C45-qmd-refresh "could not read the qmd refresh schedule" "bash scripts/luna/qmd-cadence.sh status"
+    fi
+}
+
 check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-enabled only, starts nothing
     _C45_LIVE=0
     _c45_rss_row
     _c45_boot_unit
+    _c45_refresh
 }
 
 check_c49_qmd_embed_model() {
@@ -4016,14 +4171,18 @@ check_c58_mcp_sdk_v1() {
 }
 
 check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" pct
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
     case "$pct" in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$((10#$pct))" -ge 80 ]; then
-        emit WARN C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
+    case "$type" in
+        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
+    esac
+    if [ "$((10#$pct))" -ge "$over" ]; then
+        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
     else
-        emit OK C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)"
+        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
     fi
 }
 
@@ -4494,6 +4653,22 @@ c65_native_hook() {
     done
 }
 
+c65_pack_version_advisory() {
+    local deployed="" current="" payload="$1/himmel-payload" common
+    if [ ! -f "$payload/VERSION" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -n "$common" ] || return 0
+        payload="$common/himmel-payload"
+    fi
+    [ -f "$payload/VERSION" ] || return 0
+    [ -f "$SELF_DIR/precommit-packs/VERSION" ] || return 0
+    deployed="$(sed -n 's/^packs=//p' "$payload/VERSION" | head -n 1 | tr -d ' \r')"
+    current="$(tr -d ' \r\n' < "$SELF_DIR/precommit-packs/VERSION")"
+    [ -n "$deployed" ] && [ "$deployed" != "$current" ] || return 0
+    emit WARN C65-pack-version "adopted pre-commit packs are v$deployed, this himmel ships v$current ($payload)" \
+        "bash \"$SELF_DIR/adopt.sh\" --only-hooks --target \"$REPO_ROOT\""
+}
+
 check_c65_git_gates() {
     local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" native="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
@@ -4523,6 +4698,7 @@ check_c65_git_gates() {
     fi
     hooks_dir="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null)" || hooks_dir=""
     case "$hooks_dir" in /*) ;; *) hooks_dir="$(git -C "$REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; hooks_dir="$REPO_ROOT/$hooks_dir" ;; esac
+    c65_pack_version_advisory "$hooks_dir"
     for h in pre-commit commit-msg pre-push; do
         if [ ! -f "$hooks_dir/$h" ] || [ ! -x "$hooks_dir/$h" ]; then missing="$missing${missing:+, }$h"
         elif grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null && grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then :
@@ -4535,8 +4711,11 @@ check_c65_git_gates() {
     elif [ -n "$missing" ]; then
         emit FAIL C65-git-hooks "git gate hook(s) not installed or not executable in $hooks_dir: $missing — every commit/push skips those gates" \
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
-    elif [ -n "$native" ]; then
+    elif [ -n "$native" ] && [[ ", $native, " == *", pre-commit, "* ]] && ! grep -qF 'himmel-payload/packs/run.sh' "$hooks_dir/pre-commit"; then
         emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
+            "bash $SELF_DIR/adopt.sh --only-hooks --target $REPO_ROOT   # adds the staged secret scan, needs gitleaks"
+    elif [ -n "$native" ]; then
+        emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint hooks do not run" \
             "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"
@@ -4914,7 +5093,8 @@ check_c81_hook_layers() {
         [ -r "$2" ] || return 0
         jq -r --arg layer "$1" '(.hooks // {}) | to_entries[] | .key as $ev | (.value // [])[]? | (.hooks // [])[]? | (.command // "")
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
-            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$layer, $ev, .] | @tsv' "$2" 2>/dev/null
+            | (if test("^bash \"[^\"]*translate-tool-call[.]sh\" --himmel-skip ") then "skip:" + $layer else $layer end) as $l
+            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$l, $ev, .] | @tsv' "$2" 2>/dev/null
     }
     local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
     _c81_drop_quiet() {
@@ -4942,14 +5122,17 @@ check_c81_hook_layers() {
 $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         done
     fi
-    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { k = $2 "\t" $3; if (!((k SUBSEP $1) in seen)) { seen[k SUBSEP $1] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") $1 } }
-        END { for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { r[++m] = $0; if ($1 == "project" || $1 == "plugin:himmel-ops") other[$2 "\t" $3] = 1 }
+        END { for (i = 1; i <= m; i++) { split(r[i], f, "\t"); layer = f[1]; k = f[2] "\t" f[3]
+                if (sub(/^skip:/, "", layer) && (k in other)) continue
+                if (!((k SUBSEP layer) in seen)) { seen[k SUBSEP layer] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") layer } }
+            for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$dups" ]; then
         emit OK C81-hook-layers "no hook script is wired from more than one layer (user, project and local settings, enabled plugins)"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {
@@ -4994,36 +5177,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c85_self_heartbeat() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C85-self-heartbeat "jq not on PATH -- self-heartbeat hook scan skipped"; return 0; }
-    local f layers="" found="" off="" v=""
-    for f in "$REPO_ROOT/.claude/settings.local.json" "$REPO_ROOT/.claude/settings.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        v="$(jq -r 'if has("disableAllHooks") then (.disableAllHooks | tostring) else "unset" end' "$f" 2>/dev/null)" || continue
-        [ "$v" = unset ] && continue
-        [ "$v" = true ] && off="$f"
-        break
-    done
-    for f in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/.claude/settings.local.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        layers="$layers $f"
-        if [ -z "$found" ] && jq -e '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | (.command // "") | select(contains("queue-lock.sh") and contains("self-heartbeat"))] | length > 0' "$f" >/dev/null 2>&1; then
-            found="$f"
-        fi
-    done
-    if [ -n "$off" ]; then
-        emit FAIL C85-self-heartbeat "disableAllHooks is true in $off, so the queue lock self-heartbeat hook does not run and a long worker's lock goes stale after one TTL" \
-            "remove disableAllHooks from $off"
-        return 0
-    fi
-    if [ -n "$found" ]; then
-        emit OK C85-self-heartbeat "the queue lock self-heartbeat PostToolUse hook is wired for every tool ($found)"
-        return 0
-    fi
-    emit FAIL C85-self-heartbeat "no matcher-less PostToolUse hook runs queue-lock.sh self-heartbeat (looked in:${layers:- no readable settings file}), so a long worker's queue lock goes stale after one TTL" \
-        "run bash scripts/himmel-update.sh (it wires the entry), or node \"$REPO_ROOT/scripts/observability/wire-session-telemetry-hooks.mjs\" \"$REPO_ROOT/.claude/settings.json\" (restore a missing .claude/settings.json first with git checkout -- .claude/settings.json); on an operator station wire it VM-first"
 }
 
 check_c86_morning_report() {
@@ -5234,6 +5387,7 @@ check_c101_guard_refusals() {
     if [ ! -f "$file" ] || ! rows="$(jq -rR '
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
+        | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
         | [(.guard | token), (.rule | token), (.instance // "" | token)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
@@ -6272,7 +6426,9 @@ run_heavy() {
         { . "$SELF_DIR/lib/prim.sh" && HEAVY_DIR="$(tmpdir)"; } || { HEAVY_DIR=""; "$fn"; return; }
     fi
     rows="$HEAVY_DIR/$id.rows"
-    "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
+    local -a budget=()
+    case "$id" in C23|C42) budget=(env "UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
+    ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
         --only "$id" --json --no-color --root "$REPO_ROOT" >"$rows" 2>/dev/null </dev/null &
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
@@ -6286,6 +6442,7 @@ heavy_join() {
         while IFS= read -r row; do
             [ -n "$row" ] || continue
             n=$((n+1))
+            case "$row" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
@@ -6317,7 +6474,7 @@ check_c148_codex_hook_trust() {
                 else
                     emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
                 fi ;;
-            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            unchecked|note) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
             trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
             *) continue ;;
         esac
@@ -6457,7 +6614,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C85 check_c85_self_heartbeat
 run_check C86 check_c86_morning_report
 run_check C88 check_c88_graph_api_optin
 run_check C87 check_c87_stub_handover_state

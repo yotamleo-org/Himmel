@@ -22,74 +22,21 @@ conventions below keep that working at any team size.
    `type ∈ feat|fix|chore|docs|refactor|test`. `scripts/_new-worktree.sh`
    enforces this.
 
-3. **Commit format:** conventional commits with a required ticket key in this repo.
+3. **Commit format:** `type(scope): [TICKET] message`, with a `Co-Authored-By:` line that names the model
+   when a model helped. Claude Code writes that line itself; the `attribution` key in your user-scope
+   `~/.claude/settings.json` turns it off.
 
-   ```text
-   type(scope): HIMMEL-N message
+4. **Check it once:** run the proof of your change and the tests of the piece you touched.
 
-   Optional longer body...
+5. **Open the PR** with what the root [`AGENTS.md`](../AGENTS.md) lists under "What you hand in".
 
-   Platforms tested: linux
-   Co-Authored-By: ...
-   ```
+6. **Merges are squash-only**, after GitHub's checks are green and review threads are resolved.
+   A change from outside waits for the operator's approval.
 
-   `scripts/hooks/check-commit-msg.sh` validates the format on `commit-msg`;
-   CI rechecks every PR commit. A ticket reference is required by default;
-   [how to set the pattern or opt out](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel).
+## Commit checks
 
-   The `Co-Authored-By: Claude` trailer is emitted by Claude Code itself, not
-   by any himmel script. To turn it off, set the `attribution` key in your
-   user-scope `~/.claude/settings.json` (keeps it personal and out of the repo;
-   for a project-local override use the gitignored `.claude/settings.local.json`):
-
-   ```json
-   {
-     "attribution": { "commit": "", "pr": "" }
-   }
-   ```
-
-   `attribution` (Claude Code 2.0.62+) supersedes the deprecated
-   `includeCoAuthoredBy` boolean and takes precedence over it. Either disables
-   the trailer; prefer `attribution`. This does not affect the
-   `Platforms tested:` / `Security reviewed:` attestation trailers, which the
-   pre-push gates require independently.
-
-4. **Push** opens a multi-agent review-owed marker. Run
-   `/pr-check` (or `/pr-review-toolkit:review-pr`) in your Claude session
-   before opening the PR; the marker blocks `gh pr create` until automated review is clean.
-
-5. **Open the PR**: `gh pr create --body-file <file>` (writing the body to
-   a file avoids heredoc / shell-substitution surprises).
-
-6. **Merges are squash-only**, after CI is green and review threads are
-   resolved. Repo settings forbid merge-commits. The merge gates are listed in
-   [the daily loop](daily-loop.md#8-merge).
-
-## Pre-commit / pre-push gates
-
-All gates are wired in `.pre-commit-config.yaml`, and that file is the source
-of truth. Highlights:
-
-- **Format / lint:** trailing-whitespace, EOF, yaml, json, shellcheck, gitleaks.
-- **Branch hygiene:** worktree-isolation, merged-branch check, no-push-to-main.
-- **Jira plugin enforcement:** committed code referencing Atlassian MCP Jira
-  tools that have a `scripts/jira/` plugin equivalent is blocked
-  (`mcp-plugin-refs`).
-- **CR-before-push:** the multi-agent review-owed marker described above
-  (`check-cr-before-push.sh`).
-- **Platforms-tested:** shell / script changes must include a
-  `Platforms tested: <platforms>` line in the body of a non-merge commit on
-  the branch (a PR-description line counts at no gate).
-- **Fast-local record:** the pre-push gate reads the record that
-  `impacted-suites.sh --fast-local` writes for your head and warns when it is
-  missing, stale or failing. A code push of a certified head does not read it
-  again; the merge check decides ([testing](internals/testing.md)). Run the steps under
-  [Run the impacted tests before you push](#run-the-impacted-tests-before-you-push).
-- **PR mergeable + no force-push:** pre-push refuses pushes when the PR is
-  CONFLICTING or when a force-push targets `main`.
-- **Session-start budgets:** `budgets` refuses a commit that grows what every session loads past its row in `limits/soft.tsv`.
-  If the growth is wanted, raise that row's limit in the same commit and write why in its reason column; the reviewer sees both.
-  `node scripts/ci/budgets.mjs measure` prints today's values; `limits/protected.tsv` lists every other limit and where it lives.
+Three checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets), `leak-classes`
+(home paths, addresses, host names) and `artifact-leakage` (generated files).
 
 ## Cross-platform conventions
 
@@ -154,8 +101,8 @@ to a slower round trip.
    `pre-existing-base-fail` when it also fails on the merge-base, which
    isolates baseline noise such as a macOS-only red. Only a standing `pass`
    counts as your proof; name any other outcome in the PR.
-5. **Check the PR policy locally.** `pr-policy-gate` rejects a bad title or a
-   body that does not open with a real `## User summary`:
+5. **Check the title and the summary locally.** The body opens with a real
+   `## User summary`:
 
    ```bash
    bash scripts/lib/check-pr-title.sh "<your PR title>"

@@ -24,7 +24,7 @@ export function h1Of(md) {
     if (m) {
       const spans = [];
       return m[1].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-        .replace(/(`+)(.+?)\1(?!`)/g, (_, _ticks, code) => `\0${spans.push(code) - 1}\0`)
+        .replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, _ticks, code) => `\0${spans.push(code) - 1}\0`)
         .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '$1')
         .replace(/(^|\W)__(?=\S)(.+?)(?<=\S)__(?!\w)/g, '$1$2')
         .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, '$1')

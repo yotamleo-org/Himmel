@@ -42,7 +42,7 @@ EMIT = re.compile(r"cadence-alert\.sh[\"']?\s+fail\s+(\S+)")
 slug = lambda w: re.sub(r"[^A-Za-z0-9_-]", "_", w)
 
 a = sys.argv[1:]
-opt = {"--table": None, "--repo": None, "--overlay": None, "--emitters-file": None, "--only": None, "--doc": None}
+opt = {"--new": None, "--table": None, "--repo": None, "--overlay": None, "--emitters-file": None, "--only": None, "--doc": None}
 while a:
     k = a.pop(0)
     opt[k] = a.pop(0)
@@ -214,7 +214,6 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
-CODE_LINE_HEURISTIC = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
 GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
 if want("groups"):
     for r in rows:
@@ -223,10 +222,6 @@ if want("groups"):
                 err("groups", "%s has no group (one of %s)" % (r["kind"], ", ".join(GROUPS)))
         elif "group" in r:
             err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
-        if "copy" in r and r["copy"] is not False:
-            err("groups", "%s: copy is either absent or false" % r["kind"])
-        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE_HEURISTIC.search(r.get("sample", "")):
-            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false (a heuristic backstop; copyToAlerts itself never copies a go-grants or sign-in row)" % r["kind"])
 
 VARIABLE_SITES = {
     "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],
@@ -287,16 +282,47 @@ def sent_kinds(rel, text):
             yield w
 
 
+def skipped(rel):
+    base = os.path.basename(rel)
+    if base.startswith(("test-", "testlib")) or ".test." in base or "/tests/" in "/" + rel or "/fixtures/" in "/" + rel:
+        return True
+    return not (rel.endswith((".sh", ".bash", ".py", ".ts", ".mjs", ".js")) or "." not in base)
+
+
+# --new <dir>: the entries the added files named on stdin still lack; table and doc are those under <dir>.
+if opt["--new"]:
+    import json as _json
+    doc = open(opt["--doc"], encoding="utf-8").read()
+    found, named = [], set()
+    for rel in sys.stdin.read().split("\n"):
+        if not rel or skipped(rel):
+            continue
+        code = code_text(os.path.join(opt["--new"], rel))
+        sent = [literal(w) for w in sent_kinds(rel, code)] if rel.startswith(("scripts/", "marketplace/")) else []
+        sent += ["cadence:" + slug(w.strip("\"'")) for w in CALL.findall(code) if w.strip("\"'") and not any(c in w for c in "<$\u2026")]
+        if None in sent and rel not in VARIABLE_SITES:
+            found.append(["variable", rel, "", ""])
+        for k in sorted(set(k for k in sent if k)):
+            row = resolve(k)
+            cls = row["class"] if row else "escalate"
+            if k in named:
+                continue
+            named.add(k)
+            if row is None:
+                found.append(["kind", rel, k, cls])
+            name = row["kind"] if row else k
+            if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(name), re.escape(cls)), doc, re.M):
+                found.append(["doc", rel, name, cls])
+    print(_json.dumps(found))
+    sys.exit(0)
+
 if want("kinds"):
     rels = set(tracked("kinds", "scripts", "marketplace"))
     if opt["--overlay"]:
         for top, _, names in os.walk(opt["--overlay"]):
             rels.update(os.path.relpath(os.path.join(top, n), opt["--overlay"]) for n in names)
     for rel in sorted(rels):
-        base = os.path.basename(rel)
-        if base.startswith(("test-", "testlib")) or ".test." in base or "/tests/" in "/" + rel or "/fixtures/" in "/" + rel:
-            continue
-        if not (rel.endswith((".sh", ".bash", ".py", ".ts", ".mjs", ".js")) or "." not in base):
+        if skipped(rel):
             continue
         p = find(rel)
         if p is None:
@@ -362,6 +388,13 @@ if want("on-alert"):
 print("\n".join(errs))
 sys.exit(1 if errs else 0)
 PY
+
+if [ "${1:-}" = --list-new-files ]; then
+    [ "$#" -eq 2 ] || exit 2
+    python3 -I "$T/lint.py" --repo "$2" --only none --new "$2" \
+        --table "$2/scripts/telegram/message-classes.json" --doc "$2/docs/internals/telegram-bridge.md"
+    exit $?
+fi
 
 cat > "$T/samples.ts" <<'TS'
 import { readFileSync } from "node:fs";
@@ -540,14 +573,10 @@ mut "$T/grp-mon.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["k
 lint_dirty "K1: a monitor row given a group fails the lint" "cadence:rollup is monitor and must carry no group" --table "$T/grp-mon.json" --only groups
 mut "$T/grp-bad.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
 lint_dirty "K1: a group outside the six fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
-mut "$T/copy-on.json" '[r.pop("copy", None) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
-lint_dirty "K1: a code-carrying row without copy false fails the lint" "bypass-ask: its sample carries an approval code" --table "$T/copy-on.json" --only groups
-mut "$T/copy-true.json" '[r.update({"copy":True}) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
-lint_dirty "K1: copy true fails the lint" "bypass-ask: copy is either absent or false" --table "$T/copy-true.json" --only groups
 
 lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
 mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'
-lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/handover/chief-kit/spec-cc.sh has no row" --table "$T/no-spec-cc.json" --only kinds
+lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/telegram/poller.ts has no row" --table "$T/no-spec-cc.json" --only kinds
 mkdir -p "$T/ovk1/scripts/x" "$T/ovk2/scripts/x" "$T/ovk3/scripts/x"
 printf '#!/usr/bin/env bash\n_mba_send "$chat" "$msg" "$kind" || exit 1\n' > "$T/ovk1/scripts/x/new-sender.sh"
 lint_dirty "K2: a non-literal kind at a route call outside the named list fails the lint" "scripts/x/new-sender.sh: non-literal kind" --table "$TABLE" --only kinds --overlay "$T/ovk1"

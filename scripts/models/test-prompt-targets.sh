@@ -116,7 +116,9 @@ report "rule 5" "$out"
 out="$(jq -r '.surfaces[] | (.targets | keys | join(",")) as $fams | (.copies // [])[] | "\($fams) \(.)"' "$RECORD" | while read -r fams file; do
   model="$(awk '/^model:/ { print $2; exit }' "$TREE/$file")"
   [ -n "$model" ] || continue
-  case ",$fams," in *",$model,"*) ;; *) printf '%s: model %s is not a family of its row\n' "$file" "$model" ;; esac
+  if [[ ",$fams," != *",$model,"* ]]; then
+    printf '%s: model %s is not a family of its row\n' "$file" "$model"
+  fi
 done 2>&1)"
 report "rule 5" "$out"
 

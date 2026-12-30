@@ -33,6 +33,9 @@ describe("audit log", () => {
     assert.equal(lines.length, 1);
     const parsed = JSON.parse(lines[0]!);
     assert.deepEqual(Object.keys(parsed).sort(), [
+      "afterSha256",
+      "agentClaimed",
+      "beforeSha256",
       "collection",
       "corpus",
       "keyId",
@@ -43,6 +46,7 @@ describe("audit log", () => {
       "reason",
       "reqId",
       "role",
+      "toPath",
       "tool",
       "ts",
       "verdict",

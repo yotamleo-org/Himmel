@@ -30,7 +30,15 @@ BOUND_ROOT_BYTES=26
 
 tmp="$(mktemp -d "${TMPDIR:?}/chief-one-read.XXXXXX")" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
-trap 'rm -rf "$tmp"' EXIT
+direction_pid=
+cleanup() {
+    if [ -n "$direction_pid" ]; then
+        kill "$direction_pid" 2>/dev/null || true
+        wait "$direction_pid" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
 export ONE_READ_ROOT="$tmp" ONE_READ_BOUND_ROOT_BYTES="$BOUND_ROOT_BYTES"
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
@@ -56,13 +64,17 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 fixture_repo="$tmp/repo"
 mkdir -p "$fixture_repo/scripts" "$fixture_repo/docs" "$tmp/releases"
 git init -q "$fixture_repo"
-for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
-    case "$_e" in
-        "$REPO_REAL/scripts/handover"|"$REPO_REAL/scripts/lib") cp -R "$_e" "$fixture_repo/scripts/" ;;
-        "$REPO_REAL/docs/handover") cp -R "$_e" "$fixture_repo/docs/" ;;
-        "$REPO_REAL"/scripts/*) ln -s "$_e" "$fixture_repo/scripts/${_e##*/}" ;;
-        *) ln -s "$_e" "$fixture_repo/docs/${_e##*/}" ;;
-    esac
+for folder in scripts docs; do
+    links=()
+    for entry in "$REPO_REAL/$folder"/*; do
+        case "$folder/${entry##*/}" in
+            scripts/handover|scripts/lib|docs/handover) cp -R "$entry" "$fixture_repo/$folder/" || exit 1 ;;
+            *) links+=("$entry") ;;
+        esac
+    done
+    if [ -n "${links[0]+x}" ]; then
+        ln -s "${links[@]}" "$fixture_repo/$folder/" || exit 1
+    fi
 done
 C="$fixture_repo/scripts/handover/chief/chief.sh"
 [ -z "${RED_CHIEF_SH:-}" ] || cp "$RED_CHIEF_SH" "$C"
@@ -394,6 +406,7 @@ run_fixture() {
     check "$b: the last GO line is the last GO only" "$(live_line "$docB" 'last GO' | grep -o '; `' | wc -l | tr -d ' ')" "0"
 }
 
+succession_rows() {
 bound_note="$BOUND_BYTES bytes"
 
 run_fixture sjlike 14 110
@@ -481,6 +494,14 @@ check "tqlike fifth succession: the direction was padded past 100 KB" "$([ "$rc"
 out5="$(chief next --bucket tqlike --doc "$doc4" 2>&1)"; rc5=$?
 check "tqlike fifth succession (a direction past 100 KB): next succeeds, the pointer line is found (no SIGPIPE refusal)" "$rc5" "0"
 [ "$rc5" -eq 0 ] || printf '%s\n' "$out5" | tail -n 5 | sed 's/^/    next said: /'
+}
+
+direction_rows() {
+local tmp="$tmp/direction"
+local root="$tmp/handovers"
+mkdir -p "$root" || return 1
+export BRIDGE_ROOT="$tmp/bridge"
+export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
 
 cat > "$tmp/setdir.py" <<'PY'
 import sys
@@ -578,4 +599,17 @@ awk '$0 == "## Current direction" { print; print ""; print "none"; skip = 1; nex
 rc=0; chief next --bucket empty --doc "$emptydoc" >/dev/null 2>&1 || rc=$?
 check "next still refuses an empty Current direction block (exit 7)" "$rc" "7"
 
+printf '%s\n' "$fails" > "$tmp/failures"
+}
+
+direction_rows > "$tmp/direction.log" &
+direction_pid=$!
+succession_rows
+direction_rc=0
+wait "$direction_pid" || direction_rc=$?
+direction_pid=
+cat "$tmp/direction.log"
+[ "$direction_rc" -eq 0 ] || exit 1
+read -r direction_fails < "$tmp/direction/failures" || exit 1
+fails=$((fails + direction_fails))
 [ "$fails" -eq 0 ] && { echo "all rows passed"; exit 0; } || { echo "$fails row(s) failed"; exit 1; }

@@ -1287,7 +1287,7 @@ run python3 -I "$W/trust-PROJ-9623/scripts/handover/chief-kit/holds.py" grant --
 same "8725 an invalid list: a grant still refuses" "$RC" 2
 same "8725 an invalid list: a grant writes nothing" "$(find "$(slugdir "$R9")" -name '*.grant.PROJ-9623' | wc -l | tr -d ' ')" 0
 
-CFG="$HERE/../../../.pre-commit-config.yaml"
+CFG="$HERE/../../hooks/fixtures/former-commit-checks.yaml"
 cat > "$W/entry.py" <<'PY'
 import re, sys
 lines = open(sys.argv[1], encoding='utf-8').read().split('\n')
@@ -1625,11 +1625,26 @@ chmod +x "$GCSLOW"
 cat > "$W/gcbox.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+if sys.argv[4:] == ["row-clock"]:
+    import os
+    from unittest.mock import Mock
+    clock = Mock(wraps=h.time)
+    clock.time.return_value = h.time.time()
+    h.time = clock
+    run_bounded = h.run_bounded
+    def timed_read(cmd, timeout, **kw):
+        if cmd[:3] != [os.environ["HOLDS_GH"], "pr", "view"]:
+            return run_bounded(cmd, timeout, **kw)
+        with open(os.environ["GC_GH_LOG"], "a") as log:
+            print(cmd[3], file=log)
+        clock.time.return_value += 1 / 16
+        return 0, "OPEN" if cmd[3].startswith("7") else "MERGED"
+    h.run_bounded = timed_read
 h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
 PY
 # shellcheck disable=SC2329  # run through `run gcbox`
 gcbox() {
-    python3 -I "$W/gcbox.py" "$SUT" "$1" "$2"
+    python3 -I "$W/gcbox.py" "$SUT" "$@"
 }
 gone_or_row() { if [ -e "$1" ]; then echo row; else echo none; fi; }
 GCCUR() { printf '%s/gc-cursor.%s' "$REG" "$(esc "$1")"; }
@@ -1766,11 +1781,13 @@ chmod +x "$W/bin/gh-gckeyed"
 GCKEYED="$W/bin/gh-gckeyed"; GCLOG="$W/gc-gh.log"
 gccur() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$(GCCUR "$1")" 2>/dev/null; }
 cat > "$W/gcpoison.py" <<'PY'
-import importlib.util, sys
+import importlib.util, os, signal, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 orig = h.Judge.row_state
 def row_state(self, f, mt):
     if f[0] == sys.argv[4]:
+        if sys.argv[5:] == ["kill"]:
+            os.kill(os.getpid(), signal.SIGKILL)
         raise RuntimeError("synthetic poison row")
     return orig(self, f, mt)
 h.Judge.row_state = row_state
@@ -1782,24 +1799,24 @@ for i in $(seq 1 60); do put_row "scripts/c$(printf '%03d' "$i").sh" "PROJ-96$(p
 ORPH="$(slugdir "$RC1")/$(esc scripts/gone.sh).grant.PROJ-9501"
 : > "$ORPH"; : > "$GCLOG"; done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RC1"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RC1" row-clock
     [ "$p" != 1 ] || same "9885 cycle: an orphan grant goes on the first pass although the cycle is not over" "$(gone_or_row "$ORPH")" none
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
-same "9885 cycle: a register bigger than one box completes its cycle across boxed passes" "$([ -n "$done_at" ] && [ "$done_at" -gt 1 ] && echo spans || echo "no:$done_at")" spans
-same "9885 cycle: ... and the only rows asked twice are the one the box cut at the end of a pass (at most one per pass), none a finished row" "$([ "$(sort "$GCLOG" | uniq -d | grep -c . || true)" -le "$((done_at - 1))" ] && echo ok || echo many)/$(sort -u "$GCLOG" | grep -c .)" "ok/60"
+same "9885 cycle: sixty rows at sixteen per box complete on the fourth pass" "$done_at" 4
+same "9885 cycle: each finished row is queried exactly once in order across passes" "$(cat "$GCLOG")" "$(seq 7201 7260)"
 
 RD="$W/repo-cyc2"; mkdir -p "$RD"; git -C "$RD" init -q -b main
 for i in $(seq 1 40); do put_row "scripts/d$(printf '%03d' "$i").sh" "PROJ-95$(printf '%02d' "$i")" lab "" pr "$((7300 + i))" "$RD"; done
 : > "$GCLOG"
-HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
 contains "9885 cycle: the first pass of a big register is partial" "$OUT" "cycle=partial"
 rm -f "$(rowf scripts/d001.sh "$RD")" "$(rowf scripts/d002.sh "$RD")" "$(rowf scripts/d003.sh "$RD")"
 put_row scripts/0000-behind.sh PROJ-9591 lab "" pr 8301 "$RD"
 put_row scripts/zzzz-ahead.sh PROJ-9592 lab "" pr 8302 "$RD"
 done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
 same "9885 cycle: the cycle still completes after rows were removed and added behind and ahead of the cursor" "$([ -n "$done_at" ] && echo yes || echo no)" yes
@@ -1807,7 +1824,7 @@ same "9885 cycle: a dead row added ahead of the cursor is judged in the same cyc
 same "9885 cycle: a dead row added behind it waits for the next cycle" "$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" row
 done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
 same "9885 cycle: ... and is judged when the next cycle comes round" "$([ -n "$done_at" ] && echo yes || echo no)/$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" "yes/none"
@@ -1834,10 +1851,11 @@ same "9885 progress: ... and the raising row itself is kept, never read as dead"
 RK="$W/repo-kill"; mkdir -p "$RK"; git -C "$RK" init -q -b main
 for i in 1 2 3 4 5 6 7 8; do put_row "scripts/k$i.sh" "PROJ-948$i" lab "" pr "710$i" "$RK"; done
 : > "$GCLOG"
-HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.3 timeout -s KILL 1.5 python3 -I "$W/gcbox.py" "$SUT" 30 "$RK" > /dev/null 2>&1
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" python3 -I "$W/gcpoison.py" "$SUT" 30 "$RK" PROJ-9484 kill > /dev/null 2>&1
 same "9885 progress: the test's pass was killed mid-sweep" "$?" 137
 same "9885 progress: a pass killed mid-sweep leaves a cursor" "$([ -s "$(GCCUR "$RK")" ] && echo cursor || echo none)" cursor
 KN="$(gccur "$RK")"; KN="${KN#scripts%2Fk}"; KN="${KN%.sh}"
+same "9885 progress: the killed pass recorded the interrupted fourth row" "$KN" 4
 : > "$GCLOG"
 HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 30 "$RK"
 same "9885 progress: the next pass starts behind the killed pass's place" "$(head -n 1 "$GCLOG")" "$((7100 + KN + 1))"  # read-sink-ok: GCLOG is this suite's own stub log under its scratch dir

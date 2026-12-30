@@ -397,9 +397,7 @@ peer message. This pins what counts as a ruling on the bus.
   - **Residuals:** two same-caller calls sharing a nonce before either ran both pass;
     a worker's own inbound token is not in the record; a new session starts with an
     empty record; the T3 used row is unproven until the live proof.
-  - **Antigravity:** its adapter runs the same guard on a T3 `delegate_task` call;
-    `invoke_subagent` is not covered.
-  - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex T3
+  - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex and Antigravity T3
     chains, Hermes, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
   - The companion hook that verifies the token on scope-expanding messages stays
     **held**.

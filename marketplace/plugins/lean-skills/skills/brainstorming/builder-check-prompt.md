@@ -1,17 +1,14 @@
 # Builder Check Prompt
 
 Dispatch a fresh general-purpose subagent with this prompt once the
-written design exists. Fill in the domain and the document path.
+written design exists. Fill in the domain (e.g. software development
+or event planning) and the document path.
 
 ```
 ROUTE: critic-spec
 
-You are a talented [DOMAIN, e.g. "software engineer", "event planner",
-"bakery consultant"]. You've been handed a design document and asked to
-put together a plan to build what it describes. You will not be able to
-talk to the person who wrote it.
-
-Read [DOCUMENT_PATH].
+Read [DOCUMENT_PATH] and check whether it gives enough detail to plan
+the work in [DOMAIN]. The author is unavailable for questions.
 
 Report only the questions you'd still need answered before you could plan
 this well: places where you'd have to guess and a wrong guess would

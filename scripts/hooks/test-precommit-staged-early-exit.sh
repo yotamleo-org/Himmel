@@ -32,7 +32,7 @@ precommit_run() {
     python3 -I - "$REPO_ROOT" "$id" "$cfg" <<'PY' || return 99
 import sys, yaml
 root, hid, out = sys.argv[1:4]
-for repo in yaml.safe_load(open(root + "/.pre-commit-config.yaml"))["repos"]:
+for repo in yaml.safe_load(open(root + "/scripts/hooks/fixtures/former-commit-checks.yaml"))["repos"]:
     for h in repo["hooks"]:
         if h["id"] == hid:
             h = dict(h, entry=h["entry"].replace("scripts/", root + "/scripts/"))

@@ -434,15 +434,15 @@ normalize_cmd_paths() {
     while [ "$guard" -lt 32 ]; do
         prev="$s"
         while [[ "$s" == *"//"* ]]; do
-            s="${s//\/\//\/}"
+            s=${s//\/\//\/}
         done
         while [[ "$s" == *"/./"* ]]; do
-            s="${s//\/.\//\/}"
+            s=${s//\/.\//\/}
         done
         if [[ "$s" =~ $dotdot_mid ]]; then
             s="${s/"${BASH_REMATCH[0]}"/}"
         elif [[ "$s" =~ $dotdot_end ]]; then
-            s="${s/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[2]}"}"
+            s=${s/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[2]}"}
         fi
         [ "$s" = "$prev" ] && break
         guard=$((guard + 1))
@@ -469,9 +469,10 @@ check_read_text_one() {
             ;;
         *providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
-                local art_lc rest sep
+                local art_lc art_dir rest sep
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
-                rest="${text//"$art_lc/"/__artifact_dir__/}"
+                art_dir="$art_lc/"
+                rest="${text//"$art_dir"/__artifact_dir__/}"
                 for sep in ' ' $'\t' ';' '|' '&' '<' '>' '(' ')'; do
                     rest="${rest//"$art_lc$sep"/__artifact_dir__$sep}"
                 done

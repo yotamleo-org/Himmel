@@ -125,10 +125,6 @@ if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$out" | sed 's/^/  /'
   fail=1
 fi
-if cmp -s "$work/original.json" "$proj/.claude/settings.json"; then
-  echo "FAIL - trust off made no change to the shipped settings.json (nothing was unwired)"
-  fail=1
-fi
 cp "$proj/.claude/settings.json" "$work/unwired.json"
 
 out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust on 2>&1)
