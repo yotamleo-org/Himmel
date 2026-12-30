@@ -4,7 +4,7 @@ set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 pick="$here/pick-tests.sh"
-fx=$(mktemp -d "${TMPDIR:-/tmp}/pick-tests.XXXXXX") || exit 1
+fx=$(mktemp -d -t pick-tests.XXXXXX) || exit 1
 trap 'rm -rf "$fx"' EXIT
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
