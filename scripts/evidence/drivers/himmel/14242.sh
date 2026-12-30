@@ -30,11 +30,12 @@ run() {
 run || fail initial
 run || fail awake
 grep -qx ok "$d/out" || fail output
-grep -F 'reused bx_fake1 (0 starts)' "$d/err" || fail awake
+grep -qF 'reused bx_fake1 (0 starts)' "$d/err" || fail awake
 meta="$d/fake/sandboxes/bx_fake1/meta.json"
 jq '.state = "stopped"' "$meta" >"$d/stopped" || fail stop
 mv "$d/stopped" "$meta" || fail stop
 run
 [ "$?" = 125 ] || fail wake
-grep -F 'admission refused: local-day-budget' "$d/err" || fail budget
+grep -qF 'admission refused: local-day-budget' "$d/err" || fail budget
+echo 'awake machine reused at no start, sleeping machine refused: yes'
 echo "EVIDENCE-CLAIM holds"
