@@ -499,6 +499,25 @@ for (const other of [false, true]) test(`an open stream sends nothing more once 
   expect(text).not.toContain("after-the-lock");
 });
 
+test("a stream opened on a locked store ends once the store unlocks and locks again, seen by other requests", async () => {
+  const s = keyed("");
+  s.k.lock();
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  for (const turn of [s.k.unlock, s.k.lock]) {
+    turn();
+    t += 10_000;
+    expect((await get(port, "fleet")).status).toBe(200);
+  }
+  appendFileSync(s.path, lateRecord("after-the-relock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-relock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-relock");
+});
+
 test("a new live view waits for a slow later read before it sends", async () => {
   const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
   let t = Date.now();

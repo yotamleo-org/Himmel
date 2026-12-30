@@ -418,7 +418,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
   let literalsKnown = false, literalsFailed = false, keyStoreUnread = false;
-  let readsStarted = 0, readsApplied = 0;
+  let readsStarted = 0, readsApplied = 0, storeLocks = 0;
   const signedIn = new WeakMap<Request, boolean>();
   const storeUnread = () => keyStoreUnread || literalsFailed;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
@@ -440,7 +440,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (turn > readsApplied) {
       readsApplied = turn;
       literalsFailed = failed;
-      if (!failed) keyStoreUnread = unread;
+      if (!failed) {
+        if (unread && !keyStoreUnread) storeLocks++;
+        keyStoreUnread = unread;
+      }
     }
     literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
@@ -749,8 +752,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
-    const openedSeen = seen.size;
-    let openedUnread = keyStoreUnread;
+    const openedSeen = seen.size, openedLocks = storeLocks;
     const reader = inner.getReader();
     const dec = new TextDecoder(), enc = new TextEncoder();
     return new ReadableStream<Uint8Array>({
@@ -758,9 +760,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const next = await reader.read();
         if (next.done) return c.close();
         let chunk = next.value;
-        openedUnread &&= keyStoreUnread;
-        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || (keyStoreUnread && !openedUnread)) {
-          if (!(await awaitList(storing > 0)) || (keyStoreUnread && !openedUnread)) {
+        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || storeLocks !== openedLocks) {
+          if (!(await awaitList(storing > 0)) || storeLocks !== openedLocks) {
             c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
             c.close();
             return reader.cancel();
