@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t3-maintainer-lib.sh: sourced by guard-t3-thread-tools.sh; judges maintainer threads, schedules, sessions and the chief allow.
-# Verdicts are tri-state: 0 maintainer or set, 1 not, 2 unknown. Lookups read T3 state read-only through python3 and jq from fixed dirs, never PATH.
+# Verdicts are tri-state: 0 maintainer or set, 1 not, 2 unknown. Lookups read T3 state read-only through python3 and jq from fixed dirs, never PATH. t3m_ask_linked has a linked computer run this file over SSH.
 
 _t3m_bin() {
     local d
@@ -22,7 +22,8 @@ t3m_id_wellformed() {
 }
 
 _t3m_py_src='
-import json, re, sqlite3, sys
+import json, os, re, sqlite3, sys
+from datetime import datetime, timezone
 from urllib.parse import quote
 mode, db, key = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4] if len(sys.argv) > 4 else ""
@@ -32,6 +33,107 @@ def emit(v):
         sys.exit(4)
     sys.stdout.write(str(v))
     sys.exit(0)
+THREADS = "orchestration_v2_projection_threads"
+RUNS = "orchestration_v2_projection_runs"
+NO_ROLE = {"lead", "builder", "the", "for", "of", "and"}
+def role_words(title):
+    head = re.sub(r"[^\w\s]", "", title.split(":")[0].lower())
+    return frozenset(w for w in head.split() if w not in NO_ROLE and not re.fullmatch(r"e[0-9]+", w))
+def title_epoch(title):
+    m = re.match(r"E([0-9]{1,3})[ :]", title)
+    return int(m.group(1)) if m else None
+def send_rule(con, key):
+    call = json.load(sys.stdin)
+    args = call["tool_input"]
+    if args.get("threadId") != key:
+        return None
+    def thread(tid):
+        row = con.execute(
+            "SELECT thread_id, project_id, title, created_at, archived_at, deleted_at, json_extract(payload_json, ?), json_extract(payload_json, ?) FROM " + THREADS + " WHERE thread_id = ?",
+            ("$.lineage.parentThreadId", "$.lineage.rootThreadId", tid)).fetchone()
+        return row and dict(zip(("id", "project", "title", "created", "archived", "deleted", "parent", "root"), row))
+    def above(tid):
+        out = []
+        while tid and tid not in out and len(out) < 21:
+            out.append(tid)
+            tid = (thread(tid) or {}).get("parent")
+        return out[1:]
+    me = thread(key)
+    def count(*states):
+        marks = ", ".join("?" * len(states))
+        return con.execute("SELECT count(*) FROM " + RUNS + " WHERE thread_id = ? AND status IN (" + marks + ")", (key, *states)).fetchone()[0]
+    waiting = count("queued")
+    working = count("preparing", "starting", "running", "waiting")
+    last = con.execute(
+        "SELECT coalesce(completed_at, requested_at) FROM " + RUNS + " WHERE thread_id = ? AND status <> ? AND NOT (status = ? AND json_extract(payload_json, ?) IS NULL) ORDER BY ordinal DESC LIMIT 1",
+        (key, "queued", "cancelled", "$.startedAt")).fetchone()
+    then = datetime.fromisoformat((last[0] if last else me["created"]).replace("Z", "+00:00"))
+    silent = int((datetime.now(timezone.utc) - then).total_seconds() // 60)
+    now, chief = None, None
+    try:
+        with open(os.environ["HOME"] + "/.himmel/state/cp/chief-target.json") as fh:
+            entries = json.load(fh)["chiefs"]
+        for name, e in entries.items():
+            m = re.fullmatch(r"chief-epoch([0-9]+)", name)
+            if m and e.get("state") == "active" and e.get("mode") == "t3" and (now is None or int(m.group(1)) > now):
+                held = thread(e.get("threadId"))
+                if held and held["project"] == me["project"]:
+                    now, chief = int(m.group(1)), held
+    except Exception:
+        now, chief = None, None
+    root = thread(me["root"]) or me
+    epoch = title_epoch(root["title"])
+    leads = {}
+    def read_leads():
+        rows = con.execute(
+            "SELECT thread_id, title, created_at FROM " + THREADS + " WHERE project_id = ? AND archived_at IS NULL AND deleted_at IS NULL AND json_extract(payload_json, ?) IS NULL ORDER BY created_at",
+            (me["project"], "$.lineage.parentThreadId"))
+        for tid, title, created in rows:
+            if title_epoch(title) == now and role_words(title):
+                leads[role_words(title)] = {"id": tid, "title": title}
+    rule = None
+    if me["archived"] or me["deleted"]:
+        rule = "archived"
+    elif waiting > 20 and args.get("mode") != "steer":
+        rule = "queue-full"
+    elif working or now is None or key == chief["id"]:
+        return None
+    found = con.execute(
+        "SELECT t.thread_id FROM orchestration_v2_projection_provider_threads p JOIN " + THREADS + " t ON t.active_provider_thread_id = p.provider_thread_id WHERE json_extract(p.payload_json, ?) = ?",
+        ("$.nativeThreadRef.nativeId", call.get("session_id"))).fetchone()
+    sender = found and found[0]
+    if rule is None and (not sender or key == sender or sender in above(key) or key in above(sender)):
+        return None
+    if rule is None and epoch is not None and epoch < now:
+        rule = "epoch"
+    elif rule is None:
+        read_leads()
+        dormant = silent > 60
+        if not dormant or key in [h["id"] for h in leads.values()]:
+            return None
+        rule = "dormant"
+    to = None
+    if now is not None:
+        if not leads:
+            read_leads()
+        own = role_words(root["title"])
+        holders = {h["id"]: h for h in leads.values()}
+        holders[chief["id"]] = {"id": chief["id"], "title": chief["title"]}
+        fits = sorted((-len(own & words), len(words), h["id"]) for words, h in leads.items() if own & words)
+        to = holders[chief["id"]]
+        if fits and (len(fits) == 1 or fits[0][:2] != fits[1][:2]):
+            to = holders[fits[0][2]]
+        to = next((holders[tid] for tid in above(key) if tid in holders), to)
+        if to["id"] == sender:
+            to = None
+    reason, fenced = None, False
+    for line in (args.get("message") or "").split("\n"):
+        if re.match(r" {0,3}(```|~~~)", line):
+            fenced = not fenced
+        elif not fenced and line.startswith("REASON:") and len(line[7:].strip()) >= 10:
+            reason = line[7:].strip()
+            break
+    return {"rule": rule, "title": me["title"], "epoch": epoch, "now": now, "silent_minutes": silent, "waiting": waiting, "to": to, "reason": reason}
 try:
     con = sqlite3.connect("file:" + quote(db) + "?mode=ro", uri=True, timeout=2.0)
     try:
@@ -40,6 +142,21 @@ try:
             if row is None:
                 sys.exit(3)
             emit(row[0])
+        elif mode == "send":
+            row = con.execute("SELECT provider_instance_id FROM orchestration_v2_projection_threads WHERE thread_id = ?", (key,)).fetchone()
+            if row is None:
+                sys.exit(3)
+            if row[0] is None or str(row[0]) == "":
+                sys.exit(4)
+            sys.stdout.write(str(row[0]))
+            sys.stdout.flush()
+            try:
+                found = None if "\n" in str(row[0]) else send_rule(con, key)
+            except Exception:
+                found = None
+            if found:
+                sys.stdout.write("\n" + json.dumps(found))
+            sys.exit(0)
         elif mode == "field":
             row = con.execute("SELECT json_extract(payload_json, ?) FROM orchestration_v2_projection_threads WHERE thread_id = ?", (extra, key)).fetchone()
             if row is None:
@@ -100,6 +217,7 @@ _t3m_query() {
 }
 
 t3m_thread_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query thread "$1"; }
+t3m_send_lookup() { t3m_id_wellformed "$1" || return 1; _t3m_query send "$1"; }
 t3m_schedule_instance() {
     local out rc id first="" vr
     t3m_id_wellformed "$1" || return 1
@@ -117,6 +235,31 @@ t3m_schedule_instance() {
     printf '%s' "$first"
 }
 t3m_session_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query session "$1"; }
+
+t3m_child_parent() {
+    local safe='^[A-Za-z0-9:%._~-]+$' out jq
+    { [[ "$1" =~ $safe ]] && [ "${#1}" -le 512 ]; } || return 2
+    out=$(_t3m_query field "$1" '$.lineage') || return 2
+    jq=$(_t3m_bin jq) || return 2
+    # shellcheck disable=SC2016 # a jq program, not shell
+    out=$("$jq" -r 'if type != "object" or (has("relationshipToParent") | not) then error("lineage")
+        elif .relationshipToParent == "subagent" and (.parentThreadId | type) == "string" then .parentThreadId
+        else "" end' <<<"$out" 2>/dev/null) || return 2
+    [ -n "$out" ] || return 1
+    [[ "$out" =~ $safe ]] || return 2
+    printf '%s' "$out"
+}
+
+t3m_log_unknown() {
+    (
+        umask 077
+        f="${HIMMEL_GUARD_REFUSALS_LOG:-${HOME:-/nonexistent}/.himmel/state/guard-refusals.jsonl}"
+        mkdir -p "$(dirname "$f")" || exit 0
+        [ ! -e "$f" ] || [ -f "$f" ] || exit 0
+        printf '{"v":1,"ts":"%s","source":"%s","kind":"lookup-unknown","guard":"%s","rule":"thread-parent-lookup"}\n' \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$1" >>"$f"
+    ) >/dev/null 2>&1 || true
+}
 
 t3m_thread_field() {
     t3m_id_wellformed "$1" || return 1
@@ -372,3 +515,91 @@ t3m_caller_is_chief() {
 }
 
 t3m_signed_work() { _t3m_ask work "$1" "$2" "$3"; }
+
+t3m_own_environment() {
+    local f id=""
+    f="$(_t3m_settings)"
+    f="${f%/*}/environment-id"
+    { [ -f "$f" ] && [ -r "$f" ]; } || return 1
+    read -r id < "$f"
+    printf '%s' "$id"
+}
+
+t3m_answer() {
+    local inst role=unknown
+    if inst=$(t3m_thread_instance "$1"); then
+        t3m_instance_is_maintainer "$inst"
+        case "$?" in 0) role=maintainer ;; 1) role=worker ;; esac
+    fi
+    printf 'himmel-t3-role %s %s %s\n' "$(t3m_own_environment)" "$1" "$role"
+}
+
+# shellcheck disable=SC2016 # a Python program, not shell
+_t3m_linked_py='
+import os, re, select, signal, subprocess, sys, tempfile, time
+ssh, name, lib, env = sys.argv[1:5]
+end = time.monotonic() + 3
+options = ("BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes",
+           "PermitLocalCommand=no", "RequestTTY=no", "ControlPath=none", "ConnectionAttempts=1", "ConnectTimeout=2")
+remote = "/bin/sh -c \x27IFS= read -r id && exec /bin/bash --noprofile --norc -s -- \"$id\"\x27"
+command = [ssh] + [word for option in options for word in ("-o", option)] + [name, remote]
+with open(lib, "rb") as fh:
+    text = fh.read() + b"\nunset T3M_DB\nt3m_answer \"$1\" </dev/null\n"
+def stop(p):
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
+for thread in sys.argv[5:]:
+    with tempfile.TemporaryFile() as script:
+        script.write(thread.encode() + b"\n" + text)
+        script.seek(0)
+        p = subprocess.Popen(command, bufsize=0, stdin=script, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    out, chunk = b"", b"-"
+    while chunk and len(out) <= 4096:
+        if not select.select([p.stdout], [], [], max(0, end - time.monotonic()))[0]:
+            stop(p)
+            sys.exit(1)
+        chunk = os.read(p.stdout.fileno(), 4096)
+        out += chunk
+    role = "unreadable"
+    if len(out) > 4096:
+        stop(p)
+        break
+    try:
+        p.wait(max(0, end - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        stop(p)
+        sys.exit(1)
+    if p.returncode != 0:
+        sys.exit(1)
+    for known in ("worker", "maintainer", "unknown"):
+        if out == ("himmel-t3-role %s %s %s\n" % (env, thread, known)).encode():
+            role = known
+    other = re.fullmatch(rb"himmel-t3-role ([0-9A-Fa-f-]*) " + re.escape(thread.encode()) + rb" (worker|maintainer|unknown)\n", out)
+    if other and other.group(1) != env.encode():
+        role = "other-data"
+    if role != "worker":
+        break
+print(role)
+'
+
+_t3m_linked_name() {
+    local jq
+    t3m_require_telegram
+    [ "$?" != 2 ] || return 1
+    jq=$(_t3m_bin jq) || return 1
+    # shellcheck disable=SC2016 # a jq program, not shell
+    "$jq" -er --arg e "$1" '.t3.linked_computers | objects | .[$e] | strings | select(test("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z"))' \
+        "$HOME/.himmel/config.json" 2>/dev/null
+}
+
+t3m_ask_linked() {
+    local env="$1" id name ssh py
+    shift
+    [[ "$env" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]] || { printf no-entry; return 0; }
+    for id in "$@"; do
+        t3m_id_wellformed "$id" || { printf unknown; return 0; }
+    done
+    name=$(_t3m_linked_name "$env") || { printf no-entry; return 0; }
+    { ssh=$(_t3m_bin ssh) && py=$(_t3m_bin python3); } || { printf no-answer; return 0; }
+    "$py" -I -c "$_t3m_linked_py" "$ssh" "$name" "${BASH_SOURCE[0]}" "$env" "$@" 2>/dev/null || printf no-answer
+}

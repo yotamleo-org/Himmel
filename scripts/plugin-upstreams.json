@@ -45,14 +45,14 @@
     "standalone": true,
     "upstream_repo": "obra/superpowers",
     "track": "release",
-    "synced_base": "v7.0.2",
-    "ref": "22f0b463e7a5e579904dd6211a520321035526f7"
+    "synced_base": "v7.1.0",
+    "ref": "522986dabe61efd8bee711a6ffe30df679cf6195"
   },
   "mattpocock-skills": {
     "standalone": true,
     "upstream_repo": "mattpocock/skills",
     "track": "head",
-    "ref": "f72828b1963140a33111a18bb3c4c64ebac305bc"
+    "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194"
   },
   "coderabbit": {
     "standalone": true,

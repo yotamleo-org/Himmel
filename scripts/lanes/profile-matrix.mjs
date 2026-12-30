@@ -25,7 +25,7 @@ const PATHS = {
   registry: { antigravity: 'scripts/t3/antigravity-profiles.json', codex: 'scripts/codex/codex-profiles.json' },
 };
 const SKILL_LIMIT = 56;
-const CONTEXT_KNOBS = ['contextMode', 'contextBudget', 'autocompact', 'sonnetAutocompact', 'opusAutocompact', 'sonnetContextGuard', 'opusContextGuard', 'sonnetContextShare', 'opusContextShare'];
+const CONTEXT_KNOBS = ['contextMode', 'contextBudget'];
 const ROLE_FIELDS = new Set(['purpose', 'enable', 'drop', 'nativeDrop', 'mcpServers', 'denyTools', 'disallowedTools', 'artifact', 'disableWorkflows', 'gateAllow', 'vmLaunch', 'chiefAllow', 'readiness', 'uiProfile', ...CONTEXT_KNOBS]);
 const TOOL_CLASSES = {
   denyTools: {

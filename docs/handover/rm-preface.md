@@ -104,10 +104,10 @@ then `BLOCKED` to the chief.** Never reshape a command to dodge the guard.
 
 ## Hand-off and wrapping up
 
-**Context ≥ 45 %, or a HALT:** finish or void any `intent` rows, run
+**After the verb, or on a HALT:** finish or void any `intent` rows, run
 `jira release lease release`, write `<doc stem>-RM-HANDOFF.md` (release, epoch,
 chain head, last STATUS path), append `WRAPPED — handoff <path>`, and send the
-chief `WRAPPED <path>`. Probe context fill after every drained batch.
+chief `WRAPPED <path>`.
 
 At WRAP: release the queue lock (paste the line), **TaskStop every background
 task**, run `bash scripts/handover/wrap-subtree-check.sh` and paste its

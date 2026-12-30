@@ -172,6 +172,16 @@ check '2. the doc is <KEY>-N<k>-t3-<slug>-<date>.md' present "$([ -f "$doc" ] &&
 check '2. the doc has a Writes line' 'yes' "$(grep -qxF '> **Writes:** scripts/a.sh scripts/b.sh' "$doc" && echo yes)"
 check '2. the doc has a Completes line' yes "$(grep -qxF '> **Completes ticket:** no' "$doc" && echo yes)"
 check '2. the doc has a Results section' yes "$(grep -q '^## Results' "$doc" && echo yes)"
+shape='# DEMO-12 - a T3 thread bound to the chief - worker N7 (t3)
+
+> **Writes:** scripts/a.sh scripts/b.sh
+
+> **Completes ticket:** no
+
+> **Launch gate:** passed TIME (brief-lint.sh --core-only: core-check, spec-check, guard-lib)
+
+## Results (newest at the bottom)'
+check '2. the whole doc keeps the shape merge-block-alert.sh routes by ticket key (no resume_cwd)' "$shape" "$(sed 's/passed [0-9TZ:-]* /passed TIME /' "$doc")"
 check '2. the row is lane t3 and lockless' 't3 true' "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | "\(.lane) \(.lockless)"' "$M")"
 check '2. the row starts at t3_thread pending' pending "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
 check '2. the printed block names the doc' yes "$(grep -qF "DOC $doc" <<<"$out" && echo yes)"

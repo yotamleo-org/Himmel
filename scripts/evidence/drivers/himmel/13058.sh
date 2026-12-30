@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An X media page fetch no longer waits for network idle (x.com never reaches it): it waits for the tweet's article and a bounded settle. A nightly run does not start a second clip it has no time to fetch, and a clip the run budget cuts off records no download failure.
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/x-scrapling-media.py:187
+# mutate: marketplace/plugins/obsidian-triage/tools/x-scrapling-media.py::url, headless=True, network_idle=False, timeout=TIMEOUT_MS,
 set -u
 # not-shown: a live https://x.com fetch and the real Scrapling browser; the fetcher here is a stub.
 

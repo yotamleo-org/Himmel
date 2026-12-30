@@ -100,8 +100,8 @@ rmc() {
     LAST=$(git -C "$C/primary" rev-parse HEAD)
 }
 
-mkcase() {
-    C="$TMP_ROOT/$1"
+seed_case() {
+    C="$TMP_ROOT/seed"
     mkdir -p "$C/primary" "$C/state" "$C/cfg"
     g init -q "$C/primary" 2>/dev/null
     git -C "$C/primary" symbolic-ref HEAD refs/heads/main
@@ -109,6 +109,12 @@ mkcase() {
     cm $((BASE-1000)) README.md docs/a.md docs/b.md docs/c.md docs/gone.md
     python3 -I "$SQLH" "$C/index.sqlite" init
     : > "$C/flow.jsonl"
+}
+
+seed_case
+mkcase() {
+    C="$TMP_ROOT/$1"
+    cp -R "$TMP_ROOT/seed" "$C" || exit 1
 }
 
 idx_put() {
@@ -548,7 +554,9 @@ print("REPLAY mode=%s calls=%d runs=%d ticks=%d secs=%.1f denominator=%s share=%
 PY
 
 row_replay_healthy_tick_share() {
-    local out share calls
+    local out share calls hourly_pid
+    python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-hourly" hourly >"$TMP_ROOT/hourly.out" 2>&1 &
+    hourly_pid=$!
     out=$(python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-healthy" healthy 2>&1)
     echo "    $out"
     share=$(sed -n 's/.* share=\([0-9.]*\) .*/\1/p' <<<"$out")
@@ -557,7 +565,8 @@ row_replay_healthy_tick_share() {
     if [ -n "$share" ] && awk -v s="$share" 'BEGIN { exit !(s >= 0.95) }'; then pass "replay_healthy_tick_share: healthy share $share is at least 0.95"; else fail "replay_healthy_tick_share: healthy share" "got '$share'"; fi
     if [ -n "$calls" ] && [ "$calls" -ge 1 ] && [ "$calls" -le 4000 ]; then pass "replay_healthy_tick_share: the replay made $calls tick calls, at most 4000"; else fail "replay_healthy_tick_share: the replay's call count" "got '$calls'"; fi
     assert_contains "replay_healthy_tick_share: the graph half's share reads from the same flow rows" "graph_share=1.0000" "$out"
-    out=$(python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-hourly" hourly 2>&1)
+    wait "$hourly_pid" || fail "hourly replay exited with status $?"
+    out=$(<"$TMP_ROOT/hourly.out")
     echo "    $out"
     share=$(sed -n 's/.* share=\([0-9.]*\) .*/\1/p' <<<"$out")
     if [ -n "$share" ]; then pass "replay_healthy_tick_share: the instant hourly writer's share $share is printed, and is not a fail condition"; else fail "replay_healthy_tick_share: no hourly share was printed" "$out"; fi

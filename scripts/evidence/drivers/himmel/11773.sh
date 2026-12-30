@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a red-main postmortem probe killed at its deadline leaves nothing in the temp folder, and the next full run reports the red run and keeps no scratch.
 # not-shown: the live tick, the real GitHub API, the real /tmp, the other leftover families, and macOS.
-# mutate: scripts/handover/chief-kit/red-main-postmortem.sh:64
+# mutate: scripts/handover/chief-kit/red-main-postmortem.sh::work="$state.work"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

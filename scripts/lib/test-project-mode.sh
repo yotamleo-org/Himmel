@@ -112,9 +112,9 @@ case "$msg" in
     *) FAIL=$((FAIL + 1)); printf '  FAIL  I8 message does not name local-git and github.com: %s\n' "$msg" ;;
 esac
 
-echo "TEST: the JS twin agrees (node --test project-mode.test.mjs walks the same tables)"
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || echo "TEST: the JS twin agrees (node --test project-mode.test.mjs walks the same tables)"
 if command -v node >/dev/null 2>&1; then
-    if node --test "$SCRIPT_DIR/project-mode.test.mjs" >"$T/node.log" 2>&1; then
+    [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if node --test "$SCRIPT_DIR/project-mode.test.mjs" >"$T/node.log" 2>&1; then
         PASS=$((PASS + 1))
     else
         FAIL=$((FAIL + 1)); echo "  FAIL  project-mode.test.mjs:"; sed 's/^/    /' "$T/node.log"

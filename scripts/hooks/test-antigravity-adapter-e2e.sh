@@ -160,6 +160,52 @@ assert_pass "read_resource allowed" "$(make_pre read_resource '{"ServerName":"t3
 assert_pass "benign mcp_t3-code_t3_environment_read fixture" "$(cat "$FIX/pre-mcp-t3-code.json")"
 assert_pass "write_file inside session artifactDirectoryPath allowed" "$(make_pre write_file "$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,Content:"ok"}')")"
 
+echo "== 1b. A long file is read in parts =="
+seq 1 10 > "$WT_REPO/long.txt"
+mkdir -p "$TMP/clamp-run"
+CLAMP_ENV=(HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR="$TMP/clamp-run")
+long_read() { make_pre read_file "$(jq -cn --arg p "$WT_REPO/long.txt" --argjson r "$1" '{Path:$p} + $r')"; }
+assert_deny "the whole long file is refused" "read_file Path=$WT_REPO/long.txt StartLine=1 EndLine=5" \
+    "$(long_read '{}')" "${CLAMP_ENV[@]}"
+assert_pass "its first part is read" "$(long_read '{"StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
+assert_pass "its last part is read" "$(long_read '{"StartLine":6,"EndLine":10}')" "${CLAMP_ENV[@]}"
+assert_pass "a part with only a last line is read" "$(long_read '{"EndLine":5}')" "${CLAMP_ENV[@]}"
+assert_pass "a part with only a first line is read" "$(long_read '{"StartLine":6}')" "${CLAMP_ENV[@]}"
+assert_deny "a last line without a number counts as the whole file" "10 lines" \
+    "$(long_read '{"EndLine":"all"}')" "${CLAMP_ENV[@]}"
+assert_deny "a last line before the first line of the file counts as the whole file" "10 lines" \
+    "$(long_read '{"EndLine":0}')" "${CLAMP_ENV[@]}"
+assert_deny "the whole long file asked for as a range is refused" "10 lines" \
+    "$(long_read '{"StartLine":1,"EndLine":10}')" "${CLAMP_ENV[@]}"
+assert_deny "everything from the first line on is refused" "10 lines" \
+    "$(long_read '{"StartLine":1}')" "${CLAMP_ENV[@]}"
+assert_deny "a part longer than the limit is refused" "10 lines" \
+    "$(long_read '{"EndLine":9}')" "${CLAMP_ENV[@]}"
+assert_deny "a first line with a last line that is no number is refused" "10 lines" \
+    "$(long_read '{"StartLine":1,"EndLine":"all"}')" "${CLAMP_ENV[@]}"
+assert_deny "a part of a secret file stays refused" "secret" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
+seq 1 10 > "$WT_REPO/.env"
+ln -s .env "$WT_REPO/lnk-env"
+ln -s long.txt "$WT_REPO/lnk-long"
+assert_deny "a part of a long secret file behind a link stays refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-env" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+assert_pass "a part of a long file behind a link is read" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-long" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+rm -f "$WT_REPO/.env" "$WT_REPO/lnk-env" "$WT_REPO/lnk-long"
+ln -s long.txt "$WT_REPO/.env.local"
+ln -s .env.local "$WT_REPO/lnk-chain"
+mkdir "$WT_REPO/plain-dir"
+seq 1 10 > "$WT_REPO/plain-dir/config"
+ln -s plain-dir "$WT_REPO/.aws"
+ln -s .aws "$WT_REPO/lnk-dir"
+assert_deny "a part behind a link to a link with a secret name is refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-chain" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+assert_deny "a part behind a linked folder with a secret name in the middle is refused" "refusing Read of secret file" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-dir/config" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
+rm -f "$WT_REPO/.env.local" "$WT_REPO/lnk-chain" "$WT_REPO/.aws" "$WT_REPO/lnk-dir" "$WT_REPO/plain-dir/config"
+rmdir "$WT_REPO/plain-dir"
+
 echo "== 2. Core invariant deny-guards through adapter =="
 assert_deny "block-edit-on-main denies edit_file in primary main" "main" \
     "$(make_pre edit_file "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$MAIN_REPO")"
@@ -722,8 +768,10 @@ assert_pass "invoke_subagent from a HIMMEL_SESSION_CLASS=leaf caller passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}')" HIMMEL_SESSION_CLASS=leaf
 assert_pass "invoke_subagent from medium Helium on standard ROUTE research passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-helium-tiered-medium" | .transcriptPath = $tp')"
-assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses third-party claude-opus-5-5" "gemini-4-carbon" \
+assert_pass "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and may use its claude-opus-5-5 for design" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses claude-sonnet-5-5 for design" "gemini-4-carbon" \
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-sonnet-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_pass "invoke_subagent from a gemini-helium-tiered-high standard caller passes" \
@@ -1986,6 +2034,47 @@ assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are
 assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
     "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
 rm -f "$LGCFG"
+
+echo "== 12. The run_command, edit_file and write_file chains run the checks Claude runs =="
+ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
+unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
+cmd_pre() { make_pre run_command "$(cmd_args "$1")"; }
+file_pre() { make_pre "$1" "$(jq -cn --arg p "$2" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')"; }
+
+XARGS_CMD='seq 9 | xargs -P 8 -n1 echo'
+assert_deny "station load test refused in a marked worker" "block-station-load-test" "$(cmd_pre "$XARGS_CMD")" HIMMEL_CONSOLE_LEG=t3
+assert_pass "control: the same command without the worker marker passes" "$(cmd_pre "$XARGS_CMD")"
+assert_deny "unbounded walk of himmel_tmp refused" "block-unbounded-tmp-walk" \
+    "$(cmd_pre "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\"")"
+FENCE_CMD='ls himmel/hook-integrity'
+assert_deny "dispatched-worker write fence" "block-worker-write-fence" "$(cmd_pre "$FENCE_CMD")" HIMMEL_WORKER=1
+assert_deny "chief verb refused without chief proof" "guard-chief-ctl-role" "$(cmd_pre 'chief-ctl ship 1')"
+assert_pass "control: a chief read verb passes" "$(cmd_pre 'chief-ctl show')"
+assert_deny "issue in another project needs a search first" "guard-outside-issue-create" \
+    "$(cmd_pre "gh issue create -R pingdotgg/t3code -t 'scheduled wake is lost after restart'")"
+assert_pass "control: reading such an issue passes" "$(cmd_pre 'gh issue view 1 -R pingdotgg/t3code')"
+
+RM_FILE="$WT_REPO/release/v1/release.json"
+assert_deny "release authority file refused from run_command" "release write-deny" "$(cmd_pre "echo x > $RM_FILE")"
+for t in edit_file write_file; do
+    assert_deny "release authority file refused from $t" "release write-deny" "$(file_pre "$t" "$RM_FILE")"
+    assert_deny "verbatim decision file refused from $t" "guard-decision-number" \
+        "$(file_pre "$t" "$WT_REPO/specs/decisions/verbatim-disposition-x.txt")"
+    assert_deny "the holds register refused from $t" "holds register" \
+        "$(file_pre "$t" "$HOME/.himmel/state/holds/x")" \
+        HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KP-1" HIMMEL_HOLD_DOC="$TMP/hold-doc.md"
+    assert_pass "control: an ordinary file from $t passes" "$(file_pre "$t" "$WT_REPO/release/v1/notes.txt")"
+done
+
+CRASH="$TMP/crash-root"
+if mk_fixture_root "$CRASH" && cp "$REPO/scripts/chokepoints.json" "$CRASH/scripts/"; then
+    assert_pass "control: the copied tree allows an ordinary command" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$CRASH/scripts/hooks/guard-chief-ctl-role.sh"
+    assert_deny "a check that crashes refuses the call" "guard-chief-ctl-role" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+else
+    bad "the crash fixture build failed"
+fi
+rm -rf "$CRASH"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
