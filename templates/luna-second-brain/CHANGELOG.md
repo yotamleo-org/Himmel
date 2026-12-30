@@ -8,15 +8,16 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.177] — 2026-12-30
-
-### Changed
-- The comment on `graphify-out/` in `.gitignore` no longer names a scheduled graph job; the ignore rule is unchanged.
-
-## [0.4.176] — 2026-12-30
+## [0.4.178] — 2026-12-30
 
 ### Changed
 - `docs/retrieval-routing.md` no longer tells you to schedule the vault graph: Himmel has no scheduled graph job any more.
+- The comment on `graphify-out/` in `.gitignore` no longer names a scheduled graph job; the ignore rule is unchanged.
+
+## [0.4.177] — 2026-12-30
+
+### Fixed
+- The medical profile's check now refuses the call when it crashes, hangs or is missing (Claude Code 2.1.295 or newer), and works when the vault path has a space. An existing vault keeps its settings file: put in the entry that setup and upgrade print. Without it, a broken check lets calls through.
 
 ## [0.4.175] — 2026-12-30
 
