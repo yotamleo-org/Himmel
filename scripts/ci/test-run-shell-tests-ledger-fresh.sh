@@ -101,7 +101,7 @@ scripts/guardrails/test-lesson-write-fence.sh	131
 scripts/handover/chief-kit/test-append-results.sh	43
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	178
+scripts/handover/chief-kit/test-auto-go-d.sh	153
 scripts/handover/chief-kit/test-auto-go-e.sh	211
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
@@ -120,7 +120,7 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	16
-scripts/handover/chief-kit/test-headed-arm-worker.sh	188
+scripts/handover/chief-kit/test-headed-arm-worker.sh	87
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
@@ -278,7 +278,7 @@ scripts/test-adopt-hooks-chain.sh	72
 scripts/test-adopt-hooks-gates.sh	90
 scripts/test-adopt-merge-gate.sh	119
 scripts/test-adopt-provenance.sh	231
-scripts/test-adopt-sequences.sh	434
+scripts/test-adopt-sequences.sh	356
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
 scripts/test-check-ci.sh	330
