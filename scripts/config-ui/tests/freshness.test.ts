@@ -183,6 +183,9 @@ test("a rebuild and a UI write refuse each other", async () => {
     const w = await s.post("/api/fleet-cap");
     expect(w.status).toBe(409);
     expect((await w.json()).error).toContain("rebuild");
+    for (const path of ["/api/review-gate", "/api/report-settings", "/api/api-roles", "/api/graph-choices", "/api/vm"]) {
+      expect([path, (await s.post(path)).status]).toEqual([path, 409]);
+    }
   } finally { s.stop(); }
 });
 
