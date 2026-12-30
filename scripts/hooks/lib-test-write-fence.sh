@@ -1,10 +1,9 @@
-# Shared fixture + harness for the block-write-into-main-checkout suite family.
-# SOURCED by test-block-write-into-main-checkout.sh and its
-# sibling shards test-block-write-into-main-checkout-<family>.sh; not a suite
+# Fixture + harness for test-block-write-into-main-checkout-ast.sh, which
+# stays because the Go shell reader takes its rows as input. SOURCED, not a suite
 # itself (no test- prefix, so CI does not discover it). Source it from the
-# shard's own dir:  . "$(dirname "$0")/lib-test-write-fence.sh"
+# suite's own dir:  . "$(dirname "$0")/lib-test-write-fence.sh"
 # It sets the same `set -uo pipefail`, builds the fixture repos under the REAL
-# $HOME (see FIXTURE RULE in test-block-write-into-main-checkout.sh), and
+# $HOME (see FIXTURE RULE in lib-fixture-root.sh), and
 # defines ok/bad/_run/check_both/check_both_reason/check_one. The caller prints
 # the pass/fail summary itself.
 # shellcheck shell=bash

@@ -155,7 +155,6 @@ scripts/hooks/inject-where-are-we.sh	pending	-	-
 scripts/hooks/jira-nudge-on-end.sh	static:needs-live-state	-	-
 scripts/hooks/lib-cmdpos-clean.sh	pending	-	-
 scripts/hooks/lib-test-block-destructive.sh	pending	-	-
-scripts/hooks/lib-test-write-fence-matrix.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-

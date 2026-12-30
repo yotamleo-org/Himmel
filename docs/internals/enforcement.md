@@ -1834,8 +1834,6 @@ git-common-dir discriminator `block-edit-on-main.sh` and
 `block-edit-live-settings.sh` use) rather than the worktree the session is
 scoped to.
 
-Spec: `scripts/hooks/test-block-write-into-main-checkout.sh`.
-
 **Git subcommands aimed at a protected checkout.** A git
 command rewrites a checkout's tree, index, HEAD, refs or config without naming
 a file (`git -C <primary> checkout <worker-branch> -- f`, `restore --source=`,
@@ -1998,8 +1996,7 @@ payloads:
 
 Still unmodelled from a linked worktree's own cwd: `tag` and `reflog
 expire|delete` writes, and any other branch create/delete/rename — same
-residual class, narrower now. Spec:
-`scripts/hooks/test-block-primary-git-writes.sh`.
+residual class, narrower now.
 
 **KNOWN FAIL-OPEN SHAPES — CLOSED.** This section previously
 listed TWO open shapes; the primary-write fence's sixth and final review round found four

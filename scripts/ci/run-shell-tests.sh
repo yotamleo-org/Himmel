@@ -283,8 +283,6 @@ _suite_timeout_for() {
         printf '3400'; return 0 ;;
       scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
         printf '3600'; return 0 ;;
-      scripts/hooks/test-block-write-into-main-checkout-evaldata.sh|*/scripts/hooks/test-block-write-into-main-checkout-evaldata.sh)
-        printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
     return 0
@@ -355,8 +353,6 @@ _suite_timeout_for() {
       printf '700' ;;
     scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
       printf '2400' ;;
-    scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
-      printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
     scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)

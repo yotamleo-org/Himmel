@@ -405,7 +405,6 @@ scripts/hooks/inject-initiative.sh	gnu-flag	1
 scripts/hooks/inject-initiative.sh	regex-class	1
 scripts/hooks/inject-where-are-we.sh	errexit	1
 scripts/hooks/inject-worktree-nudge.sh	errexit	1
-scripts/hooks/lib-test-write-fence-matrix.sh	gnu-flag	3
 scripts/hooks/notify-chief-on-prompt.sh	gnu-flag	1	renamed from notify-console-on-prompt.sh
 scripts/hooks/refresh-where-are-we-on-end.sh	errexit	1
 scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
@@ -436,13 +435,6 @@ scripts/hooks/test-block-tail-pipe-on-gates.sh	bash32	4
 scripts/hooks/test-block-tail-pipe-on-gates.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
-scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
-scripts/hooks/test-block-write-into-main-checkout-cd.sh	mktemp	1	a test row whose command text holds mktemp -d; nothing runs it
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	gnu-flag	2
-scripts/hooks/test-block-write-into-main-checkout.sh	gnu-flag	48
 scripts/hooks/test-bus-deliver-hook.sh	gnu-flag	2
 scripts/hooks/test-check-cr-before-push-precommit.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push.sh	errexit	1

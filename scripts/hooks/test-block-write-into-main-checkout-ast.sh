@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Shard of test-block-write-into-main-checkout.sh: the AST engine
+# The AST engine of block-write-into-main-checkout.sh
 # (BWIMC_ENGINE=ast). Rows the text scan reads wrong, the
 # engine's fail-closed paths, and the drift check between the guard's inlined
 # jq program and scripts/hooks/lib/bash-ast*.jq.
-# Same fixtures + harness as the parent suite via lib-test-write-fence.sh;
-# the FIXTURE RULE lives in test-block-write-into-main-checkout.sh.
+# Fixtures + harness: lib-test-write-fence.sh; the FIXTURE RULE lives in
+# lib-fixture-root.sh. core/internal/shell/parity_test.go reads the rows here.
 # `--engine regex` runs the same rows against the text scan, to show the
 # first block failing there.
 # shellcheck disable=SC2154  # pass/fail are defined by the sourced lib

@@ -1,6 +1,6 @@
 # Fixture root for suites whose fixtures must sit outside every temp path.
 # SOURCED, not a suite (no test- prefix). The FIXTURE RULE
-# (test-block-write-into-main-checkout.sh) roots fixtures under the real home
+# roots fixtures under the real home
 # because is_temp_or_devnull exempts the real temp roots. $HOME is not
 # always that home: home-canary.sh points it at a mktemp -d sandbox, and every
 # DENY row then allows for the wrong reason. So a temp-shaped $HOME falls back
