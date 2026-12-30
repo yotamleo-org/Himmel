@@ -1200,6 +1200,7 @@ document.addEventListener("keydown", (e) => {
 (async () => {
   try {
     const r = await fetchFeed((j) => { const el = $("#status"); if (el) el.outerHTML = renderProbe(j); });
+    if (r.status === 401 && token) { const el = $("#stale-link-banner"); el.textContent = `${STALE_LINK}.`; el.hidden = false; }
     if (r.status === 401) { setStatus(token ? `${STALE_LINK}.` : "Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
     if (!r.ok) {
       let why = "";

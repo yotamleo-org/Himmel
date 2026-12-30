@@ -10,6 +10,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
+import { STALE_LINK } from "../public/nav.js";
 import { SESSION_IDLE_MS, SESSION_MAX_MS, readLogin, writeLogin } from "../login";
 import { KEYRING_TOOL, stubHostKeyring as stubKeyring } from "./keyring-stub";
 
@@ -606,19 +607,19 @@ const DATA_STUBS: Record<string, unknown> = {
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 
-async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
+async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; staleLink: () => unknown; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
   const full = readFileSync(join(PUBLIC, "app.js"), "utf8");
   const importLine = /^import\s*\{([^}]*)\}\s*from\s*["'][^"']+["'];?\s*$/gm;
   const src = full.replace(importLine, "");
   const names = [...full.matchAll(importLine)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()!).filter(Boolean));
   const stubs: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, () => ""]));
-  Object.assign(stubs, DATA_STUBS);
+  Object.assign(stubs, DATA_STUBS, { STALE_LINK });
   const { renderConfigure } = await import(join(PUBLIC, "setup.js"));
   const secrets = [{ name: NAME, status: "unset", collect: "file", required: "optional", where: "keyring", group: "own" }];
   stubs.render = (_f: unknown, c: { msgs: Record<string, string> }) => renderConfigure(null, { tile: "secrets", setup: { account: null, secrets, commit: {}, choices: {} }, state: {}, msgs: c.msgs, verify: null });
   const els: Record<string, Record<string, unknown>> = {};
   const el = (k: string) => (els[k] ??= { textContent: "", innerHTML: "", hidden: false, dataset: {}, focus() {}, setSelectionRange() {}, setAttribute() {}, classList: { toggle() {}, add() {}, remove() {} } });
-  const known = new Set(["#main", "#top", "#nav", "#where", "#pages", "#status", "#toast", "#read-only-banner"]);
+  const known = new Set(["#main", "#top", "#nav", "#where", "#pages", "#status", "#toast", "#read-only-banner", "#stale-link-banner"]);
   const handlers: Record<string, ((e: unknown) => void)[]> = {};
   const doc = {
     querySelector: (s: string) => (known.has(s) ? el(s) : null), querySelectorAll: () => [], getElementById: (s: string) => el("#" + s), activeElement: null, body: { dataset: {} },
@@ -634,7 +635,7 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
   runPage(src, { ...over, setInterval: () => 0 });
   await b.quiet();
   await run({
-    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false,
+    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false, staleLink: () => el("#stale-link-banner").textContent,
     fire: (type, target) => { let prevented = false; for (const h of handlers[type] ?? []) h({ target, preventDefault() { prevented = true; }, stopPropagation() {} }); return prevented; },
   });
 }
@@ -803,6 +804,13 @@ test("Log in opens in a new tab, so the working tab keeps its token and its next
     expect(p.main()).toContain("saved");
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
+  });
+});
+
+test("14535: a config page opened with a refused key keeps saying how to open a new link", async () => {
+  const s = boot({ noIdle: true });
+  await onPage(browser(s.base), "#t=stale-token&page=config", async (p) => {
+    expect(p.staleLink()).toBe(`${STALE_LINK}.`);
   });
 });
 
