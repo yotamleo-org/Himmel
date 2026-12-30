@@ -47,7 +47,7 @@ set -uo pipefail
 w="$(mktemp -d "${TMPDIR:?}/ev-12969.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
 trap 'rm -rf "$TMP" "$w"' EXIT
 cfg="$w/state"
-export HOME="$w/home" CLAUDE_CONFIG_DIR="$cfg" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" HERMES_HOME="$w/no-hermes" STUB_LOG="$w/calls.log" STUB_DIR="$w/stub"
+export HOME="$w/home" CLAUDE_CONFIG_DIR="$cfg" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" STUB_LOG="$w/calls.log" STUB_DIR="$w/stub"
 unset CLAUDE_USER_SETTINGS
 export USERPROFILE='' HIMMEL_UPDATE_LOG_DIR="$w/logs"
 repo="$w/repo"
