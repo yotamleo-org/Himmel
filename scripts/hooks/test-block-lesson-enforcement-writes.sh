@@ -28,7 +28,7 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 check() {
     local label="$1" expect="$2" json="$3" hookpath="$4"; shift 4
     local rc got
-    printf '%s' "$json" | env "$@" bash "$hookpath" >/dev/null 2>&1
+    env "$@" bash "$hookpath" >/dev/null 2>&1 <<<"$json"
     rc=$?
     case "$rc" in
         0) got=allow ;;

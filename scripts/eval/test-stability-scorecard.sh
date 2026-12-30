@@ -110,7 +110,7 @@ check "foreign header is refused" "$rc" 1
 
 printf '#!/usr/bin/env bash\ncase "$1" in -l) [ -f "%s/tab" ] && cat "%s/tab" || { echo "no crontab for x" >&2; exit 1; };; -) cat >"%s/tab";; esac\n' "$td" "$td" "$td" >"$td/crontab"
 chmod +x "$td/crontab"
-export SCORECARD_CRONTAB="$td/crontab" SCORECARD_RUNNER_DIR="$td/runner"
+export SCORECARD_CRONTAB="$td/crontab" SCORECARD_RUNNER_DIR="$td/runner" HIMMEL_CRONTAB_LOCK="$td/crontab.lock"
 HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" arm --dry-run | grep -q "HIMMEL-StabilityScorecard" && ok "arm --dry-run names the task" || bad "arm --dry-run names the task"
 [ ! -f "$td/tab" ] && ok "dry-run installs nothing" || bad "dry-run installs nothing"
 
@@ -144,6 +144,29 @@ check "disarm removes the entry" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab
 check "disarm keeps the other job" "$(grep -c 'other-job' "$td/tab")" 1
 [ ! -f "$td/runner/stability-scorecard.sh" ] && ok "disarm removes the runner" || bad "disarm removes the runner"
 bash "$tool" status | grep -q '^not armed' && ok "status reads not armed" || bad "status reads not armed"
+
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$here/../lib/crontab-locked-rmw.sh"
+printf '#!/usr/bin/env bash\n[ "$1" != - ] || { : >"%s/writing"; sleep 3; }\nexec "%s/crontab" "$@"\n' "$td" "$td" >"$td/slow"
+chmod +x "$td/slow"
+# shellcheck disable=SC2329  # called by name from crontab_locked_rmw
+late_writer() { printf '%s\n' "$CRON_TAB"; echo '0 5 * * * late-writer'; }
+two_writers() {
+  local p n=0
+  rm -f "$td/writing"
+  SCORECARD_CRONTAB="$td/slow" HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" "$1" >/dev/null 2>&1 & p=$!
+  while [ ! -e "$td/writing" ] && [ "$n" -lt 300 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+  crontab_locked_rmw "$td/crontab" late_writer; check "$1 two writers: the other writer succeeds" "$?" 0
+  wait "$p"; check "$1 two writers: $1 succeeds" "$?" 0
+  check "$1 two writers: the other writer's line is kept" "$(grep -c 'late-writer' "$td/tab")" 1
+  check "$1 two writers: the unrelated job is kept" "$(grep -c 'other-job' "$td/tab")" 1
+}
+printf '0 1 * * * other-job\n' >"$td/tab"
+two_writers arm
+check "arm two writers: the entry is installed once" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 1
+printf '0 1 * * * other-job\n20 6 * * * x # HIMMEL-StabilityScorecard\n' >"$td/tab"
+two_writers disarm
+check "disarm two writers: the entry is removed" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 0
 
 FX="$td/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$td/pbin" "$td/noenv" "$td/quota"
 git -C "$FX" init -q

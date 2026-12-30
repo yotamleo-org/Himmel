@@ -32,6 +32,23 @@ const keyOf = (v: unknown) => (typeof v === "string" && IS_KEY.test(v) ? v : nul
 const wordsOf = (r: LedgerRow) => plainNeed(String(r.text ?? r.id)).text;
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 
+export function liveRows(rows: LedgerRow[], closed: (key: string) => boolean): { rows: LedgerRow[]; noCause: string[] } {
+  const names = new Map(rows.flatMap((r) => [r.id, ...(r.was ?? [])].map((id) => [id, r] as const)));
+  const answered = new Set(rows.filter((r) => { const k = keyOf(r.key); return k !== null && !closed(k); }).map((r) => names.get(String(r.answers))?.id));
+  const noCause: string[] = [];
+  const live = rows.filter((r) => {
+    if (r.actor !== "operator") return true;
+    const source = typeof r.source_id === "string" ? r.source_id : null;
+    const causes = [keyOf(r.key), keyOf(source), keyOf(names.get(source ?? "")?.key)].filter((k) => k !== null);
+    const answerers = rows.filter((a) => names.get(String(a.answers))?.id === r.id).map((a) => keyOf(a.key)).filter((k) => k !== null);
+    if (causes.some(closed) || (!causes.length && answerers.length > 0 && answerers.every(closed))) return false;
+    if (causes.length || source !== null || r.answers != null || answered.has(r.id)) return true;
+    noCause.push(r.id);
+    return false;
+  });
+  return { rows: live, noCause };
+}
+
 export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, titleOf: (key: string) => string | undefined): { ready: Ask[]; notReady: NotReady[] } {
   const names = new Map(rows.flatMap((r) => [r.id, ...(r.was ?? [])].map((id) => [id, r] as const)));
   const newest = (id: unknown) => (typeof id === "string" ? names.get(id) : undefined);

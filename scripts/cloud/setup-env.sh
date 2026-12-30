@@ -169,7 +169,7 @@ if [ -n "$PLUGINS" ]; then
       case "$p" in
         ''|*[!a-z0-9-]*) plan "plugin:$p" skip "invalid name"; echo "setup-env: plugin name '$p' is invalid, skipped" >&2 ;;
         *) if [ "$p" = himmel-ops ] && { [ "$chain_floor_rc" -eq 1 ] || [ "$chain_floor_rc" -eq 2 ]; }; then
-             plan "plugin:$p" skip "Claude Code is too old or unreadable"; echo "setup-env: plugin '$p' was not installed. $(chain_floor_message claude)" >&2
+             plan "plugin:$p" skip "Claude Code is too old or unreadable"; echo "setup-env: plugin '$p' was not installed. $(chain_floor_message claude "run the cloud setup again")" >&2
            elif [ -d "$ROOT/marketplace/plugins/$p" ]; then
              soft_step "plugin:$p" install "$p@himmel" -- $TMO 120 claude plugin install "$p@himmel"
            else

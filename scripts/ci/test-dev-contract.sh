@@ -182,7 +182,7 @@ printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
 cp "$driver" "$d/fix-driver"
-sed 's/^# verify: fix$/# verify: refactor/' "$d/fix-driver" >"$driver"
+printf '# evidence: feature\n# not-shown: production\n# verify: refactor\n# mutate: feature.sh:1\n# mutate: scripts/ci/verify-pr-evidence.sh::exit 99\nexit 99\n' >"$driver"
 commit
 printf 'refactor: [%s] check details\n' "$key" >"$title"
 run

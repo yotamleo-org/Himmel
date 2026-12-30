@@ -103,11 +103,13 @@ exit 1
 GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
-printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$GH_STUB_DIR/2599"
+git init -q "$WORK/hrepo" && git -C "$WORK/hrepo" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && HEAD40="$(git -C "$WORK/hrepo" rev-parse HEAD)" && cd "$WORK/hrepo" || { echo "FAIL: head fixture repo"; exit 1; }
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/2599"
 n=0
 for qid_letter in j2599a: ACME-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
     n=$((n + 1)); qid="${qid_letter%%:*}"; letter="${qid_letter#*:}"
-    printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" > "$WORK/spec$n.json"
+    printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "%s", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" "$HEAD40" > "$WORK/spec$n.json"
     out="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec$n.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
         --bucket "$WORK/judge$n" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" \
         ${letter:+--letter "$letter"} 2>/dev/null)"
@@ -168,7 +170,7 @@ for t in "S-N2802-7023775e$gen" "ab-$gen-pid1" "$aws" "$pat" "S-$gen-abcd" "Z-$s
     n=$((n + 1))
     if [ -n "$GRAMMAR" ] && fullmatch "$t"; then fail "RED grammar admits secret-shaped token #$n"; else pass "RED grammar refuses a secret-shaped token"; fi
 done
-printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" > "$WORK/spec-secret.json"
+printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "%s", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" "$HEAD40" > "$WORK/spec-secret.json"
 err="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec-secret.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
     --bucket "$WORK/judge-secret" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" 2>&1 >/dev/null)"
 case "$err" in *"qid '$gen' must be"*) pass "RED gen-judge-brief refuses a high-entropy qid" ;;
@@ -179,5 +181,44 @@ case "$shapes" in *"	$GRAMMAR'"*) pass "vault-stall CLOSED_SHAPES carries the gr
     *) fail "vault-stall CLOSED_SHAPES does not carry the grammar verbatim" ;; esac
 [ -f "$DOC" ] && grep -qF -- "$GRAMMAR" "$DOC" && pass "the grammar doc states the rule verbatim" \
     || fail "$DOC does not state the rule verbatim"
+
+BUCKET="$HERE/bucket-gitleaks.sh"
+retask="R-$(printf 'retask value of this fixture' | git hash-object --stdin | cut -c1-32)"
+if fullmatch "$retask"; then fail "the R-32hex value is in the grammar: the rows below prove nothing"; fi
+bucket_rc() {
+    printf '%s %s: `%s`\n' "$1" "$2" "$retask" > "$WORK/nonce.md"
+    bash "$BUCKET" --config "$CONFIG" "$WORK/nonce.md" >/dev/null 2>&1; echo $?
+}
+for shape in 'Your RETASK|is' 'Last|' 'accepted by|chain,'; do
+    pre="${shape%|*}"; post="${shape#*|}"
+    for word in token nonce; do
+        label="$pre $word${post:+ $post}"
+        if [ "$post" = "chain," ]; then
+            printf '%s %s %s `%s`\n' "$pre" "$word" "$post" "$retask" > "$WORK/nonce.md"
+            bash "$BUCKET" --config "$CONFIG" "$WORK/nonce.md" >/dev/null 2>&1; rc=$?
+        else
+            rc="$(bucket_rc "$pre" "$word${post:+ $post}")"
+        fi
+        if [ "$word" = token ]; then
+            [ "$rc" -eq 1 ] && pass "old wording refused: $label" || fail "old wording '$label': bucket-gitleaks rc=$rc, expected 1"
+        else
+            [ "$rc" -eq 0 ] && pass "new wording passes: $label" || fail "new wording '$label': bucket-gitleaks rc=$rc, expected 0"
+        fi
+    done
+done
+for t in worker-brief judge-brief rm-brief; do
+    sed -E "s/<chief letter>-(N<n>|<qid>|RM-<R>)-<hex>/$retask/g; s/<token>/$retask/g" \
+        "$ROOT/docs/handover/$t-template.md" > "$WORK/$t.md"
+    if ! sed 's/^> //' "$WORK/$t.md" | tr '\n' ' ' | grep -F "Your RETASK nonce is \`$retask\`" >/dev/null; then
+        fail "$t-template: no RETASK declaration with the fixture value"
+        continue
+    fi
+    bash "$BUCKET" --config "$CONFIG" "$WORK/$t.md" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 0 ] && pass "$t-template filled with an R-32hex value scans clean" || fail "$t-template filled with an R-32hex value: bucket-gitleaks rc=$rc, expected 0"
+    [ "$t" = worker-brief ] || continue
+    sed 's/RETASK nonce/RETASK token/g' "$WORK/$t.md" > "$WORK/$t-old.md"
+    bash "$BUCKET" --config "$CONFIG" "$WORK/$t-old.md" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 1 ] && pass "$t-template with the old wording is refused" || fail "$t-template with the old wording: bucket-gitleaks rc=$rc, expected 1"
+done
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

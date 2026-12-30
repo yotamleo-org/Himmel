@@ -24,7 +24,7 @@ put() { mkdir -p "$R/${1%/*}"; cp "$src/$1" "$R/$1" || setup "cannot copy $1"; }
 for f in $FILES $OPS/bypass-service.sh scripts/lanes/routing-table.json; do put "$f"; done
 cp -R "$src/$OPS/units" "$R/$OPS/units" || setup "cannot copy the units"
 for f in "$src"/scripts/lib/shims/*; do put "scripts/lib/shims/${f##*/}"; done
-g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@invalid -C "$R" "$@"; }
+g() { git -c commit.gpgsign=false -c user.name=t -c user.email=t@invalid -C "$R" "$@"; }
 { g init -q && g add -A && g commit -q -m base; } || setup "cannot build the fixture checkout"
 printf '{"allowFrom": ["4242"]}\n' > "$w/access.json"
 : > "$w/bridge/inbound.jsonl"

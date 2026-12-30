@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # One isolated replicate: a fresh copy of an arm tree, one headless claude run, transcript kept.
-# usage: HIMMEL_BILLED_OK=1 run_rep.sh <task> <arm> <rep> <trees dir> <runs dir>
-# billed-opt-in: HIMMEL_BILLED_OK
+# usage: run_rep.sh [--billed] <task> <arm> <rep> <trees dir> <runs dir>   (--billed or HIMMEL_BILLED_OK=1)
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
 set -uo pipefail
-[ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run_rep.sh makes billed claude calls: set HIMMEL_BILLED_OK=1" >&2; exit 2; }
+billed=0; args=()
+for a in "$@"; do if [ "$a" = --billed ]; then billed=1; else args+=("$a"); fi; done
+set -- ${args[@]+"${args[@]}"}
+[ "$billed" = 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run_rep.sh makes billed claude calls: pass --billed or set HIMMEL_BILLED_OK=1" >&2; exit 2; }
 task=$1; arm=$2; rep=$3; trees=$4; runs=$5
 here="$(cd "$(dirname "$0")" && pwd)"
 run="$runs/$task/$arm/$rep"
@@ -21,7 +24,7 @@ cfg="$(jq -cn --arg repo "$run/repo" --arg tmp "$run/tmp" --argjson off "$off" '
   sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
             filesystem: {allowWrite: [$repo, $tmp]}, network: {allowedDomains: []}}}')"
 echo "plugins-disabled: $off" >"$run/isolation.txt"
-model="${ABL_MODEL:-claude-sonnet-5-5}"; effort="${ABL_EFFORT:-medium}"
+model="${ABL_MODEL:-claude-sonnet-5-6}"; effort="${ABL_EFFORT:-medium}"
 # read-sink-ok: operator-set eval prompt, fed to claude -p as text and never written out
 prompt="$(cat "${ABL_PROMPT:-$here/prompt-$task.md}")" || exit 2
 cd "$run/repo" || exit 2

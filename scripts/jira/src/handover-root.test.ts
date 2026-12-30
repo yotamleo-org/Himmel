@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { behaviourKey, handoverRoot } from './handover-root.js';
@@ -20,6 +20,24 @@ describe('handoverRoot', () => {
   afterEach(() => {
     process.env.HOME = realHome;
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('reads the folder that HIMMEL_CONFIG_DIR names', () => {
+    const other = join(dir, 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, 'himmel.conf'), 'HANDOVER_DIR=/from/config-dir\n');
+    expect(behaviourKey('HANDOVER_DIR', { HOME: join(dir, 'home'), HIMMEL_CONFIG_DIR: other }, dotenv))
+      .toBe('/from/config-dir');
+  });
+
+  it('reads the station profile before himmel.conf', () => {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'profiles'), { recursive: true });
+    writeFileSync(join(repo, 'himmel.conf'), 'HANDOVER_DIR=/from/base\n');
+    writeFileSync(join(repo, 'profiles', 'x.conf'), 'HANDOVER_DIR=/from/profile\n');
+    symlinkSync(join(repo, 'himmel.conf'), join(confDir, 'himmel.conf'));
+    expect(behaviourKey('HANDOVER_DIR', { HOME: join(dir, 'home'), HIMMEL_PROFILE: 'x' }, dotenv))
+      .toBe('/from/profile');
   });
 
   it('an explicit HANDOVER_DIR wins over the .env line', () => {
