@@ -264,7 +264,7 @@ case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
-    program "$login/apt-get" '[ "$1" != install ] || echo install >>"$HOME/.machine/ssh-calls"
+    program "$login/apt-get" '[ "$1" != install ] || { echo install >>"$HOME/.machine/ssh-calls" && cp "'"$login"'/sshd" "$HOME/.machine/sshd-bin"; }
 [ "$1" = download ] || exit 0
 want=${!#}
 [ ! -e "$HOME/.machine/gone-${want%%=*}" ] || exit 1
@@ -2418,14 +2418,14 @@ case_install_guest() {
     real_places
     echo 215 >"$CASE/money"
     jobs_are ok
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
     ask google
     check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
     printf 'js\t%s\n' "$suite" >"$CASE/jobs"
-    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
     ask google
     check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
     check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
-    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
+    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a -e /proc/self/cwd -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
     check "install-guest: nothing is left" clean_machine "$MB"
     : >"$MB/sshd-fails"
     ask google
