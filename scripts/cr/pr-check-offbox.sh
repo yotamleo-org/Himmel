@@ -220,7 +220,6 @@ file_of_run() {
 judge_shell() {
     local kind=$1 name=$2 prefix=$3 whole="" partial="" suite
     read_log "$kind" "$name"
-    # A log that began well and was cut by the limit still counts for the suites that ended.
     if [ "$cut:$log_why" = "true:cut off" ] && [ "$(head -n 1 "$tmp/raw")" = "OFFBOX-LOG $(sent_value nonce) $(sent_value head) $kind $name" ]; then
         partial=1
     elif [ -n "$log_why" ]; then
@@ -279,7 +278,6 @@ judge_shell() {
                 else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
                 else if (skip[s]) reason = "it was skipped there: " said[s]
                 else if (s in note) reason = note[s]
-                # The list has no mark where the kill began, and the kill itself is exit 137.
                 else if (partial != "" && s in ran && ran[s] != "0" && ran[s] != "137") number = ran[s]
                 else if (partial != "" || state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
                 else reason = "no line of the log names it"

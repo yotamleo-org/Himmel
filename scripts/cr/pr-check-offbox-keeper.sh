@@ -409,7 +409,6 @@ git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full
 (
     exec </dev/null >/dev/null 2>&1
     sleep "$((limit > SECONDS ? limit - SECONDS : 0))" && : >"$own/over"
-    # What the open logs say from here on is the kill, not a result.
     for log in "$own"/logs/*.log; do
         [ ! -f "$log" ] || [ -e "${log%.log}.job" ] || printf '\nOFFBOX-OVER %s\n' "$nonce" >>"$log"
     done
