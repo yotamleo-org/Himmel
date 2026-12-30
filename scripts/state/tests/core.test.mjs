@@ -69,7 +69,7 @@ function done(proc) {
     let out = '', err = '';
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('exit', (code, sig) => res({ code, sig, out, err }));
+    proc.on('close', (code, sig) => res({ code, sig, out, err }));
   });
 }
 const run = (script, env) => done(child(script, env));
