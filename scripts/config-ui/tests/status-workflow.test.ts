@@ -20,7 +20,7 @@ beforeAll(() => { g.document = { createElement: (tag: string) => new El(tag) }; 
 afterAll(() => { g.document = before; });
 
 const pr = (number: number, over: object = {}) => ({ repo: "o/n", number, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked", ...over });
-const draw = (over: object = {}): El => workflow({ ...structuredClone(fixture.model), openPullRequests: [], shipped: null, ...over } as any) as any;
+const draw = (over: object = {}): El => workflow({ ...structuredClone(fixture.model), prBase: "https://github.com/o/n", openPullRequests: [], shipped: null, ...over } as any) as any;
 const steps = (root: El) => root.all().filter((e) => e.dataset.ship);
 const at = (root: El, id: string) => steps(root).find((e) => e.dataset.ship === id)!.all().filter((e) => e.className === "w21-at");
 
