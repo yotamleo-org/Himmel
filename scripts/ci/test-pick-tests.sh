@@ -76,4 +76,18 @@ while IFS=$'\t' read -r pattern targets _; do
 done < "$here/pick-tests.tsv"
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
+if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
+    fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
+else
+    pass "pr.yml leaves the Go tests to their own workflow"
+fi
+for module in core controlplane; do
+    if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
+        && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
+        pass "$module.yml runs go test for a pull request that changes $module/"
+    else
+        fail "nothing runs go test for a pull request that changes $module/"
+    fi
+done
+
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

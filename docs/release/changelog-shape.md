@@ -63,9 +63,7 @@ lane, chief).
 
 A pull request that changes a file an adopter gets (see "User-visible versus
 internal") needs the block, or `none, internal: <why>` under the heading, with a
-reason of three words or more. The
-`pr-policy-gate` check holds this for pull requests opened after it reached
-`main`, and names the word and the line when a line is not plain.
+reason of three words or more.
 
 ## Producing and checking a release's notes
 

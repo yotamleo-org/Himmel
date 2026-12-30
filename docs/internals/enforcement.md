@@ -4678,30 +4678,21 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
-time and only the newest merge waits behind it; a running one is not cancelled.
-Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
-ubuntu-only fast tier, by the nightly cron `17 7 * * *`
-(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
-`github.event.schedule`, not `event_name`), and by
-`gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
+`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+time and only the newest waits behind it; a running one is not cancelled.
+`gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
+keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break surfaces within about two run lengths and can span several
-  merges.** The run's "Merge range since the previous main run" step summary
+- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green**; a merge
-  superseded while waiting has none. The red signal is the newest completed
-  push, cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
-  nightly — recognised by a non-skipped guard-corpus-full (the script also
-  still matches a `windows-latest` job, which no longer runs) —
-  is skipped entirely, because its tier=all `shell-unit` has the same job name as
-  the fast sweep's and an extended-only red would otherwise be closed by the next
-  fast sweep; extended reds go to `shell-extended-nightly-issue.sh`). The issue
+- **A merge with no run at its sha is unknown, neither red nor green**; most
+  merges have none. The red signal is the newest completed
+  run on main
+  (`main-sweep-red.yml`). The issue
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate
