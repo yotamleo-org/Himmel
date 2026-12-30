@@ -359,7 +359,9 @@ test("a console doc whose token block still reads none yet is not a recorded loc
 });
 
 test("a wrapper under a live session is a wait named after that session; only one under no session is an orphan", async () => {
-  const { port, dir } = boot();
+  const s = boot(), { port, dir } = s;
+  const old = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
+  utimesSync(s.journal(FLEET.idle), old, old);
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4243 owner=${FLEET.worker.name} age=31m session=${FLEET.worker.pid}\\npid=4244 owner=${FLEET.wrapped.name} age=40m session=${FLEET.wrapped.pid}\\npid=4245 owner=pid${FLEET.idle.pid} age=40m session=${FLEET.idle.pid}\\npid=4246 owner=Caf__ age=40m session=${FLEET.worker.pid}\\npid=4247 owner=${FLEET.worker.name} age=40m session=${FLEET.idle.pid}\\n'\n`);
   const b = await (await fleet(port)).json();
   expect(b.processOrphans.map((p: any) => [p.pid, p.kind, p.owner])).toEqual([[4242, "orphan", "orphan"], [4243, "wait", FLEET.worker.name], [4244, "wait", FLEET.wrapped.name], [4245, "wait", FLEET.idle.name], [4246, "wait", FLEET.worker.name], [4247, "wait", FLEET.idle.name]]);

@@ -797,7 +797,7 @@ async function ownedOf(opts: { env: Record<string, string | undefined> } & Owned
 }
 
 type OwnerNames = { sessions: Map<number, string>; threads: Map<string, string> };
-function ownerNamesOf(threads: T3Thread[] | null, sessions: FleetRow[]): OwnerNames {
+function ownerNamesOf(threads: T3Thread[] | null, sessions: Pick<FleetRow, "pid" | "name">[]): OwnerNames {
   return {
     sessions: new Map(sessions.flatMap((r): [number, string][] => (r.pid === null || r.name === "orphan" ? [] : [[r.pid, r.name]]))),
     threads: new Map((threads ?? []).flatMap((t): [string, string][] => (t.title === "orphan" ? [] : [[t.threadId, t.title]]))),
@@ -1180,6 +1180,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const seen = new Set<string>();
   const procRoot = procRootOf(opts.env, opts.platform);
   const inTurn = atMost(SESSIONS_AT_ONCE);
+  const heard: { pid: number; name: string }[] = [];
   const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
     let launch: Record<string, string> = {};
     if (procRoot) try {
@@ -1194,6 +1195,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     for (const config of configs) {
       try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { }
     }
+    const name = c.name || (typeof rec.name === "string" ? rec.name : "") || `pid ${c.pid}`;
+    heard.push({ pid: Number(c.pid), name });
     const run = typeof rec.sessionId === "string" ? rec.sessionId : null;
     const found = run ? await resolveJournal(opts.home, run) : null;
     const journal = found && "path" in found ? found.path : null;
@@ -1207,7 +1210,6 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     }
     let doc = "", docAt = opts.now;
     if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { }
-    const name = c.name || (typeof rec.name === "string" ? rec.name : "") || `pid ${c.pid}`;
     const role = roleOf(name, c.doc);
     const { lane, laneFrom } = laneOf(launch, role === "console" ? "" : doc);
     const backendModel = backendModelOf(lane, launch, c.model || null);
@@ -1259,5 +1261,5 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); }
   const t3 = await t3Read(), t3Threads = t3List(t3.read);
-  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, sessions), orphanListP, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
+  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, heard), orphanListP, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
 }
