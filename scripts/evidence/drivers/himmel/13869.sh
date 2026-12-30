@@ -9,7 +9,7 @@ cd "${EVIDENCE_REPO:-.}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; 
 export MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . scripts/handover/test-merge-on-green.sh || { echo "EVIDENCE-CLAIM fails: no harness"; exit 1; }
-export ARMAUTOMERGE=1
+export ARMAUTOMERGE=1 MOG_ANCHOR_GIT=1
 w="$MOG_SUITE_TMP"
 
 cat > "$w/s1" <<'EOF'
@@ -23,6 +23,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
     sleep 1
 done
 sleep 3
+echo "$(cat "$1/scripts/check-ci.count") $(grep -c '^pr merge ' "$GH_LOG") $(cat "$1/second.rc" 2>/dev/null)" >"$1/during"
 EOF
 
 bad=""
@@ -44,6 +45,9 @@ saw "the second cannot wait" 2 1 31 busy
 
 STUB_MERGE_HOOK="$w/s2" run_mog 0 "a second merge that waits"
 saw "the second waits" 3 2 0 waited
+during=$(cat "$LAST_TMP/during" 2>/dev/null)
+echo "while the first merge was at its call: check runs, merge calls, second ended: $during"
+[ "$during" = "2 1 " ] || bad="$bad early"
 
 run_mog 0 "a lone merge"
 saw "a lone merge" 1 1 none lone

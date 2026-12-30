@@ -1541,11 +1541,11 @@ case "$trust_out" in
 esac
 
 _turn_after_wait() {
-    local tip="" moved=0 foreign=0 url="" names list state="" i look_rc=0
+    local tip="" moved=0 foreign=1 url="" names list state="" i look_rc=0
     if [ -e "$himmel_repo/.git" ] && url=$(_agit config --get remote.origin.url); then
         url=${url%/}
         url=$(printf '%s' "${url%.git}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-        case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") ;; *) foreign=1 ;; esac
+        case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") foreign=0 ;; esac
         tip=$(_agit ls-remote origin HEAD) || tip=""
         tip=${tip%%$'\t'*}
         [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
@@ -1558,6 +1558,7 @@ _turn_after_wait() {
     if [ "$moved" -eq 1 ]; then
         _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
             || _turn_later "the anchor cannot be fast-forwarded to main" turn-ff-failed
+        tip=$(_agit rev-parse HEAD) || _turn_later "the anchor's new HEAD cannot be read" turn-head-unread
         names=$(_agit diff --no-renames --name-only "$MOG_ANCHOR_START" "$tip") \
             || _turn_later "what main changed cannot be read" turn-diff-failed
         if [ -n "$names" ]; then
@@ -1580,7 +1581,9 @@ _turn_after_wait() {
         0) GATE_GREEN_EPOCH=$(date -u +%s) ;;
         6|7|64) _turn_later "check-ci's last look is not settled (exit $look_rc)" turn-look-pending ;;
         2)
-            [ "$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')" != "OPEN $sha" ] \
+            state=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') \
+                || _turn_later "the pull request cannot be read after check-ci's last look" turn-look-unread
+            [ "$state" != "OPEN $sha" ] \
                 || _turn_later "check-ci's last look could not be evaluated" turn-look-unread
             echo "merge-on-green: PR #$pr_num is no longer open at $sha — not merging." >&2
             audit "REFUSED reason=gate-not-green gate=check-ci:2 phase=turn-look repo=$nwo pr=#$pr_num sha=$sha"
@@ -3450,6 +3453,7 @@ _restart_retry() {
     merge_attempt_tag=" attempt=2"
     merge_rc=0
     merge_asked_at=$(date '+%Y-%m-%d %H:%M')
+    _turn_held
     _ic_cmd_begin
     merge_out=$(_merge_call) || merge_rc=$?
     _ic_cmd_end "$merge_rc" "$merge_out"
@@ -3513,6 +3517,7 @@ merge_attempt_tag=""
 RESTART_SKIP_REFUSAL=0
 merge_asked_at=$(date '+%Y-%m-%d %H:%M')
 _ic_final_step 0
+_turn_held
 _ic_cmd_begin
 merge_out=$(_merge_call) || merge_rc=$?
 _ic_cmd_end "$merge_rc" "$merge_out"

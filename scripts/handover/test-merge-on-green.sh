@@ -3535,7 +3535,7 @@ turn_hold_for 3
 STUB_CI_RCS="0 1" run_mog 14 "T3: a check that went red during the wait â†’ refused"
 no_merge_call "T3: no merge call"
 
-run_mog 0 "T6: a lone merge with main unmoved"
+MOG_ANCHOR_GIT=1 run_mog 0 "T6: a lone merge with main unmoved"
 turn_checks 1 "T6: no last look"
 
 turn_setup() {
@@ -3557,7 +3557,7 @@ STUB_CI_RCS="0 6" turn_moved t5-other 31 "T5: a merge-state-blocked last look â†
 turn_checks 2 "T5: the blocked look was not watched"
 
 STUB_PR_TITLE='fix(x): [ACME-1] turn' STUB_CI_RC=1 run_mog 14 "T7: a refusal after check-ci"
-assert_funnel_has "T7: one ci-exit note" "--event ci-exit"
+if [ "$(grep -cF -- "--event ci-exit" "$LAST_TMP/funnel.log" 2>/dev/null)" = 1 ]; then pass; else fail "T7: one ci-exit note (funnel log: $(cat "$LAST_TMP/funnel.log" 2>/dev/null))"; fi
 STUB_PR_TITLE='fix(x): [ACME-1] turn' run_mog 0 "T7: a merge"
 if grep -qF -- "--event ci-exit" "$LAST_TMP/funnel.log" 2>/dev/null; then fail "T7: a merge posts no ci note"; else pass; fi
 
@@ -3581,7 +3581,11 @@ turn_hold_for 4
 (
     f=""
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-        f=$(pgrep -f 'flock -w 47 9' | head -n 1)
+        for c in $(pgrep -f 'flock -w 47 9'); do
+            p=$c
+            while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$p" != "$$" ]; do p=$(ps -o ppid= -p "$p" | tr -d ' '); done
+            [ "$p" != "$$" ] || { f=$c; break; }
+        done
         [ -z "$f" ] || break
         sleep 0.2
     done
