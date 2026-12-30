@@ -65,6 +65,8 @@ describe("write paths", () => {
     const root = await scratch(t);
     await put(root, "notes/news.md", "x\n");
     assert.equal(await findCaseVariant(root, ["notes", "new\u017f.md"]), "notes/news.md");
+    await put(root, "notes/\u1e61.md", "x\n");
+    assert.equal(await findCaseVariant(root, ["notes", "\u1e9b.md"]), "notes/\u1e61.md");
   });
 
   it("takes the two spellings of an accented name as one, folders too", async (t) => {

@@ -40,7 +40,7 @@ fi
 git diff --name-only --no-renames --diff-filter=A -z "$commit^1" "$commit" | "$node" -e '
 const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const fold = (s) => s.normalize("NFC").toLowerCase().replaceAll("\u017f", "s");
+const fold = (s) => s.normalize("NFD").replaceAll("\u017f", "s").normalize("NFC").toLowerCase();
 for (const path of readFileSync(0, "utf8").split("\0").filter(Boolean)) {
   let dir = ".";
   for (const name of path.split("/")) {

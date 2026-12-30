@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -225,6 +225,21 @@ function endedOf(record: LandRecord, settled: readonly string[]): RunReport["end
     .map(({ id, state, reason }) => ({ id, state, reason: reason as string }));
 }
 
+const halfWayMark = (deps: LandDeps): string => join(deps.dir, "half-way");
+
+async function alertHalfWay(deps: LandDeps, commit: string): Promise<boolean> {
+  const text = `luna-land ${new Date(deps.now()).toISOString()}: landing ${commit} stopped half way and left changed files in the vault. Look at git status there and put the half-landed notes back`;
+  return deps.alert(text).then(() => true, () => false);
+}
+
+async function retryHalfWay(deps: LandDeps): Promise<void> {
+  const commit = await readFile(halfWayMark(deps), "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (commit !== null && (await alertHalfWay(deps, commit))) await rm(halfWayMark(deps));
+}
+
 async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): Promise<boolean> {
   const code = await new Promise<number>((done) => {
     execFile(script("land-merge.sh"), [deps.vault, repo.path, commit], { env: { ...process.env, NODE: process.execPath }, timeout: MERGE_TIMEOUT_MS }, (error) =>
@@ -232,11 +247,9 @@ async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): P
     );
   });
   if (code === HALF_WAY) {
-    const time = new Date(deps.now()).toISOString();
-    await deps.alert(`luna-land ${time}: landing ${commit} stopped half way and left changed files in the vault. Look at git status there and put the half-landed notes back`).catch(() => {
-      throw new LandFault("a landing stopped half way and the alert failed");
-    });
-    return false;
+    if (await alertHalfWay(deps, commit)) return false;
+    await writeFile(halfWayMark(deps), commit);
+    throw new LandFault("a landing stopped half way and the alert failed");
   }
   if (code !== 0 && code !== NOT_NOW) throw new LandFault(`land-merge.sh failed with ${code}`);
   return code === 0;
@@ -283,6 +296,7 @@ async function recordFinished(record: LandRecord, repo: LandRepo): Promise<void>
 
 async function pass(deps: LandDeps, repoDir: string, dryRun: boolean): Promise<RunReport> {
   const step = async (n: number): Promise<void> => deps.afterStep?.(n);
+  if (!dryRun) await retryHalfWay(deps);
   const record = await openRecord(deps.dir, deps.now);
   const repo = await openLandRepo(repoDir, deps.vault);
   await recordFinished(record, repo);

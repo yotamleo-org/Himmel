@@ -256,10 +256,11 @@ describe("landing", () => {
     assert.deepEqual((await r.run()).landed, [edit.id, large.id]);
   });
 
-  it("fails the run when a landing stopped half way and the alert is not sent", async (t) => {
+  it("fails the run when the alert for a half-way stop is not sent, and sends it in a later run", async (t) => {
     const r = await rig(t);
     await change(r, FULL, small(FULL, "bot"));
     await create(r, "large.md", note(body(0, 2000)));
+    const sends = r.deps.alert;
     r.deps.alert = async () => assert.fail("no alert program");
     const path = process.env["PATH"] as string;
     process.env["PATH"] = await fullDiskPath(r.v);
@@ -268,6 +269,13 @@ describe("landing", () => {
     } finally {
       process.env["PATH"] = path;
     }
+    await r.run();
+    r.deps.alert = sends;
+    await r.run();
+    assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
+    assert.match(r.alerts[0] as string, /stopped half way/);
+    await r.run();
+    assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
   });
 
   it("lets a create wait on an uncommitted file while a clean path lands", async (t) => {
