@@ -424,7 +424,11 @@ cron_install() {
 }
 
 cron_existing() {
-    printf '%s\n' "$CRON_TAB" | grep -F "$TASK_PREFIX" || true
+    printf '%s\n' "$CRON_TAB" | awk -v p="$TASK_PREFIX" '!/^[[:space:]]*#/ && index($0, p)'
+}
+
+cron_others() {
+    printf '%s\n' "$CRON_TAB" | awk -v p="$TASK_PREFIX" '/^[[:space:]]*#/ || !index($0, p)'
 }
 
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh
@@ -516,7 +520,7 @@ cmd_disarm() {
     fi
     local newtab
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
-    printf '%s\n' "$CRON_TAB" | grep -vF "$TASK_PREFIX" > "$newtab" || true
+    cron_others > "$newtab"
     cron_install "$newtab" || exit 4
     rm -f "$CRON_RUNNER"
     echo "qmd-cadence: cadence disarmed"
@@ -613,7 +617,7 @@ cmd_arm() {
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
     {
         if [ -n "$CRON_TAB" ]; then
-            printf '%s\n' "$CRON_TAB" | grep -vF "$TASK_PREFIX" || true
+            cron_others
         fi
         printf '%s\n' "$entry"
     } > "$newtab"

@@ -2659,7 +2659,7 @@ _c45_refresh() {
     if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$ref" ]; then ref="$idx-wal"; fi
     mt="$(stat -L -c %Y "$ref" 2>/dev/null || stat -L -f %m "$ref" 2>/dev/null)" || return 0
     [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
-    status="$(bash "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/qmd-cadence.sh" status 2>/dev/null)" || status=""
+    status="$(bash "$SELF_DIR/luna/qmd-cadence.sh" status 2>/dev/null)" || status=""
     if grep -Eq '^not armed[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
         emit WARN C45-qmd-refresh "the local qmd index is over two days old and no refresh is scheduled on this computer" \
             "bash scripts/luna/qmd-cadence.sh arm"
