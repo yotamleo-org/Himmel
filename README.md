@@ -33,7 +33,7 @@ regressions. himmel enforces safety in four layers so the safe path is the
 default path:
 
 <p align="center">
-  <img src="docs/assets/safety-layers.svg" alt="Four layers of protection in himmel: Layer 1 blocks .env and key reads, destructive commands like rm -rf or git reset --hard, and direct edits on main before a tool runs; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent GPT or Claude review with ruled findings and chief GO in fleets; Layer 4 reserves specs, product calls, branch conflicts, and releases for humans." width="960">
+  <img src="docs/assets/safety-layers.svg" alt="Four layers of protection in himmel: Layer 1 blocks .env and key reads and direct edits on main before a tool runs, and with the optional himmel-guard plugin destructive commands like rm -rf or git reset --hard; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent GPT or Claude review with ruled findings and chief GO in fleets; Layer 4 reserves specs, product calls, branch conflicts, and releases for humans." width="960">
 </p>
 
 <!-- The overview charts are rendered by scripts/docs/render-readme-charts.py: edit the script, not the images. -->
