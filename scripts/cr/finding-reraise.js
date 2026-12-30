@@ -204,8 +204,17 @@ for (const line of input) {
       ? `first seen r${firstSeenRound} · dispositioned r${sourceRound}`
       : `r${sourceRound}`;
     reraises.push(`${text} — RE-RAISE (${rounds} ${prior.verdict})${ticket}`);
-  } else if (active[severity]) {
-    active[severity].push(text);
+  } else {
+    // A point read again under its own number keeps its stored answer, so no
+    // later step takes it for unanswered and writes another one over it.
+    const held = occupied.get(id);
+    const stored = held && states.get(findingKey(held.head, id, artifact, perspective));
+    if (stored && stored.verdict) {
+      for (const field of ['verdict', 'reason', 'reason_code', 'deferred_to', 'fu_class', 'fu_why']) {
+        if (stored[field]) row[field] = stored[field];
+      }
+    }
+    if (active[severity]) active[severity].push(text);
   }
   enriched.push(JSON.stringify(row));
 }
