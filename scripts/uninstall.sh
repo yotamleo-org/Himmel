@@ -616,8 +616,9 @@ dir_holds() {
 }
 
 _INDEX_START=""
+_INDEX_LOST=1
 index_path_inside() {
-  local dir="$1" d dirs="" rc=1
+  local dir="$1" d dirs="" rc="$_INDEX_LOST"
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
   while IFS= read -r d; do
     [ -z "$d" ] || ! dir_holds "$dir" "$d" || return 0
@@ -1173,7 +1174,7 @@ if [ "$DRY_RUN" -eq 0 ] && ! real_home_check; then
   exit 3
 fi
 
-[ -z "${INDEX_PATH:-}" ] || _INDEX_START=$(index_path_dirs "$INDEX_PATH") || _INDEX_START=""
+[ -z "${INDEX_PATH:-}" ] || _INDEX_START=$(index_path_dirs "$INDEX_PATH") || { _INDEX_START=""; _INDEX_LOST=2; }
 
 LEDGER_OK=0
 _LEDGER_PROTECTED=""

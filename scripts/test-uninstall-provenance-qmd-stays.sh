@@ -147,6 +147,15 @@ out42=$(INDEX_PATH="$CASE_DIR/link/index.sqlite" run_uninstall --yes --skip-task
 check "RED42 link target ending in a newline: exit status" "$rc42" "0"
 check "RED42 link target ending in a newline: the index is untouched" "$(_same42 "$HOME/.claude/himmel/index.sqlite")" "same"
 
+new_case lost-link
+_lost42="$HOME/.himmel/state/config-audit/backups/two"$'\n'"lines/index.sqlite"
+_index42 "$_lost42"
+ln -s "$_lost42" "$CASE_DIR/registry"
+out42=$(INDEX_PATH="$CASE_DIR/registry" HIMMEL_OBSERVABILITY_CONFIG="$CASE_DIR/registry" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 the index path's link is removed on the way: exit status" "$rc42" "0"
+check "RED42 the index path's link is removed on the way: the link is gone" "$([ -L "$CASE_DIR/registry" ] && echo left || echo gone)" "gone"
+check "RED42 the index path's link is removed on the way: the index is untouched" "$(_same42 "$_lost42")" "same"
+
 new_case linked-folder
 mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence"
 _index42 "$HOME/.claude/himmel/search.db"

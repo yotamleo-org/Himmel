@@ -414,8 +414,9 @@ parents_world() {
 }
 parents_world
 has "--with-qmd, --purge-state: the parent folders of a named kept symlink pass" 'CHECK residue too-little PASS left '
+has "--with-qmd, --purge-state: a parent folder written at install with no ledger row is still named" 'PATH ledger no-unrecorded-write ~/\.bun/install/global$'
 parents_world "${QG%/*}/leftover"
-has "--with-qmd, --purge-state: a file left beside the kept symlink FAILs" "$LEFT_LINK"
+has "--with-qmd, --purge-state: a file left beside the kept symlink FAILs" 'PATH residue left ~/\.bun/install/global/node_modules/@tobilu/leftover$'
 has "--with-qmd, --purge-state: the folder that holds it is named" 'PATH residue left ~/\.bun/install/global/node_modules/@tobilu$'
 kept_world "$QF" "  kept: $QF/.himmel-build-ok (already-absent)" "$NAMED_LINK"
 has "--with-qmd, --purge-state: a kept qmd-fork the uninstall did not name FAILs" "$LEFT_FORK"

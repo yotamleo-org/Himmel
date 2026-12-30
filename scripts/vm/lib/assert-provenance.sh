@@ -293,7 +293,6 @@ fi
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
-[ -z "$parents" ] || allow="$allow|^(${parents#|})\$"
 allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
 [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
 allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
@@ -301,6 +300,8 @@ allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
 [ "$PURGE" = 1 ] || [ "$UPDATE" != 1 ] || allow="$allow|^($H/\\.himmel/logs|$H/\\.himmel/logs/himmel-update-([0-9]{8}-[0-9]{6}(-[0-9]+)?|latest)\\.log)\$"
+after="$allow"
+[ -z "$parents" ] || after="$allow|^(${parents#|})\$"
 paths() {
     case "$3" in
         new|gone)
@@ -316,7 +317,7 @@ paths() {
 group() { awk -v h="$H/" '{ r = substr($0, length(h) + 1); n = split(r, a, "/"); k = a[1]; for (i = 2; i <= 3 && i <= n; i++) k = k "/" a[i]; if (!(k in c)) { order[++m] = k; s[k] = $0 } c[k]++ } END { for (i = 1; i <= m; i++) print c[order[i]] "\t~/" order[i] "\t" s[order[i]] }'; }
 report_groups() {
     local dir="$1" pre="$2" verb="$3" any=0 cnt key sample all p
-    all=$(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
+    all=$(grep -vE "$after" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
     while IFS=$'\t' read -r cnt key sample; do
         any=1
         check residue "$dir" FAIL "$pre:$key" "$cnt path(s) $verb, e.g. $(rel "$sample")"
