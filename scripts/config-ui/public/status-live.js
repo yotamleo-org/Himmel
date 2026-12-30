@@ -251,10 +251,24 @@ function zoomHead(grid, stage, cols, tickets, ui, go) {
   }
 }
 
+export function deskMessages(model, now = Date.parse(model.generatedAt)) {
+  const desks = (model.desks ?? []).filter((d) => d.queue?.count !== 0);
+  if (!desks.length) return [];
+  const list = make("ul", "w21-desks");
+  for (const { title, queue } of desks) {
+    const age = queue?.oldest == null ? null : Math.max(0, now - queue.oldest);
+    const warn = queue?.count > 20 || age > 30 * 60_000;
+    const oldest = age == null ? "not known" : `${Math.floor(age / 60_000)} min`;
+    const summary = queue ? `${queue.count} waiting · oldest ${oldest}` : "not known";
+    list.append(make("li", warn ? "w21-warn" : "", `${warn ? "⚠ " : ""}${title} · ${summary}`));
+  }
+  return [make("b", "", "Waiting messages"), list];
+}
+
 export function live(given, ui, go) {
   const model = withItems(given), { work } = given;
   const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
-  root.append(filters(given, ui, go, work), wrap);
+  root.append(...deskMessages(given), filters(given, ui, go, work), wrap);
   wrap.append(grid);
   const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done");
   const all = kept(model, ui).filter((t) => !stage || stageOf(t) === stage.id), mine = all.filter((t) => match(t, ui));
