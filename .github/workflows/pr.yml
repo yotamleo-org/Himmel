@@ -54,7 +54,7 @@ jobs:
         if: ${{ steps.scope.outputs.shell != 'none' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .bash32/bash
+          path: ${{ runner.temp }}/bash32/bash
           key: bash32-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('scripts/ci/check-bash32-parse.sh') }}
       - id: secret-scan__bash32-parse
         name: Every changed .sh parses under bash 3.2
@@ -62,13 +62,14 @@ jobs:
         timeout-minutes: 10
         env:
           SHELL_SCOPE: ${{ steps.scope.outputs.shell }}
+          KEPT: ${{ runner.temp }}/bash32
         run: |
-          bash32="$PWD/.bash32/bash"
+          bash32="$KEPT/bash"
           parser=(--bash "$bash32")
           if ! "$bash32" -c :; then
-            parser=(--build "$PWD/.bash32")
+            parser=(--build "$KEPT")
             tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
-            if [ -f "$tarball" ]; then mkdir -p .bash32 && cp "$tarball" .bash32/; fi
+            if [ -f "$tarball" ]; then mkdir -p "$KEPT" && cp "$tarball" "$KEPT/"; fi
           fi
           if [ "$SHELL_SCOPE" = files ]; then
             cd "$RUNNER_TEMP/scope/tree"
@@ -206,6 +207,61 @@ jobs:
         if: ${{ steps.scope.outputs.packages != 'false' }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 10
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !job.container.id }}
+        with:
+          node-version: '26.15.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !job.container.id }}
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: pinned shellcheck for shell-lint
+        if: ${{ !job.container.id }}
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
+          echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
+      - name: lints of the changed lines
+        run: |
+          git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
+          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
+          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
+          sc_ver="$(shellcheck --version)"
+          printf '%s\n' "$sc_ver" | grep -qxF "version: ${rev%.*}" || { echo "shellcheck on PATH is not the pinned $rev" >&2; exit 1; }
+          lint=scripts/ci/lint-changed.sh
+          if git cat-file -e "HEAD^1:$lint" 2>/dev/null; then
+            git show "HEAD^1:$lint" > "$RUNNER_TEMP/lint-changed.sh"
+            lint="$RUNNER_TEMP/lint-changed.sh"
+          fi
+          bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+
   pick:
     name: pick the tests
     runs-on: ubuntu-24.04
@@ -228,10 +284,10 @@ jobs:
         id: pick
         env:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
-          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" "$(wc -l < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ steps.pick.outputs.go_here }}
         with:
@@ -308,8 +364,9 @@ jobs:
         run: |
           picked="$RUNNER_TEMP/picked" red=""
           grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
+          if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
           if [ "$PART" != others ]; then
-            if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
+            bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
             bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
@@ -327,8 +384,8 @@ jobs:
                   fi
                 ) || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
-              *.mjs | *.js) node --test "$t" || red="$red $t" ;;
-              *.ts | *.tsx) bun test "./$t" || red="$red $t" ;;
+              *.mjs | *.js | *.ts | *.tsx)
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"

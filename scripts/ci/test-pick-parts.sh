@@ -32,6 +32,13 @@ parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
 is "a suite the runner does not know goes to a runner, which turns red" 'picked=["scripts/ci/test-that-is-nowhere.sh"] parts=["1/1"] go= go_here= '
 parts scripts/hooks/test-check-cr-before-push-precommit.sh
 is "a suite whose tool is missing where the pick is made still goes to a runner" 'picked=["scripts/hooks/test-check-cr-before-push-precommit.sh"] parts=["1/1"] go= go_here= '
+printf '# no durations\n' > "$fx/empty.tsv"
+CI_MAX_SHARDS=3 SUITE_DURATIONS="$fx/empty.tsv" parts scripts/ci/test-pick-tests.sh scripts/hooks/test-check-cr-before-push-precommit.sh
+is "without durations every part starts, whatever the machine of the pick lacks" 'picked=["scripts/ci/test-pick-tests.sh","scripts/hooks/test-check-cr-before-push-precommit.sh"] parts=["1/3","2/3","3/3"] go= go_here= '
+here_all() { printf '%s\n' "$@" > "$fx/shell"; ( cd "$repo" && bash "$here/pick-parts.sh" --all-run-here "$fx/shell" ) > /dev/null 2> "$fx/err"; }
+if here_all scripts/ci/test-pick-tests.sh scripts/ci/test-plan-shards.sh; then pass "a part starts when the runner runs every picked test"; else fail "a part refused tests that run: $(cat "$fx/err")"; fi
+if here_all scripts/ci/test-pick-tests.sh packaging/aur/test-pkgbuild.sh; then fail "a part hides a picked test the runner leaves out"; else pass "a part is red when the runner leaves out one of several"; fi
+if grep -q 'packaging/aur/test-pkgbuild.sh$' "$fx/err" && ! grep -q 'test-pick-tests' "$fx/err"; then pass "and names that one"; else fail "the wrong test is named: $(cat "$fx/err")"; fi
 long=()
 while IFS=$'\t' read -r suite seconds; do
     case "$suite" in '#'* | '') continue ;; esac
@@ -46,7 +53,7 @@ wf=$repo/.github/workflows/pr.yml
 job() { awk -v j="  $1:" '$0 == j { on = 1; print; next } on && /^  [a-z]/ { exit } on' "$wf"; }
 part=$(job part)
 # shellcheck disable=SC2016 # the workflow's own text
-if grep -qF -- '--only-list "$RUNNER_TEMP/shell" --shard "$PART"' <<< "$part" && grep -qF 'fromJSON(needs.pick.outputs.parts)' <<< "$part"; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts"; fi
+if grep -qF -- '--only-list "$RUNNER_TEMP/shell" --shard "$PART"' <<< "$part" && grep -qF -- '--all-run-here "$RUNNER_TEMP/shell"' <<< "$part" && grep -qF 'fromJSON(needs.pick.outputs.parts)' <<< "$part"; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]'; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi

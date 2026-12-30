@@ -40,7 +40,7 @@ start; g mv docs/old.md docs/moved.md; scope
 is "a moved file is read under its new name" "secrets=files shell=none packages=false "
 if [ "$(git -C "$fx/out$n/tree" ls-files)" = docs/moved.md ]; then pass "and only there"; else fail "a moved file is missing"; fi
 start; rm "$fx/r/scripts/a.sh"; ln -s gone.sh "$fx/r/scripts/a.sh"; scope
-is "a file that becomes a link counts as changed" "secrets=files shell=files packages=false "
+is "a script that becomes a link is parsed where its target is, in the whole tree" "secrets=files shell=all packages=false "
 if [ -L "$fx/out$n/tree/scripts/a.sh" ]; then pass "and stays a link"; else fail "the link was followed"; fi
 start; g rm -q scripts/gone.sh; scope
 is "a deletion alone leaves nothing to read" "secrets=none shell=none packages=false "

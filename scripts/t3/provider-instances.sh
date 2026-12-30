@@ -119,6 +119,11 @@ fi
 
 CODEX_PROFILE_ROOT="$HOME/.himmel/codex-profiles"
 CALLER_CODEX_HOME="${CODEX_HOME:-}"
+only_missing_skills() {
+    grep -q '; installed; missing expected skills: ' "$1" &&
+        ! grep -qvE '^(OK codex_[^ ]+|NOT OK codex_[^;]+; installed; missing expected skills: .*)$' "$1"
+}
+
 codex_thread_home() {
     local h r
     r="$(cd "$1" 2>/dev/null && pwd -P)"
@@ -363,7 +368,7 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>"$WORK/refreshed.err" || only_missing_skills "$WORK/refreshed"; }; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
             echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2

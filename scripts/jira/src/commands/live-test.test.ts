@@ -56,6 +56,12 @@ describe('jira live-test --json', () => {
     expect(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`)).toBe(fixture('live-test-marked-none.json'));
   });
 
+  it('--require refuses an unmarked session and passes a marked one', async () => {
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'none');
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
+  });
+
   it('--candidate HIMMEL reports the work-project problem', async () => {
     const out = JSON.parse(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--candidate', 'HIMMEL'));
     expect(out).toMatchObject({ test_project: null, problem: 'HIMMEL is a work project (JIRA_PROJECTS)' });
