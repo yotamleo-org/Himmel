@@ -42,7 +42,7 @@ function headerRights(add, id, root) {
     if (!head) continue;
     const lines = head[1].split(/\r?\n/);
     lines.forEach((line, i) => {
-      const key = /^(allowed-tools|hooks)\s*:/.exec(line)?.[1];
+      const key = /^(["']?)(allowed-tools|hooks)\1\s*:/.exec(line)?.[2];
       if (!key) return;
       let end = i + 1;
       while (end < lines.length && /^(\s|-|$)/.test(lines[end])) end++;
@@ -106,7 +106,7 @@ function claudeRights(registry, name, ctx) {
   for (const [id, on] of Object.entries(settings.enabledPlugins)) {
     if (!on) continue;
     if (!ctx.cache.has(id)) ctx.cache.set(id, pluginRights(id, ctx.plugins));
-    for (const r of ctx.cache.get(id)) has.add(r);
+    for (const r of ctx.cache.get(id)) (r.startsWith('hook ') ? hooks : has).add(r);
   }
   const servers = mcpServersForProfile(registry, name);
   if (servers === undefined) has.add("the user's own tool servers (no strict list)");

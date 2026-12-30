@@ -673,16 +673,34 @@ RETIRED_JQ='
 NEW="$(printf '%s' "$NEW" | jq "$RETIRED_JQ")" || die 2 "removing the old compaction sizes failed"
 
 # shellcheck disable=SC2016
-DROP_JQ='def written($h; $p):
+DROP_JQ='def config_written($h; $p):
     if $h == "antigravity" then (.config // {}) == {}
-    elif $h == "claudeAgent" then (.config // {}) | ((keys - ["launchArgs", "usageLimits"]) == []) and ((.launchArgs // "") as $a
+    elif $h == "claudeAgent" then (.config // {}) | ((keys - ["launchArgs", "usageLimits"]) == []) and (.usageLimits != true) and ((.launchArgs // "") as $a
         | (if $p == "operator" then "artifact-deny" else ($p | gsub("[.]"; "[.]")) end) as $f
         | $a | test("^--settings [^ ]*/[0-9a-f]{12}/" + $f + "[.]json( --mcp-config [^ ]*/mcp-[0-9a-f]{12}/" + $f + "[.]mcp[.]json --strict-mcp-config)?$"))
-    else false end;
-  [(.providerInstances // {}) | to_entries[] | .key as $id | ($id | rtrimstr("_relay")) as $base
-    | select($no | has($base)) | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
-    | {id: $id, own: (.value | type == "object" and .driver == $k.h and written($k.h; $k.p))}]'
-FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+    else (.config | type == "object" and keys == ["launchArgs"] and (.launchArgs | type == "string"
+        and test("^-c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027( -c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027)*$"))) end;
+  def env_written($h; $id; $base):
+    . == null or (type == "array" and all(.[]; . as $e | type == "object" and ((keys - ["name", "sensitive", "value"]) == []) and .sensitive != true
+      and (if .name == "HIMMEL_CONSOLE_LEG" then .value == (if $h == "antigravity" then "1" else "t3" end)
+        elif .name == "TMPDIR" then any(($root, $past[]); . as $r | $r != "" and any(($id, $base); $e.value == ($r + "/session.t3-" + .)))
+        elif $h != "claudeAgent" then false
+        elif .name == "CLAUDE_CODE_TMPDIR" then .value == "/tmp"
+        else any($caps[]; .name == $e.name and .value == $e.value) end)));
+  def name_written($h; $p; $id; $base):
+    (if $h == "claudeAgent" then "Claude" elif $h == "codex" then "Codex" else "Antigravity" end) as $H
+    | .displayName as $n
+    | $n == null or (($n | type) == "string"
+      and ((if $id == $base then $n elif ($n | endswith(" + chief relay")) then ($n | rtrimstr(" + chief relay")) else "" end) as $m
+        | $m == $base or $m == "\($H) (\($p))" or (($m | startswith("\($H) (\($p) — ")) and ($m | endswith(")")))));
+  ($only | split(" ") | map(select(. != ""))) as $asked
+  | [(.providerInstances // {}) | to_entries[] | .key as $id | ($id | rtrimstr("_relay")) as $base
+    | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
+    | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
+    | {id: $id, own: (.value | type == "object" and .driver == $k.h
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$BACKSTOPS" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
 KEPT=0
@@ -852,6 +870,11 @@ fi
 
 if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
+    if [ "$DROP" != '[]' ]; then
+        { OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
+            && printf '%s' "$OPENED" | jq -e --argjson drop "$DROP" '.instances as $o | ($o | type == "object") and ([$drop[] | select($o[.] != null)] == [])' >/dev/null 2>&1; } \
+            || die 2 "a thread was opened on a retired entry, or the threads cannot be read again; nothing written, re-run"
+    fi
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
     cp -p "$FILE" "$BAK" || die 2 "cannot write backup $BAK"

@@ -62,7 +62,7 @@ line does not lift that. Another named profile off the list passes with a `REASO
 
 An old thread on a retired entry (`"t3Entry": false` in the profile's registry) is moved
 to the replacement entry before it is woken: T3's refusal says "disabled for project" and
-names no replacement. After the move it starts from a summary of itself
+names no replacement. Moved after the entry is gone, it starts from a summary of itself
 ([`t3-provider-instances.md`](../../internals/t3-provider-instances.md), "Retired entries").
 
 ### A T3 worker's size: its provider compacts it

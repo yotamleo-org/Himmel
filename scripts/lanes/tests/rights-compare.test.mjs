@@ -75,6 +75,20 @@ test('a plugin hook and a skill header grant are wider', (t) => {
   assert.match(wider.join('\n'), /grant extra@m skills\/s\/SKILL\.md allowed-tools: Bash/);
 });
 
+test('a plugin hook the replacement loses is wider', (t) => {
+  const plugins = fixture(t, { extra: { 'hooks/hooks.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } } } });
+  const wider = run(registry({ enable: ['extra@m'] }), plugins);
+  assert.equal(wider.length, 1);
+  assert.match(wider[0], /^loses hook extra@m Stop /);
+});
+
+test('a skill header grant under a quoted key is wider', (t) => {
+  const plugins = fixture(t, { extra: { 'skills/s/SKILL.md': '---\nname: s\n"allowed-tools": Bash\n---\nbody\n' } });
+  const wider = run(registry({}, { enable: ['extra@m'] }), plugins);
+  assert.equal(wider.length, 1);
+  assert.match(wider[0], /^grant extra@m skills\/s\/SKILL\.md "allowed-tools": Bash/);
+});
+
 test('a lost deny rule and a lost worker mark are wider', (t) => {
   const reg = registry({ denyTools: ['CronCreate'] });
   assert.deepEqual(run(reg, fixture(t)), ['loses deny CronCreate']);

@@ -49,20 +49,27 @@ A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
 launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
 takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
 
-- The instance the script wrote for such a profile, and its `_relay` copy, is removed:
-  a Claude one whose config holds only the generated launch line and `usageLimits`, an
-  Antigravity one with no `config`. Anything else under that id is named and left alone.
-- An entry with a thread that is not settled is kept, whatever `--close-working-sessions`
-  says, and the threads are named (rc 5). When T3's state cannot be read, none is removed.
+- The instance the script wrote for such a profile, and its `_relay` copy, is removed,
+  and only while it is exactly what the script writes: enabled, its generated name, no
+  further key, no environment entry of your own, and a config holding only the generated
+  launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
+  `config`). Anything else under that id is named and left alone.
+- An entry with a thread that is neither settled nor archived is kept, whatever
+  `--close-working-sessions` says, and the threads are named (rc 5). When T3's state
+  cannot be read, none is removed. `--only` looks at the named entries. The threads are
+  read again just before the write; a thread opened meanwhile writes nothing (rc 2).
 - A thread on a removed entry can be read, but not sent to until it is moved to another
   entry, and T3 then says the instance is "disabled for project". Move it to the
   replacement first. It keeps its own session only if it was moved and sent a message
   while the old entry still existed; otherwise it starts from a text summary of itself.
 - Back: delete the flag and run the update.
 - `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
-  retired profile lacks: settings, tool servers, the worker mark, and the tool servers,
-  hooks and skill-header grants of every enabled plugin. `--before <registry>` also
-  holds each surviving profile to its older self.
+  retired Claude profile lacks: settings, tool servers, the worker mark, and the tool
+  servers, hooks and skill-header grants of every enabled plugin, and that it loses no
+  hook or deny rule. For Antigravity it compares tool-server settings and the guard scope
+  only. It reads each plugin's user-scope install, else the first. `--before <registry>`
+  also holds each surviving profile to its older self, with today's worker-mark list on
+  both sides.
 
 ## Display names
 

@@ -1921,6 +1921,65 @@ out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/setting
 expect_eq "Rt unreadable thread state removes nothing" "$(rt_has claudeAgent_worker-gcp)" true
 expect_ok "Rt unreadable thread state is said" grep -q 'cannot be told which threads are open' <<<"$out"
 
+rm -f "$RT/statev2.sqlite"
+jq -n '
+  def args($p): "--settings /x/0123456789ab/" + $p + ".json";
+  def cx($extra): "-c \u0027skills.config=[]\u0027 -c \u0027mcp_servers.x.command=\"x\"\u0027" + $extra;
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances:{
+    "codex_worker-impl":{driver:"codex",enabled:true,displayName:"Codex (worker-impl — Code builds)",config:{launchArgs:cx("")},environment:mark("t3")},
+    "codex_worker-bus":{driver:"codex",enabled:true,config:{launchArgs:cx(" -c model=mine")}},
+    "codex_worker-vm":{driver:"codex",enabled:true,config:{launchArgs:cx(""),homePath:"/x/home"}},
+    "antigravity_lane-impl":{driver:"antigravity",enabled:true,displayName:"Antigravity (lane-impl)",environment:mark("1")},
+    "antigravity_worker-vm":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp)",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-gcp_relay":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp) + chief relay",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,displayName:"my eval",config:{launchArgs:args("worker-eval")}},
+    "claudeAgent_worker-vm":{driver:"claudeAgent",enabled:false,config:{launchArgs:args("worker-vm")}},
+    "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}},
+    "claudeAgent_telegram":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("telegram")},environment:[{name:"GCLOUD",value:"x"}]}}}' > "$RT/settings.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt hand-changed entries do not fail the run" "$rc" 0
+for id in codex_worker-impl antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
+    expect_eq "Rt the generated entry $id is removed" "$(rt_has "$id")" false
+done
+for id in codex_worker-bus codex_worker-vm antigravity_worker-vm claudeAgent_worker-eval claudeAgent_worker-vm claudeAgent_worker-bus claudeAgent_telegram; do
+    expect_eq "Rt the hand-changed entry $id stays" "$(rt_has "$id")" true
+    expect_ok "Rt the hand-changed entry $id is named" grep -q "$id is not an entry this program wrote" <<<"$out"
+done
+
+rt_seed
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.commit()
+PY
+out="$(bash "$GEN" --apply --close-working-sessions --only claudeAgent_worker-gcp --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt --only is not failed by another entry's thread" "$rc" 0
+expect_eq "Rt --only removes the asked entry" "$(rt_has claudeAgent_worker-gcp)" false
+expect_eq "Rt --only leaves the other entry" "$(rt_has claudeAgent_worker-bus)" true
+
+rm -f "$RT/statev2.sqlite"
+rt_seed
+mkdir -p "$RT/shim"
+cat > "$RT/late.py" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-late', 'late', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\"}', NULL, NULL)")
+con.commit()
+PY
+printf '#!/bin/sh\npython3 -I "%s" "%s"\nexec "%s" "$@"\n' "$RT/late.py" "$RT/statev2.sqlite" "$(command -v diff)" > "$RT/shim/diff"
+chmod +x "$RT/shim/diff"
+out="$(PATH="$RT/shim:$PATH" bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt a thread opened during the run ends it with rc 2" "$rc" 2
+expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
+
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

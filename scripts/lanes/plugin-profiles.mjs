@@ -315,7 +315,7 @@ function validatePickerSpec(errors, name, spec) {
 function validateT3Entry(errors, name, spec, profiles) {
   if (spec.t3Entry !== undefined && typeof spec.t3Entry !== 'boolean') errors.push(`profile "${name}" t3Entry must be a boolean`);
   if (spec.replacedBy === undefined) return;
-  const to = Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
+  const to = typeof spec.replacedBy === 'string' && Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
   if (spec.t3Entry !== false) errors.push(`profile "${name}" replacedBy needs t3Entry false`);
   if (!to || to.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
 }
