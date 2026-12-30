@@ -122,7 +122,8 @@ fi
 write_note "$NOTE"
 env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$SB/absent.jsonl" >/dev/null 2>"$SB/err"
-if [ ! -e "$SB/marker" ] && grep -q 'no redacted copy' "$SB/err"; then
+rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && grep -q 'no redacted copy' "$SB/err"; then
     pass "no model call without a redacted transcript"
 else
     fail "the model ran without a redacted transcript"
