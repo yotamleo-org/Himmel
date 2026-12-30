@@ -380,7 +380,8 @@ def _ar_clone_spec(name, reg):
     pool = _pool_config()
     m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
     if m:
-        kind, max_env, clone_max, source = "ar", "HIMMEL_VM_AR_MAX", pool["max"], pool["source"]
+        kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+        source = pool["source"]
     else:
         m = _BVL_CLONE.fullmatch(name)
         kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
