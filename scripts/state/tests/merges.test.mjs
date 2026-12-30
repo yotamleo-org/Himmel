@@ -287,7 +287,13 @@ test('the feed backfills GitHub merges as unknown with one call, and a second ru
   assert.deepEqual(f.q('SELECT count(*) n FROM events'), events);
   f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-2', pr: '2', result: 'noop', stage: undefined, contract: 'yes' });
   f.ok('ingest', '--json');
-  assert.deepEqual(f.q('SELECT contract, remaining FROM merges WHERE number=2'), [{ contract: 'yes', remaining: null }]);
+  assert.deepEqual(f.q('SELECT sha, contract, remaining FROM merges WHERE number=2'), [{ sha: '2'.repeat(40), contract: 'yes', remaining: null }]);
+  const own = { ...row, repo: 'Acme/Primary', key: 'ACME-4', pr: '4', result: 'noop', stage: undefined, remaining_text: 'unknown: the parser is left' };
+  f.append(own);
+  f.ok('ingest', '--json');
+  f.append({ ...own, contract: 'yes' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT remaining FROM merges WHERE number=4'), [{ remaining: own.remaining_text }]);
   f.replay();
 });
 

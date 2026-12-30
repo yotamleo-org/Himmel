@@ -272,10 +272,10 @@ export const reducers = {
   'merge.recorded'(tx, { id, body: b }) {
     const repo = parseRepo(b.repo);
     if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
-    // The first record stays, except an 'unknown' one: a later record that does say takes its place.
+    // The first record stays, except GitHub's, which cannot say: the status log's takes its place. The merge commit stays.
     const inserted = tx.run(`INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?)
-      ON CONFLICT(repo,number,ticket) DO UPDATE SET slice=excluded.slice, sha=excluded.sha, contract=excluded.contract, remaining=excluded.remaining, event_id=excluded.event_id
-      WHERE merges.remaining LIKE 'unknown:%' AND ifnull(excluded.remaining,'') NOT LIKE 'unknown:%'`,
+      ON CONFLICT(repo,number,ticket) DO UPDATE SET slice=excluded.slice, contract=excluded.contract, remaining=excluded.remaining, event_id=excluded.event_id
+      WHERE (SELECT source FROM events WHERE id=merges.event_id)='github' AND (SELECT source FROM events WHERE id=excluded.event_id)<>'github'`,
       [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
     if (!inserted.changes || !b.slice) return;
     tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)

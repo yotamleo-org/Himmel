@@ -93,7 +93,7 @@ alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
 The same run records the pull requests GitHub reports as merged, with one call, from
 30 December 2026 22:08 (Europe/Berlin) on. A pull request that already has a record keeps it;
-only an `unknown:` record gives way to a later one from the status log that does say.
+only a record from GitHub gives way to a later one from the status log, and keeps its merge commit.
 GitHub does not say whether a merge completes its ticket, so such a record counts as not
 complete and its text begins with `unknown:`.
 The same run copies the work lists into the database's rows, which
