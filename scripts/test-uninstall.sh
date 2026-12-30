@@ -324,6 +324,10 @@ mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
 STUB_ARM="$TMP/stub-tmpreap-arm"
 mkdir -p "$STUB_ARM"
 if command -v getent >/dev/null 2>&1; then link_hermetic_tool getent "$STUB_ARM"; fi
+if [ "$(uname -s)" = Darwin ]; then
+    link_hermetic_tool df "$STUB_ARM"
+    link_hermetic_tool mount "$STUB_ARM"
+fi
 arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$STUB_ARM:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then

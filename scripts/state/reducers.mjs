@@ -18,7 +18,7 @@ const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'mal
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level', 'drift']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data', 'log']);
-const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'late']);
+const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred', 'late']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 export const DRIFT_REASONS = ['unrecorded', 'write-not-applied', 'first-seen'];
@@ -39,6 +39,8 @@ export const BODY_SPECS = {
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'pr.go_step': spec('number! head_sha! step! note'),
+  'merge.recorded': spec('repo! number! ticket! sha! contract! remaining slice repo_inferred'),
+  'slice.added': spec('ticket! slice! spec!'),
   'config.write': spec('path! file! action! sha_before sha_after added removed changed backup script late'),
   'config.drift': spec('path! file! reason! sha sha_recorded added removed changed'),
   'config.ack': spec('path! file! sha drift'),
@@ -253,7 +255,29 @@ function gapScopes(tx, b) {
 }
 
 
+export function parseRepo(s) {
+  if (typeof s !== 'string') return null;
+  const t = s.trim();
+  const m = t.match(/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/)
+    ?? t.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
 export const reducers = {
+  'slice.added'(tx, { id, body: b }) {
+    tx.run("INSERT INTO slices(ticket,slice,spec,state,event_id) VALUES (?,?,?,'open',?) ON CONFLICT(ticket,slice) DO NOTHING",
+      [b.ticket, b.slice, b.spec, id]);
+  },
+  'merge.recorded'(tx, { id, body: b }) {
+    const repo = parseRepo(b.repo);
+    if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
+    const inserted = tx.run('INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(repo,number,ticket) DO NOTHING',
+      [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
+    if (!inserted.changes || !b.slice) return;
+    tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)
+      ON CONFLICT(ticket,slice) DO UPDATE SET state='merged', repo=excluded.repo, pr=excluded.pr, event_id=excluded.event_id
+      WHERE slices.state != 'merged'`, [b.ticket, b.slice, repo, b.number, id]);
+  },
   'state.enable'(tx, row) {
     const b = row.body;
     setMeta(tx, 'enabled', '1');
@@ -392,9 +416,10 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
+    if (b.state !== undefined && b.type !== 'line' && b.type !== 'chieforder' && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines, the order of work and imported runs have an initial state');
     const data = { ...b.data };
-    const owner = b.type === 'line' ? data.owner : null;
-    if (b.type === 'line') delete data.owner;
+    const owner = b.type === 'line' || b.state !== undefined ? data.owner : null;
+    if (owner !== null) delete data.owner;
     tx.run('INSERT INTO rows(type,id,state,owner,level,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?,?)',
       [b.type, b.id, b.state ?? 'open', owner ?? null, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(data)), row.id]);
   },

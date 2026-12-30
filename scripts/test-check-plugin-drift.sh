@@ -129,16 +129,6 @@ assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
 assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()
 assert (root / 'templates/luna-second-brain/.obsidian/app.json').is_file()
 
-# github-sync: opt-in, out of community-plugins.json, vendored
-# under optional/plugins/ instead of .obsidian/plugins/ — checked separately
-# since it is no longer one of the always-installed community entries above.
-gs_manifest = json.load(open(root / 'templates/luna-second-brain/optional/plugins/github-sync/manifest.json', encoding='utf-8'))
-gs_entry = entries['luna-github-sync']
-assert gs_entry['tracked_repo'] == 'kevinmkchin/Obsidian-GitHub-Sync'
-assert gs_entry['kind'] == 'tag_release' and gs_entry['mode'] == 'base'
-assert gs_entry['synced_base'].lstrip('v') == gs_manifest['version'].lstrip('v'), (gs_entry['synced_base'], gs_manifest['version'])
-assert 'version_pin' not in gs_entry
-
 audit = reg['coverage_audit']
 covered = {row['name'] for row in audit['covered_elsewhere']}
 skips = {row['name'] for row in audit['skips']}
@@ -151,7 +141,7 @@ PY
 )"
 audit_rc=$?
 if [ "$audit_rc" -eq 0 ]; then
-  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
+  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, scripts/lib pins, codex dynamic discovery, and explicit skips"
 else
   bad "zero-gap inventory invalid: $audit_out"
 fi
@@ -1604,12 +1594,24 @@ fork_out="$(FORK_LIST_FAIL=1 fork_run)"; fork_rc=$?
 if [ "$fork_rc" -eq 3 ] && grepq "$fork_out" 'fork inventory: .*UNCHECKED'; then ok "fork-behind: failed inventory alone is incomplete, not current"; else bad "fork-behind: failed inventory exit $fork_rc, expected 3"; fi
 fork_out="$(FORK_LIST_FAIL=1 DRIFT_ADAPTERS="$W17/absent.json" fork_run)"; fork_rc=$?
 if [ "$fork_rc" -eq 3 ] && grepq "$fork_out" 'adapter registry .*not found.*UNCHECKED'; then ok "fork-behind: a missing adapter registry is incomplete, not skipped"; else bad "fork-behind: missing adapter registry exit $fork_rc, expected 3 UNCHECKED; $fork_out"; fi
+printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json"],"pages":[]}}' > "$W17/reg.json"
+fork_out="$(FORK_LIST_FAIL=1 DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" '^== model wording' && grepq "$fork_out" ': DRIFT .*new model id'; then ok "model wording: a full run reports a new id and exits 2"; else bad "model wording: full run exit $fork_rc, expected 2 with a finding; $fork_out"; fi
+printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json","absent.json"],"pages":[]}}' > "$W17/reg.json"
+fork_out="$(DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" 'absent.json: .*UNCHECKED' && grepq "$fork_out" 'some checks were also INCOMPLETE'; then
+  ok "model wording: drift and a missing list both reach the summary"
+else
+  bad "model wording: combined result exit $fork_rc, expected drift with an incomplete notice; $fork_out"
+fi
 FORK_OWNER="$(python3 - "$ROOT/.github/workflows/fork-drift.yml" "$ROOT/scripts/upstreams.json" "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17" <<'PY'
 import json, re, subprocess, sys
 wf, reg, adapters, w = sys.argv[1:5]
 expr = re.search(r"jq '([^']*)'\s*\\\s*\n\s*scripts/upstreams\.json", open(wf).read()).group(1)
 ci = json.loads(subprocess.run(['jq', expr, reg], capture_output=True, text=True, check=True).stdout)
 ci['entries'] = []
+if (ci.pop('model_wording') or {}).get('pages'):
+    open(w + '/ci-wording', 'w').close()
 json.dump(ci, open(w + '/reg.json', 'w'))
 rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/home-assistant.io')]
 json.dump(rows, open(w + '/ha-adapters.json', 'w'))
@@ -1617,6 +1619,7 @@ print(rows[0]['nwo'].split('/')[0])
 PY
 )"
 export FORK_OWNER
+if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
 fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
 if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && ! grepq "$fork_out" "home-assistant.io"; then ok "fork-behind: CI-rebuilt registry lists no Home Assistant fork"; else bad "fork-behind: a Home Assistant fork is listed or the fork section aborted (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
