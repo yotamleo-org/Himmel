@@ -382,6 +382,24 @@ test('an operator label, an Epic and a closed ticket are left alone', (t) => {
   assert.deepEqual(f.todo(), []);
 });
 
+test('a key later in the title, an unfinished rest and a marked-up part do not close a ticket', (t) => {
+  const f = tickets(t, Object.fromEntries([1, 2, 3].map((n) => [`ACME-${n}`, {}])));
+  f.merge(pr(11, 'docs: explain the workaround for [ACME-1]'), { ...pr(12, 'fix: [ACME-2] b'), body: 'Remaining: none of the pages has moved.' }, { ...pr(13, 'fix: [ACME-3] c'), body: 'This is part\nof **ACME-3**.' });
+  assert.deepEqual(f.writes(), [2, 3].map((n) => `status ACME-${n} --event sweep --repo acme/primary`));
+});
+
+test('a close whose answer was lost still gets its line, and the open list is read before the merged one', (t) => {
+  const f = tickets(t, { 'ACME-1': { refuse: 'transition' } });
+  const asks = path.join(path.dirname(f.cursor), 'asks'), gh = path.join(path.dirname(f.cursor), 'gh');
+  fs.writeFileSync(gh, fs.readFileSync(gh, 'utf8').replace('\n', `\necho "$*" >>'${asks}'\n`));
+  f.merge(pr(11, 'fix: [ACME-1] a'));
+  assert.deepEqual(fs.readFileSync(asks, 'utf8').match(/--state \w+/g), ['--state open', '--state merged']);
+  f.say({ 'ACME-1': { done: true } });
+  const before = f.writes().length;
+  f.merge();
+  assert.deepEqual(f.writes().slice(before), [done(1, 11)[1]]);
+});
+
 test('a ticket waits for its other open pull request, and the last merge decides', (t) => {
   const f = tickets(t, { 'ACME-1': {}, 'ACME-2': {} });
   f.open('feat: [ACME-1] second half', 'feat: [ACME-9] follows [ACME-2]');
