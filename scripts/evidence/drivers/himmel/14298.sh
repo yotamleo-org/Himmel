@@ -40,9 +40,14 @@ done
 mkdir -p "$work/tree/hooks/lib" "$work/tree/guardrails"
 cp "$root/scripts/hooks/block-lesson-enforcement-writes.sh" "$work/tree/hooks/" || fail "no lesson hook"
 cp "$root/scripts/hooks/lib/hook-jq.sh" "$work/tree/hooks/lib/" || fail "no jq helper"
-printf 'cat >/dev/null\nexit 7\n' >"$work/tree/guardrails/lesson-write-fence.sh"
-printf '%s' "$call" | HIMMEL_LESSON_LOOP=1 bash "$work/tree/hooks/block-lesson-enforcement-writes.sh" >/dev/null 2>&1
-rc=$?
+fence() {
+    printf 'cat >/dev/null\nexit %s\n' "$1" >"$work/tree/guardrails/lesson-write-fence.sh"
+    printf '%s' "$call" | HIMMEL_LESSON_LOOP=1 bash "$work/tree/hooks/block-lesson-enforcement-writes.sh" >/dev/null 2>&1
+    rc=$?
+}
+fence 0
+[ "$rc" -eq 0 ] || fail "lesson hook with a passing fence: exit $rc"
+fence 7
 [ "$rc" -eq 2 ] || fail "lesson hook with a fence ending 7: exit $rc"
 
 echo "EVIDENCE-CLAIM holds: 17 checks refuse by name, ordinary passes go through, the lesson hook answers 2"
