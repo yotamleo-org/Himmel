@@ -56,7 +56,8 @@ assert_eq "no archive registration after apply" 0 "$(grep -c '^  luna-archive:' 
 assert_eq "allow prefix is the adopter slug" 1 "$(grep -c '"handovers/acme/widget/specs/"' "$CFG")"
 assert_eq "drafts deny prefix" 1 "$(grep -c '"handovers/acme/widget/specs/drafts/"' "$CFG")"
 assert_eq "archive deny prefix" 1 "$(grep -c '"handovers/acme/widget/specs/archive/"' "$CFG")"
-assert_eq "no hardcoded owner/repo literal beyond the slug" 0 "$(grep -c 'yotamleo' "$CFG")"
+cfg_text="$(cat "$CFG")"
+assert_eq "no hardcoded owner/repo literal beyond the slug" 0 "$(grep -c 'yotamleo' <<<"${cfg_text//"$W"/}")"
 cp "$CFG" "$W/new.once"
 rc=0; hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1 || rc=$?
 assert_rc "a second apply rc 0" 0 "$rc"

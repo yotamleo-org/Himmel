@@ -493,6 +493,41 @@ assert_eq "S26b and nothing is pushed" "no" "$(fx_synced)"
 fx_sync
 assert_eq "S26c the stall alert fires on the second run" "$((before + 1))" "$(alert_count)"
 
+fx_commit_ahead() {
+  printf 'landed\n' >"$FV/landed.md"
+  touch "$FV/.single-writer"
+  git -C "$FV" add landed.md .single-writer
+  git -C "$FV" commit -q -m "landed elsewhere" --no-verify
+}
+
+mkfix s40
+git -C "$FV" branch -q -u origin/main
+fx_commit_ahead
+fx_sync
+assert_eq "S40 main ahead with a clean tree is pushed" "yes" "$(fx_synced)"
+
+mkfix s41
+git -C "$FV" branch -q -u origin/main
+fx_commit_ahead
+printf 'template edit\n' >"$FV/docs/guide.md"
+fx_sync
+assert_eq "S41 main ahead with only a changed template file is pushed" "yes" "$(fx_synced)"
+assert_eq "S41b the template file is not committed" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
+
+mkfix s42
+git -C "$FV" branch -q -u origin/main
+fx_sync
+assert_eq "S42 not ahead: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
+
+mkfix s43
+git -C "$FV" branch -q -u origin/main
+git -C "$FV" checkout -q -b side
+git -C "$FV" branch -q -u origin/main
+fx_commit_ahead
+fx_sync
+assert_eq "S43 another branch ahead with a clean tree: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
+assert_eq "S43b and the remote has not moved" "no" "$(fx_synced)"
+
 G="$TMP/gi"
 git init -q -b main "$G"
 cp "$HERE/../.gitignore" "$G/.gitignore"
