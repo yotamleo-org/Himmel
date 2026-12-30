@@ -11,16 +11,16 @@ const CLI = path.join(HERE, 'himmel-state.mjs');
 const PRIORITY = path.join(HERE, '../handover/chief-kit/priority.sh');
 const PLACES = ['front', 'behind', 'parked'];
 const USAGE = [
-  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <thread>] [--back <line id>] [--state <sentence>] [--runs <wait>]',
-  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
-  '       <thread> is a UUID or an mcp: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
-  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
-  '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
+  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <who> --why <words> [--tickets K,K] [--owner <thread>] [--back <line id>] [--state <sentence>] [--runs <wait>]',
+  '       node scripts/state/lines.mjs state <line id> <sentence> --by <who> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
+  '       <thread> is a UUID, an mcp: id or a thread: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
+  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <who> --owner <who>',
+  '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <who> --owner <default> | rollback <work-dir> --by <who>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
 const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role'];
 
-const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|mcp:[A-Za-z0-9._:%-]+)`;
+const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:mcp|thread):[A-Za-z0-9._:%-]+)`;
 const OWNER = new RegExp(`^${THREAD}$`);
 const WAIT = new RegExp(`^(?:now|merged:[A-Z][A-Z0-9]*-[0-9]+|ended:${THREAD}|word:\\S+)$`);
 
