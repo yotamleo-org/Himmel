@@ -742,6 +742,10 @@ test('a section of the needs that says there is nothing is empty, and the run sa
   const r = s.run();
   assert.deepEqual([r.status, open()], [0, 0], r.stderr);
   assert.match(r.stdout, /skipped in needs: 2 lines that say there is nothing/);
+  s.put('needs.md', NEEDS);
+  s.run();
+  s.put('needs.md', '# List\n\n## Now\nNone.\n');
+  assert.deepEqual([s.run().status, open()], [0, 0]);
 });
 
 test('a list of needs that lost its shape above Done keeps its rows, Windows line ends change nothing', () => {

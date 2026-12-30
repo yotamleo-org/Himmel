@@ -235,55 +235,79 @@ class Audit(unittest.TestCase):
         self.run_once()
         self.assertIn('New: 0; Closed: 0', self.report())
 
-    # A finding whose line moved is the same finding: no alert, no closure.
+    def scan(self, day, *findings, os_ids=()):
+        d = self.root / 'snyk'
+        d.mkdir(exist_ok=True)
+        results = [{'ruleId': 'javascript/reDOS', 'level': level, 'fingerprints': {'identity': name} if name else {},
+                    'locations': [{'physicalLocation': {'artifactLocation': {'uri': uri}, 'region': {'startLine': line}}}]}
+                   for name, uri, line, level in findings]
+        (d / f'2026-10-{day}.json').write_text(json.dumps({
+            'repo': 'example/project', 'code_status': 'ok', 'code': {'runs': [{'results': results}]},
+            'open_source': [{'path': 'package.json', 'vulnerabilities': [{'id': i, 'severity': 'high'} for i in os_ids]}]}))
+
+    def alerts(self):
+        p = self.root / 'notified'
+        return len(p.read_text().splitlines()) if p.exists() else 0
+
+    # A finding whose line moved is the same finding when its scanner says so: no alert, no closure.
     def test_moved_line(self):
-        self.export(rows=[('project', 'src/a.py', '9', 'CWE-79', 'high', 'open')])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
         self.run_once()
-        self.export(rows=[('project', 'src/a.py', '14', 'CWE-79', 'high', 'open')])
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
         self.run_once()
         self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
-        self.assertEqual(len((self.root / 'notified').read_text().splitlines()), 1)
-        self.export(rows=[('project', 'src/a.py', '15', 'CWE-79', 'high', 'open'),
-                          ('project', 'src/a.py', '40', 'CWE-79', 'high', 'open')])
+        self.assertEqual(self.alerts(), 1)
+        self.scan(12, ('id-1', 'src/a.js', 15, 'error'), ('id-2', 'src/a.js', 40, 'error'))
         self.run_once()
         self.assertIn('New: 1; Closed: 0; Moved: 1', self.report())
         self.assertIn('<code>40</code>', self.report())
-        self.assertEqual(len((self.root / 'notified').read_text().splitlines()), 2)
+        self.assertEqual(self.alerts(), 2)
+
+    # Another finding of the same rule in the same file is new, on another line, on the same line and without an id.
+    def test_not_a_moved_line(self):
+        self.scan(10, ('id-1', 'src/a.js', 9, 'error'))
+        self.run_once()
+        self.scan(11, ('id-2', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.scan(12, ('id-3', 'src/a.js', 14, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 0; Moved: 0', self.report())
+        self.scan(13, ('', 'src/a.js', 20, 'error'))
+        self.run_once()
+        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
+        self.assertEqual(self.alerts(), 4)
 
     # A moved row that became worse still alerts.
     def test_moved_line_promoted(self):
-        self.export(rows=[('project', 'src/a.py', '9', 'CWE-79', 'medium', 'open')])
+        self.scan(10, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.export(rows=[('project', 'src/a.py', '14', 'CWE-79', 'high', 'open')])
+        self.assertEqual(self.alerts(), 0)
+        self.scan(11, ('id-1', 'src/a.js', 14, 'error'))
         self.run_once()
-        self.assertEqual(len((self.root / 'notified').read_text().splitlines()), 1)
+        self.assertEqual(self.alerts(), 1)
 
-    # A finding on the triage list does not alert; the same id in another file does.
+    # A finding on the triage list does not alert; the same id in another file does, and so does one marked fixed that comes back.
     def test_triaged_code_finding(self):
-        d = self.root / 'snyk'
-        d.mkdir()
-        (self.root / 'triage.tsv').write_text('# note\nid-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\n')
-        self.env['SNYK_SCAN_TRIAGE'] = str(self.root / 'triage.tsv')
-
-        def scan(day, uri, line=5, name='id-1'):
-            place = {'artifactLocation': {'uri': uri}, 'region': {'startLine': line}}
-            result = {'ruleId': 'javascript/reDOS', 'level': 'error', 'fingerprints': {'identity': name},
-                      'locations': [{'physicalLocation': place}]}
-            (d / f'2026-10-{day}.json').write_text(json.dumps({
-                'repo': 'example/project', 'code_status': 'ok', 'open_source': [], 'code': {'runs': [{'results': [result]}]}}))
-        scan(29, 'src/a.js')
+        triage = self.root / 'triage.tsv'
+        triage.write_text('# note\nid-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\nid-2\tfixed\tjavascript/reDOS\tsrc/a.js\tgone\n')
+        self.env['SNYK_SCAN_TRIAGE'] = str(triage)
+        self.scan(10, ('id-1', 'src/a.js', 5, 'error'))
         self.assertIn('0 open rows, 1 already triaged', self.run_once())
-        self.assertFalse((self.root / 'notified').exists())
-        scan(30, 'src/b.js')
+        self.assertEqual(self.alerts(), 0)
+        self.scan(11, ('id-1', 'src/b.js', 5, 'error'))
         self.run_once()
-        self.assertTrue((self.root / 'notified').exists())
-        # In the place of a gone finding, another id is a new finding and the same id is a moved one.
-        scan(31, 'src/b.js', 9, 'id-2')
-        self.run_once()
-        self.assertIn('New: 1; Closed: 1; Moved: 0', self.report())
-        scan(31, 'src/b.js', 12, 'id-2')
-        self.run_once()
-        self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
+        self.assertEqual(self.alerts(), 1)
+        self.scan(12, ('id-1', 'src/a.js', 5, 'error'), ('id-2', 'src/a.js', 9, 'error'))
+        self.assertIn('1 open rows, 1 already triaged', self.run_once())
+        self.assertEqual(self.alerts(), 2)
+
+    # Without its triage list every finding counts, and the rest of the report is still read.
+    def test_triage_list_missing(self):
+        self.env['SNYK_SCAN_TRIAGE'] = str(self.root / 'none.tsv')
+        self.scan(10, ('id-1', 'src/a.js', 5, 'error'), os_ids=('GHSA-1',))
+        self.assertIn('the triage list cannot be read', self.run_once())
+        self.assertIn('New: 2; Closed: 0', self.report())
 
     # Reading Snyk's existing report must spend zero new tests, including quota skips.
     def test_snyk_report(self):

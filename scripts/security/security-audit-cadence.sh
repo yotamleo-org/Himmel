@@ -132,8 +132,11 @@ def github(kind):
         if kind == 'code-scanning':
             loc = item['most_recent_instance']['location']
             rule = item['rule']
-            result.append(row(loc['path'], loc.get('start_line'), rule['id'],
-                              rule.get('security_severity_level') or rule.get('severity')))
+            code = row(loc['path'], loc.get('start_line'), rule['id'],
+                       rule.get('security_severity_level') or rule.get('severity'))
+            if 'number' in item:
+                code['id'] = f"github-{item['number']}"
+            result.append(code)
         elif kind == 'dependabot':
             advisory = item['security_advisory']
             result.append(row(item['dependency']['manifest_path'], 0,
@@ -236,11 +239,15 @@ def coderabbit():
 for name, kind in [('github-code', 'code-scanning'), ('github-dependabot', 'dependabot'), ('github-secret', 'secret-scanning')]:
     collect(name, lambda kind=kind: github(kind))
 
-# The list of findings that were looked at; snyk-scan.sh reads and checks the same one.
+# The findings that were looked at; snyk-scan.sh reads and checks the same list. One marked fixed counts as open when it comes back.
 def triage():
     path = Path(os.environ.get('SNYK_SCAN_TRIAGE') or Path(script_dir) / 'snyk-code-triage.tsv')
-    rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
-    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4}
+    try:
+        rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
+    except (OSError, UnicodeDecodeError):
+        messages.append('WARN snyk-code: the triage list cannot be read, so every finding counts as open')
+        return set()
+    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] != 'fixed'}
 
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
@@ -288,9 +295,11 @@ def inventory(by_source):
         for finding in findings:
             identity = (finding['file'], finding['line'], finding['category'])
             if identity not in result:
-                result[identity] = dict(finding, sources=[])
+                result[identity] = dict(finding, sources=[], ids=set())
             merged = result[identity]
             merged['sources'].append(source)
+            if finding.get('id'):
+                merged['ids'].add(finding['id'])
             if RANK[finding['severity']] > RANK[merged['severity']]:
                 merged['severity'] = finding['severity']
     for finding in result.values():
@@ -299,22 +308,23 @@ def inventory(by_source):
 
 old, current = inventory(previous['sources']), inventory(sources)
 new, closed = current.keys() - old.keys(), old.keys() - current.keys()
-# Code above a finding moves its line: a new row takes the place of the nearest gone row of the same file and rule,
-# unless both carry a scanner's id and the ids differ.
+# Another finding in the same place, by its scanner's id, is new.
+new |= {k for k in current.keys() & old.keys() if old[k]['ids'] and current[k]['ids'] - old[k]['ids'] and set(old[k]['sources']) >= set(current[k]['sources'])}
+# Code above a finding moves its line: a new row with the scanner's id of a gone row of the same file and rule is that row.
 gone = {}
 for k in closed:
     gone.setdefault((k[0], k[2]), []).append(k)
 moved = {}
 for k in sorted(new):
     was = gone.get((k[0], k[2]), [])
-    fits = [o for o in was if len({current[k].get('id'), old[o].get('id')} - {None}) < 2]
+    fits = [o for o in was if current[k]['ids'] and current[k]['ids'] <= old[o]['ids']]
     if fits:
-        moved[k] = min(fits, key=lambda o: abs(o[1] - k[1]))
+        moved[k] = fits[0]
         was.remove(moved[k])
 new, closed = sorted(new - moved.keys()), sorted(closed - set(moved.values()))
 # An existing row promoted to High/Critical also deserves an alert.
 before = {k: old[k] for k in current.keys() & old.keys()} | {k: old[o] for k, o in moved.items()}
-escalated = [k for k, was in before.items() if RANK[current[k]['severity']] >= 3 and RANK[was['severity']] < RANK[current[k]['severity']]]
+escalated = [k for k, was in before.items() if k not in new and RANK[current[k]['severity']] >= 3 and RANK[was['severity']] < RANK[current[k]['severity']]]
 high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'
@@ -336,7 +346,7 @@ print('\n'.join(messages))
 print(f'security-audit: New: {len(new)}; Closed: {len(closed)}; report: {report}')
 alert = str(Path(script_dir).parent / 'luna/cadence-alert.sh')
 if high:
-    fingerprint = hashlib.sha256(json.dumps([(k, current[k]['severity']) for k in sorted(high)]).encode()).hexdigest()[:16]
+    fingerprint = hashlib.sha256(json.dumps([(k, current[k]['severity'], sorted(current[k]['ids'])) for k in sorted(high)]).encode()).hexdigest()[:16]
     env = dict(os.environ, CADENCE_ALERT_EXIT_ON_SEND_FAIL='1')
     subprocess.run(['bash', alert, 'fail', 'security-audit', f'{len(high)} new-high-critical-{fingerprint}',
                     str(report), 'new or escalated security findings', 'review the dated report'], env=env, check=True)

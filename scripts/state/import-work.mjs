@@ -77,17 +77,16 @@ function undone(text) {
   });
 }
 const NOTHING = /^[\s*_(-]*(?:none|nothing)(?: (?:now|right now|for now|at the moment|yet|today|open|new))?[\s.!)*_]*$/i;
-/** Everything is done: outside Done there are only headings, under the first one words that are no point, and under a later one a word for nothing. Gives the count of those words, or null. */
+/** Everything is done, by a Done section or by a word for nothing: outside Done there are only headings, under the first one words that are no point, and under a later one a word for nothing. Gives the count of those words, or null. */
 function allDone(text) {
   let heads = 0, words = 0;
-  if (!/^#+\s+done\b/im.test(text)) return null;
   for (const line of undone(text)) {
     if (/^#+\s/.test(line)) heads += 1;
     else if (!line.trim()) continue;
     else if (heads > 0 && NOTHING.test(line)) words += 1;
     else if (heads !== 1 || /^\s*(?:\d|[-*+•])/.test(line)) return null;
   }
-  return words;
+  return words || /^#+\s+done\b/im.test(text) ? words : null;
 }
 
 /** Every point of every section but Done, in its order: "1. **Title** rest", "8a. ..." or "**A. Title** rest". A line break of the text is kept as one BREAK. */
