@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154  # A && B || C is intentional in check()/contains(); run, check, SHA ... come from testlib-ready-check.sh
 # test-ready-check-short.sh: what the merge check still refuses, and what it no longer asks for.
-# Promise: a green pull request passes with a user summary and one RED to GREEN line; red, pending, moved, conflicting, unresolved, unruled, unplanned or unjudged ones are refused.
+# Promise: a green pull request passes with a user summary and one proof; red, pending, moved, conflicting, unresolved, unruled, unplanned or unjudged ones are refused.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
@@ -49,7 +49,14 @@ fresh; mkdir "$REPO/.git/cr-station.import.lock"; refused "an import of review r
 rmdir "$REPO/.git/cr-station.import.lock"
 fresh; STUB_CORE_ANSWERS="$KP-100|CORE $KP-100 scripts/x/run.sh"; refused "a core change without a signed plan" 23
 fresh; STUB_PR_BRANCH="codex/$kpl-100-thing"; refused "a Codex-built change without its judge" 22
-fresh; STUB_RED=""; refused "no RED to GREEN line" 13
+fresh; STUB_RED=""; refused "a change of code without a proof" 25
+fresh; STUB_RED='\n## Proof\nBefore: the page stayed empty. After: it lists both changes.\n'; passes "before and after under Proof"
+fresh; STUB_RED='\n## Proof\nThe update ran to its end without the removed step.\n'; passes "one sentence that names the check that fits"
+fresh; STUB_RED='\n## Proof\n<!-- before and after -->\n\n## More\nother text\n'; refused "a Proof part with nothing in it" 25
+fresh; STUB_RED='\nGREEN first, then RED\n'; refused "the two words the wrong way round" 25
+fresh; STUB_RED=""; STUB_FILES="docs/a.md"; passes "docs alone without a proof"
+fresh; STUB_RED=""; STUB_FILES="docs/a.md
+AGENTS.md"; refused "a rule text without a proof" 25
 fresh; STUB_SUMMARY=""; refused "no user summary" 24
 fresh; STUB_FILES="scripts/ci/ci-trust-paths.txt"; passes "a change to the trust list"
 contains "...and signing is told that it needs a judge" "$out" "TRUST-PATH: yes"
