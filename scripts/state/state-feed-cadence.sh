@@ -23,6 +23,7 @@ PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
+TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
@@ -114,6 +115,7 @@ cmd_run() {
     local work
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    timeout -k 5 120 node "$TREE_ROWS" sync --repo "$repo" --kept || echo "WARN state-feed: the branch rows were not brought up to date"
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }

@@ -75,6 +75,8 @@ export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" ST
 printf 'require("fs").appendFileSync(process.env.STUB_WORK_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_WORK_RC || 0));\n' >"$STUB/import-work.js"
 export STATE_FEED_IMPORT_WORK="$STUB/import-work.js" STUB_WORK_CALLS="$TMP/work.calls"
 printf 'require("fs").appendFileSync(process.env.STUB_RUNS_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_RUNS_RC || 0));\n' >"$STUB/import-runs.js"
+printf 'require("fs").appendFileSync(process.env.STUB_TREE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_TREE_RC || 0));\n' >"$STUB/tree-rows.js"
+export STATE_FEED_TREE_ROWS="$STUB/tree-rows.js" STUB_TREE_CALLS="$TMP/tree.calls"
 export STATE_FEED_IMPORT_RUNS="$STUB/import-runs.js" STUB_RUNS_CALLS="$TMP/runs.calls" STATE_FEED_RUNS_DIR=
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 
@@ -193,6 +195,9 @@ check "with the switch file the feed asks for the pending migration" '[ "$rc" = 
 STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
 rm -f "$STATE_FEED_MIGRATE_SWITCH"
+: >"$TMP/tree.calls"
+STUB_TREE_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/tree.out" 2>&1; rc=$?
+check "the feed brings the filled branch rows up to date and a failed pass only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/tree.calls")" = "sync --repo $TMP --kept" ] && grep -q "WARN state-feed: the branch rows" "$TMP/tree.out"'
 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 git init -q -b main "$TMP" || exit 1
