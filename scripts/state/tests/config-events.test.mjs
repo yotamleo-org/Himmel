@@ -806,6 +806,26 @@ test('CE41 a change told beside a lost key is not named again when the next chan
   assert.doesNotMatch(loss, /JIRA_EMAIL/);
 });
 
+test('CE42 a key lost beside a renamed one with the same value is one alert, and later changes do not name either again', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'AAA=1\nBBB=1\nJIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const next = (body) => {
+    const before = s.alerts().length;
+    fs.writeFileSync(s.conf, body);
+    for (let i = 0; i < 4; i++) ok(s.ca('watch'));
+    return s.alerts().slice(before);
+  };
+  const loss = next('CCC=1\nJIRA_EMAIL=a\n');
+  assert.equal(loss.length, 1, loss.join('\n'));
+  assert.match(loss[0], /lost keys: BBB \(renamed: AAA to CCC\)/);
+  const later = next('CCC=1\nDDD=2\nJIRA_EMAIL=a\n');
+  assert.equal(later.length, 1, later.join('\n'));
+  assert.match(later[0], /added: DDD/);
+  assert.doesNotMatch(later[0], /AAA|BBB|CCC/);
+});
+
 test('CE37 without a database a rename beside a lost key is said once, and the key stays lost', () => {
   const s = station({ enable: false });
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');

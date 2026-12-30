@@ -544,7 +544,8 @@ function knownBeside(live, snap, ps) {
     const digests = { ...is.digests };
     for (const k of to) delete digests[k];
     for (const k of owed) if (was.digests && k in was.digests) digests[k] = was.digests[k];
-    out[p.file] = { ...is, keys: [...is.keys.filter((k) => !to.includes(k)), ...owed], digests };
+    // in the order snapshot() has, or the next pass pairs equal values another way and finds a new loss
+    out[p.file] = { ...is, keys: [...is.keys.filter((k) => !to.includes(k)), ...owed].sort(), digests };
   }
   return out;
 }
@@ -777,8 +778,10 @@ function observed(snap, live) {
   const rows = Object.entries(live).map(([n, is]) => {
     const file = path.resolve(is.path), was = snap && snap[n] && path.resolve(snap[n].path) === file ? snap[n] : null;
     const d = was && was.digests ? diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))) : diff();
-    const owed = oldLosses.filter((p) => p.file === n).flatMap((p) => p.lost);
+    const said = oldLosses.filter((p) => p.file === n), names = said.flatMap((p) => p.renames || []);
+    const owed = [...said.flatMap((p) => p.lost), ...names.map((r) => r[0])];
     d.keys_removed = d.keys_removed.filter((k) => !owed.includes(k));
+    d.keys_added = d.keys_added.filter((k) => !names.some((r) => r[1] === k));
     return Object.assign({ path: file, file: n, sha: is.sha256, seen: was ? was.sha256 : null, loss: lost.has(file) }, eventNames(n, d));
   });
   for (const p of losses) if (!rows.some((r) => r.path === path.resolve(p.path))) rows.push({ path: path.resolve(p.path), file: p.file, sha: null, loss: true });
