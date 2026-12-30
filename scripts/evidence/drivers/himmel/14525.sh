@@ -19,7 +19,7 @@ jq --arg dir "$w/plugins/empty" '{plugins: ([.catalog[] | {key: ., value: [{scop
 compare() { node "$repo/scripts/lanes/rights-compare.mjs" --registry "$1" --plugins "$w/plugins" >"$w/out" 2>&1; }
 
 echo "1. the shipped registry"
-compare "$reg" || { cat "$w/out"; fail "the shipped folds do not pass"; }
+compare "$reg" || fail "the shipped folds do not pass"
 grep -qx 'OK worker-gcp -> worker-impl' "$w/out" || fail "worker-gcp was not compared with worker-impl"
 echo "  every fold: not wider;"
 
