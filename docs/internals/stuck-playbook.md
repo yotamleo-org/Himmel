@@ -506,9 +506,8 @@ trust changes.
 **The fix.** `headed-arm-worker.sh` writes `permissions.deny: ["EnterWorktree"]`
 into every profiled worker's generated `<name>.leg-settings.json` (all lanes,
 not the relay). The tool is then absent from the worker's tool list. A worker works
-in its worktree by `cd <worktree path>` from its launch directory. Writes into
-the primary stay fenced without the pin: `block-edit-on-main` and
-`block-write-into-main-checkout` resolve the target path, and
+in its worktree by `cd <worktree path>` from its launch directory. Without the
+pin, `block-edit-on-main` resolves the target path of a file edit and
 `check-worktree-isolation` checks the branch at commit time.
 
 **A worker launched before the fix that is already pinned:** `BLOCKED` to the

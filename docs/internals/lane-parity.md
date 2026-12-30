@@ -185,9 +185,9 @@ Notes on the cells:
   secret-read (through `block-read-secrets.sh`) AND an external-write (through
   `block-terminal-write-fence.sh`). `.codex/hooks.json` wires
   `block-edit-on-main.sh` on the Edit|Write matcher, which covers the PATCH
-  path. No hook list covers the TERMINAL path (a shell command that writes a file,
-  pushes, or hits the network) any more: `block-terminal-write-fence.sh` stays in
-  the repository, and no lane starts it.
+  path. No hook list refuses a shell command for writing a file, pushing or
+  using the network as such any more: `block-terminal-write-fence.sh` stays in
+  the repository, and no lane starts it. The other Bash checks still run.
 - **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
   PreToolUse hooks do NOT load under hermes, so `parity_guard.py` is the sole
   fence; both engines are exercised by

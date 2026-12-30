@@ -212,7 +212,6 @@ scripts/hooks/test-crlf-boundary.sh	39
 scripts/hooks/test-end-session-wiki.sh	51
 scripts/hooks/test-escape-class-corpus.sh	65
 scripts/hooks/test-fork-precommit-core.sh	76
-scripts/hooks/test-guard-bus-store.sh	20
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-implementor-dispatch.sh	276
 scripts/hooks/test-guard-pr-check-literal.sh	105

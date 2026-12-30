@@ -59,8 +59,7 @@ at the marketplace versions at HEAD).
 - **Paths behave.** The hook scripts resolve via
   `$CLAUDE_PROJECT_DIR/scripts/hooks/` in the session clone.
 - **Repo hooks fire too, and the cloud clone counts as a PRIMARY checkout.**
-  `block-edit-on-main` denies Edit/Write and `block-write-into-main-checkout`
-  denies `git checkout` there, even on a feature branch. A cloud session must
+  `block-edit-on-main` denies Edit/Write there, even on a feature branch. A cloud session must
   `git worktree add -b <type/slug> .claude/worktrees/<name> origin/main` and work
   inside it. This settles the open question in
   the state-repo proposal `specs/proposals/cloud-hooks-proposal.md`.

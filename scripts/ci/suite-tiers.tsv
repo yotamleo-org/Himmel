@@ -751,7 +751,6 @@ scripts/hooks/test-gen-changelog.sh	local	behaviour suite, 0 catches in the 400-
 scripts/hooks/test-gitattributes-no-driver.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-graphify-freshness-advisory.sh	pr	guard
 scripts/hooks/test-guard-agent-model.sh	pr	guard
-scripts/hooks/test-guard-bus-store.sh	pr	guard
 scripts/hooks/test-guard-chief-dispatch.sh	pr	guard
 scripts/hooks/test-guard-chief-foreground.sh	pr	guard
 scripts/hooks/test-guard-empty-expansion.sh	pr	guard

@@ -2,7 +2,7 @@
 # test-retask-doc-bus.sh — Greps the RETASK doc and
 # the glossary for the bus authority rules: hook delivery is the only bus
 # authority path, `data from` is data, `read` is data, the 1,500-byte rule,
-# succession mapping, the T1/T4/T6 residuals (same-uid, soft block), and the
+# succession mapping, the T1/T4/T6 residuals (same-uid, open store), and the
 # himmel-bus glossary entry. bash 3.2-safe.
 # Run: bash scripts/handover/test-retask-doc-bus.sh
 set -u
@@ -33,13 +33,14 @@ has "$DOC" 'data from' "retask doc: names the \`data from\` rule"
 has "$DOC" 'registered chief' "retask doc: \`from\` carries authority only for the registered chief"
 has "$DOC" 'MCP .read. tool[^.]*never a ruling|what it returns is data only' "retask doc: \`read\` output is data"
 has "$DOC" 'halt or narrowing, which is honored whatever' "retask doc: 1,500-byte rule exempts a halt or narrowing"
-has "$DOC" 'guard-bus-store\.sh. is wired' "retask doc: the store guard is wired as a soft block"
+has "$DOC" "session's own shell can reach the message store" "retask doc: no hook keeps a session's shell out of the store"
 lacks "$DOC" "pending \($KP-4818 T6\)" "retask doc: no stale pending-guard sentence"
 has "$DOC" '1,500[ -]byte' "retask doc: the 1,500-byte rule"
 has "$DOC" 'bus status' "retask doc: succession maps liveness to \`bus status\`"
 has "$DOC" 'recomputes the chain' "retask doc: same-uid residual"
 has "$DOC" 'worker-token\.sh current` first and fall back' "retask doc: the readers ask worker-token.sh current first and fall back only after it"
-has "$DOC" 'soft block' "retask doc: the guard is a soft block"
+has "$DOC" 'hash chain shows a direct write afterwards' "retask doc: a direct write is seen afterwards, not stopped"
+has "$DOC" 'bus message is therefore never an authority by itself' "retask doc: a bus message is never an authority by itself"
 has "$DOC" 'T1.*T4.*T6|T1, T4' "retask doc: T1/T4/T6 residuals named"
 has "$GLOSS" '\*\*himmel-bus\*\*' "glossary: himmel-bus entry"
 has "$GLOSS" 'himmel-bus[^|]*Telegram|Telegram[^|]*himmel-bus' "glossary: himmel-bus distinguished from the Telegram bridge"
