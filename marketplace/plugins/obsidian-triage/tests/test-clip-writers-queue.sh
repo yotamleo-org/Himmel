@@ -14,7 +14,7 @@ assert() {
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/clip-writers.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" XDG_STATE_HOME="$tmp/xdg" HARVEST_SCRAPE_DENY=all
+export HOME="$tmp/home" XDG_STATE_HOME="$tmp/xdg" HARVEST_SCRAPE_DENY=all IG_MEDIA_NO_SLEEP=1
 mkdir -p "$HOME"
 
 vault() {
