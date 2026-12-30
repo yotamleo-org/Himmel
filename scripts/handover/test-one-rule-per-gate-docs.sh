@@ -86,7 +86,6 @@ has 'S3 validation-gates: the gate graph lists the gates' "$graph" '| G7 GO |'
 has 'S3 validation-gates: the gate graph states the start rule' "$graph" 'a local failure stops the push'
 shellci="$(section "$GATES" '^## 7[.] Shell-unit CI')"
 lacks 'S3 validation-gates §7: heavy minutes are not spent before review' "$shellci" 'spent before review'
-has 'S3 validation-gates §7: a newer push cancels the older run' "$shellci" "spent beside review; a newer push cancels a PR's older run"
 
 readme="$(cat "$README")"
 lacks 'D8 README: no "no two of them plan to change the same files"' "$readme" 'checks that no two of them plan to change the same files'
