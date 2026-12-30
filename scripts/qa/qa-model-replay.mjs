@@ -260,13 +260,18 @@ function inputs(argv) {
 }
 
 function audit(argv) {
-  const o = parseFlags(argv, { value: ['bucket', 'registry'] });
+  const o = parseFlags(argv, { value: ['bucket', 'registry', 'repo'] });
   const bucket = o.bucket ? resolve(o.bucket) : handoverBucket();
   if (bucket === null || !existsSync(bucket)) fail('no state bucket: pass --bucket');
-  const r = auditBucket(loadRegistry(o.registry), bucket);
+  const registry = loadRegistry(o.registry);
+  const r = auditBucket(registry, bucket);
+  const repo = resolve(o.repo ?? REPO);
+  const head = commitOf(repo, 'HEAD');
+  const stale = registry.models.map((m) => [m.id, driftOf(m, repo, head)]).filter(([, moved]) => moved.length > 0);
+  for (const [id, moved] of stale) process.stdout.write(`stale ${id}: ${moved.join(' ')}\n`);
   for (const f of r.unregistered) process.stdout.write(`unregistered ${f}\n`);
   for (const f of r.missing) process.stdout.write(`missing ${f}\n`);
-  process.stdout.write(`qa-model-replay: ${r.found} model files, ${r.unregistered.length} unregistered, ${r.missing.length} missing\n`);
+  process.stdout.write(`qa-model-replay: ${r.found} model files, ${r.unregistered.length} unregistered, ${r.missing.length} missing, ${stale.length} stale\n`);
   return r.unregistered.length + r.missing.length > 0 ? 2 : 0;
 }
 

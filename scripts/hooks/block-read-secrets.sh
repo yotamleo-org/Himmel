@@ -245,8 +245,7 @@ _fp_plain_file() {
     local t="$1" b d nc=0 hit=0
     case "$t" in
         /*) ;;
-        '~'*|-*) return 1 ;;
-        *) case "$PWD" in /*) t="$PWD/$t" ;; *) return 1 ;; esac ;;
+        *) return 1 ;;
     esac
     case "$t" in
         *[\'\"\\]*|*/) return 1 ;;
@@ -260,10 +259,8 @@ _fp_plain_file() {
         c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
-        d=$d/ c=$c/
-        d=${d/\/.himmel\/state\/jira-mirror\///} c=${c/\/.himmel\/state\/jira-mirror\///}
-        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
-        case "$c" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$d/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c/" in *config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -276,6 +273,7 @@ _fp_plain_file() {
         *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
         *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
+        *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
     esac
     local g
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
@@ -390,12 +388,7 @@ g4_secret_path() {
         case "$c" in */config-audit|*/config-audit/backups|*/config-audit/backups/*|*/.himmel/secrets|*/.himmel/secrets/*) return 0 ;; esac
         case "$c" in */.himmel/peer-bridge|*/.himmel/peer-bridge/*|*/.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*) return 0 ;; esac
         case "$c" in */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*) return 0 ;; esac
-        _tolower_ascii "$c"
-        case "$_TOLOWER_OUT" in
-            */.ssh/*)
-                case "${_TOLOWER_OUT##*/}" in *.pub|known_hosts|known_hosts.old|config|authorized_keys) ;; *) return 0 ;; esac ;;
-        esac
-        floor_key_dir_path "$_TOLOWER_OUT" && return 0
+        _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
     fi
@@ -885,30 +878,6 @@ rs_ast_prove() {
     return 0
 }
 
-rs_fold_plain_files() {
-    local m run=0
-    local -a keep
-    [ -z "${CR_FLOOR_KEY_DIR:-}" ] || return 0
-    case "$raw" in
-        */*) case "${raw%/*}" in *'*'*|*'?'*|*'['*|*'{'*) return 0 ;; esac ;;
-    esac
-    keep=()
-    for m in "${g[@]}"; do
-        case "${m##*/}" in
-            -*|*[!a-zA-Z0-9._-]*) ;;
-            *.md|*.txt|*.log|*.jsonl)
-                if _fp_plain_file "$m"; then
-                    run=$((run + 1))
-                    [ "$run" -gt 4 ] || keep+=("$m")
-                    continue
-                fi ;;
-        esac
-        run=0
-        keep+=("$m")
-    done
-    g=("${keep[@]}")
-}
-
 rs_tokens() {
     local raw q='' tq c pre rest off=0 g glob=1 tqv
     RS_TOKS=()
@@ -952,7 +921,6 @@ rs_tokens() {
             # shellcheck disable=SC2206 # the glob is the point
             g=($raw)
             set -f
-            [ "${#g[@]}" -le 64 ] || rs_fold_plain_files
             RS_TOKS+=("${g[@]}")
         fi
     done
@@ -1509,10 +1477,10 @@ g4_scan() {
             if [ "$kflag" = 1 ]; then hit=1; note="sops decrypts a secret file"; fi ;;
         age|rage) if [ "$kflag" = 1 ]; then hit=1; note="$cmd -d decrypts a secret file"; fi ;;
         himmel-secrets)
-            case "$a1" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
+            case "$a1" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
         bash|sh|zsh|dash|ksh)
             if [ "${a1##*/}" = himmel-secrets ]; then
-                case "$a2" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
+                case "$a2" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
             fi ;;
     esac
     if [ "$xt" = 1 ]; then

@@ -6,7 +6,10 @@ const path = require('node:path');
 const { inClaudeSession } = require('./helpers');
 
 const MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_*', 'HIMMEL_CONSOLE_LEG', 'HIMMEL_RELEASE_MANAGER',
-  'HIMMEL_BRIDGE_SESSION', 'CODEX_THREAD_ID', 'CODEX_SANDBOX*', 'ANTIGRAVITY_AGENT', 'AGY_*', 'HERMES_*'];
+  'HIMMEL_BRIDGE_SESSION', 'CODEX_THREAD_ID', 'CODEX_SANDBOX*', 'ANTIGRAVITY_AGENT', 'AGY_*',
+  'HERMES_*',
+];
+const HERMES_INSTALL_ONLY = ['HERMES_HOME', 'HERMES_DIR'];
 const HARNESS_NAMES = ['claude', 'codex', 'agy', 'antigravity', 'gemini', 'hermes', 't3code'];
 const NODE_CLIS = [['@anthropic-ai/claude-code/cli', 'claude'], ['@openai/codex', 'codex']];
 const MAX_HOPS = 64;
@@ -16,7 +19,7 @@ function markerReasons(env) {
   const claude = (key) => key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_');
   const other = (key) => MARKERS.some((m) => (m.endsWith('*') ? key.startsWith(m.slice(0, -1)) : key === m));
   return Object.keys(env)
-    .filter((key) => (claude(key) ? inClaudeSession({ [key]: env[key] }) : other(key) && env[key]))
+    .filter((key) => (claude(key) ? inClaudeSession({ [key]: env[key] }) : !HERMES_INSTALL_ONLY.includes(key) && other(key) && env[key]))
     .map((key) => `env marker ${key}`);
 }
 

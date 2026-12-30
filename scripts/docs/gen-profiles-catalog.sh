@@ -92,6 +92,8 @@ for name, p in (launch.get("profiles") or {}).items():
     p = p or {}
     deny = list(p.get("disallowedTools", [])) + list(p.get("denyTools", []))
     tools = f"enable: {join(p.get('enable', []))}; deny: {join(deny)}"
+    if name == "graphify":
+        tools = "PreToolUse permits only mcp__t3-code__t3_submit_output"
     mcp = p.get("mcpServers") or []
     declares_mcp = p.get("mcpServers") is not None
     perm = "gate-allow" if p.get("gateAllow") else "default"

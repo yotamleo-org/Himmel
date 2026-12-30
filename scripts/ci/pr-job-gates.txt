@@ -113,6 +113,7 @@ plugin_version_bump ^(marketplace/plugins|plugins)/
 plugin_version_bump ^scripts/upstreams/
 plugin_version_bump ^marketplace/\.claude-plugin/marketplace\.json$
 plugin_version_bump ^scripts/(plugin-upstreams|upstreams)\.json$
+plugin_version_bump ^scripts/models/wording-sites\.json$
 
 deps_audit      (^|/)package(-lock)?\.json$
 deps_audit      (^|/)bun\.lock$

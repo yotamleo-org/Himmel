@@ -6,7 +6,7 @@
 # selector: names check-no-force-push.sh check-push-target.sh
 # selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
 # selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
-# selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh
+# selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh chief-budget.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3, git.
 set -uo pipefail
 
@@ -139,10 +139,10 @@ FACTS = [
      ["Three full rounds used already?", "critical findings or ones that show a flow broken today", "A fourth full round is refused",
       "A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round"],
      ["escape-class"]),
-    ("chief hands over at 45 %", "scripts/handover/chief/chief.sh",
-     ['fill_percent="${CHIEF_FILL_PERCENT:-45}"'],
-     ["Is the chief's context 45 % full?"],
-     []),
+    ("chief hands over on its turn or cache budget", "scripts/handover/chief-kit/chief-budget.sh",
+     ['TURN_BUDGET="$(num_env CHIEF_TURN_BUDGET 400)"'],
+     ["Is the chief's turn or cache budget spent?"],
+     ["context 45 % full"]),
     ("a red main warns a green change and does not refuse it", "scripts/handover/merge-on-green.sh",
      ['echo "MAIN-RED advisory:', "via=advisory"],
      ["Allow, with a warning", "does not stop a change whose own checks passed"],
@@ -224,7 +224,7 @@ C="$TMP/copy"
 copy_ok=1
 for f in $DATA_REL $PAGE_REL scripts/_new-worktree.sh scripts/handover/chief/chief.sh \
     scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh \
-    scripts/handover/chief-kit/headed-arm-worker.sh scripts/lib/usage-preflight.sh; do
+    scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/chief-kit/chief-budget.sh scripts/lib/usage-preflight.sh; do
   mkdir -p "$C/$(dirname "$f")" && cp "$ROOT/$f" "$C/$f" 2>/dev/null || copy_ok=0
 done
 mut() { python3 -I -c 'import sys; p,a,b=sys.argv[1:4]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }
@@ -248,9 +248,9 @@ moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s)
     if grep -qF "row merged comes after row ceiling" <<< "$r"; then ok "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3"; else bad "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3" "got: ${r:-nothing}"; fi
   fi
 
-  mut "$C/scripts/handover/chief/chief.sh" 'CHIEF_FILL_PERCENT:-45}' 'CHIEF_FILL_PERCENT:-60}'
+  mut "$C/scripts/handover/chief-kit/chief-budget.sh" 'CHIEF_TURN_BUDGET 400)' 'CHIEF_TURN_BUDGET 600)'
   r=$(check facts "$C")
-  if grep -qF "chief hands over at 45 %: scripts/handover/chief/chief.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a changed hand-over threshold fails case 4"; else bad "5c. CONTROL: a changed hand-over threshold fails case 4" "got: ${r:-nothing}"; fi
+  if grep -qF "chief hands over on its turn or cache budget: scripts/handover/chief-kit/chief-budget.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a changed hand-over threshold fails case 4"; else bad "5c. CONTROL: a changed hand-over threshold fails case 4" "got: ${r:-nothing}"; fi
 fi
 
 run_case "6. SOURCES: each new step and move cites a line that holds its text, or says why it has none" sources

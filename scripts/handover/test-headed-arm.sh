@@ -205,8 +205,8 @@ CHIEF_CONTEXT=standard CONSOLE_CONTEXT=1m run_headed_arm "$d1bo" "$REPO" "PROJ-9
 wait_record "$d1bo" || true
 rec1bo="$(cat "$d1bo/record" 2>/dev/null || true)"
 check "CONSOLE_CONTEXT=1m (retired): exit 0" "$rc1bo" "0"; : old-term-ok
-contains "CONSOLE_CONTEXT=1m (retired): autocompact stays 200000" "$rec1bo" "--autocompact 200000"; : old-term-ok
-not_contains "CONSOLE_CONTEXT=1m (retired): no autocompact auto" "$rec1bo" "--autocompact auto"; : old-term-ok
+contains "CONSOLE_CONTEXT=1m (retired): autocompact stays auto" "$rec1bo" "--autocompact auto"; : old-term-ok
+not_contains "CONSOLE_CONTEXT=1m (retired): no autocompact 200000" "$rec1bo" "--autocompact 200000"; : old-term-ok
 
 d1bx="$tmp/c1bx"; mk_stub "$d1bx" 1 alive "PROJ-9999bx-worker"
 rc1bx=0
@@ -226,7 +226,7 @@ contains "positional 1m without env: auto" "$outc1c" "--autocompact auto"
 outc1c=$(CHIEF_CONTEXT=standard run_headed_arm "$d1c" "$REPO" "PROJ-9999c-worker" "some/handover-doc.md" "$d1c/signal-never" "$PAST" claude-opus-5 standard 2>&1)
 check "positional standard: exit 0" "$?" "0"
 wait_record "$d1c" || true
-contains "positional standard: argv opts down" "$(cat "$d1c/record" 2>/dev/null || true)" "--autocompact 200000"
+contains "positional standard: argv opts down" "$(cat "$d1c/record" 2>/dev/null || true)" "--autocompact auto"
 
 sfx_run() {
   local d="$tmp/sfx-$1"; mk_stub "$d" 1 alive
@@ -299,90 +299,19 @@ for ambient in profile resolver both stale; do
   out="$(env -u CHIEF_CONTEXT "${ambient_env[@]}" KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
     bash "$SCRIPT" --dry-run PROJ-4094-chief some/doc.md /tmp/nosig 99999999999 "$tmp/ambient-$ambient.log" claude-sonnet-5 standard 2>&1)" || rc=$?
   check "ambient profile inputs ($ambient): direct standard arm succeeds" "$rc" "0"
-  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "--autocompact 200000"
+  contains "ambient profile inputs ($ambient): chief opt-down wins" "$out" "context=standard"
+  contains "ambient profile inputs ($ambient): no size of its own" "$out" "--autocompact auto"
   not_contains "ambient profile inputs ($ambient): no profile 1m ceiling" "$out" "--autocompact 600000"
 done
 
-cat > "$tmp/ab-1m-resolver.mjs" <<'EOF'
-process.stdout.write('{"contextMode":"1m","autocompact":1000000}\n');
-EOF
-ab_run() {
-  local mode="$1" ctx="$2" val="$3" tag="$4" prof="${5:-worker-impl}" model="${6:-claude-sonnet-5}" sonnet="${7:-}" opus="${8:-}" pidx
-  case "$mode" in
-    paired) pidx='export HEADED_ARM_CONTEXT_PID="$$"' ;;
-    stale)  pidx='export HEADED_ARM_CONTEXT_PID=1' ;;
-    *)      pidx=':' ;;
-  esac
-  env -u CHIEF_CONTEXT HEADED_ARM_CONTEXT_PROFILE="$prof" HEADED_ARM_WORKER_PROFILES="${AB_PROFILES:-$HERE/../lanes/plugin-profiles.mjs}" \
-    HEADED_ARM_AB_AUTOCOMPACT="$val" HEADED_ARM_SONNET_AUTOCOMPACT="$sonnet" HEADED_ARM_OPUS_AUTOCOMPACT="$opus" KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
-    bash -c "$pidx"'; exec bash "$@"' _ "$SCRIPT" --dry-run "PROJ-5193-$tag-worker" some/doc.md /tmp/nosig 99999999999 "$tmp/ab-$tag.log" "$model" "$ctx" 2>&1
-}
-rc=0; out="$(ab_run paired standard 400000 ok)" || rc=$?
-check "A/B arm (paired pid, standard, 400000): exit 0" "$rc" "0"
-contains "A/B arm (paired pid, standard, 400000): argv carries --autocompact 400000" "$out" "--autocompact 400000"
-rc=0; out="$(ab_run paired standard "" none worker-docs)" || rc=$?
-check "A/B arm control (paired, no marker, worker-docs): exit 0" "$rc" "0"
-contains "A/B arm control (paired, no marker, worker-docs): stays 200000" "$out" "--autocompact 200000"
-rc=0; out="$(ab_run paired standard "" implsonnet worker-impl claude-sonnet-5 850000)" || rc=$?
-check "Sonnet ceiling marker (paired, standard): exit 0" "$rc" "0"
-contains "Sonnet ceiling marker (paired, standard): argv carries --autocompact 850000" "$out" "--autocompact 850000"
-rc=0; out="$(ab_run paired standard "" implrewritten worker-impl sonnet 850000)" || rc=$?
-contains "Sonnet ceiling marker: honoured whatever the model string (the wrapper decided)" "$out" "--autocompact 850000"
-rc=0; out="$(ab_run paired standard "" implnomarker worker-impl claude-sonnet-5)" || rc=$?
-check "worker-impl on Sonnet, no marker: exit 0" "$rc" "0"
-contains "worker-impl on Sonnet, no marker: stays 200000 (no second resolution from MODEL)" "$out" "--autocompact 200000"
-not_contains "worker-impl on Sonnet, no marker: no 850000" "$out" "--autocompact 850000"
-rc=0; out="$(ab_run paired standard "" implopus worker-impl claude-opus-5-5)" || rc=$?
-check "worker-impl on Opus (paired, no marker): exit 0" "$rc" "0"
-contains "worker-impl on Opus, no marker: argv stays --autocompact 200000 (no second resolution from MODEL)" "$out" "--autocompact 200000"
-not_contains "worker-impl on Opus: no 850000" "$out" "--autocompact 850000"
-rc=0; out="$(ab_run stale standard "" stalesonnet worker-impl claude-sonnet-5 850000)" || rc=$?
-contains "Sonnet ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact 200000"
-not_contains "Sonnet ceiling marker (stale pid): no 850000" "$out" "--autocompact 850000"
-for bad in 850001 199999 400000.5 abc; do
-  rc=0; out="$(ab_run paired standard "" "badson$bad" worker-impl claude-sonnet-5 "$bad")" || rc=$?
-  check "Sonnet ceiling marker ($bad): refused exit 2" "$rc" "2"
-  not_contains "Sonnet ceiling marker ($bad): no launch argv" "$out" "--autocompact $bad"
+for model in claude-sonnet-5 claude-opus-5-5; do
+  rc=0
+  out="$(env -u CHIEF_CONTEXT HEADED_ARM_AB_AUTOCOMPACT=400000 HEADED_ARM_CONTEXT_PROFILE=worker-impl KONSOLE_CMD="$BASH" PGREP_CMD="$BASH" \
+    bash -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec bash "$@"' _ "$SCRIPT" --dry-run PROJ-5193-size-worker some/doc.md "$tmp/nosig" 99999999999 "$tmp/size-$model.log" "$model" standard 2>&1)" || rc=$?
+  check "an older size variable ($model): exit 0" "$rc" "0"
+  contains "an older size variable ($model): argv carries --autocompact auto" "$out" "--autocompact auto"
+  not_contains "an older size variable ($model): no 400000" "$out" "--autocompact 400000"
 done
-rc=0; out="$(AB_PROFILES="$tmp/ab-1m-resolver.mjs" ab_run paired 1m "" sonnet1m design claude-sonnet-5 850000)" || rc=$?
-check "Sonnet ceiling marker (1m context): refused exit 2" "$rc" "2"
-contains "Sonnet ceiling marker (1m context): refused by the marker's own check" "$out" "refusing HEADED_ARM_SONNET_AUTOCOMPACT=850000"
-rc=0; out="$(ab_run paired standard "" sonnetchief chief claude-sonnet-5 850000)" || rc=$?
-check "Sonnet ceiling marker (chief profile): refused exit 2" "$rc" "2"
-rc=0; out="$(ab_run paired standard "" opusok worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-check "Opus ceiling marker (paired, standard): exit 0" "$rc" "0"
-contains "Opus ceiling marker (paired, standard): argv carries --autocompact 850000" "$out" "--autocompact 850000"
-not_contains "Opus ceiling marker (paired, standard): no 1m suffix" "$out" "[1m]"
-rc=0; out="$(ab_run stale standard "" opusstale worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-contains "Opus ceiling marker (stale pid): ignored, stays 200000" "$out" "--autocompact 200000"
-not_contains "Opus ceiling marker (stale pid): no 850000" "$out" "--autocompact 850000"
-rc=0; out="$(ab_run none standard "" opusnone worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-contains "Opus ceiling marker (no pid pairing): stays 200000" "$out" "--autocompact 200000"
-for bad in 850001 199999 850000.5 abc; do
-  rc=0; out="$(ab_run paired standard "" "badopus$bad" worker-impl claude-opus-5-5 "" "$bad")" || rc=$?
-  check "Opus ceiling marker ($bad): refused exit 2" "$rc" "2"
-  not_contains "Opus ceiling marker ($bad): no launch argv" "$out" "--autocompact $bad"
-done
-rc=0; out="$(AB_PROFILES="$tmp/ab-1m-resolver.mjs" ab_run paired 1m "" opus1m design claude-opus-5-5 "" 850000)" || rc=$?
-check "Opus ceiling marker (1m context): refused exit 2" "$rc" "2"
-contains "Opus ceiling marker (1m context): refused by the marker's own check" "$out" "refusing HEADED_ARM_OPUS_AUTOCOMPACT=850000"
-rc=0; out="$(ab_run paired standard "" opuschief chief claude-opus-5-5 "" 850000)" || rc=$?
-check "Opus ceiling marker (chief profile): refused exit 2" "$rc" "2"
-rc=0; out="$(ab_run paired standard 400000 opusab worker-impl claude-opus-5-5 "" 850000)" || rc=$?
-check "Opus ceiling marker beside the A/B marker: refused exit 2" "$rc" "2"
-rc=0; out="$(ab_run paired standard "" opussonnet worker-impl claude-opus-5-5 850000 850000)" || rc=$?
-check "Opus ceiling marker beside the Sonnet marker: refused exit 2" "$rc" "2"
-rc=0; out="$(ab_run stale standard 400000 stale)" || rc=$?
-check "A/B arm (stale pid): ignored, exit 0" "$rc" "0"
-contains "A/B arm (stale pid): stays 200000" "$out" "--autocompact 200000"
-not_contains "A/B arm (stale pid): no 400000" "$out" "--autocompact 400000"
-rc=0; out="$(ab_run none standard 400000 nopid)" || rc=$?
-contains "A/B arm (no pid pairing): stays 200000" "$out" "--autocompact 200000"
-rc=0; out="$(ab_run paired 1m 400000 onem)" || rc=$?
-check "A/B arm (1m context): refused exit 2" "$rc" "2"
-rc=0; out="$(ab_run paired standard 300000 other)" || rc=$?
-check "A/B arm (value 300000): refused exit 2" "$rc" "2"
-not_contains "A/B arm (value 300000): no launch argv" "$out" "--autocompact 300000"
 
 d1d="$tmp/c1d"; mk_stub "$d1d" 1 alive "PROJ-9999d-worker"
 rc1d=0
@@ -447,8 +376,8 @@ d2b="$tmp/c2b"; mk_stub "$d2b" 1 alive "HIMMEL-leg2b"
 run_headed_arm "$d2b" "$REPO" "HIMMEL-leg2b" "doc2b.md" "$d2b/signal-never" "$PAST" "claude-opus-5" "standard" >/dev/null 2>&1
 wait_record "$d2b" || true
 rec2b="$(cat "$d2b/record" 2>/dev/null || true)"
-contains     "explicit standard context: passes autocompact 200000" "$rec2b" "--autocompact 200000"
-not_contains "explicit standard context: no autocompact auto"       "$rec2b" "--autocompact auto"
+contains     "explicit standard context: passes autocompact auto" "$rec2b" "--autocompact auto"
+not_contains "explicit standard context: no autocompact 200000"       "$rec2b" "--autocompact 200000"
 not_contains "explicit standard context: no [1m] suffix"            "$rec2b" "[1m]"
 log2b="$(cat "$d2b/log" 2>/dev/null || true)"
 contains "explicit standard context: log records context=standard" "$log2b" "context=standard"
@@ -1341,45 +1270,26 @@ check "36d3 flags: exit 0" "$rc36d3" "0"
 check "36d3 flags: the session sees none of HEADED_ARM_HEADLESS, _LAUNCH_RECORD, _WAKER" "$(cat "$d36d3/flags-env" 2>/dev/null || echo MISSING)" "UNSET|UNSET|UNSET"
 
 if command -v setsid >/dev/null 2>&1; then
-  for binding in paired stale; do
-    compact_fixture="$tmp/compact-$binding"
-    compact_name="PROJ-9999-compact-$binding"
-    mk_stub "$compact_fixture" 1 alive "$compact_name"
-    mkdir -m 700 "$compact_fixture/request"
-    mkdir "$compact_fixture/waker"
-    compact_doc="$compact_fixture/$compact_name.md"
-    touch "$compact_doc"
-    cat > "$compact_fixture/waker/stub" <<'WAKER_EOF'
+  waker_fixture="$tmp/waker-args"
+  waker_name="PROJ-9999-waker-args"
+  mk_stub "$waker_fixture" 1 alive "$waker_name"
+  mkdir "$waker_fixture/waker"
+  cat > "$waker_fixture/waker/stub" <<'WAKER_EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$@" "config=${CLAUDE_CONFIG_DIR:-}" > "$(dirname "$0")/record"
+printf '%s\n' "$@" > "$(dirname "$0")/record"
 WAKER_EOF
-    compact_rc=0
-    KONSOLE_CMD="$compact_fixture/konsole" PGREP_CMD="$compact_fixture/pgrep" \
-      HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$compact_fixture/proc" HEADED_ARM_LOCK_DIR="$compact_fixture/locks" \
-      HEADED_ARM_WAKER="$compact_fixture/waker/stub" HEADED_ARM_COMPACT_DIR="$compact_fixture/request" \
-      HEADED_ARM_LAUNCHER_ENV_LINES="CLAUDE_CONFIG_DIR=$compact_fixture/claude-config" \
-      HEADED_ARM_TEST_BINDING="$binding" bash -c '
-        HEADED_ARM_CONTEXT_PID=1
-        if [ "$HEADED_ARM_TEST_BINDING" = paired ]; then HEADED_ARM_CONTEXT_PID=$$; fi
-        export HEADED_ARM_CONTEXT_PID HEADED_ARM_CONTEXT_PROFILE=worker-impl
-        exec bash "$@"
-      ' bash "$SCRIPT" "$compact_name" "$compact_doc" "$compact_fixture/signal-never" "$PAST" "$compact_fixture/log" >/dev/null 2>&1 || compact_rc=$?
-    wait_record "$compact_fixture/waker" || true
-    check "checkpoint $binding: launcher exits 0" "$compact_rc" "0"
-    compact_argv="$(cat "$compact_fixture/waker/record")"
-    compact_pid="$(sed -n '8p' <<< "$compact_argv")"
-    check "checkpoint $binding: waker PID is numeric" "$(if [[ $compact_pid =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
-    check "checkpoint $binding: regular terminal arguments" "$(sed -n '1,8p' <<< "$compact_argv")" \
-      "$(printf '%s\n' --name "$compact_name" --service "org.kde.konsole-$compact_pid" --session /Sessions/1 --pid "$compact_pid")"
-    if [ "$binding" = paired ]; then
-      contains "checkpoint paired: sends private directory to waker" "$compact_argv" $'--compact-dir\n'"$compact_fixture/request"
-      contains "checkpoint paired: sends doc to waker" "$compact_argv" $'--compact-doc\n'"$compact_doc"
-      contains "checkpoint paired: sends worktree to waker" "$compact_argv" $'--compact-worktree\n'"$REPO"
-      contains "checkpoint paired: waker uses worker transcript root" "$compact_argv" "config=$compact_fixture/claude-config"
-    else
-      not_contains "checkpoint stale: no compact binding to waker" "$compact_argv" "--compact-dir"
-    fi
-  done
+  waker_rc=0
+  KONSOLE_CMD="$waker_fixture/konsole" PGREP_CMD="$waker_fixture/pgrep" \
+    HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$waker_fixture/proc" HEADED_ARM_LOCK_DIR="$waker_fixture/locks" \
+    HEADED_ARM_WAKER="$waker_fixture/waker/stub" \
+    bash "$SCRIPT" "$waker_name" "some/handover-doc.md" "$waker_fixture/signal-never" "$PAST" "$waker_fixture/log" >/dev/null 2>&1 || waker_rc=$?
+  wait_record "$waker_fixture/waker" || true
+  check "waker: launcher exits 0" "$waker_rc" "0"
+  waker_argv="$(cat "$waker_fixture/waker/record")"
+  waker_pid_arg="$(sed -n '8p' <<< "$waker_argv")"
+  check "waker: PID is numeric" "$(if [[ $waker_pid_arg =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
+  check "waker: terminal arguments and nothing else" "$waker_argv" \
+    "$(printf '%s\n' --name "$waker_name" --service "org.kde.konsole-$waker_pid_arg" --session /Sessions/1 --pid "$waker_pid_arg")"
 fi
 
 d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
@@ -2585,15 +2495,15 @@ not_contains "guard_control_worktree_passes: no refusal" "$goutc1" "refusing to 
 
 GSTALE="$tmp/guard-stale-wt"
 GOLDER="$(for r in refs/remotes/origin/main refs/heads/main HEAD; do git -C "$GWT" log -2 --format=%H "$r" -- .claude/settings.json 2>/dev/null && break; done | sed -n 2p)"
-if [ -n "$GOLDER" ] && git -C "$GWT" worktree add -q --detach "$GSTALE" "$GOLDER" >/dev/null 2>&1; then
-  trap 'git -C "$GWT" worktree remove --force "$GSTALE" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+gsaid=""
+if [ -n "$GOLDER" ] && gsaid="$({ git clone -q --shared --no-checkout "$GWT" "$GSTALE" && git -C "$GSTALE" checkout -q --detach "$GOLDER"; } 2>&1)"; then
   dgc2="$tmp/gc2"; mk_stub "$dgc2" 1 alive "PROJ-9026-gc2"
   goutc2="$(GREPO="$GSTALE" glaunch "$dgc2" PROJ-9026-gc2 X=1)"; grcc2=$?
   wait_record "$dgc2" || true
   check "guard_control_stale_worktree_passes: rc 0, konsole called" "$grcc2|$([ -s "$dgc2/record" ] && echo called || echo none)" "0|called"
   not_contains "guard_control_stale_worktree_passes: no WARN" "$goutc2" "WARN unguarded launch"
 else
-  check "guard_control_stale_worktree_passes: fixture worktree created" "no" "yes"
+  check "guard_control_stale_worktree_passes: fixture worktree created" "no, golder=${GOLDER:-none} $gsaid" "yes"
 fi
 
 dgo="$tmp/go"; mk_stub "$dgo" 1 alive "PROJ-9026-go"
@@ -2940,12 +2850,19 @@ wait_record "$d" || true
 check "cs7 the off switch under a consult launches" "$rc7" 0
 d="$tmp/cs7-shadow"; mk_stub "$d" 1 alive HIMMEL-cs7shadow; cs_fixture "$d"
 mkdir -p "$d/shadow"
-for _x in busctl timeout; do printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "$d/shadow" "$_x" > "$d/shadow/$_x"; chmod 755 "$d/shadow/$_x"; done
+for _x in busctl timeout; do
+  cat > "$d/shadow/$_x" <<EOF
+#!/bin/sh
+case "\$0:\$#:\$1" in */timeout:1:--version) [ -x /usr/bin/timeout ] || exit 1 ;; esac
+touch "$d/shadow/ran-$_x"
+EOF
+  chmod 755 "$d/shadow/$_x"
+done
 rc7=0
 env -u HEADED_ARM_CPUSLICE -u HEADED_ARM_BUSCTL -u HEADED_ARM_TIMEOUT HEADED_ARM_CGROUP_ROOT="$d/cg" PATH="$d/shadow:$PATH" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d/proc" HEADED_ARM_LOCK_DIR="$d/locks" \
   bash "$SCRIPT" HIMMEL-cs7shadow "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
 wait_record "$d" || true
-check "cs7 a PATH-shadowed busctl and timeout are never executed" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
+check "cs7 the launcher uses neither PATH-shadowed busctl nor timeout" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
 not_contains "cs7 a PATH-shadowed binary is never a command word in the launch argv" "$(cat "$d/record" 2>/dev/null)" " $d/shadow/"
 if [ -x /usr/bin/busctl ] && [ -x /usr/bin/timeout ]; then
   contains "cs7 the wrapper is started by the fixed bash, busctl and timeout, not a PATH lookup" "$(cat "$d/record" 2>/dev/null)" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh /usr/bin/busctl /usr/bin/timeout "

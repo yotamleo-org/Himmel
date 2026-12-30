@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a Codex lane that is stopped twice in a row ends its Codex process and closes its job entry.
 # verify: fix
-# mutate: scripts/codex/dispatch-codex-exec.sh::trap 'trap "" TERM INT HUP; exit 143' TERM
+# mutate: scripts/codex/dispatch-codex-exec.sh::proc_tree_terminate "$CODEX_CHILD_PID" 1 >&2
 set -uo pipefail
 # not-shown: A real Codex process (https://github.com/openai/codex is not run; a stub that only sleeps stands in), and second stops at free-running gaps from 0 to 2 milliseconds, which the launcher's suite sends. Here the launcher is held at the place where the second stop does harm.
 

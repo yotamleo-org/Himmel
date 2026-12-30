@@ -3007,6 +3007,8 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_run
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'at step: reading the results'; then pass 'FLW4 a red suite read from the earlier record is named as a result'; else fail "FLW4 rc=$rc out=$out"; fi
 flr_case selector-slow; flr_run
 if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
 flr_case selector-fail; flr_run
@@ -3876,10 +3878,11 @@ for fls_i in 1 2 3; do
     flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
     eval "fls_pid$fls_i=$flq_pid"
 done
-fls_ok=1
+fls_ok=1; fls_why=""
 for fls_i in 1 2 3; do
     fls_p="fls_pid$fls_i"
-    wait "${!fls_p}" || fls_ok=0
+    wait "${!fls_p}"; fls_rc=$?
+    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1 | tr '\n' '|')"; }
 done
 fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
 fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
@@ -3889,7 +3892,7 @@ fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
 if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
     pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
 else
-    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null)${fls_why:- out=$(cat "$FLH"/fls-?.out 2>/dev/null)}"
 fi
 if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
     pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
@@ -4393,6 +4396,9 @@ if _part a; then
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
 rs_root="$(himmel_tmp_root)" || rs_root=""
+# shellcheck source=scripts/lib/own-tree.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/own-tree.sh"
 rs_probe() {
     local label="$1" want="$2" rc v a="" b="" c=""
     shift 2
@@ -4407,7 +4413,9 @@ rs_probe() {
         esac
     done
     if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
-    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+    if [ "$want" -ne 0 ] && command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$a"; then
+        pass "--run scratch ($label): a red run's file tree stays"; rm -rf "$a"
+    elif [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
 }
 if [ -z "$rs_root" ]; then
     fail "--run scratch: no disk temp root on this host"
@@ -4436,6 +4444,8 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+mkf scripts/test-replace-env.sh '[ -z "${GIT_NO_REPLACE_OBJECTS+set}" ]'
+if ( cd "$FX" && bash "$IS" --run scripts/test-replace-env.sh >/dev/null 2>&1 ); then pass "14067 a suite that --run starts reads replacement objects as git does by default"; else fail "14067 --run handed GIT_NO_REPLACE_OBJECTS to the suite it started"; fi
 fi
 
 if _part b; then
@@ -4567,6 +4577,16 @@ px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
 px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
+
+rm -rf "$px_memo"
+px_old=$(git -C "$PX" rev-parse "${px_range#*..}:scripts/lib/r1.sh")
+px_new=$(printf 'true\n' | git -C "$PX" hash-object -w --stdin)
+git -C "$PX" replace "$px_old" "$px_new" || fail "14067 cannot set up the replacement object"
+px_under=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
+git -C "$PX" replace -d "$px_old" >/dev/null || fail "14067 cannot remove the replacement object"
+px_gone=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
+if grepq "$px_under" -Fx scripts/test-r1.sh; then pass "14067 a replacement object does not change the list"; else fail "14067 the list followed a replacement object: $px_under"; fi
+if grepq "$px_gone" -Fx scripts/test-r1.sh; then pass "14067 the list stands after the replacement object is removed"; else fail "14067 a list made under a replacement object was served later: $px_gone"; fi
 
 MT="$(fixture_mktemp_dir)" || exit 1
 (
