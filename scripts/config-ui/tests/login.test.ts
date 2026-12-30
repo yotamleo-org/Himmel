@@ -934,6 +934,38 @@ test("a token-less tab whose session began after it loaded gets a token on the F
   });
 });
 
+for (const writable of [true, false]) {
+  test.skipIf(!writable && process.getuid?.() === 0)(`Log out clears the launch token when the session file ${writable ? "can" : "cannot"} be saved`, async () => {
+    const s = boot({ noIdle: true }), b = browser(s.base);
+    await logIn(b, "", USER, s.password);
+    const fetchStub = b.fetchStub;
+    let feedStatus = 0;
+    b.fetchStub = async (url, init) => {
+      if (url !== "/api/feed?refresh=1") return fetchStub(url, init);
+      const response = await s.feed(init?.headers);
+      feedStatus = response.status;
+      return response;
+    };
+    await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
+      expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+      expect(p.top()).toContain('data-act="logout"');
+      const dir = dirname(s.sessionsFile);
+      if (!writable) chmodSync(dir, 0o500);
+      try {
+        p.fire("click", clickEvent("logout"));
+        await b.quiet();
+        expect(b.hasSession()).toBe(false);
+        expect(b.spy.tabStorage.size).toBe(0);
+        if (writable) expect(p.status()).toBe("");
+        else expect(p.status()).toContain("a restart may accept the old session");
+        p.fire("click", clickEvent("refresh-health"));
+        await until(() => feedStatus !== 0);
+        expect(feedStatus).toBe(401);
+      } finally { if (!writable) chmodSync(dir, 0o700); }
+    });
+  });
+}
+
 test("Log out drops the tab's kept token: a reload then holds none, and the Fleet click says to log in", async () => {
   const s = boot({ noIdle: true });
   const b = browser(s.base);

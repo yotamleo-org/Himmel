@@ -32,6 +32,7 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
+import { readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
@@ -98,6 +99,7 @@ const STATIC: Record<string, [string, string]> = {
   "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
+  "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
@@ -1135,6 +1137,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/step-times") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
+      }
+      if (path === "/api/judges" || path === "/api/judges/paper") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
+        if (path === "/api/judges") return json(redactOut(await readJudges(run)));
+        const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
+        return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

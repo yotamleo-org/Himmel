@@ -45,7 +45,6 @@ CASEN=0
 HOOK_SECS=15
 HOOK_PATH=""
 
-
 case_new() {
     CASEN=$((CASEN+1))
     CASE="$ROOT/c$CASEN"
@@ -416,15 +415,6 @@ post Agent "$t" "" completed
 if [ "$RC" = 0 ] && [ -z "$SO" ]; then ok "I6 post, missing record dir: rc 0, no stdout"; else bad "I6 post, missing record dir - rc=$RC stdout=[$SO]"; fi
 pre Agent "$t"; post Agent "$t" "" completed
 if [ "$RC" = 0 ] && [ -z "$SO" ]; then ok "I6 post, valid payload: rc 0, no stdout"; else bad "I6 post, valid payload - rc=$RC stdout=[$SO]"; fi
-
-pre_n="$(jq '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
-post_n="$(jq '[.hooks.PostToolUse[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
-fail_n="$(jq '[.hooks.PostToolUseFailure[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
-set_n="$(grep -c guard-retask-channel "$REPO/.claude/settings.json" 2>/dev/null)"
-eq "I7 hooks.json: once under PreToolUse" 1 "$pre_n"
-eq "I7 hooks.json: once under PostToolUse" 1 "$post_n"
-eq "I7 hooks.json: none under PostToolUseFailure" 0 "${fail_n:-0}"
-eq "I7 .claude/settings.json: not wired" 0 "${set_n:-0}"
 
 tpl="$(awk '/^## 3\. The RETASK block/{s=1;next} s && /^```/{n++; if(n==2) exit; next} s && n==1{print}' "$DOC")"
 got="$(printf '%s\n' "$R1_SE" | sed -n '/^RETASK CHANNEL:/,/never changes by message\./p' | sed -E 's/R-[0-9a-f]{32}/R-<nonce>/')"

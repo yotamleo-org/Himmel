@@ -5,11 +5,6 @@
 # scripts/ci/test-final-check-scans.sh lints the file.
 marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh	run	3
 scripts/api-lane/test-auto-callers.sh	run	3
-scripts/ci-orchestrator/tests/client.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/ci-orchestrator/tests/lease.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/ci-orchestrator/tests/ledger.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/ci-orchestrator/tests/scheduler.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/ci-orchestrator/tests/server.test.ts	long	-	not a shell suite: the check cannot run it
 scripts/ci/test-billed-optin.sh	long	44	over 5 seconds
 scripts/ci/test-check-doc-literals.sh	run	1
 scripts/ci/test-check-manifest-coverage.sh	long	11	over 5 seconds

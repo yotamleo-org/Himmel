@@ -311,11 +311,47 @@ printf '#!/bin/bash\nexit 2\n' > "$TMP/grepfail/grep"; chmod +x "$TMP/grepfail/g
 OUT=$(staged env STUB_FIND_ERR="find: '$STAGE/gone': No such file or directory" PATH="$TMP/grepfail:$STUBBIN:$PATH" bash "$SRUNNER" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'find exit 1'* ]] && [[ "$OUT" != *RAN* ]]; then ok 'a grep that failed does not excuse a find diagnostic'
 else bad "failed grep: rc=$RC $OUT"; fi
+mkdir -p "$TMP/peerstub"
+cat > "$TMP/peerstub/bwrap" <<'STUB'
+#!/bin/bash
+while [ "$#" -gt 2 ]; do
+    if [ "$1" = --ro-bind ] && [ "$2" = /dev/null ] && [[ "$3" == */race/swapped ]]; then
+        rm -f "$3" && mkfifo "$3" || exit 3
+        : > "$3"
+        echo PEER_SUPPLIED
+        exit 0
+    fi
+    shift
+done
+echo NO_MASK
+exit 3
+STUB
+chmod +x "$TMP/peerstub/bwrap"
+mkfifo "$RACE/swapped"
+OUT=$(staged env PATH="$TMP/peerstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
+rm -f "$RACE/swapped"
+if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ]; then ok 'a masked path that came back as a FIFO nobody opens is refused, not waited on'
+else bad "FIFO without a peer: rc=$RC $OUT"; fi
+mkdir -p "$TMP/stuckstub"
+printf '#!/bin/bash\nsleep 60 &\nwait\n' > "$TMP/stuckstub/bwrap"; chmod +x "$TMP/stuckstub/bwrap"
+stuck_start=$SECONDS
+OUT=$(staged env PATH="$TMP/stuckstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
+if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ] && (( SECONDS - stuck_start < 45 )); then ok 'a launch whose setup never finishes is ended with a reason, children included'
+else bad "stuck setup: rc=$RC $OUT"; fi
+OUT=$(staged env SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 30 bash "$SRUNNER" -- bash -c 'sleep 4; echo RAN' 2>&1); RC=$?
+if [ "$RC" = 0 ] && [ "$OUT" = RAN ]; then ok 'the setup bound does not end a command that runs longer than it'
+else bad "long command under the setup bound: rc=$RC $OUT"; fi
+OUT=$(staged bash "$SRUNNER" -- bash -c 'if { : >&3; } 2>/dev/null; then echo OPEN; else echo CLOSED; fi' 2>&1); RC=$?
+if [ "$RC" = 0 ] && [ "$OUT" = CLOSED ]; then ok 'the command gets no descriptor back to the setup marker'
+else bad "setup marker descriptor: rc=$RC $OUT"; fi
 churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
 done; }
-churn_reasoned_launch() { [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* || "$2" == "bwrap: Can't "*"$RACE/d:"* ]]; }
+churn_reasoned_launch() {
+    if [ "$1" = 125 ]; then [[ "$2" == 'sandbox-run: the sandbox was not set up within '*'s; refusing execution' ]]; return; fi
+    [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* || "$2" == "bwrap: Can't "*"$RACE/d:"* ]]
+}
 ci_line="bwrap: Can't bind mount /oldroot/dev/null on /newroot$RACE/d/p: Unable to find \"/newroot$RACE/d/p\" in mount table"
 if churn_reasoned_launch 1 "$ci_line"; then ok 'the bwrap mount-table wording CI logged counts as a reasoned churn launch'
 else bad "CI bwrap wording not accepted as a reasoned churn launch: $ci_line"; fi
