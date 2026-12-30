@@ -577,9 +577,15 @@ _view_root() {
 }
 
 _views_differ() {
-    local tok a r c
+    local tok a r c st
+    for r in "$LUNA_ROOT" "$HANDOVER_ROOT" "$HIMMEL_ROOT"; do
+        [ -n "$r" ] || continue
+        [ "$(_normalize "$(_guard_phi_canon "$r")")" = "$(_normalize "$r")" ] || return 0
+    done
     for tok in "$TOOL_CWD" "$@"; do
         case "$tok" in -*) continue ;; esac
+        st="${tok%\"}"; st="${st#\"}"; st="${st%\'}"; st="${st#\'}"; st="${st%\`}"; st="${st#\`}"
+        [ "$tok" = "$TOOL_CWD" ] || is_path_like "$st" || _exists_under_cwd "$st" || continue
         a="$(_abs "$tok")"
         r="$(_resolve "$a")" || return 0
         c="$(_resolve "$(_normalize "$a")")" || return 0
@@ -668,8 +674,8 @@ _under_any_list() {
         root="${root%/}"; root="${root%\\}"
         [ -n "$root" ] || continue
         if [ "${3:-}" = below ]; then
-            if _under_root "$root" "$p" || _under_root "$(_view_root "$root")" "$p"; then echo hit; return; fi
-        elif _under_root "$p" "$root" || _under_root "$p" "$(_view_root "$root")"; then echo hit; return; fi
+            if _under_root "$root" "$p" || _under_root "$(_guard_phi_canon "$root")" "$p"; then echo hit; return; fi
+        elif _under_root "$p" "$root" || _under_root "$p" "$(_guard_phi_canon "$root")"; then echo hit; return; fi
     done < "$listfile"
     echo miss
 }
