@@ -160,6 +160,8 @@ already use: `.salus` root markers and the
 (`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
 plus vault/state roots from env or config — never hardcoded absolute paths.
 The matrix defines *policy*; membership resolution stays with the guards.
+`graphify-fence.sh` judges a folder as written and as the filesystem resolves
+it, and every answer must allow.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
