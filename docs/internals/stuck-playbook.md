@@ -233,7 +233,7 @@ ahead. Exit 22 is retired.
    ordinary GO file (merge approval) (and a trust-reviewed GO on a trust path) is still required.
 3. **Your PR is unrelated:** it merges on the chief's GO. Report `MAIN-RED <job> <case> caused-by: #<pr>`
    (`caused-by: unknown` when no PR in the range can be named) to the
-   chief (or confirm one is open). Main stays "red" until the next cron sweep or a manual
+   chief (or confirm one is open). Main stays "red" until the next push run, cron sweep or a manual
    `gh workflow run ci.yml --ref main` completes green; the advisory merge queues one.
 4. **An unreadable commit list or failed log** only leaves a declaration unverified,
    so the merge goes ahead as an advisory.
@@ -738,11 +738,15 @@ edits, use absolute paths or a script file, never `cd &&` with a relative path.
 The guard chain before the command ended without a verdict: its shell was killed, crashed
 or ran out of time. The command did not run, and no guard refused it.
 
-**What to do:** send the same command once more, then tell the chief. Another guard stops
-the third try. In Codex, refused again means that the updated plugin waits for approval: a
+**What to do:** send the same command once more, then tell the chief. In Codex, refused again means that the updated plugin waits for approval: a
 person opens `/hooks` and approves. The thread then goes on; restart it only if it is still refused.
-In Claude Code, start a new session. `node was not found` needs a person in a normal terminal;
-the message holds the check command.
+In Claude Code, start a new session.
+
+A refusal that begins with `himmel:` comes from the launcher, not from a guard. `Node was not
+found`: wait a minute if Node is being updated; else a person installs or repairs Node in a
+terminal. `A file of himmel is missing or can't be read`: a person restores the file it names.
+`The checks ended without an answer`: try once more, then tell the chief; a person runs
+`node --version` in a terminal.
 
 ## Symptom: `wrap-subtree-check.sh` prints `WITHHELD:` although every task is stopped
 

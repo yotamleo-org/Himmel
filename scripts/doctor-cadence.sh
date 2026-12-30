@@ -166,12 +166,17 @@ worktree_maintenance() {
     [[ "$budget" =~ ^[0-9]+$ ]] || budget=240
     budget=$((10#$budget))
     : > "$log" || return 0
-    [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
+    bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" prune-allowed 2>> "$log" || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
     [ -f "$wt" ] || { printf '%s skipped: no worktree.sh at the primary checkout\n' "$(date +%FT%T)" >> "$log"; return 0; }
     tmo="$(command -v timeout || command -v gtimeout || true)"
     out="$(cd "$root" && ${tmo:+"$tmo" -k 5 "$((budget + 60))"} bash "$wt" prune --apply --time-budget "$budget" </dev/null 9>&- 2>&1)" || rc=$?
     printf '%s worktree.sh prune rc %s\n%s\n' "$(date +%FT%T)" "$rc" "$(printf '%s\n' "$out" | tail -n 40)" >> "$log"
     return 0
+}
+
+daily_audit() {
+    [ -f "$1/scripts/audits/nightly.py" ] || return 0
+    nice -n 19 python3 "$1/scripts/audits/nightly.py" --run </dev/null 9>&- || echo "doctor-cadence: daily audit needs attention" >&2
 }
 
 cmd_run() (
@@ -191,6 +196,7 @@ cmd_run() (
     fi
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
+    trap 'daily_audit "$root"' EXIT
     holds_maintenance "$root"
     worktree_maintenance "$root"
     [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true
@@ -350,6 +356,7 @@ status_log() {
 cmd_status() {
     local m stamp="" entry n_entries dup=""
     cron_read || return 1
+    CRON_TAB="$(printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' || true)"
     entry="$(cron_entry | head -1)"
     if [ -n "$entry" ]; then
         n_entries="$(cron_entry | grep -c . || true)"

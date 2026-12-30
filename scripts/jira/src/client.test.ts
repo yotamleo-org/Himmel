@@ -10,6 +10,7 @@ import { Command } from 'commander';
 import { uploadAttachment, uploadMultipart, downloadTo, normalizeEnv, baseUrl, loadEnvFile, request, requestAt, agileRequest, confluenceV2, requestDeadlineMs, fixVersionLockDir, FIX_VERSION_LOCK_WAIT_MS, myself, fleetAssignees } from './client.js';
 import { registerMove } from './commands/move.js';
 import { readVersionWrites } from './release/version-writes.js';
+import { markOf } from './release/process-mark.js';
 import { sameJiraBase, stationJiraBaseUrl } from './env-file.js';
 
 const TENANT = 'https://fixture.atlassian.net';
@@ -284,6 +285,19 @@ describe('loadEnvFile', () => {
     expect(process.env.JIRA_BASE_URL).toBe('https://from-config.atlassian.net');
     expect(process.env.JIRA_EMAIL).toBe('dummy@example.invalid');
     expect(process.env.JIRA_PROJECT_KEY).toBe('DUMMY');
+  });
+
+  it('reads the account of the station profile before the one in himmel.conf', () => {
+    vi.stubEnv('JIRA_EMAIL', '');
+    const conf = join(dir, '.himmel');
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'profiles'), { recursive: true });
+    writeFileSync(join(repo, 'himmel.conf'), 'JIRA_EMAIL=base@example.invalid\n');
+    writeFileSync(join(repo, 'profiles', 'x.conf'), 'JIRA_EMAIL=profile@example.invalid\n');
+    symlinkSync(join(repo, 'himmel.conf'), join(conf, 'himmel.conf'));
+    writeFileSync(join(conf, 'himmel.conf.local'), 'HIMMEL_PROFILE=x\n');
+    loadEnvFile(file);
+    expect(process.env.JIRA_EMAIL).toBe('profile@example.invalid');
   });
 
   it('reads FLEET_ASSIGNEES from himmel.conf as a list of account ids', () => {
@@ -1222,10 +1236,13 @@ describe('one CLI writer per key: the Fix Version lock', () => {
     expect(t.set).toEqual(['next', 'current']);
   });
 
-  it('a lock held past 10 seconds refuses the write before its GET', async () => {
+  it.each([
+    ['without a holder mark', ''],
+    ['that names its holder', JSON.stringify(markOf(process.pid))],
+  ])('a lock %s held past 10 seconds refuses the write before its GET', async (_, held) => {
     const t = gated(['v1.1.3']);
     mkdirSync(fixVersionLockDir('ACME-9'), { recursive: true });
-    writeFileSync(join(fixVersionLockDir('ACME-9'), '.lock'), '');
+    writeFileSync(join(fixVersionLockDir('ACME-9'), '.lock'), held);
     const started = Date.now();
     let clock = started;
     const now = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));

@@ -74,6 +74,12 @@ A chief is a session that leads others: it hands out work and merges it. You sta
 The `worker-…` profiles for Claude have no tools for asking you questions or for scheduling jobs, because
 nobody sits in front of them.
 
+Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
+`worker-eval`, `worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
+`worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`
+profile, Antigravity's three `design-…` add-ons and the add-on profiles generated for Codex have no entry
+either. In a terminal every Claude profile works as before.
+
 ### Used by Himmel itself
 
 You don't need to choose these. They are listed so that you know a name when you see it.
@@ -86,7 +92,7 @@ You don't need to choose these. They are listed so that you know a name when you
 | `readiness` | A locked-down check with two tools | Claude |
 | `telegram` | The session that answers on Telegram | Claude |
 | `maintainer-hooks` | Work on Himmel's own guard files. Only you or a chief can start it | Claude |
-| `operator` | A normal Claude session without profile settings, as an entry in T3 Code | Claude |
+| `operator` | A normal Claude session without profile settings. In T3 Code that is the built-in Claude entry | Claude |
 | `worker-bus` | For the message bus between sessions, not needed for normal work | Claude, Antigravity |
 | `chief-relay`, `t3-relay` | For the message bus between sessions, not needed for normal work | Claude |
 
@@ -136,7 +142,9 @@ nothing was missing. `waiting` means that a changed profile has a working sessio
 T3 Code can't be read; the table gives the reason. The next update tries again, or run step 3 again when the
 session has ended. The command printed there applies the rest at once and closes those sessions.
 
-After that, each Codex profile needs its own sign-in, in T3 Code's provider settings.
+New Codex roles share the sign-in of plain Codex. Signing out of one signs out all roles that share that home.
+If those roles ask for a sign-in at once, sign in to plain Codex once.
+Older entries that still have their own Codex home keep their separate sign-in.
 If step 1 printed `NOLOGIN`, sign in to the plain Antigravity entry and run step 1 again.
 
 If you have limited which entries agents may start (`t3.instance_narrow` in `~/.himmel/config.json`), add
@@ -144,24 +152,23 @@ the ids that step 3 prints, for example `claudeAgent_design`. Without such a lis
 
 ## Change a profile
 
-You can change only how long a Claude session may get, and what it does then: shorten its history (compacting)
-or hand its work to a new session. Plugins, tool servers and the tools taken away can't be changed on your computer. Codex and Antigravity profiles can't be changed there at all.
+On your computer you can change only a profile's context mode, `standard` or `1m`. Plugins, tool servers and the
+tools taken away can't be changed. Codex and Antigravity profiles can't be changed there at all.
 
-Put the change into `~/.himmel/plugin-profiles.local.json`. This lowers the limit for workers
-on Claude Opus 5.6 from 400,000 to 300,000 tokens. A worker saves its work at 70 percent of the limit:
+Himmel sets no size at which a session shortens its history (compacting) or stops: each model does that where its
+provider says. A size that an older version let you put into this file is ignored, with a warning.
+
+Put the change into `~/.himmel/plugin-profiles.local.json`:
 
 ```json
-{ "profiles": { "worker-impl": { "opusAutocompact": 300000 } } }
+{ "profiles": { "worker-impl": { "contextMode": "1m" } } }
 ```
 
 It counts for workers that a chief starts in a terminal. It doesn't change a session you start
 yourself with the command above.
 
-The same file can hold `t3RoleLimits`: the sizes at which a chief is told that a worker's thread in T3 Code
-has grown too long. The chief then usually moves the work to a new thread. Those limits exist for Codex and Antigravity threads too.
-
-Himmel refuses the file when it has a mistake: an unknown profile, another field, or a number out of
-range. Workers that a chief starts in a terminal then don't start until the file is right. Sessions that you
+Himmel refuses the file when it has a mistake: an unknown profile, another field, or another value.
+Workers that a chief starts in a terminal then don't start until the file is right. Sessions that you
 start with the command above or in T3 Code start all the same.
 
 Check it from the Himmel folder. A correct file gives `plugin-profiles: registry valid`; otherwise the

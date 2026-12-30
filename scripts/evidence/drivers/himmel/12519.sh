@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
-# mutate: scripts/himmel-update.sh::_update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
+# evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project and the linked-worktree entry. Codex refreshes its cache and removes a retired config-only plugin.
+# verify: feature
+# mutate: scripts/himmel-update.sh::[ "$mode" = "check" ] || set -- "$@" --apply
 # not-shown: live CLI behavior, test-VM provisioning and macOS
 set -uo pipefail
 
@@ -12,16 +13,24 @@ unset CLAUDE_USER_SETTINGS
 repo="$w/repo"
 mkdir -p "$HOME" "$repo/scripts/codex" "$repo/marketplace/.claude-plugin" "$repo/marketplace/plugins/sample/.claude-plugin" || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" || exit 2
+mkdir -p "$repo/scripts/setup" && cp scripts/setup/dedupe-plugin-installs.sh "$repo/scripts/setup/" || exit 2
 ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
 cp scripts/codex/{install-himmel-codex.sh,himmel-plugin-set.conf} "$repo/scripts/codex/" || exit 2
+mkdir -p "$repo/scripts/machine-setup" && cp scripts/machine-setup/codex-floor-advisory.sh "$repo/scripts/machine-setup/" || exit 2
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"sample","source":"./plugins/sample"}]}' > "$repo/marketplace/.claude-plugin/marketplace.json" || exit 2
 printf '%s\n' '{"name":"sample","version":"2.0.0"}' > "$repo/marketplace/plugins/sample/.claude-plugin/plugin.json" || exit 2
 
 mkdir -p "${CLAUDE_CONFIG_DIR}/plugins" "$w/live" "${CODEX_HOME}/plugins/cache/himmel/sample/1.0.0" || exit 2
 registry="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
-jq -n --arg live "$w/live" --arg dead "$w/gone" '{version:2,plugins:{"sample@himmel":[
+gitdir="$w/primary/.git/worktrees/t3"
+mkdir -p "$gitdir" "$w/wt" || exit 2
+printf '%s\n' "$w/wt/.git" > "$gitdir/gitdir" || exit 2
+printf '../..\n' > "$gitdir/commondir" || exit 2
+printf 'gitdir: %s\n' "$gitdir" > "$w/wt/.git" || exit 2
+jq -n --arg live "$w/live" --arg wt "$w/wt" --arg dead "$w/gone" '{version:2,plugins:{"sample@himmel":[
   {scope:"user",version:"1.0.0"},
   {scope:"project",projectPath:$live,version:"1.0.0"},
+  {scope:"project",projectPath:$wt,version:"1.0.0"},
   {scope:"project",projectPath:$dead,version:"1.0.0"}]}}' > "$registry" || exit 2
 printf '[plugins."retired@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml" || exit 2
 cat > "$HIMMEL_UPDATE_CLAUDE_BIN" <<'STUB'
@@ -44,7 +53,7 @@ case "$*" in
   'plugin add sample@himmel') mkdir "$cache/2.0.0" ;;
   'plugin remove retired@himmel') : > "$CODEX_HOME/config.toml" ;;
   'mcp get qmd') exit 1 ;;
-  'mcp add qmd '*) ;;
+  'mcp add qmd '*) printf '[mcp_servers.qmd]\nurl = "%s"\n' "$5" >> "$CODEX_HOME/config.toml" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -60,11 +69,11 @@ bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=sample >/dev/null |
 cache="${CODEX_HOME}/plugins/cache/himmel/sample"
 echo "Codex cache after refresh: $(ls "$cache")"
 [ -d "$cache/2.0.0" ] && [ ! -d "$cache/1.0.0" ] || bad="$bad cache"
-if [ -s "$CODEX_HOME/config.toml" ]; then
-    echo "Codex retired entry: kept"
-    bad="$bad retired-plugin"
-else
-    echo "Codex retired entry: removed"
-fi
+grep -q 'retired@himmel' "$CODEX_HOME/config.toml"
+case $? in
+    0) echo "Codex retired entry: kept"; bad="$bad retired-plugin" ;;
+    1) echo "Codex retired entry: removed" ;;
+    *) echo "Codex retired entry: config.toml not readable"; bad="$bad retired-plugin" ;;
+esac
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

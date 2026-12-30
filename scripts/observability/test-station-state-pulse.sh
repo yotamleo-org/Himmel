@@ -5,6 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/station-state-pulse.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+export PATH="$PATH:$REPO_ROOT/scripts/lib/flock-fallback"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 TMP_ROOT="$(himmel_tmp_root)" || exit 1
@@ -65,6 +66,7 @@ EOF
 chmod +x "$W/alert" "$W/git"
 export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
+export HANDOVER_DIR="$W/bucket"
 echo aaa > "$W/head"; : > "$W/difflist"
 
 fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
@@ -124,7 +126,7 @@ mkdir -p "$HIMMEL_USAGE_STORE"
 cat > "$W/usage" <<'EOF'
 #!/usr/bin/env bash
 echo "usage $*" >> "$PULSE_CALLS"
-nice > "$HIMMEL_USAGE_STORE/niceness"
+ps -o nice= -p "$$" > "$HIMMEL_USAGE_STORE/niceness"
 pwd -P > "$HIMMEL_USAGE_STORE/cwd"
 echo "private count output"
 echo "boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {\"token\":\"JSONSECRET12345\"}" >&2
@@ -134,7 +136,7 @@ cd "$W" || exit 1
 fresh; run_pulse
 cd "$REPO_ROOT" || exit 1
 check "the count runs in the checkout, where the review ledger is" "$(cat "$HIMMEL_USAGE_STORE/cwd")" "$(pwd -P)"
-check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(nice)" ] && echo yes)" yes
+check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(ps -o nice= -p "$$")" ] && echo yes)" yes
 lacks "the count output is private" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "private count output"
 before="$(cat "$H/usage.json")"
 run_pulse
@@ -292,7 +294,17 @@ printf '== 2026-01-01T00:00:02Z usage rc=3\n== 2026-01-01T00:00:03Z run rc=1\n' 
 contains "7 a failed last run in the log gives a failing last line with no health record at all" "$(bash "$SCRIPT" status)" "last line: [exit rc=1]"
 printf '== 2026-01-01T00:00:04Z run rc=0\n' >> "$PULSE_STATE_DIR/state-pulse.log"
 contains "7 a later clean run wins over the earlier failure" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
+printf '{"id":"usage","last_rc":3,"last_ts":1767225603,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
+printf '== 2026-01-01T00:00:04Z run rc=1\n' > "$PULSE_STATE_DIR/state-pulse.log"
+check "7 a footer whose start was rotated away names no step" "$(bash "$SCRIPT" status | grep -c 'last error: usage')" 0
+printf '== 2026-01-01T00:00:03Z run start\n== 2026-01-01T00:00:04Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+contains "7 a failed run names the step and its reason" "$(bash "$SCRIPT" status)" "last error: usage: x"
+printf '{"id":"usage","last_rc":3,"last_ts":4102444800,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
+check "7 a record written after the run is not named as its error" "$(bash "$SCRIPT" status | grep -c 'last error: usage')" 0
 printf '{"id":"usage","last_rc":3,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
+printf '== 2030-01-01T00:00:00Z run start\n== 2030-01-01T00:00:01Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+check "7 a record older than the run is not named as its error" "$(bash "$SCRIPT" status | grep -c 'last error: usage')" 0
+printf '== 2026-01-01T00:00:04Z run rc=0\n' >> "$PULSE_STATE_DIR/state-pulse.log"
 contains "7 a stale failed health record does not override the log" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
 printf '== 2026-01-01T00:00:05Z run start\n== 2026-01-01T00:00:06Z usage rc=3\n' >> "$PULSE_STATE_DIR/state-pulse.log"
 contains "7 a run that never finished does not show the earlier clean exit" "$(bash "$SCRIPT" status)" "last line: [no exit recorded]"
@@ -362,8 +374,14 @@ contains "18 the same with a moved origin/main and an unverified marker" "$calls
 lacks "18 and again no heal" "$calls" "--heal"
 check "18 and the new head is recorded" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
 
-mkdir -p "$W/noflock"
-for f in /usr/bin/*; do case "${f##*/}" in flock|perl) ;; *) ln -sf "$f" "$W/noflock/${f##*/}" ;; esac; done
+mkdir -p "$W/noflock" "$W/notimeout"
+for f in bash dirname mkdir uname; do
+    ln -s "$(type -P "$f")" "$W/noflock/$f" || exit 1
+    ln -s "$(type -P "$f")" "$W/notimeout/$f" || exit 1
+done
+to_bin="$(type -P timeout || type -P gtimeout)"
+[ -z "$to_bin" ] || ln -s "$to_bin" "$W/noflock/timeout" || exit 1
+ln -s "$(type -P flock)" "$W/notimeout/flock" || exit 1
 fresh; out="$(PATH="$W/noflock" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "19 no flock and no perl fails the run" "$rc" 1
 contains "19 and says so" "$out" "the file-lock tool is not installed"
@@ -476,13 +494,13 @@ cat > "$W/fakedate/date" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     -d*) exit 1 ;;
-    -r) shift; e="$1"; shift; if /usr/bin/date -d @0 >/dev/null 2>&1; then exec /usr/bin/date -d "@$e" "$@"; fi; exec /usr/bin/date -r "$e" "$@" ;;
-    *) exec /usr/bin/date "$@" ;;
+    -r) shift; e="$1"; shift; if "$REAL_DATE" -d @0 >/dev/null 2>&1; then exec "$REAL_DATE" -d "@$e" "$@"; fi; exec "$REAL_DATE" -r "$e" "$@" ;;
+    *) exec "$REAL_DATE" "$@" ;;
 esac
 EOF
 chmod +x "$W/fakedate/date"
 rm -f "$SC_DOWN"; : > "$SC_ENABLED"; printf '== 2026-01-01T00:00:01Z run rc=0\n' > "$PULSE_STATE_DIR/state-pulse.log"
-out="$(PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
+out="$(REAL_DATE="$(type -P date)" PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
 check "28 status prints its last-write time where date has no -d" "$(printf '%s' "$out" | grep -cE 'last write: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)')" 1
 rm -f "$SC_ENABLED" "$PULSE_STATE_DIR/state-pulse.log"
 
@@ -496,8 +514,6 @@ fresh; run_pulse
 lacks "29 control: a working alert sink adds no warning" "$out" "alert"
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/units"
-mkdir -p "$W/notimeout"
-for f in /usr/bin/*; do [ "${f##*/}" = timeout ] || ln -sf "$f" "$W/notimeout/${f##*/}"; done
 out="$(PATH="$W/notimeout" bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "30 arm with no GNU timeout exits 2" "$rc" 2
 contains "30 and says what is missing" "$out" "timeout"
@@ -655,5 +671,31 @@ lacks "45 and it is not read as no copy" "$(cat "$H/jira_copy.json" 2>/dev/null)
 printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
 fresh; PULSE_BOARD="$W/board-env" run_pulse
 contains "46 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
+
+fresh; out="$(PULSE_REPO="$W/nj" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+contains "47 a project key that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
+contains "47 and names the lookup" "$(cat "$H/owe_spool.json" 2>/dev/null)" "cannot look up the project key"
+lacks "47 and reads no owed events" "$calls" "owed "
+fresh; HANDOVER_DIR="$W/no-such-handovers" run_pulse
+contains "48 a handover folder that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
+contains "48 and names the lookup" "$(cat "$H/owe_spool.json" 2>/dev/null)" "cannot look up the handover folder"
+lacks "48 and reads no owed events" "$calls" "owed "
+
+mkdir -p "$PULSE_STATE_DIR/usage/.lock"
+fresh; run_pulse
+contains "49 a locked usage store is a skip with its reason" "$(cat "$H/usage.json" 2>/dev/null)" '"note":"skipped:store-locked"'
+rm -rf "$PULSE_STATE_DIR/usage"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/chief-target.kept"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+contains "50 a heal with no chief doc is a skip with its reason" "$(cat "$H/station_heal.json" 2>/dev/null)" '"note":"skipped:no-chief-doc"'
+mv "$W/chief-target.kept" "$PULSE_STATE_DIR/cp/chief-target.json"
+
+mkdir -p "$W/nd/scripts/lib" "$W/nd/handovers" "$W/nd-home/.himmel"
+git init -q "$W/nd"
+cp "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$REPO_ROOT/scripts/lib/handover-path.sh" "$REPO_ROOT/scripts/lib/jira-project.sh" "$W/nd/scripts/lib/"
+ln -s "$W/nd-home/no-such-settings" "$W/nd-home/.himmel/himmel.conf"
+fresh; out="$(unset HANDOVER_DIR; HOME="$W/nd-home" PULSE_REPO="$W/nd" bash "$SCRIPT" run 2>&1)"; calls="$(cat "$PULSE_CALLS")"
+contains "51 a lost settings file is not covered by the default folder" "$(cat "$H/owe_spool.json" 2>/dev/null)" "is not inside the handover folder"
+lacks "51 and reads no owed events" "$calls" "owed "
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

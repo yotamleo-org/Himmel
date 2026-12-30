@@ -232,6 +232,13 @@ check "the nonce form alone gives the token" 'grep -qx "clause=$O token=t1" "$T/
 sed '/your nonce is/d' "$T/contract.md" >"$T/contract-token-only.md"
 probe start "$T/contract-token-only.md" >"$T/sp3"
 check "the RETASK-token form alone gives the token" 'grep -qx "clause=$O token=t1" "$T/sp3"'
+sed 's/RETASK token is/RETASK nonce is/' "$T/contract-token-only.md" >"$T/contract-new-only.md"
+probe start "$T/contract-new-only.md" >"$T/sp3n"
+check "the RETASK-nonce form alone gives the token" 'grep -q "RETASK nonce is" "$T/contract-new-only.md" && grep -qx "clause=$O token=t1" "$T/sp3n"'
+sed 's/RETASK nonce is `/RETASK nonce is\
+> `/' "$T/contract-new-only.md" >"$T/contract-wrapped.md"
+probe start "$T/contract-wrapped.md" >"$T/sp3w"
+check "a nonce wrapped onto the next quoted line gives the token" 'grep -q "RETASK nonce is$" "$T/contract-wrapped.md" && grep -qx "clause=$O token=t1" "$T/sp3w"'
 mkbrief "$T/contract-cap.md" "$O" "$(cat "$T/t1")" Your
 probe start "$T/contract-cap.md" >"$T/sp4"
 check "a capital Your reads the same token" 'grep -qx "clause=$O token=t1" "$T/sp4"'

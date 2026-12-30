@@ -158,25 +158,9 @@ function scopeConfigPathToCtx(ctx, fn) {
   }
 }
 
-function loadConfigIfPresent(ctx) {
-  return scopeConfigPathToCtx(ctx, () => {
-    if (!fs.existsSync(lunaConfig.configPath())) return { config: null };
-    try {
-      return { config: lunaConfig.load() };
-    } catch (e) {
-      return { configError: e };
-    }
-  });
-}
-
 function resolveBridgeEnvFilePath(item, ctx) {
   const env = ctx.env || process.env;
   if (nonEmpty(env.TELEGRAM_ENV)) return { path: expandHomeForCtx(env.TELEGRAM_ENV, ctx) };
-  const { config, configError } = loadConfigIfPresent(ctx);
-  if (configError) return { configError };
-  if (config && config.bridge && nonEmpty(config.bridge.envPath)) {
-    return { path: expandHomeForCtx(config.bridge.envPath, ctx) };
-  }
   return { path: resolveConfigFile(item.probe.envFile, ctx) };
 }
 
@@ -706,11 +690,7 @@ function validateAgainstSchema(schema, value, label, errors) {
 }
 
 function probeTelegramAccess(item, ctx) {
-  const resolvedEnvFile = resolveBridgeEnvFilePath(item, ctx);
-  if (resolvedEnvFile.configError) {
-    return { actual: 'degraded', detail: `cannot read luna config: ${resolvedEnvFile.configError.message}` };
-  }
-  const envFilePath = resolvedEnvFile.path;
+  const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
   let envRaw;
   try {
     envRaw = fs.readFileSync(envFilePath, 'utf8');
@@ -1464,11 +1444,7 @@ function redactToken(text, token) {
 }
 
 function probeTelegramGetMe(item, ctx) {
-  const resolvedEnvFile = resolveBridgeEnvFilePath(item, ctx);
-  if (resolvedEnvFile.configError) {
-    return { actual: 'degraded', detail: `cannot read luna config: ${resolvedEnvFile.configError.message}` };
-  }
-  const envFilePath = resolvedEnvFile.path;
+  const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
   let envRaw;
   try {
     envRaw = fs.readFileSync(envFilePath, 'utf8');
@@ -1560,14 +1536,9 @@ function probeWhisperReady(item, ctx) {
   const home = env.HOME || os.homedir();
   const dir = env.WHISPER_DIR || path.join(home, '.himmel', 'whisper');
   const defaultBin = 'whisper-cli';
-  const { config, configError } = loadConfigIfPresent(ctx);
-  if (configError) return { actual: 'degraded', detail: `cannot read luna config: ${configError.message}` };
-  const whisperConfig = (config && config.bridge && config.bridge.whisper) || {};
-  const configuredCli = nonEmpty(whisperConfig.cli) ? whisperConfig.cli : null;
-  const configuredModel = nonEmpty(whisperConfig.model) ? path.join(dir, whisperConfig.model) : null;
-  const pinnedCli = env.WHISPER_CLI || configuredCli;
+  const pinnedCli = env.WHISPER_CLI;
   const cli = pinnedCli || whichExecutable(defaultBin, env) || path.join(dir, defaultBin);
-  const model = env.WHISPER_MODEL || configuredModel || path.join(dir, 'ggml-small.bin');
+  const model = env.WHISPER_MODEL || path.join(dir, 'ggml-small.bin');
   const cliCheck = isUsableFile(cli, { execCheck: true });
   if (!cliCheck.ok) {
     return {
@@ -1848,10 +1819,12 @@ function parseCadenceStatus(stdout) {
     }
     if (!cur) continue;
     if (/^\s+prev log\b/.test(line)) { inPrev = true; continue; }
-    const w = /^\s+run log\s.*\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
-    if (w) { inPrev = false; cur.lastWrite = new Date(+w[1], +w[2] - 1, +w[3], +w[4], +w[5]).getTime(); continue; }
+    const w = /^\s+run log\s+(.+?)\s+\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
+    if (w) { inPrev = false; cur.logPath = w[1]; cur.lastWrite = new Date(+w[2], +w[3] - 1, +w[4], +w[5], +w[6]).getTime(); continue; }
     const l = /^\s+last line: (.*)$/.exec(line);
     if (l && !inPrev) cur.lastLine = l[1].trim();
+    const e = /^\s+last error: (.*)$/.exec(line);
+    if (e) cur.lastError = e[1].trim();
   }
   return tasks;
 }
@@ -1860,6 +1833,29 @@ function runLogFailed(lastLine, okRcs) {
   const m = /^\[(?:[a-z]+ )?exit rc=(\d+)\]$/.exec(lastLine);
   if (m) return !(okRcs || [0]).includes(Number(m[1]));
   return /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/.test(lastLine);
+}
+
+function lastErrorLine(logPath) {
+  let text;
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'r');
+    const size = fs.fstatSync(fd).size;
+    const chunk = Buffer.alloc(Math.min(size, 4096));
+    fs.readSync(fd, chunk, 0, chunk.length, size - chunk.length);
+    text = chunk.toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  const runEnd = /^(?:\[(?:[a-z]+ )?exit rc=\d+\]|== \S+ run rc=\d+)$/;
+  const marker = /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/;
+  const afterEnd = /^\[PIPELINE-(?:WORKER|LEG)-FAILED (?:rc=\d+|no-completion-marker)\]$/;
+  const all = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const tail = afterEnd.test(all[all.length - 1]) ? all.length - 2 : all.length - 1;
+  const last = all.slice(0, runEnd.test(all[tail]) ? tail : all.length).filter((l) => !marker.test(l)).pop();
+  return last && !runEnd.test(last) && !/^== \S+ run start$/.test(last) ? last : undefined;
 }
 
 function intervalLabel(hours) {
@@ -1874,7 +1870,10 @@ function cadenceRunProblems(parsed, jobs, nowMs) {
     if (!t) continue;
     const before = problems.duplicate.length + problems.failing.length + problems.stale.length;
     if (t.duplicate) problems.duplicate.push(job.label);
-    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) problems.failing.push(`${job.label} (last run: ${t.lastLine})`);
+    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) {
+      const why = t.lastError || (t.logPath && lastErrorLine(t.logPath));
+      problems.failing.push(`${job.label} (last run: ${t.lastLine}${why ? `; last error: ${why.slice(0, 200)}` : ''})`);
+    }
     if (t.lastWrite !== undefined && nowMs - t.lastWrite > 2 * job.intervalHours * 3600000) {
       problems.stale.push(`${job.label} (last run ${Math.floor((nowMs - t.lastWrite) / 3600000)}h ago, expected every ${intervalLabel(job.intervalHours)})`);
     }

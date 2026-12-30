@@ -60,16 +60,12 @@ after this one are the full map.
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid` | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next clear of the review-owed marker | a Claude-only review no longer clears the marker | remove the key | `scripts/cr/clear-review-marker.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is none: a merge into any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
-| Local ShellCheck scope before publish: `closure` (the default; the changed shell files and every file that sources them) or `touched` (only the changed shell files, fast). CI always runs the closure, so `touched` loses no merge coverage | machine · `"PREPUBLISH_SHELLCHECK_SCOPE": "touched"` under `"policy"` in `~/.himmel/config.json`, or `PREPUBLISH_SHELLCHECK_SCOPE` in the shell (the shell wins); any other value, or a symlinked config file, means `closure` | next `bash scripts/cr/pr-check-prepublish.sh` | `bash scripts/ci/shellcheck-pr-range.sh --touched --dry-run <base-sha>` lists only the changed files; until the merge base's range script has `--touched`, the closure runs | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/ci/shellcheck-pr-range.sh --touched` |
-| Run reviewed shell suites on a Boat sandbox before publish, so they take no suite slot here (default off). Only suites with an `offbox` row in `scripts/ci/suite-reasons.tsv` go, and only when the commit changes none of the files in that row. A suite without a clean sandbox verdict runs here as before. A sandbox failure fails the check before any suite of that batch runs here; the next check at the same commit runs the failed suite here and treats the rest as new. The key is also the billing consent the sandbox pool asks for (`--billed`); its dated operator records are still needed. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_OFFBOX": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); any other value, or a symlinked config file, means off, except the two values of the next row | next `bash scripts/cr/pr-check-prepublish.sh` | `check` prints `[OFFBOX] <suite>` for each sandbox pass, or `OFFBOX none: <reason>`; each attempt adds a line to `offbox-runs.jsonl` in the git common folder | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
-| Run all tests of the last check on test machines: `google` asks Google first, then Boat; `boat-google` asks Boat first, then Google. The two values are for Himmel's own repository. Shell suites, JavaScript and TypeScript tests, the fast suites and the documented commands go; ShellCheck stays. A suite with a `station` row in `scripts/ci/suite-reasons.tsv` is not started here either: it is left to GitHub when GitHub runs it on a pull request, and goes to the test machine when not. The last check no longer runs the evidence script on your computer: the certificate says `owed`, and the published recording is still required before a merge. The whole check of a change with a fenced path runs here, without the evidence script. The logs come back and are judged here. No result from either place is red (exit code 1), and nothing runs here instead. When the machines are only busy, the check waits up to 20 minutes at the first place and 40 in all, then ends with `no free machine` and exit code 75, which is not a pass. `boat-google` is refused until `BOAT_RUN_SECS` in `scripts/cr/pr-check-offbox.sh` has a value. A change whose ticket is on the never-to-Boat list goes only to Google; so does one that names no ticket, and every change while the list is missing or damaged. The changed files leave the station before they reach GitHub | machine · the same key; the value counts only when the config file in the account's own home says the same. The Google machines stand in `~/.himmel/state/google-pool.json`, the never-to-Boat list in `~/.himmel/state/never-boat` (ticket numbers, nothing else) | next `bash scripts/cr/pr-check-prepublish.sh`, after `himmelctl config set policy.PREPUBLISH_OFFBOX google` or `himmelctl config set policy.PREPUBLISH_OFFBOX boat-google` | the certificate begins with `v 3` and has one line `ran <place> <suite>` for each suite; the logs lie in `cr-prepublish-logs/<head>/` in the git common folder. `check --trial <google\|boat-google>` runs the same without the setting and never counts | `himmelctl config set policy.PREPUBLISH_OFFBOX boat` | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh`, `scripts/vm/google/google-pool.sh` |
-| Send only the tests that GitHub leaves out to Boat, in `check --tests github` (default off). For Himmel's own repository. Nothing else moves: tests that GitHub runs stay with GitHub, and every other check runs as before. A test on main's skip list is not sent, because no machine runs it, unless it is skipped off Linux only. The key is asked first there; without it `PREPUBLISH_OFFBOX` decides, as in the rows above. A test counts only with a green answer from the machine at this version, and not after a failure on this computer at the same version; a new version starts afresh. Without that the check is red and starts nothing here instead; when Boat is only busy it waits up to 40 minutes, then ends with `no free machine` and exit code 75, which is not a pass, or with 1 when another open test could not be sent. A run may take 4200 seconds (`BOAT_LEFT_OUT_SECS` in `scripts/cr/pr-check-offbox.sh`). A change on the never-to-Boat list or with a fenced path is not sent. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check --tests github`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the certificate says `ran boat <suite>` for each suite that was sent | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
-| The one host key that all Google machines of the last check carry. Without it, or in another form, Google is closed for the check; a machine that shows another key gives no result | machine · `"PREPUBLISH_GOOGLE_HOSTKEY": "ssh-ed25519 <public host key>"` under `"policy"` in `~/.himmel/config.json` of the account's own home: type and key in one line, only `ssh-ed25519`, nothing after the key | next `bash scripts/cr/pr-check-prepublish.sh`, after `himmelctl config set policy.PREPUBLISH_GOOGLE_HOSTKEY "ssh-ed25519 <public host key>"` | `check` names the reason when Google is closed; `check --trial google --google-hostkey "<type> <key>"` tries a key without the setting | remove the key | `scripts/vm/google/google-pool.sh` |
-| How many non-shell suites run at once before publish (default `4` with 8 or more CPUs, else `1`); a package's build or dependency install is never run twice at once | shell · `PREPUBLISH_NONSHELL_JOBS=<n>`; a non-positive or non-numeric value means the default | next `bash scripts/cr/pr-check-prepublish.sh` | `bash scripts/cr/test-pr-check-prepublish.sh` | unset the variable | `scripts/cr/pr-check-prepublish.sh` |
-| How long the shell suite batch queues for a busy suite slot before publish (default `600` seconds; the runner on its own defaults to `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either defers. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, no suite inherits it, and nothing sets it yet). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own and it never defers. A busy fast-local phase fails the check instead of deferring | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/cr/pr-check-prepublish.sh` | `bash scripts/cr/test-pr-check-prepublish.sh`; a spent budget prints `DEFER suites` and exits 75 | unset the variable | `scripts/cr/pr-check-prepublish.sh`, `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
+| Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
+| How long the shell suite batch queues for a busy suite slot before publish (default `600` seconds; the runner on its own defaults to `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either defers. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, no suite inherits it, and `pr-check-prepublish.sh` always sets it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own and it never defers. A busy fast-local phase fails the check instead of deferring | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/cr/pr-check-prepublish.sh` | `bash scripts/cr/test-pr-check-prepublish.sh`; a spent budget prints `DEFER suites` and exits 75 | unset the variable | `scripts/cr/pr-check-prepublish.sh`, `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
 | Which lock file keeps a run-alone suite (`scripts/ci/parallel-deny.txt`) from overlapping any other suite on the host. Order: `SUITE_HOST_LOCK`, else the parent runner's path, else under a test fixture `$TMPDIR/himmel-shell-suite-host`, else `<account home>/himmel_tmp/locks/himmel-shell-suite-host` (from the account database, never `HOME`). The wait for this lock has no deadline: a run prints `WAITING: host suite lock` and waits until the holders release it. A nested runner that drops `HIMMEL_SUITE_HOST_LOCK_HELD` can wait on its own parent until the parent's suite timeout ends it, so give such a fixture its own `SUITE_HOST_LOCK`. `SUITE_LOCK=0` is the only opt-out (no machine lock, no host lock) and is unsafe for concurrent local runs. fast-local does not recheck a failing suite on a merge base whose runner predates this lock protocol (`base-runner-legacy`): merge main first | shell · `SUITE_HOST_LOCK=<path>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/himmel-tmp.sh`, `scripts/cr/impacted-suites.sh` |
-| Per-machine reviewer overlay (add, change or drop a reviewer row) | machine · `critics.local.json` in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`, else the primary checkout's `scripts/cr/` (gitignored) | next `/pr-check` and next merge-gate check | `bash scripts/cr/critic-panel.sh --check`; field rules in [Reviewer modes](#reviewer-modes) | delete the file | `scripts/lib/review-merge-gate.sh` |
+| Per-machine reviewer overlay (add, change or drop a reviewer row; no standing Claude row ships) | machine · `critics.local.json` in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`, else the primary checkout's `scripts/cr/` (gitignored) | next `/pr-check` and next merge-gate check | `bash scripts/cr/critic-panel.sh --check`; field rules in [Reviewer modes](#reviewer-modes) | delete the file | `scripts/lib/review-merge-gate.sh` |
 
 ### Auto-ship steps
 
@@ -87,7 +83,7 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Recurring vault cadence (daily harvest and synthesize, weekly health), armed with `bash scripts/luna/pipeline-cadence.sh arm` | machine · the OS scheduler (crontab) | the next scheduled slot | `bash scripts/luna/pipeline-cadence.sh status` | `bash scripts/luna/pipeline-cadence.sh disarm` | `scripts/luna/pipeline-cadence.sh` |
-| Cap watchdog that arms a resume before the usage cap (on by default) | session · `AUTO_ARM_DISABLE=1` in the shell that launches `claude` | sessions launched from that shell | `env` in that shell shows `AUTO_ARM_DISABLE=1` | launch `claude` without it | `scripts/hooks/auto-arm-on-cap.sh` |
+| Cap watchdog that stops a session once before the usage cap (on by default in a himmel checkout) | session · `AUTO_ARM_DISABLE=1` in the shell that launches `claude` | sessions launched from that shell | `env` in that shell shows `AUTO_ARM_DISABLE=1` | launch `claude` without it | `scripts/hooks/auto-arm-on-cap.sh` |
 
 ### Commit rules
 
@@ -122,7 +118,7 @@ These are read by a hook, so they must be set in the shell that **launches**
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | A deliberate one-off edit on the default branch | session · `EDIT_ON_MAIN_OK=1 claude` | that session | an edit on `main` proceeds | quit and relaunch without it | `scripts/hooks/block-edit-on-main.sh` |
-| The update-available nudge at session start | session · `UPDATE_CHECK_DISABLE=1 claude` | that session | no update line at session start | launch without it | `scripts/hooks/check-update-available.sh` |
+| The update-available nudge and the Codex hook approval check at session start | session · `UPDATE_CHECK_DISABLE=1 claude` | that session | no update line and no Codex approval line at session start | launch without it | `scripts/hooks/check-update-available.sh` |
 | Skip writing the review-owed marker for one push | one push · `SKIP_CR=1 git push` (a git gate, so a per-command prefix works) | that push | no review-owed marker is written | push without it | `scripts/hooks/check-cr-before-push.sh` |
 
 Every off switch, by layer: [§5](#5-off-switches).
@@ -153,7 +149,7 @@ install profile or scope: [Install profiles](setup/profiles/README.md).
 | Release channel: `stable` or `pre` | machine · `channel` in `install-profile.json` (a new install records `stable`) | next update | `bash scripts/himmel-update.sh --check` reports the channel's newest tag | delete the `channel` key (plain `git pull --ff-only`) | `scripts/himmel-update.sh` |
 | Release channel for one run | session · `HIMMEL_UPDATE_CHANNEL=stable` or `=pre` before the command | that run | `--check` reports the channel's newest tag | omit it | `scripts/himmel-update.sh` |
 | Installation scope: `project` or `user` | machine · `node scripts/himmelctl/bin.js scope set <project\|user>` (`--dry-run` previews) | when the command finishes | `node scripts/himmelctl/bin.js scope get` | `scope set` to the other value | `scripts/himmelctl/bin.js` |
-| Your handle | machine · `USER_SLUG=<kebab-case>` in `~/.himmel/himmel.conf` | next handover or worktree command | new handover files land under your handle | remove the line (back to a slug of `git config user.name`) | `scripts/lib/user-slug.sh` |
+| Your handle | machine · `USER_SLUG=<kebab-case>` in `~/.himmel/himmel.conf` | next handover or worktree command | new handover files land under your handle | remove the line (back to a slug of your Git host login, else of `git config user.name`) | `scripts/lib/user-slug.sh` |
 | Jira accounts that count as the fleet's own, besides the account the Jira token belongs to (a ticket assigned to any other account is held by another contributor and is neither handed out nor resumed) | machine · `FLEET_ASSIGNEES=<accountId>,<accountId>` in `~/.himmel/himmel.conf` | next `jira mirror --full` (an incremental run rewrites only the tickets that changed since the last run) | `jira mirror --full`, then a ticket assigned to a listed account reads `holder: "fleet"` in its mirror file and `bash scripts/handover/chief-kit/next-dispatchable.sh --why-ticket <KEY>` prints no `GATE <KEY> held-by-person:` line | remove the line (only the token account counts) | `scripts/jira/src/client.ts`, `scripts/jira/src/commands/mirror.ts` |
 
 Release channel detail: [updating.md](setup/updating.md#release-channels).
@@ -182,11 +178,10 @@ layers:
 
 Everything above the guardrails is **opt-in autonomy**: initiative mode
 (`HIMMEL_INITIATIVE`) makes a session drive finished work toward shipping;
-arming (`scripts/handover/arm-resume.sh`) schedules a session to relaunch;
 AFK (unattended) mode dispatches whole tickets; the Telegram bridge lets
 you drive all of it from your phone. Each of those layers is OFF until you
-turn it on — with one exception: the usage-cap watchdog ships enabled with
-the hooks (kill switch `AUTO_ARM_DISABLE=1`) — and every layer has an off
+turn it on — with one exception: the usage-cap watchdog is on by default in
+a himmel checkout (kill switch `AUTO_ARM_DISABLE=1`) — and every layer has an off
 switch ([§5](#5-off-switches)).
 
 ## 2. The chains
@@ -380,14 +375,16 @@ tries to close.
 | `shellcheck` | pre-commit | HARD | fix the script |
 | `worktree-isolation`, `merged-branch-check`, `lockfile-integrity`, `artifact-leakage`, `uv-lock-integrity`, `pip-hashes`, `mcp-plugin-refs` | pre-commit | HARD | fix the finding (`--no-verify` only) |
 | `hookspath-misconfig` — a `core.hooksPath` that would silently skip the hooks | pre-commit | HARD | fix the setting; `HOOKSPATH_OK=1` (`scripts/hooks/check-hookspath.sh`) |
-| drift guards (`doc-guard`, `agents-md-fresh`, `lanes-inventory-guard`, `hud-drift`, `telegram-fork-drift`, `template-himmel-plugins`) | pre-commit (all but `hud-drift` carry no `stages:` pin, so they fire at every installed stage; `doc-guard-push` runs `doc-guard` at pre-push) | HARD | fix the finding, or for that command `DOC_GUARD_OK=1` / `AGENTS_MD_OK=1` / `LANES_GUARD_OK=1` / `HUD_DRIFT_OK=1` |
+| drift guards (`doc-guard`, `agents-md-fresh`, `lanes-inventory-guard`, `hud-drift`, `telegram-fork-drift`, `template-himmel-plugins`) | pre-commit (`doc-guard-push` runs `doc-guard` at pre-push) | HARD | fix the finding, or for that command `DOC_GUARD_OK=1` / `AGENTS_MD_OK=1` / `LANES_GUARD_OK=1` / `HUD_DRIFT_OK=1` |
 | `template-version` / `template-version-push` — a change to a template-owned file under `templates/luna-second-brain/` must bump the template's `metadata.version` | pre-commit / pre-push | HARD | bump the version; `TEMPLATE_VERSION_OK=1` |
 | `write-hold-commit` / `write-hold-push` — the single-writer barrier: a staged or branch-added file another live worker or open PR holds in the same working tree | pre-commit / pre-push | HARD | wait for the holder's release; `WRITE_HOLD_OK=1`, or the file `~/.himmel/state/holds/OFF` |
 | `no-new-hardcoded-env-values-staged` / `no-new-hardcoded-env-values` | pre-commit / pre-push | HARD | read the value from config (`scripts/lib/env-value.sh`); a same-line `env-literal-ok: <reason>` marker |
 | `graph-artifact-branch` — a change to the tracked graph outside a `chore/graph-publish-*` branch | pre-commit | HARD | ship it through `/graph-publish`; `GRAPH_COMMIT_OK=1` |
 | `doctor-check-ids` (a colliding `himmel-doctor` check id), `unchecked-mktemp` (an added `mktemp` capture with no guard) | pre-commit | HARD | fix the finding; `DOCTOR_CHECK_IDS_OK=1` / `UNCHECKED_MKTEMP_OK=1` (`unchecked-mktemp` also takes a `mktemp-unchecked-ok:` marker) |
-| `no-new-swallowed-errors`, `vacuous-path-assert`, `cr-best-effort` | every installed stage (no `stages:` pin) | HARD | fix the finding, or the same-line marker `# swallow-ok: <reason>` (or on the comment line above) / `# vacuous-path-ok: <reason>` / `cr-best-effort-ok: <why>` |
-| lint and drift checks with no bypass: the standard `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`, `check-json`, `check-shebang-scripts-are-executable`; `flag-registry-lint`, `bundle-registry-lint`, `marketplace-source-hermetic`, `plugin-manifest-version`, `plugin-version-bump-required`, `docs-decision-records`, `claude-md-budget`, `no-mcp-sdk-v1`, `no-history-comments`, `no-new-ticket-ids`, `no-removal-ratchet-in-ci` (no `stages:` pin); `guardrail-matrices`, `fail-open-lint`, `hook-lib-node-suites`, `profile-manifest-diff`, `trust-node-suites`, `settings-portability`, `gh-json-fields`, `required-check-no-cancel`, `skill-description-cap`, `skill-lint`, `shell-lint`, `flag-parity`, `command-positional-args`, `oxlint-complexity-ratchet`, `oxlint-hardening-zero-violations`, `commands-catalog-drift`, `secrets-doc-drift` (pre-commit) | as listed | HARD | fix the finding (`--no-verify` only); `no-history-comments` reads its allow rows from `scripts/lint/ticket-ref-allow.tsv`, `shell-lint` and `flag-parity` grandfather their baseline files |
+| `no-new-swallowed-errors`, `vacuous-path-assert`, `cr-best-effort` | pre-commit | HARD | fix the finding, or the same-line marker `# swallow-ok: <reason>` (or on the comment line above) / `# vacuous-path-ok: <reason>` / `cr-best-effort-ok: <why>` |
+| lint and drift checks with no bypass: the standard `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`, `check-json`, `check-shebang-scripts-are-executable`; `flag-registry-lint`, `bundle-registry-lint`, `marketplace-source-hermetic`, `plugin-manifest-version`, `plugin-version-bump-required`, `docs-decision-records`, `claude-md-budget`, `no-mcp-sdk-v1`, `agents-skills-fresh`, `skillspector-source`, `operator-voice`, `no-history-comments`, `no-new-ticket-ids`, `no-removal-ratchet-in-ci`, `guardrail-matrices`, `fail-open-lint`, `settings-portability`, `gh-json-fields`, `required-check-no-cancel`, `skill-description-cap`, `skill-lint`, `shell-lint`, `flag-parity`, `command-positional-args`, `oxlint-complexity-ratchet`, `oxlint-hardening-zero-violations`, `commands-catalog-drift`, `secrets-doc-drift`, `tooling-catalog-drift`, `no-new-comments`, `check-rule-tags` | pre-commit | HARD | fix the finding (`--no-verify` only); `no-history-comments` reads its allow rows from `scripts/lint/ticket-ref-allow.tsv`, `shell-lint` and `flag-parity` grandfather their baseline files |
+| `comment-gates-push` (new code comments, history comments, new ticket keys), `test-ratchet-push` (a new test file or more suite time with no stated reason), `no-tmp-literal`, `host-file-read-sinks-push` | pre-push | HARD | fix the finding; `host-file-read-sinks-push` also takes a `# read-sink-ok: <why>` marker |
+| `hook-lib-node-suites`, `profile-manifest-diff`, `trust-node-suites` | manual only (`pre-commit run <id> --hook-stage manual`) | HARD when run | fix the finding |
 | `budgets` — a commit that touches an over-budget row's files, loosens a row of `limits/soft.tsv` without a new reason, or deletes a row | pre-commit | HARD | raise the row's limit and write a new reason in the same commit; to drop a row, keep it and set its limit to `-` with a reason; `SKIP=budgets` or `--no-verify` skips it |
 | `test-honesty-ratchet` — a new fixed sleep, raised test timeout or unsignaled poll in a JS/TS test file (`scripts/lint/check-test-honesty.sh`) | pre-commit (also runs in CI) | HARD; passes without linting when `node` is missing, or `bun` is missing and an install is needed (CI sets `OXLINT_FAIL_CLOSED=1`, which makes both fail) | fix the finding (`--no-verify` only) |
 | `added-unwired-check` — a file the branch adds (hook, script, skill or suite) that nothing reaches | pre-push | HARD | wire it, or list a hook on `scripts/testing/unwired-hooks-allowlist.txt` |
@@ -428,7 +425,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
 | `block-unexpanded-file-path` | a file-tool path the tools would change (over 4096 bytes, or not in form) | auth-gated (fail-closed) | `UNEXPANDED_FILE_PATH_OK=1` (floor, operator only) |
 | `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
-| `block-rogue-claude-schedule` | one command that both registers a scheduler job and launches `claude` | workflow fence (default OFF via `.policy.workflowGuards.rogue_claude_schedule`) | `ROGUE_SCHEDULE_OK=1`; or use the sanctioned `arm-resume.sh` / `pipeline-cadence.sh` |
+| `block-rogue-claude-schedule` | one command that both registers a scheduler job and launches `claude` | workflow fence (default OFF via `.policy.workflowGuards.rogue_claude_schedule`) | `ROGUE_SCHEDULE_OK=1`; or use the sanctioned `pipeline-cadence.sh` |
 | `block-rogue-codex-exec` *(plugin)* | raw native `codex exec` outside the sanctioned dispatch script (no preflight, no pins, no registry, no watchdog) | chokepoint refusal: default OFF via `.policy.workflowGuards.rogue_codex_exec`; sandbox/trust-widening flags: always refused | `CODEX_EXEC_RAW_OK=1` (chokepoint refusal only, never the flags) |
 | `block-backend-tier` | an MCP (Model Context Protocol plugin-server) call for a service whose CLI ranks higher and has the verb (registry `scripts/backends.json`); every Jira MCP call, since Jira is CLI-only | auth-gated | `MCP_ALL_OK=1` or `MCP_<SERVICE>_OK=1` |
 | `block-jira-compound-write` | a Jira CLI write wrapped in `$(…)`/heredoc/chain | auth-gated (blocks the compound shape, prescribes the one literal retry) | `JIRA_COMPOUND_WRITE_OK=1` |
@@ -443,9 +440,9 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-chief-dispatch` *(plugin)* | a chief dispatching ship-flow-shaped `Agent` work (≥2 of worktree/pr-open/cr-gate marker families) as an in-process subagent | workflow fence (default OFF via `.policy.workflowGuards.chief_dispatch`) | `.policy.workflowGuards.chief_dispatch: true` to enable; `CHIEF_DISPATCH_DISABLE=1` / `CHIEF_DISPATCH_OK=1` |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
 | `block-agent-native-egress` *(plugin)* | an `mcp__*agent-native*` call (hosted Builder.io MCP) from a salus session, or with a payload naming salus or a PHI root | HARD (fail-closed) | none (salus × builder-io is a hard matrix cell) |
-| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | usage cap approaching / subagent hit a cap | watchdog (fail-open; blocks once to force a handover, after arming a resume) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) |
+| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | usage cap approaching / subagent hit a cap | watchdog (fail-open; blocks once to force a handover, after arming a resume; in a T3 Code thread it schedules nothing and says so once) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) |
 | `auto-approve-safe-bash` | safe read-only Bash shapes | not a veto — only ever emits *allow* | comment out its stanza to disable |
-| `check-update-available` | SessionStart (throttled; a plain `git fetch` of your himmel clone's own remote (on a release-channel station, a second one for its release tags) — nothing else is contacted, no data sent — run DETACHED, so session start never waits on it) | warn-only | `UPDATE_CHECK_DISABLE=1` |
+| `check-update-available` | SessionStart checks for updates and Codex hook approvals. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
 | `block-git-stash` | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
 | `block-bare-qmd-query` | a bare `qmd query`/`search`/`vsearch`, not run through `scripts/lib/qmd-bounded.sh` | auth-gated | `QMD_UNBOUNDED_OK=1` |
@@ -460,7 +457,6 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-judge-write-scope` | a `judge-ro` subagent call other than one Write of its evidence file | auth-gated (fail-closed) | `JUDGE_WRITE_SCOPE_OK=1` |
 | `check-write-hold` | an Edit/Write onto a file another live worker holds in the same working tree (the single-writer barrier; separate worktrees may overlap, except on a claim row that names no tree) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
 | `orchestrator-inline-guard` | a chief session (`HIMMEL_CONSOLE=1` or `HIMMEL_ORCHESTRATOR_GUARD=1`, any model tier; a standalone Opus session is not gated) editing an implementation file directly past the per-PR budget, and any chief fork editing one | auth-gated | `INLINE_IMPL_OK=1` (audited override) / `ORCH_GUARD_DISABLE=1` (kill switch) |
-| `guard-worker-context-handoff` (also PreCompact) | a chief-spawned worker launched with the guard on, past its context threshold: every non-hand-off call and its auto-compaction | auth-gated (off by default) | `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` |
 | `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (set by the launcher) | `WORKER_RESTORE_GATE_OK=1` |
 | `block-subagent-park` | a subagent backgrounding a Bash call or calling Monitor | workflow fence (default OFF via `.policy.workflowGuards.subagent_park`) | `SUBAGENT_PARK_GUARD_DISABLE=1` |
 | `block-t3code-unwatch-open-pr` | `mcp__t3-code__unwatch_pull_request` while the PR is open | auth-gated (fail-open) | `T3CODE_UNWATCH_OK=1` |
@@ -520,7 +516,7 @@ The switches never touch the security fences: patient-data egress, the peer-tain
 | Gate | Class | How it is satisfied |
 |---|---|---|
 | Session merge gate (`block-unresolved-cr-merge`) | auth-gated | CI green + zero unresolved review threads on the head SHA (`scripts/hooks/block-unresolved-cr-merge.sh`). Branch protection is also active on `main`: required status checks (not strict), `enforce_admins`, and — via the separate `protect-main` ruleset rather than classic branch protection — squash-only merges, resolved review threads, no force-push and no deletion. Neither requires an approving review; code-owner review of outside PRs is enforced by the required `codeowner-review-gate` check. So this hook is one gate among several, not the whole gate. As a session hook it gates merges issued *inside a Claude session*; an operator merging from a bare terminal or the GitHub UI is outside its reach — by design, since the operator is the authority it protects. It also fails **open** on degraded evaluation (missing `jq`, unparseable hook input) — a guardrail layered on top of forge-side branch protection, not a replacement for it |
-| Armed auto-merge (`scripts/handover/merge-on-green.sh`) | auth-gated, opt-in | `ARMAUTOMERGE` truthy **and** all of: same repo, PR base == default branch, `check-ci.sh` exit 0, audit log writable, merge pinned to the certified head SHA (`--match-head-commit`), MERGED state confirmed by polling — **and** a repo test satisfied either way: the repo is verified PRIVATE, **or** it is the ONE configured public origin (`HIMMEL_PUBLIC_ORIGIN_NWO`, a fixed literal in the script) and a live read shows branch protection on the base branch with BOTH `enforce_admins` enabled and a non-empty required-status-checks list — or, per `HIMMEL_PROTECTION_SOURCE` (also a fixed literal in the script: `classic`, `ruleset`, `either` default, `both`), an active ruleset with required checks and NO bypass actor. Any other public repo, and a protection read that is missing, empty or unreadable, refuse (exit 12). Base, privacy **and** protection are each re-verified fresh immediately pre-merge, never reused from the first pass. `merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: the chief-GO gate, which asks every caller for a GO file on a himmel change, or a solo-mode refusal when `himmel.mergeMode` is set); if a repo's rules require a review no automation identity can supply, the merge is a human admin action; `protect-main` on this repo requires no approving review |
+| Armed auto-merge (`scripts/handover/merge-on-green.sh`) | auth-gated, opt-in | `ARMAUTOMERGE` truthy **and** all of: same repo, PR base == default branch, `check-ci.sh` exit 0, audit log writable, merge pinned to the certified head SHA (`--match-head-commit`), MERGED state confirmed by polling — **and** a repo test satisfied either way: the repo is verified PRIVATE, **or** it is the ONE configured public origin (`HIMMEL_PUBLIC_ORIGIN_NWO`, a fixed literal in the script) and a live read shows branch protection on the base branch with BOTH `enforce_admins` enabled and a non-empty required-status-checks list — or, per `HIMMEL_PROTECTION_SOURCE` (also a fixed literal in the script: `classic`, `ruleset`, `either` default, `both`), an active ruleset with required checks and NO bypass actor. Any other public repo, and a protection read that is missing, empty or unreadable, refuse (exit 12). Base, privacy **and** protection are each re-verified fresh immediately pre-merge, never reused from the first pass. `merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: the chief-GO gate, which asks every caller for a GO file on a himmel change, a GO whose carry record does not hold, or a solo-mode refusal when `himmel.mergeMode` is set); if a repo's rules require a review no automation identity can supply, the merge is a human admin action; `protect-main` on this repo requires no approving review |
 | Public merge (`scripts/merge-public-on-green.sh`, via Telegram `/mergepub`) | HARD human-authorization | operator-typed, non-forwarded `/mergepub <pr> <sha12>`; SHA must prefix-match the live head at read *and* fresh pre-merge re-verify; `check-ci.sh` exit 0 is the only pass; the script refuses outright if `CLAUDECODE` is set (i.e. if any agent tries to run it) |
 | `check-ci.sh` (the watcher those gates call) | mechanism, not a veto | exit 0 = green + threads resolved + no changes-requested; 1 = red; 2 = cannot evaluate; 64 = usage error, no gate ran; 3 = unresolved threads / changes requested, or an outside-diff CodeRabbit body finding with no disposition at the head; 5 = a required check (rulesets ∪ classic protection) never reported within `--grace`, or the required set is unreadable — fail-fast with one operator DM, never waited on; 6 = every gate above passed but GitHub's own `mergeStateStatus` refuses the merge (`BLOCKED`, `BEHIND`, `DIRTY` or `DRAFT`); 7 = only under `CHECK_CI_DISTINCT_DEADLINE=1`, checks still pending at the `--max-wait` deadline (otherwise exit 2); 4 = not emitted (CodeRabbit is best effort and its absence prints a NOTE, never a failure) |
 
@@ -545,7 +541,7 @@ in `.env` or the launching shell):
 
 | Knob | Default | Meaning |
 |---|---|---|
-| `CHECK_CI_CACHE` | `1` | `0` = no cache: gh's own `--watch` and one gh call per probe (the pre-cache behaviour) |
+| `CHECK_CI_CACHE` | `1` | `0` = no cache: gh's own `--watch` and two gh calls per probe (one finds non-gating rows) |
 | `CHECK_CI_CACHE_DIR` | `$HOME/.himmel/state/ci-cache` | shared cache dir; point every caller at one dir (per user) |
 | `CHECK_CI_CACHE_TTL` | `120` | seconds a snapshot serves poll-grade reads |
 | `CHECK_CI_DECIDE_TTL` | `5` | max age of the snapshot a terminal verdict (green/red confirm, required-check gate) may rest on |
@@ -554,12 +550,12 @@ in `.env` or the launching shell):
 | `CHECK_CI_API_FLOOR` | `300` | rotate PR rollup reads to the other API when the preferred bucket has fewer calls remaining; wait only when both are low. Run mode still waits on core. `0` disables preemptive budget reads. Waits are bounded by `--max-wait` |
 | `CHECK_CI_LOCK_WAIT` | `30` | seconds a caller waits for the fetching peer before fetching itself |
 | `GH_PR_SNAPSHOT_LOCK_WAIT` | `30` | seconds the PR snapshot waits for a held repository lock before failing closed (never fetches without the lock, never steals it); `0` tries once; a non-integer or 4+ digits reads as `30` |
-| `GH_BUDGET_JITTER_MAX` | (existing) | random seconds added to a budget wait so callers do not wake in lock-step |
+| `GH_BUDGET_JITTER_MAX` | `15` | random seconds added to a budget wait so callers do not wake in lock-step |
 | `GH_READ_TIMEOUT` | `120` | seconds one read through `scripts/lib/gh-read.sh` may take before it exits 124; `0` = no bound. A timed-out read is not retried on the main token |
 | `GH_READ_REFUSED_FILE` | (unset) | a read that finally fails on a rate limit or a timeout appends `<main\|read> <graphql\|core> rate-limit\|stall` here, so a caller can tell a refusal from a real answer |
-| `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token (scans); a bad, missing or 404 read token still falls back |
+| `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token or on a read token of its account (scans); a bad, missing or 404 read token still falls back |
 | `GH_READ_OFF` | (unset) | `1` = every read fails at once with exit 124 and a stall row; writes are untouched |
-| `HIMMEL_QUOTA_DIR` | `$HOME/.himmel/state/quota` | where `scripts/lib/gh-quota.sh` keeps `quota.tsv` (one row per token and bucket) and `blocked/` markers. `quiet-run.sh suite` points it at a scratch dir unless you set it |
+| `HIMMEL_QUOTA_DIR` | `$HOME/.himmel/state/quota` | where `scripts/lib/gh-quota.sh` keeps `quota.tsv` (one row per token and bucket), `accounts.tsv` (whose account a token is) and `blocked/` markers. `quiet-run.sh suite` points it at a scratch dir unless you set it |
 | `GHQ_SCAN_FLOOR` | `500` | a scan pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's. It is also the floor the GraphQL budget wait of a gate (check-ci, clear-review-marker) and chief-wait's quota-back test use |
 | `GH_BUDGET_FLOOR` | unset | overrides `GHQ_SCAN_FLOOR` for the GraphQL bucket only, for scans, gate waits and chief-wait's quota-back test. Unset, the GraphQL floor is `GHQ_SCAN_FLOOR` (500; gate waits used 200 before) |
 | `GHQ_PROBE_TIMEOUT` | `10` | seconds one quota probe may take; a timed-out probe pauses scans with a `GH-STALL` line |
@@ -637,12 +633,16 @@ not under an unprotected path below is protected.
 | `version` | yes | `scripts/himmelctl/lib/luna-config.js` | Schema version of config.json. |
 | `luna` | no | `scripts/himmelctl/lib/luna-config.js` | Luna vault path, cadence schedule and PHI declaration. |
 | `bridge.enabled` | no | `scripts/himmelctl/bin.js` | Whether the Telegram bridge is enabled. |
-| `bridge.envPath` | yes | `scripts/himmelctl/lib/luna-config.js` | Env file the Telegram bridge reads. |
-| `bridge.whisper` | yes | `scripts/telegram/transcribe.ts` | Whisper program and model the Telegram poller runs. |
+| `bridge.envPath` | yes | `scripts/himmelctl/lib/luna-config.js` | Left over from an older install. Nothing reads it. |
+| `bridge.whisper` | yes | `scripts/himmelctl/lib/luna-config.js` | Left over from an older install. Nothing reads it. |
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
+| `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
+| `vm.pool` | yes | `scripts/lib/vm-mode.sh` | Clone pool: source VM, baseline snapshot, clone name prefix and how many clones. |
+| `vm.registry` | yes | `scripts/lib/vmsdk.py` | Extra test VMs, by name, with their OS and SSH port. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
+| `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
@@ -716,8 +716,8 @@ back to `load_policy`: the `"policy"` value, else the legacy `.env` line. Only
 other value refuses).
 
 Minimum config: nothing is strictly required — `USER_SLUG` is recommended
-(falls back to slugified `git config user.name`), and the four `JIRA_*` keys
-only if you use Jira. Everything else in this section is opt-in.
+(falls back to your Git host login, then `git config user.name`, slugified),
+and the four `JIRA_*` keys only if you use Jira. Everything else in this section is opt-in.
 
 The tables below organize every operator-meaningful knob by what it controls.
 "Set in" uses: `himmel.conf` (`~/.himmel/himmel.conf`; a live-env value
@@ -791,6 +791,7 @@ sites are changed here.
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
 | Worktree creators, T3 and Agent worktree launches, worktree sweep | `HIMMEL_WORKTREE_CEILING` (default 100) and `HIMMEL_WORKTREE_ALARM` (default 70). Himmel reads the `.policy` section of `~/.himmel/config.json` first, then the environment variable, then the default. With `.policy.workflowGuards.worktree_ceiling: true` (default OFF), Himmel refuses to create a worktree once the live worktrees under `.claude/worktrees` and `~/.t3/worktrees` reach the ceiling. This holds for a Claude worker, a T3 launch, and a `delegate_task` or `Agent` call with worktree isolation. The config UI shows both limits and the live count, read-only. `himmel-doctor` reports them too |
+| Daily doctor and hourly state chores (worktree clean-up) | `DOCTORCAD_WORKTREE_PRUNE` (default on). To stop both jobs from removing worktrees on one computer, set `"DOCTORCAD_WORKTREE_PRUNE": "off"` by hand in the `.policy` section of `~/.himmel/config.json`; arming a job again does not change it. `off` in the environment stops one run. The environment cannot turn the clean-up back on against the file, and a file that cannot be read stops the clean-up |
 | Updater | `HIMMEL_UPDATE_AUTOSTASH`, `LUNA_VAULT_PATH` |
 | Telegram bridge (`poller.ts`, dedicated bridge file) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTO_ACTIONS`, `TELEGRAM_MONITOR_BOT_TOKEN`, `TELEGRAM_MONITOR_CHAT_ID` (only actions allow a process-env override) |
 | Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; the session hooks name no chat, the router picks it. They send only while the monitoring chat is configured (`TELEGRAM_MONITOR_CHAT_ID`); `HIMMEL_SESSION_STATUS=0`, or a `TELEGRAM_GROUP_CHAT_ID` set empty, turns them off |
@@ -802,7 +803,7 @@ sites are changed here.
 | Cloud-init / Ubuntu provisioner | `ubuntu_vm_user`, `ubuntu_vm_pass` |
 | VM after-report | `himmel_github_token_vm` |
 | VM SDK clone (`vmsdk.py <vm> clone`) | `himmel_github_token_vm`, else `himmel_github_token_vm2` (first present wins) |
-| Read-only `gh` calls (every read under `scripts/handover/` whose answer does not depend on the caller, as F0 in `test-gh-read.sh` fences it, plus check-ci and the review rounds; the dispatcher, ticket-status, `merge-rows-effective.py` and the chief waiter's CI and PR watch reads are among them) | `himmel_github_token_vm2` then `himmel_github_token_vm` (read-only tokens, the pool in that order, loaded per call by `scripts/lib/gh-read.sh`; quota.tsv names them `read` and `read2`). A REST-core read skips a token whose `core` row is under `GHQ_SCAN_FLOOR` with its reset still ahead, and passes a refused read to the next token. Main is the last resort, and not while its own `core` row is under the floor: the read exits 75 with a `QUOTA-PAUSE github core token=main` line and calls nothing. With no read token configured a read still goes to main. Scans (the dispatcher, the tick scans, the chief waiter's PR watch) do not fall back to main on a rate-limited read token: they set `GH_READ_NO_MAIN_FALLBACK=1` per call (decision 783 Q4). A read marked `gh-main-ok:` (its answer depends on the caller's permissions) stays on the main token |
+| Read-only `gh` calls (every read under `scripts/handover/` whose answer does not depend on the caller, as F0 in `test-gh-read.sh` fences it, plus check-ci and the review rounds; the dispatcher, ticket-status, `merge-rows-effective.py` and the chief waiter's CI and PR watch reads are among them) | `himmel_github_token_vm2` then `himmel_github_token_vm` (read-only tokens, loaded per call by `scripts/lib/gh-read.sh`; quota.tsv names them `read` and `read2`). GitHub counts per account: a token of another account than the main token's goes first, the one with more left in the read's bucket before the other; a token on the main token's account, or of an unknown account, comes after them. While the main token's own account is unknown, the read tokens are asked in turn, also by a scan. The account of each token is asked once and kept in `accounts.tsv` beside quota.tsv, under a fingerprint of the token. A REST-core read skips a token whose `core` row is under `GHQ_SCAN_FLOOR` with its reset still ahead, a GraphQL read one whose `graphql` row is at 0, and a refused read passes to the next token. Main is the last resort, and neither main nor a read token of its account is asked while main's own `core` row is under the floor: the read exits 75 with a `QUOTA-PAUSE github core token=main` line and calls nothing. With no read token configured a read still goes to main. Scans (the dispatcher, the tick scans, the chief waiter's PR watch) do not fall back to main on a rate-limited read token: they set `GH_READ_NO_MAIN_FALLBACK=1` per call (decision 783 Q4). Such a scan exits 75 with a `QUOTA-PAUSE` line and calls nothing when every token it may use is set aside, for GraphQL as for REST. A read marked `gh-main-ok:` (its answer depends on the caller's permissions) stays on the main token |
 | Google Health pull cadence | `GOOGLE_HEALTH_REFRESH_TOKEN` |
 | Chat-note enrichment / graphmap provider selection | Only the selected provider's named key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`, or `ANTHROPIC_API_KEY` for chat-note enrichment) |
 | Fetch-health probe lookup | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL`, `FETCH_HEALTH_JINA_URL` overrides; file-derived config is not passed wholesale to children |
@@ -817,11 +818,11 @@ an advisory, not an interpreter: a new loader syntax needs a matching audit
 rule. An unused name can be intentional; `TEST_ANTHROPIC_API_KEY` is reserved
 for the future API lane and is not exported by these loaders.
 
-**Identity, handover, Jira & forge**
+**Identity, handover, Jira & Git host**
 
 | Knob | Default | Set in | Read by |
 |---|---|---|---|
-| `USER_SLUG` | slugified `git user.name` | `himmel.conf` | handover bucket + worktree naming (`scripts/lib/user-slug.sh`) |
+| `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | handover bucket + worktree naming (`scripts/lib/user-slug.sh`) |
 | `HANDOVER_DIR` | inline `<repo>/handovers/` | `himmel.conf` | `scripts/lib/handover-path.sh` — external handover state repo (Mode B) |
 | `HANDOVER_DIRECT_MAIN` / `HANDOVER_PR_AUTO` / `HANDOVER_PR_BASE` | branched-PR flow ON | env | handover PR flow (`.claude/commands/handover-pr-open.md`) |
 | `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there |
@@ -829,13 +830,13 @@ for the future API lane and is not exported by these loaders.
 | `JIRA_EMAIL` / `JIRA_PROJECT_KEY` | — | `himmel.conf` | the Jira CLI's non-secret identifiers |
 | `JIRA_PROJECTS`, `JIRA_CLOUD_ID` | optional | `himmel.conf` | Jira CLI extras; `JIRA_CLOUD_ID` only for the optional Atlassian MCP |
 | `JIRA_BOARD_ID`, `JIRA_SEVERITY_FIELD` | optional | `.env` | Jira CLI extras |
-| `BITBUCKET_EMAIL` / `BITBUCKET_API_TOKEN` | optional | `.env` | Bitbucket forge CLI (`scripts/bitbucket/`) |
+| `BITBUCKET_EMAIL` / `BITBUCKET_API_TOKEN` | optional | `.env` | Bitbucket CLI (`scripts/bitbucket/`) |
 | `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` | falls back to `JIRA_*` | `.env` | Confluence ops in the Jira CLI |
 | `ORGANIZATION_ID` | legacy — **no active reader** (self-flagged in the file) | `.env` | nothing in-repo |
 
 #### Tracker and forge
 
-Which ticket tracker and which code forge a repo uses. One resolver owns the
+Which ticket tracker and which Git host a repo uses. One resolver owns the
 answer, `scripts/lib/project-mode.sh` (JS twin `project-mode.mjs`); every
 reader asks it rather than testing `JIRA_PROJECT_KEY` or the origin host
 itself. Precedence per key: the env var, then the repo's git config, then
@@ -846,11 +847,11 @@ and the config UI's Health page show the resolved pair.
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `TRACKER=jira\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env | the tracker for this run; beats `himmel.tracker`. `jira` without `JIRA_PROJECT_KEY` is refused |
-| `FORGE=github\|bitbucket\|local-git\|none` | detected from the origin host: `github.com` → `github`, `bitbucket.org` → `bitbucket`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the forge for this run; beats `himmel.forge`. `local-git` on a github.com / bitbucket.org origin is refused |
+| `FORGE=github\|bitbucket\|local-git\|none` | detected from the origin host: `github.com` → `github`, `bitbucket.org` → `bitbucket`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com / bitbucket.org origin is refused |
 | `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `local` or `none` |
 | `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github`, `bitbucket` or `local-git` (`none` is env-only) |
 | `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. `#N` is always accepted too |
-| `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned for WP5a (no reader ships yet): the test command run at a head for `forge=local-git`. Unset, the local check refuses and READY is impossible |
+| `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
 To clear a choice back to detection: `git config --unset himmel.tracker` (or
 `himmel.forge`).
@@ -874,7 +875,7 @@ title.
 | `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | opt-in cross-model floor: require ≥1 non-Claude critic `avail … ok` at the SHA before the review-owed marker clears — makes the claude-only floor above insufficient. Read with `load_policy` by `scripts/cr/clear-review-marker.sh` (gate 3b); a live-env value is ignored |
 | `CRITIC_TIMEOUT_SECS` / `CRITIC_PARALLEL` / `CRITIC_PANEL_TIERS` / `CR_TRIVIALITY_OVERRIDE` / `CR_USAGE_LOG` | 240s / sequential / `free` / heuristic / off | env | panel cost/scope tuning (`scripts/cr/critic-panel.sh`, `.claude/commands/pr-check.md`) |
 | `scripts/cr/critics.local.json` | — | file (gitignored) | per-machine critic overlay, merged field-wise per slug over `critics.json` (as committed on `main`); `"drop": true` removes a base row that is not `required`. Found in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/` first, then the primary checkout's `scripts/cr/` (a linked worktree reads the primary's). See [Reviewer modes](#reviewer-modes) |
-| `ARMAUTOMERGE` | OFF | `config.json` `.policy` (the default `arm-resume.sh` arms with); env for one `merge-on-green.sh` run | arms `merge-on-green.sh` (full condition list in [§3.3](#33-merge--publish-gates)); admits a confirmed-private repo, or the configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present. `merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: the chief-GO gate, which asks every caller for a GO file on a himmel change, or a solo-mode refusal when `himmel.mergeMode` is set); if a repo's rules require a review no automation identity can supply, the merge is a human admin action; the `protect-main` ruleset on this repo requires no approving review and its required checks are not strict, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check |
+| `ARMAUTOMERGE` | OFF | `config.json` `.policy`; env for one `merge-on-green.sh` run | arms `merge-on-green.sh` (full condition list in [§3.3](#33-merge--publish-gates)); admits a confirmed-private repo, or the configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present. `merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: the chief-GO gate, which asks every caller for a GO file on a himmel change, a GO whose carry record does not hold, or a solo-mode refusal when `himmel.mergeMode` is set); if a repo's rules require a review no automation identity can supply, the merge is a human admin action; the `protect-main` ruleset on this repo requires no approving review and its required checks are not strict, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check |
 | `MERGE_ON_GREEN_LOG` | `<gitdir>/merge-on-green.log` | env | auto-merge audit log path |
 
 <a id="reviewer-modes"></a>
@@ -915,7 +916,11 @@ is a config error.
 flag and state, and the effective set.
 
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
-no standing claude row. The top-level `claude_floor` field is not a panel row:
+no standing claude row. A separate `standby` list holds `gemini-api` and `claude-pair`,
+the reviewers that make two on a guard change in family mode, which `CR_IMPL_FAMILY_SINCE`
+under `"policy"` in `~/.himmel/config.json` turns on; see
+[Two reviewers on guard changes](guide/second-model-review.md#two-reviewers-on-guard-changes).
+The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
 sends a loud alert to Telegram and the chief every time. The Claude API lane is
@@ -1034,43 +1039,18 @@ default subset:
 |---|---|---|---|
 | `HIMMEL_INITIATIVE` | OFF | `himmel.conf` | interactive-profile auto-ship step set (above) |
 | `HIMMEL_AFK` + `HIMMEL_INITIATIVE_AFK` | OFF | `himmel.conf` | switches to the afk profile + its auto-ship step set; a set falsy `HIMMEL_AFK` keeps the interactive profile |
-| `AFK_PROJECT` / `AFK_STATUS` / `AFK_LIMIT` / `AFK_PRIORITY` | `HIMMEL` / `To Do,In Progress` / 5 / `key-desc` | env | `/afk-shift` ticket-plan defaults (`scripts/afk/build-plan.sh`) |
+| `AFK_PROJECT` / `AFK_STATUS` / `AFK_LIMIT` / `AFK_PRIORITY` | empty / `To Do,In Progress` / 5 / `key-desc` | env | `/afk-shift` ticket-plan defaults (`scripts/afk/build-plan.sh`). An empty `AFK_PROJECT` means `HIMMEL` in a himmel checkout, else the project's `JIRA_PROJECT_KEY`; with neither, the plan is refused |
 | `AFK_STOP_DIR` | `~/.claude` | env | where the `/stop` halt marker lives (`scripts/afk/stop-marker.sh`) |
 
-**Arming & scheduling** (`scripts/handover/arm-resume.sh` — schedules a
-`claude` relaunch via `at`/`crontab`):
+**Cap watchdog and recurring cadence**:
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `ARM_MAX_SLOTS` | 4 (`0` disables the cap) | env | soft cap on concurrent resume slots — WARNs, never blocks |
-| `COLLISION_WINDOW_MINUTES` (test seam: `ARM_COLLISION_WINDOW`) | 5 | env | WARN window around other scheduled fire times; an exact-minute match refuses unless `--force` or `--dedup-any` |
-| `ARM_NAME_TEMPLATE` | ticket-first composition | env | session/task naming — placeholders `{ticket}{slug}{session}` |
-| `ARM_CHANNELS_OK` | unset | shell | allow `--channels` while the Telegram bridge is live (normally refused — 409 risk) |
-| `ARM_DUP_OK` / `QUEUE_LOCK_TAKEOVER` | unset | shell | override cross-machine duplicate-arm / fresh-queue-lock refusals |
-| `HIMMEL_HEADROOM_PROXY` | OFF | env | route the armed relaunch through a local headroom API proxy |
-| `AUTO_ARM_DISABLE` / `AUTO_ARM_SUBAGENT_DISABLE` | OFF (watchdogs armed) | shell | kill switches for the cap watchdogs (`scripts/hooks/auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`) |
-| `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_MAX_ARM_FAILURES`, `AUTO_ARM_STALE_*`, `AUTO_ARM_BIN`) | 90% five-hour, 100% week (60s, …) | env | watchdog tuning — **usage budget wall 1**, see below |
-| `RESUME_SLOT_THRESHOLD` | 90% five-hour, 100% week | env | **usage budget wall 2**: utilization at/above which `--time smart` treats a window as exhausted (`scripts/handover/resume-slot.sh`) — an explicit `--threshold` still wins; must be 0-100, and a non-numeric or out-of-range value falls back to those defaults silently (a `970` typo would otherwise read every window as headroom) |
+| `AUTO_ARM_DISABLE` / `AUTO_ARM_SUBAGENT_DISABLE` | OFF (watchdogs on) | shell | kill switches for the cap watchdogs (`scripts/hooks/auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`) |
+| `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog writes a snapshot, blocks one tool call and asks for a handover and a wind-down; it schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
 | `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
-**The two usage budget walls are INDEPENDENT**. Each defaults to 90% for the
-five-hour window and 100% for the week; a set value applies to both windows of
-its own wall only:
-
-- `AUTO_ARM_THRESHOLD` decides **when the watchdog trips** — the utilization at
-  which `auto-arm-on-cap.sh` writes a snapshot and arms a resume. Must be
-  0-100; a non-numeric or out-of-range value falls back to the defaults silently (a `970`
-  typo would otherwise never be crossed and the watchdog would never trip).
-- `RESUME_SLOT_THRESHOLD` decides **where that resume is parked** —
-  `resume-slot.sh` (the `--time smart` resolver, used by the armed watchdog,
-  the Telegram bridge, and every manual `arm-resume.sh --time smart`) counts a
-  window at/above it as exhausted and waits for its reset instead of relaunching
-  ASAP.
-
-Raising only the first still parks the resume at the window reset; raising only
-the second still trips the watchdog at its own defaults. Both are **process env** — a value
-written only into `.env` is not read (`load-dotenv.sh` bridges neither).
 
 **Lanes & delegation**
 
@@ -1103,11 +1083,11 @@ change; token and access config live *outside* the repo):
 | `access.json` (`TELEGRAM_ACCESS_PATH`) | — | `~/.claude/channels/telegram/access.json` | the allowlist: `allowFrom` (DM senders), `groups` (chat-id keys), per-group `allowFrom`/`vault`, `defaultVault`. Fails closed |
 | `TELEGRAM_MONITOR_BOT_TOKEN` | unset | bridge .env only | token of a second bot that posts monitor-class lines to the monitoring group. It must differ from `TELEGRAM_BOT_TOKEN` (the same token is refused). Unset or refused: monitor lines stay on the station in `<bridge root>/monitor/outbox.jsonl`, and escalations still reach the operator. The poller logs `monitoring: ok`, `unset` or `refused <reason>` at start. Set it and the chat id together with `bash scripts/remote-setup/remote-setup.sh monitor`, never by hand: it asks for both without showing them, checks that the bot works and can read the group, writes neither unless both pass, and ends with `monitoring: ok <group>` or the reason. Restart the bridge after it. See [message classes](internals/telegram-bridge.md#message-classes) |
 | `TELEGRAM_MONITOR_CHAT_ID` | unset | bridge .env only | the monitoring group's chat id (a group or supergroup, negative; a channel or private chat is refused). Needs `TELEGRAM_MONITOR_BOT_TOKEN` too, and is set with it by `remote-setup.sh monitor` |
-| `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#slash-chief-requests-and-emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
+| `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#slash-chief-requests-and-emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `claude-opus-5-6` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
 | `TELEGRAM_TRIAGE` (+ `_MODEL`, `_PROVIDER`, `_TIMEOUT_MS`) | on (`deepseek-v4-flash`) | own .env | cheap group-message triage classifier; `TELEGRAM_TRIAGE=off` disables |
-| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | own .env | local voice transcription (whisper.cpp — audio never leaves the machine) |
+| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it) | local voice transcription (whisper.cpp — audio never leaves the machine) |
 | `TELEGRAM_ATTACHMENT_RETENTION_MS` | 7 days | own .env | attachment GC age |
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
 | `CR_PUBLIC_REPO` | `yotamleo-org/Himmel` | env | the pinned public repo `/mergepub` may merge into |
@@ -1134,9 +1114,9 @@ the statusline segment):
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `LUNA_VAULT_PATH` | `~/Documents/luna` | env (`~/.claude/settings.json` `env` block, or your shell profile) | which vault the luna tooling targets. `/end-session-wiki-setup` and `scripts/adopt.sh` persist it via `scripts/lib/wire-luna-vault.sh`. Exception: `/himmel-ops:himmel-update`'s luna-template step (`scripts/himmel-update.sh`) also reads it from `himmel.conf` (legacy: `.env`) — every other reader needs a live-env value |
-| `CLAUDE_END_SESSION_WIKI` | unset | env | `0` disables the SessionEnd vault capture hook |
-| `PERPLEXITY_API_KEY` | blank = feature off | `.env` | backs `/research`, `/research-deep` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
-| `XAI_API_KEY` | blank = feature off | `.env` | backs `/x-read`, `/x-pulse`, `/youtube` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
+| `CLAUDE_END_SESSION_WIKI` | unset | `himmel.conf` / `.env` (bridged) | `0` disables the SessionEnd vault capture hook; `opt-in` captures listed projects only; an unknown value captures nothing |
+| `PERPLEXITY_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/research`, `/research-deep`; the readiness check looks for it in that file |
+| `XAI_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/x-read`, `/x-pulse`, `/youtube`; the readiness check looks for it in that file |
 | `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key; the hermes `alibaba-coding-plan` provider reads it after `ALIBABA_CODING_PLAN_API_KEY` ([hermes-runbook.md](hermes-runbook.md#provider-hermes-built-in)) |
 | `ALIBABA_OPENAI_BASE_URL` / `ALIBABA_ANTHROPIC_BASE_URL` / `ALIBABA_DASHSCOPE_BASE_URL` | blank | live env (export or `settings.json` `env`) | the three Alibaba Model Studio endpoint flavors (OpenAI-compatible, Anthropic-compatible, DashScope-native) used with `DASHSCOPE_API_KEY`; set the one your consumer needs |
 | `GRAFANA_TELEGRAM_BOT_TOKEN` / `GRAFANA_TELEGRAM_CHAT_ID` | unset | repo-root `.env` | the dedicated send-only alert bot and destination chat for the optional Grafana alerting stack. Separate from the Telegram bridge's token; a group chat id is negative |
@@ -1182,17 +1162,22 @@ restart.
 ### 4.3 Autonomy — what can act without you
 
 Ordered from least to most autonomous. Every rung has an off switch; all are
-opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
+opt-in except the cap watchdogs (rung 2), which are on by default in a himmel
+checkout (a project install does not wire them, the Mac setup script offers to):
 
 1. **Initiative directive** (`HIMMEL_INITIATIVE`) — the session drives
    *finished* work through review/PR/ticket/handover on its own. Warn-only;
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
-2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
-   scheduled relaunch and force a handover. The one default-on rung (it ships
-   with the hooks); kill with `AUTO_ARM_DISABLE=1`.
-3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`) — a
-   scheduled task relaunches `claude` with a handover at a chosen time. Telegram `/arm` schedules nothing: it sends the
-   handover to the registered T3 chief thread at once.
+2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, force a
+   handover; nothing is scheduled. The one default-on rung, on by
+   default in a himmel checkout; the installer does not add it to a project.
+   Kill with `AUTO_ARM_DISABLE=1`. In a T3 Code thread
+   T3 Code resumes the thread only if you turn on
+   **Resume after usage limits**, which is off by default; while it is off,
+   nothing resumes this thread
+   ([account switch](handover/chief-sections/account-switch.md)).
+3. **Telegram `/arm`** — sends a handover to the registered T3 chief thread at
+   once. It schedules nothing.
 4. **Armed auto-merge** (`ARMAUTOMERGE=1` + `merge-on-green.sh`) — merges a
    green, thread-resolved PR without a human click, on a private repo or on
    the one configured public origin under live-verified branch protection
@@ -1258,9 +1243,8 @@ on-demand connectors (`claude-in-chrome`, `google-workspace` — Chrome-extensio
 and claude.ai toggles himmel does not install or manage) are in
 [setup/new-machine.md §6](setup/new-machine.md#6-claude-code-plugins).
 
-For the plugin-provided MCP servers — `obsidian-vault` (from
-`claude-obsidian@himmel`), `telegram` (from `telegram-himmel@himmel`), `qmd`
-(from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
+For the plugin-provided MCP servers — `telegram` (from `telegram-himmel@himmel`)
+and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
 is what disables its MCP server, so none of these need a separate profile
 representation.
 
@@ -1283,9 +1267,9 @@ tables; this is the layer level.)
 | Layer | Off switch | Scope |
 |---|---|---|
 | Initiative mode | leave/unset `HIMMEL_INITIATIVE` (default OFF); per-repo override: `"env": { "HIMMEL_INITIATIVE": "0", "HIMMEL_INITIATIVE_AFK": "0" }` in that repo's `.claude/settings.json` | session start |
-| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF), so `arm-resume.sh` stops arming with it; `--no-automerge` declines it for one arm; unset the shell `ARMAUTOMERGE` to drop a one-run grant | policy: every `arm-resume.sh` arm; flag: that arm; shell: that run |
+| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF); unset the shell `ARMAUTOMERGE` to drop a one-run grant. A `headed-arm.sh` launch carries its own grant, which this does not remove | policy: every run; shell: that run |
 | Cap watchdogs (auto-arm) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) | launching shell |
-| A scheduled resume | find the job with `atq` then `at -c <job-id>` (look for `HIMMEL-Resume-`), or `crontab -l`; remove that one job with `atrm <job-id>`, or delete that one line with `crontab -e` | OS scheduler |
+| A resume scheduled before this version | find the job with `atq` then `at -c <job-id>` (look for `HIMMEL-Resume-`), or `crontab -l`; remove that one job with `atrm <job-id>`, or delete that one line with `crontab -e` | OS scheduler |
 | Recurring vault cadence | `scripts/luna/pipeline-cadence.sh disarm` | OS scheduler |
 | An overnight run in flight | `/stop` (graceful, marker-based; `--hard` also stops subagents) | marker file |
 | Telegram bridge | never started unless you start it; stop: `bun --cwd scripts/telegram supervisor.ts --kill` | process / scheduler |
@@ -1297,8 +1281,8 @@ tables; this is the layer level.)
 | A single session gate | its env bypass from the [§3.2 table](#32-session-gates-claude-code-hooks), set in the launching shell | one session |
 | Guardrails on a single-writer repo | a gitignored `.single-writer` file at that repo's root (edits on main allowed there only) | per repo |
 | All himmel hooks in a repo | remove the hook stanzas from `.claude/settings.json` / de-adopt with `node scripts/himmelctl/bin.js uninstall` | permanent |
-| Update-available nudge | `UPDATE_CHECK_DISABLE=1` | launching shell |
-| Session vault capture | `CLAUDE_END_SESSION_WIKI=0` | env |
+| Update-available nudge and Codex hook approval check | `UPDATE_CHECK_DISABLE=1` | launching shell |
+| Session vault capture | `CLAUDE_END_SESSION_WIKI=0` | `himmel.conf` / env |
 
 `headed-arm.sh` and `graph-cadence.sh` pass `ARMAUTOMERGE=1` on their own launch or merge command lines, so neither the policy entry nor the shell variable stops those grants.
 

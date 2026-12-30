@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: test-positioning-words.sh passes on the repo's adopter-facing text and names every planted line that calls himmel a harness, a software factory or an SDLC control plane
 # not-shown: the CI run that selects the suite, the accuracy of the reworded prose, and macOS
-# mutate: scripts/docs/test-positioning-words.sh:11
+# mutate: scripts/docs/test-positioning-words.sh::PATTERN="himmel harness|harness on top of|software factory|sdlc control plane|himmel as (a|an|the) harness|(^|$W)(himmel|it)($W.{0,40})?${W}is (a|an|the) harness($W|\$)"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

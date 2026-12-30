@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
-# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
 BOAT_RUN_SECS=""
@@ -27,10 +27,34 @@ place() {
 left_out() {
     [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
 }
+policy_tests_here() {
+    local at said value
+    for at in "$1" "$1/.himmel" "$1/.himmel/config.json"; do
+        if [ -L "$at" ] && [ ! -e "$at" ]; then die "$at is a link that leads nowhere"; fi
+        said=$(LC_ALL=C ls -d -- "$at" 2>&1) && continue
+        case "$said" in *": No such file or directory") return 0 ;; *) die "$at cannot be read" ;; esac
+    done
+    value=$(jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].policy else error("no settings") end
+        | if . == null then "" elif type != "object" then error("no settings")
+          elif has("PREPUBLISH_TESTS_HERE") then .PREPUBLISH_TESTS_HERE | if . == "on" or . == "off" then . else "other" end
+          else "" end' "$at" 2>/dev/null) || die "$at cannot be read as settings"
+    case "$value" in "" | on) ;; off) echo off ;; *) die "PREPUBLISH_TESTS_HERE in $at is neither on nor off" ;; esac
+}
+tests_here() {
+    local uid user home used own=""
+    uid=$(/usr/bin/id -u) || die "the system does not name this account"
+    user=$(/usr/bin/id -un) || [ "$user" = "$uid" ] || die "the system does not name this account"
+    used=$(policy_tests_here "${HOME:-}") || exit 2
+    if [ "$user" != "$uid" ]; then
+        [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] && eval "home=~$user" && [[ "$home" = /* ]] || die "the system names no home for this account"
+        own=$(policy_tests_here "$home") || exit 2
+    fi
+    [ -z "$used$own" ] || echo off
+}
 case "$*" in
     place) place; exit 0 ;;
     left-out) left_out; exit 0 ;;
-    "run --mode all "* | "judge "*) ;;
+    tests-here | "run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
 
@@ -39,6 +63,7 @@ verb=${1:-}
 [ "$#" = 0 ] || shift
 case "$verb" in
     enabled) [ "$#" = 0 ] || die "enabled takes no arguments"; exit 0 ;;
+    tests-here) tests_here; exit 0 ;;
     run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
@@ -261,10 +286,21 @@ judge_js() {
     read_log js "$name"
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
+    if [ "$sign" = sh ]; then row "$name" pass 0 - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
+        function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
+        BEGIN {
+            # Match the Node build command in impacted-suites.sh.
+            if (index(own, "/marketplace/plugins/luna-mcp/tests/") == 1 && own ~ /[.]test[.]ts$/) {
+                built = own
+                sub("/tests/", "/dist/tests/", built)
+                sub(/[.]ts$/, ".js", built)
+            }
+        }
+        { gsub(/\033\[[0-9;]*m/, "") }
         /^(ℹ|#) fail [1-9]/ || /^ *[1-9][0-9]* fail$/ || (/^ *Tests +/ && /[1-9][0-9]* failed/) { failed = 1 }
         /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
-        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
+        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && (ends(own) || ends(built)) { ended++ }
         sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
         sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
             sum = 0
@@ -304,6 +340,35 @@ judge_other() {
     else row "$2" pass 0 - ""
     fi
 }
+replay_answer() {
+    local file
+    jq -e '(.replay | type) == "object" and (.replay.answer | type) == "string" and (.replay.error | type) == "string" and (.replay.files | type) == "object" and all(.replay.files[]; type == "string")' "$answer" >/dev/null 2>&1 ||
+        { why="the replay sent no result"; return 1; }
+    jq -j .replay.answer "$answer" | unpack && cp "$tmp/raw" "$tmp/replay.json" || { why="the answer of the replay is not readable"; return 1; }
+    [ -s "$tmp/replay.json" ] || { why="the replay has no answer: $(jq -r .replay.error "$answer" | plain)"; return 1; }
+    jq -e --arg head "$(sent_value commit)" --arg base "$(sent_value base)" '.v == 1 and .head == $head and .base == $base and (.models | type) == "array" and (.models | length) > 0 and
+        all(.models[]; (.id | type) == "string" and (.id | test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and (.verdict | type) == "string")' "$tmp/replay.json" >/dev/null 2>&1 ||
+        { why="the answer of the replay is malformed or for another version"; return 1; }
+    jq -e --slurpfile said "$tmp/replay.json" '[$said[0].models[].id] as $ids | all(.replay.files | keys[];
+        (contains("\n") | not) and test("^[A-Za-z0-9][A-Za-z0-9._-]*/(bundle[.]json|[0-9]+-[A-Za-z0-9._-]+)$") and (split("/")[0] | IN($ids[])))' "$answer" >/dev/null 2>&1 ||
+        { why="the answer of the replay names a file outside its folder"; return 1; }
+    mkdir "$to/replay" || { why="cannot write the answer of the replay"; return 1; }
+    jq -r '.replay.files | keys[]' "$answer" >"$tmp/replay.names" || { why="cannot read the files of the replay"; return 1; }
+    while IFS= read -r file; do
+        mkdir -p "$to/replay/${file%/*}" && jq -j --arg f "$file" '.replay.files[$f]' "$answer" | unpack && atomic_write "$to/replay/$file" <"$tmp/raw" ||
+            { why="a file of the replay is not readable"; return 1; }
+    done <"$tmp/replay.names"
+    jq -c --arg anchor "${anchor:-}" '.anchor = $anchor' "$tmp/replay.json" >"$tmp/replay.stamped" &&
+        atomic_write "$to/replay.json" <"$tmp/replay.stamped" || { why="cannot write the answer of the replay"; return 1; }
+}
+judge_replay() {
+    local why=""
+    if replay_answer; then row "$1" pass 0 - ""
+    else
+        rm -rf "${to:?}/replay" "${to:?}/replay.json"
+        row "$1" red 125 - "$why"
+    fi
+}
 judge_answer() {
     local kind name sign moved=""
     to=$1
@@ -320,6 +385,7 @@ judge_answer() {
             case "$kind" in
                 js) judge_js "$name" "$sign" ;;
                 fast | commands) judge_other "$kind" "$name" ;;
+                replay) judge_replay "$name" ;;
             esac
         done <"$sent/jobs"
     } | awk -F '\t' -v OFS='\t' -v moved="$moved" 'moved != "" { $2 = "red"; $3 = 125; $5 = moved } { print }' >"$to/verdicts" || { why="cannot judge the result"; return 1; }
@@ -359,8 +425,19 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^(shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
+
+declare -F recorded_session >/dev/null || refuse "cannot check for recorded sessions"
+git -c diff.relative=false diff --name-only --no-renames --diff-filter=d -z "$base" "$head" >"$tmp/to-send" || refuse "cannot list the files to send"
+while IFS= read -r -d '' path; do
+    if ! git cat-file blob "$head:$path" >"$tmp/blob" || recorded_session "$path" "$tmp/blob"; then
+        [ "$mode" = batch ] || refusal=4
+        refuse "remove $(printf '%q' "$path") from the change before sending it: recorded session or unreadable file"
+    fi
+done <"$tmp/to-send" || refuse "cannot check the files to send"
+[ -z "$path" ] || refuse "the list of files to send is cut off"
 
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
 for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
@@ -405,6 +482,12 @@ case "$url" in
 esac
 [[ "$url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "remote.origin.url is not a plain github.com URL"
 
+copies="$common/offbox-copies"
+[ ! -L "$copies" ] && (umask 077 && mkdir -p "$copies") &&
+    atomic_write "$copies/copy-$head-${tmp##*/}" <"$tmp/to-send" || refuse "cannot save the list of files to send"
+find "$copies/." ! -name . -type d -prune -o -type f -name 'copy-*-prim.??????' -mtime +14 -exec rm -f {} + ||
+    refuse "cannot retire old copy lists"
+
 commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
     GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
     git commit-tree "$tree" -p "$base" -m offbox </dev/null) || refuse "cannot make the commit to send"
@@ -412,9 +495,12 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
-    node_v=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_VERSION)
-    node_sum=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_TARBALL_SHA256)
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    node_v=$(pin "$pins" NODE_VERSION)
+    node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
+    go_v=$(pin "$pins" GO_VERSION)
+    uv_v=$(pin "$pins" UV_VERSION)
+    claude_v=$(pin "$pins" CLAUDE_VERSION)
     bun_v=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_VERSION)
     bun_sum=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_SHA256)
     shfmt_v=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_ver)
@@ -425,13 +511,28 @@ pin_rows() {
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
-        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums"
+        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
+        uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
+        'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
 
+python_rows() {
+    local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
+    for wheel in pre-commit:py2.py3 cfgv:py2.py3 identify:py2.py3 distlib:py2.py3 virtualenv:py3 nodeenv:py3 filelock:py3 platformdirs:py3 python-discovery:py3 packaging:py3; do
+        name=${wheel%:*} tag=${wheel#*:}
+        version=$(awk -v want="$name==" 'index($1, want) == 1 { print substr($1, length(want) + 1) }' "$requirements") &&
+            sums=$(awk -v want="$name==" '/^[^ #]/ { on = index($1, want) == 1 } on && sub(/.*--hash=sha256:/, "") { print $1 }' "$requirements" | paste -sd, -) || return
+        file=${name//-/_}
+        printf '%s\t%s\thttps://files.pythonhosted.org/packages/%s/%s/%s/%s-%s-%s-none-any.whl\t%s\n' \
+            "${name//-/}" "$version" "$tag" "${name:0:1}" "$file" "$file" "$version" "$tag" "$sums"
+    done
+}
 more_pins() {
     local dockerfile="$HIMMEL_REPO/.github/ci-image/Dockerfile" jq_v gitleaks_v
+    python_rows || return
     jq_v=$(pin "$dockerfile" 'ARG JQ_VERSION')
     gitleaks_v=$(pin "$dockerfile" 'ARG GITLEAKS_VERSION')
     printf '%s\t%s\t%s\t%s\n' \
@@ -439,7 +540,8 @@ more_pins() {
         gitleaks "$gitleaks_v" "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_v/gitleaks_${gitleaks_v}_linux_x64.tar.gz" "$(pin "$dockerfile" 'ARG GITLEAKS_SHA256')"
 }
 package_rows() {
-    printf '%s\t%s\t%s\n' \
+    case "$1" in
+    24.04) printf '%s\t%s\t%s\n' \
         bison '2:3.8.2+dfsg-1ubuntu0.24.04.1' 9d75084d1293f68f3c1a2ee677dea5baa4e010bac2d4c455d8e23177e97aa353 \
         expect 5.45.4-3 c674010c394cbd3a40fe0635fd4a660c95c5faf5bda29b74d15be3866a1d93f3 \
         tcl-expect 5.45.4-3 622bac80cc9e896dcef94f191103cb1ce36ff7ce6e819ca8e3d31716cb2085b8 \
@@ -447,9 +549,20 @@ package_rows() {
         fish-common 3.7.0-1 38fdb2f1a820e65b93d6ef99063e8d070998eb70c34e2ddacf35294ddbf935a4 \
         zsh 5.9-6ubuntu2 bd5cc8dd3a01a6db38c0a815d75202c356a9c7f378674ba7bed9bc86dcba8af0 \
         zsh-common 5.9-6ubuntu2 56d160585b417af0cc04d7372f74a3b734609d7cc43ef8ea6e92bfdfc27f77c3 \
-        python3 3.12.3 -
+        python3 3.12.3 - ;;
+    26.04) printf '%s\t%s\t%s\n' \
+        bison '2:3.8.2+dfsg-1ubuntu0.26.04.1' df3c66f15d5736094da21d45506c81027091c5a28f7b8f358bbef616a261a530 \
+        expect 5.45.4-4build1 c1c8e4be558d2f23d4daf09d94d71183f618c9cba912691973fbb7f155181014 \
+        tcl-expect 5.45.4-4build1 8c6df60c5904091854350aa0f1c1c4e33a87da6fd4f356a407bbcdeef49abfed \
+        fish 4.2.1-3.2 548bff3c10daf951e0b4b356a258f0fed49cf98443575a7fb0e9ed976600ad13 \
+        fish-common 4.2.1-3.2 6048d375aa4928f43f954fb178bdae6acfed3d01c614ac2c40d0a44af28bd518 \
+        zsh 5.9-8ubuntu3 f863e8039e5a5c02a24424f9a6af81f8129187cff9283864152d0091d0cc0c10 \
+        zsh-common 5.9-8ubuntu3 91eeb8ea91acb7fe46b252eb7ff44888906edaaaba4c3c46b06f503b1a5704f2 \
+        python3 3.14.3 - ;;
+    esac
 }
 sign_of() {
+    case "$1" in *.sh) echo sh; return ;; esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;
         *bun\ test*) echo bun ;;
@@ -457,15 +570,35 @@ sign_of() {
         *) echo node ;;
     esac
 }
+replay_pins() {
+    local tlc
+    tlc=$(jq -r '.tlc.version + " " + .tlc.sha256' "$HIMMEL_REPO/scripts/qa/model-registry.json") || return 1
+    printf '%s\t%s\t%s\t%s\n' \
+        java 21.0.13.1 "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz" 18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0 \
+        tlc "${tlc% *}" "https://github.com/tlaplus/tlaplus/releases/download/v${tlc% *}/tla2tools.jar" "${tlc#* }"
+}
+replay_why=""
+replay_files() {
+    local file said
+    said=$(node "$HIMMEL_REPO/scripts/qa/qa-model-replay.mjs" inputs --base "$base" --head "$head" --out "$tmp/models" 2>&1 </dev/null) ||
+        { replay_why=$(printf '%s' "$said" | sed -n '$s/^qa-model-replay[.]mjs: //;$p' | plain); return 1; }
+    find "$tmp/models" -type f -print0 >"$tmp/models.list" || { replay_why="the model files cannot be listed"; return 1; }
+    while IFS= read -r -d '' file; do
+        said=$(bash "$HIMMEL_REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$HIMMEL_REPO/.gitleaks.toml" "$file" </dev/null) ||
+            { replay_why=$(printf '%s: %s' "${file#"$tmp/models/"}" "$said" | plain); return 1; }
+    done <"$tmp/models.list"
+    tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
+}
 write_payload() {
-    local kind name
-    more_pins >>"$tmp/payload/pins" && [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 6 ] || refuse "cannot read the tool pins"
+    local kind name pins=19
+    more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
         [ "$kind" != shell ] || ! grep -qxF -- "$name" "$tmp/tier-daily" || kind=daily
         if [ "$kind" = js ]; then printf '%s\t%s\t%s\n' "$kind" "$name" "$(sign_of "$name")"; else printf '%s\t%s\n' "$kind" "$name"; fi
     done <"$jobs_file" >"$tmp/payload/jobs" &&
-        package_rows >"$tmp/payload/packages" &&
+        package_rows 24.04 >"$tmp/payload/packages-24.04" &&
+        package_rows 26.04 >"$tmp/payload/packages-26.04" &&
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
@@ -474,6 +607,16 @@ write_payload() {
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
             refuse "the list of SUITE_PARALLEL_DENY holds something other than paths of suites"
     fi
+    if grep -q $'^replay\t' "$tmp/payload/jobs"; then
+        if replay_files; then
+            replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
+            pins=21
+        else
+            awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
+            [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
+        fi
+    fi
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = "$pins" ] || refuse "cannot read the tool pins"
     mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
     sent="$out/sent"
 }
@@ -506,18 +649,20 @@ take_answer() {
     answer_counts
 }
 ask() {
-    local until=$2 secs=4200 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
+    local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit
     local -a pool
     place=$1 why=""
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day 120 --type default)
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
+    [ ! -f "$tmp/payload/models.tar" ] || budget=1980
     nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n') && [ "${#nonce}" = 32 ] &&
-        printf '%s=%s\n' nonce "$nonce" head "$head" tree "$tree" base "$base" commit "$commit" place "$place" jobs "$jobs" js_jobs "$js_jobs" limit "$((secs - 200))" budget 3000 >"$tmp/payload/meta" &&
+        printf '%s=%s\n' nonce "$nonce" head "$head" tree "$tree" base "$base" commit "$commit" place "$place" jobs "$jobs" js_jobs "$js_jobs" limit "$((secs - 200))" budget "$budget" >"$tmp/payload/meta" &&
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
@@ -528,8 +673,17 @@ ask() {
         rc=$?
         pool_pid=""
         said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
-        [[ "$place:$rc" = boat:125 && "$said" =~ $busy ]] || break
-        [ "$SECONDS" -lt "$until" ] || { why="only busy"; return 2; }
+        [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
+        if [ "$SECONDS" -ge "$until" ]; then
+            [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
+            case "${BASH_REMATCH[1]}" in
+                local-day-budget) limit="startsPerDay of the Boat entry in vm.places" ;;
+                remote-window-day) limit="the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
+                *) limit="the included starts of the Boat plan" ;;
+            esac
+            why="$said, the limit is $limit"
+            return 1
+        fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
     machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
@@ -569,7 +723,8 @@ if [ "$mode" = all ]; then
     done
     [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"
     refusal=75
-    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
+    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && { [ -z "$replay_why" ] || row model-replay red 125 - "$replay_why" >>"$out/verdicts"; } &&
+        cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
     reason=finished
     exit 0
 fi

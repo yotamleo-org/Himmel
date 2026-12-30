@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { startServer } from "../server";
 import { filterCount, NO_FILTERS } from "../agui-web/src/fleet-model";
 import { CLOUD, customConfig, fleetFixture, FLEET, PRIOR_CHIEF } from "./agui-fleet-fixture";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -18,7 +18,8 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 function boot(extra: Record<string, string> = {}, opts: { cloud?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agui-fleet-"));
   const fx = fleetFixture(dir, opts);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra } });
+  stubKeychain(fx.home);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra, HOME: fx.home } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { ...s, ...fx };
 }
@@ -76,7 +77,7 @@ test("marker, lastSeenAt and prUrl per row; process orphans for the fleet", asyn
   const { port, dir } = boot();
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\nnot a row\\npid=4243 owner=${FLEET.wrapped.name} age=31m\\n'\n`);
   const b = await (await fleet(port)).json();
-  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, startedAt: b.generatedAt - 31 * 60_000, kind: "orphan" }]);
+  expect(b.processOrphans).toEqual([{ pid: 4242, owner: "orphan", startedAt: b.generatedAt - 95 * 60_000, kind: "orphan" }, { pid: 4243, owner: FLEET.wrapped.name, startedAt: b.generatedAt - 31 * 60_000, kind: "wait" }]);
   const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
   expect(by[FLEET.worker.name]).toMatchObject({ marker: "LIVE", prUrl: "https://github.com/acme/widgets/pull/1901" });
   expect(typeof by[FLEET.worker.name].lastSeenAt).toBe("number");
@@ -357,11 +358,13 @@ test("a console doc whose token block still reads none yet is not a recorded loc
   expect(row.lock).toBe("unknown");
 });
 
-test("a wrapper whose owner is a live worker is a long-lived wait; one under a wrapped worker or no session is an orphan", async () => {
-  const { port, dir } = boot();
-  writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4243 owner=${FLEET.worker.name} age=31m\\npid=4244 owner=${FLEET.wrapped.name} age=40m\\n'\n`);
+test("a wrapper under a live session is a wait named after that session; only one under no session is an orphan", async () => {
+  const s = boot(), { port, dir } = s;
+  const old = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
+  utimesSync(s.journal(FLEET.idle), old, old);
+  writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\npid=4243 owner=${FLEET.worker.name} age=31m session=${FLEET.worker.pid}\\npid=4244 owner=${FLEET.wrapped.name} age=40m session=${FLEET.wrapped.pid}\\npid=4245 owner=pid${FLEET.idle.pid} age=40m session=${FLEET.idle.pid}\\npid=4246 owner=Caf__ age=40m session=${FLEET.worker.pid}\\npid=4247 owner=${FLEET.worker.name} age=40m session=${FLEET.idle.pid}\\n'\n`);
   const b = await (await fleet(port)).json();
-  expect(b.processOrphans.map((p: any) => [p.pid, p.kind])).toEqual([[4242, "orphan"], [4243, "wait"], [4244, "orphan"]]);
+  expect(b.processOrphans.map((p: any) => [p.pid, p.kind, p.owner])).toEqual([[4242, "orphan", "orphan"], [4243, "wait", FLEET.worker.name], [4244, "wait", FLEET.wrapped.name], [4245, "wait", FLEET.idle.name], [4246, "wait", FLEET.worker.name], [4247, "wait", FLEET.idle.name]]);
 });
 
 test("a wrapper waiting on a pgrep -f pattern its own command spells is STUCK, live owner or not; a bracketed pattern is not", async () => {

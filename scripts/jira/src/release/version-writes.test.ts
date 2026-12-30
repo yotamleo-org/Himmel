@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { FIX_VERSION_TOKEN, WRITER_TABLE, boundWriter, mechanismOf, preRead, readVersionWrites, recordVersionWrite, versionWriteScope, versionWriteSites, type Getter } from './version-writes.js';
+import { READ_CALLS, READ_ONLY, tokenLines, unclassified, NOT_SOURCE } from './version-write-lists.js';
+import { WRITER_TABLE, boundWriter, mechanismOf, preRead, readVersionWrites, recordVersionWrite, versionWriteScope, versionWriteSites, type Getter } from './version-writes.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'repair');
 
@@ -64,60 +65,6 @@ describe('repair fixtures', () => {
   });
 });
 
-const READ_ONLY = [
-  'scripts/hooks/block-backend-tier.sh',
-  'scripts/jira/src/commands/move.ts',
-  'scripts/jira/src/release/arrive.ts',
-  'scripts/jira/src/release/decision-apply.ts',
-  'scripts/jira/src/release/door.ts',
-  'scripts/jira/src/release/lines.ts',
-  'scripts/jira/src/mcp.ts',
-  'scripts/config-ui/' + 'roadmap.ts',
-  'scripts/evidence/drivers/' + 'himmel/12547.sh',
-  'scripts/evidence/drivers/' + 'himmel/13085.sh',
-  'scripts/evidence/drivers/' + 'himmel/13211.sh',
-  'scripts/evidence/drivers/' + 'himmel/13910.sh',
-  'scripts/handover/chief-kit/board.mjs',
-  'scripts/handover/chief/' + 'chief.sh',
-  'scripts/handover/chief-kit/chain-add.sh',
-  'scripts/handover/chief-kit/chain-render.py',
-  'scripts/handover/chief-kit/chain-state.mjs',
-  'scripts/handover/chief-kit/core-check-batch-cases/suite.sh',
-  'scripts/handover/chief-kit/fill_order.py',
-  'scripts/handover/chief-kit/intake-backfill.sh',
-  'scripts/handover/chief-kit/next-dispatchable.sh',
-  'scripts/handover/chief-kit/priority-prune.sh',
-  'scripts/handover/chief-kit/readiness.sh',
-  'scripts/handover/chief-kit/stuck-scan.sh',
-  'scripts/handover/chief-kit/tick.sh',
-  'scripts/handover/chief-kit/tracker.py',
-  'scripts/handover/chief-kit/version-counts-check.sh',
-  'scripts/handover/chief-kit/version-status-audit.sh',
-  'scripts/handover/chief-kit/worker-jira-status.sh',
-  'scripts/hooks/block-jira-compound-write.sh',
-  'scripts/jira/src/commands/get.ts',
-  'scripts/jira/src/commands/intake-gate.ts',
-  'scripts/jira/src/commands/link.ts',
-  'scripts/jira/src/commands/mirror.ts',
-  'scripts/jira/src/commands/roadmap.ts',
-  'scripts/jira/src/release/engine-core.ts',
-  'scripts/jira/src/release/engine.ts',
-  'scripts/jira/src/release/go-answer.ts',
-  'scripts/jira/src/release/leaks.ts',
-  'scripts/jira/src/release/operator-acts.ts',
-  'scripts/jira/src/release/reducer.ts',
-  'scripts/jira/src/release/release-state.ts',
-  'scripts/jira/src/release/repair-run.ts',
-  'scripts/jira/src/release/request-queue.ts',
-  'scripts/jira/src/release/rm-run.ts',
-  'scripts/jira/src/release/rule-apply.ts',
-  'scripts/jira/src/release/types.ts',
-  'scripts/jira/src/release/version-writes.ts',
-  'scripts/lib/tracker.mjs',
-];
-
-const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/)/;
-
 const repoRoot = (): string => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim();
 
 function repoSources(): Record<string, string> {
@@ -125,38 +72,6 @@ function repoSources(): Record<string, string> {
   const out = execFileSync('git', ['grep', '-lIE', '[A-Za-z]', '--', 'scripts/'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   return Object.fromEntries(out.split('\n').filter((f) => f && !NOT_SOURCE.test(f)).map((f) => [f, readFileSync(join(root, f), 'utf8')]));
 }
-
-const READ_CALLS: Record<string, string[]> = {
-  'scripts/jira/src/backlog.ts': [
-    "const read = () => request<{ fields: { status: { name: string; statusCategory?: { key: string } }; labels: string[]; fixVersions: unknown[] } }>(",
-    "'GET', `/issue/${key}?fields=status,labels,fixVersions`,",
-    "const backlog = !fields.fixVersions.length && (placement === 'filing' || placement === 'Backlog' || (placement === 'repair' && waiting));",
-    "if (placement === 'filing' && fields.fixVersions.length) throw new Error(`${key} already versioned`);",
-    "Boolean(fresh.fixVersions.length) !== Boolean(expected.fixVersions.length)) {",
-    "if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {",
-  ],
-  'scripts/handover/chief-kit/readiness-tools.mjs': [
-    "if (!Array.isArray(f.fixVersions) || f.fixVersions.some((v) => typeof v?.name !== 'string')) return null;",
-    'fixVersions: f.fixVersions.map((v) => v.name).filter(Boolean),',
-    "issue.issue_sha256 = createHash('sha256').update(JSON.stringify([issue.key, issue.summary, issue.status, issue.type, issue.labels, issue.fixVersions, issue.description_sha256])).digest('hex');",
-    "const authoritative = ['key', 'status', 'type', 'labels', 'fixVersions', 'description_sha256', 'issue_sha256'];",
-  ],
-};
-
-const TOKEN = FIX_VERSION_TOKEN;
-
-const tokenLines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter((l) => TOKEN.test(l));
-
-const scrutinised = (text: string): boolean => TOKEN.test(text) || versionWriteSites(text).length > 0;
-
-const namedExempt = (path: string, text: string): boolean => {
-  const named = READ_CALLS[path];
-  return named !== undefined && tokenLines(text).every((l) => named.includes(l)) && versionWriteSites(text).length === 0;
-};
-
-const unclassified = (files: Record<string, string>): string[] => Object.entries(files)
-  .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text))
-  .map(([f]) => f).sort();
 
 describe('versionWriteScope — a test project is not work (I13)', () => {
   let dir: string;

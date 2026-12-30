@@ -15,7 +15,7 @@
 #       python fetch-health.py
 #   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
 #       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
+#   HIMMEL-Pipeline-Synthesize  daily   (default 03:05, model: routed)
 #       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
 #   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
 #       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
@@ -32,13 +32,13 @@
 # runner's rc or stops the next step. The two writers also run on a night the
 # worker is skipped, and hold the vault's git index lock while they write so a
 # git-based sync cannot commit a half-applied state (a lock someone else holds
-# makes both steps skip with `vault sync busy`). Their ledgers are the tools' own
+# is waited for up to 120 s, then both steps skip with `vault sync busy`). Their ledgers are the tools' own
 # (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
 #
 # Defaults:
 # harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
 # keeps the Clippings/ inbox flowing and drains pending Instagram media
-# across nights); synthesize+archive DAILY at 03:00 — synthesis is now
+# across nights); synthesize+archive DAILY at 03:05 (off the vault sweep's */10 minute) — synthesis is now
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
@@ -72,7 +72,7 @@
 #       [--harvest-time HH:MM] [--ig-limit N] [--synth-time HH:MM]
 #       [--health-time HH:MM] [--harvest-model M] [--synth-model M]
 #       [--health-model M] [--feed-cap N] [--promote-limit N]
-#       [--actions-limit N] [--vault PATH] [--force] [--dry-run]
+#       [--actions-limit N] [--x-media-limit N] [--vault PATH] [--force] [--dry-run]
 #   bash scripts/luna/pipeline-cadence.sh status
 #   bash scripts/luna/pipeline-cadence.sh disarm
 #
@@ -135,10 +135,12 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
-SYNTH_TIME="03:00"
+SYNTH_TIME="03:05"
 HEALTH_TIME="04:00"
 HEALTH_DAY="SUN"
 FEED_CAP="2"
+THREAD_LIMIT=40
+THREAD_BUDGET_S=300
 PROMOTE_LIMIT="5"
 ACTIONS_LIMIT="5"
 HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
@@ -149,6 +151,8 @@ HEALTH_MODEL="@route"
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
 RETRY_BACKOFF_2=180
+NIGHTLY_LOCK_TRIES=24
+NIGHTLY_LOCK_WAIT=5
 
 VAULT="$(default_vault)"
 FORCE=0
@@ -158,7 +162,9 @@ DAILY_CHAIN="/harvest-clips + /triage-clips + /ig-media-enrich + /x-media-enrich
 WORKER_SESSION_DONE_MARKER="PIPELINE-WORKER-DONE"
 COMPLETION_INSTRUCTIONS="Run every command in the foreground. Never background a command or wait for a notification. Only if this cadence worker genuinely completed all of its work, print exactly PIPELINE-WORKER-DONE as the final line of your output, on its own line with no prefix, suffix, or punctuation. If it was blocked, parked, or bailed early, do not print the marker."
 HARVEST_PROMPT=""
-X_MEDIA_LIMIT=10
+X_MEDIA_LIMIT=40
+X_MEDIA_BUDGET_S=1200
+X_MEDIA_TOOL_TIMEOUT_MS=1500000
 X_MEDIA_DONE_LINE="X-MEDIA-ENRICH done:"
 X_MEDIA_ALERT_KEY="pipeline-harvest-x-media"
 SYNTH_PROMPT="Run /synthesize-clips to completion, then run /archive-clips. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means both skills ran to completion and wrote their own output. When archive-clips reports clips as (stuck) in the inbox, those are structural backlog that triage owns and re-running cannot clear: report the stuck count and still print the marker. Withhold the marker when a step itself failed or aborted (a non-zero exit, a crash, a refused write) or the worker was blocked, parked, or bailed early; do not withhold it only because stuck clips remain. $COMPLETION_INSTRUCTIONS"
@@ -192,7 +198,7 @@ Flags (arm only, except --dry-run):
                          24h local (default 02:00)
   --ig-limit <N>         Daily /ig-media-enrich --limit N (default 10;
                          0 = unlimited)
-  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:00)
+  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:05)
   --health-time <HH:MM>  Health fire time, 24h local (default 04:00)
   --health-day <DOW>     Health day: MON..SUN, or DAILY (default SUN —
                          demoted from daily by the 2026-08-23 cadence
@@ -203,6 +209,7 @@ Flags (arm only, except --dry-run):
   --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
+  --x-media-limit <N>    Nightly /x-media-enrich --limit N (default 40)
   --promote-limit <N>    Subject pages created or extended per night after the
                          synthesis (default 5)
   --actions-limit <N>    Daily-note fold/archive actions applied per night
@@ -240,6 +247,8 @@ while [ $# -gt 0 ]; do
         --harvest-time=*) HARVEST_TIME="${1#--harvest-time=}"; shift ;;
         --ig-limit)      IG_LIMIT="${2:-}"; shift 2 ;;
         --ig-limit=*)    IG_LIMIT="${1#--ig-limit=}"; shift ;;
+        --x-media-limit)   X_MEDIA_LIMIT="${2:-}"; shift 2 ;;
+        --x-media-limit=*) X_MEDIA_LIMIT="${1#--x-media-limit=}"; shift ;;
         --synth-day|--synth-day=*)
             echo "ERR pipeline-cadence: --synth-day is no longer supported — synthesize is daily now; use --synth-time to set the time" >&2
             exit 1 ;;
@@ -277,13 +286,14 @@ done
 SUBAGENT_CAPS_ENV=()
 if [ "$DRY_RUN" = 1 ] || [ "$SUBCMD" = status ] || [ "$SUBCMD" = disarm ]; then export SUBAGENT_CAPS_LAZY=1; fi
 _caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
+[ "$SUBCMD" != arm ] || unset TMPDIR CLAUDE_CODE_TMPDIR
 # shellcheck source=../lib/subagent-caps.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
 fi
 
-HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to 600000 (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its 420 s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
+HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to $X_MEDIA_TOOL_TIMEOUT_MS (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its $X_MEDIA_BUDGET_S s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts, plus its held count. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
 
 case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
     linux*|Linux*)               PLATFORM=linux ;;
@@ -466,7 +476,7 @@ validate_arm_inputs() {
         exit 1
     fi
     local _lim
-    for _lim in "--feed-cap:$FEED_CAP" "--promote-limit:$PROMOTE_LIMIT" "--actions-limit:$ACTIONS_LIMIT"; do
+    for _lim in "--feed-cap:$FEED_CAP" "--promote-limit:$PROMOTE_LIMIT" "--actions-limit:$ACTIONS_LIMIT" "--x-media-limit:$X_MEDIA_LIMIT"; do
         if ! [[ "${_lim#*:}" =~ ^[1-9][0-9]*$ ]]; then
             echo "ERR pipeline-cadence: ${_lim%%:*} must be a positive integer, got: ${_lim#*:}" >&2
             exit 1
@@ -558,7 +568,12 @@ cron_existing() {
 }
 
 runner_path_snapshot() {
-    local path="$1" node_dir="$2" full="$1"
+    local path="" node_dir="$2" entry full
+    local IFS=:
+    for entry in $1; do
+        case "$entry" in */.claude/rm-guard/*|*/.claude/plugins/cache/*) ;; *) path="$path${path:+:}$entry" ;; esac
+    done
+    full="$path"
     if [ -n "$node_dir" ]; then
         case ":$path:" in
             *":$node_dir:"*) ;;
@@ -592,11 +607,20 @@ emit_nightly_writers() {
         kill -0 "$_nl_pid" 2>/dev/null || _nl_stale=$_nl_pid
         return 1
     }
+    _nightly_lock_wait() {
+        _nl_try=0
+        until _nightly_lock_take "$1"; do
+SH
+    printf '            if [ -n "$_nl_stale" ] || [ "$_nl_try" -ge %s ]; then return 1; fi\n' "$NIGHTLY_LOCK_TRIES"
+    printf '            _nl_try=$((_nl_try + 1)); ${PIPELINE_CADENCE_SLEEP_CMD:-sleep} %s\n' "$NIGHTLY_LOCK_WAIT"
+    cat <<'SH'
+        done
+    }
     _nightly_writers() {
         _nw_hold=$(git rev-parse --git-path index.lock 2>/dev/null) || _nw_hold=
         _nw_held=0; _nl_stale=
         if [ -n "$_nw_hold" ]; then
-            if _nightly_lock_take "$_nw_hold"; then
+            if _nightly_lock_wait "$_nw_hold"; then
                 _nw_held=1
                 trap 'rm -f "$_nw_hold"' EXIT
                 trap 'exit 1' INT TERM
@@ -644,6 +668,10 @@ emit_runner() {
     printf '# %s runner — generated by pipeline-cadence.sh arm\n' "$name"
     printf '# %s %s\n' "$CADENCE_FORMAT_MARKER" "$CADENCE_RUNNER_FORMAT_VERSION"
     printf 'PATH=%s; export PATH\n' "$q_path"
+    printf 'export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1\n'
+    if [ "$flow" = pipeline-harvest ]; then
+        printf 'export X_MEDIA_BUDGET_S=%s BASH_MAX_TIMEOUT_MS=%s\n' "$X_MEDIA_BUDGET_S" "$X_MEDIA_TOOL_TIMEOUT_MS"
+    fi
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"
     printf '# Test log existence BEFORE the capture redirect opens $log.\n'
@@ -665,6 +693,10 @@ emit_runner() {
     fi
     if [ "$flow" = pipeline-harvest ]; then
         printf '    _nightly_step nightly-feeds %s --vault %s --cap %s\n' "$NIGHTLY_FEED_TOOL" "$q_vault" "$FEED_CAP"
+        if [ -n "$q_alert_lib" ]; then
+            printf '    bash %q %s || echo "[enrich-queue] check failed"\n' "$HIMMEL_ROOT/scripts/luna/enrich-queue-alert.sh" "$q_vault"
+        fi
+        printf '    _nightly_step nightly-threads %s --vault %s --needs-thread --apply --limit %s --budget-s %s\n' "$NIGHTLY_THREAD_TOOL" "$q_vault" "$THREAD_LIMIT" "$THREAD_BUDGET_S"
     fi
     if [ "$flow" = pipeline-synthesize ]; then
         emit_nightly_writers "$q_vault" "$NIGHTLY_PROMOTE_TOOL" "$NIGHTLY_ACTIONS_TOOL" "$q_alert_lib"
@@ -883,6 +915,7 @@ cmd_arm() {
     q_alert_lib=$(printf '%q' "$CADENCE_ALERT")
     q_timeline=$(printf '%q' "$HIMMEL_ROOT/marketplace/plugins/obsidian-triage/tools/daily-timeline.mjs")
     NIGHTLY_FEED_TOOL=$(printf '%q' "$TRIAGE_TOOLS/feed-clip.mjs")
+    NIGHTLY_THREAD_TOOL=$(printf '%q' "$TRIAGE_TOOLS/x-thread-backfill.mjs")
     NIGHTLY_PROMOTE_TOOL=$(printf '%q' "$TRIAGE_TOOLS/synthesize-stubs.mjs")
     NIGHTLY_ACTIONS_TOOL=$(printf '%q' "$TRIAGE_TOOLS/apply-clip-actions.mjs")
     q_runner_path=$(runner_path_snapshot "$PATH" "$node_dir")
@@ -985,6 +1018,7 @@ cmd_arm() {
   $TASK_HEALTH   $HEALTH_CADENCE_LABEL   [model: $HEALTH_MODEL]   -> vault-lint (obsidian-triage:vault-lint)
   No-model steps inside them, one log line each:
     [nightly-feeds]    before the harvest: feed pull, at most $FEED_CAP new clips per feed
+    [nightly-threads]  before the harvest: missing X threads, at most $THREAD_LIMIT clips, none started after $THREAD_BUDGET_S s
     [nightly-promote]  after the synthesis: subject promotion, at most $PROMOTE_LIMIT pages
     [nightly-actions]  after the promotion: daily-note actions, at most $ACTIONS_LIMIT
   Vault: $VAULT

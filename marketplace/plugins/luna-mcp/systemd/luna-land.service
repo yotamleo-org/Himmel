@@ -1,0 +1,10 @@
+[Unit]
+Description=luna-land lands the writes waiting in the luna-mcp outbox
+OnFailure=luna-land-failed.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/himmel/luna-mcp.env
+ExecStart=/usr/bin/node %h/.local/share/himmel/luna-mcp/dist/src/cli/land.js run
+NoNewPrivileges=yes
+TimeoutStartSec=5min

@@ -52,6 +52,10 @@ case "$*" in
     else
       cat "$STUB/lastgreen" 2>/dev/null
     fi ;;
+  "api "*"/actions/runs?head_sha="*)
+    f=""; prev=""
+    for a in "$@"; do [ "$prev" = "--jq" ] && f="$a"; prev="$a"; done
+    jq -r "$f" "$STUB/pushed.json" ;;
   "api "*"/actions/runs/"*) cat "$STUB/run.txt" ;;
   "issue list"*"--state closed"*) [ -e "$STUB/closed_list_fail" ] && exit 1; cat "$STUB/closed_issue" 2>/dev/null ;;
   "issue list"*)            [ -e "$STUB/list_fail" ] && exit 1; cat "$STUB/open_issue" 2>/dev/null ;;
@@ -239,19 +243,19 @@ else
 fi
 
 newcase nightly-only-jobs
-printf 'failure%sshell-unit (windows-latest)\nfailure%sbun-suites (windows-latest)\nfailure%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'failure%sshell-unit (macos-latest)\nfailure%sbun-suites (macos-latest)\nfailure%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 sweep
 if [ "$rc" -eq 0 ]; then ok "nightly-only reds exit 0"; else bad "nightly-only reds exit=$rc; out: $out"; fi
-hasnt "gh issue create" "$log" "a red windows worker / guard-corpus-full opens no main-red issue"
+hasnt "gh issue create" "$log" "a red macOS worker / guard-corpus-full opens no main-red issue"
 
 newcase nightly-red
-printf 'success%sbun-suites (windows-latest)\nsuccess%sguard-corpus-full\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'success%sbun-suites (macos-latest)\nsuccess%sguard-corpus-full\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 sweep
 if [ "$rc" -eq 0 ]; then ok "red nightly exits 0"; else bad "red nightly exit=$rc; out: $out"; fi
 hasnt "gh issue create" "$log" "a red nightly (tier=all shell-unit) opens no main-red issue"
 
 newcase nightly-green-open
-printf 'success%sbun-suites (windows-latest)\nsuccess%sshell-unit (ubuntu-latest)\nsuccess%slint\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'success%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\nsuccess%slint\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
 printf '7\n' > "$STUB/open_issue"
 printf 'old body\n<!-- main-red-failed: shell-unit (ubuntu-latest) -->\n' > "$STUB/issue_body"
@@ -393,6 +397,46 @@ printf '7\n' > "$STUB/open_issue"
 printf 'old body\n<!-- main-red-run: 900 -->\n<!-- main-red-failed: lint -->\n' > "$STUB/issue_body"
 sweep
 has "gh issue close 7" "$log" "a green re-run of the same run id still closes"
+
+if command -v jq >/dev/null 2>&1; then
+  newcase newer-push-green
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":960,"event":"push","conclusion":"cancelled"},{"id":950,"event":"push","conclusion":"success"}]}' > "$STUB/newer-runs.json"
+  printf 'success\tlint\n' > "$STUB/jobs-950.tsv"
+  sweep
+  has "superseded: the newer sweep 950" "$out" "a newer green push run supersedes an older red run"
+  hasnt "actions/runs/960" "$log" "a cancelled waiting push run is not read"
+else
+  ok "SKIP newer-push case (jq not installed)"
+fi
+
+first_red() {
+  newcase "$1"
+  printf 'success%sbun-suites (ubuntu-latest)\nfailure%slint\nfailure%sshell-unit-shard (ubuntu-latest, 3)\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+  sweep
+  has "gh issue create" "$log" "$1: the first attempt opens the issue"
+  printf '%s\n' "$out" | sed '/^main-sweep-red-issue: /d' > "$STUB/issue_body"
+  has "^<!-- main-red-failed: lint -->\$" "$(cat "$STUB/issue_body")" "$1: the issue body is the text the first call wrote"
+  printf '7\n' > "$STUB/open_issue"
+  : > "$STUB/gh.log"
+}
+
+first_red second-attempt-green
+printf 'success%sbun-suites (ubuntu-latest)\nsuccess%slint\nsuccess%sshell-unit-shard (ubuntu-latest, 3)\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
+sweep
+has "gh issue close 7" "$log" "S1: a green second attempt closes the issue with the text the first call wrote"
+hasnt "gh issue create" "$log" "S1: a green second attempt opens no issue"
+
+first_red second-attempt-red
+printf 'success%sbun-suites (ubuntu-latest)\nsuccess%slint\nfailure%sshell-unit-shard (ubuntu-latest, 3)\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failure https://github.com/o/r/actions/runs/900/attempts/2" > "$STUB/run.txt"
+sweep
+has "gh issue edit 7" "$log" "S2: a red second attempt refreshes the issue"
+has "failed: shell-unit (ubuntu-latest)" "$out" "S2: the job that failed again stays in the issue"
+hasnt "failed: lint" "$out" "S2: the job that passed the second time leaves the issue"
+hasnt "gh issue create" "$log" "S2: a red second attempt opens no second issue"
+hasnt "gh issue close" "$log" "S2: a red second attempt leaves the issue open"
 
 newcase wide-open-newer
 printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
@@ -583,7 +627,7 @@ if command -v jq >/dev/null 2>&1; then
   newcase stale-red-newer-nightly
   printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
   printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
-  printf 'success%slint\nsuccess%sbun-suites (windows-latest)\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
+  printf 'success%slint\nsuccess%sguard-corpus-full\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
   sweep
   has "gh issue create" "$log" "a newer green nightly does not supersede a red fast sweep"
 
@@ -644,6 +688,62 @@ if command -v jq >/dev/null 2>&1; then
   printf 'success%sci-quick\nskipped%s%s\n' "$tab" "$tab" "$RAW_JIRA" > "$STUB/jobs-950.tsv"
   sweep
   has "newer sweep 950 passed every job" "$out" "a newer sweep's skipped sentinel with a green ci-quick supersedes"
+fi
+
+REFUSED="GitHub refuses .github/workflows/ci.yml"
+SHA_P=cccccccccccccccccccccccccccccccccccccccc
+printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/sleep"; chmod +x "$BIN/sleep"
+refused() {
+  out="$(PATH="$BIN:$PATH" GITHUB_REPOSITORY=o/r bash "$SCRIPT" --refused "$SHA_P" 2>&1)"; rc=$?
+  log="$(cat "$STUB/gh.log")"
+}
+
+if command -v jq >/dev/null 2>&1; then
+  newcase refused-open
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  refused
+  if [ "$rc" -eq 0 ]; then ok "refused ci.yml exits 0"; else bad "refused exit=$rc; out: $out"; fi
+  has "head_sha=$SHA_P" "$log" "the runs of the pushed commit are asked"
+  has "gh issue create" "$log" "a refused ci.yml opens the issue"
+  has "--label main-red" "$log" "the refused report is the main-red issue"
+  has "failed: $REFUSED" "$out" "the report names the refused file"
+
+  newcase refused-existing
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'body\n<!-- main-red-failed: lint -->\n' > "$STUB/issue_body"
+  refused
+  has "gh issue edit 7" "$log" "refused with an open issue -> the same issue"
+  hasnt "gh issue create" "$log" "refused never opens a second issue"
+  has "failed: lint" "$out" "the other red job stays on the issue"
+
+  newcase refused-ref-path
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml@main","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  refused
+  has "gh issue create" "$log" "a run path carrying @ref is still the refused ci.yml"
+
+  newcase refused-unlisted
+  printf '%s\n' '{"workflow_runs":[]}' > "$STUB/pushed.json"
+  refused
+  if [ "$rc" -eq 1 ]; then ok "no listed ci.yml run ends the step red"; else bad "unlisted exit=$rc; out: $out"; fi
+  hasnt "gh issue" "$log" "an unlisted run touches no issue"
+
+  newcase refused-accepted
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":"CI"}]}' > "$STUB/pushed.json"
+  refused
+  if [ "$rc" -eq 0 ]; then ok "accepted ci.yml exits 0"; else bad "accepted exit=$rc; out: $out"; fi
+  hasnt "gh issue" "$log" "an accepted ci.yml touches no issue"
+
+  newcase refused-then-green
+  printf 'success%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'body\n<!-- main-red-failed: %s -->\n' "$REFUSED" > "$STUB/issue_body"
+  sweep
+  has "gh issue close 7" "$log" "a later sweep that ran closes the refused report"
 fi
 
 echo ""

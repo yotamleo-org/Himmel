@@ -12,6 +12,13 @@ profile installer. The split:
 profile and like the Claude `~/.claude/settings.json` wiring in `setup.sh` — it
 needs an installer rather than a hand edit. This is that installer.
 
+## Roles in T3 Code
+
+Plain Codex and the T3 roles share one sign-in. Run `bash scripts/codex/codex-profiles.sh --apply`
+to copy all role skills into the shared Codex home. Plain Codex keeps those skills off.
+Each role enables its own copies at launch by their absolute `SKILL.md` paths. Run `bash scripts/codex/codex-profiles.sh --remove` to
+remove the managed skills and config block. See [Codex profiles](../../docs/internals/codex-profiles.md).
+
 ## What it does
 
 Drives the `codex` CLI (`codex plugin marketplace add` / `codex plugin add`) —
@@ -32,17 +39,20 @@ line endings). It is **idempotent** and **non-destructive**:
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex
-   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp
-   --bearer-token-env-var QMD_HTTP_TOKEN` (`QMD_MCP_URL` overrides the URL). Codex
-   reads a bearer only from an env var, so the environment that launches Codex must
-   `export QMD_HTTP_TOKEN="$(cat ~/.config/qmd/http-token)"`; without it qmd answers
-   401, and the installer prints a WARN naming that line.
-
-4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
-   itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old
-   entry; claude-obsidian is served `@himmel`. The installer runs `codex plugin
-   marketplace remove claude-obsidian-marketplace` when no Codex plugin comes from
-   it, and otherwise prints a WARN with the remove commands and changes nothing.
+   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp`
+   (`QMD_MCP_URL` overrides the URL). It then sets `http_headers_helper` in that
+   entry to `marketplace/plugins/qmd/scripts/qmd-auth-headers.sh`, which Codex
+   runs when it connects: the token is read from `~/.config/qmd/http-token` (mode
+   600), and no variable has to reach Codex, however it was started. The config
+   holds the command, never the token. An entry that already has this URL keeps
+   its other settings, such as time limits and tool rules. The installer warns when there is no usable
+   token file, and `himmel-doctor` reports it as C151. A computer set up before
+   this takes the change from one more installer run, then a restart of Codex and
+   of whatever starts it (T3 Code).
+   A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no
+   longer needs it for Codex: remove it with
+   `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
+   `~/Library/LaunchAgents/org.himmel.qmd-signin.plist`.
 
 The installer does **not** touch external plugins' `hooks.json`. A few of them
 (warp, hookify, ralph-loop, security-guidance) ship a top-level `description`
@@ -51,8 +61,7 @@ description"); upstream fixed that in codex PR #30229, so the fix is to upgrade
 codex. Installs pinned below it can run the manual sanitizer (see Usage).
 
 For himmel plugin enablement it only ever *adds* — it never removes or disables a
-himmel plugin (the removals are upstream's `qmd@qmd`, step 3, and the stale
-claude-obsidian marketplace, step 4), and a re-run on a provisioned machine is a
+himmel plugin (the only removal is upstream's `qmd@qmd`, step 3), and a re-run on a provisioned machine is a
 no-op.
 
 Codex passes the Telegram plugin's `${CLAUDE_PLUGIN_ROOT}` launcher path
@@ -61,6 +70,17 @@ machine that already has the plugin enabled, set `enabled = false` under
 `[plugins."telegram-himmel@himmel"]` in `~/.codex/config.toml` and restart
 Codex. Himmel updates preserve that setting. The standalone Telegram bridge
 uses its own service.
+
+## Retired entries (`scripts/machine-setup/clear-retired-harness-entries.sh`)
+
+`himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file it rewrites or deletes.
+The update waits to apply it while a Codex session is working, or when that cannot be told.
+- Codex `config.toml`: hook records (a `trusted_hash` and nothing else) under a retired script folder of a himmel checkout.
+- Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path; the rest of the file keeps its text.
+- Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
+  links into `.agents/skills/`, and a `.gemini/settings.json` holding exactly the one Windows graphify hook.
+- Approval rules (`rules/default.rules`), backup copies and your other entries are never touched; what stays
+  and still names a retired tool is listed as kept.
 
 ## Usage
 

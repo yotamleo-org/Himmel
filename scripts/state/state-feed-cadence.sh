@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: test run import, worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -16,11 +16,13 @@ LOG="$RUNNER_DIR/state-feed-cadence.log"
 OBSERVE="${STATE_FEED_OBSERVE:-$SCRIPT_DIR/observe.sh}"
 HOLD_RELEASE="${STATE_FEED_HOLD_RELEASE:-$ROOT/scripts/handover/chief-kit/hold-auto-release.sh}"
 RESET_ALERT="${STATE_FEED_RESET_ALERT:-$ROOT/scripts/telegram/codex-reset-alert.ts}"
+DIGEST="${STATE_FEED_DIGEST:-$ROOT/scripts/telegram/operator-digest.ts}"
 GH_READ="${STATE_FEED_GH_READ:-$ROOT/scripts/lib/gh-read.sh}"
 WORKTREE="${STATE_FEED_WORKTREE:-$ROOT/scripts/worktree.sh}"
 PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
+IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
@@ -109,17 +111,29 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
-    timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    local work
+    work="$(work_dir "$repo")"
+    timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    work="${work%/}"
+    timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
         return "$rc"
     fi
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-feed
+}
+
+runs_dir() {
+    [ -z "${STATE_FEED_RUNS_DIR:-}" ] || { printf '%s\n' "$STATE_FEED_RUNS_DIR"; return 0; }
+    (
+        . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null && load_dotenv STATE_FEED_RUNS_DIR 2>/dev/null
+        printf '%s\n' "${STATE_FEED_RUNS_DIR:-}"
+    )
 }
 
 plan_args() {
@@ -138,8 +152,36 @@ plan_args() {
     [ -z "$mirror" ] || PLAN_ARGS+=(--watch "$mirror")
 }
 
+check_worktree_growth() {
+    local repo="$1" report="$2" count alarm last file key field
+    grep -q '^clean-garden: prune summary — ' <<<"$report" || return 0
+    key=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir | git -C "$repo" hash-object --stdin) || return 1
+    file="$STATE_DIR/wt-count-$key"
+    count=$(git -C "$repo" worktree list --porcelain -z | {
+        n=0
+        while IFS= read -r -d '' field; do
+            case "$field" in ("worktree "*) n=$((n + 1)) ;; esac
+        done
+        [ "$n" -gt 0 ] && printf '%s' "$((n - 1))"
+    }) || return 1
+    alarm=$(bash "$ROOT/scripts/lib/worktree-ceiling.sh" alarm) || return 1
+    last="$count"
+    if [ -f "$file" ]; then
+        IFS= read -r last <"$file" || return 1
+        case "$last" in ''|*[!0-9]*) return 1 ;; esac
+    fi
+    printf '%s\n' "$count" >"$file.$$" && mv -f "$file.$$" "$file" || return 1
+    if [ "$count" -gt "$alarm" ] && [ "$count" -gt "$last" ] &&
+        ! grep -Eq '^clean-garden: prune summary — ([1-9][0-9]* pruned|0 pruned, [1-9][0-9]* partial)' <<<"$report"; then
+        echo "ERR state-feed: worktrees grew from $last to $count with no removal (alarm $alarm)"
+        CADENCE_ALERT_KIND=cadence:state-chores alert_fail state-chores-pile "worktree count grew without a removal" "$last to $count linked worktrees, above the alarm of $alarm" run-hourly
+        return 2
+    fi
+    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-pile
+}
+
 cmd_run_hourly() {
-    local repo="" rc=0 prs ttl=1800
+    local repo="" rc=0 prs ttl=1800 report pile=0 runs
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }; repo="$2"; shift 2 ;;
@@ -148,6 +190,8 @@ cmd_run_hourly() {
     done
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR state-feed: cannot resolve the repo" >&2; return 1; }
     mkdir -p "$STATE_DIR" || return 1
+    runs="$(runs_dir)"
+    [ -z "$runs" ] || timeout -k 5 600 node "$IMPORT_RUNS" "$runs" || echo "WARN state-feed: test runs were not imported whole"
     prs="$STATE_DIR/wt-prs"
     if [ -z "$(find "$prs" -size +0 -mmin -$((ttl / 60)) 2>/dev/null)" ]; then
         if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then
@@ -156,8 +200,22 @@ cmd_run_hourly() {
             rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
         fi
     fi
-    if [ -s "$prs" ]; then
-        (cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null) || { echo "ERR state-feed: worktree prune failed"; rc=1; }
+    if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
+        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
+    fi
+    if ! bash "$ROOT/scripts/lib/worktree-ceiling.sh" prune-allowed; then
+        echo "state-feed: worktree clean-up is off (DOCTORCAD_WORKTREE_PRUNE); no prune this hour"
+    elif [ -s "$prs" ]; then
+        if report=$(cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null); then
+            printf '%s\n' "$report"
+            check_worktree_growth "$repo" "$report" || case "$?" in
+                2) pile=1 ;;
+                *) echo "ERR state-feed: could not check worktree growth"; rc=1 ;;
+            esac
+        else
+            printf '%s\n' "$report"
+            echo "ERR state-feed: worktree prune failed"; rc=1
+        fi
     fi
 
     if plan_args "$repo"; then
@@ -171,11 +229,15 @@ cmd_run_hourly() {
         alert_fail state-chores "the hourly state chores failed (see the log)" "old worktrees or the roadmap-plan search index go stale" run-hourly
         return "$rc"
     fi
-    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores
+    bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores || return 1
+    return "$pile"
 }
 
 cmd_run_checks() {
     [ "${1:-}" = --repo ] && [ $# -eq 2 ] || { echo "ERR state-feed: run-checks needs --repo DIR" >&2; return 1; }
+    if [ "$2" -ef "$ROOT" ] && [ -f "$ROOT/scripts/audits/nightly.py" ]; then
+        timeout -k 5 180 python3 "$ROOT/scripts/audits/nightly.py" --watch </dev/null || echo "WARN station audit delivery pending" >&2
+    fi
     if ! bash "$CHECKS" run --repo "$2"; then
         alert_fail state-checks "the station checks failed (see the log)" "red main, stuck pull requests and forgotten machines go unreported" run-checks
         return 1
@@ -195,6 +257,7 @@ cron_read() {
     esac
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $1" | grep -v '^[[:space:]]*#' || true; }
+cron_paused() { [ -z "$(cron_entry "$1")" ] && grep -qE "^[[:space:]]*#+([0-9]+#)?[[:space:]]*(@[a-z]+|[0-9*/,~-]+([[:space:]]+[0-9A-Za-z*/,~-]+){4})[[:space:]].*[[:space:]]# $1([[:space:]].*)?\$" <<<"$CRON_TAB"; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
@@ -207,6 +270,10 @@ disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $ARM_TASK" || true; };
 
 install_job() {
     local task="$1" sched="$2" verb="$3" file="$4" root="$5" doc="$6" runner bash_bin rc v
+    if cron_paused "$task"; then
+        echo "state-feed: $task is paused in the crontab, left as it is"
+        return 0
+    fi
     runner="$RUNNER_DIR/$file"
     bash_bin="$(command -v bash)"
     ARM_TASK="$task"
@@ -281,6 +348,7 @@ cmd_status() {
     cron_read || return 1
     for task in "$FEED_TASK" "$CHORES_TASK" "$CHECKS_TASK"; do
         if [ -n "$(cron_entry "$task")" ]; then echo "ARMED      $task ($(cron_entry "$task" | awk '{print $1, $2, $3, $4, $5}'))"
+        elif cron_paused "$task"; then echo "paused     $task"
         else echo "not armed  $task"; fi
     done
     if [ -f "$LOG" ]; then

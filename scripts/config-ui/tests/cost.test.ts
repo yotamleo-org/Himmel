@@ -189,7 +189,7 @@ test("cost: a store with phase-cost rows gives the table", () => {
   const m = readCost({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH }, DAY);
   expect(m).toMatchObject({ state: "ok", day: DAY, usd: 53 });
   const html = renderCost(m, { open: [] });
-  expect(html).toContain("Cost by phase");
+  expect(html).toContain("Claude cost by phase, at list prices");
   expect(html).toContain("<table");
   expect(html).not.toContain("not been built");
 });
@@ -591,10 +591,12 @@ test("cost: no T3 Code store is no T3 rows, and the phase table still reads as b
   expect(renderCost(m, { open: [] })).not.toContain("T3 Code");
 });
 
-test("cost: a T3 store that cannot be read is no T3 rows, never a thrown page", () => {
+test("cost: a T3 store that cannot be read is shown as an error, never a thrown page", () => {
   const { home, env } = makeT3Home(T3_TURNS, T3_TITLES);
   writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
-  expect(readCost(env).t3).toMatchObject({ state: "nostore", providers: [] });
+  const m = readCost(env);
+  expect(m.t3).toMatchObject({ state: "error", providers: [] });
+  expect(renderCost(m, { open: [] })).toContain("the T3 Code database is there but cannot be read");
 });
 
 test("cost: the page renders the T3 Code card per provider and per thread, as text, beside the phase table", () => {

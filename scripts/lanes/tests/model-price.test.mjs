@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, copyFileSync, readFileSync, symlinkSync, linkSync, chmodSync,
-  openSync, fstatSync, closeSync, statSync, realpathSync, lstatSync } from 'node:fs';
+  openSync, fstatSync, closeSync, statSync, realpathSync, lstatSync, appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
@@ -1134,4 +1134,134 @@ test('the price loader and table are trust paths, so a rate change needs a trust
   for (const p of ['scripts/lanes/model-price.mjs', 'scripts/lanes/lib/model-prices.tsv']) {
     assert.ok(list.some((re) => re.test(p)), `${p} matches no ci-trust-paths.txt pattern`);
   }
+});
+
+function withSessionRoot(files, fn) {
+  const root = mkdtempSync(join(tmpdir(), 'model-price-sess-'));
+  try {
+    for (const [rel, records] of Object.entries(files)) writeTranscript(join(root, dirname(rel)), basename(rel), records);
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+const runCli = (...args) => spawnSync('node', [CLI, ...args], { encoding: 'utf8' });
+
+test('M1: --session a prices only a.jsonl and a/subagents, never a sibling session', () => {
+  withSessionRoot({
+    'p/a.jsonl': [mkRec({ id: 'a1', usage: FIXTURE_USAGE })],
+    'p/a/subagents/agent-1.jsonl': [mkRec({ id: 'a2', usage: FIXTURE_USAGE })],
+    'p/b.jsonl': [mkRec({ id: 'b1', usage: FIXTURE_USAGE })],
+  }, (root) => {
+    const cli = runCli('transcripts', root, '--session', 'a', '--format', 'json');
+    assert.equal(cli.status, 0, cli.stderr);
+    const out = JSON.parse(cli.stdout);
+    assert.equal(out.calls, 2);
+    assert.equal(out.usd, '12.000000');
+    const both = JSON.parse(runCli('transcripts', root, '--session', 'a,b', '--format', 'json').stdout);
+    assert.equal(both.calls, 3);
+  });
+});
+
+test('M2: --session a,b prices a message repeated across the two files once', () => {
+  const dup = mkRec({ id: 'same', req: 'req-same', usage: FIXTURE_USAGE });
+  withSessionRoot({ 'p/a.jsonl': [dup], 'p/b.jsonl': [dup, mkRec({ id: 'only-b', usage: FIXTURE_USAGE })] }, (root) => {
+    const out = JSON.parse(runCli('transcripts', root, '--session', 'a,b', '--format', 'json').stdout);
+    assert.equal(out.calls, 2);
+    assert.equal(out.usd, '12.000000');
+  });
+});
+
+test('M2b: records with no ids in two session files are two calls, not one', () => {
+  withSessionRoot({ 'p/a.jsonl': [mkRec({ usage: FIXTURE_USAGE })], 'p/b.jsonl': [mkRec({ usage: FIXTURE_USAGE })] }, (root) => {
+    const out = JSON.parse(runCli('transcripts', root, '--session', 'a,b', '--format', 'json').stdout);
+    assert.equal(out.calls, 2);
+  });
+});
+
+test('M3: --format json prints one object with a 6 dp usd and the counts, and no total line', () => {
+  withSessionRoot({
+    'p/a.jsonl': [
+      mkRec({ id: 'm1', usage: { ...FIXTURE_USAGE, server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 } } }),
+      mkRec({ id: 'm2', model: 'gpt-9-imaginary', usage: FIXTURE_USAGE }),
+      mkRec({ id: 'm3', usage: { input_tokens: -1 } }),
+      mkRec({ id: 'z', model: '<synthetic>', usage: { input_tokens: 0, output_tokens: 0 } }),
+    ],
+  }, (root) => {
+    const cli = runCli('transcripts', root, '--session', 'a', '--format', 'json');
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.doesNotMatch(cli.stdout, /total usd=/);
+    assert.equal(cli.stdout.trim().split('\n').length, 1);
+    const out = JSON.parse(cli.stdout);
+    assert.match(out.usd, /^\d+\.\d{6}$/);
+    assert.equal(out.usd, '6.000000');
+    assert.equal(out.calls, 1);
+    assert.equal(out.unpriced_calls, 1);
+    assert.equal(out.malformed_calls, 1);
+    assert.equal(out.synthetic_zero, 1);
+    assert.equal(out.server_tool_calls, 3);
+    assert.deepEqual(Object.keys(out.models), ['claude-opus-5-5']);
+  });
+});
+
+test('session pricing retains a priced call beside null and keeps tool counts across duplicate snapshots', () => {
+  const rec = mkRec({ id: 'm1', usage: FIXTURE_USAGE });
+  withSessionRoot({ 'p/a.jsonl': [mkRec({ id: 'm1', usage: { ...FIXTURE_USAGE, server_tool_use: { web_search_requests: 2 } } }), rec] }, (root) => {
+    appendFileSync(join(root, 'p', 'a.jsonl'), 'null\n');
+    const r = runCli('transcripts', root, '--session', 'a', '--format', 'json');
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([out.calls, out.unreadable_lines, out.server_tool_calls], [1, 1, 2]);
+  });
+});
+
+test('session discovery keeps the price when another project cannot be inspected', () => {
+  withSessionRoot({ 'p/a.jsonl': [mkRec({ id: 'm1', usage: FIXTURE_USAGE })] }, (root) => {
+    mkdirSync(join(root, 'other'));
+    symlinkSync('a.jsonl', join(root, 'other', 'a.jsonl'));
+    const r = runCli('transcripts', root, '--session', 'a', '--format', 'json');
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([out.calls, out.unreadable_lines], [1, 1]);
+    assert.ok(Number(out.usd) > 0);
+  });
+});
+
+test('session discovery distinguishes an invalid projects directory from an absent one', () => {
+  withSessionRoot({ 'p/a.jsonl': [] }, (root) => {
+    assert.throws(() => priceTranscripts(join(root, 'p', 'a.jsonl'), rows, { session: ['a'] }), { code: 'ENOTDIR' });
+    assert.equal(priceTranscripts(join(root, 'gone'), rows, { session: ['a'] }).totalNano, 0n);
+  });
+});
+
+test('M6: a torn last line is counted, not silently skipped', () => {
+  withSessionRoot({ 'p/a.jsonl': [mkRec({ id: 'm1', usage: FIXTURE_USAGE })] }, (root) => {
+    appendFileSync(join(root, 'p', 'a.jsonl'), '{"type":"assistant","mess');
+    const out = JSON.parse(runCli('transcripts', root, '--session', 'a', '--format', 'json').stdout);
+    assert.deepEqual([out.calls, out.unreadable_lines], [1, 1]);
+  });
+});
+
+test('M4: transcripts <dir> without the new flags is byte-identical to the base, per file', () => {
+  const dup = mkRec({ id: 'same', req: 'req-same', usage: FIXTURE_USAGE });
+  withSessionRoot({ 'p/a.jsonl': [dup], 'p/b.jsonl': [dup] }, (root) => {
+    const cli = runCli('transcripts', root);
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.equal(cli.stdout, 'claude-opus-5-5 calls=2 usd=12.00\nopus-priced calls=2\ntotal usd=12.00 (priced calls only)\n');
+  });
+});
+
+test('M5: --since drops earlier messages; no matching file is usd 0.000000 exit 0; a bare --format exits 64', () => {
+  withSessionRoot({
+    'p/a.jsonl': [mkRec({ id: 'old', usage: FIXTURE_USAGE, ts: '2026-10-01T10:00:00.000Z' }), mkRec({ id: 'new', usage: FIXTURE_USAGE })],
+  }, (root) => {
+    const since = JSON.parse(runCli('transcripts', root, '--session', 'a', '--since', '2026-11-01', '--format', 'json').stdout);
+    assert.equal(since.calls, 1);
+    const none = runCli('transcripts', root, '--session', 'nope', '--format', 'json');
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(JSON.parse(none.stdout).usd, '0.000000');
+    assert.equal(runCli('transcripts', root, '--session', 'a', '--format').status, 64);
+    assert.equal(runCli('transcripts', root, '--format', 'xml').status, 64);
+    assert.equal(runCli('transcripts', root, '--session', '../a', '--format', 'json').status, 64);
+  });
 });

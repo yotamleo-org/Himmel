@@ -2,7 +2,7 @@
 # bypass-launchd.sh — launch a worker with the hook guard flags the operator approves, on the operator's Telegram go code.
 # Route, threat model and why the classifier refuses the flag: docs/internals/bypass-launch-route.md.
 #
-#   bypass-launchd.sh --bucket <handover bucket> --until <YYYY-MM-DD>
+#   bypass-launchd.sh --bucket <handover bucket> --until <YYYY-MM-DD> [--renew auto|tap]
 #   bypass-launchd.sh --code-ids | --check --bucket <handover bucket> [--request <file>]
 #
 # The operator starts it once from their own shell, never from a Claude session (it refuses CLAUDECODE):
@@ -71,7 +71,7 @@ if [ -n "$MANAGED" ]; then
     if [ "$(uname -s)" = Darwin ]; then PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; else PATH=/usr/local/bin:/usr/bin:/bin; fi
     export PATH LC_ALL=C TZ=UTC
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
-        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
+        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_RENEW_WINDOW BYPASSD_LEASE BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
         HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME \
         HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT \
         RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR
@@ -139,13 +139,23 @@ TTL="${BYPASSD_TTL:-21600}"
 CALLT="${BYPASSD_CALL_TIMEOUT:-60}"
 WSECS="${BYPASSD_WATCHDOG_SECS:-300}"
 WTICK="${BYPASSD_WATCHDOG_TICK:-30}"
-BUCKET='' until='' CHECK='' REQ_FILE=''
+BUCKET='' until='' CHECK='' REQ_FILE='' RENEW='' RENEW_SET=''
 while [ $# -gt 0 ]; do
     [ "$1" = --check ] && { CHECK=1; shift; continue; }
     [ $# -ge 2 ] || die "missing value for $1"
-    case $1 in --bucket) BUCKET=$2 ;; --until) until=$2 ;; --request) REQ_FILE=$2 ;; *) die "unknown argument $1" ;; esac
+    case $1 in --bucket) BUCKET=$2 ;; --until) until=$2 ;; --request) REQ_FILE=$2 ;; --renew) RENEW=$2 RENEW_SET=1 ;; *) die "unknown argument $1" ;; esac
     shift 2
 done
+RENEW_WIN="${BYPASSD_RENEW_WINDOW:-86400}"
+LEASE="${BYPASSD_LEASE:-604800}"
+if [ -n "$RENEW_SET" ] && [ -z "$CHECK" ]; then
+    case "$RENEW" in auto|tap) ;; *) die "--renew wants auto or tap" ;; esac
+    [ "$until" != forever ] || die "--renew needs a dated --until: the service's --until forever never ends, so it has nothing to renew"
+    [[ "$RENEW_WIN" =~ ^[0-9]{1,9}$ ]] && [[ "$LEASE" =~ ^[0-9]{1,9}$ ]] && [ "$LEASE" -gt 0 ] || die "BYPASSD_RENEW_WINDOW and BYPASSD_LEASE want whole seconds"
+    LEASE=$((10#$LEASE))
+    [ "$LEASE" -le 604800 ] || LEASE=604800
+    [ "$RENEW_WIN" -lt "$LEASE" ] || die "BYPASSD_RENEW_WINDOW must be shorter than the lease ($LEASE s), or every pass would renew"
+fi
 [ -n "$CHECK" ] || [ -z "$REQ_FILE" ] || die "--request needs --check"
 [ -n "$CHECK" ] || [ -z "${CLAUDECODE:-}" ] || die "refusing to start from inside a Claude session; the operator starts it from their own shell"
 [ -n "$BUCKET" ] && [ -d "$BUCKET" ] && [ -d "$BUCKET/bypass-queue" ] || die "usage: bypass-launchd.sh --bucket <dir holding bypass-queue/> --until <YYYY-MM-DD>"
@@ -992,6 +1002,57 @@ if [ -n "$CHECK" ]; then
     exit "$rc"
 fi
 
+EXPIRY_FILE="$Q/.expiry"
+RENEW_CODE='' RENEW_POS=0 RENEW_ASKED=0 RENEW_DECLINED=''
+iso_of() { date -u -d "@$1" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$1" '+%Y-%m-%d %H:%M UTC'; }
+write_expiry() {
+    local tmp="$Q/.expiry.$$" shown=$EXPIRES
+    [ "$until" != forever ] || shown=forever
+    rm -f "$tmp" 2>/dev/null
+    if ! { ( set -C; umask 077; printf 'expires=%s\nuntil=%s\nrenew=%s\npid=%s\n' "$shown" "$until" "${RENEW:-none}" "$$" >"$tmp" ) 2>/dev/null \
+        && mv -f "$tmp" "$EXPIRY_FILE" 2>/dev/null; }; then # prim-ok: prim.sh would be one more unpinned file to source
+        rm -f "$tmp"; log "expiry file not written"
+    fi
+}
+renew_lease() {
+    EXPIRES=$(( $(date +%s) + LEASE ))
+    RENEW_CODE='' RENEW_DECLINED=''
+    write_expiry
+    log "RENEWED $1 until=$(iso_of "$EXPIRES")"
+}
+renew_ask() {
+    RENEW_CODE=$(head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-9' | head -c 6)
+    RENEW_POS=$(wc -c 2>/dev/null <"$INBOUND") || RENEW_POS=0; RENEW_POS=${RENEW_POS//[[:space:]]/}
+    RENEW_ASKED=$(date +%s)
+    log "ASK renew until=$(iso_of "$EXPIRES")"
+    send bypass-ask "go $RENEW_CODE → renew away launches for $((LEASE / 86400)) days · no $RENEW_CODE → let them end
+Away launches end $(iso_of "$EXPIRES").
+After that they stop and cannot be restarted from Telegram: start them again from your own terminal.
+Expires 6 h"
+}
+renew_tick() {
+    [ -n "$RENEW" ] || return 0
+    local now left hit
+    now=$(date +%s); left=$(( EXPIRES - now ))
+    [ "$left" -gt 0 ] && [ "$left" -le "$RENEW_WIN" ] || return 0
+    if [ "$RENEW" = auto ]; then
+        renew_lease auto
+        send bypass-result "Away launches renewed automatically until $(iso_of "$EXPIRES")."
+        return 0
+    fi
+    [ -z "$RENEW_DECLINED" ] || return 0
+    if [ -z "$RENEW_CODE" ]; then renew_ask; return 0; fi
+    hit=$(tail -c +"$((RENEW_POS + 1))" "$INBOUND" 2>/dev/null | jq -r --argjson op "$OP" --arg c "$RENEW_CODE" --arg gg "$GG" \
+        'select(.from == $op and (.chat_id == $op or ($gg != "" and (.chat_id | tostring) == $gg)) and .forwarded != true and .sender_chat == null) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
+         select(. == ("go " + ($c|ascii_downcase)) or . == ("no " + ($c|ascii_downcase)))' 2>/dev/null | tail -n 1)
+    case "$hit" in
+        go\ *) [ "$(date +%s)" -lt "$EXPIRES" ] || return 0; renew_lease tap;send bypass-result "Away launches renewed until $(iso_of "$EXPIRES")." ;;
+        no\ *) RENEW_DECLINED=1 RENEW_CODE=''; log "RENEW-DECLINED until=$(iso_of "$EXPIRES")"; send bypass-result "Away launches will end $(iso_of "$EXPIRES"); not renewed." ;;
+        *) [ $(( now - RENEW_ASKED )) -lt "$TTL" ] || renew_ask ;;
+    esac
+    return 0
+}
+
 take_lock; lock_rc=$?
 [ "$lock_rc" -ne 2 ] || exit 2
 [ "$lock_rc" -eq 0 ] || { echo "bypass-launchd: already running"; exit 3; }
@@ -1003,7 +1064,8 @@ if [ -n "$SERVICE" ]; then
     heartbeat
 fi
 rm -f "$Q/.restarting"
-log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable lib=${L_LIB:0:12}${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
+write_expiry
+log "start pid=$$ until=$until${RENEW:+ renew=$RENEW} head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable lib=${L_LIB:0:12}${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
 if [ -n "$SERVICE" ] && { [ -z "${NOTIFY_SOCKET:-}" ] || [ "$(uname -s)" = Darwin ]; }; then
     wp=(); case $- in *p*) wp=(-p) ;; esac
     "$BASH" ${wp[@]+"${wp[@]}"} "$0" --watch "$$" "$Q/.heartbeat" "$WSECS" "$WTICK" >/dev/null 2>&1 &
@@ -1380,6 +1442,7 @@ while :; do
     heartbeat
     [ -e "$Q/stop" ] && { log "stop file"; exit 0; }
     [ "$(date +%s)" -ge "$EXPIRES" ] && { log "expired $until"; exit 0; }
+    renew_tick
     [ -n "$HOLDING" ] || ! stale_now || hold
     if [ -n "$HOLDING" ]; then self_restart || tell_held; sleep "$POLL"; continue; fi
     for held in "$Q"/*.req.held; do
@@ -1495,6 +1558,7 @@ Expires 6 h · brief sha ${sha:0:12}"
         t0=$(date +%s); verdict=expired
         while [ $(( $(date +%s) - t0 )) -lt "$TTL" ] && live; do
             heartbeat
+            renew_tick
             hit=$(tail -c +"$((off + 1))" "$INBOUND" 2>/dev/null | jq -r --argjson op "$OP" --arg c "$code" --arg gg "$GG" \
                 'select(.from == $op and (.chat_id == $op or ($gg != "" and (.chat_id | tostring) == $gg)) and .forwarded != true and .sender_chat == null) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
                  select(. == ("go " + ($c|ascii_downcase)) or . == ("no " + ($c|ascii_downcase)))' 2>/dev/null | tail -n 1)

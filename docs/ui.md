@@ -25,12 +25,12 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 
 | Switch | What it writes | Takes effect |
 |---|---|---|
-| Plugin set, a plugin | the plugin's enabled state at user scope, through `himmelctl profile`, which runs `claude plugin enable` or `disable` | next Claude launch |
-| Review by a second model | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
-| Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | next Claude launch |
+| Plugin set, a plugin | the plugin's enabled state at user scope, through `himmelctl profile`, which runs `claude plugin enable` or `disable` | the next Claude Code session (Claude Code only) |
+| Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
+| Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Commit rules (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
-| Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | next Claude launch |
+| Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
 | Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
@@ -42,7 +42,7 @@ note and the gate continues, it never waits; a reviewer set to `hard` holds the 
 (`CRITIC_TIMEOUT_SECS`, `CRITIC_PARALLEL`, `CRITIC_PANEL_TIERS`, `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`,
 `CR_FLOOR_FALLBACK`) are shown with their current value and default, and are set in `.env` or the launching shell.
 
-Configure is one page with four group tiles: Secrets, Review, Tracker and Project scope. One tile is open at a time and
+Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
@@ -69,9 +69,9 @@ reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both 
 
 The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
 `~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
-confirm. The vault path must be a folder that exists. The Git host (GitHub or Bitbucket) is shown as detected,
+confirm. The vault path must be a folder that exists. The Git host (GitHub, Bitbucket, local git or none) is shown as detected,
 read-only: set `FORGE` or `git config himmel.forge` in the terminal. The plugin set and the Auto-ship steps are shown on the same tile,
-not repeated; Review by a second model is on the Review tile.
+not repeated; Models and tools for handed-out work is on the Review tile.
 
 The Check this install strip (shown while no tile is open) runs the doctor (`scripts/himmel-doctor.sh --json`, its read-only
 checks; never `--fix`) and shows the setup checks only (the `SETUP_CHECKS` list in `scripts/config-ui/public/setup.js`:
@@ -93,7 +93,7 @@ seam (`scripts/lib/tracker.sh`), with the same token gate, lock and audit. With 
 both pages say no tracker is configured rather than showing an empty board.
 
 Session switches and Your install answers are shown, never written:
-session switches are set when you start Claude.
+session switches are set when you start your agent.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
 The one exception is the Shift page's `GET /api/shift` poll, which records shift state and appends a closed shift to
@@ -173,8 +173,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   never saved. The day starts at local midnight on the station unless `report_day` is set to UTC on
   Configure; a new setting applies from the next report on and past reports keep their window. A
   shift whose close is written after midnight is counted in exactly one report. The page only
-  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: four group tiles, Secrets, Review,
-  Tracker and Project scope, one open at a time, each row with its command, when it takes
+  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: five group tiles, Secrets, Review,
+  Tracker, Project scope and Remote setup, one open at a time, each row with its command, when it takes
   effect and a Learn more link to the docs site, and the Check this install strip under the
   tiles. Review keeps its six read-only timeout and tier rows behind one closed "Timeouts and tiers" fold. Secrets: first the Account step, which creates the UI login once on a fresh install;
   which secrets are set, never their values; a file-stored secret can be saved or
@@ -273,21 +273,27 @@ written, and says so plainly when that is long ago. An answer whose list is miss
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
 rows the page opens on Breakdown.
 
-Where an audit of unshipped work was read, **Now** ends with **Dropped work**: every piece of the audit that was worth
-something, each in one state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go.
+Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
+something, by state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go. **All**
+leaves the let-go pieces out. The pieces of one ticket count once; a ticket whose pieces have different states stands
+under each of those states and once under **All**. **Live** and **Breakdown** have a **Dropped work** filter.
 A piece gets its state only from the rows whose `piece` field names it as `<audit folder>#<first column>` (several are
 joined by ` + `). A piece without such a row has nobody on it, and a name beside it changes nothing. It is **on main**
 when its row is `done` and names a pull request or commit in `where`, `next`, `changed` or `waits`; **let go** when its
 row is `letgo` and gives a reason; **part on main** when its row has `"main": "part"`. Of several rows an open one wins
-over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The counts add up to
-all pieces, and the list has a search and filters. Each audit is named with the date its folder name starts with and how
+over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The list has a search and filters. Each audit is named with the date its folder name starts with and how
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
+Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
+beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
+in groups by what it waits for. A click on a ticket opens its own page. When the stream bundle is built, its **Agents** block lists the agents working on it, and a click on a Claude
+agent shows that agent's live stream there; the stream closes with the page or a hidden tab. A dash marks a step that nothing reports yet, and a
 line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
 when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
 number that depends on it, and asks again after two seconds.

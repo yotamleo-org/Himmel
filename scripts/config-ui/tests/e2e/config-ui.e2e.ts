@@ -1,6 +1,10 @@
 // the manual checklist for the config UI (PR 1841, bundles), automated.
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
 import { eachAreaShowsOnlyItsLinks, openPage, railLabels } from "./nav-helper";
 
@@ -204,6 +208,38 @@ test("health: Config to Health to browser back; aria-current follows; one header
   await expect(page.locator("#h-configure")).toBeVisible();
 });
 
+function oldPartRepo(): string {
+  const repo = mkdtempSync(join(tmpdir(), "cfgui-e2e-repo-"));
+  mkdirSync(join(repo, "scripts/jira/src"), { recursive: true });
+  writeFileSync(join(repo, "scripts/jira/package.json"), "{}\n");
+  writeFileSync(join(repo, "scripts/jira/src/index.ts"), "export {};\n");
+  writeFileSync(join(repo, "scripts/himmel-update.sh"), [
+    "#!/usr/bin/env bash",
+    "set -e",
+    'cd "$(dirname "$0")/.."',
+    'mkdir -p scripts/jira/dist "$HOME/.himmel/state"',
+    "echo built > scripts/jira/dist/index.js",
+    'stamp="$HOME/.himmel/state/jira_cli-built-tree"',
+    'git ls-tree HEAD -- scripts/jira/src scripts/jira/package.json | git hash-object --stdin > "$stamp.new"',
+    'mv "$stamp.new" "$stamp"',
+  ].join("\n") + "\n");
+  for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "fixture"]]) execFileSync("git", ["-C", repo, ...args]);
+  return repo;
+}
+
+test("health: a built part older than the local copy offers Rebuild now", async ({ page }) => {
+  const repo = oldPartRepo();
+  try {
+    await openHealth(page, {}, { himmelRepo: repo });
+    const banner = page.getByTestId("update-banner");
+    await expect(banner).toContainText("Rebuild needed for Jira CLI");
+    await banner.getByRole("button", { name: "Rebuild now" }).click();
+    await expect.poll(() => existsSync(join(h.home, ".himmel/state/jira_cli-built-tree"))).toBe(true);
+    await page.locator('[data-act="refresh-health"]').click();
+    await expect(banner).toHaveCount(0);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
 test("health: reloading at #/health starts loadHealth without a page error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -267,12 +303,20 @@ test("health: bank card shows the newest row with bank numbers; I2 the ledger is
   expect(h.ledgerLines()).toBe(1);
 });
 
-test("health: refresh re-probes the doctor feed inside the server's 30 s cache and the verdict follows", async ({ page }) => {
+test("health: refresh re-probes the doctor feed inside the server's 15 min cache and the verdict follows", async ({ page }) => {
   await openHealth(page, { clean: true });
   await expect(verdictWord(page)).toHaveText("All clear");
   h.writeFeed({});
   await page.locator('[data-act="refresh-health"]').click();
   await expect(verdictWord(page)).toHaveText("Act now");
+});
+
+test("health: coming back to the page brings the report's age up to date, though the report is the same", async ({ page }) => {
+  await openHealth(page, { clean: true, generatedAt: new Date().toISOString() });
+  await expect(page.locator("#verdict")).toContainText("checked just now");
+  await page.clock.setFixedTime(Date.now() + 12 * 60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#verdict")).toContainText("checked 12 min ago");
 });
 
 test("health: refresh re-reads the Fleet census, so a chief row follows a chief starting or stopping", async ({ page }) => {

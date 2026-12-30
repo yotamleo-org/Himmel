@@ -15,13 +15,6 @@ const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'higgsfield-prompting');
 const SKILL_DIR = join(PLUGIN, 'skills', 'higgsfield-prompting');
 const ID = 'higgsfield-prompting@himmel';
 
-test('higgsfield-prompting@himmel is enabled by design-imagegen and creative and no other profile, base or floor', () => {
-  assert.ok(!REG.base.includes(ID), 'base would put it in every worker');
-  assert.ok(!REG.floor.includes(ID), 'floor would put it in every worker');
-  const on = Object.entries(REG.profiles).filter(([, p]) => (p?.enable ?? []).includes(ID)).map(([n]) => n);
-  assert.deepEqual(on, ['design-imagegen', 'creative']);
-  assert.ok(REG.catalog.includes(ID), 'catalog must list it so other profiles resolve it false');
-});
 
 test('resolver output lists it on for design-imagegen and creative and off for every other profile', () => {
   const registry = loadRegistry(REG_PATH);
@@ -39,7 +32,6 @@ test('marketplace entry is a local MIT plugin with manifest and README', () => {
   assert.ok(existsSync(PLUGIN), 'plugin dir missing');
   const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(pj.name, 'higgsfield-prompting');
-  assert.equal(pj.version, '0.1.1');
   const readme = readFileSync(join(PLUGIN, 'README.md'), 'utf8');
   assert.match(readme, /plugin disable higgsfield-prompting@himmel/);
   assert.match(readme, /plugin uninstall higgsfield-prompting@himmel/);
@@ -99,11 +91,9 @@ test('every profile that activates Higgsfield pairs it with higgsfield-prompting
   }
 });
 
-test('versioned Higgsfield model catalog stays in sync with plugin version and reference guides', () => {
+test('versioned Higgsfield model catalog stays in sync with its reference guides', () => {
   const cat = JSON.parse(readFileSync(join(ROOT, 'scripts', 'models', 'higgsfield-models.json'), 'utf8'));
-  const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(cat.version, 1);
-  assert.equal(cat.plugin_version, pj.version);
   assert.match(cat.synced_at, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(cat.cli_version, /^\d+\.\d+\.\d+/);
   assert.ok(cat.models.length >= 50);

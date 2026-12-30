@@ -8,6 +8,7 @@ set -uo pipefail
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
+[ "${BASH_SOURCE[0]}" = "$0" ] && RR_PART=a
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -294,6 +295,72 @@ assert_eq "$rc" "3" "18b control: the real promote exits 3 on the same fixture"
 assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real promote prints"
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
+
+mkdir -p "$tmp/gitshim"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/gitshim/git"
+chmod +x "$tmp/gitshim/git"
+agreed_row() {
+    printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"stub","finding_id":"%s","severity":"imp","file":"f.txt","line":"1","verdict":"agreed","artifact":"diff","perspective":"off","fingerprint":"fp-%s"}\n' \
+        "$1" "$2" "$3" "$3" >> "$ledger"
+}
+count_starts() {
+    local i c
+    for ((i = $2; i > 0; i--)); do
+        c="$(mint "$1-$i" "$head_a")"
+        ok_row "$1-other" "$c"
+        agreed_row "$1" "$c" "ct-$i"
+    done
+    git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
+    : > "$tmp/git-starts"
+    out="$(cd "$repo" && PATH="$tmp/gitshim:$PATH" bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
+    starts=$(($(wc -l < "$tmp/git-starts")))
+}
+count_starts rr-few 2
+few=$starts
+assert_eq "$rc" "3" "13744 few commits: the open findings are still refused"
+count_starts rr-many 12
+assert_eq "$rc" "3" "13744 many commits: the open findings are still refused"
+assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
+assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
+assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
+git -C "$repo" checkout -q main 2>/dev/null
+gap_root="$(GIT_COMMITTER_DATE='@1000000000 +0000' git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
+gap_found="$(GIT_COMMITTER_DATE='@1000000001 +0000' mint gap-1 "$gap_root")"
+gap_found="$(GIT_COMMITTER_DATE='@1000000002 +0000' mint gap-2 "$gap_found")"
+gap_head="$(GIT_COMMITTER_DATE='@1000000003 +0000' mint gap-3 "$gap_found")"
+gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
+agreed_row rr-gap "$gap_found" gap-1
+git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-gap
+mv "$gap_obj" "$tmp/gap-obj" || fail "13744 fixture: the oldest commit is not a loose object"
+out="$(cd "$repo" && bash "$RR" promote --check --branch rr-gap --head "$gap_head" 2>&1)"
+assert_has "$out" "would-promote gap-1@" "13744 an unreadable older commit does not stop the ancestor answer"
+mv "$tmp/gap-obj" "$gap_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+bad="$(mint bad-object "$head_a")"
+bad_obj="$git_dir/objects/${bad:0:2}/${bad:2}"
+cp "$bad_obj" "$tmp/bad-obj" || fail "13744 fixture: the damaged commit is not a loose object"
+chmod u+w "$bad_obj"
+printf 'damaged' > "$bad_obj"
+ok_row rr-bad-other "$bad"
+agreed_row rr-bad "$head_a" bad-1
+git -C "$repo" branch -f rr-bad "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-bad
+ok_row rr-bad "$head_b" claude
+out="$(cd "$repo" && bash "$RR" promote --branch rr-bad --head "$head_b" 2>&1)"
+assert_has "$out" "promoted bad-1@" "13744 a damaged object named elsewhere in the ledger does not stop promote"
+cp -f "$tmp/bad-obj" "$bad_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+agreed_row rr-names "${head_a:0:10}" short-1
+agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
+git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-names
+promote_check rr-names
+assert_eq "$rc" "3" "13744 an unknown commit is still refused"
+assert_has "$out" "would-promote short-1@" "13744 a shortened commit still resolves"
+assert_has "$out" "still-open ghost-1@" "13744 an unknown commit stays open"
 
 git -C "$repo" checkout -q main 2>/dev/null
 h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
@@ -785,6 +852,7 @@ rr_end
 B=$(( 2 * T + 3 ))
 [ "$B" -ge 3 ] || B=3
 
+if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
 RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
@@ -1076,7 +1144,9 @@ row=start-bounded-no-temp-left
 # shellcheck disable=SC2012
 left="$(ls -d "$RRTMP"/review-round-start.* 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "$left" "0" "$row: no review-round-start directory is left after the success, refusal and signal rows"
+fi
 
+if [ "${RR_PART:-a}" = b ]; then
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
@@ -2267,7 +2337,6 @@ cn_J=$(cn_commit a.txt append j)
 cn_H1=$(cn_commit a.txt first base1)
 cn_H2=$(cn_commit a.txt first base2)
 cn_g -C "$cn_repo" checkout -q -b cn-trust "$cn_J"; cn_HT=$(cn_commit trusted/x.txt append t)
-cn_g -C "$cn_repo" checkout -q -b cn-side "$cn_J"; cn_H6=$(cn_commit a.txt first side)
 cn_g -C "$cn_repo" checkout -q feat/cn-demo
 cn_led="$cn_repo/.git/cr-critic-scores.jsonl"
 cn_x() {
@@ -2335,26 +2404,12 @@ cn_resign() {
 cn_rr() {
     CN_SHA="$1" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$1" --verdict "$2" 2>&1
 }
-cn_noop() {
-    local jd; jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 p)" || return 1
-    printf 'no-op over %s\n' "$4" > "$jd/ev.md"
-    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 777 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
-}
-cn_cpq() {
-    cn_resign "$cn_nq1/root.md" "$1" root "${2:-}"
-    cn_resign "$cn_nq1/delta-noop-$cn_H1.md" "$1" "delta-noop-$cn_H1" "${3:-}"
-}
-cn_cf_ok() {
-    cn_out="$(cn_rr "$2" "$3")"; cn_rc=$?
-    assert_eq "$cn_rc" 8 "$1 refused (rc 8)"
-    [ -z "${4:-}" ] || assert_has "$cn_out" "$4" "$1 names its reason"
-}
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
 cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 root || fail "CF.N fixture: root"
 cn_nq1="$cn_HR/$cn_SC/verdicts/cn1"
-cn_noop cn1 "$cn_H1" "$cn_J" "$cn_J" || fail "CF.N fixture: no-op"
 cn_nfile="$cn_nq1/delta-noop-$cn_H1.md"
-[ -f "$cn_nfile" ] || fail "CF.N fixture: the no-op record is missing"
+cn_resign "$cn_nq1/root.md" cn1 "delta-noop-$cn_H1" "s/for head \`$cn_J\`/for head \`$cn_H1\`/;s/^(pr: 777)\$/\\1\\ndelta: no-op\\ndelta-judged: $cn_J\\ndelta-class: none\\ndelta-main: $(cn_g -C "$cn_own" rev-parse HEAD)/;/^branch: /d" \
+    || fail "CF.N fixture: no-op"
 
 cn_out="$(CF_TH_OPEN=1 cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
 assert_eq "$cn_rc" 8 "CF.N2 an open thread refuses before the no-op fork (rc 8)"
@@ -2363,35 +2418,10 @@ cn_out="$(CN_SHA="$cn_H2" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-g
 assert_eq "$cn_rc" 8 "CF.N3 a moved head refuses before the no-op fork (rc 8)"
 assert_has "$cn_out" "does not match open PR" "CF.N3 names the head reason"
 cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
-assert_eq "$cn_rc" 0 "CF.N1 a valid writer-produced no-op is admitted (rc 0: $cn_out)"
-cn_proof="$(cn_gg go_cf_noop_root "$cn_HR" cn1 777 feat/cn-demo "$cn_repo" "$cn_H1" "$cn_own")"
-read -r _ cn_p_n cn_p_rn cn_p_rs cn_p_rh cn_p_m <<< "$cn_proof"
-cn_row="$(jq -c 'select(.delta == "no-op")' "$cn_led" | tail -n 1)"
-assert_eq "$(printf '%s' "$cn_row" | jq -r '"\(.status) \(.repo) \(.pr) \(.branch) \(.head) \(.delta) \(.root_head) \(.root_source) \(.root_source_sha256) \(.manifest_sha256) \(.source) \(.source_sha256)"')" \
-    "ok acme/himmel 777 feat/cn-demo $cn_H1 no-op $cn_p_rh judge:cn1/$cn_p_rn $cn_p_rs $cn_p_m judge:cn1/delta-noop-$cn_H1 $cn_p_n" "CF.N1 the ledger row carries the envelope and the proof fields"
-assert_eq "$(printf '%s' "$cn_row" | jq -r '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")')" true "CF.N1 the row carries a timestamp"
-
-cn_resign "$cn_nfile" cn1 "delta-noop-$cn_HT" "s/for head \`$cn_H1\`/for head \`$cn_HT\`/"
-cn_out="$(cn_rr "$cn_HT" "$cn_nq1/delta-noop-$cn_HT.md")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N4 a trust file in root..H refuses (rc 8)"
-assert_has "$cn_out" "classifies trust" "CF.N4 names the carry's trust reason"
-printf '{"kind":"finding","head":"%s","file":"a.txt","line":1}\n' "$cn_J" >> "$cn_led"
-cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N5 a finding-line overlap refuses (rc 8)"
-assert_has "$cn_out" "classifies finding" "CF.N5 names the carry's finding reason"
-grep -v '"kind":"finding"' "$cn_led" > "$cn_tmp/led.tmp" && mv "$cn_tmp/led.tmp" "$cn_led"
-cn_resign "$cn_nfile" cn1 "delta-noop-$cn_H6" "s/for head \`$cn_H1\`/for head \`$cn_H6\`/"
-cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_H6"
-cn_t3v cn6 NO-GO "$cn_H6" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 veto || fail "CF.N fixture: NO-GO at H2"
-cn_out="$(cn_rr "$cn_H6" "$cn_nq1/delta-noop-$cn_H6.md")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N6 a NO-GO at H refuses (rc 8)"
-assert_has "$cn_out" "NO-GO" "CF.N6 names the NO-GO"
-cn_cpq cn7 's/^writer-session: t3:.*/writer-session: 11111111-2222-3333-4444-555555555555/'
-cn_cf_ok "CF.N7 a native root" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn7/delta-noop-$cn_H1.md" "root is not a T3 writer"
-cn_cpq cn8 '' "s/for head \`$cn_H1\`/for head \`$cn_H2\`/"
-cn_cf_ok "CF.N8 a no-op named for another head" "$cn_H2" "$cn_HR/$cn_SC/verdicts/cn8/delta-noop-$cn_H1.md" "no-op name does not match head"
-cn_cpq cn9 '' 's/^(pr: [0-9]+)$/\1\nbranch: feat\/cn-demo/'
-cn_cf_ok "CF.N9 a no-op carrying a branch line" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn9/delta-noop-$cn_H1.md" "non-canonical no-op"
+assert_eq "$cn_rc" 8 "CF.N1 a no-op record stands in for no critic (rc 8: $cn_out)"
+assert_has "$cn_out" "is a carry record, not a review" "CF.N1 names the carry record"
+assert_has "$cn_out" "have a judge rule on $cn_H1 itself" "CF.N1 names the way on"
+assert_eq "$(jq -c 'select(.delta == "no-op")' "$cn_led" | wc -l | tr -d ' ')" 0 "CF.N1 writes no ledger row"
 
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
 cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 anchor || fail "CF.F fixture: anchor"
@@ -2497,7 +2527,7 @@ sf_gd="$sf_repo/.git"
 mkdir -p "$sf_gd/cr-floor" "$sf_gd/cr-review-rounds"
 sf_env=(HOME="$sf_home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$tmp/sf-keys" CR_LEDGER="$sf_gd/cr-critic-scores.jsonl")
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || fail "R.floor-reviewed-head: init-key"
-sf_hash="$(git -C "$sf_repo" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
+sf_hash="$(git -C "$sf_repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$sf_head" "$sf_base" "$sf_hash" > "$tmp/sf-art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$tmp/sf-row.json"
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
@@ -2676,6 +2706,8 @@ assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cau
 jn_go
 assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
 assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
+
+fi
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

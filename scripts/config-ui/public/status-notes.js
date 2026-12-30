@@ -7,6 +7,7 @@ const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
+const UNSAVED = "This browser could not save that, so the item stays here.";
 const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
 const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 /** "" when the whole list was read. */
@@ -22,7 +23,7 @@ function save(storage, key, value) {
   return true;
 }
 
-const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - Date.parse(ask.due) >= DAY]);
+const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - Date.parse(ask.due) >= DAY, ...(ask.mark ? [ask.mark] : [])]);
 
 export function newAsks(asks, storage, now = Date.now()) {
   const past = seen(storage);
@@ -33,19 +34,24 @@ const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "
 
 const AGAIN_MS = 2_000, TRIES = 20;
 
-export async function loadNeeds(token) {
-  try {
+const validNeeds = (v) => !!v && [v.asks, v.notReady, v.notes].every(Array.isArray) && typeof v.owed?.state === "string";
+
+export async function loadNeeds(token, onPartial) {
+  let good = null;
+  for (let i = 0; ; i++) {
     let got;
-    for (let i = 0; ; i++) {
+    try {
       const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-      if (!r.ok) return unreadNeeds();
+      if (!r.ok) break;
       got = await r.json();
-      if (!asking(got) || i === TRIES) break;
-      await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
-    }
-    const { asks, notReady, notes, owed } = got;
-    return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
-  } catch (_) { return unreadNeeds(); }
+    } catch (_) { break; }
+    if (!validNeeds(got)) break;
+    good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
+    if (!asking(good) || i === TRIES) break;
+    onPartial?.(good);
+    await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
+  }
+  return good ?? unreadNeeds();
 }
 
 const make = (tag, cls, text) => {
@@ -85,20 +91,21 @@ const panel = (label, ...kids) => {
 };
 
 /** null needs = the browser has no answer yet. */
-export function bellPanel(needs, storage, onChange, now = Date.now()) {
+export function bellPanel(needs, storage, onChange, clock = () => Date.now()) {
   const body = panel("Notifications");
-  function draw() {
-    const rows = make("ul"), fresh = needs ? newAsks(needs.asks, storage, now) : [], state = needs?.owed.state, say = [];
+  function draw(saved = true) {
+    const now = clock(), rows = make("ul"), fresh = needs ? newAsks(needs.asks, storage, now) : [], state = needs?.owed.state, say = [];
     for (const a of fresh) {
       const li = make("li", "w21-note"), words = make("div");
       li.dataset.tone = "warn";
       li.dataset.ask = a.id;
       words.append(make("span", "", a.text), make("small", "", [dueWords(a.due, now), a.key].filter(Boolean).join(" · ")));
-      li.append(words, btn("w21-btn", "Mark as seen", () => {
-        save(storage, SEEN, { ...seen(storage), [a.id]: markOf(a, now) });
-        draw();
-        onChange?.();
-      }));
+      const mark = btn("w21-btn", "Mark as seen", () => {
+        draw(save(storage, SEEN, { ...seen(storage), [a.id]: markOf(a, clock()) }));
+        onChange?.(a.id);
+      });
+      mark.dataset.seen = a.id;
+      li.append(words, mark);
       rows.append(li);
     }
     const unread = needs ? unreadWords(needs.owed) : "";
@@ -108,6 +115,7 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
     else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
     if (unread) words[0].append(healthLink("/#/status?health=1"));
+    if (!saved) words.push(make("p", "", UNSAVED));
     body.replaceChildren(
       make("h2", "", "New for you"), ...(state === "failed" ? [...words, rows] : [rows, ...words]),
       make("p", "", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."),

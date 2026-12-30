@@ -88,8 +88,8 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/qa/build-sanitized-snapshot.mjs scripts/qa/qa-world.mjs scripts/qa/snapshot.test.mjs scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
-if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks and the blackbox sandbox builder"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
+EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/qa/build-sanitized-snapshot.mjs scripts/qa/qa-world.mjs scripts/qa/snapshot.test.mjs scripts/telegram/operator-digest.test.ts scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks, the blackbox sandbox builder and the operator digest test";else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
 W="sqlite3 $DB \"INSERT INTO events VALUES (1);\""
@@ -124,6 +124,10 @@ lint "$R/scripts/other/w.sh"
 want "LG6 explicit bad file fails" 1
 lint ./scripts/other/w.sh
 want "LG6 explicit ./ spelling is still scanned" 1
+mkroot
+put "scripts/other/w space.sh" "$W"
+lint
+named "LG6 a name with a space is still scanned" "scripts/other/w space.sh:1 sqlite3"
 mkroot
 put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
 put scripts/state/n.sh "$W"
@@ -212,6 +216,12 @@ put "$GO" "$HERE_LINE
 put "$CK/lib/a.sh" 'node lib/b.mjs'
 put "$CK/lib/b.mjs" "$READ"
 closure_refuses "I3 source, node, import chain is refused and named" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'HERE="$(CDPATH='\'''\'' cd -- "$(dirname "$0")" && pwd)"
+. "$HERE/lib/a.sh"'
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 source behind a folder line with CDPATH cleared is followed" "$CK/lib/b.mjs:1"
 for spelling in 'bash -c '\''. "$1"'\'' _ lib/a.sh' 'exec node lib/b.mjs' 'bash <<EOF
 node lib/b.mjs
 EOF'; do

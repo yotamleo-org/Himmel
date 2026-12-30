@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
 
       - name: Build tarball + sha256
         run: |
@@ -42,8 +42,8 @@ jobs:
         run: |
           # A bare --generate-notes on the first non-prerelease tag spans the
           # whole history and 422s (body > 125000 chars). Notes come from the curated
-          # docs/release/<TAG>-notes.md at the tag when it exists, else generated notes
-          # bounded to the previous tag in version order.
+          # docs/release/<TAG>-notes.md at the tag when it exists, else the release notes
+          # of the merges since the previous tag in version order.
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists; skipping create"
             exit 0
@@ -59,11 +59,12 @@ jobs:
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" "${flags[@]}"
           else
             # Previous tag = the next one down in version order (prereleases sort below
-            # their release via versionsort.suffix). The checkout is shallow, so fetch tags.
-            git fetch --tags --force --quiet origin
+            # their release via versionsort.suffix). The checkout is shallow, so fetch the history and the tags.
+            git fetch --unshallow --tags --force --quiet origin
             prev="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname | awk -v t="$TAG" 'f && !p{print;p=1} $0==t{f=1}')"
             if [ -n "$prev" ]; then
-              gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-start-tag "$prev" "${flags[@]}"
+              bash scripts/release/gen-release-notes.sh --range "$prev" "$TAG" > "$RUNNER_TEMP/notes.md"
+              gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
             else
               # Very first tag: no predecessor, so the whole history IS the first release's range.
               gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${flags[@]}"

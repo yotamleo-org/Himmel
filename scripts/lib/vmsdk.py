@@ -21,7 +21,7 @@ scripts/lib/load-dotenv.sh).
 CLI: python scripts/lib/vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore NAME|audit-base NAME|
                                       baseline NAME|clone [REF]|provision|e2e|
                                       push FILE [DEST]|usage|
-                                      trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+                                      trigger HANDOVER [--cwd DIR] [--timeout N]>
 """
 import contextlib
 import datetime
@@ -271,9 +271,60 @@ def _load_dotenv_into_env(keys):
             os.environ.setdefault(key, values[key])
 
 
+_POOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _vm_config():
+    cfg = Path(os.environ.get("HIMMEL_VM_MODE_CONFIG") or Path.home() / ".himmel" / "config.json")
+    if not (cfg.exists() or cfg.is_symlink()):
+        return {}
+    try:
+        j = json.loads(cfg.read_text())
+    except (OSError, ValueError) as e:
+        raise VMError(f"cannot read {cfg}: {e}") from e
+    v = j.get("vm", {}) if isinstance(j, dict) else None
+    if not isinstance(v, dict):
+        raise VMError(f"{cfg}: vm is not a JSON object")
+    return v
+
+
+def _pool_config():
+    pool = _vm_config().get("pool", {})
+    if not isinstance(pool, dict):
+        raise VMError("vm.pool is not a JSON object")
+    out = {"source": "ubuntu_new", "snapshot": "suite-ready-v4", "prefix": "himmel-ar-", "max": "2"}
+    for k in ("source", "snapshot", "prefix"):
+        if k in pool:
+            if not isinstance(pool[k], str) or not _POOL_NAME.fullmatch(pool[k]):
+                raise VMError(f"vm.pool.{k} is not a plain name")
+            out[k] = pool[k]
+    if "max" in pool:
+        m = pool["max"]
+        if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+            raise VMError("vm.pool.max is not a positive integer")
+        out["max"] = str(m)
+    out["source"] = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or out["source"]
+    out["snapshot"] = os.environ.get("HIMMEL_VM_AR_SNAPSHOT") or out["snapshot"]
+    out["max"] = os.environ.get("HIMMEL_VM_AR_MAX") or out["max"]
+    return out
+
+
 def _load_registry(path=None):
-    p = Path(path) if path else _REGISTRY
-    return json.loads(p.read_text())
+    if path:
+        return json.loads(Path(path).read_text())
+    reg = json.loads(_REGISTRY.read_text())
+    extra = _vm_config().get("registry", {})
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
+            and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536 for v in extra.values()):
+        raise VMError("vm.registry must map names to objects with a non-empty os and an integer ssh_port 1..65535")
+    creds = {k: v for k, v in reg.get("ubuntu_new", {}).items() if k in ("user", "user_env", "pass_env")}
+    for name, v in extra.items():
+        spec = {**reg.get(name, creds), **v}
+        if "user_env" in v and "user" not in v:
+            spec.pop("user", None)
+        reg[name] = spec
+    return reg
 
 
 def _repo_root():
@@ -311,29 +362,33 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
-_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_BVL_CLONE = re.compile(r"himmel-bvl-([1-9][0-9]*)")
 _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new, else None.
+    """Registry-shaped spec for a clone of ubuntu_new (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
 
-    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    The pool clones come from scripts/vm/after-report.sh and
     himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
     a loopback NAT rule to guest port 22 on an allocated port, so the port is
     read back from the registered VM; user and password come from the
     ubuntu_new entry.
     """
-    m = _AR_CLONE.fullmatch(name)
-    if not m or "ubuntu_new" not in reg:
+    pool = _pool_config()
+    m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
+    if "ubuntu_new" not in reg:
         return None
-    kind = m.group(1)
-    max_env = _CLONE_MAX_ENV[kind]
-    clone_max = os.environ.get(max_env, "2")
+    if m:
+        kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+    else:
+        m = _BVL_CLONE.fullmatch(name)
+        kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
+        if not m:
+            return None
     if not clone_max.isdigit() or int(clone_max) < 1:
         raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
-    if int(m.group(2)) > int(clone_max):
+    if int(m.group(1)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)
@@ -996,47 +1051,21 @@ class VM:
             sftp.close()
         return absremote
 
-    def trigger_claude(self, handover, cwd=None,
-                       when=None, timeout=600, inbox="~/handover-inbox",
-                       long_gap=False):
+    def trigger_claude(self, handover, cwd=None, timeout=600,
+                       inbox="~/handover-inbox"):
         """Fire a claude session ON the guest from a HOST handover file
         (the host->VM session-trigger seam).
 
-        Delivers the handover via push_file, then either:
-        - when=None: drives an immediate bounded session (drive_claude, which
-          keeps the positional-prompt billing guard) whose prompt tells claude
-          to load the delivered handover; returns its (rc, out) verbatim
-          (rc 124 = guest timeout kill, caller decides).
-        - when=<time>: arms the GUEST's own scheduler through the guest
-          checkout's arm-resume.sh (Linux at/atd backend — never a hand-rolled
-          scheduler). Raises VMError if arming fails; returns
-          (0, out) on success.
-
-        cwd=None (sentinel, codex-adv CR): the caller did NOT ask for a
-        specific resume cwd. Locating arm-resume.sh (which checkout to `cd`
-        into to find the script) is a separate concern from resume ROUTING —
-        so a default checkout is still used to find the script, but --cwd is
-        NOT passed to arm-resume.sh, letting its own priority run as designed
-        (1. --cwd, 2. resume_cwd: frontmatter, 3. auto-detect). Passing --cwd
-        unconditionally would hard-fail a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh) and silently
-        override resume_cwd: frontmatter on every other one. Only an
-        EXPLICITLY passed cwd is forwarded as --cwd.
+        Delivers the handover via push_file, then drives an immediate bounded
+        session (drive_claude, which keeps the positional-prompt billing guard)
+        whose prompt tells claude to load the delivered handover; returns its
+        (rc, out) verbatim (rc 124 = guest timeout kill, caller decides).
 
         The guest session runs on the guest's own claude login (its own quota)
         and commits with the guest's own credentials. Single-writer stays with
         the caller: do not trigger a ticket another writer owns.
-
-        long_gap: forward arm-resume.sh's --long-gap so a far
-          --at TIME (more than 60 min out) does not trip the long-gap guard
-          (rc 9). Only meaningful for a SCHEDULED arm (when is set); passing it
-          with when=None raises VMError rather than silently ignoring a flag
-          the caller believes is in effect.
         """
         locate_cwd = cwd if cwd is not None else "~/Documents/github/himmel"  # leak-allow: hostname default guest working dir for the private repo checkout
-        if long_gap and when is None:
-            raise VMError(
-                "trigger_claude: long_gap=True requires a scheduled arm (when=...)")
         self._safe_guest_path(locate_cwd, "trigger_claude: cwd")
         src = Path(handover).resolve()
         if not src.is_file():
@@ -1047,26 +1076,9 @@ class VM:
         guest_handover = self.push_file(
             handover, f"{inbox}/{tag}-{digest}-{src.name}",
             data=data, skip_if_exists=True)
-        if when is None:
-            prompt = (f"Resume from handover: load {guest_handover} and "
-                      f"execute its cold-start instructions.")
-            return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
-        arm = (f"cd {locate_cwd} && bash scripts/handover/arm-resume.sh"
-               f" --time {shlex.quote(when)}"
-               f" --handover {shlex.quote(guest_handover)}"
-               f" --source-key {tag}")
-        if cwd is not None:
-            arm += f" --cwd {cwd}"
-        if long_gap:
-            arm += " --long-gap"
-        try:
-            rc, out = self.run(f"bash -lc {shlex.quote(arm)}", timeout=120)
-        except Exception as e:
-            raise VMError(f"arm-resume on {self.name} failed: {e}") from e
-        if rc != 0:
-            raise VMError(
-                f"arm-resume on {self.name} failed (rc {rc}): {out.strip()[-300:]}")
-        return rc, out
+        prompt = (f"Resume from handover: load {guest_handover} and "
+                  f"execute its cold-start instructions.")
+        return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
 
     def run_e2e(self):
         if self.os != "ubuntu":
@@ -1405,7 +1417,7 @@ _USAGE = ("usage: vmsdk.py <vm> "
           "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
           "exec [--sudo] [--timeout N] -- CMD...|"
-          "trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>")
+          "trigger HANDOVER [--cwd DIR] [--timeout N]>")
 
 
 def _parse_exec_args(rest):
@@ -1430,37 +1442,24 @@ def _parse_exec_args(rest):
 
 
 def _parse_trigger_args(rest):
-    """Parse `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]`.
+    """Parse `trigger HANDOVER [--cwd DIR] [--timeout N]`.
 
     Returns (handover, kwargs) or raises ValueError on a malformed flag.
-    --long-gap is a bare flag (forwards arm-resume.sh's --long-gap
-    past the long-gap guard) and is only valid alongside --at; on its own it
-    raises ValueError so the CLI surfaces exit 2 rather than arming an immediate
-    drive with a meaningless flag.
     """
     handover, opts, kw = rest[0], rest[1:], {}
     i = 0
     while i < len(opts):
         flag = opts[i]
-        if flag == "--long-gap":
-            kw["long_gap"] = True
-            i += 1
-            continue
         if i + 1 >= len(opts):
             raise ValueError(f"missing value for {flag}")
         val = opts[i + 1]
-        if flag == "--at":
-            kw["when"] = val
-        elif flag == "--cwd":
+        if flag == "--cwd":
             kw["cwd"] = val
         elif flag == "--timeout":
             kw["timeout"] = int(val)
         else:
             raise ValueError(f"unknown flag {flag}")
         i += 2
-    if kw.get("long_gap") and "when" not in kw:
-        raise ValueError(
-            "--long-gap requires --at TIME (it modifies a scheduled arm only)")
     return handover, kw
 
 
