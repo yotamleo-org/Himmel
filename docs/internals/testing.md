@@ -137,8 +137,9 @@ the point.
 **Proving a macOS fix inside its PR: the `ci:macos` label.** A PR that fixes
 macOS code (or whose brief says macOS) gets the label before `READY`; the
 workflow then runs on the PR head when the label is added and on every later
-push. On an unlabelled PR, GitHub skips the `shell` and `summary` jobs,
-so unlabelled PRs spend no macOS shards. A PR run
+push, and both its jobs are skipped on a PR without the label (after a push an unlabelled PR
+lists its two `macos-cadence` checks as skipped, which use no macOS runner, so
+the rule that PRs spend no macOS shards stands). A PR run
 never records breakages and never uploads `macos-breakage-record`: that record
 belongs to main's cadence runs.
 
