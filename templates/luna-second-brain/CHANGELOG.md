@@ -8,6 +8,15 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.166] — 2026-12-29
+
+### Removed
+- New vaults ship only the empty `.obsidian/app.json` marker. App settings and the optional GitHub Sync plugin are no longer bundled.
+
+### Changed
+- Upgrades preserve existing app folders, even when the marker is missing. The old sync option has no effect.
+- Automatic commits stay off when another sync tool is enabled. The message now describes the setting that triggered the check.
+
 ## [0.4.165] — 2026-12-28
 
 ### Changed

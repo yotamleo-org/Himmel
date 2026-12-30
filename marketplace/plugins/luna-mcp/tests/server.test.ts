@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -10,6 +10,7 @@ import { mintKey, revokeKey } from "../src/cli/keys.js";
 import { dispatch } from "../src/core/dispatch.js";
 import { OPERATIONS } from "../src/core/operations.js";
 import { ConfigError, loadConfig, outcomeOf, startServer } from "../src/server.js";
+import { WriteRequestSchema, type StateRow, type WriteRequest } from "../src/outbox.js";
 import {
   buildRepo,
   HOST,
@@ -30,6 +31,10 @@ import {
   scratch,
   LEAK,
   writeKeysRaw,
+  plantedToken,
+  withScanConfig,
+  WRITE_REFUSED,
+  type WorldOptions,
   type World,
 } from "./helpers.js";
 
@@ -1457,5 +1462,534 @@ describe("path tools say what they expect and why a path was refused", () => {
     const { token } = await world.mint({ collections: ["luna"] });
     const multi = await world.ops("multi_read", { entries: [{ collection: "luna", path: "/etc/hosts" }] }, token);
     assert.match(multi.body.result.results[0].error.message, /absolute paths are not allowed/);
+  });
+});
+
+const WRITE_TOOLS = ["create_note", "replace_note", "edit_note", "replace_section", "append_note", "set_frontmatter", "move_note", "list_writes"];
+const PLAIN = "30-Resources/plain.md";
+const DOC = "30-Resources/doc.md";
+const DOC_TEXT = "---\ntitle: Doc\n---\n## One\n\nalpha\n\n## Two\n\nbeta\n";
+const DUMMY_SHA = "0".repeat(64);
+const sha = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
+
+async function snapshot(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true, recursive: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return out;
+  }
+  for (const e of entries) {
+    const abs = join(e.parentPath, e.name);
+    out[abs] = e.isSymbolicLink() ? `link:${await readlink(abs)}` : e.isFile() ? sha(await readFile(abs)) : "dir";
+  }
+  return out;
+}
+
+interface Writer {
+  world: World;
+  root: string;
+  token: string;
+  keyId: string;
+  call(tool: string, args: Record<string, unknown>, token?: string): Promise<Awaited<ReturnType<World["ops"]>>>;
+  requests(): Promise<WriteRequest[]>;
+}
+
+async function writer(t: TestContext, opts: WorldOptions & { scan?: boolean; over?: Parameters<World["mint"]>[0] } = {}): Promise<Writer> {
+  const world = await makeWorld(t, opts);
+  const root = world.fx.roots.get("luna") as string;
+  if (opts.scan !== false) await withScanConfig(root);
+  await put(root, DOC, DOC_TEXT);
+  const { token, keyId } = await world.mint({ collections: ["luna", "himmel"], writeCollections: ["luna"], ...opts.over });
+  const untouched = async () => [await snapshot(root), await snapshot(world.landDir)];
+  return {
+    world,
+    root,
+    token,
+    keyId,
+    call: async (tool, args, as = token) => {
+      const before = await untouched();
+      const reply = await world.ops(tool, args, as);
+      assert.deepEqual(await untouched(), before, `${tool} changed the vault or the landing folder`);
+      return reply;
+    },
+    requests: async () => {
+      let names: string[];
+      try {
+        names = (await readdir(world.outboxDir)).sort();
+      } catch {
+        return [];
+      }
+      return Promise.all(names.map(async (n) => WriteRequestSchema.parse(JSON.parse(await readFile(join(world.outboxDir, n), "utf8")))));
+    },
+  };
+}
+
+function goodCall(tool: string, expectedSha256 = sha(DOC_TEXT)): Record<string, unknown> {
+  const args: Record<string, Record<string, unknown>> = {
+    create_note: { path: "30-Resources/new.md", content: "fresh\n" },
+    replace_note: { path: DOC, expectedSha256, content: "whole\n" },
+    edit_note: { path: DOC, expectedSha256, edits: [{ oldText: "alpha", newText: "ALPHA" }] },
+    replace_section: { path: DOC, expectedSha256, heading: "## One", content: "gamma\n" },
+    append_note: { path: DOC, expectedSha256, content: "delta\n" },
+    set_frontmatter: { path: DOC, expectedSha256, set: { tags: ["a"] }, remove: ["title"] },
+    move_note: { from: DOC, to: "60-Maps/doc.md", expectedSha256 },
+    list_writes: {},
+  };
+  return args[tool] as Record<string, unknown>;
+}
+
+const TAKES_HASH = ["replace_note", "edit_note", "replace_section", "append_note", "set_frontmatter", "move_note"];
+
+describe("write tools", () => {
+  it("write tools are listed only with a grant", async (t) => {
+    const w = await writer(t);
+    const reader = await w.world.mint({ collections: ["luna"] });
+    const names = async (token: string): Promise<string[]> => (await w.world.mcp("tools/list", {}, token)).body.result.tools.map((x: { name: string }) => x.name);
+    const listed = await names(w.token);
+    for (const tool of WRITE_TOOLS) assert.ok(listed.includes(tool), tool);
+    const readOnly = await names(reader.token);
+    for (const tool of WRITE_TOOLS) assert.ok(!readOnly.includes(tool), tool);
+    assert.ok(readOnly.includes("read_doc"));
+  });
+
+  it("without a grant every write tool answers 403", async (t) => {
+    const w = await writer(t);
+    const reader = await w.world.mint({ collections: ["luna"] });
+    for (const tool of WRITE_TOOLS) {
+      const res = await w.call(tool, goodCall(tool), reader.token);
+      assert.equal(res.status, 403, tool);
+      assert.equal(res.body.error.code, "write_forbidden", tool);
+      assert.equal((await w.call(tool, {}, reader.token)).status, 403, tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("a provider with read rows and no write row gets 403 on every write tool and leaves no request", async (t) => {
+    const w = await writer(t, { over: { principal: "chatgpt", provider: "openai-chatgpt" } });
+    assert.equal((await w.call("read_doc", { collection: "luna", path: DOC })).status, 200);
+    for (const tool of WRITE_TOOLS) {
+      const res = await w.call(tool, goodCall(tool));
+      assert.equal(res.status, 403, tool);
+      assert.equal(res.body.error.code, "egress_denied", tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("takes front matter just under 64 KiB and refuses more", async (t) => {
+    const w = await writer(t);
+    const note = (chars: number): string => `---\nk: ${"a".repeat(chars)}\n---\nbody\n`;
+    const under = await w.call("create_note", { path: "30-Resources/under.md", content: note(65_000) });
+    assert.equal(under.status, 200, JSON.stringify(under.body));
+    const over = await w.call("create_note", { path: "30-Resources/over.md", content: note(66_000) });
+    assert.deepEqual([over.status, over.body.error?.code], [422, "bad_frontmatter"]);
+    assert.equal((await w.requests()).length, 1);
+  });
+
+  it("answers bad_frontmatter for a value nested too deep to be written", async (t) => {
+    const w = await writer(t);
+    let deep: unknown = 1;
+    for (let i = 0; i < 2000; i++) deep = [deep];
+    const calls = {
+      create_note: { path: "30-Resources/deep.md", content: "body\n", frontmatter: { a: deep } },
+      set_frontmatter: { path: DOC, expectedSha256: sha(DOC_TEXT), set: { a: deep } },
+    };
+    for (const [tool, args] of Object.entries(calls)) {
+      const res = await w.call(tool, args);
+      assert.deepEqual([res.status, res.body.error?.code], [422, "bad_frontmatter"], tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("create_note with a write grant leaves one request in the outbox", async (t) => {
+    const w = await writer(t);
+    const res = await w.call("create_note", { path: "30-Resources/new.md", content: "one\r\ntwo\r\n", agent: "Sebas" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const [request, ...more] = await w.requests();
+    assert.ok(request);
+    assert.deepEqual(more, []);
+    assert.deepEqual(res.body.result, { path: "30-Resources/new.md", sha256: sha(request.result), requestId: request.id, state: "waiting" });
+    assert.deepEqual([request.action, request.keyId, request.agent, request.from, request.base, request.after], ["create", w.keyId, "Sebas", null, null, null]);
+    assert.match(request.result, /^---\npa_written_by: xai-grokbot\npa_principal: grokbot\npa_key_id: .+\npa_written_at: .+\npa_agent_claimed: Sebas\n---\none\ntwo\n$/);
+  });
+
+  it("each write tool makes its request and its audit line", async (t) => {
+    const expected: Record<string, RegExp> = {
+      create_note: /\nfresh\n$/,
+      replace_note: /---\nwhole\n$/,
+      edit_note: /## One\n\nALPHA\n/,
+      replace_section: /## One\ngamma\n## Two\n/,
+      append_note: /beta\ndelta\n$/,
+      set_frontmatter: /^---\ntags:\n  - a\npa_written_by/,
+      move_note: /## Two\n\nbeta\n$/,
+    };
+    for (const [tool, result] of Object.entries(expected)) {
+      const w = await writer(t);
+      const res = await w.call(tool, { ...goodCall(tool), agent: "Bud" });
+      assert.equal(res.status, 200, `${tool} ${JSON.stringify(res.body)}`);
+      const [request] = await w.requests();
+      assert.ok(request, tool);
+      assert.match(request.result, result, tool);
+      const created = tool === "create_note";
+      const moved = tool === "move_note";
+      assert.equal(request.action, created ? "create" : moved ? "move" : "change", tool);
+      assert.equal(request.base, created ? null : DOC_TEXT, tool);
+      assert.equal(request.from, moved ? DOC : null, tool);
+      const rows = (await w.world.audit()).filter((r) => r.tool === tool);
+      assert.equal(rows.length, 1, tool);
+      const row = rows[0]!;
+      assert.deepEqual(
+        [row.verdict, row.purpose, row.path, row.toPath, row.beforeSha256, row.afterSha256, row.agentClaimed],
+        ["allow", "luna-mcp-write", created ? "30-Resources/new.md" : DOC, moved ? "60-Maps/doc.md" : null, created ? null : sha(DOC_TEXT), sha(request.result), "Bud"],
+        tool,
+      );
+      assert.ok(!JSON.stringify(row).includes("alpha"), tool);
+    }
+  });
+
+  it("answers a stale hash with 409 and the current one", async (t) => {
+    const w = await writer(t);
+    for (const tool of TAKES_HASH) {
+      const res = await w.call(tool, goodCall(tool, DUMMY_SHA));
+      assert.equal(res.status, 409, tool);
+      assert.deepEqual([res.body.error.currentSha256, res.body.error.currentSize], [sha(DOC_TEXT), Buffer.byteLength(DOC_TEXT)], tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("two concurrent edits with one hash, one wins", async (t) => {
+    const w = await writer(t);
+    const edit = (newText: string) => w.world.ops("edit_note", { path: DOC, expectedSha256: sha(DOC_TEXT), edits: [{ oldText: "alpha", newText }] }, w.token);
+    const replies = await Promise.all([edit("first"), edit("second")]);
+    assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await w.requests()).length, 1);
+  });
+
+  it("builds a second write on the first", async (t) => {
+    const w = await writer(t);
+    const first = await w.call("append_note", { path: DOC, expectedSha256: sha(DOC_TEXT), content: "more\n" });
+    const second = await w.call("append_note", { path: DOC, expectedSha256: first.body.result.sha256, content: "again\n" });
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    const [a, b] = await w.requests();
+    assert.deepEqual([b!.after, b!.base], [a!.id, a!.result]);
+    assert.match(b!.result, /beta\nmore\nagain\n$/);
+  });
+
+  it("a repeated append is refused", async (t) => {
+    const w = await writer(t);
+    const args = { path: DOC, expectedSha256: sha(DOC_TEXT), content: "once\n" };
+    assert.equal((await w.call("append_note", args)).status, 200);
+    assert.equal((await w.call("append_note", args)).status, 409);
+    assert.equal((await w.requests()).length, 1);
+  });
+
+  it("creates on a path a live move left, naming the move", async (t) => {
+    const w = await writer(t);
+    assert.equal((await w.call("move_note", { from: DOC, to: "60-Maps/doc.md", expectedSha256: sha(DOC_TEXT) })).status, 200);
+    assert.equal((await w.call("replace_note", { path: DOC, expectedSha256: sha(DOC_TEXT), content: "x\n" })).status, 404);
+    const res = await w.call("create_note", { path: DOC, content: "new one\n" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const [move, create] = await w.requests();
+    assert.equal(create!.after, move!.id);
+  });
+
+  it("every refused path is refused by every write tool, and at both ends of a move", async (t) => {
+    const w = await writer(t);
+    for (const path of WRITE_REFUSED) {
+      const calls: [string, Record<string, unknown>][] = [
+        ...WRITE_TOOLS.slice(0, 6).map((tool): [string, Record<string, unknown>] => [tool, { ...goodCall(tool, DUMMY_SHA), path }]),
+        ["move_note", { from: path, to: "60-Maps/ok.md", expectedSha256: DUMMY_SHA }],
+        ["move_note", { from: DOC, to: path, expectedSha256: sha(DOC_TEXT) }],
+      ];
+      for (const [tool, args] of calls) {
+        w.world.clock.advance(60_000);
+        const res = await w.call(tool, args);
+        assert.ok(res.status === 403 || res.status === 404, `${tool} ${path} answered ${res.status}`);
+      }
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("write on himmel and salus is refused", async (t) => {
+    const w = await writer(t, { salus: true, over: { collections: ["luna", "himmel", "salus"] } });
+    for (const collection of ["himmel", "salus"]) {
+      for (const tool of WRITE_TOOLS.slice(0, 7)) {
+        const res = await w.call(tool, { ...goodCall(tool), collection });
+        assert.equal(res.status, 403, `${tool} ${collection}`);
+      }
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("create and move never overwrite, also in other case", async (t) => {
+    const w = await writer(t);
+    for (const path of [PLAIN, "30-Resources/PLAIN.md", "30-Resources/Claude/other.md"]) {
+      assert.equal((await w.call("create_note", { path, content: "x\n" })).status, 409, path);
+      assert.equal((await w.call("move_note", { from: DOC, to: path, expectedSha256: sha(DOC_TEXT) })).status, 409, path);
+    }
+    assert.equal((await w.call("create_note", { path: "30-resources/other.md", content: "x\n" })).status, 403);
+    assert.equal((await w.call("create_note", { path: "30-Resources/Fresh/n.md", content: "x\n" })).status, 200);
+    for (const path of ["30-Resources/Fresh/n.md", "30-Resources/fresh/other.md", "30-Resources/Fresh/N.md"]) {
+      assert.equal((await w.call("create_note", { path, content: "x\n" })).status, 409, path);
+    }
+    assert.equal((await w.requests()).length, 1);
+  });
+
+  it("a client's pa_ keys are replaced", async (t) => {
+    const w = await writer(t);
+    const res = await w.call("create_note", { path: "x.md", content: "---\npa_written_by: forged\npa_extra: 1\ntitle: t\n---\nbody\n", frontmatter: { pa_principal: "forged" } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const removed = await w.call("set_frontmatter", { path: "x.md", expectedSha256: res.body.result.sha256, remove: ["pa_written_by"], set: { pa_key_id: "forged" } });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    for (const request of await w.requests()) {
+      assert.ok(!request.result.includes("forged"));
+      assert.ok(!request.result.includes("pa_extra"));
+      assert.match(request.result, /\npa_written_by: xai-grokbot\n/);
+    }
+    assert.equal((await w.call("create_note", { path: "y.md", content: '---\n"PA_principal": x\n---\n' })).status, 422);
+  });
+
+  it("an agent with a line break is refused", async (t) => {
+    const w = await writer(t);
+    for (const agent of ["Se\nbas", "Sebas\n", "", "a".repeat(33), "Bud: x"]) {
+      assert.equal((await w.call("create_note", { path: "x.md", content: "y\n", agent })).status, 400, JSON.stringify(agent));
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("repo: salus is refused", async (t) => {
+    const w = await writer(t);
+    assert.equal((await w.call("create_note", { path: "x.md", content: "y\n", frontmatter: { repo: "salus" } })).status, 403);
+    assert.equal((await w.call("create_note", { path: "x.md", content: "---\nrepo: Salus\n---\n" })).status, 403);
+    assert.equal((await w.call("set_frontmatter", { path: DOC, expectedSha256: sha(DOC_TEXT), set: { repo: ["salus"] } })).status, 403);
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("new control characters are refused", async (t) => {
+    const w = await writer(t);
+    for (const content of ["a\u0007b\n", "a\rb\n", "a\u0085b\n"]) {
+      assert.equal((await w.call("create_note", { path: "x.md", content })).status, 400, JSON.stringify(content));
+    }
+    assert.equal((await w.call("create_note", { path: "x.md", content: "a\ud800b\n" })).status, 400);
+    assert.deepEqual(await w.requests(), []);
+    await put(w.root, "old.md", "bell \u0007\n");
+    assert.equal((await w.call("append_note", { path: "old.md", expectedSha256: sha("bell \u0007\n"), content: "fine\t\u200f\n" })).status, 200);
+  });
+
+  it("refuses a vault note that is not UTF-8", async (t) => {
+    const w = await writer(t);
+    const bytes = Buffer.from([0x23, 0x20, 0xff, 0x0a]);
+    await put(w.root, "latin.md", bytes);
+    const res = await w.call("append_note", { path: "latin.md", expectedSha256: sha(bytes), content: "x\n" });
+    assert.equal(res.status, 422);
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("says why an edit cannot be made", async (t) => {
+    const w = await writer(t);
+    const base = { path: DOC, expectedSha256: sha(DOC_TEXT) };
+    const missing = await w.call("edit_note", { ...base, edits: [{ oldText: "nowhere", newText: "x" }] });
+    assert.deepEqual([missing.status, missing.body.error.code], [422, "no_match"]);
+    const twice = await w.call("edit_note", { ...base, edits: [{ oldText: "## ", newText: "x" }] });
+    assert.deepEqual([twice.status, twice.body.error.code], [422, "many_matches"]);
+    const heading = await w.call("replace_section", { ...base, heading: "## Three", content: "x" });
+    assert.deepEqual([heading.status, heading.body.error.code], [422, "no_match"]);
+    assert.equal((await w.call("edit_note", { ...base, edits: Array.from({ length: 21 }, () => ({ oldText: "a", newText: "b" })) })).status, 400);
+  });
+
+  it("refuses a new secret and tolerates an old one", async (t) => {
+    const w = await writer(t);
+    const token = plantedToken();
+    const res = await w.call("create_note", { path: "x.md", content: `token ${token}\n` });
+    assert.deepEqual([res.status, res.body.error.code], [422, "secret_found"]);
+    assert.ok(!JSON.stringify(res.body).includes(token));
+    assert.ok(!JSON.stringify(await w.world.audit()).includes(token));
+    assert.deepEqual(await w.requests(), []);
+    await put(w.root, "old.md", `token ${token}\n`);
+    assert.equal((await w.call("append_note", { path: "old.md", expectedSha256: sha(`token ${token}\n`), content: "fine\n" })).status, 200);
+  });
+
+  it("the scanner is missing: 503 and no request", async (t) => {
+    const w = await writer(t, { scan: false });
+    const res = await w.call("create_note", { path: "x.md", content: "y\n" });
+    assert.deepEqual([res.status, res.body.error.code], [503, "scan_unavailable"]);
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("an unwritable audit log answers 503 and leaves no request", async (t) => {
+    const w = await writer(t, { auditFile: "/dev/null/audit.jsonl" });
+    for (const tool of WRITE_TOOLS.slice(0, 7)) {
+      const res = await w.call(tool, goodCall(tool));
+      assert.deepEqual([res.status, res.body.error.code], [503, "audit_unavailable"], tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("a move that changes the file name says that links were not rewritten", async (t) => {
+    const w = await writer(t);
+    const renamed = await w.call("move_note", { from: DOC, to: "30-Resources/renamed.md", expectedSha256: sha(DOC_TEXT) });
+    assert.equal(renamed.body.result.linksNotRewritten, true);
+    assert.equal(renamed.body.result.path, "30-Resources/renamed.md");
+    const moved = await w.call("move_note", { from: "30-Resources/renamed.md", to: "60-Maps/renamed.md", expectedSha256: renamed.body.result.sha256 });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.ok(!("linksNotRewritten" in moved.body.result));
+  });
+
+  it("200 KiB of Hebrew passes, one byte more does not", async (t) => {
+    const w = await writer(t);
+    const full = "א".repeat(100 * 1024);
+    assert.equal((await w.call("create_note", { path: "x.md", content: full })).status, 200);
+    assert.equal((await w.call("create_note", { path: "y.md", content: `${full}a` })).status, 413);
+    const half = "א".repeat(50 * 1024);
+    assert.equal((await w.call("edit_note", { path: DOC, expectedSha256: sha(DOC_TEXT), edits: [{ oldText: "alpha", newText: full }, { oldText: "beta", newText: half }] })).status, 413);
+    assert.equal((await w.requests()).length, 1);
+  });
+
+  it("an append that takes a note over 512 KiB is refused", async (t) => {
+    const w = await writer(t);
+    const big = `${"a".repeat(99)}\n`.repeat(5000);
+    await put(w.root, "big.md", big);
+    const res = await w.call("append_note", { path: "big.md", expectedSha256: sha(big), content: "b".repeat(30 * 1024) });
+    assert.deepEqual([res.status, res.body.error.code], [413, "too_large"]);
+    assert.deepEqual(await w.requests(), []);
+  });
+
+  it("through the MCP route a body of 900 KiB passes with a write permission and is refused without", async (t) => {
+    const w = await writer(t);
+    const reader = await w.world.mint({ collections: ["luna"] });
+    const message = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_doc", arguments: { collection: "luna", path: DOC } } });
+    const send = (token: string, path: string, body: string) =>
+      w.world.app.fetch(
+        new Request(`https://${HOST}${path}`, {
+          method: "POST",
+          headers: { host: HOST, authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body,
+        }),
+      );
+    const padded = (text: string, kib: number): string => text + " ".repeat(kib * 1024);
+    for (const [path, body] of [["/luna/mcp", message], ["/luna/v1/ops/read_doc", JSON.stringify({ collection: "luna", path: DOC })]] as const) {
+      const passed = await send(w.token, path, padded(body, 900));
+      assert.equal(passed.status, 200, path);
+      assert.match(await passed.text(), /alpha/);
+      assert.equal((await send(reader.token, path, padded(body, 900))).status, 413, path);
+      assert.equal((await send(reader.token, path, padded(body, 200))).status, 200, path);
+      assert.equal((await send(w.token, path, padded(body, 1100))).status, 413, path);
+    }
+  });
+
+  it("the listed descriptions forbid medical content, and create_note names index.md and log.md", async (t) => {
+    const w = await writer(t);
+    const tools: { name: string; description: string }[] = (await w.world.mcp("tools/list", {}, w.token)).body.result.tools;
+    for (const name of WRITE_TOOLS.slice(0, 7)) {
+      assert.match(tools.find((x) => x.name === name)!.description, /never (write|put|send) medical/i, name);
+    }
+    const create = tools.find((x) => x.name === "create_note")!.description;
+    assert.match(create, /index\.md/);
+    assert.match(create, /log\.md/);
+  });
+
+  it("the 31st write in a minute answers 429", async (t) => {
+    const w = await writer(t);
+    for (let i = 0; i < 30; i++) assert.equal((await w.call("create_note", { path: `n${i}.md`, content: "x\n" })).status, 200, String(i));
+    const res = await w.call("create_note", { path: "n30.md", content: "x\n" });
+    assert.deepEqual([res.status, res.body.error.code], [429, "rate_limited"]);
+    assert.equal((await w.call("list_writes", {})).status, 200);
+    w.world.clock.advance(60_001);
+    assert.equal((await w.call("create_note", { path: "n30.md", content: "x\n" })).status, 200);
+  });
+
+  it("read, multi_read and list show a waiting note to its key only", async (t) => {
+    const w = await writer(t);
+    const other = await w.world.mint({ collections: ["luna"], writeCollections: ["luna"] });
+    const changed = await w.call("append_note", { path: DOC, expectedSha256: sha(DOC_TEXT), content: "mine\n" });
+    assert.equal((await w.call("create_note", { path: "30-Resources/newdir/n.md", content: "new\n" })).status, 200);
+    assert.equal((await w.call("move_note", { from: PLAIN, to: "60-Maps/plain.md", expectedSha256: sha(await readFile(join(w.root, PLAIN))) })).status, 200);
+
+    const read = (await w.call("read_doc", { collection: "luna", path: DOC })).body.result;
+    assert.match(read.content, /mine\n$/);
+    assert.deepEqual([read.state, read.sha256, read.size], ["waiting", changed.body.result.sha256, Buffer.byteLength(read.content)]);
+    assert.equal((await w.call("read_doc", { collection: "luna", path: PLAIN })).status, 404);
+    const theirs = (await w.call("read_doc", { collection: "luna", path: DOC }, other.token)).body.result;
+    assert.deepEqual([theirs.content, theirs.state], [DOC_TEXT, undefined]);
+
+    const entries = [{ collection: "luna", path: DOC }, { collection: "luna", path: "30-Resources/newdir/n.md" }];
+    const mine = (await w.call("multi_read", { entries })).body.result.results;
+    assert.deepEqual(mine.map((r: { ok: boolean; state?: string }) => [r.ok, r.state]), [[true, "waiting"], [true, "waiting"]]);
+    const others = (await w.call("multi_read", { entries }, other.token)).body.result.results;
+    assert.deepEqual(others.map((r: { ok: boolean; state?: string }) => [r.ok, r.state]), [[true, undefined], [false, undefined]]);
+
+    const list = async (dir: string, token?: string) => w.call("list_dir", { collection: "luna", dir, limit: 100 }, token);
+    const named = (entries: { name: string; state?: string }[]) => new Map(entries.map((e) => [e.name, e.state ?? null]));
+    const own = named((await list("30-Resources")).body.result.entries);
+    assert.deepEqual([own.get("doc.md"), own.has("plain.md"), own.has("newdir")], ["waiting", false, true]);
+    assert.deepEqual([...own.keys()], [...own.keys()].sort());
+    assert.equal(named((await list("30-Resources/newdir")).body.result.entries).get("n.md"), "waiting");
+    const foreign = named((await list("30-Resources", other.token)).body.result.entries);
+    assert.deepEqual([foreign.get("doc.md"), foreign.has("plain.md"), foreign.has("newdir")], [null, true, false]);
+    assert.equal((await list("30-Resources/newdir", other.token)).status, 404);
+
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { entries: { name: string }[]; nextCursor: string | null } = (await w.call("list_dir", { collection: "luna", dir: "30-Resources", limit: 1, ...(cursor ? { cursor } : {}) })).body.result;
+      paged.push(...page.entries.map((e) => e.name));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(paged, [...own.keys()]);
+  });
+
+  it("a Hebrew path and heading round-trip", async (t) => {
+    const w = await writer(t);
+    const path = "30-Resources/שלום.md";
+    const created = await w.call("create_note", { path, content: "## כותרת\n\nטקסט\n" });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const replaced = await w.call("replace_section", { path, expectedSha256: created.body.result.sha256, heading: "## כותרת", content: "חדש\n" });
+    assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+    const read = (await w.call("read_doc", { collection: "luna", path })).body.result;
+    assert.match(read.content, /## כותרת\nחדש\n$/);
+    assert.equal(read.sha256, replaced.body.result.sha256);
+  });
+
+  it("list_writes shows this key's waiting, ended and held writes with state and reason, the last 7 days and every held one, and nothing of another key", async (t) => {
+    const w = await writer(t);
+    const other = await w.world.mint({ collections: ["luna"], writeCollections: ["luna"] });
+    for (const name of ["held", "ended", "bare"]) assert.equal((await w.call("create_note", { path: `${name}.md`, content: "x\n" })).status, 200);
+    assert.equal((await w.call("create_note", { path: "theirs.md", content: "x\n" }, other.token)).status, 200);
+    const [held, ended, bare] = await w.requests();
+    const old = new Date(w.world.clock.now() - 8 * 24 * 3600_000).toISOString();
+    const row = (r: WriteRequest, over: Partial<StateRow>): StateRow => ({ id: r.id, keyId: r.keyId, seq: r.seq, path: r.path, from: r.from, after: r.after, state: "waiting", reason: null, at: r.at, ...over });
+    const rows = [
+      row(held!, { state: "held", reason: "needs a yes" }),
+      row(ended!, { state: "conflict", reason: "the note changed" }),
+      row(held!, { id: randomUUID(), seq: 1, path: "old-held.md", state: "held", at: old }),
+      row(held!, { id: randomUUID(), seq: 2, path: "old-landed.md", state: "landed", at: old }),
+      row(held!, { id: randomUUID(), seq: 3, path: "not-mine.md", keyId: "someone-else" }),
+    ];
+    await mkdir(w.world.landDir, { recursive: true });
+    await writeFile(join(w.world.landDir, "states.json"), JSON.stringify({ v: 1, rows }));
+    const res = await w.call("list_writes", {});
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(
+      res.body.result.writes.map((r: StateRow & { requestId: string }) => [r.path, r.state, r.reason]),
+      [
+        ["old-held.md", "held", null],
+        ["held.md", "held", "needs a yes"],
+        ["ended.md", "conflict", "the note changed"],
+        ["bare.md", "waiting", null],
+      ],
+    );
+    assert.equal(res.body.result.writes[3].requestId, bare!.id);
+  });
+
+  it("defaults the outbox and landing folders under the XDG folders", () => {
+    const env = { HIMMEL_REPO: "/srv/checkout", LUNA_MCP_PUBLIC_URL: PUBLIC_URL, HOME: "/srv/x" };
+    const c = loadConfig(env);
+    assert.deepEqual([c.outboxDir, c.landDir], ["/srv/x/.local/state/himmel/luna-mcp-outbox", "/srv/x/.local/share/himmel-luna-land"]);
+    const x = loadConfig({ ...env, XDG_STATE_HOME: "/s", XDG_DATA_HOME: "/d" });
+    assert.deepEqual([x.outboxDir, x.landDir], ["/s/himmel/luna-mcp-outbox", "/d/himmel-luna-land"]);
+    const set = loadConfig({ ...env, LUNA_MCP_OUTBOX_DIR: "/o", LUNA_LAND_DIR: "/l" });
+    assert.deepEqual([set.outboxDir, set.landDir], ["/o", "/l"]);
   });
 });
