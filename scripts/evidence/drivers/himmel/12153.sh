@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: the doctor lets an open ticket own a maintainer-inherit (env) refusal, looks up merged worktree branches in one request, and warns with how far it got when an unlanded-work scan runs out of its time budget
 # verify: fix
 # mutate: scripts/unlanded-work.sh::branches=""::+5

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: the doctor warns once a RAM-disk /tmp is above 50% full and says those files use memory, and keeps the 80% limit for a disk or a type it cannot read
 # verify: fix
 # mutate: scripts/himmel-doctor.sh::tmpfs|ramfs) over=51
