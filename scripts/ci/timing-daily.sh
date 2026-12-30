@@ -66,6 +66,8 @@ if [ -n "$ci_hours" ]; then
     for id in $ci_ids; do
       if run_log="$(gh run view "$id" --log)"; then
         add_alerts "$(printf '%s\n' "$run_log" | alert_lines)"
+      elif [ "$(gh run view "$id" --json jobs --jq '.jobs | length')" = 0 ]; then
+        echo "timing-daily: run $id has no jobs, so it has no log to read" >&2
       else
         echo "timing-daily: gh run view $id failed; its log was not read" >&2
         src_rc=1

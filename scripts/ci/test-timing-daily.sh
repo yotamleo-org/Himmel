@@ -122,6 +122,27 @@ GHEOF
       fail "TD4d: rc=$rc viewed=$(tr '\n' ' ' < "$sb/viewed" 2>/dev/null) out: $out"
     fi
   fi
+
+  cat > "$sb/bin/gh" <<'GHEOF'
+#!/usr/bin/env bash
+case "$*" in
+  "run list "*) echo 222 ;;
+  "run view 222 --json jobs --jq .jobs | length") echo "$GH_STUB_JOBS" ;;
+  *) echo "log not found" >&2; exit 1 ;;
+esac
+GHEOF
+  out=$(GH_STUB_JOBS=0 PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && grepq "$out" -F 'run 222 has no jobs' && ! grepq "$out" -F 'alert sources: not all read'; then
+    pass "TD4e: a main run with no jobs has no log to read and does not fail the job"
+  else
+    fail "TD4e: rc=$rc out: $out"
+  fi
+  out=$(GH_STUB_JOBS=3 PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+  if [ "$rc" -eq 1 ] && grepq "$out" -F 'gh run view 222 failed' && grepq "$out" -F 'alert sources: not all read'; then
+    pass "TD4f: a run that had jobs and whose log cannot be read still exits 1"
+  else
+    fail "TD4f: rc=$rc out: $out"
+  fi
 fi
 
 stub mode 'echo "mode=$SUITE_TIER_MODE"; exit 0'
