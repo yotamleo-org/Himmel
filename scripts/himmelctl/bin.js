@@ -3592,7 +3592,11 @@ async function cmdInstall(args) {
     }
     answers.qmd = false;
   } else if (!args.fromProfile && answers.qmd === true && fs.existsSync(cachePath())) {
-    const prior = loadProfile(cachePath());
+    const prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    if (!prior || typeof prior !== 'object' || Array.isArray(prior)
+        || (prior.qmd !== undefined && typeof prior.qmd !== 'boolean')) {
+      profileError(cachePath(), 'cannot determine the previous search choice');
+    }
     if (prior.qmd === undefined) delete answers.qmd;
     else answers.qmd = prior.qmd;
   }

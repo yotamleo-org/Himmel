@@ -29,7 +29,7 @@ export HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"
 export HIMMEL_PROVENANCE_DIR="$work/prov"
 export HIMMELCTL_INTERACTIVE=0
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH QMD_CONFIG_DIR XDG_CONFIG_HOME BUN_INSTALL
+unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH QMD_CONFIG_DIR XDG_CONFIG_HOME BUN_INSTALL HIMMEL_USER_SCOPE_INSTALL QMD_FORK_DIR
 git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
 git config --global init.defaultBranch main || fail "git config failed"
