@@ -33,24 +33,29 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 reason=""
 needs_reason=""
-# shellcheck disable=SC2329  # run by finish()
-needs_check() {
+# shellcheck disable=SC2329  # run by the EXIT trap
+finish() {
+    local sid chief=1 home all
     case "$payload" in
         *[Nn][Ee][Ee][Dd][Ss]' '[Yy][Oo][Uu]*|*'?'*)
             sid="$(printf '%s' "$payload" | _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
-            if [ -n "$sid" ] && command -v bun >/dev/null 2>&1 && caller_is_chief "$sid"; then
+            if [ -n "$sid" ] && command -v bun >/dev/null 2>&1; then
+                if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then
+                    "$NEEDS_YOU_CHIEF_PROBE" "$sid" && chief=0
+                else
+                    # shellcheck source=t3-maintainer-lib.sh
+                    . "$HERE/t3-maintainer-lib.sh" 2>/dev/null && home="$(_t3m_account_home)" && [ -n "$home" ] \
+                        && _t3m_ask chief "$home" "$REPO" "$sid" >/dev/null && chief=0
+                fi
+            fi
+            if [ "$chief" = 0 ]; then
                 # swallow-ok: an unreadable list or a late check lets the stop through
                 needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
                     | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
             fi
             ;;
     esac
-}
-
-# shellcheck disable=SC2329  # run by the EXIT trap
-finish() {
-    needs_check
-    local all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
+    all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
     [ -n "$all" ] || return 0
     # shellcheck disable=SC2016  # $r belongs to jq
     jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null  # swallow-ok: no block line is printed when jq fails
