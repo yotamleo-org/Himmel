@@ -9,7 +9,7 @@ type Env = Record<string, string | undefined>;
 export type Freshness = { state: "ok" | "absent"; reason?: string; stale: boolean; components: { id: string; stale: boolean; reason: string }[] };
 
 const git = (root: string, env: Env, args: string[], input?: string) => new Promise<string | null>((done) => {
-  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...clean } = { ...process.env, ...env };
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...clean } = { ...process.env, ...env };
   const child = execFile("git", ["-C", root, ...args], { encoding: "utf8", env: clean, timeout: 3000 }, (err, stdout) => done(err ? null : stdout.trim()));
   child.stdin?.on("error", () => {});
   child.stdin?.end(input);

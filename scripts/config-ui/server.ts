@@ -1,7 +1,7 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -921,6 +921,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
         const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
+        if (scope.length && spawnSync(scope[0], [...scope.slice(1), "true"], { env: withoutGitEnv(env), stdio: "ignore", timeout: 5000 }).status !== 0) {
+          lock.release();
+          return json({ error: "Could not start updater: systemd-run failed" }, 500);
+        }
         const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath];
         try {
           const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: "ignore" });

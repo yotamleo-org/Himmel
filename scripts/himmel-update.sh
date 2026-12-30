@@ -4318,7 +4318,20 @@ rebuild_stale() {
     fi
     . "$ROOT/scripts/lib/prim.sh" || return 1
     mkdir -p "$(_rs_state_dir)" || return 1
-    with_lock "$(_rs_state_dir)/rebuild-stale.lock" _rs_run
+    local kind=pid
+    command -v flock >/dev/null 2>&1 && kind=flock
+    with_lock "$(_rs_state_dir)/rebuild-stale.$kind" _rs_run
+}
+
+_rs_hold_write_lock() {
+    local lock pid=""
+    lock="$(_rs_state_dir)/config-ui/write.lock"
+    mkdir -p "${lock%/*}" || return 1
+    if [ -r "$lock" ]; then
+        read -r pid _ < "$lock" || true
+        _rs_pid_alive "$pid" || rm -f "$lock"
+    fi
+    (set -C; printf '%s rebuild-stale-%s\n' "$$" "$$" > "$lock") 2>/dev/null
 }
 
 _rs_run() {
@@ -4326,10 +4339,15 @@ _rs_run() {
         echo "    deferred: $RS_BUSY — nothing was rebuilt or restarted; the next run retries."
         return 0
     fi
+    if ! _rs_hold_write_lock; then
+        echo "    deferred: a Config UI action is running — nothing was rebuilt or restarted; the next run retries."
+        return 0
+    fi
     _rs_step config_ui update_config_ui
     _rs_step jira_cli update_jira_cli
     _rs_step bypass_daemon update_bypass_daemon # t13b-ok: calls the existing update_bypass_daemon step, which restarts the unit through the service manager only when its script changed
     _rs_step marketplace update_marketplace
+    rm -f "$(_rs_state_dir)/config-ui/write.lock"
     return "$RS_RC"
 }
 
