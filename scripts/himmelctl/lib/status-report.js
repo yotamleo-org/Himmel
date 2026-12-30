@@ -113,6 +113,10 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   }
 
   const runDeadline = probesLib.statusDeadline(process.env);
+  const selected = optInFlags(answers, { repoRoot: repoRoot(), scope });
+  const fork = process.env.QMD_FORK_DIR || path.join(process.env.HOME || os.homedir(), '.himmel', 'qmd-fork');
+  const triedSearch = selected.includes('--with-qmd') || fs.existsSync(fork);
+  const searchOff = answers.profile === 'starter' && answers.qmd === false;
   const results = [];
   for (const item of items) {
     if (configLoadError && CONFIG_OVERRIDE_ITEM_IDS.has(item.id)) {
@@ -124,6 +128,12 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       continue;
     }
     const entry = target.items[item.id];
+    const optIn = OPT_IN_ITEM_FLAGS[item.id];
+    const named = (namedByUser || []).includes(item.id);
+    if (optIn === '--with-qmd' && searchOff && !named) {
+      results.push({ id: item.id, kind: item.kind, desired: false, actual: null, severity: 'n/a', detail: 'search disabled at install' });
+      continue;
+    }
     const persistedDesired = Boolean(entry && entry.enabled);
     const cfgDesired = configDesiredOverride(item.id, configDoc);
     const recordedOverlay = !passedState && !persistedDesired && !cfgDesired
@@ -249,10 +259,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       }
     }
     if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon') // t13b-ok: compares manifest row ids, starts nothing
-        && severity !== 'green' && answers.qmd !== true && !which('bun', ctx.env)
-        && !(namedByUser || []).includes(item.id)
-        && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env, scope }).includes('--with-qmd')
-        && !fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork'))
+        && severity !== 'green' && !triedSearch && !named && !which('bun', ctx.env)
         && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
@@ -261,14 +268,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'n/a';
       detail = `${probe.detail} — your own status line, left alone`;
     }
-    const optIn = OPT_IN_ITEM_FLAGS[item.id];
-    const searchOff = optIn === '--with-qmd' && answers.qmd === false && answers.profile === 'starter';
-    if (optIn && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
-        && (searchOff || (scope === 'project' && target.profile === 'core'
-          && (answers.profile === 'starter' || ['jira-cli-dist-build', 'qmd-binary', 'qmd-daemon'].includes(item.id))))
-        && !(namedByUser || []).includes(item.id)
-        && !(optIn === '--with-qmd' && !searchOff && fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork')))
-        && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env, scope }).includes(optIn)) {
+    if (optIn && !named && scope === 'project' && target.profile === 'core' && !answers.devOverlay
+        && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
+        && !(optIn === '--with-qmd' ? triedSearch : selected.includes(optIn))) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
     }

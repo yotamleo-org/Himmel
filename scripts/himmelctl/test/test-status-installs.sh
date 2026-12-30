@@ -155,6 +155,10 @@ touch "$BUN_INSTALL/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js" || 
 out=$(cd "$repo_root" && node "$wizard" status --items qmd-binary --json) || fail "fresh status failed"
 [ "$(rows "$out" '[.items[].severity] | join(",")')" = green ] || fail "qmd not found outside the install shell: $out"
 ok "a fresh status process finds qmd without Bun on PATH"
+jq '.qmd = false' "$HIMMELCTL_CACHE_DIR/install-profile.json" > "$work/search-off.json" || fail "cannot set search choice"
+cp "$work/search-off.json" "$HIMMELCTL_CACHE_DIR/install-profile.json" || fail "cannot record search choice"
+out=$(cd "$repo_root" && node "$wizard" status --items qmd-binary --json) || fail "opt-out status failed"
+jq -e '[.items[] | [.desired, .severity]] == [[false, "n/a"]]' <<< "$out" >/dev/null || fail "opt-out ignored: $out"
 
 rm -rf "$s2" || fail "h: cannot remove $s2"
 text=$( cd "$repo_root" && node "$wizard" status ) || fail "h: status failed: $text"
