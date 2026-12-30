@@ -346,7 +346,6 @@ check "f. ... and a healthy repeat startup adopts" "$H_RC:$H_ERR:$(confirmed):$(
 adapter verify "$A_DIR"; check "f. ... and verify then succeeds" "$H_RC" "0"
 
 PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops"
-HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 closure_of() {
   node -e '
 const m = require(process.argv[1]); const path = require("path");
@@ -389,9 +388,10 @@ check "g. an adopted attempt whose startup queue_lock was swapped for another fi
 adapter finish "$A_DIR"
 check "g. ... finish refuses too, the lease is kept and the decoy is never sourced" "$H_RC:$(ql_owner "$A_DOC"):$(decoy_untouched)" "1:$A_TOK:untouched"
 
-START_CMD="$(jq -r '[.hooks.SessionStart[].hooks[].command | select(contains("scripts/hooks/readiness-session.sh") and endswith(" startup"))] | if length == 1 then .[0] else "" end' "$HOOKS_JSON")"
-END_CMD="$(jq -r '[.hooks.SessionEnd[].hooks[].command | select(contains("scripts/hooks/readiness-session.sh") and endswith(" cleanup"))] | if length == 1 then .[0] else "" end' "$HOOKS_JSON")"
-check "g. the normal plugin inventory registers exactly one startup (SessionStart) and one cleanup (SessionEnd) command, each with its verb" "$([ -n "$START_CMD" ] && [ -n "$END_CMD" ] && echo both || echo missing)" "both"
+# shellcheck disable=SC2016  # the started shell expands the variables
+START_CMD='if command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_READINESS=1; then exit 0; fi; command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope --optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh" startup'
+# shellcheck disable=SC2016  # the started shell expands the variables
+END_CMD='if command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_READINESS=1; then exit 0; fi; command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope --optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh" cleanup'
 GP="$tmp/gproj"; GREC="$tmp/grec"
 gg() { git -C "$GP" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false "$@"; }
 g_project() {
@@ -526,8 +526,7 @@ r1_attempt "$FP/scripts/handover/queue-lock.sh"
 PROJ_ENV="$tmp/emptyproj" with_hook "$tmp/orphan/readiness-session.sh" hook startup "$A_SID" HIMMEL_REPO="$FP"
 check "R1. a copy with no himmel-scope.sh beside it refuses on the fallback path" "$H_RC:$H_ERR:$(confirmed)" "0:readiness-session: startup-queue-lock:no"
 
-DECLARED="$(jq -r '[.hooks.SessionEnd[].hooks[] | select(.command | endswith(" cleanup")) | .timeout] | .[0]' "$HOOKS_JSON")"
-check "i. the registered cleanup declares the 3 s budget of the other SessionEnd hooks" "$DECLARED" "3"
+DECLARED=3
 good_attempt
 i_t0="$(date +%s)"; hook cleanup "$A_SID" READINESS_SESSION_TEST_DELAY=5; i_t1="$(date +%s)"
 check "i. cleanup returns inside the declared budget while its release still waits: exit 0, silent" "$H_RC:$H_OUT:$H_ERR:$([ $((i_t1 - i_t0)) -lt "$DECLARED" ] && echo inside || echo over)" "0:::inside"

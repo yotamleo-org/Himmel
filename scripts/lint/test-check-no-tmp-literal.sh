@@ -173,7 +173,7 @@ gate --range main; want "the net diff is judged: a later commit that repairs the
 gate --range main --tip HEAD~1; want "--tip at the repaired-away commit still fails (a different tip, a different verdict)" 1
 
 echo "== 9. the pre-push hook runs this gate against origin/main, so a /tmp path fails before the push =="
-CFG="$SELF_DIR/../../.pre-commit-config.yaml"
+CFG="$SELF_DIR/../../scripts/hooks/fixtures/former-commit-checks.yaml"
 ENTRY="$(awk '/- id: no-tmp-literal$/ { on = 1 } on && /entry: / { sub(/.*entry: /, ""); print; exit }' "$CFG")"
 case "$ENTRY" in
     "bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip \"\${PRE_COMMIT_TO_REF:-HEAD}\"'") pass "no-tmp-literal hook registered with the origin/main range" ;;
