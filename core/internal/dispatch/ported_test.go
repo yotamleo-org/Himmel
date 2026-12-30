@@ -39,6 +39,24 @@ func TestPortedChecksOfAnEntryReadTheCommandOnce(t *testing.T) {
 	}
 }
 
+// The fault log names the check that faulted, not the one that ran after it.
+func TestFaultNamesItsOwnCheck(t *testing.T) {
+	var p *portTrial
+	p = newPortTrial(t, 5000, func(in guards.Input, _ string) (guards.Decision, error) {
+		p.write(portLib, "part=2\n")
+		return guards.Decision{}, guards.ErrNoAnswer
+	})
+	p.write("scripts/hooks/second.sh", "exit 0\n")
+	p.chain = append(p.chain, "second.sh")
+	p.record()
+	if _, err := p.run(); err == nil {
+		t.Fatal("no fault")
+	}
+	if name := Running.Load(); name == nil || *name != "ported.sh" {
+		t.Errorf("the fault is put on %v", *name)
+	}
+}
+
 // portTrial is a made-up project with one ported check that reads in one
 // library. Its bash file refuses with other words than the Go check.
 type portTrial struct {

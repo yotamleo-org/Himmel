@@ -30,7 +30,8 @@ const defaultPath = "/usr/gnu/bin:/usr/local/bin:/usr/bin:/bin:."
 // Output, when it is set, runs the programs that the check starts.
 // Shared, when the caller gives every check of one event the same one, keeps
 // what Call and Line read, so that they read it once. A new check reads the
-// call through those two and decodes and parses nothing itself.
+// call through those two. The infrastructure and private-mark ports still split
+// the command themselves.
 type Input struct {
 	Payload []byte
 	Env     []string
