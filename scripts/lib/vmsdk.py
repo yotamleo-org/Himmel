@@ -379,6 +379,7 @@ def _ar_clone_spec(name, reg):
     """
     pool = _pool_config()
     m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
+    source = "ubuntu_new"
     if m:
         kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
         source = pool["source"]
@@ -387,7 +388,7 @@ def _ar_clone_spec(name, reg):
         kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
         if not m:
             return None
-        source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or "ubuntu_new"
+        source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or source
     if source not in reg:
         return None
     if not clone_max.isdigit() or int(clone_max) < 1:
