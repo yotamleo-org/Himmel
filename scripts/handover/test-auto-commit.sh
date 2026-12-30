@@ -337,6 +337,7 @@ out=$(
 printf '%s\n' "$out" | awk '{print "  > "$0}'
 assert_rc "sw8: single-writer push under /bin/bash exits 0" "0" "$rc"
 assert_eq "sw8: remote main equals local main" "$(git -C "$SW_REPO" rev-parse main)" "$(git -C "$SW_ORIGIN" rev-parse main)"
+assert_eq "sw8: remote main contains the new note" "sw push" "$(git -C "$SW_ORIGIN" show "main:handovers/$SLUG/sw8.md")"
 
 sw_prepare handover/ACME-571-x
 echo "sw parked" > "$SW_REPO/handovers/$SLUG/sw2.md"

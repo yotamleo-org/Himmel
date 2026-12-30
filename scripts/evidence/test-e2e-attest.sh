@@ -63,6 +63,13 @@ for want in 'ref: ${{ github.event.pull_request.head.sha }}' 'bunx playwright te
     'name: config-ui-e2e-attest' 'path: e2e-attest.json'; do
     check "workflow: $want" grep -qF -- "$want" "$WF"
 done
+check "workflow: config-ui e2e also runs at night" grep -qE '^  schedule:' "$WF"
+
+PAGES="$HERE/../../.github/workflows/pages.yml"
+for want in '--reporter=list,json' 'PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/docs-site-report.json' \
+    'node scripts/evidence/e2e-attest.mjs docs-site-report.json' 'name: docs-site-e2e-attest'; do
+    check "pages: $want" grep -qF -- "$want" "$PAGES"
+done
 
 if [ "$FAILS" -eq 0 ]; then echo "all passed"; else echo "$FAILS failed"; fi
 [ "$FAILS" -eq 0 ]

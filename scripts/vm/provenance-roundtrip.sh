@@ -425,7 +425,9 @@ ASSERT_OUT=$(guest_ssh "HIMMEL_RT_GUEST=1 RT_PURGE=$PURGE RT_PROFILE=$PROFILE RT
 printf '%s\n' "$ASSERT_OUT"
 
 if [ "$CLONE_GONE" = 1 ] && [ "$PURGE" = 1 ]; then
-    HIMMEL_LIST=$(vm_ssh "find -L $GHOME/.himmel -mindepth 1 2>/dev/null | LC_ALL=C sort")
+    HIMMEL_LIST=$(vm_ssh "if [ -e $GHOME/.himmel ] || [ -L $GHOME/.himmel ]; then find -L $GHOME/.himmel -mindepth 1; fi" | LC_ALL=C sort)
+    list_rc=$?
+    [ "$list_rc" -eq 0 ] || fail "clone-gone --purge-state listing failed (rc=$list_rc)"
     HIMMEL_LIST_LINE=$(printf '%s' "$HIMMEL_LIST" | tr '\n' ' ')
     echo "[clone-gone-purge] ~/.himmel contents: ${HIMMEL_LIST_LINE:-(empty)}"
     UNEXPECTED=$(printf '%s\n' "$HIMMEL_LIST" | grep -vxF "$GHOME/.himmel/config.json" | grep -v '^$' || true)

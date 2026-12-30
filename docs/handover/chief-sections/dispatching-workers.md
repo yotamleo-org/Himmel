@@ -43,10 +43,10 @@ example: put this ticket's topic there. A bare
 `qmd` search is refused. Cite
 pointers with their source, never your conclusion; nothing found is
 `none found (<the query you ran>)`, and a miss is unproven. `chief-template.md` names the
-search under Dispatching a worker. Name the same route in the brief of any
-subagent you send looking for knowledge (for example
-bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "worker brief Prior art"): a subagent inherits no
-search step and has hit a missing tool error on the connected route. Batch independent searches and reads into one response. A salus-marked repo searches
+search under Dispatching a worker. The brief orders no search of its own: a
+worker looks things up when it has a question, by the lookup lines of `CLAUDE.md`.
+A subagent does not always load that file, so name the one route it needs in its
+brief. A salus-marked repo searches
 nothing: no route in its brief, and no search on its ticket's words.
 
 The chief writes a brief from
