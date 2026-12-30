@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { resolveBash } from "../himmelctl/lib/helpers.js";
 
 const USAGE = `usage:
   bun needs-you.ts add "<question or line for the operator>"
@@ -17,7 +18,7 @@ function listFile(): string {
   if (!dir) {
     const lib = resolve(import.meta.dir, "../lib");
     const script = `. "$1/load-dotenv.sh" && load_dotenv HANDOVER_DIR USER_SLUG >/dev/null 2>&1; . "$1/handover-path.sh" && c=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) && r=$(handover_root) && printf '%s/%s/%s/specs/status' "$r" "\${USER_SLUG:-}" "$(basename "\${c%/.git}")"`;
-    const p = Bun.spawnSync(["bash", "-c", script, "needs-you", lib], { stderr: "pipe" });
+    const p = Bun.spawnSync([resolveBash(), "-c", script, "needs-you", lib], { stderr: "pipe" });
     dir = p.exitCode === 0 ? p.stdout.toString() : "";
     if (!dir) throw new Refusal(`the handover root cannot be told: ${p.stderr.toString().trim()}`);
   }
