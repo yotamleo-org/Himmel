@@ -8,12 +8,21 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.170] — 2026-12-30
+## [0.4.171] — 2026-12-30
 
 ### Fixed
 - One file the secret scan refuses no longer stops the whole autosync. `scripts/vault-autosync.sh` leaves the files the scan names unstaged (both sides of a rename git still sees as one), scans the rest again, commits and pushes it, and alerts through `LUNA_VAULT_ALERT_CMD` on every run until those files get in. A scan that cannot run, or whose report cannot be read, commits nothing. A run that leaves a file out still ends with 1.
 - `.gitleaks.toml` allows a bare Himmel ticket number (`HIMMEL`, a hyphen, digits). The same number with anything added is still scanned.
 - The setup and troubleshooting pages say what the autosync does with a file the secret scan refuses.
+
+## [0.4.166] — 2026-12-29
+
+### Removed
+- New vaults ship only the empty `.obsidian/app.json` marker. App settings and the optional GitHub Sync plugin are no longer bundled.
+
+### Changed
+- Upgrades preserve existing app folders, even when the marker is missing. The old sync option has no effect.
+- Automatic commits stay off when another sync tool is enabled. The message now describes the setting that triggered the check.
 
 ## [0.4.165] — 2026-12-28
 
