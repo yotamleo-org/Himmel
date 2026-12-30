@@ -685,6 +685,13 @@ test("lines placed with the shift command stand in front, behind and parked", as
   expect(problems).toEqual([]);
 });
 
+/** A load draws the page more than once and each draw replaces every node: a picture of one box waits until the reads have ended. */
+async function settled(page: Page) {
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await expect(page.locator('[data-source="github"], [data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
+  await page.waitForLoadState("networkidle");
+}
+
 test("the next chief sees the same ranked work after two feeds and a return to the file", async ({ page }) => {
   await open(page, "populated");
   const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
@@ -706,6 +713,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const box = page.locator(".w21-order");
   const check = async (first: string) => {
     await page.reload();
+    await settled(page);
     await expect(box.locator("li b")).toHaveText([first, "Read the log", "Read the notes"]);
     await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
     await expect(box).not.toContainText("private/PROJ-9.md");
@@ -726,6 +734,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const exported = readFileSync(file, "utf8");
   writeFileSync(file, exported.replace("| 1 | Print the month", "| 9 | Print the month"));
   await page.reload();
+  await settled(page);
   await expect(box).toContainText("The record of this order could not be read.");
   await expect(stage(page, "todo")).toHaveText("3");
   await expect(page.locator('[data-source="db"]')).toHaveCount(0);
