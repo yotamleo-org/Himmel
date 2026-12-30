@@ -224,6 +224,7 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
 [ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
+[ ! -e "$machine/lost-mount" ] || { grep -v " /srv/lost " "$machine/table" >"$machine/table.new"; mv "$machine/table.new" "$machine/table"; }
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -2355,6 +2356,13 @@ PASSED
     ask google
     check "mounted-places: a place mounted during the run: the run counts" ran_at google
     check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/late-mount" "$M1/left-on"
+    mounts_of "/srv/lost ext4 rw" >"$M1/table"
+    : >"$M1/lost-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place lost during the run: the run counts" ran_at google
+    check "mounted-places: a place lost during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
 }
 case_next_machine() {
     real_places
