@@ -248,7 +248,7 @@ python3 -I "$helper" --config "$CFG" luna --scan >/dev/null 2>&1
 check "missing vault refuses" 2 "$?"
 
 luna_ignores() { awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$1" | tr '\n' ' '; }
-IO_ALL='"sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "chats/**" "50-Journal/**" '
+IO_ALL='"sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "handovers/**/*critic*-r*.md" "chats/**" "50-Journal/**" '
 
 V="$W/io1"; make_vault "$V"; CFG="$W/io1.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"Clippings/_raw/**\""; print "      - \"chats/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
@@ -256,8 +256,8 @@ cp "$CFG" "$W/io1.orig"
 out="$(hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --dry-run 2>&1)"; rc=$?
 check "--ignores-only --dry-run exits 0" 0 "$rc"
 check "--dry-run writes nothing" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 || echo 1)"
-check "--dry-run prints the four missing lines, not the present one" \
-  "+ sessions/**|+ handovers/**/archive/**|+ handovers/**/verdicts/**|+ 50-Journal/**" \
+check "--dry-run prints the five missing lines, not the present one" \
+  "+ sessions/**|+ handovers/**/archive/**|+ handovers/**/verdicts/**|+ handovers/**/*critic*-r*.md|+ 50-Journal/**" \
   "$(sed -n 's/^luna-index-hygiene: + /+ /p' <<<"$out" | paste -sd'|' -)"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only >/dev/null 2>&1
 check "--ignores-only without --apply writes nothing" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 || echo 1)"
@@ -266,7 +266,7 @@ check "--dry-run wins over --apply" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 |
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
 check "--ignores-only --apply exits 0" 0 "$?"
 check "missing lines appended once, existing order kept" \
-  '"Clippings/_raw/**" "chats/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "50-Journal/**" ' "$(luna_ignores "$CFG")"
+  '"Clippings/_raw/**" "chats/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "handovers/**/*critic*-r*.md" "50-Journal/**" ' "$(luna_ignores "$CFG")"
 check "no membership key written" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
 check "the other collections are untouched" 0 "$(diff <(sed -n '/^  himmel:/,/^  luna:/p' "$W/io1.orig" | sed '$d') <(sed -n '/^  himmel:/,/^  luna:/p' "$CFG" | sed '$d') >/dev/null && echo 0 || echo 1)"
 check "no .graphifyignore is written" 0 "$([ ! -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
@@ -278,14 +278,14 @@ check "a second run leaves the file byte-identical" 0 "$(cmp -s "$CFG" "$W/io1.o
 
 V="$W/io2"; make_vault "$V"; CFG="$W/io2.yml"; write_cfg "$CFG" "$V"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
-check "a collection with no ignore list gains all five lines" "$IO_ALL" "$(luna_ignores "$CFG")"
+check "a collection with no ignore list gains all six lines" "$IO_ALL" "$(luna_ignores "$CFG")"
 check "and still no membership key" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
 
 V="$W/io3"; make_vault "$V"; CFG="$W/io3.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"handovers/**\""; print "      - \"Clippings/_raw/**\""; print "      - \"sessions/_archive/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
 check "legacy-ignore removal does not run: legacy lines survive, new ones follow" \
-  '"handovers/**" "Clippings/_raw/**" "sessions/_archive/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "chats/**" "50-Journal/**" ' "$(luna_ignores "$CFG")"
+  '"handovers/**" "Clippings/_raw/**" "sessions/_archive/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "handovers/**/*critic*-r*.md" "chats/**" "50-Journal/**" ' "$(luna_ignores "$CFG")"
 cp "$CFG" "$W/io3.ig"
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "the default run still removes legacy ignores when membership is written" 0 "$(grep -c -E '      - "(handovers/\*\*|sessions/_archive/\*\*)"$' "$CFG")"

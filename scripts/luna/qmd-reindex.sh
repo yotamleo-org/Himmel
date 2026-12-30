@@ -531,6 +531,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
+[ ! -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ] || { echo "qmd-reindex: the notes search is switched off; nothing indexed, nothing embedded"; exit 0; }  # t13b-ok: reads the operator off flag, starts nothing
 echo "qmd-reindex: start $(stamp) (qmd: $(qmd_bin_desc)$IDX_DESC)"
 
 maintenance_refuse() {

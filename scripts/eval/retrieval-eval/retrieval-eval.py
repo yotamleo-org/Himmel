@@ -29,7 +29,9 @@ file set, then counts how sessions really use qmd and graphify.
           HIMMEL_BILLED_OK=1; every vec or rerank query to a real server also needs
           HIMMEL_OPENROUTER_OK=1; qmd-lex needs QMD_URL on a scratch server. A hybrid row whose
           query failed is `degraded` and cannot enter a ruling. --out and --graph-out stay
-          outside every checkout.
+          outside every checkout. The arm grep, only on request, is a plain file search over
+          --copy DIR, a small fixed copy with one folder per collection; a DIR inside a vault
+          or checkout is refused. A question may name its `collection`; else --collection holds.
 Arms (all read-only):
   grep        git grep over the repo's tracked files for the question's words,
               files ranked by distinct words matched; shows <=8 lines per file
@@ -136,6 +138,7 @@ RTK_ARMS = ["grep-rtk", "ident-grep-rtk"]
 FUSED = ["grep", "qmd-hybrid", "graphify"]
 OPT_IN = ["qmd-hybrid-norerank"]
 LUNA_ARMS = ["qmd-hybrid", "qmd-lex", "graphify-ast", "fused-no-grep"]
+LUNA_OPT_IN = ["grep"]
 FUSED_LUNA = ["qmd-hybrid", "graphify-ast"]
 FUSED_OF = {"combined": FUSED, "fused-no-grep": FUSED_LUNA}
 OWN_DIR = "scripts/eval/retrieval-eval/"
@@ -189,7 +192,7 @@ def run_cmd(argv, timeout, cwd=None, stdin=None):
         return out or "", True, None
 
 
-def arm_grep(q, repo, timeout, k):
+def arm_grep(q, repo, timeout, k, flags=()):
     kws = words(q)
     score = {}
     t0 = time.time()
@@ -197,7 +200,7 @@ def arm_grep(q, repo, timeout, k):
         remaining = timeout - (time.time() - t0)
         if remaining <= 0:
             return [], "", True, False
-        out, to, rc = run_cmd(["git", "-C", repo, "grep", "-I", "-i", "-c", "-F", "-e", w, "--"] + GREP_SCOPE,
+        out, to, rc = run_cmd(["git", "-C", repo, "grep", *flags, "-I", "-i", "-c", "-F", "-e", w, "--"] + GREP_SCOPE,
                               remaining)
         if to:
             return [], "", True, False
@@ -210,7 +213,7 @@ def arm_grep(q, repo, timeout, k):
     files = sorted(score, key=lambda f: (-score[f][0], -score[f][1], f))[:k]
     text, to, err = [], False, False
     for f in files:
-        argv = ["git", "-C", repo, "grep", "-n", "-I", "-i", "-F"]
+        argv = ["git", "-C", repo, "grep", *flags, "-n", "-I", "-i", "-F"]
         for w in kws:
             argv += ["-e", w]
         remaining = timeout - (time.time() - t0)
@@ -683,6 +686,8 @@ def skip_rtk(arms):
 
 
 def run_arm(arm, q, repo, a, k, admit=None):
+    if arm == "grep" and a.corpus == "luna":
+        return arm_grep(q, os.path.join(a.copy, a.collection), a.timeout, k, ("--no-index",)) + ("",)
     if arm == "grep":
         return arm_grep(q, repo, a.timeout, k) + ("",)
     if arm == "grep-rtk":
@@ -748,12 +753,29 @@ def refuse_repo_path(path, repo, what):
             raise Refuse("%s %s is inside the checkout %s: luna content stays outside every checkout" % (what, path, root))
 
 
+def refuse_live_copy(copy):
+    """The grep arm reads every file under copy, so a copy inside a vault or checkout is refused."""
+    real = os.path.realpath(copy)
+    d = real
+    while True:
+        for mark in (".git", ".obsidian"):
+            if os.path.exists(os.path.join(d, mark)):
+                raise Refuse("--copy %s is inside %s, a vault or checkout: give a small fixed copy outside it" % (copy, d))
+        if d == os.path.dirname(d):
+            break
+        d = os.path.dirname(d)
+
+
 def luna_setup(a, arms):
     if a.pair or a.index_state:
         raise Usage("--pair and --index-state belong to the himmel corpus")
     refuse_repo_path(a.out, a.repo, "--out")
     if a.graph_out:
         refuse_repo_path(a.graph_out, a.repo, "--graph-out")
+    if "grep" in arms:
+        if not a.copy or not os.path.isdir(a.copy):
+            raise Usage("grep needs --copy <directory with one folder per collection>")
+        refuse_live_copy(a.copy)
     need = set(arms) | (set(FUSED_LUNA) if "fused-no-grep" in arms else set())
     if "qmd-hybrid" in need and os.environ.get("HIMMEL_BILLED_OK") != "1":
         raise Refuse("a luna run of qmd-hybrid is paid (embedding and rerank): it needs HIMMEL_BILLED_OK=1 after a sized OK; "
@@ -870,7 +892,7 @@ def pair_setup(a, arms, qs, repo):
 
 def cmd_run(a):
     luna = a.corpus == "luna"
-    known = LUNA_ARMS if luna else ARMS + OPT_IN
+    known = LUNA_ARMS + LUNA_OPT_IN if luna else ARMS + OPT_IN
     arms = [x for x in (a.arms or ",".join(LUNA_ARMS if luna else ARMS)).split(",") if x]
     for x in arms:
         if x not in known:
@@ -881,6 +903,7 @@ def cmd_run(a):
         raise Usage("--graph-out belongs to --corpus luna")
     if a.collection is None:
         a.collection = "luna" if luna else "himmel"
+    collection = a.collection
     cap = a.max_qmd_requests
     if cap is not None and cap < 0:
         raise Usage("--max-qmd-requests must be nonnegative")
@@ -918,6 +941,7 @@ def cmd_run(a):
             return True
         return admit
     for q in qs:
+        a.collection = q.get("collection", collection)
         got = {}
         for arm in need:
             if arm in FUSED_OF:
@@ -1029,7 +1053,7 @@ def cmd_run(a):
     with open(a.questions, "rb") as fh:
         qhash = hashlib.sha256(fh.read()).hexdigest()[:16]
     ident = forward_identity(a.questions, os.path.abspath(__file__))
-    config = dict(arms=arms, k=a.k, evidence_depth=evidence_depth, timeout=a.timeout, collection=a.collection,
+    config = dict(arms=arms, k=a.k, evidence_depth=evidence_depth, timeout=a.timeout, collection=collection,
                   questions=qhash, identity_hash=ident["config_hash"])
     config.update(pair_cfg)
     if luna:
@@ -1864,6 +1888,7 @@ def main(argv=None):
     r.add_argument("--pair", default="")
     r.add_argument("--corpus", choices=("himmel", "luna"), default="himmel")
     r.add_argument("--graph-out", default="")
+    r.add_argument("--copy", default="")
     r.add_argument("--max-qmd-requests", type=int, default=None)
     sr = sub.add_parser("stale-report")
     sr.add_argument("dir")
