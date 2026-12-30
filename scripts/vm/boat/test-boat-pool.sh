@@ -281,17 +281,11 @@ check "a paid next start: refused" said "next-start-paid"
 fake '.nextStartDollars = 0 | .starts.day.used = 200'
 pool acquire --billed
 check "the day window full: refused" said "remote-window-day"
-fake '.starts.day.used = 3 | .starts.hour.used = 59'
-pool acquire --billed --pool hour-last
-check "one start left in the hour window: admitted" rc_is 0
-fake '.starts.hour.used = 60'
+fake '.starts.day.used = 3 | .starts.hour.used = 60'
 pool acquire --billed
 check "the hour window full: exit 4" rc_is 4
 check "the hour window full: refused" said "admission refused: remote-window-hour"
-fake '.starts.hour.used = 0 | .starts.minute.used = 11'
-pool acquire --billed --pool minute-last
-check "one start left in the minute window: admitted" rc_is 0
-fake '.starts.minute.used = 12'
+fake '.starts.hour.used = 0 | .starts.minute.used = 12'
 pool acquire --billed
 check "the minute window full: exit 4" rc_is 4
 check "the minute window full: refused" said "admission refused: remote-window-minute"
@@ -2820,6 +2814,14 @@ warm_rows() {
     pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 55
     check "no start left: a fanout waits for the busy machine" rc_is 0
     check "no start left: one start in all" calls_are new 1
+
+    new_case window-edge
+    fake '.starts.hour.used = 59'
+    pool acquire --billed
+    check "one start left in the hour window: admitted" rc_is 0
+    fake '.starts.hour.used = 0 | .starts.minute.used = 11'
+    pool acquire --billed
+    check "one start left in the minute window: admitted" rc_is 0
 
     new_case own-defaults
     seeded default 70
