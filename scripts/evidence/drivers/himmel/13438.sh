@@ -2,6 +2,7 @@
 # evidence: the hourly job ends with code 0 and removes a merged worktree while the unlanded-work report of the same repository hangs.
 # not-shown: inventory import (stubbed), the armed cron job, the three-day report alarm, or the real 600s and 1800s limits, which a stand-in shortens (https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html)
 # verify: fix
+# feature: housekeeping
 # mutate: scripts/worktree.sh::NO_ACCOUNTING=1; shift
 set -u
 
