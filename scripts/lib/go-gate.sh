@@ -508,7 +508,7 @@ go_repo_folder() (
     printf '%s %s\n' "$scope" "$adopted"
 )
 
-# go_trust_verdict<go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout> [<word> [<base-sha>]]]]. Before
+# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout> [<word> [<base-sha>]]]]. Before
 # go.sh signs a trust-reviewed GO, the judge it names must have ruled GO on that
 # exact head. The verdict line is the first non-blank line under the `## Verdict`
 # heading (docs/handover/verdict-template.md), and it parses only as exactly
