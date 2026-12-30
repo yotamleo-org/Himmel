@@ -467,7 +467,11 @@ After a clean chain the **.env migration** runs; see
 
 Two steps after the chain do more than advise. A failed memory-watcher restart
 fails the update. A full update from the primary checkout also arms an hourly
-`HIMMEL-TmpReap` crontab entry (`--skip tmp_reap` leaves it out).
+`HIMMEL-TmpReap` crontab entry (`--skip tmp_reap` leaves it out). The same
+hourly run removes three kinds of leftovers directly in `~/.himmel/state`:
+`*.tmp` files older than two days, `*.cache` files older than two weeks, and
+`*.lock` files older than a day that name a process which is gone and that
+nothing holds. Empty lock files, logs, ledgers, links and subfolders stay.
 
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory

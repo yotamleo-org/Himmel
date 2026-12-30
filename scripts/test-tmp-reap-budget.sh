@@ -144,6 +144,20 @@ TMP_REAP_ATQ="$T/bad-atq" reap >/dev/null
 absent "a stale run dir is reaped though the at queue cannot be read" "$DK/run.stale"
 exists "a fresh run dir is kept" "$DK/run.new"
 
+echo "== leftover state files =="
+S="$T/shome/.himmel/state"; mkdir -p "$S/sub.cache"
+printf '999999999\n' > "$S/gone.lock"; printf '%s\n' "$$" > "$S/live.lock"; : > "$S/empty.lock"
+printf 'x\n' > "$S/old.tmp"; printf 'x\n' > "$S/old.cache"; printf 'x\n' > "$S/old.jsonl"; printf 'x\n' > "$S/old.log"
+printf 'x\n' > "$T/linked"; ln -s "$T/linked" "$S/link.cache"
+old "$S" "$T/linked"
+printf 'x\n' > "$S/new.tmp"; printf 'x\n' > "$S/new.cache"; printf '999999999\n' > "$S/new.lock"
+HOME="$T/shome" bash "$SCRIPT" >/dev/null 2>&1
+exists "a dry run keeps an old temp file" "$S/old.tmp"
+HOME="$T/shome" reap >/dev/null
+for n in gone.lock old.tmp old.cache; do absent "$n is removed" "$S/$n"; done
+for n in live.lock empty.lock old.jsonl old.log link.cache sub.cache new.tmp new.cache new.lock; do exists "$n stays" "$S/$n"; done
+exists "the target of a link stays" "$T/linked"
+
 echo "== no heredoc in the per-entry path =="
 body="$(awk '/^(in_use|env_named|disk_entry|disk_family_entry|disk_named|disk_in_use|disk_sweep)\(\) \{/ {p=1} p {print} /^}/ {p=0}' "$SCRIPT")"
 check "hot-path functions found" "$([ -n "$body" ] && echo yes)" yes
