@@ -607,7 +607,13 @@ describe("ack", () => {
     return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.text) : [];
   };
 
-  test("a reply with the words alone sends nothing when unmarked lines came from two chats", async () => {
+  const withGroup = (work: () => Promise<void>) => {
+    const file = join(root(), "access.json");
+    writeFileSync(file, JSON.stringify({ allowFrom: ["7"], groups: { "-100": {} } }));
+    return withEnv({ TELEGRAM_ACCESS_PATH: file }, work);
+  };
+
+  test("a reply with the words alone sends nothing when unmarked lines came from two chats", () => withGroup(async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender(); const run = cliRun(r);
     await route(r, cli, send, plain("one"), { message_id: 40 });
     await route(r, cli, send, plain("two"), { chat_id: -100, message_id: 41 });
@@ -615,9 +621,9 @@ describe("ack", () => {
     expect(out.code).toBe(1);
     expect(out.err).toContain("name the chat");
     expect([...sentBy(r, "__chat__"), ...sentBy(r, "group_-100")]).toEqual([]);
-  });
+  }));
 
-  test("a reply with the words alone goes to the unmarked line, not to a later marked one in another chat", async () => {
+  test("a reply with the words alone goes to the unmarked line, not to a later marked one in another chat", () => withGroup(async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender(); const run = cliRun(r);
     await route(r, cli, send, plain("one"), { message_id: 40 });
     await route(r, cli, send, plain("two"), { chat_id: -100, message_id: 41 });
@@ -625,7 +631,7 @@ describe("ack", () => {
     expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "all merged")).code).toBe(0);
     expect(sentBy(r, "__chat__")).toEqual([expect.objectContaining({ text: "all merged", reply_to_message_id: 40 })]);
     expect(sentBy(r, "group_-100")).toEqual([]);
-  });
+  }));
 
   test("the CLI verb reads the thread from T3CODE_THREAD_ID, and a reply from a thread is bound to it", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
