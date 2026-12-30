@@ -57,7 +57,7 @@ mkdir -p "$HOME" "$plug" "$mp/.claude-plugin" "$STUB_DIR" "$repo/scripts/upstrea
 git init -q --bare "$w/up.git" && git init -q "$repo" || exit 2
 git -C "$repo" config user.email fixture && git -C "$repo" config user.name t || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" && cp scripts/upstreams/update-marketplaces.sh "$repo/scripts/upstreams/" && cp scripts/setup/dedupe-plugin-installs.sh "$repo/scripts/setup/" || exit 2
-ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
+ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$PWD/scripts/t3" "$repo/scripts/" || exit 2
 if [ -f scripts/machine-setup/clear-retired-harness-entries.sh ]; then
     mkdir -p "$repo/scripts/machine-setup" && cp scripts/machine-setup/clear-retired-harness-entries.sh scripts/machine-setup/clear-retired-harness-entries.mjs "$repo/scripts/machine-setup/" || exit 2
     git -C "$repo" add scripts/machine-setup || exit 2
