@@ -35,7 +35,7 @@ export type DbEvent = { at: string; kind: string; doc: string | null; subject: s
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
 
 function signedOf(rows: { number: number; head: string; step: string }[]): DbFacts["signed"] {
-  const last = new Map(rows.map((r) => [`${r.number}@${r.head}`, r]));
+  const last = new Map(rows.filter((r) => r.step !== "recorded").map((r) => [`${r.number}@${r.head}`, r]));
   return [...last.values()].filter((r) => r.step === "go-signed").map((r) => ({ pr: r.number, head: r.head }));
 }
 

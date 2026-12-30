@@ -121,17 +121,34 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
             git init -q -b main . && git add -A && git add -f kept.log && git_as commit -qm base
     )
 }
+listed() { sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$REPO/scripts/machine-setup/installer-pins.sh"; }
+pin_machine_tools() {
+    local file="$ANCHOR/scripts/machine-setup/installer-pins.sh" name
+    mkdir -p "${file%/*}" && cp "$REPO/scripts/machine-setup/installer-pins.sh" "$file" || return 1
+    for name in NODE_TARBALL_SHA256:node GO_LINUX_X64_SHA256:go UV_SHA256:uv CLAUDE_LINUX_X64_SHA256:claude; do
+        sed "s/^\(${name%:*}=\"\)[0-9a-f]\{64\}/\1$(sum_of "$WORK/tools/${name#*:}")/" "$file" >"$file.new" && mv "$file.new" "$file" || return 1
+    done
+}
 stand_in() {
     local real
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
+        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    [ "${GOPROXY:-} ${GOVCS:-} ${GOWORK:-} ${GOTOOLCHAIN:-}" = "https://proxy.golang.org *:off off local" ] || exit 1\n    mkdir -p "$GOMODCACHE/made"\n'
+            printf '    : >"$GOMODCACHE/made/mod"\n'
+            printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
+            printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
+        uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
+        claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
+        stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
+        stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
+        stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
@@ -160,7 +177,7 @@ build_anchor() {
     cp -R "$REPO/scripts/lib" "$ANCHOR/scripts/" && cp -R "$REPO/scripts/vm/boat" "$ANCHOR/scripts/vm/" &&
         cp "$REPO/scripts/hooks/lib/hook-jq.sh" "$ANCHOR/scripts/hooks/lib/" &&
         cp "$HERE/pr-check-offbox.sh" "$HERE/pr-check-offbox.guest.sh" "$ANCHOR/scripts/cr/" || return 1
-    repin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node
+    pin_machine_tools || return 1
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
@@ -201,7 +218,8 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
     case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
-        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+        (cd "$folder" && find . -name .git -prune -o -type f ! -path ./bin/goroot/go.env -exec sha256sum {} + | sort
+            [ ! -f bin/goroot/go.env ] || sed "s|/kept-[^/]*/|/kept/|" bin/goroot/go.env)
     done >"$machine/installed"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
@@ -303,6 +321,7 @@ case "$url" in
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
+    https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;; https://downloads.claude.ai/claude-code-releases/0.0.0/*) f=claude-broken ;; https://downloads.claude.ai/*) f=claude ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -453,7 +472,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
     write note.txt changed
@@ -693,7 +713,7 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
-    for part in b c d e f g h i j k 25e; do
+    for part in b c d e h i j k 25e; do
         check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
             grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
     done
@@ -716,7 +736,7 @@ case_cold_guest() {
     check "cold-guest: raw row of the suite that skips" grep -qx "ran 0 $T/test-skip.sh" "$OUT/manifest"
     check "cold-guest: the skip list names it" test "$(cat "$OUT/fail-logs/skip-passes.txt")" = "$T/test-skip.sh"
     check "cold-guest: verdicts" rows "tree=pass	0" "ok=pass	0"
-    check "cold-guest: four pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 4
+    check "cold-guest: seven pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 7
     check "cold-guest: audit" audit_is '[.start, .outcome, (.passed | length), .none[0], .head] | join(" ")' \
         "new finished 2 $T/test-skip.sh $(git -C "$WT" rev-parse HEAD)"
 }
@@ -761,7 +781,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 5"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
 }
 case_guest_locks_apart() {
     local held="$CASE/held" holder control
@@ -2497,6 +2517,52 @@ case_boat_run() {
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
 }
+machine_tool_case() {
+    local label=$1 var=$2 value=$3 said=$4
+    sed "s/^$var=.*/$var=\"$value\"/" "$CASE/pins.kept" >"$ANCHOR/scripts/machine-setup/installer-pins.sh" || exit 1
+    publish "$CASE_NAME-${label// /-}"
+    ask google
+    check "machine-tools: $label: no result" test "$rc" = 75 -a -z "$(ls -A "$OUT")"
+    check "machine-tools: $label: the reason is named" grep -qF -- "$said" "$CASE/err"
+}
+case_machine_tools() {
+    local pins tool plant
+    own_anchor
+    pins="$ANCHOR/scripts/machine-setup/installer-pins.sh"
+    cp "$pins" "$CASE/pins.kept" || exit 1
+    real_places
+    no_boat
+    jobs_are ok
+    ask google
+    check "machine-tools: control: the pinned versions count" ran_at google
+    mkdir -p "$WT/core" || exit 1
+    write core/go.mod 'module unreachable'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && case "${GOMODCACHE:-}" in */kept-*/bin/gomod) ;; *) false ;; esac'
+    ask google
+    check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
+    check "machine-tools: a suite is handed the fetched module cache and fetches no other Go" says ok pass 0
+    for tool in go gofmt uv claude; do check "machine-tools: $tool is among the jobs' programs" grep -qx "$tool" "$M1/front"; done
+    check "machine-tools: the fetched module is kept for the jobs" grep -q ' \./bin/gomod/made/mod$' "$M1/installed"
+    check "machine-tools: Go's own settings name the kept module cache" grep -qxF "GOMODCACHE=$M1/kept/bin/gomod" "$M1/installed"
+    check "machine-tools: Go's own settings fetch no other Go" test "$(grep -x 'GOTOOLCHAIN=.*' "$M1/installed")" = GOTOOLCHAIN=local
+    rm "$WT/core/go.mod" && ln -s ../helper.txt "$WT/core/go.mod" && git -C "$WT" add -A && git_as -C "$WT" commit -qm linked || exit 1
+    ask google
+    check "machine-tools: a linked Go module file is not read" test "$rc" = 0 -a -z "$(grep ' \./bin/gomod/made/mod$' "$M1/installed")"
+    own_git
+    for plant in 'ln -sf /usr/bin/python3 "$run/bin/goroot/go.env"' 'mv "$run/bin/goroot" "$run/bin/goroot-real" && ln -s goroot-real "$run/bin/goroot"'; do
+        printf '%s\n' "$plant" >"$M1/plant"
+        ask google
+        check "machine-tools: linked Go settings, ${plant%% *}: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: Go's settings are a link" "$CASE/err")"
+    done
+    rm -f "$M1/plant"
+    machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
+    machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
+    machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"
+    machine_tool_case "another claude" CLAUDE_VERSION 9.9.9 "not run: claude wanted 9.9.9, found $(listed CLAUDE_VERSION)"
+    sed "s/^CLAUDE_LINUX_X64_SHA256=.*/CLAUDE_LINUX_X64_SHA256=\"$(sum_of "$WORK/tools/claude-broken")\"/" "$CASE/pins.kept" >"$CASE/pins.broken" &&
+        cp "$CASE/pins.broken" "$CASE/pins.kept" || exit 1
+    machine_tool_case "without claude" CLAUDE_VERSION 0.0.0 "not run: claude wanted 0.0.0, found none"
+}
 case_install_guest() {
     local suite=scripts/test-tarball-install-vm.sh
     install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
@@ -2699,7 +2765,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

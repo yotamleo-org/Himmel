@@ -3635,7 +3635,7 @@ while IFS= read -r s; do
     case "${s##*/}" in test-*.sh) continue ;; esac
     js_ci_refusal "$s"; why=$REPLY
     [ -n "$why" ] || continue
-    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
+    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; a bare SKIP is no evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
     printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
 done < "$work/skip.bare"
 if [ -s "$work/skip.refused" ]; then
