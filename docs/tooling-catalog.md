@@ -1584,8 +1584,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
-  naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. A push that fails on two runs in a row goes through the same
+  naming hook, file and reason: the live T3 chief first, else a live chief's
+  inbox; Telegram when no chief is live or the T3 send cannot be confirmed. A push that fails on two runs in a row goes through the same
   sink once per episode, saying to pull the remote branch and then push; while
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
@@ -1617,8 +1617,7 @@ no resident poller and no tokens. Pure bash + `gh` +
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
   secret, and commits nothing. A completed repair is reported in one line
-  (hook, files, what changed) to the live chief's inbox, Telegram only when no
-  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  (hook, files, what changed) to the same receivers in the same order (`scripts/luna/vault-stall-chief.sh`, kind
   `cadence:vault-stall-repair`). The cadence skips as `busy` while
   `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
   or another run holds its flock. Each class is
