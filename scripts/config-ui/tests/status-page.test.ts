@@ -776,3 +776,8 @@ test("the rows that make our own work faster get no place headings", () => {
   const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
   expect(el.marked("block", "faster")[0].find((e) => e.className === "w21-place")).toEqual([]);
 });
+
+test("the person filter narrows the row total too", () => {
+  const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
+  expect(listCounts(work, { who: "ann" }).total).toBe(1);
+});

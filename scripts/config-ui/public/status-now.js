@@ -35,13 +35,14 @@ export const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.pla
 const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
 /** The rows a filter leaves, and what they add up to. */
 export function listCounts(work, ui) {
-  const parts = GROUPS.map(([id, name]) => [name, work[id].filter(inPlace(ui)).length]);
-  const busy = GROUPS.reduce((n, [id]) => n + work[id].filter((r) => r.busy && inPlace(ui)(r)).length, 0);
+  const place = inPlace(ui), fits = (r) => place(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who));
+  const parts = GROUPS.map(([id, name]) => [name, work[id].filter(fits).length]);
+  const busy = GROUPS.reduce((n, [id]) => n + work[id].filter((r) => r.busy && fits(r)).length, 0);
   return { total: parts.reduce((n, [, count]) => n + count, 0), parts, busy };
 }
 export function totalLine(work, ui) {
-  const { total, parts, busy } = listCounts(work, ui), of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "";
-  return [make("b", "", fmt(total)), `rows of open work${of}`, ...parts.map(([name, n]) => make("span", "", `${fmt(n)} ${name}`)), make("span", "", `${fmt(busy)} of them worked on now`),
+  const { total, parts, busy } = listCounts(work, ui), of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "", by = ui.who ? ` ${ui.who === "none" ? "without an owner" : `with ${ui.who}`}` : "";
+  return [make("b", "", fmt(total)), `rows of open work${of}${by}`, ...parts.map(([name, n]) => make("span", "", `${fmt(n)} ${name}`)), make("span", "", `${fmt(busy)} of them worked on now`),
     ...(work.lost ? [make("span", "w21-warn", `${fmt(work.lost)} left out`)] : [])];
 }
 
