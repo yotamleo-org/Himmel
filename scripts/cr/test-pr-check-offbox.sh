@@ -131,6 +131,7 @@ stand_in() {
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
         go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    mkdir -p "$GOMODCACHE/made"\n'
+            printf '    : >"$GOMODCACHE/made/mod"\n'
             printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
             printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
         uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
@@ -2426,7 +2427,7 @@ machine_tool_case() {
     check "machine-tools: $label: the reason is named" grep -qF -- "$said" "$CASE/err"
 }
 case_machine_tools() {
-    local pins
+    local pins tool
     own_anchor
     pins="$ANCHOR/scripts/machine-setup/installer-pins.sh"
     cp "$pins" "$CASE/pins.kept" || exit 1
@@ -2437,11 +2438,13 @@ case_machine_tools() {
     check "machine-tools: control: the pinned versions count" ran_at google
     mkdir -p "$WT/core" || exit 1
     write core/go.mod 'module unreachable'
-    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && [ -d "$GOMODCACHE/made" ] && go version && gofmt && uv --version && claude --version &&
-grep -qxF "GOMODCACHE=$GOMODCACHE" "${GOMODCACHE%/gomod}/goroot/go.env"'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && case "${GOMODCACHE:-}" in */kept-*/bin/gomod) ;; *) false ;; esac'
     ask google
     check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
-    check "machine-tools: a suite finds the tools, the fetched modules and settings that fetch no other Go" says ok pass 0
+    check "machine-tools: a suite is handed the fetched module cache and fetches no other Go" says ok pass 0
+    for tool in go gofmt uv claude; do check "machine-tools: $tool is among the jobs' programs" grep -qx "$tool" "$M1/front"; done
+    check "machine-tools: the fetched module is kept for the jobs" grep -q ' \./bin/gomod/made/mod$' "$M1/installed"
+    check "machine-tools: Go's own settings name the kept module cache" grep -qxF "GOMODCACHE=$M1/kept/bin/gomod" "$M1/installed"
     machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
     machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
     machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"
