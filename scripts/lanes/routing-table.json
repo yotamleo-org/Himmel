@@ -63,7 +63,8 @@
     "page-reviewer": "draft",
     "ticket-auditor": "ticket-audit",
     "himmel-ops:comment-review": "comment-review",
-    "auditor": "audit"
+    "auditor": "audit",
+    "reader": "audit"
   },
   "agent_also_kinds": {
     "auditor": ["research"]
