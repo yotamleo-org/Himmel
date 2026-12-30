@@ -69,6 +69,17 @@ test('a paper replaced by a link loses its row', (t) => {
   assert.equal(f.q('SELECT * FROM verdicts').length, 0);
 });
 
+test('a paper whose folder is now a link loses its row', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge');
+  f.ok('verdicts.mjs', 'import', f.store);
+  const moved = path.join(f.scratch, 'moved');
+  fs.renameSync(path.join(f.store, 'q1'), moved);
+  fs.symlinkSync(moved, path.join(f.store, 'q1'));
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 0, removed: 1 });
+});
+
 test('a NO-GO with no line that says why opens on its first note', (t) => {
   const f = fixture(t);
   f.ok('himmel-state.mjs', 'enable');

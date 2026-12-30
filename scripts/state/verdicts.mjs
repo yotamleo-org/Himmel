@@ -48,6 +48,7 @@ function pointsOf(body, verdict) {
 const stampOf = (st) => `${st.size}:${st.mtimeNs}:${st.ctimeNs}:${st.ino}`;
 const statOf = (file) => fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
 const unchangedSince = (row) => { const st = statOf(row.path); return Boolean(st) && stampOf(st) === row.stamp; };
+const stillThere = (file) => Boolean(statOf(file)?.isFile()) && fs.realpathSync(path.dirname(file)) === path.dirname(file);
 
 function rowOf(file) {
   const st = statOf(file);
@@ -101,7 +102,7 @@ export function importPapers(db, dir) {
     const put = upsert(db);
     for (const row of rows) if (unchangedSince(row)) written += Number(put.run(...valuesOf(row)).changes);
     const drop = db.prepare('DELETE FROM verdicts WHERE path=?');
-    for (const file of known.keys()) if (!statOf(file)?.isFile()) removed += Number(drop.run(file).changes);
+    for (const file of known.keys()) if (!stillThere(file)) removed += Number(drop.run(file).changes);
   });
   return { written, unchanged, removed };
 }
@@ -109,7 +110,7 @@ export function importPapers(db, dir) {
 export function addPaper(db, file) {
   const row = rowOf(path.join(fs.realpathSync(path.dirname(file)), path.basename(file)));
   if (!row) throw new StateDbError('bad-call', `${file} is no regular file`);
-  D.cacheWrite(db, () => { if (ready(db)) upsert(db).run(...valuesOf(row)); });
+  D.cacheWrite(db, () => { if (ready(db) && unchangedSince(row)) upsert(db).run(...valuesOf(row)); });
 }
 
 export function papersOfHead(db, head) {
