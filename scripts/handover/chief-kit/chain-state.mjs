@@ -94,24 +94,24 @@ for (const c of registry.chains) {
 const provenance = opt.holds === null ? { path: registryPath, sha256: createHash('sha256').update(registryBytes).digest('hex') } : null;
 let sourceTime = null;
 
-function readMirror(dir) {
+function readMirror(dir, onDemand) {
     const out = new Map();
     let names = [];
     try { names = readdirSync(dir).filter(n => /^[A-Z][A-Z0-9]*-\d+\.md$/.test(n)); }
     catch (e) { fail(`mirror missing or unreadable ${dir}: ${e.message}`); }
-    for (const n of names) {
+    const load = n => {
         let text, stamp;
         try { text = readFileSync(join(dir, n), 'utf8'); stamp = statSync(join(dir, n)).mtimeMs; }
         catch (e) { fail(`mirror unreadable ${join(dir, n)}: ${e.message}`); }
         sourceTime = sourceTime === null ? stamp : Math.min(sourceTime, stamp);
         const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
-        if (!m) continue;
+        if (!m) return;
         const fm = Object.create(null);
         for (const line of m[1].split('\n')) {
             const kv = /^ *(\w+): (.*)$/.exec(line);
             if (kv) { try { fm[kv[1]] = JSON.parse(kv[2]); } catch { fm[kv[1]] = kv[2]; } }
         }
-        if (fm.key !== n.slice(0, -3)) continue;
+        if (fm.key !== n.slice(0, -3)) return;
         const arr = v => (Array.isArray(v) ? v.map(String) : []);
         const title = /^# [A-Z][A-Z0-9]*-\d+: (.*)$/m.exec(m[2]);
         const linkSeen = new Map();
@@ -128,8 +128,10 @@ function readMirror(dir) {
             blockedBy: arr(fm.blocked_by).map(s => (/[A-Z][A-Z0-9]*-\d+/.exec(s) || [])[0]).filter(Boolean), linkSeen,
             holder: fm.holder === 'fleet' || fm.holder === 'other' ? fm.holder : '',
         });
-    }
-    return out;
+    };
+    if (!onDemand) { names.forEach(load); return out; }
+    const unread = new Set(names);
+    return { get: key => { if (unread.delete(`${key}.md`)) load(`${key}.md`); return out.get(key); } };
 }
 
 function readJsonl(file, strict = false) {
@@ -153,7 +155,7 @@ function readJsonlText(txt) {
     return rows.sort((a, b) => ms(a.ts) - ms(b.ts));
 }
 
-const issues = readMirror(mirrorDir);
+const issues = readMirror(mirrorDir, opt.holds !== null);
 function readEffectiveEvents(file) {
     let txt;
     try { txt = execFileSync('python3', ['-I', fileURLToPath(new URL('../../lib/merge-rows-effective.py', import.meta.url)), file], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return readJsonl(file).filter(r => !(r.event === 'merge' && r.stage === 'pre-merge')); }
@@ -215,7 +217,7 @@ for (const h of holds) {
 
 function linksAt(key, at) {
     const iss = issues.get(key);
-    const raw = (iss ? iss.blockedBy : []).map(on => ({ on, kind: 'jira-link', source: 'jira', added: iss.linkSeen.get(on) ?? null,
+    const raw = (iss && opt.holds === null ? iss.blockedBy : []).map(on => ({ on, kind: 'jira-link', source: 'jira', added: iss.linkSeen.get(on) ?? null,
         reason: null, owner: null, until: null, released: null }));
     for (const h of holds) if (h.key === key && h.added <= at) raw.push(h);
     return raw.map(l => {

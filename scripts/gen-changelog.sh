@@ -102,8 +102,7 @@ BEGIN {
     }
     if (subj ~ /^feat[:(]/) { rank = 1; legacy = 1 }
     else if (subj ~ /^fix[:(]/) { rank = 2; legacy = 1 }
-    else if (subj ~ /^chore[:(]/) { rank = 3; legacy = 0 }
-    else if (match(subj, /^(refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
+    else if (match(subj, /^(chore|refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
     else { rank = 4; legacy = 0 }
     t = subj
     if (legacy) { i = index(subj, ": "); if (i) t = substr(subj, i + 2) }
@@ -128,7 +127,6 @@ BEGIN { FS = "\t"; rank = 0 }
         print ""
         if (rank == 1) print "### Added"
         else if (rank == 2) print "### Fixed"
-        else if (rank == 3) print "### Changed"
         else if (rank == 4) print "### Other"
         else {
             print "### Under the hood"; print ""
@@ -149,6 +147,14 @@ END {
     if (rest_n > 0) printf "- Everything else: %d change%s across %d area%s\n", rest_n, (rest_n == 1 ? "" : "s"), rest_areas, (rest_areas == 1 ? "" : "s")
 }
 '
+
+render_notes() {
+    echo
+    echo "## [Unreleased]"
+    git log --invert-grep --grep='^chore(release): .*list the new release notes under Unreleased' \
+        --format='%x1e%b' "$1" \
+        | python3 -I "$SCRIPT_DIR/lib/release_note.py" render
+}
 
 render() {
     local heading="$1" range="${2:-}"
@@ -252,11 +258,15 @@ generate() {
             echo "gen-changelog: ERROR: docs/release/$ver-notes.md fails 'gen-release-notes.sh --check'; fix it before generating" >&2
             exit 1
         fi
-        echo
-        echo "## [Unreleased]"
-        notes_section "$ver" "$ROOT/docs/release/$ver-notes.md"
+        if [ -n "$(notes_date "$ROOT/docs/release/$ver-notes.md")" ]; then
+            echo
+            echo "## [Unreleased]"
+            notes_section "$ver" "$ROOT/docs/release/$ver-notes.md"
+        else
+            render_notes "${tags[0]}..HEAD"
+        fi
     else
-        render "## [Unreleased]" "${tags[0]}..HEAD"
+        render_notes "${tags[0]}..HEAD"
     fi
     local i=0
     while [ "$i" -lt "${#tags[@]}" ]; do

@@ -29,7 +29,7 @@ const clockIn = (ms, zone) => {
   return Number.isFinite(at) ? new Date(at).toISOString().slice(11, 16) : "";
 };
 const nowOf = (s) => Date.parse(s.opened) + s.minutes * 60000;
-const updatedAt = (s) => clockIn(nowOf(s), s.zone);
+const updatedAt = (s, t3At) => clockIn(Math.min(nowOf(s), t3At ?? Infinity), s.zone);
 const waited = (iso, s) => {
   const min = Math.floor((nowOf(s) - Date.parse(iso)) / 60000);
   if (!Number.isFinite(min)) return "";
@@ -57,7 +57,8 @@ function tiles(v) {
   const closed = v.shift.closed !== null;
   const n = v.shipped.length;
   const shipped = v.mergedUnread ? t("g-ship", "✓", "Shipped", "?", "could not be read") : t("g-ship", "✓", "Shipped", n, `${n} PR${n === 1 ? "" : "s"}`);
-  return `<div class="tiles three">${closed ? t("g-chief", "◆", "Chiefs", v.chiefs.length, "") + shipped + t("g-carry", "→", "Carried", v.carried.length, tally(v.carried, "stage"))
+  const carried = v.carriedUnread ? t("g-carry", "→", "Carried", "?", "could not be read") : t("g-carry", "→", "Carried", v.carried.length, tally(v.carried, "stage"));
+  return `<div class="tiles three">${closed ? t("g-chief", "◆", "Chiefs", v.chiefs.length, "") + shipped + carried
     : t("g-wait", "!", "Waiting on you", v.waiting.length, tally(v.waiting, "kind")) + t("g-run", "▶", "Running now", v.running.length, tally(v.running, "stage")) + shipped}</div>`;
 }
 
@@ -107,7 +108,7 @@ function chiefsHtml(v) {
 function waitingHtml(v) {
   const unread = v.owedUnread ? none(`What you owe could not be read (${v.owedUnread}): this list may be short.`) : "";
   if (!v.waiting.length) return unread || none("Nothing is waiting on you.");
-  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)}${w.since ? ` <span class="ro">waiting ${esc(waited(w.since, v.shift))}</span>` : ""}${w.action ? ` <span class="sub">${esc(w.action)}.</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="#/status?view=needs">Status, Needs you</a>.</p>`;
+  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)}${w.since ? ` <span class="ro">waiting ${esc(waited(w.since, v.shift))}</span>` : ""}${w.action ? ` <span class="sub">${esc(w.action)}${w.action.endsWith(".") ? "" : "."}</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="#/status?view=needs">Status, Needs you</a>.</p>`;
 }
 
 const boardNotes = (v) => [
@@ -133,8 +134,9 @@ function shippedHtml(v, ui) {
 }
 
 function carriedHtml(v) {
-  if (!v.carried.length) return none("Nothing carried over.");
-  return `<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, c.url)}</li>`).join("")}</ul>`;
+  const unread = v.carriedUnread ? none("The running agents could not be read at the cut: this list may be short.") : "";
+  if (!v.carried.length) return unread || none("Nothing carried over.");
+  return `${unread}<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, c.url)}</li>`).join("")}</ul>`;
 }
 
 const links = (ui, v) => `<p class="sub"><a href="#/shift${v && v.shift && v.shift.closed ? "/" + encodeURIComponent(v.shift.id) : ""}" data-act="refresh-shift">refresh</a> · See also <a href="#/status">Status</a> · <a href="${fleetOf(ui)}">Fleet</a>.</p>`;
@@ -151,14 +153,14 @@ export function renderShift(v, ui) {
   const closed = v.shift.closed !== null;
   const shipped = sec("sh-shipped", "g-ship", closed ? "Shipped" : "Shipped this shift", v.mergedUnread ? null : v.shipped.length, shippedHtml(v, ui));
   const foot = `<p class="foot"><b>Not here, on purpose:</b> worker names, lanes, the phase ladder, failure classes, the usage budget and spend. Workers are on Fleet; spend per shift is in the Morning report.</p>`;
-  const head = `<div class="sh-head">${header(v)}<div class="sh-side">${closed ? "" : `<span class="pill ok">● shift open</span>`}${pager(v)}${closed ? "" : `<span class="ro">updated ${esc(updatedAt(v.shift))}</span>`}</div></div>`;
+  const head = `<div class="sh-head">${header(v)}<div class="sh-side">${closed ? "" : `<span class="pill ok">● shift open</span>`}${pager(v)}${closed ? "" : `<span class="ro">updated ${esc(updatedAt(v.shift, v.t3At))}</span>`}</div></div>`;
   const body = [
     sec("sh-chiefs", "g-chief", closed ? "Chiefs" : "Chiefs this shift", v.chiefs.length, chiefsHtml(v)),
     tiles(v),
     closed ? "" : sec("sh-waiting", "g-wait need", "Waiting on you", v.waiting.length, waitingHtml(v)),
     closed ? "" : `<div class="sh-cols">${sec("sh-running", "g-run", "Running now", v.running.length, runningHtml(v))}${shipped}</div>`,
     closed ? shipped : "",
-    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carried.length, carriedHtml(v)) : "",
+    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carriedUnread ? null : v.carried.length, carriedHtml(v)) : "",
   ].join("");
   return pg(page + head + body + links(ui, v) + foot);
 }

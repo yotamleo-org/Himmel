@@ -27,7 +27,7 @@ const toggle = (action: string, target: string) => ({ control: { class: "toggle"
 
 export const HIMMEL_ID = { version: "0.9.9", describe: "v0.9.9-3-gabc", commit: "0123456789abcdef0123456789abcdef01234567", checkout: "/srv/himmel-wt" };
 
-export type Variant = { unmapped?: boolean; breakOrder?: boolean; noIdentity?: boolean; clean?: boolean; failDetail?: string };
+export type Variant = { unmapped?: boolean; breakOrder?: boolean; noIdentity?: boolean; clean?: boolean; failDetail?: string; generatedAt?: string };
 
 export function buildFeed(v: Variant = {}) {
   const rows: ReturnType<typeof row>[] = [];
@@ -53,7 +53,7 @@ export function buildFeed(v: Variant = {}) {
   if (v.breakOrder ?? process.env.E2E_BREAK === "order") [bundles[0], bundles[1]] = [bundles[1], bundles[0]];
   const count = (h: string) => rows.filter((r) => r.health === h).length;
   return {
-    schema: "himmel-config-feed/1", generatedAt: "2026-10-04T14:02:00Z", target: { scope: "user", path: "/x" },
+    schema: "himmel-config-feed/1", generatedAt: v.generatedAt ?? "2026-10-04T14:02:00Z", target: { scope: "user", path: "/x" },
     ...(v.noIdentity ? {} : { himmel: HIMMEL_ID }),
     base: "/b", profileCache: true, bundles, rows,
     summary: { total: rows.length, ok: count("ok"), warn: count("warn"), fail: count("fail"), off: count("off"), info: 0 },
@@ -191,6 +191,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   }
   const env: Record<string, string | undefined> = {
     ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
+    HIMMEL_CONFIG_AUDIT_ENV_FILE: join(home, "fixture.env"),
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),

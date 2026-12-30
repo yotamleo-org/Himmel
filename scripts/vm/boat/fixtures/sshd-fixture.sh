@@ -8,6 +8,7 @@ set -u
 die() { echo "sshd-fixture: setup failed: $*" >&2; exit 97; }
 [ "${1:-}" = start ] && [ "$#" -eq 4 ] || die "usage"
 DIR="$2" PORT="$3" GUEST="$4"
+SSHD="$(PATH="$PATH:/usr/sbin" command -v sshd)" || die "no sshd"
 mkdir -p "$DIR" || die "dir"
 for k in host job other; do
     ssh-keygen -q -t ed25519 -N '' -C "$k" -f "$DIR/$k" || die "keygen $k"
@@ -29,7 +30,7 @@ PermitListen 127.0.0.1:$GUEST
 PermitTTY no
 AllowUsers user
 EOF
-unshare --user --map-user=1000 --map-group=1000 /usr/bin/sshd -D -e -f "$DIR/sshd_config" >"$DIR/sshd.log" 2>&1 &
+unshare --user --map-user=1000 --map-group=1000 "$SSHD" -D -e -f "$DIR/sshd_config" >"$DIR/sshd.log" 2>&1 &
 echo $! >"$DIR/launcher.pid"
 for _ in $(seq 100); do
     (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && exit 0

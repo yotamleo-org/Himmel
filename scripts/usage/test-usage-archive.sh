@@ -53,19 +53,16 @@ check "the cost read returns the phase-cost row before compaction" "yes" "$(grep
 before_ci="$(cksum < "$STORE/ci-minutes.jsonl")"
 before_hot="$(wc -l < "$STORE/records.jsonl" | tr -d ' ')"
 
-cat > "$ROOT/update" <<'EOF'
-#!/usr/bin/env bash
-if [ "$1" = "--versions" ]; then echo "    0 behind, 0 undetermined."; fi
-EOF
-printf '#!/usr/bin/env bash\n' > "$ROOT/upgrade"
+printf '#!/bin/sh\necho fixture\n' > "$ROOT/git"
+printf 'exit 0\n' > "$ROOT/alert"
 printf '#!/usr/bin/env bash\necho ran >> "%s"\n' "$ROOT/ucalls" > "$ROOT/usage-compute"
-chmod +x "$ROOT/update" "$ROOT/upgrade" "$ROOT/usage-compute"
-printf 'README.md\n' > "$ROOT/files"
-mkdir -p "$ROOT/vault"
-sync_station() {
-  SS_UPDATE="$ROOT/update" SS_UPGRADE="$ROOT/upgrade" SS_STATE="$ROOT/ss-state" SS_PRIMARY="$ROOT" SS_VAULT="$ROOT/vault" \
-    SS_QMD_CLONE="$ROOT/no-such-clone" SS_USAGE_COMPUTE="$ROOT/usage-compute" HIMMEL_STATE_HEALTH_ALLOW_DIR="$ROOT" \
-    bash "$REPO/scripts/handover/chief-kit/station-sync.sh" --files "$ROOT/files" 2>&1
+chmod +x "$ROOT/git" "$ROOT/usage-compute"
+pulse() {
+  unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+  unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
+  HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$REPO" PULSE_STATE_DIR="$ROOT/state" \
+    PULSE_GIT="$ROOT/git" PULSE_ALERT="$ROOT/alert" PULSE_BRANCHES=/bin/true PULSE_SYNC=/bin/true \
+    PULSE_USAGE="$ROOT/usage-compute" bash "$REPO/scripts/observability/station-state-pulse.sh" run 2>&1
 }
 jq '{ledgers: [.ledgers[] | select(.id == "usage-records") | .rotation_active = true]}' "$REPO/scripts/observability/ledgers.json" > "$ROOT/registry.json"
 cat > "$ROOT/compact.mjs" <<'EOF'
@@ -75,16 +72,17 @@ const { compactLedger } = await import(process.argv[2]);
 const registry = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 const out = process.argv[4];
 compactLedger({ registry, id: 'usage-records', writer: registry.ledgers[0].writer, now: Date.parse('2027-01-01T00:00:00Z'),
-  onPhase: name => { if (name === 'lock-usage') writeFileSync(out, execFileSync('bash', ['-c', 'sync_station'], { encoding: 'utf8' })); } });
+  onPhase: name => { if (name === 'lock-usage') writeFileSync(out, execFileSync('bash', ['-c', 'pulse'], { encoding: 'utf8' })); } });
 EOF
-export -f sync_station; export ROOT REPO
+export -f pulse; export ROOT REPO
 node "$ROOT/compact.mjs" "$REPO/scripts/observability/ledger-archive.mjs" "$ROOT/registry.json" "$ROOT/sync-held"
 check "the compaction succeeds" "0" "$?"
 check "compaction moved rows out of the hot file" "yes" "$([ "$(wc -l < "$STORE/records.jsonl" | tr -d ' ')" -lt "$before_hot" ] && echo yes || echo no)"
-check "station-sync skips usage_compute while the compactor holds the store lock" "yes/no" \
-  "$(grep -q 'SKIP usage_compute store-locked' "$ROOT/sync-held" && echo yes || echo no)/$([ -e "$ROOT/ucalls" ] && echo yes || echo no)"
-after_sync="$(sync_station)"
-check "station-sync runs usage_compute on the next run" "yes" "$(grep -q 'STEP usage_compute rc=0' <<< "$after_sync" && echo yes || echo no)"
+check "pulse skips usage while the compactor holds the store lock" "1/no" \
+  "$(jq -r .consecutive_skips "$ROOT/state/health/usage.json")/$([ -e "$ROOT/ucalls" ] && echo yes || echo no)"
+pulse
+check "pulse succeeds after release" "0" "$?"
+check "pulse runs usage once after release" "ran/0" "$(cat "$ROOT/ucalls")/$(jq -r .last_rc "$ROOT/state/health/usage.json")"
 
 check "ci-minutes.jsonl is unchanged by records compaction" "$before_ci" "$(cksum < "$STORE/ci-minutes.jsonl")"
 after_all="$(bash "$READ" --store "$STORE" --all 2>&1)"; check "usage-read --all reads the compacted store" "0" "$?"

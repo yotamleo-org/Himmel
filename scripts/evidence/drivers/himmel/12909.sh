@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its fixture folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
 # verify: fix
-# mutate: scripts/hooks/lib-fixture-cleanup.sh:42
+# mutate: scripts/hooks/lib-fixture-cleanup.sh::if [ -n "$empty" ]; then rmdir "$d"; else rm -rf -- "$d"; fi
 set -u
 # not-shown: macOS, SIGKILL itself (https://man7.org/linux/man-pages/man7/signal.7.html cannot be caught, so only the next run's sweep is shown) and a sweep skipping a folder a live suite holds (test-fixture-cleanup.sh covers it)
 
@@ -15,9 +15,9 @@ tree="$PWD"
 base="$(mktemp -d "$HOME/ev12909.XXXXXX")" || fail "no scratch directory" # prim-ok: the suite's folder must sit outside every temp path, so the scratch home sits in the sandbox's disk-backed HOME
 trap 'rm -rf -- "$base"' EXIT
 h="$base/h"
-dot=.
-fx="${dot}himmel-agy-adapter-e2e"
-ot="${dot}himmel-agy-other"
+fx="$(sed -n 's/^fixture_make_dir [^ ]* \([^ ]*\) .*/\1/p' scripts/hooks/test-antigravity-adapter-e2e.sh)"
+[ -n "$fx" ] || fail "the suite names no fixture folder"
+ot="${fx%-adapter-e2e}-other"
 mkdir -p "$h" || fail "scratch home"
 
 there() { if [ -e "$1" ]; then echo present; else echo gone; fi; }

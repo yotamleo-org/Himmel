@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: Slice 1: the first-pass critic builds a dedicated review prompt for a Gemini model (with explicit permission to report zero findings) and for a Grok model (numbered imperatives and a citation re-check), while Claude, GPT and unknown models keep their own prompts. Slice 2: Cursor's superpowers entry pins the native version 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value.
+# evidence: Slice 1: the first-pass critic builds a dedicated review prompt for a Gemini model (with explicit permission to report zero findings) and for a Grok model (numbered imperatives and a citation re-check), while Claude, GPT and unknown models keep their own prompts. Slice 2: Cursor's superpowers entry pins the native version 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value. In artifact mode without a charter every reviewer family's prompt says it reads an artifact and none says it reads a unified diff, and the wider plugin table reports claude/ui-ux-pro-max DRIFT against an installed 2.13.0.
 # verify: feature
-# mutate: scripts/check-plugin-drift.sh::isinstance(value, str) and value.startswith(
+# mutate: scripts/cr/critic-first-pass.sh::gemini_intro="$claude_intro"
 # not-shown: a live Gemini or Grok critic run, which needs the provider lanes and quota (https://github.com/yotamleo-org/Himmel)
 # not-shown: a live Cursor install and a real installed-versions record, which has no writer yet (https://cursor.com/docs)
 # billed-exempt: hermetic Check 25 driver; prints critic prompts without sending them and reads descriptor data and a scratch record, with no network and no model call
@@ -92,5 +92,21 @@ mv "$scratch/cursor.bad" "$scratch/h/cursor.json"
 msg="$(load)"; rc=$?
 echo "rc=$rc $(printf '%s' "$msg" | head -c 200)"
 [ "$rc" != 0 ] || fail "registry.jq accepted the unknown plugins value"
+
+echo "7. artifact mode without a charter: every family is told it reads an artifact"
+for model in gemini-4-neon claude-opus-4-8 gpt-5.5 x-ai/grok-4.7 some/unknown-model; do
+    prompt="$(printf '# Plan\n\nOne step.\n' | bash scripts/cr/critic-first-pass.sh --artifact-mode --model "$model" --slug s --print-prompt 2>/dev/null)" ||
+        fail "no artifact prompt for $model"
+    case "$prompt" in *"Review ONLY the unified diff"*) fail "$model is told it reads a diff" ;; esac
+    case "$prompt" in *"Review ONLY the artifact"*) ;; *) fail "$model is not told it reads an artifact" ;; esac
+done
+echo "   all five families told they read an artifact"
+
+echo "8. the wider table: installed ui-ux-pro-max 2.13.0 reads DRIFT"
+printf '{"claude":{"ui-ux-pro-max":"2.13.0"}}\n' > "$scratch/installed.json"
+DRIFT_HARNESS_INSTALLED="$scratch/installed.json" bash scripts/check-plugin-drift.sh --harness-plugins > "$scratch/out.txt" 2>&1
+rc=$?
+echo "rc=$rc"
+grep -q 'claude/ui-ux-pro-max: DRIFT' "$scratch/out.txt" || fail "no DRIFT line for claude/ui-ux-pro-max"
 
 echo "EVIDENCE-CLAIM holds"

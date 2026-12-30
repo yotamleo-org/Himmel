@@ -4,7 +4,10 @@
     "lines": [
       "        \"matcher\": \"Bash|PowerShell\",",
       "        \"matcher\": \"Bash|PowerShell|mcp__.*\",",
-      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\","
+      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\",",
+      "        \"matcher\": \"PowerShell\",",
+      "        \"matcher\": \".*Bash.+|.+Bash.*|PowerShell|mcp__.*\",",
+      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|PowerShell\","
     ]
   },
   "scripts/ci/suite-durations.tsv": {
@@ -618,13 +621,6 @@
     "reason": "CADENCE_POWERSHELL_OK bypass of the PowerShell-tool detector",
     "lines": [
       "CADENCE_POWERSHELL_OK AGENTS_MD_OK PUSH_FOREIGN_REF_OK DOC_GUARD_OK"
-    ]
-  },
-  "scripts/lib/render-lease.sh": {
-    "reason": "one-release compatibility reader for existing msys registry-lock owners; new locks write POSIX pid tags",
-    "lines": [
-      "            pid:*|msys:*)",
-      "    if [ \"$owner\" = \"pid:$$\" ] || [ \"$owner\" = \"msys:$$\" ]; then"
     ]
   },
   "scripts/lib/session-transcript.sh": {

@@ -23,7 +23,7 @@ case "$node" in /*) ;; *) die "node must be an absolute executable" ;; esac
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
 cli="$repo/scripts/telemetry/telemetry-cli.mjs"
 [ -f "$node" ] && [ -x "$node" ] && [ -f "$cli" ] && [ -x "$cli" ] || die "missing executable node or telemetry CLI"
-case "$node$cli" in *[!a-zA-Z0-9_./\ -]*) die "unsupported character in executable path" ;; esac
+case "$node$cli" in *[!a-zA-Z0-9_./@\ -]*) die "unsupported character in executable path" ;; esac
 [ "$print" -eq 1 ] || [ -n "$dest" ] || die "choose --print or --dest-dir"
 [ "$print" -eq 0 ] || [ -z "$dest" ] || die "choose only one output mode"
 if [ -n "$dest" ]; then mkdir -p "$dest" || exit 1; fi

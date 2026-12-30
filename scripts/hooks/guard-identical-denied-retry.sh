@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # guard-identical-denied-retry.sh — PreToolUse hook (matcher "Bash"): deny a THIRD
 # byte-identical Bash command once two earlier attempts of it were refused in this
-# session, and point at the way out (himmel-ops:stuck-playbook).
+# folder in this session, and point at the way out (himmel-ops:stuck-playbook).
 #
 # WHY: "two refusals of one command, then the stuck-playbook" is prose, and agents
 # retry the same refused bytes anyway (traj/identical-retry telemetry). A third
@@ -18,13 +18,13 @@
 # identical-retry meaning is denial_list() there. A result that is NOT a denial means
 # the command ran, so it resets the count. Deny when the count is 2 or more.
 #
-# NO-VERDICT: an auto mode result that begins "The server-side auto mode
-# classifier gave no verdict" is a transient failure of the check, not a judgment, and
-# tells the session to reissue the call exactly. It is neutral: it neither adds to the
-# count nor resets it (the command was never judged and never ran). The check keys on that
-# one fixed classifier sentence, not on shell text. If the classifier wording changes, the
-# result is judged by the denial rules above, exactly as before this fix: the guard is
-# no worse than it was, and every other fail-open rule below still holds.
+# NO-VERDICT: two results judged nothing: auto mode's "The server-side auto mode
+# classifier gave no verdict", and a PreToolUse refusal whose first line, after the
+# harness's prefix, is a fixed "no answer" text of the harness, run-node.sh or
+# run-hook-with-bash.js (judged_nothing below; a new such text belongs there). Each is
+# neutral: it neither adds to the count nor resets it, so the same call can be sent
+# again. Only those fixed texts are matched; any other wording is judged by the denial
+# rules above.
 #
 # FAIL-OPEN: it runs on every Bash call and may only ever deny the precisely detected
 # third identical command. Missing jq, an empty or unparseable payload, a missing or
@@ -56,30 +56,44 @@ cmd=$(printf '%s' "$input" | jq -j '(.tool_input.command // empty), "x"' 2>/dev/
 cmd=${cmd%x}
 [ -n "$cmd" ] || exit 0
 
+pcwd=$(printf '%s' "$input" | jq -j '.cwd // ""' 2>/dev/null) || exit 0 # swallow-ok: fail-open hook, an unparseable payload allows
+
 params=$(printf '%s' "$input" | jq -c '.tool_input | {b: (.run_in_background // false), t: (.timeout // null), s: (.dangerouslyDisableSandbox // false)}' 2>/dev/null) || exit 0 # swallow-ok: fail-open hook, an unparseable payload allows
 [ -n "$params" ] || exit 0
 
 count=$(
     tail -c 4194304 "$transcript" 2>/dev/null | tail -n 400 2>/dev/null |
-    jq -Rsr --arg cmd "$cmd" --argjson params "$params" '
+    jq -Rsr --arg cmd "$cmd" --argjson params "$params" --arg pcwd "$pcwd" '
       def txt: if (.content|type) == "string" then .content
                elif (.content|type) == "array" then ([.content[]? | .text? // ""] | join(""))
                else "" end;
       def noverdict:
         (.is_error == true)
         and (txt | sub("^\\s+"; "") | startswith("The server-side auto mode classifier gave no verdict"));
+      def judged_nothing:
+        (.is_error == true)
+        and (txt | sub("^\\s+"; "")
+             | startswith("PreToolUse:Bash hook error: [")
+               and ([ split("]: ")[1:] | join("]: ") | split("\n")[] | select(startswith("run-hook-with-bash: SKIP ") | not) ][0] // ""
+                    | test("^(failed|timed out); blocking because onFailure is \"block\"|^run-node\\.sh: (the guard chain ended without a verdict \\(exit |node was not found|stopped before the guards ran)|^run-hook-with-bash: (the runner failed: |failed to start |DENY [^ ]+ \\((failed to start |its output could not be read: |(the question whether this is a himmel project failed|entry deadline exhausted|budget=[0-9]+ms elapsed=[0-9]+ms|rc=[0-9]+|signal [A-Z0-9]+|exit [0-9]+|no answer within [0-9]+ ms|[0-9]+ ms left in this entry, its window is [0-9]+ ms)\\)))")));
       def denied:
         (.is_error == true)
         and ((txt | sub("^\\s+"; "") | startswith("Exit code")) | not)
         and (txt | test("requires? approval|needs approval|hook error|PreToolUse|permission|denied|refus|blocked|can'"'"'t be checked before it runs|did not consume"; "i"));
-      [ split("\n")[] | (try fromjson catch empty) | .message.content? | arrays | .[] ] as $items
-      | reduce $items[] as $it ({ids: {}, n: 0};
+      [ split("\n")[] | (try fromjson catch empty) | (.type == "user") as $own | .cwd as $w | .message.content? | arrays | .[] | {$own, $w, it: .} ] as $items
+      | reduce $items[] as {$own, $w, $it} ({ids: {}, seen: {}, n: 0};
           if ($it.type? == "tool_use") and ($it.name? == "Bash") and (($it.input.command? // null) == $cmd)
              and ({b: ($it.input.run_in_background? // false), t: ($it.input.timeout? // null), s: ($it.input.dangerouslyDisableSandbox? // false)} == $params)
           then .ids[$it.id] = true
           elif ($it.type? == "tool_result") and (.ids[$it.tool_use_id? // ""] // false)
-          then (if ($it | noverdict) then .
-                elif ($it | denied) then .n += 1 else .n = 0 end)
+             and (.seen[$it.tool_use_id] | not)
+             and ($own or ($it | denied))
+          then .seen[$it.tool_use_id] = true | (if ($it | noverdict) then .
+                elif ($it | judged_nothing) then .
+                elif ($it | denied)
+                   and ($pcwd == "" or $w == null or $w == $pcwd)
+                then .n += 1
+                elif ($it | denied) then . else .n = 0 end)
           else . end)
       | .n' 2>/dev/null
 ) || exit 0
@@ -100,7 +114,7 @@ if [ -d "$marks" ] && command -v sha256sum >/dev/null 2>&1; then
     fi
 fi
 
-msg="Refusing a repeat: this exact command was already denied $count times in this session. Retrying the same bytes will be denied again. Stop and use the stuck-playbook instead (skill himmel-ops:stuck-playbook, docs/internals/stuck-playbook.md): rewrite the command as one different literal command, or route the blocker to the chief."
+msg="Refusing a repeat: this exact command was already denied $count times in this folder in this session. Retrying the same bytes will be denied again. Stop and use the stuck-playbook instead (skill himmel-ops:stuck-playbook, docs/internals/stuck-playbook.md): rewrite the command as one different literal command, or route the blocker to the chief."
 reason=$(printf '%s' "$msg" | jq -Rs . 2>/dev/null) || exit 0 # swallow-ok: fail-open hook, no encoder means no deny
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
 printf '%s\n' "$msg" >&2

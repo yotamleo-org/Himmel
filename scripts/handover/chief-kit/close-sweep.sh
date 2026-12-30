@@ -84,7 +84,13 @@ COST_LIB_OK=1
 
 mkdir -p "$STATE/pending" "$STATE/done" "$STATE/failed" || { echo "close-sweep: cannot create $STATE" >&2; exit 1; }
 exec 9>"$STATE/sweep.lock"
-himmel_flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
+take_sweep_lock() {
+    local rc=0
+    himmel_flock -n 9 || rc=$? # prim-ok: hold fd 9 across the drain, releasing it between scans
+    [ "$rc" -ne 1 ] || exit 0
+    [ "$rc" -eq 0 ] || { echo "close-sweep: cannot take $STATE/sweep.lock (lock call exit $rc)" >&2; exit 1; }
+}
+take_sweep_lock
 
 for stale in "$STATE"/run.*; do
     [ -d "$stale" ] || continue
@@ -266,7 +272,7 @@ fetch_repo() {
 }
 
 prune_one() {
-    local repo="$1" wt="$2" cache="$3" tries="${CLOSE_SWEEP_PRUNE_RETRIES:-3}" try=0 rc out summary partial failed benign
+    local repo="$1" wt="$2" cache="$3" tries="${CLOSE_SWEEP_PRUNE_RETRIES:-3}" try=0 rc out summary partial failed benign why
     while :; do
         out=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$repo" && bash "$CLEAN_SH" --only "$wt" --only-allow-unmerged --pr-cache "$cache" 2>&1 </dev/null 9>&-)
         rc=$?
@@ -291,7 +297,12 @@ prune_one() {
     case "$out" in
         *'is not a registered worktree'*) if [ ! -e "$wt" ]; then PRUNE_RESULT=gone; return; fi ;;
     esac
-    if [ "$benign" -eq 1 ]; then PRUNE_RESULT=kept; return; fi
+    if [ "$benign" -eq 1 ]; then
+        why=$(printf '%s\n' "$out" | sed -n 's/^KEEP clean-garden: .*: keep-rule: //p' | head -n 1)
+        PRUNE_RESULT="kept${why:+:$why}"
+        [ -z "$why" ] || log "kept $wt: $why"
+        return
+    fi
     PRUNE_RESULT=failed
 }
 
@@ -450,7 +461,7 @@ while :; do
     fi
     himmel_flock -u 9 # prim-ok: release between scans, see the lock above
     [ -n "$(unseen)" ] || break
-    himmel_flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
+    take_sweep_lock
 done
 PRUNE_GONE_BIN="${DEDUPE_PLUGIN_INSTALLS_BIN:-$HERE/../../setup/dedupe-plugin-installs.sh}"
 [ ! -f "$PRUNE_GONE_BIN" ] || timeout -k 5 30 bash "$PRUNE_GONE_BIN" --prune-gone --apply >/dev/null 2>&1 9>&- || log "WARN the gone-path plugin prune failed"

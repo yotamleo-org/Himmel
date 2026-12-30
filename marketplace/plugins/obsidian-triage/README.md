@@ -19,6 +19,10 @@ Together: harvest → **enrich** (X body-fill via `tools/fxtwitter-enrich.mjs` �
 
 The **enrich** stage runs `fxtwitter-enrich.mjs` (X) and `ig-embed-enrich.mjs` (Instagram) between harvest and triage. For X it fills a thin telegram bare-URL stub's `## The Idea` from the tweet text and de-anonymizes `author`/`title` (the `x.com/i/status/<id>` forwards), so triage tags a rich body on its first pass. The same enrich also fires **inline** at `telegram-clip` filing time (best-effort) so group links are usually born rich. Reddit has no dedicated enrich rung: its thin bodies take the Scrapling `local-headless` ladder in `harvest-clip-body-batch.py` (cookieless: every cookie media path was removed), and `scripts/web/fetch-url.sh` routes reddit hosts through the stealth fetch.
 
+### Extracting GitHub repositories from clip bodies
+
+`tools/harvest-clip-body-batch.py <vault> --extract-body-repos [--resolve-redirects] [--api-budget N] [--limit N] [--stamp-limit N] [--dry-run]` scans harvested clips across `Clippings/` (including `_done/` and `_evidence/`, excluding `_synthesis/`) for `github.com/<owner>/<repo>` links (with or without `https://`) in clip bodies, matches against existing vault notes by `source:` URL (all notes outside `Clippings/`, so a project that only has a clip of its own is still listed) and filename slug (tool notes only), optionally resolves canonical repo names, stars, and 404s via `gh api` (`--resolve-redirects`, bounded by `--api-budget`, default 20), and ranks missing candidates by distinct authors, mentions (including prior stamped clips), stars, and clip verdict/folder signal. Clips are stamped (`body_repos_extracted: true`, `body_repos: [...]`) under `_clip_lock` only when `--resolve-redirects` is active and `--dry-run` is off, up to `--stamp-limit` (default 50), and only for harvested clips with body links whose repos resolved or returned 404 and were not truncated by `--limit`. A clip stays unstamped, and its repositories come back on every run, while any repository it names is outside the 20 lookups or the 25 rows (in `--extract-body-repos`, `--limit 0` falls back to 25); raise both `--api-budget` and `--limit` to lift those caps. Before the first clip is stamped, the listed missing repositories are appended as one JSON line to `<vault>/.harvest-body-repos.jsonl`. A clip that already has a `body_repos` or `body_repos_extracted` key without being stamped `true` is left alone and reported; delete both keys to have a clip read again. A clip stamped while its harvest was partial is not read again after its text is filled in, unless both keys are deleted. Linked (symlinked) clips are skipped. A GitHub 404 is stamped as gone, though it can also mean the credentials lack access. This command outputs ranked JSON proposals only; batch ingest dispatch is separate work.
+
 ### Cookie-backed media paths removed
 
 The Instagram, X, YouTube and Reddit cookie paths are gone, along with the
@@ -537,8 +541,7 @@ The clip-ingest brief (tracked in the operator's private handover repo) document
 This plugin lives in himmel as **independent triage LOGIC**, not embedded in a fork of any upstream skill. Why:
 
 - **LOGIC stays in himmel.** The `/triage-clips` and `/synthesize-clips` runbooks are pure-markdown agent instructions with no dependency on any specific upstream skill. They run against any vault that has a `Clippings/` folder and (optionally) a `_CLAUDE.md` Folder Map.
-- **Companion plugins are vendored, not absorbed.** `claude-obsidian` (AgriciDaniel) is tag-pinned directly to upstream in himmel's `marketplace.json` (the `yotamleo` vendor fork was retired at v2.2.0 once its whole carried delta landed upstream). `obsidian` (kepano) and `obsidian-second-brain` (eugeniughelbur) are NOT declared in himmel's marketplace — they install from their own sources (a bare-SHA himmel pin is not installable and kepano publishes no tags). We read their OUTPUTS (skill invocations, frontmatter conventions) — we don't fork their SOURCE.
-- **Forks (when needed) are minimal.** We forked `AgriciDaniel/claude-obsidian` as `yotamleo/claude-obsidian` for attribution (banner-only diff from upstream) — similar to how himmel forks `claude-statusline` purely for CRLF/hooks/.gitattributes guardrails. Triage LOGIC does NOT migrate into a fork when one exists; claude-obsidian's fork was retired once upstream absorbed its whole delta and the marketplace pin now points directly at upstream.
+- **Companion plugins are not absorbed.** `obsidian` (kepano) and `obsidian-second-brain` (eugeniughelbur) are NOT declared in himmel's marketplace — they install from their own sources (a bare-SHA himmel pin is not installable and kepano publishes no tags). We read their OUTPUTS (skill invocations, frontmatter conventions) — we don't fork their SOURCE.
 
 Trade-off accepted: a few Luna-flavored fallbacks in the command bodies (folder names like `30-Resources/Concepts/`, `20-Areas/`, `50-Journal/Daily/`). All such paths fall back to `<vault>/_CLAUDE.md` Folder Map for non-Luna vaults. Easy to delete the Luna-specific paragraphs if upstreaming a subset to `eugeniughelbur/obsidian-second-brain` later.
 
@@ -555,7 +558,6 @@ Companion plugins — read the **Install method** column carefully (different so
 | Plugin | Repo (pinned) | Install method | Why |
 |--------|--------------|----------------|-----|
 | `obsidian` (kepano) | [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) — NOT in himmel marketplace | `/plugin install obsidian@obsidian-skills` (kepano's own marketplace) | Provides `obsidian-markdown` skill that `/triage-clips` can use for OFM syntax. **Recommended, not required** — conservative-subset fallback is documented in the command body. *(Not himmel-pinned: a bare-SHA pin isn't installable and kepano publishes no tags.)* |
-| `claude-obsidian` (AgriciDaniel) | [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) @ tag `v3.1.0` in himmel marketplace.json | `/plugin install claude-obsidian` from himmel marketplace | `wiki-query` optionally powers richer Phase 4 Related Notes traversal. Optional. *(The vendor fork was retired at v2.2.0 once upstream absorbed its delta; the pin now points directly at upstream.)* |
 
 ## Usage
 
@@ -636,13 +638,11 @@ no longer carries that plugin; this one hook is the only piece himmel still uses
 
 ## Tests
 
-`tests/test-triage-invariants.sh` validates the scan helper, frontmatter mutation contract, and Phase 7 placement invariants on a portable bash matrix (verified on Git Bash for Windows). Fixture clips live in `tests/fixtures/clips/` — three cover real Web Clipper output shapes (`tags: []` flow-empty, `tags:` block-list with items, and edge-case unicode title).
+`tests/test-triage-invariants.sh` checks the runbook text: every reference file is linked, the Phase 7 stale-read guard names the last-write hash, and every mark or move goes through `tools/triage-mark-processed.py`. `tests/test-triage-mark-processed.sh` runs that tool on temporary vaults. Fixture clips for the harvest suite live in `tests/fixtures/clips/`.
 
 Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 
 `tests/test-synthesis-candidates.sh` is the fixture-vault acceptance test for the candidate list: all four kinds list a passing candidate, every skip reason, the platform-domain rule (5 unrelated authors on one platform pass, 5 clips by one author fail), the 14-day dedup window and supersede rule, the evidence cap, input exclusions, the harvest-completion gate, byte-identical re-runs, a read-only vault, and the runbook wiring. Pure Node.
-
-A `tests/test-synthesize-invariants.sh` covers the synthesize-side invariants (processed-filter, 14-day dedup, confidence-floor single-source rejection for Patterns 1/3/4 + the Pattern 2 domain-floor exemption, deterministic slug derivation).
 
 `tests/test-telegram-clip.sh` covers the telegram entry point: URL→type classification, frontmatter shape + provenance, idempotent re-run dedup, `--dry-run` no-write, no-sender refusal, and YAML-validity of the written clip. Requires `bun install` (or `npm install`) in `tools/` first (the YAML-validity check resolves the vendored `js-yaml`).
 
@@ -665,7 +665,7 @@ A `tests/test-synthesize-invariants.sh` covers the synthesize-side invariants (p
 Tracked in the operator's private handover repo (the clip-ingest next-session notes). Calibration-on-real-clips will tighten these:
 
 - **Phase 3 tag inference is heuristic.** Conservative ≥80% confidence threshold + "prefer existing vault tags" rule, but real-world false-positive rate unknown until calibration. Tune in command body if needed.
-- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when `claude-obsidian:wiki-query` skill is unavailable OR vault has >1000 notes. Quality depends on vault link-graph density.
+- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when the vault has >1000 notes. Quality depends on vault link-graph density.
 - **Concurrency with Obsidian's auto-save.** Documented at top of `/triage-clips` runbook. There is no cross-platform IPC to detect Obsidian holding a file open — the contract is "don't run while editing Clippings/ or today's daily note in Obsidian." The Phase 7 stale-read guard catches the race after the fact, but the work in Phases 2-6 is wasted if it fires.
 
 ## Follow-list scorer
@@ -717,7 +717,7 @@ PRC, may be used to train models, are retained for the account lifetime, and
 there is no zero-retention option and no DPA. Opt in only for content you are
 content to send there.
 
-- **Order:** the free rungs (local qmd, CLI, hermes) stay first and unchanged. DeepSeek, when opted in, runs only after they miss, and is never called when a free rung already returned a result. Firecrawl stays the last fallback, so its credits cover only DeepSeek misses.
+- **Order:** the free rungs (local qmd, CLI) stay first and unchanged. DeepSeek, when opted in, runs only after they miss, and is never called when a free rung already returned a result. Firecrawl stays the last fallback, so its credits cover only DeepSeek misses.
 - **salus/PHI never:** the egress matrix (`scripts/guardrails/egress-matrix.json`) hard-denies salus x deepseek for every purpose. The rung checks the vault root before any request and refuses a salus root (a `.salus` marker, or a `phi-roots` / `egress-denylist` overlap), and a root it cannot map to the `luna-clippings` corpus (including no root at all). A refusal prints one stderr line naming the reason.
 - **Spend:** $0.00075 per successful call, one row per call in the Firecrawl ledger (`~/.himmel/state/firecrawl-ledger.jsonl`, override `HIMMEL_FIRECRAWL_LEDGER`) with `source: "deepseek"`, `credits: 0` and a `usd` field. `HARVEST_SCRAPE_DENY=all` also drops this rung.
 - **Vault root:** `follow-list-score.mjs` passes its vault root; outside it set `FOLLOW_WEB_VAULT_ROOT`.
@@ -726,16 +726,7 @@ content to send there.
 
 - Sibling task (install pipeline: the Web Clipper extension and templates): done
 - This plugin's clip-ingest work: shipped; the heuristics still awaiting calibration on real clips are listed under Known issues
-- `claude-obsidian`: tag-pinned to upstream; the `yotamleo/claude-obsidian` vendor fork was retired at v2.2.0 (LOGIC stays in himmel; see Pin update workflow)
 - Handover: tracked in the operator's private handover repo
 - Templates landed in luna: `_Templates/Web-Clipper/` + `_Templates/Web-Clipper/import/`
 - Reference page: luna `30-Resources/Tech/Obsidian Web Clipper Templates.md`
 - Source article (the *why*): Kanika (@KanikaBK) — "fill in Related Notes before closing the clip"
-
-## Pin update workflow
-
-The external `claude-obsidian` plugin is pinned in himmel's `marketplace/.claude-plugin/marketplace.json`. The `ref` MUST be an **immutable tag**, never a bare commit SHA: `claude plugin install` clones the source with `git clone --branch <ref>`, and `--branch` only resolves branch/tag *names* — a 40-hex SHA (even one that is the tip of `main`) fails with `fatal: Remote branch <sha> not found`. A branch name would install but moves, breaking reproducibility. So: **tag, not SHA, not branch.** This keeps the same hygiene posture as `npm-audit-signatures` / `pip-hashes` / `lockfile-integrity` — no moving refs in production marketplace entries — while staying installable.
-
-### Bumping the pin (`claude-obsidian`)
-
-`claude-obsidian` pins directly to upstream `AgriciDaniel/claude-obsidian` — the `yotamleo/claude-obsidian` vendor fork was retired at v2.2.0 once upstream merged its whole carried delta (#178 UTF-8 test-stdout guards, #179 CRLF-frontmatter fix). The fork repo stays up as an archive, not deleted. To pick up a new upstream release: in **one himmel PR**, move `marketplace.json`'s `ref` to the new upstream tag and bump `synced_base` in both `scripts/upstreams.json` and [`scripts/plugin-upstreams.json`](../../../scripts/plugin-upstreams.json) to match; `scripts/check-plugin-drift.sh` reports BEHIND once upstream tags newer than the recorded `synced_base` appear.

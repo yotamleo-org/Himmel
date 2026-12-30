@@ -554,7 +554,7 @@ git -C "$PRIM" -c user.name=t -c user.email=t@example.invalid commit -q --allow-
 git -C "$PRIM" worktree add -q "$WT" 2>/dev/null
 git -C "$S12/luna" init -q 2>/dev/null || git init -q "$S12/luna"
 mkdir -p "$WT/scripts/lib" "$WT/scripts/himmelctl/lib"
-cp "$HERE/load-dotenv.sh" "$HERE/prim.sh" "$HERE/canon-path.sh" "$HERE/chokepoint-seam-guard.sh" "$HERE/himmel-secrets" "$CA" "$WT/scripts/lib/"
+cp "$HERE/load-dotenv.sh" "$HERE/prim.sh" "$HERE/canon-path.sh" "$HERE/chokepoint-seam-guard.sh" "$HERE/himmel-secrets" "$HERE/dir-lock.mjs" "$CA" "$WT/scripts/lib/"
 cp "$REPO/scripts/himmelctl/lib/config-keys.json" "$REPO/scripts/himmelctl/lib/secrets-manifest.json" "$WT/scripts/himmelctl/lib/"
 OTHER="$S12/other"
 git init -q "$OTHER"
@@ -724,6 +724,136 @@ has "15c control: the alert names the lost key" "policy.HIMMEL_FLEET_CAP" "$(cat
 has "15c control: the alert carries the restore line" "Restore: /config restore" "$(cat "$ALERTS")"
 HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
 eq "15c control: the same loss does not alert twice" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+
+DAYS="$S10_STATE/watch-days.jsonl"
+at() { HIMMEL_CONFIG_AUDIT_NOW="$1" st watch 2>/dev/null; }
+day() { jq -r "select(.day == \"$1\") | $2" "$DAYS" 2>/dev/null; }
+rows() { jq -r .day "$DAYS" 2>/dev/null | wc -l | tr -d ' '; }
+
+new_station; put_station "$V1"
+at 2026-03-01T00:00:00Z; at 2026-03-01T00:01:00Z
+eq "20a a quiet pass counts in the day row" "2 0 0 0" "$(day 2026-03-01 '"\(.runs) \(.failed) \(.alerts) \(.rereads)"')"
+eq "20a the row has its first and last pass" "2026-03-01T00:00:00Z 2026-03-01T00:01:00Z" "$(day 2026-03-01 '"\(.first) \(.last)"')"
+eq "20a one row per day" 1 "$(rows)"
+at 2026-03-01T00:11:00Z
+eq "20b a ten minute step is no gap" 0 "$(day 2026-03-01 '.gaps | length')"
+at 2026-03-01T02:00:00Z
+eq "20b a longer step is a gap in the row" "2026-03-01T00:11:00Z 2026-03-01T02:00:00Z" "$(day 2026-03-01 '.gaps[] | join(" ")')"
+lacks "20c the record holds no value" "$CANARY" "$(cat "$DAYS" 2>/dev/null)"
+lacks "20c the record holds no key name" "HIMMEL_FLEET_CAP" "$(cat "$DAYS" 2>/dev/null)"
+
+mv "$S10_STATE/watch.json" "$TMP/watch.keep"; mkdir "$S10_STATE/watch.json"
+at 2026-03-01T02:01:00Z; rc=$?
+rmdir "$S10_STATE/watch.json"; mv "$TMP/watch.keep" "$S10_STATE/watch.json"
+eq "20d control: a pass that cannot save its snapshot exits 1" 1 "$rc"
+eq "20d and counts as failed, not as quiet" "5 1" "$(day 2026-03-01 '"\(.runs) \(.failed)"')"
+mv "$S10_STATE/backups" "$TMP/backups.keep"; : > "$S10_STATE/backups"
+at 2026-03-01T02:02:00Z; rc=$?
+rm -f "$S10_STATE/backups"; mv "$TMP/backups.keep" "$S10_STATE/backups"
+eq "20e control: a pass that cannot keep a healthy backup exits 4" 4 "$rc"
+eq "20e and counts as failed" "6 2" "$(day 2026-03-01 '"\(.runs) \(.failed)"')"
+
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2026-03-01T02:03:00Z
+eq "20f control: a real loss still alerts" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+eq "20f and the alert and its second read are counted" "1 1" "$(day 2026-03-01 '"\(.alerts) \(.rereads)"')"
+
+at 2026-04-29T00:00:00Z
+eq "20g control: a row 59 days old is kept" 2 "$(rows)"
+at 2026-04-30T00:00:00Z
+eq "20g a row 60 days old is dropped" 2 "$(rows)"
+eq "20g the two most recent dates survived" "2026-04-29 2026-04-30" "$(jq -sr 'map(.day) | sort | join(" ")' "$DAYS")"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-05-01T00:00:00Z st week 2>&1)
+has "20g a day after recording began can have no passes" "2026-05-01  no passes" "$out"
+at 2026-06-29T12:00:00Z
+eq "20g the restart keeps no expired dates" "2026-06-29" "$(jq -r .day "$DAYS")"
+at 2026-06-29T12:01:00Z
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-06-29T12:02:00Z st week 2>&1)
+has "20g the day before a restart was quiet" "2026-06-28  no passes" "$out"
+has "20g a long outage survives pruning" "gap 2026-06-23T00:00:00Z to 2026-06-29T12:00:00Z" "$out"
+out=$(HIMMEL_TEST_FIXTURE=0 HIMMEL_CONFIG_AUDIT_NOW=2099-01-01T00:00:00Z st week 2>&1)
+has "20g ordinary reports still show a week" "watch passes, last seven days" "$out"
+lacks "20g an inherited fixture date cannot advance an ordinary report" "up to 2099-01-01" "$out"
+
+new_station; put_station "$V1"
+at 2026-03-01T12:00:00Z; at 2026-03-01T12:01:00Z
+printf 'TELEGRAM_GROUP_CHAT_ID=-1\n' >> "$S10/.himmel/himmel.conf"
+at 2026-03-01T12:02:00Z
+put_station "$V1"
+at 2026-03-01T12:03:00Z
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2026-03-02T00:00:00Z
+jq -c '.ts = "2026-03-01T12:02:00Z"' "$S10_STATE/alerts.jsonl" > "$TMP/alerts.dated"
+later=$(tail -n 1 "$TMP/alerts.dated" | jq -c '.ts = "2026-03-02T00:06:00Z"')
+printf '%s\n' "$later" >> "$TMP/alerts.dated"
+cp "$TMP/alerts.dated" "$S10_STATE/alerts.jsonl"
+before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl") || fail "20h cannot checksum the original records"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:05:00Z st week 2>&1); rc=$?
+eq "20h week exits 0" 0 "$rc"
+has "20h week prints the day counts" "2026-03-01  first 12:00:00Z  last 12:03:00Z  runs 4  failed 0  alerts 1" "$out"
+has "20h days before the first record are unknown" "2026-02-28  no history" "$out"
+has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-02T00:00:00Z (717 min)" "$out"
+lacks "20h a new installation has no invented gap" "gap 2026-02-24T00:00:00Z" "$out"
+has "20h only the interval between recorded passes is a gap" "gaps over ten minutes: 1" "$out"
+has "20h the retired key alert is listed apart" "alerts naming only TELEGRAM_GROUP_CHAT_ID: 1" "$out"
+has "20h the other alert is counted, the one after the printed end is not" "other alerts: 1" "$out"
+has "20h the mixed alert names the missing policy key" "lost keys: policy.HIMMEL_FLEET_CAP" "$out"
+lacks "20h week prints no value" "$CANARY" "$out"
+after=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl") || fail "20h cannot checksum the records after week"
+eq "20h week writes nothing" "$before" "$after"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
+has "20h a watcher that stopped shows as a gap up to now" "gap 2026-03-02T00:00:00Z to 2026-03-02T01:00:00Z (60 min)" "$out"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-09T00:10:01Z st week 2>&1)
+has "20h a gap after known history is clipped to the window" "gap 2026-03-03T00:00:00Z to 2026-03-09T00:10:01Z" "$out"
+printf '{"day":"2026-03-03","gaps":[]}\n' >> "$DAYS"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:10:01Z st week 2>&1)
+has "20h an extra second over ten minutes is visible" "gap 2026-03-02T00:00:00Z to 2026-03-02T00:10:01Z (10 min 1 s)" "$out"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-03T01:00:00Z st week 2>&1)
+has "20h an incomplete day row cannot hide the week" "2026-03-03  no passes" "$out"
+jq -c '.gaps += [null]' "$DAYS" > "$TMP/invalid-gap" || fail "20h cannot build the damaged record"
+cp "$TMP/invalid-gap" "$DAYS" || fail "20h cannot install the damaged record"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-03T01:00:00Z st week 2>&1); rc=$?
+eq "20h a malformed gap cannot stop the report" 0 "$rc"
+has "20h a malformed gap does not hide a valid day" "2026-03-01  first 12:00:00Z" "$out"
+has "20h a malformed gap does not count" "gaps over ten minutes: 2" "$out"
+
+new_station; put_station "$V1"
+at 2026-03-01T00:00:00Z
+mkdir "$DAYS.lock"; printf '%s\n' "$$" > "$DAYS.lock.pid"
+touch -t 202001010000 "$DAYS.lock"
+err=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-01T00:01:00Z st watch 2>&1); rc=$?
+eq "20j a pass that finds the row locked exits 0" 0 "$rc"
+has "20j and says the record was not written" "the day record was not written" "$err"
+eq "20j and does not write under the other pass" 1 "$(day 2026-03-01 '.runs')"
+true & dead=$!; wait "$dead"
+printf '%s\n' "$dead" > "$DAYS.lock.pid"
+touch "$DAYS.lock"
+at 2026-03-01T00:02:00Z
+eq "20j a lock just left by a killed pass is taken over" 2 "$(day 2026-03-01 '.runs')"
+eq "20j and released" absent "$([ -e "$DAYS.lock" ] && echo present || echo absent)"
+
+new_station; put_station "$V1"
+st watch 2>/dev/null
+rm -f "$DAYS"; mkdir "$DAYS"
+err=$(st watch 2>&1); rc=$?
+eq "20i an unwritable record leaves the exit code" 0 "$rc"
+has "20i and says so" "the day record was not written" "$err"
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+st watch 2>/dev/null; rc=$?
+eq "20i a loss with an unwritable record exits 0" 0 "$rc"
+eq "20i and still alerts" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+
+new_station; put_station "$V1"
+start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at 2001-02-03T04:05:06Z
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2001-02-03T04:06:06Z
+HIMMEL_CONFIG_AUDIT_NOW=2001-02-03T04:07:06Z st denied "$S10/.himmel/config.json" write --script probe 2>/dev/null
+real_time() { if [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && ! "$2" < "$start" ]]; then pass "$1"; else fail "$1 — got '$2', not a time from $start on"; fi; }
+real_time "20k an alert row carries the real time" "$(jq -r .ts "$S10_STATE/alerts.jsonl" | tail -n 1)"
+real_time "20k an audit row carries the real time" "$(jq -r 'select(.denied == true) | .ts' "$S10_STATE/audit.jsonl" | tail -n 1)"
+real_time "20k a backup carries the real time" "$(cat "$S10_STATE"/backups/*/manifest.json | jq -r .ts | sort | head -n 1)"
+eq "20k the day row carries the given time" "2001-02-03T04:06:06Z" "$(day 2001-02-03 .last)"
 rm -rf "$S10"
 
 S16="$TMP/s16"
@@ -981,6 +1111,99 @@ account=$(HIMMEL_POLICY_FOLLOWS_HOME='' policy_dir_of)
 eq "17 without the seam both readers name the account's directory" "$account/config.json" "$(HIMMEL_POLICY_FOLLOWS_HOME='' node_path_of)"
 eq "17 with the seam both readers name HOME's directory" "$(policy_dir_of)/config.json" "$(node_path_of)"
 eq "17 control: the seam moved the directory" "$HOME/.himmel" "$(policy_dir_of)"
+
+V="$TMP/scope"; R="$V/checkout"; mkdir -p "$R/scripts/lib" "$V/systmp"
+cp "$HERE/config-audit.sh" "$HERE/config-audit.cjs" "$HERE/load-dotenv.sh" "$HERE/dir-lock.mjs" "$R/scripts/lib/"
+[ ! -f "$HERE/env-copy-scope.cjs" ] || cp "$HERE/env-copy-scope.cjs" "$R/scripts/lib/"
+env -u GIT_DIR -u GIT_WORK_TREE git init -q "$R"
+printf 'FAKE_KEY=made-up\n' > "$R/.env"
+cat > "$V/account.cjs" <<'JS'
+const os = require('os');
+const real = os.userInfo;
+os.userInfo = (o) => {
+  if (process.env.ACCT_HOME === 'unreadable') throw new Error('no account database');
+  return Object.assign(real.call(os, o), { homedir: process.env.ACCT_HOME });
+};
+JS
+v() {
+    local h="$1" acct="$2"; shift 2
+    ( cd "$R" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_AUDIT_ENV_FILE \
+        -u HIMMEL_CONFIG_AUDIT_DIR HOME="$h" HIMMEL_CONFIG_DIR="${VDIR:-$h/.himmel}" TMPDIR="${VTMP:-$V/systmp}" \
+        ACCT_HOME="$acct" NODE_OPTIONS="--require=$V/account.cjs" "$@" )
+}
+src=$(v "$V/h" "$V/h" bash -c '. scripts/lib/config-audit.sh; _ca_env_file')
+if ! [ "$src" -ef "$R/.env" ]; then
+    echo "FAIL 20 the .env these rows would copy is not the made-up one; nothing was written"
+    exit 1
+fi
+vhome() { mkdir -p "$1/.himmel"; printf '{"version":1}\n' > "$1/.himmel/config.json"; }
+vpre() { v "$1" "$2" bash scripts/lib/config-audit.sh pre "${VDIR:-$1/.himmel}/config.json" --script test 2>"$V/err"; }
+kept() { if cmp -s "$R/.env" "${VDIR:-$2/.himmel}/state/config-audit/backups/$3/.env"; then pass "$1"; else fail "$1"; fi; }
+gone() { if [ -f "$2/.himmel/state/config-audit/backups/$3/manifest.json" ] && [ ! -e "$2/.himmel/state/config-audit/backups/$3/.env" ]; then pass "$1"; else fail "$1"; fi; }
+
+H="$V/h-scratch"; vhome "$H"
+bid=$(vpre "$H" "$V/account")
+gone "20a a scratch home's backup holds no .env of a checkout outside it" "$H" "$bid"
+has "20a the line names the variable" "set HIMMEL_CONFIG_AUDIT_ENV_FILE=" "$(cat "$V/err")"
+lacks "20a the line prints no value" "made-up" "$(cat "$V/err")"
+has "20a the manifest records it" '"env_left_out"' "$(cat "$H/.himmel/state/config-audit/backups/$bid/manifest.json")"
+eq "20a the id is all that reaches stdout" "$bid" "$(vpre "$H" "$V/account")"
+has "20a a reused backup says it again" ".env left out" "$(cat "$V/err")"
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>"$V/err"); rc=$?
+eq "20b restore of such a backup succeeds" 0 "$rc"
+has "20b restore of such a backup says it" ".env left out" "$(cat "$V/err")"
+lacks "20b and not on stdout" ".env left out" "$out"
+eq "20b the live .env stays" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh watch >/dev/null 2>&1
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh check 2>&1); rc=$?
+eq "20c check finds no loss" 0 "$rc"
+lacks "20c check reports no lost .env" "LOSS" "$out"
+out=$(v "$H" "$V/account" bash -c ". scripts/lib/config-audit.sh; config_audit_pre '$H/.himmel/config.json' test" 2>&1)
+has "20d config_audit_pre lets the line through" ".env left out" "$out"
+out=$(v "$H" "$V/account" node -e 'require("./scripts/lib/config-audit.cjs").preStrict(process.argv[1], "test")' "$H/.himmel/config.json" 2>&1)
+has "20d config-audit.cjs lets the line through" ".env left out" "$out"
+
+H="$V/h-own"; vhome "$H"
+bid=$(vpre "$H" "$H")
+kept "20e the account's own home backs up a .env elsewhere on the disk" "$H" "$bid"
+lacks "20e with no line" ".env left out" "$(cat "$V/err")"
+printf 'OTHER=made-up\n' > "$R/.env"
+v "$H" "$H" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20e and restores it" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+mkdir -p "$V/elsewhere"; printf '{"version":1}\n' > "$V/elsewhere/config.json"
+bid=$(VDIR="$V/elsewhere" vpre "$H" "$H")
+VDIR="$V/elsewhere" kept "20f another settings folder with the account's own home backs it up" "$H" "$bid"
+
+H="$V/h-temp"; vhome "$H"
+bid=$(VTMP="$V" vpre "$H" "$H")
+gone "20g a backup folder in the temp folder holds no .env" "$H" "$bid"
+H="$V/h-nodb"; vhome "$H"
+bid=$(vpre "$H" unreadable)
+kept "20h an unreadable account database keeps the full backup" "$H" "$bid"
+H="$V/h-nodb-temp"; vhome "$H"
+bid=$(VTMP="$V" vpre "$H" unreadable)
+gone "20h unless the backup folder is in the temp folder" "$H" "$bid"
+H="$V/h-named"; vhome "$H"
+bid=$(v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script test 2>/dev/null)
+kept "20i a named .env is backed up in a scratch home" "$H" "$bid"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20i and a backup that holds a .env restores there" 0 "$?"
+printf 'FAKE_KEY=made-later\n' > "$R/.env"
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>/dev/null); rc=$?
+eq "20k a restore that would change a .env the undo backup left out is refused" 1 "$rc"
+has "20k the refusal says why" "result=no-undo-backup" "$out"
+has "20k and names the variable" "set HIMMEL_CONFIG_AUDIT_ENV_FILE=" "$out"
+lacks "20k and prints no value" "made-" "$out"
+eq "20k the live .env stays" "FAKE_KEY=made-later" "$(cat "$R/.env")"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --file config.json --yes >/dev/null 2>&1
+eq "20k another file of that backup still restores" 0 "$?"
+v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20k with the file named the restore goes through" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+if grep -rqF "made-later" "$H/.himmel/state/config-audit/backups"; then pass "20k and the undo backup holds the later value"; else fail "20k and the undo backup holds the later value"; fi
+out=$(v "$H" "$V/account" env _CA_NOTE_FD=99 bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script note 2>/dev/null); rc=$?
+eq "20l a note that cannot be written does not stop the backup" 0 "$rc"
+vhome "$V"; bid=$(vpre "$V" "$V/account")
+kept "20j a .env under the scratch HOME is backed up" "$V" "$bid"
 
 real_after=$(real_marks)
 eq "8 a fixture-HOME run never touches the real backups" "$real_before" "$real_after"

@@ -466,16 +466,24 @@ guard is yours to lift:
   [configuration.md](configuration.md); the
   [`stuck-playbook`](internals/stuck-playbook.md) has the recovery flow for
   each guard.
-- **No surprise network or spend, with three named exceptions.** Optional
-  integrations are opt-in; headless Claude calls are gated; the local
-  Jira CLI talks only to your own Atlassian site. Each exception has a switch:
-  a throttled session-start update check (a plain `git fetch` of your own
-  himmel clone's remote, no data sent; `UPDATE_CHECK_DISABLE=1`); the
-  usage-cap auto-relaunch, which schedules a local session relaunch when a cap
-  approaches (`AUTO_ARM_DISABLE=1`); and `/pr-check`'s external review
-  critics, which run only where you configured their lane (`CR_PROFILE=none`
-  forces a Claude-only automated review with no external spend). The full map:
-  [configuration.md](configuration.md).
+- **No surprise network or spend, with four named exceptions.** Optional
+  integrations are opt-in. Himmel gates headless Claude calls, and the local
+  Jira CLI talks only to your own Atlassian site. Each exception has an
+  [off switch](configuration.md).
+  - At session start, the update check periodically fetches from your clone's
+    remote. Installs without Git ask GitHub for the latest release.
+    Set `UPDATE_CHECK_DISABLE=1` in the launching shell to turn this off.
+  - If Codex is installed, session start also checks its hook approvals.
+    A signed-in Codex contacts chatgpt.com when the check starts it. Himmel
+    saves the answer for up to 24 hours per checkout and Codex home.
+    If the check fails, each session repeats “not checked” and the reason
+    until the next check.
+    Changes to hook files, plugin settings, approvals or project trust prompt
+    a new check. The same `UPDATE_CHECK_DISABLE=1` turns this off.
+  - The usage-cap watchdog schedules a local relaunch when a cap approaches.
+    Set `AUTO_ARM_DISABLE=1` to turn it off.
+  - `/pr-check` runs external reviewers only where you configured their lane.
+    Set `CR_PROFILE=none` for a Claude-only review with no external spend.
 
 ## Where to go next
 

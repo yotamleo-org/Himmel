@@ -321,7 +321,14 @@ exit 0
 STUB_EOF
 chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
 mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
-arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+STUB_ARM="$TMP/stub-tmpreap-arm"
+mkdir -p "$STUB_ARM"
+if command -v getent >/dev/null 2>&1; then link_hermetic_tool getent "$STUB_ARM"; fi
+if [ "$(uname -s)" = Darwin ]; then
+    link_hermetic_tool df "$STUB_ARM"
+    link_hermetic_tool mount "$STUB_ARM"
+fi
+arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$STUB_ARM:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
     echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
@@ -692,6 +699,24 @@ done
 assert_not_has "SC6J no payload removal line under configured hooksPath" "native payload" "$out"
 if [ -e "$H_EXTHOOKS/himmel-payload/unrelated-file.txt" ]; then echo "PASS SC6J unrelated himmel-payload survived"
 else echo "FAIL SC6J unrelated himmel-payload was removed"; FAILED=$((FAILED + 1)); fi
+
+H_PROJECT4B="$TMP/h-home/h-project4b"
+mkdir -p "$H_PROJECT4B"
+git init -q "$H_PROJECT4B"
+git -C "$H_PROJECT4B" config core.hooksPath .githooks
+mkdir -p "$H_PROJECT4B/.githooks" "$H_PROJECT4B/.git/himmel-payload/packs"
+for hook in commit-msg pre-commit pre-push; do
+    printf '#!/usr/bin/env bash\n%s\nexit 0\n' "$NATIVE_MARKER" > "$H_PROJECT4B/.githooks/$hook"
+    chmod 755 "$H_PROJECT4B/.githooks/$hook"
+done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$H_PROJECT4B/.git/himmel-payload/packs/run.sh"
+out=$(cd "$H_PROJECT4B" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN4:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
+    bash "$H_CHECKOUT/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1) || true
+assert_has "SC6J2 git-directory payload removal reported" "removed native payload: $H_PROJECT4B/.git/himmel-payload" "$out"
+if [ ! -e "$H_PROJECT4B/.git/himmel-payload" ]; then echo "PASS SC6J2 git-directory payload removed"
+else echo "FAIL SC6J2 git-directory payload survived"; FAILED=$((FAILED + 1)); fi
 
 H_BIN5="$TMP/h-home/h-bin5"
 mkdir -p "$H_BIN5"
@@ -1103,6 +1128,49 @@ else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
 
+OBS_TMP=$(mktemp -d "$TMP/obs-inherit.XXXXXX") || { echo "FAIL could not create the observability scratch"; exit 1; }
+OBS_DECOY="$TMP/obs-decoy/observability.json"
+mkdir -p "$OBS_TMP/other-home" "$TMP/obs-decoy"
+printf '{}\n' > "$OBS_DECOY" || { echo "FAIL could not write observability decoy"; exit 1; }
+# shellcheck disable=SC2016  # the child shell expands these itself
+out=$(HIMMEL_OBSERVABILITY_CONFIG="$OBS_DECOY" CLI="$CLI" TMP="$OBS_TMP" bash -c '
+    set -uo pipefail
+    . "$(dirname "$CLI")/tests/testlib-uninstall.sh" >/dev/null || exit 1
+    [ -z "${HIMMEL_OBSERVABILITY_CONFIG+x}" ] || { echo "FAIL inherited observability override still set"; exit 1; }
+    HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/other-home" PATH="$HBIN" \
+        bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1' 2>&1); rc=$?
+assert_rc "uninstall with an inherited observability path completes" 0 "$rc"
+if [ -f "$OBS_DECOY" ]; then
+    echo "PASS a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG is left alone"
+else
+    echo "FAIL a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG was removed"; FAILED=$((FAILED + 1))
+fi
+
+LINK_DIR=$(mktemp -d "$TMP/uninstall-link-outside-real-home.XXXXXX") || { echo "FAIL could not create the link dir"; exit 1; }
+LINK_DIR=$(cd -P -- "$LINK_DIR" && pwd) || exit 1
+CACHE_LINK="$LINK_DIR/himmel-cache"
+ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
+ACCOUNT_BIN="$LINK_DIR/bin"
+mkdir -p "$ACCOUNT_BIN"
+printf '#!/usr/bin/env bash\n[ "$*" = -u ] && echo 4242\n' > "$ACCOUNT_BIN/id"
+cat > "$ACCOUNT_BIN/getent" <<'GETENT'
+#!/usr/bin/env bash
+[ "$*" = "passwd 4242" ] && printf 'fixture:x:4242:4242::%s:/bin/sh\n' "$FIXTURE_HOME"
+GETENT
+chmod +x "$ACCOUNT_BIN/id" "$ACCOUNT_BIN/getent"
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$CACHE_LINK" FIXTURE_HOME="$RH_REAL" PATH="$ACCOUNT_BIN:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "dangling symlink cache path is removed: exits 0" 0 "$rc"
+assert_has "dangling symlink cache path is unlinked and reported" "removed symlink (link only): $CACHE_LINK" "$out"
+assert_not_has "dangling symlink cache path is not reported absent" "absent, skipping: $CACHE_LINK" "$out"
+if [ -L "$CACHE_LINK" ]; then
+    echo "FAIL dangling symlink at the cache path survived uninstall"; FAILED=$((FAILED + 1))
+else
+    echo "PASS dangling symlink at the cache path is gone"
+fi
+rm -rf "$LINK_DIR"
+
 RH_CACHE="$RH_REAL/himmel-cache"
 mkdir -p "$RH_CACHE"
 printf '{"profile":"starter"}\n' > "$RH_CACHE/install-profile.json"
@@ -1159,11 +1227,22 @@ else
     echo "FAIL fence run removed fixture state despite refusing"; FAILED=$((FAILED + 1))
 fi
 
+FENCE_OWN=("$FENCE_HOME/.claude.json" "$FENCE_HOME/.codex/config.toml")
+mkdir -p "$FENCE_HOME/.codex"
+printf '{"mcpServers": {"obsidian-vault":{"command":"uvx","args":["mcp-obsidian"]}}}' >"${FENCE_OWN[0]}"
+printf '[mcp_servers.obsidian-vault]\ncommand = "uvx"\nargs = ["mcp-obsidian"]\n' >"${FENCE_OWN[1]}"
+FENCE_OWN_BEFORE=$(cksum "${FENCE_OWN[@]}")
 out=$(mkdir -p "$FENCE_HOME/cwd" && cd "$FENCE_HOME/cwd" && HOME="$FENCE_HOME" HIMMEL_USER_SETTINGS="$FENCE_HOME/user-settings.json" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     TELEGRAM_CHANNEL_DIR="$FENCE_CHANNEL" BRIDGE_ROOT="$FENCE_BRIDGE" \
     HIMMELCTL_CACHE_DIR="$FENCE_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "HIMMEL_UNINSTALL_REAL_HOME=1 proceeds" 0 "$rc"
+assert_not_has "a wet run prints nothing about the user's own server" "obsidian" "$out"
+if [ "$(cksum "${FENCE_OWN[@]}")" = "$FENCE_OWN_BEFORE" ]; then
+    echo "PASS a wet run leaves the user's own server in ~/.claude.json and ~/.codex byte-identical"
+else
+    echo "FAIL a wet run changed the user's own server in ~/.claude.json or ~/.codex"; FAILED=$((FAILED + 1))
+fi
 if [ -e "$FENCE_CACHE" ]; then
     echo "FAIL cache survived despite HIMMEL_UNINSTALL_REAL_HOME=1"; FAILED=$((FAILED + 1))
 else
@@ -1525,6 +1604,10 @@ assert_has 'U4 first failure is hooks' 'Halted at: [5/8]' "$out"
 cmp -s "$HIMMEL_USER_SETTINGS" "$TMP/u-settings-before"; same=$?
 assert_rc 'U4 settings byte-identical' 0 "$same"
 assert_not_has 'U4 no marketplace removals' 'plugin marketplace remove' "$calls"
+u_run --keep-backups
+printed=$(grep -E '^ +HIMMEL_UNINSTALL_REAL_HOME=1 bash ' <<<"$out")
+assert_rc 'U4kb the halt prints both re-run commands' 2 "$(grep -c . <<<"$printed")"
+assert_rc 'U4kb both re-run commands keep --keep-backups' 2 "$(grep -c -- ' --keep-backups' <<<"$printed")"
 
 u_fixture u4b
 U_CHECKOUT="$U_REPO"

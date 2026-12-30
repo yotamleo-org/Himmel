@@ -1,11 +1,10 @@
-import type { Audit, AuditInput } from "../audit.js";
-import type { Principal } from "../auth.js";
-import { PURPOSE } from "../egress.js";
-import { findOperation, OpError, type Access, type OpDeps } from "./operations.js";
+import type { AuditInput } from "../audit.js";
+import { canWrite, WRITABLE_COLLECTION, type Principal } from "../auth.js";
+import { PURPOSE, WRITE_PURPOSE } from "../egress.js";
+import { findOperation, OpError, type Access } from "./operations.js";
+import { WRITE_OPERATIONS, type WriteDeps } from "./write-ops.js";
 
-export interface DispatchDeps extends OpDeps {
-  audit: Audit;
-}
+export type DispatchDeps = WriteDeps;
 
 export interface DispatchResult {
   status: number;
@@ -14,9 +13,9 @@ export interface DispatchResult {
 
 const SAFE_TOOL = /^[a-z_]{1,32}$/;
 
-export const fail = (status: number, code: string, message: string, issues?: { path: string; message: string }[]): DispatchResult => ({
+export const fail = (status: number, code: string, message: string, issues?: { path: string; message: string }[], extra: Record<string, unknown> = {}): DispatchResult => ({
   status,
-  body: { ok: false, error: { code, message, ...(issues ? { issues } : {}) } },
+  body: { ok: false, error: { code, message, ...(issues ? { issues } : {}), ...extra } },
 });
 
 export async function dispatch(
@@ -27,6 +26,7 @@ export async function dispatch(
   reqId: string,
   signal?: AbortSignal,
 ): Promise<DispatchResult> {
+  const op = findOperation(opName) ?? WRITE_OPERATIONS.find((o) => o.name === opName);
   const entry = (tool: string, access: Partial<Access>, verdict: "allow" | "deny", reason: string | null): AuditInput => ({
     reqId,
     principal: principal.principal,
@@ -35,24 +35,26 @@ export async function dispatch(
     collection: access.collection ?? null,
     corpus: access.corpus ?? null,
     provider: principal.provider,
-    purpose: PURPOSE,
+    purpose: op?.grant === "write" ? WRITE_PURPOSE : PURPOSE,
     path: access.path ?? null,
     tool,
     verdict,
     reason,
   });
-  const denied = async (tool: string, status: number, code: string, message: string, access: Partial<Access>, reason: string, issues?: { path: string; message: string }[]): Promise<DispatchResult> => {
+  const denied = async (tool: string, status: number, code: string, message: string, access: Partial<Access>, reason: string, issues?: { path: string; message: string }[], extra?: Record<string, unknown>): Promise<DispatchResult> => {
     try {
       await deps.audit.write(entry(tool, access, "deny", reason));
     } catch {
       process.stderr.write("luna-mcp: audit write failed for a denied call\n");
     }
-    return fail(status, code, message, issues);
+    return fail(status, code, message, issues, extra);
   };
 
-  const op = findOperation(opName);
   if (!op) return denied(SAFE_TOOL.test(opName) ? opName : "invalid", 404, "unknown_operation", "unknown operation", {}, "unknown-operation");
   if (!principal.roles.includes("reader")) return denied(op.name, 403, "role_required", "the reader role is required", {}, "role-required");
+  if (op.grant === "write" && !canWrite(principal, WRITABLE_COLLECTION)) {
+    return denied(op.name, 403, "write_forbidden", "this key may not write", {}, "write-not-granted");
+  }
   const parsed = op.input.safeParse(rawArgs ?? {});
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
@@ -60,9 +62,9 @@ export async function dispatch(
   }
   let outcome;
   try {
-    outcome = await op.run(deps, principal, parsed.data, signal);
+    outcome = await op.run(deps, principal, parsed.data, signal, reqId);
   } catch (e) {
-    if (e instanceof OpError) return denied(op.name, e.status, e.code, e.message, e.access, e.access.reason ?? e.code);
+    if (e instanceof OpError) return denied(op.name, e.status, e.code, e.message, e.access, e.access.reason ?? e.code, undefined, e.extra);
     process.stderr.write(`luna-mcp: ${op.name} failed: ${e instanceof Error ? e.name : "error"}\n`);
     return denied(op.name, 500, "internal_error", "internal error", {}, "internal");
   }

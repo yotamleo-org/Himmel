@@ -337,9 +337,12 @@ scripts/handover/test-breadcrumb.sh|fixture root, not the repo tree
 scripts/handover/test-queue-lock.sh|fixture root, not the repo tree
 scripts/handover/test-move-renamed-dirs.sh|fixture root, not the repo tree
 scripts/lanes/bench/scorecard/test-agg-burn.sh|fixture root, not the repo tree
+scripts/lib/test-verify-judge-route-t3.sh|fixture root, not the repo tree
+scripts/lib/test-worktree-owner.sh|fixture root, not the repo tree
 scripts/release/test-tarball-vs-clone.sh|fixture root, not the repo tree
 scripts/test-tmp-reap.sh|fixture root, not the repo tree
 scripts/test-uninstall-b.sh|fixture root, not the repo tree
+scripts/usage/test-correct-copies.sh|fixture root, not the repo tree
 scripts/verify/test-live-receipt.sh|fixture root, not the repo tree'
 
 is15_suites() {

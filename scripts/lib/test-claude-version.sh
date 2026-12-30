@@ -45,6 +45,36 @@ rc=0; claude_floor_check "$tmp/exact" || rc=$?; check "floor: exactly the floor 
 rc=0; claude_floor_check "$tmp/cur" || rc=$?; check "floor: 2.1.296 passes" "$rc" "0"
 rc=0; claude_floor_check "$tmp/junk" || rc=$?; check "floor: unreadable version is rc 2, not a refusal" "$rc" "2"
 rc=0; claude_floor_check "$tmp/absent" || rc=$?; check "floor: absent binary is rc 2" "$rc" "2"
+chain_at() { mkstub "$1" "$3"; rc=0; chain_floor_check "$2" "$tmp/$1" || rc=$?; check "chain floor: $3 for $2" "$rc" "$4"; }
+chain_at ca claude "2.1.294 (Claude Code)" 1
+chain_at cb claude "2.1.295 (Claude Code)" 0
+chain_at cc claude "no version" 2
+msg="$(chain_floor_message claude)"
+case "$msg" in *"cannot be read"*"claude --version"*) echo "ok - chain floor names the way out of an unreadable version" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
+case "$(chain_floor_message claude "run the same install command again")" in *"run the same install command again"*) echo "ok - chain floor takes the caller's next step" ;; *) echo "FAIL - chain floor next step (unreadable)"; fails=$((fails+1)) ;; esac
+chain_at cg claude "2.1.294 (Claude Code)" 1
+case "$(chain_floor_message claude "run the same install command again")" in *"--only clis, then run the same install command again."*) echo "ok - too-old text takes the caller's next step" ;; *) echo "FAIL - chain floor next step (old)"; fails=$((fails+1)) ;; esac
+chain_at cd codex "codex-cli 0.172.9" 1
+msg="$(chain_floor_message codex)"
+case "$msg" in *0.172.9*"$CHAIN_MIN_CODEX"*"--only clis"*) echo "ok - chain floor names both versions" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
+chain_at ce codex "codex-cli 0.173.0" 0
+chain_at cf codex "" 2
+rc=0; chain_floor_check claude "$tmp/absent" || rc=$?; check "chain floor: not installed has a code of its own" "$rc" "3"
+gate_at() {
+    mkdir -p "$tmp/$1"
+    mkstub "$1/claude" "$2"
+    rc=0; msg="$(PATH="$tmp/$1:$PATH"; chain_floor_install_gate some-installer.sh "$3" 2>&1)" || rc=$?
+}
+for v in "gate-old:2.1.294 (Claude Code)" "gate-junk:no version"; do
+    gate_at "${v%%:*}" "${v#*:}" 1
+    check "install gate, dry run, ${v#*:}: exit 0" "$rc" "0"
+    case "$msg" in "WARN some-installer.sh: "*"(dry run: continuing)") echo "ok - install gate, dry run, ${v#*:}: warns with the caller's name" ;; *) echo "FAIL - install gate dry-run text (${v#*:}): [$msg]"; fails=$((fails+1)) ;; esac
+    case "$msg" in *ERROR*) echo "FAIL - install gate dry run prints an ERROR line (${v#*:}): [$msg]"; fails=$((fails+1)) ;; *) echo "ok - install gate, dry run, ${v#*:}: no ERROR line" ;; esac
+    gate_at "${v%%:*}" "${v#*:}" 0
+    check "install gate, real run, ${v#*:}: exit 1" "$rc" "1"
+done
+gate_at gate-exact "2.1.295 (Claude Code)" 0
+check "install gate, exactly the floor: exit 0" "$rc" "0"
 msg="$(claude_floor_message 2.1.200)"
 case "$msg" in *2.1.200*"$CLAUDE_MIN_VERSION"*"claude update"*) echo "ok - message names versions and the remedy" ;; *) echo "FAIL - message: [$msg]"; fails=$((fails+1)) ;; esac
 

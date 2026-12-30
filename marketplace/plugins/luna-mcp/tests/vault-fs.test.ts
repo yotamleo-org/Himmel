@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Denied, type DenyKind, type PolicyScope } from "../src/paths.js";
 import { buildSnippet, listDir, loadRoots, parseQmdConfigRoots, readDoc, recentDocs, titleOf } from "../src/vault-fs.js";
-import { buildFixture, PHI, put, scratch, LEAK } from "./helpers.js";
+import { buildFixture, PHI, put, scratch, quickly, LEAK } from "./helpers.js";
 
 const reader: PolicyScope = { vault: true, roles: ["reader"], allowHandoversRead: false };
 const manager: PolicyScope = { vault: true, roles: ["reader", "manager"], allowHandoversRead: false };
@@ -257,6 +257,12 @@ describe("titleOf and buildSnippet", () => {
     assert.equal(titleOf("---\ntitle: Front\n---\nno heading", "a.md"), "Front");
     assert.equal(titleOf("---\ntitle: Front\n---\n# Heading", "a.md"), "Heading");
     assert.equal(titleOf("plain text", "My Note.md"), "My Note");
+    assert.equal(titleOf("#  Closed heading ##  \n", "a.md"), "Closed heading");
+    assert.equal(titleOf("# #\n", "a.md"), "#");
+  });
+
+  it("reads a heading line with a long run of spaces at once", () => {
+    quickly("title", () => assert.equal(titleOf(`# a${" ".repeat(20_000)}x\n`, "a.md").length, 200));
   });
 
   it("builds a bounded snippet around the first matching term with its line number", () => {

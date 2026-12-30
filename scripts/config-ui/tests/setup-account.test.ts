@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { acquireLock } from "../lock";
 import { LOGIN_EXISTS, writeLogin } from "../login";
 import { startServer } from "../server";
-import { stubKeyring } from "./keyring-stub";
+import { stubHostKeyring as stubKeyring } from "./keyring-stub";
 // @ts-ignore plain browser ES module, no types
 import { renderSetup } from "../public/setup.js";
 

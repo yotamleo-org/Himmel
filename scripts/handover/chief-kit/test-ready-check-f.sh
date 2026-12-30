@@ -5,6 +5,8 @@ KP=HIMMEL
 set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
+
+s17_setup() {
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -109,9 +111,15 @@ printf 'SUITE %s = PASS\nSUITE %s = PASS\n' "$S17_A" "$S17_B" > "$S17_VERDICTS"
 S17_RUN_CMD=$(printf '%s' "$S17_FENCE" | sed -e "s#<himmel_dir>#$HERE/../../..#" -e "s#<base>#$S17_BASE#" -e "s#<head>#$S17_H1#g" -e "s#<scratch-path>#$S17_VERDICTS#" -e "s#<headRefName>#feat/${kpl}-100-thing#")
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
+}
 
-if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+    s17_setup
+    return 0
+fi
 
+check_carry() (
+s17_setup
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_H1"
 check "19 T6 every suite ran 0 in CI: exit 0" "$rc" "0"
@@ -258,7 +266,7 @@ printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_
 S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' \
-    'case "$*" in *ready-check-19.*) : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
+    'case "$*" in *ready-check-19.*) trap "" TERM; : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
     'PATH="${PATH#"${0%/*}:"}"; exec rm "$@"' > "$S17_SLOW/rm"
 chmod +x "$S17_SLOW/rm"
 s17_term() {
@@ -282,7 +290,10 @@ s17_term() {
     check "19 $label: and no run dir is left" "0" "$(find "$S17_TMP" -name 'ready-check-run.*' | wc -l | tr -d ' ')"
 }
 s17_term T8c 0
-s17_term T8s 7
+for _ in 1 2 3 4 5; do
+    s17_term T8s 7
+    [ ! -f "$S17_SLOW/held" ] || break
+done
 check "19 T8s control: the seam held the item-19 cleanup" "$([ -f "$S17_SLOW/held" ] && echo yes || echo no)" "yes"
 
 S_KW="$tmp/kill-wrap"; mkdir -p "$S_KW"
@@ -310,6 +321,11 @@ check "T8d: unarmed, the stalled read's own sleep is gone too" "$(kw_sleep_alive
 check "T8d: unarmed, the killed wrapper leaves none of its scratch files" "$(find "$S_KW" -maxdepth 1 -name 'ready-check-*' | wc -l | tr -d ' ')" "0"
 fi
 
+[ "$fails" -eq 0 ]
+)
+
+check_runs() (
+s17_setup
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
 s17_at "$S17_H1"
 contains "19 T9 a suite CI never ran, no row: FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -453,6 +469,10 @@ contains "19 T11t newest cancelled, the next run succeeded: that run is accepted
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_NC_CANC,$S17_NC_RUNS]"; STUB_RUN_CONC="802=cancelled 801=cancelled 800=success"
 s17_at "$S17_H1"
 contains "19 T11u two cancelled runs, then a success: the success is accepted" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 800, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL]"; STUB_RUN_CONC="42975581119=failure"
+# shellcheck disable=SC2329  # called by opt_read
+s17_opt() { s17_at "$S17_H1"; printf '%s\n' "$out"; return "$rc"; }
+opt_read "the CI failure ledger, the head of a failed run" 'actions/runs/42975581119 --jq \.head_sha' same s17_opt
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL,$S17_LIVE_SKIP]"; STUB_RUN_CONC="$S17_LIVE_CONC"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
 contains "19 T11q a stalled run read on the FAILURE row: the verdict names the stalled read" "$(line17 "$out")" "gh api actions/runs/42975581119 timed out after 2s"
@@ -474,12 +494,18 @@ S17_ROLLUP="[$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 555),$(s17_agg COM
 s17_at "$S17_H1"
 check "19 T16 a later label run with no aggregator: exit 0" "$rc" "0"
 contains "19 T16: the go run stands" "$out" "2 from CI run 555"
+[ "$fails" -eq 0 ]
+)
 
+check_carry &
+carry_pid=$!
+status=0
+check_runs || status=1
+wait "$carry_pid" || status=1
 echo "---"
-if [ "$fails" -eq 0 ]; then
+if [ "$status" -eq 0 ]; then
     echo "ALL PASS"
-    exit 0
 else
-    echo "$fails FAILED"
-    exit 1
+    echo "FAILED"
 fi
+exit "$status"
