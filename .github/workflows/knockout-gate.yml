@@ -2,12 +2,13 @@ name: Knockout gate
 
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: knockout-gate-${{ github.event.pull_request.number }}
+  group: knockout-gate-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,5 +45,5 @@ jobs:
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: knockout gate (report mode)
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         run: bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"
