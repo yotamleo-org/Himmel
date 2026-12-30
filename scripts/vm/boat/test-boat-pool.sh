@@ -515,6 +515,12 @@ printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(
 PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
 check "a watcher of an unchanged pool: it still deletes on time" gone bx_fake1
 check "a watcher of an unchanged pool: it deletes without delay" test "$(cat "$CASE/clock")" -le $((T0 + 640))
+new_case watch-fraction
+run -- true
+jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/default/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/default/pool.json"
+pool reap --watch --interval 10
+check "a watcher of a pool with a fractional time: exit 0" rc_is 0
+check "a watcher of a pool with a fractional time: it still deletes" gone bx_fake1
 check "a watcher of an unchanged pool: it does not look every interval" test "$(grep -c x "$CASE/jq.log")" -le 60
 clock "$T0"
 EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true

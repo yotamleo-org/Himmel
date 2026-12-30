@@ -95,10 +95,12 @@ before_expiry() {
     done
 }
 wait_change() {
+    local began="$SECONDS"
     SLEPT=0
     while :; do
         pause "$2"
         SLEPT=$((SLEPT + $2))
+        [ "$SLEPT" -ge $((SECONDS - began)) ] || SLEPT=$((SECONDS - began))
         [ "$SLEPT" -lt "$3" ] || return 0
         pool_text
         [ "$POOL_TEXT" = "$1" ] && holders_alive "$1" || return 0
@@ -1394,7 +1396,7 @@ cmd_reap() {
         ttl=null
         [ "$IDLE_SET" = 0 ] || ttl="$IDLE_TTL"
         next="$(state_read | jq -r --argjson ttl "$ttl" '"\(.sandboxes | length) \([.sandboxes[]
-            | if .busy != null then .busy.until + 1 elif .state == "warm" then .last_used + ($ttl // .idle_ttl) else 0 end] | min // 0)"')" &&
+            | if .busy != null then .busy.until + 1 elif .state == "warm" then .last_used + ($ttl // .idle_ttl) else 0 end] | min // 0 | floor)"')" &&
             [ -n "$next" ] || die 2 "$MALFORMED"
         left="${next% *}"
         if [ "$left" = 0 ]; then rm -f "$POOL/watcher.pid"; exit 0; fi
