@@ -924,8 +924,6 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
   return { hits: [...found], bad };
 }
 
-// A source statement may go on over a line continuation. It is read joined as
-// well, never instead, so nothing the line-by-line scan finds is lost.
 const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^\s\\"']*(?:"[^"\\]*)?))?\\$/;
 const CONTINUES = /(?<!\\)(?:\\\\)*\\$/;
 
