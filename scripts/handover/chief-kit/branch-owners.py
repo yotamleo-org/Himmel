@@ -383,7 +383,7 @@ def survey(repo, base, unread):
             state['detached:' + path] = dirty[path]
 
     if rev_prs:
-        check_contained = {h for h in (info[n][0] for n in info) if h in contained - reverted and h not in open_heads and h != main}
+        check_contained = {h for h in (info[n][0] for n in info) if h in contained - reverted and h != main}
         if check_contained:
             _, _, revoked = source('GitHub', (set(), set(), set()), commit_prs, repo, trunk, check_contained, base + '-shipped.json', undone)
             reverted = reverted | (revoked & check_contained)

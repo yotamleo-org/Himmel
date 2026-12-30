@@ -200,7 +200,7 @@ def candidates(fleet, inbox, last):
                 acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
     handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
-    new_handled = []
+    known = frozenset(handled)
     observed_path = Path(inbox + '.wait.ready-docs')
     observed = json.loads(observed_path.read_text()) if observed_path.exists() else {}
     current = {}
@@ -261,10 +261,8 @@ def candidates(fleet, inbox, last):
         floor = cleanup[-1][0] if cleanup else 0
         if worker.get('t3_kind') == 'ask' and cleanup:
             n, marker = cleanup[-1]
-            entry = f"{label} {marker} {summary['sums'][str(n)]}"
-            if entry not in handled:
-                handled.add(entry)
-                new_handled.append(entry)
+            item = f"{label} {marker} {summary['sums'][str(n)]}"
+            handled.add(item)
         if worker.get('t3_kind') != 'ask' and cleanup and matches[-1][0] == floor:
             n, marker = cleanup[-1]
             digest = summary['sums'][str(n)]
@@ -307,8 +305,8 @@ def candidates(fleet, inbox, last):
             record.pop('cursor', None)
     write_if_changed(observed_path, json.dumps(current))
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
-    if new_handled:
-        merge_handled(handled_path, new_handled)
+    if handled - known:
+        merge_handled(handled_path, sorted(handled - known))
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
     for label, marker, n in events[pivot:] + events[:pivot]:
         output = Path(inbox + '.wait.le-' + label)
