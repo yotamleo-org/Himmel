@@ -3785,6 +3785,9 @@ test('a kept check in its own entry that answers normally is passed on as before
   const allow = loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`);
   assert.deepEqual([allow.status, allow.stdout], [0, `${PEER_ALLOW}\n`], allow.stderr);
   assert.equal(loneKept('block-agent-native-egress.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`).status, 2);
+  for (const other of ['{}', PEER_ALLOW.replace('"allow"', '"ask"')]) {
+    assert.equal(loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${other}'`).status, 2, other);
+  }
 });
 
 test('the deadline of a kept check in its own entry sits under the host timeout of that entry', () => {
