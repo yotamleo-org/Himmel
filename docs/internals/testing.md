@@ -137,9 +137,8 @@ the point.
 **Proving a macOS fix inside its PR: the `ci:macos` label.** A PR that fixes
 macOS code (or whose brief says macOS) gets the label before `READY`; the
 workflow then runs on the PR head when the label is added and on every later
-push, and both its jobs are skipped on a PR without the label (after a push an unlabelled PR
-lists its two `macos-cadence` checks as skipped, which use no macOS runner, so
-the rule that PRs spend no macOS shards stands). A PR run
+push. On an unlabelled PR, GitHub skips the `shell` and `summary` jobs,
+so unlabelled PRs spend no macOS shards. A PR run
 never records breakages and never uploads `macos-breakage-record`: that record
 belongs to main's cadence runs.
 
@@ -605,6 +604,27 @@ The reproduction of the telegram failure mode lives in
 `--dots` and `--test-reporter=dot` are chosen, not an oversight: a noisy
 default reporter buries the PASS/FAIL summary line in per-case output and
 costs extra tail/grep round-trips to recover it.
+
+## Opting in to billed model calls
+
+If your script makes a billed model call, require an explicit opt-in before
+the call. Give every `test-*-live.sh` suite a header too. Use `#` or `//`
+to match the language.
+
+- `# billed-opt-in: --billed|HIMMEL_BILLED_OK` lists the options the script
+  checks. Keep just one if it accepts only one. To run it on demand, pass
+  `--billed` or set `HIMMEL_BILLED_OK=1` for that command. Without opt-in,
+  exit with status 2 or, for a live suite, print `SKIP` and exit with status 0.
+- `# billed-opt-in: arming` applies when the operator opts in by arming a
+  cadence. The file must be a `*-cadence.sh` script or be named by one.
+- `# billed-exempt: <reason>` explains why the file makes no billed call
+  of its own, for example when it only mentions a command in help text.
+- `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
+  uses to bound its calls.
+
+Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
+The lint looks for each declared option or cap in the code. Test the
+refusal path too, so a missing opt-in cannot trigger a billed call.
 
 ## Plugin evals (on-demand, billed)
 
