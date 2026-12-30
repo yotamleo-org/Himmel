@@ -34,6 +34,7 @@ check() {
     fi
 }
 alive() {
+    case "$1" in ''|*[!0-9]*) echo no-pid; return ;; esac
     case "$(ps -p "$1" -o stat= 2>/dev/null)" in ''|Z*) echo gone ;; *) echo alive ;; esac
 }
 settled() {
@@ -80,6 +81,7 @@ CASE=0
 cat > "$T/tree.sh" <<'EOF'
 bash -c 'sleep 600 & echo "$!" > "$1/grandchild"; wait' _ "$1" &
 echo "$!" > "$1/child"
+while [ ! -s "$1/grandchild" ]; do sleep 0.05; done
 echo "$$" > "$1/self"
 wait
 EOF
@@ -106,6 +108,14 @@ cat > "$T/agent.sh" <<EOF
 "$T/bin/codex" "\$1" &
 sleep 600 &
 echo "\$!" > "\$1/child"
+echo "\$\$" > "\$1/self"
+wait
+EOF
+cp "$T/stubborn.sh" "$T/codex-slow.sh"
+mkdir -p "$T/pkg/@openai/codex"
+cp "$T/bin/codex" "$T/pkg/@openai/codex/run"
+cat > "$T/wrapped.sh" <<EOF
+bash --rcfile /dev/null "$T/pkg/@openai/codex/run" "\$1" &
 echo "\$\$" > "\$1/self"
 wait
 EOF
@@ -150,6 +160,18 @@ rows() {
     begin "$T/stubborn.sh" "$W"
     finish "$N"
     check "$box: a script that ignores the polite signal is ended" "$RC $(settled "$(pid_of self)")" "0 gone"
+
+    new_case
+    begin "$T/codex-slow.sh" "$W"
+    finish "$N"
+    check "$box: a test script named after an agent is ended" "$RC $(settled "$(pid_of self)")" "0 gone"
+
+    new_case
+    begin "$T/wrapped.sh" "$W"
+    agent="$(pid_of agent)"
+    STARTED[${#STARTED[@]}]=$agent
+    finish "$N"
+    check "$box: an agent's package behind an option's value lives on" "$(alive "$agent")" alive
 
     new_case
     begin "$T/agent.sh" "$W"
