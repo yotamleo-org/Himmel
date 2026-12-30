@@ -233,10 +233,18 @@ guard_drop_rtk() {
     local s=$1 re start step
     start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else)[[:space:]])'
     start+='[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-    re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$))?"
+    re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$)((--skip-env|--shell(=|[[:blank:]]+)[^[:space:]]+)[[:blank:]]+)*)?"
     while [[ $s == *rtk* && $s =~ $re ]]; do
         case ${BASH_REMATCH[10]} in
-            run) if [[ ${s#*"${BASH_REMATCH[0]}"} == -c* ]]; then step='sh '; else step='sh -c '; fi ;;
+            run) # without -c or --command the words are the program itself
+                case ${s#*"${BASH_REMATCH[0]}"} in
+                    -c*) step='sh ' ;;
+                    --command[=[:blank:]]*)
+                        s=${s/"${BASH_REMATCH[0]}--command="/"${BASH_REMATCH[0]}-c "}
+                        s=${s/"${BASH_REMATCH[0]}--command"/"${BASH_REMATCH[0]}-c"}
+                        step='sh ' ;;
+                    *) step='' ;;
+                esac ;;
             read | smart | json | log) step='cat ' ;;
             *) step='' ;;
         esac

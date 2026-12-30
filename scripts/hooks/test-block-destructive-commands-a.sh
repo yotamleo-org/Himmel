@@ -317,6 +317,10 @@ for w in 'rtk proxy' 'rtk run' 'rtk -v proxy' 'rtk err' 'FOO=1 rtk proxy' 'date 
     assert_rc "13321 $w git reset --hard" 2 "$(run_case "$(j_bash "$w git reset --hard")")"
 done
 assert_rc "13321 rtk run -c rm -rf"      2 "$(run_case "$(j_bash "rtk run -c 'rm -rf /tmp/x'")")"
+for w in '--command' '--command=' '--shell bash -c' '--skip-env -c'; do
+    case $w in *=) c="rtk run $w'rm -rf /tmp/x'" ;; *) c="rtk run $w 'rm -rf /tmp/x'" ;; esac
+    assert_rc "13321 rtk run $w rm -rf" 2 "$(run_case "$(j_bash "$c")")"
+done
 assert_rc "13321 rtk git status"         0 "$(run_case "$(j_bash 'rtk git status')")"
 assert_rc "13321 rtk proxy ls"           0 "$(run_case "$(j_bash 'rtk proxy ls -la')")"
 
