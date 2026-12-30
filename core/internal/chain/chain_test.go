@@ -24,7 +24,7 @@ func script(t *testing.T, name, body string) string {
 
 func bash(t *testing.T) string {
 	t.Helper()
-	b := ResolveBash(os.Getenv("PATH"))
+	b := ResolveBash(os.Getenv("PATH"), "", "")
 	if b == "" {
 		t.Skip("no bash")
 	}
@@ -131,17 +131,38 @@ func TestResolveBash(t *testing.T) {
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := ResolveBash(dir + string(os.PathListSeparator) + "/nonexistent"); got != fake {
+	if got := ResolveBash(dir+string(os.PathListSeparator)+"/nonexistent", "", ""); got != fake {
 		t.Errorf("got %q", got)
 	}
 	if err := os.Chmod(fake, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ResolveBash(dir); got == fake {
+	if got := ResolveBash(dir, "", ""); got == fake {
 		t.Error("a non-executable bash must be skipped")
 	}
-	if got := ResolveBash(""); got != "" && !strings.HasSuffix(got, "/bash") {
+	if got := ResolveBash("", "", ""); got != "" && !strings.HasSuffix(got, "/bash") {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestResolveBashProjectFolderLast(t *testing.T) {
+	root := t.TempDir()
+	project, home := filepath.Join(root, "project"), filepath.Join(root, "home")
+	inside, outside := filepath.Join(project, "bin", "bash"), filepath.Join(root, "tools", "bash")
+	for _, fake := range []string{inside, outside} {
+		if err := os.MkdirAll(filepath.Dir(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Dir(inside) + string(os.PathListSeparator) + filepath.Dir(outside)
+	if got := ResolveBash(path, project, home); got != outside {
+		t.Errorf("got %q", got)
+	}
+	if got := ResolveBash(path, root, home); got != inside {
+		t.Errorf("a project that holds home: got %q", got)
 	}
 }
 
