@@ -392,6 +392,7 @@ rec_line sweep '*' '{"why":"no-agent-task","dead":[]}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3d: an all-clear sweep by the same process -> rc 0" "$rc" "0"
 contains "R3d: count 0" "$out" "live-subagents=0"
+contains "R3d: the record answered" "$out" "live-subagents-source=record"
 start_X
 rec_line sweep '*' '{"why":"no-agent-task","proc":"5000@60000","dead":[]}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
@@ -400,6 +401,7 @@ start_X
 rec_line sweep '*' '{"why":"no-agent-task","proc":"5000@60000","dead":["4000@50000"]}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3f: another process that names X's process dead -> rc 0" "$rc" "0"
+contains "R3f: the record answered" "$out" "live-subagents-source=record"
 start_X
 rec_line open call:toolu_N '{"in":"X"}'
 rec_line sweep 'call:*' '{"why":"turn-ended","held":["subagent"],"dead":[]}'
@@ -408,6 +410,13 @@ contains "R3k: a nested call survives the call sweep while X is open" "$out" "LI
 rec_line close agent:X '{"why":"stopped"}'
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3k: close agent:X closes its nested call too -> rc 0" "$rc" "0"
+contains "R3k: the record answered" "$out" "live-subagents-source=record"
+start_X
+rec_line open call:toolu_N2 '{"in":"X"}'
+rec_line sweep '*' '{"why":"no-agent-task","dead":[]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3k: one all-clear sweep closes X and its nested call together -> rc 0" "$rc" "0"
+contains "R3k: and the record answered" "$out" "live-subagents-source=record"
 
 start_X
 mkdir -m 700 "$POISON"
