@@ -190,7 +190,12 @@ case "$ev" in
     cbody=""
     for script in "${scripts[@]}"; do
       one="$( printf '%s' "$input" | bash "$script" 2>&1 )"
+      rc=$?
       one="${one%$'\r'}"
+      if [ "$ev" = UserPromptSubmit ] && [ "$rc" = 2 ]; then
+        printf '%s\n' "$one" >&2
+        exit 2
+      fi
       [ -n "$one" ] && cbody="${cbody:+$cbody$nl}$one"
     done
     [ -n "$cbody" ] && emit_context "$cbody" "$ev"

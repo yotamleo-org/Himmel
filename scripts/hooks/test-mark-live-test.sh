@@ -47,4 +47,10 @@ rc=0
 HIMMEL_CONFIG_DIR="$TMP/notdir" submit s-ro 'ordinary' 2>/dev/null || rc=$?
 check "an ordinary prompt passes when the record cannot be written" "$rc" "0"
 
+rc=0
+jq -nc --arg p "$line" '{hook_event_name:"UserPromptSubmit", session_id:"s-cx", prompt:$p}' |
+    HIMMEL_CONFIG_DIR="$TMP/notdir" CLAUDE_PROJECT_DIR="$HERE/../.." HIMMEL_CODEX_HOOK_LIFECYCLE=1 \
+        bash "$HERE/../../.codex/codex-hook-adapter.sh" mark-live-test.sh >/dev/null 2>&1 || rc=$?
+check "the Codex adapter passes the prompt refusal on" "$rc" "2"
+
 [ "$fails" = 0 ] || exit 1
