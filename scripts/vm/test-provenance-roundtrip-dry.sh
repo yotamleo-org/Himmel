@@ -273,7 +273,8 @@ if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tm
    && [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-user.install-profile.json >/tmp/rt-work/profile-all-user.json")" -eq 1 ] \
    && grep '^SSH ' "$LOG" | grep 'profile-all-user.json' | grep -qF "$ov" \
    && grep -qF "[overlay] $ov" <<<"$OUT" \
-   && grep '^SSH ' "$LOG" | grep -qF 'bin.js install --from-profile /tmp/rt-work/profile-all-user.json --scope user --without-search' \
+   && grep '^SSH ' "$LOG" | grep -qF 'bin.js install --from-profile /tmp/rt-work/profile-all-user.json --scope user' \
+   && grep '^SSH ' "$LOG" | grep 'bin.js install --from-profile' | grep -qF -- 'profile-all-user.json --scope user --without-search' \
    && ! grep '^SSH ' "$LOG" | grep 'bin.js install' | grep -qE -- '--profile |--yes'; then
     pass "D7d --profile all: guest derives adopter-<scope> + printed overlay, installs --from-profile it"
 else
