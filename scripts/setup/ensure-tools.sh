@@ -48,9 +48,6 @@ _ensure_install_cmd() {
   pkg=$(_ensure_pkg_for "$1")
   case "$(uname -s 2>/dev/null || echo x)" in
     Darwin) echo "brew install $pkg"; return 0 ;;
-    MINGW*|MSYS*|CYGWIN*)
-      if [ "$1" = shfmt ]; then echo "winget install mvdan.shfmt"; else echo "reinstall Git for Windows (it ships timeout)"; fi
-      return 0 ;;
   esac
   if command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y $pkg"
   elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S $pkg"

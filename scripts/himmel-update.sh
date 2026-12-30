@@ -3590,14 +3590,14 @@ _ext_save() {
     mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
     tmp="$f.$$"
     if {
-        [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"
+        { [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"; } &&
         printf '%s\n' "$UPD_EXT_ROWS" | T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && ($1 in set)'
     } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
         UPD_EXT_DIRTY=0
         return 0
     fi
     rm -f "$tmp"
-    echo "    warn: could not write $f; the next run retries every external item." >&2
+    echo "    warn: could not save $f; it is left as it was." >&2
 }
 
 _ext_note() {
@@ -3799,6 +3799,10 @@ EOF
     local due="" spec
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
+        if [ "$(_ext_field "$spec" 4)" = gone ] && [[ "$(_plugin_reg "$installed" "$spec")" == 0\|* ]] \
+            && jq -e --arg k "$spec" '.enabledPlugins[$k] == false' "$settings" >/dev/null 2>&1; then
+            continue
+        fi
         if _plugin_due "$spec" "$installed"; then
             due="$due$spec
 "
@@ -3888,20 +3892,31 @@ EOF
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        if ! jq -e --arg k "$spec" '.enabledPlugins[$k] == true and ((.pluginConfigs // {}) | has($k) | not)' "$settings" >/dev/null 2>&1; then
+        if ! jq -e --arg k "$spec" --argjson here "$here" '.enabledPlugins[$k] == true and ($here == 0 or ((.pluginConfigs // {}) | has($k) | not))' "$settings" >/dev/null 2>&1; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec is turned off or has saved options, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (this turns it on and drops its options)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        if jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$b_ip/.claude-plugin/plugin.json" >/dev/null 2>&1; then
+        local man="$b_ip/.claude-plugin/plugin.json" opts=0 md="$b_ip/.claude-plugin" bare=0
+        if [ -x "$b_ip" ] && [ ! -L "$md" ]; then
+            if [ ! -e "$md" ] || { [ -x "$md" ] && [ ! -e "$man" ] && [ ! -L "$man" ]; }; then bare=1; fi
+        fi
+        if [ "$here" = 1 ] && [ -n "$b_ip" ] && [ "$bare" = 0 ] \
+            && ! opts=$(jq -e 'def n: if . == null then 0 elif type == "object" then length else error("x") end; if type != "object" then false else (.userConfig | n) + ([.channels | if . == null then empty elif type == "array" then .[] else error("x") end | .userConfig | n] | add // 0) end' "$man" 2>/dev/null); then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $man cannot be read, so $spec is not reinstalled"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if [ "$opts" != 0 ]; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec takes options of yours, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (a saved secret is dropped)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi
         echo "    ==> reinstall $spec (the update did not move it to $off)"
-        if ! out=$("$claude_bin" plugin uninstall --keep-data "$spec" </dev/null); then
+        if [ "$here" = 1 ] && ! out=$("$claude_bin" plugin uninstall --keep-data "$spec" </dev/null); then
             printf '%s\n' "$out"
             echo "    ERROR: uninstall of $spec failed; it stays installed at its old version." >&2
             chain_rc=1
@@ -3912,10 +3927,10 @@ EOF
         if ! out=$("$claude_bin" plugin install "$spec" </dev/null) \
             && ! out=$("$claude_bin" plugin install "$spec" </dev/null); then
             printf '%s\n' "$out"
-            echo "    ERROR: $spec was uninstalled but the reinstall failed — run: claude plugin install $spec" >&2
+            echo "    ERROR: the reinstall of $spec failed — run: claude plugin install $spec" >&2
             chain_rc=1
             n_failed=$((n_failed + 1))
-            _ext_set "$spec" "$fpin" gone
+            if [ "$here" = 1 ]; then _ext_set "$spec" "$fpin" gone; else _ext_set "$spec" "$fpin" failed; fi
             continue
         fi
         [ -z "$out" ] || printf '%s\n' "$out" | upd_plugin_out
@@ -5407,7 +5422,7 @@ UPD_TAIL=(
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
     "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
-    "soft|-|run_launcher_step|bypass launcher restart|bypass launcher"
+    "soft|bypass_daemon|update_bypass_daemon apply|bypass daemon restart|bypass launcher" # t13b-ok: names the existing step, starts nothing
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
@@ -5437,10 +5452,6 @@ UPD_TAIL=(
 
 update_station_facts() {
     [ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
-}
-
-run_launcher_step() {
-    step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 }
 
 restart_qmd_after_build() {

@@ -113,6 +113,22 @@ else
     pass "A9 template shipped outside the himmel tree: nothing to compare"
 fi
 
+echo "TEST: A10 check-no-force-push, relative call with CDPATH exported, forced update of main -> refused"
+mkdir -p "$REPO/rel/hooks" "$REPO/rel/guardrails"
+cp "$NOFORCE" "$REPO/rel/hooks/"
+cp "$TEMPLATE_ROOT/scripts/guardrails/lib.sh" "$REPO/rel/guardrails/"
+rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_DIV refs/heads/main $SHA_C3" \
+    | CDPATH=. bash rel/hooks/check-no-force-push.sh 2>&1) || rc=$?
+assert_eq "A10 relative call, CDPATH exported, force-main rc=1" "1" "$rc"
+assert_has "A10 explains" "Force-push to 'main' is not allowed" "$out"
+
+echo "TEST: A11 check-push-target, relative call with CDPATH exported, push to main -> refused"
+cp "$TARGET" "$REPO/rel/hooks/"
+rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_C3 refs/heads/main $SHA_C2" \
+    | CDPATH=. bash rel/hooks/check-push-target.sh 2>&1) || rc=$?
+assert_eq "A11 relative call, CDPATH exported, push to main rc=1" "1" "$rc"
+assert_has "A11 explains" "Direct push to 'main' is not allowed" "$out"
+
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"
@@ -120,15 +136,14 @@ else
     VAULT="$TMP_ROOT/vault"
     REMOTE="$TMP_ROOT/remote.git"
     cp -R "$TEMPLATE_ROOT" "$VAULT"
+    { printf 'repos:\n'; sed -n '/^  - repo: local/,$p' "$TEMPLATE_ROOT/.pre-commit-config.yaml"; } > "$VAULT/.pre-commit-config.yaml"
     setup_out=$( cd "$VAULT" && bash scripts/setup.sh 2>&1 ); setup_rc=$?
     assert_eq "B setup.sh rc=0" "0" "$setup_rc"
     [ "$setup_rc" -eq 0 ] || echo "$setup_out" | tail -20
-    { printf 'repos:\n'; sed -n '/^  - repo: local/,$p' "$TEMPLATE_ROOT/.pre-commit-config.yaml"; } > "$VAULT/.pre-commit-config.yaml"
-    git -C "$VAULT" add .pre-commit-config.yaml
     git init -q --bare "$REMOTE"
     git -C "$VAULT" remote add origin "$REMOTE"
     rhead() { git --git-dir="$REMOTE" rev-parse --verify --quiet "refs/heads/$1" 2>/dev/null || echo none; }
-    push() { git -C "$VAULT" push "$@" 2>&1; }
+    push() { CDPATH=. git -C "$VAULT" push "$@" 2>&1; }
 
     if [ -f "$VAULT/.single-writer" ]; then pass "B vault has the .single-writer marker"; else fail "B vault has the .single-writer marker"; fi
     rc=0; out=$(push origin main) || rc=$?
