@@ -12,14 +12,14 @@ crontab_write() {
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if [ "$ticks" -ge $((limit * 10)) ]; then
-            kill "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null || true
             ticks=0
             while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 10 ]; do
                 sleep 0.1
                 ticks=$((ticks + 1))
             done
-            kill -9 "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
+            kill -9 "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
             echo "ERR crontab write: no answer within ${limit}s, stopped (on macOS this is a permission question nobody answered)" >&2
             return 124
         fi
