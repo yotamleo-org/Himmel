@@ -959,8 +959,12 @@ probes() {
 }
 
 wait_minute() {
-    local tries=0
-    while [ "$(jq -s --argjson now "$BOAT_NOW" '[.[] | select($now - (.send_at + .timeout) < 60)] | length' "$BOAT_STATE/starts.jsonl")" -gt "$1" ]; do
+    local tries=0 pool used
+    while :; do
+        pool="$(boat_pool_starts)" || { log "cannot read pool starts"; return 4; }
+        used="$(jq -s --argjson now "$BOAT_NOW" --argjson pool "$pool" \
+            '[.[] | .send_at + .timeout] + $pool | map(select($now - . < 60)) | length' "$BOAT_STATE/starts.jsonl")" || return 4
+        [ "$used" -gt "$1" ] || return 0
         tries=$((tries + 1))
         [ "$tries" -le 13 ] || { log "the minute window did not clear"; return 4; }
         wait_for 10
