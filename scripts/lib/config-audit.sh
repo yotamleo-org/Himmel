@@ -532,6 +532,20 @@ const keepEnv = (live, snap) => {
   const S = snap[".env"];
   return !S || !S.present || sameEnv(live[".env"], S) ? live : Object.assign({}, live, { ".env": S });
 };
+// The known set beside a loss: every other change counts as known, the lost keys stay owed.
+function knownBeside(live, snap, ps) {
+  const out = { ...keepEnv(live, snap) };
+  for (const p of ps) {
+    const was = snap[p.file], is = live[p.file];
+    if (p.kind !== "lost keys") { out[p.file] = was; continue; }
+    const from = p.renames.map((r) => r[0]), to = p.renames.map((r) => r[1]), owed = [...p.lost, ...from];
+    const digests = { ...is.digests };
+    for (const k of to) delete digests[k];
+    for (const k of owed) if (was.digests && k in was.digests) digests[k] = was.digests[k];
+    out[p.file] = { ...is, keys: [...is.keys.filter((k) => !to.includes(k)), ...owed], digests };
+  }
+  return out;
+}
 const renamed = (p) => p.renames.map((r) => r[0] + " to " + r[1]).join(", ");
 // The newest backup whose copy of the file is present and holds every lost key.
 function goodBackup(p) {
@@ -761,6 +775,8 @@ function observed(snap, live) {
   const rows = Object.entries(live).map(([n, is]) => {
     const file = path.resolve(is.path), was = snap && snap[n] && path.resolve(snap[n].path) === file ? snap[n] : null;
     const d = was && was.digests ? diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))) : diff();
+    const owed = oldLosses.filter((p) => p.file === n).flatMap((p) => p.lost);
+    d.keys_removed = d.keys_removed.filter((k) => !owed.includes(k));
     return Object.assign({ path: file, file: n, sha: is.sha256, seen: was ? was.sha256 : null, loss: lost.has(file) }, eventNames(n, d));
   });
   for (const p of losses) if (!rows.some((r) => r.path === path.resolve(p.path))) rows.push({ path: path.resolve(p.path), file: p.file, sha: null, loss: true });
@@ -771,7 +787,7 @@ const mark = (file, text) => { try { mkdir(STATE); fs.writeFileSync(file, text +
 const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was about to be changed by a himmel writer, and that change never arrived"
   : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
   + ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
-let lossTold = false;
+let lossTold = false, oldLosses = [];
 function recordDrift(live, snap) {
   const first = observed(snap, live);
   let r = stateDb("compare", { files: first });
@@ -833,9 +849,10 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   const fp = sha(Buffer.from(JSON.stringify(ps)));
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
-  if (was === fp) return [];
+  if (was === fp) { oldLosses = ps; saveWatch(knownBeside(live, snap, ps)); return []; }
   pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
+  saveWatch(knownBeside(live, snap, ps));
   lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   pass.alerts = 1;

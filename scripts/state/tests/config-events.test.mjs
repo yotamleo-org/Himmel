@@ -746,6 +746,33 @@ test('CE34 a retired key removed by hand from a recorded file is still a change,
   assert.equal(s.alerts().length, 1);
 });
 
+test('CE35 beside a key that stays lost, each later change is told once and by its own name', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
+  ok(s.ca('watch'));
+  const told = () => s.alerts().length, policy = (key) => {
+    const doc = JSON.parse(fs.readFileSync(s.json, 'utf8'));
+    doc.policy = { ...doc.policy, [key]: '1' };
+    fs.writeFileSync(s.json, JSON.stringify(doc));
+    for (let i = 0; i < 2; i++) ok(s.ca('watch'));
+    return s.alerts().at(-1);
+  };
+  const before = told();
+  assert.match(policy('HIMMEL_FLEET_CAP'), /added: policy\.HIMMEL_FLEET_CAP\)/);
+  const next = policy('ARMAUTOMERGE');
+  assert.match(next, /added: policy\.ARMAUTOMERGE\)/);
+  assert.doesNotMatch(next, /HIMMEL_FLEET_CAP/);
+  fs.appendFileSync(s.conf, 'USER_SLUG=me\n');
+  for (let i = 0; i < 2; i++) ok(s.ca('watch'));
+  assert.match(s.alerts().at(-1), /himmel\.conf changed.*\(added: USER_SLUG\)/);
+  assert.doesNotMatch(s.alerts().at(-1), /HANDOVER_DIR/);
+  assert.equal(told(), before + 3);
+  assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
+});
+
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');
