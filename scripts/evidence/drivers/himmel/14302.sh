@@ -3,6 +3,7 @@
 # verify: feature
 # mutate: scripts/himmel-doctor.sh::emit WARN C45-qmd-refresh
 # not-shown: the schedule on a real computer and the first refresh it runs (https://github.com/yotamleo-org/Himmel)
+# feature: luna
 # not-shown: arming and disarming over a commented-out line, which scripts/luna/test-qmd-cadence.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
