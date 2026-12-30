@@ -1,7 +1,8 @@
 // Cutover appends line events directly. Later moves use `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
-import { showOrder, switchOrder } from './chief-order.mjs';
+import { pointerThere, showOrder, switchOrder } from './chief-order.mjs';
 import { StateDbError } from './db.mjs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -10,13 +11,18 @@ const CLI = path.join(HERE, 'himmel-state.mjs');
 const PRIORITY = path.join(HERE, '../handover/chief-kit/priority.sh');
 const PLACES = ['front', 'behind', 'parked'];
 const USAGE = [
-  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>] [--runs <now | waits for ...>]',
-  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>] [--owner <who>] [--runs <now | waits for ...>]',
-  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
-  '       node scripts/state/lines.mjs show | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
+  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <who> --why <words> [--tickets K,K] [--owner <thread>] [--back <line id>] [--state <sentence>] [--runs <wait>]',
+  '       node scripts/state/lines.mjs state <line id> <sentence> --by <who> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
+  '       <thread> is a UUID, an mcp: id or a thread: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
+  '       node scripts/state/lines.mjs log | at <time> | import-lines --by <who> --owner <who>',
+  '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <who> --owner <default> | rollback <work-dir> --by <who>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
 const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role'];
+
+const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:mcp|thread):[A-Za-z0-9._:%-]+)`;
+const OWNER = new RegExp(`^${THREAD}$`);
+const WAIT = new RegExp(`^(?:now|merged:[A-Z][A-Z0-9]*-[0-9]+|ended:${THREAD}|word:\\S+)$`);
 
 class Stop extends Error {
   constructor(message, code = 2) { super(message); this.code = code; }
@@ -63,13 +69,20 @@ export function orderAt(log, time) {
   return [...lines.values()];
 }
 
-const lineFields = (opts) => Object.fromEntries(['branch', 'owner', 'runs'].filter((key) => opts[key]).map((key) => [key, opts[key]]));
+function lineFields(opts) {
+  if (opts.owner && !OWNER.test(opts.owner)) throw new Stop(`--owner is a thread id, never a role: ${opts.owner}`);
+  if (opts.runs && !WAIT.test(opts.runs)) throw new Stop(`--runs is now, merged:KEY, ended:<thread> or word:<who>: ${opts.runs}`);
+  return Object.fromEntries(['branch', 'owner', 'runs'].filter((key) => opts[key]).map((key) => [key, opts[key]]));
+}
 
 function shift({ opts, words }) {
   const [target] = words;
   if (words.length !== 1 || !opts.place || !opts.by || !opts.why) usage();
   const id = /^l-[0-9]+$/.test(target) ? target : undefined;
   if (!id && !opts.owner) usage();
+  if ((opts.place === 'behind' || opts.place === 'parked') && (!opts.runs || opts.runs === 'now')) {
+    throw new Stop('a line behind or parked names what it waits for: --runs merged:KEY, ended:<thread> or word:<who>');
+  }
   const data = { place: opts.place, why: opts.why, ...(id ? {} : { what: target }), ...lineFields(opts) };
   if (opts.tickets) data.tickets = opts.tickets;
   if (opts.state) data.sentence = opts.state;
@@ -98,6 +111,11 @@ function importLines({ opts }) {
 
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
+  if (verb === 'dispatch') {
+    if (rest.length) usage();
+    console.log(JSON.stringify(pointerThere(process.env) ? showOrder({ onlySwitched: true }) : null));
+    return;
+  }
   if (verb === 'show' || verb === 'cutover' || verb === 'rollback') {
     if (verb === 'show') {
       if (rest.length) usage();
@@ -128,7 +146,7 @@ export function main(argv) {
   console.log(orderText(current()));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (!(e instanceof Stop || e instanceof StateDbError)) throw e;
     console.error(e.message);

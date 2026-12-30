@@ -30,7 +30,10 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
 
 Read-only and advisory: always exits 0 unless the command line itself is bad
 (exit 2) or --health found an alarm (exit 1). Never touches a worktree, never
-deletes a branch.
+deletes a branch. A patch-id match with a commit on the base is only named as
+a probable landing (class STALE); it never yields a drop command. A drop command
+is printed only for a merged PR or when merging the branch would change nothing
+on the base.
 EOF
 }
 
@@ -98,8 +101,33 @@ GIT_INDEX_FILE="$idx" git read-tree "$BASE" >/dev/null 2>&1 || true
 reverse_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check -R - >/dev/null 2>&1
 }
+content_on_main() {
+    local merged
+    merged="$(git merge-tree --write-tree "$BASE" "$1" 2>/dev/null)" || return 1
+    [ -n "$merged" ] && [ "$merged" = "$(git rev-parse "$BASE^{tree}" 2>/dev/null)" ]
+}
 forward_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check - >/dev/null 2>&1
+}
+
+patch_id_landed() {
+    local branch="$1" mb f branch_pid match_sha=""
+    local -a files=()
+    PATCH_ID_EVIDENCE=""
+    mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || return 1
+    while IFS= read -r -d '' f; do
+        [ -n "$f" ] && files+=("$f")
+    done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
+    [ "${#files[@]}" -gt 0 ] || return 1
+
+    local main_pids="$work_dir/main_pids"
+    : > "$main_pids"
+    git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
+
+    branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
+    [ -n "$branch_pid" ] && match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
+    if [ -n "$match_sha" ]; then PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE; probably landed there, compare before dropping"; return 0; fi
+    return 1
 }
 
 WT_PATHS=(); WT_BRANCHES=()
@@ -324,7 +352,7 @@ while IFS= read -r branch; do
             cause="$(diff_failure_cause "$branch" "$delta_rc")"
             evidence="$cause; could not compute a delta"
             printf 'SWEEP-ERROR %s %s\n' "$branch" "$cause" >> "$health_file"
-        elif [ -z "$delta" ] || reverse_applies "$delta"; then
+        elif { [ -z "$delta" ] || reverse_applies "$delta"; } && content_on_main "$tip"; then
             class="LANDED-ELSEWHERE"
             evidence="content already on main"
         elif forward_applies "$delta"; then
@@ -344,13 +372,14 @@ while IFS= read -r branch; do
                     evidence="partial: $key on main as $key_sha but no [$key] commit there touches $missing_files"
                     [ "$age_hours" -gt "$AGE_THRESHOLD" ] && aged=1
                 else
-                    class="LANDED-ELSEWHERE"
-                    evidence="$key landed on main as $key_sha; delta no longer applies"
+                    class="STALE"
+                    evidence="$key is on main as $key_sha, but this branch's content is not shown to be on main; look first"
                 fi
             else
                 class="STALE"
                 evidence="delta conflicts with main; no ${key:-ticket} commit on main"
             fi
+            if patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
     fi
 

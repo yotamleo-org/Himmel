@@ -1,0 +1,7 @@
+[Unit]
+Description=luna-land failed: tell the operator
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/himmel/luna-mcp.env
+ExecStart=/usr/bin/bash %h/.local/share/himmel/luna-mcp/scripts/land-failed.sh

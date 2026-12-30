@@ -9,6 +9,7 @@ import { main, readJira, readPRBatch, runCLI } from '../collect.mjs';
 import { readRecords } from '../lib/ledger.mjs';
 import { fold, inFlight } from '../lib/fold.mjs';
 import { renderDock } from '../lib/dock.mjs';
+import { createBudget } from '../lib/runtime.mjs';
 import { main as dock } from '../dock.mjs';
 import { DEFAULT_JOB_TIMEOUT_MS } from '../../hooks/stop-queue.mjs';
 
@@ -275,6 +276,19 @@ test('normal collector outer deadline stays below the actual Stop queue timeout'
   const ms = Number(readFileSync(recorded, 'utf8').replace(/s$/, '')) * 1000;
   assert.ok(ms < DEFAULT_JOB_TIMEOUT_MS, `${ms}ms collector outer exceeds ${DEFAULT_JOB_TIMEOUT_MS}ms queue budget`);
   assert.equal(ms, 90000);
+});
+
+test('a grandchild that outlives the kill cannot hold a read past the outer deadline', () => {
+  const bin = join(makeTmpDir('waw-grandchild-'), 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'timeout'), '#!/bin/sh\n[ "$1" = --version ] && exit 0\nshift 3\n"$@" & pid=$!\nsleep 1\nkill -KILL "$pid"\nexit 137\n', { mode: 0o755 });
+  const saved = process.env.PATH, began = Date.now();
+  try {
+    process.env.PATH = `${bin}:/usr/bin:/bin`;
+    const budget = createBudget({ deadlineAt: began + 1000, outerDeadlineAt: began + 1600 });
+    assert.throws(() => budget.run('/bin/sh', ['-c', 'sleep 5; :'], { encoding: 'utf8' }));
+  } finally { process.env.PATH = saved; }
+  assert.ok(Date.now() - began < 1600, `read returned after ${Date.now() - began}ms`);
 });
 
 for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a hung later source before outer ${deadlineMs}ms`, () => {
