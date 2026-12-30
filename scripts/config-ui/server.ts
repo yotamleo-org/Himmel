@@ -236,6 +236,7 @@ function sameToken(a: string | null, b: string): boolean {
 }
 
 export const loginPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-login");
+export const sessionsPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-sessions");
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
@@ -317,7 +318,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
-  const auth = createAuth(loginPath(env), now, env);
+  const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
   const table = buildTable({ root, cadenceRoot: env.HIMMEL_REPORT_CADENCE_ROOT ?? root, himmelctl, ...loadRegistries(root) });
@@ -568,8 +569,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
     if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
     if (path === "/api/logout") {
-      auth.logout(req.headers.get("cookie"));
-      const r = json({ ok: true });
+      const ended = auth.logout(req.headers.get("cookie"));
+      const r = ended ? json({ ok: true }) : json({ error: "you are logged out here, but a restart may accept the old session: ~/.himmel/state/ui-sessions can be neither written nor removed" }, 500);
       r.headers.set("set-cookie", clearedCookie());
       return r;
     }
@@ -850,7 +851,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const from = req.headers.get("origin");
       if (from !== null && from !== origin) return new Response("bad origin", { status: 403 });
       bump();
-      return new Response(JSON.stringify({ token }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+      return new Response(JSON.stringify({ token: newToken() }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;

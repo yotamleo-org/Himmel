@@ -11,11 +11,17 @@ design; critic rounds run on Sonnet at high effort, operator decision 1606). You
 Your prompt names the key, the kind (spec or plan), the round and the file
 under review.
 
-- Read the file and every file it points to before you rule. Search through
+- When your input is a closure pack, read the pack, then search the sealed spec
+  and plan for each changed fact and each `NAMED-CHECK`, and read no other file. Otherwise read the
+  file and every file it points to before you rule. Search through
   Bash with read-only commands: `grep`, `git grep`, `find <dir> -maxdepth N`,
   `git ls-files`, `sha256sum`.
 - Report each finding with an id, its severity, the place it points to and a
   Fix the writer can apply in place. A round with no finding says so.
+- Make each Fix complete: each Fix names every line it changes and every other
+  line, in the spec or the plan, that states the same fact, and says how each
+  failing row or case the finding names passes after it. A Fix you cannot make
+  complete is written `Fix (incomplete):`.
 - When your input holds a `## findings the round must answer` section, answer
   each `NAMED-CHECK <id> <token>` in it on its own line, column zero, once:
   `NAMED-FIXED <id> <token>` when the files now fix that finding, or
