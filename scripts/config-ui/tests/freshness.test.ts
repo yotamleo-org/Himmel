@@ -226,7 +226,7 @@ test("POST /api/rebuild-stale refuses no token, a non-JSON body and a checkout w
 
 test("the result is recorded by the updater's side, so it survives a restart of the server", async () => {
   const f = fixture();
-  const path = stubBin(f, "systemd-run", 'while [ "$1" != -- ]; do shift; done; shift; "$@" </dev/null >/dev/null 2>&1 & exit 0');
+  const path = stubBin(f, "systemd-run", 'while [ "$1" != -- ]; do shift; done; shift; "$@" </dev/null 2>/dev/null & exit 0');
   script(join(f.root, "scripts/himmel-update.sh"), "sleep 0.3; exit 3");
   const s = boot(f, { noIdle: true, path });
   try {
@@ -239,7 +239,7 @@ test("the result is recorded by the updater's side, so it survives a restart of 
 test("a scope that cannot start is an error, not a started rebuild", async () => {
   const f = fixture();
   script(join(f.root, "scripts/himmel-update.sh"), "true");
-  const s = boot(f, { noIdle: true, path: stubBin(f, "systemd-run", "exit 1") });
+  const s = boot(f, { noIdle: true, path: stubBin(f, "systemd-run", 'for a; do last=$a; done; [ "$last" = true ]') });
   try {
     expect((await s.post("/api/rebuild-stale")).status).toBe(500);
     expect(audit(f)).toEqual([]);
