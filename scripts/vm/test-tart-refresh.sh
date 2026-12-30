@@ -28,6 +28,7 @@ case $1 in
     stop) echo stopped >"$s/$2/state" ;;
     rename)
         [ "$2" != "${FAKE_RENAME_FAILS:-}" ] || exit 1
+        [ "$2" != "${FAKE_RENAME_KILLS:-}" ] || { kill -TERM "$PPID"; exit 1; }
         mv "$s/$2" "$s/$3" ;;
     delete) rm -rf "${s:?}/$2" ;;
 esac
@@ -41,10 +42,13 @@ s=$TART_STORE/$n
 case "$*" in
     *"softwareupdate --list"*)
         [ -z "${FAKE_LIST_FAILS:-}" ] || exit 1
-        [ -z "${FAKE_UPDATE:-}" ] || printf '* Label: %s\n' "$FAKE_UPDATE" ;;
+        [ -z "${FAKE_UPDATE:-}" ] || printf '* Label: %s\n' "$FAKE_UPDATE"
+        [ -z "${FAKE_OLDER:-}" ] || printf '* Label: %s\n' "$FAKE_OLDER" ;;
     *"softwareupdate --install"*)
         cat >/dev/null
-        v=${FAKE_UPDATE%-*}
+        [ -z "${FAKE_INSTALL_FAILS:-}" ] || exit 1
+        v=${*#*--install \'}
+        v=${v%%-*}
         echo "${v##* }" >"$s/version" ;;
     *sw_vers*) cat "$s/version" ;;
     *shutdown*) echo stopped >"$s/state" ;;
@@ -94,6 +98,18 @@ run listfail FAKE_UPDATE="$update" FAKE_LIST_FAILS=1
 run rename FAKE_UPDATE="$update" FAKE_RENAME_FAILS=gold--refresh-new
 [ "$rc" != 0 ] && [ "$(gold)" = 26.6 ] && [ "$(left)" = "gold gold--refresh-new " ] &&
     ok "a failed swap puts the old image back" || bad "rename: rc=$rc left=$(left) $out"
+
+run newest FAKE_UPDATE="$update" FAKE_OLDER="macOS Tahoe 26.7-25G00"
+[ "$rc" = 0 ] && [ "$(gold)" = 26.7.5 ] &&
+    ok "the newest of several updates is installed" || bad "newest: rc=$rc $out"
+
+run install FAKE_UPDATE="macOS Tahoe 26.6-25G99" FAKE_INSTALL_FAILS=1
+[ "$rc" != 0 ] && grep -q 'macOS update failed' <<<"$out" && [ "$(left)" = "gold gold--refresh-new " ] &&
+    ok "a failed install stops, also when the version would not change" || bad "install: rc=$rc left=$(left) $out"
+
+run killed FAKE_UPDATE="$update" FAKE_RENAME_KILLS=gold--refresh-new
+[ "$rc" != 0 ] && [ "$(gold)" = 26.6 ] && [ "$(left)" = "gold gold--refresh-new " ] &&
+    ok "a run that dies between the renames restores the name" || bad "killed: rc=$rc left=$(left) $out"
 
 mkdir -p "$tmp/leftover/store/gold--refresh-new"
 run leftover

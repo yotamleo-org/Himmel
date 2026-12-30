@@ -32,9 +32,17 @@ state() { tart get "$1" --format json | grep -Eo '"State"[[:space:]]*:[[:space:]
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || die "cannot load prim.sh"
 logs=$(tmpdir) || die "no log folder"
-started=""
-stop_started() { [ -z "$started" ] || tart stop "$started" >/dev/null 2>&1 || true; }
-trap stop_started EXIT
+started="" aside=""
+on_exit() {
+    local names
+    [ -z "$started" ] || tart stop "$started" >/dev/null 2>&1 || true
+    [ -n "$aside" ] || return 0
+    names=$(tart list --source local --quiet) || names=""
+    ! grep -Fxq -- "$image" <<<"$names" || return 0
+    if tart rename "$old" "$image"; then say "$image has its old content again; the updated copy is $new"
+    else say "the old image is $old and the new one is $new; rename one to $image by hand"; fi
+}
+trap on_exit EXIT
 
 guest() {
     local ip=$1
@@ -73,15 +81,21 @@ before=$(version "$ip") || die "cannot read the version of $new"
 say "$image before: macOS $before"
 
 listing=$(guest "$ip" softwareupdate --list </dev/null 2>/dev/null) || die "cannot list the updates in $new; $image is unchanged"
-label=$(sed -n "s/.*Label: \(macOS [A-Za-z ]*${before%%.*}\.[0-9.]*-[A-Za-z0-9]*\) *\$/\1/p" <<<"$listing" | tail -n 1)
+label=$(sed -n "s/.*Label: \(macOS [A-Za-z ]*\(${before%%.*}\.[0-9.]*\)-[A-Za-z0-9]*\) *\$/\2 \1/p" <<<"$listing" | sort -V | tail -n 1)
+label=${label#* }
 expected=$before
 [ -n "$label" ] || say "no newer macOS ${before%%.*} is listed"
 if [ -n "$label" ]; then
     expected=${label%-*}
     expected=${expected##* }
     say "installing $label"
-    printf '%s\n' "$password" | guest "$ip" "sudo -n softwareupdate --install '$label' --restart --agree-to-license --user '$user' --stdinpass" ||
-        say "the update command ended with the connection; waiting for the guest"
+    installed=0
+    printf '%s\n' "$password" | guest "$ip" "sudo -n softwareupdate --install '$label' --restart --agree-to-license --user '$user' --stdinpass" || installed=$?
+    case $installed in
+        0) ;;
+        255) say "the update command ended with the connection; waiting for the guest" ;;
+        *) die "the macOS update failed in $new (exit $installed); $image is unchanged" ;;
+    esac
     end=$((SECONDS + update_wait))
     while :; do
         ip=$(tart ip "$new" 2>/dev/null) || ip=""
@@ -107,10 +121,9 @@ tart delete "$probe" || die "cannot delete $probe"
     die "the booted clone reports macOS '${after:-nothing}', expected $expected; $image is unchanged, the copy is $new"
 say "booted clone reports macOS $after"
 
+aside=1
 tart rename "$image" "$old" || die "cannot set $image aside; the copy is $new"
-if ! tart rename "$new" "$image"; then
-    tart rename "$old" "$image" || die "the old image is $old and the new one is $new; rename one to $image by hand"
-    die "cannot put $new in place; $image is unchanged"
-fi
+tart rename "$new" "$image" || die "cannot put $new in place"
+aside=""
 tart delete "$old" || die "$image is refreshed; delete $old by hand"
 say "$image refreshed: macOS $before -> $after"
