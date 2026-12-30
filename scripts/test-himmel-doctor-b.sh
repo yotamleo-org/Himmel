@@ -2855,7 +2855,7 @@ row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run
 printf '%s\n' "$row" > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
-printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c152.sh}" > "$t/tab"
+printf '%s\n' "$row" | sed 's#scripts/tmp-reap\.sh#scripts/gone-c152.sh#g' > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
 spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
