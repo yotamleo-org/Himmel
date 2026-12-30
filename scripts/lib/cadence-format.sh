@@ -4,12 +4,12 @@
 #
 
 # shellcheck disable=SC2034  # consumed by sourcing scripts (pipeline-cadence/doctor/update)
-CADENCE_RUNNER_FORMAT_VERSION=35
+CADENCE_RUNNER_FORMAT_VERSION=36
 
 CADENCE_FORMAT_MARKER="himmel-cadence-runner-format:"
 
 # shellcheck disable=SC2034  # consumed by cadence_runner_stamp callers/tests
-CADENCE_RUNNER_BASENAMES="pipeline-harvest pipeline-synthesize pipeline-health graphmap-luna graphmap-himmel qmd-reindex drift-fix fork-resync graphify-update-ggs upstream-watch graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna doctor-cadence rollup-cadence steering-cull-cadence clip-relevance-cadence"
+CADENCE_RUNNER_BASENAMES="pipeline-harvest pipeline-synthesize pipeline-health qmd-reindex drift-fix fork-resync graphify-update-ggs upstream-watch doctor-cadence rollup-cadence steering-cull-cadence clip-relevance-cadence"
 
 # shellcheck disable=SC2016  # single-quoted $log/$_rc are emitted literally for the runner's own /bin/sh
 cadence_posix_worker_start() {

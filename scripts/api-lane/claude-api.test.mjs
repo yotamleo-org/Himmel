@@ -413,6 +413,25 @@ test('a call-failed alert with no chief inbox still pages the operator', () => {
   assert.equal(existsSync(join(root, 'consoles', 'gone-chief.md')), false, 'a missing chief inbox was created');
 });
 
+test('a live T3 chief takes a call failure before an armed inbox or the operator', () => {
+  for (const [t3Rc, output, paged] of [[0, BUDGET_CAP, 0], [1, BUDGET_CAP, 1], [0, CREDIT_LOW, 1]]) {
+    const f = fixture();
+    const root = chiefBridge(f, ['test-chief']);
+    const bin = join(f.dir, 'bin');
+    const bun = join(bin, 'bun');
+    const log = join(f.dir, 't3.log');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(root, 'consoles', 'live-chief.json'), '{}');
+    writeFileSync(bun, '#!/bin/bash\n[ "$3" = alert ] || exit 2\n[ -z "$ANTHROPIC_API_KEY" ] || exit 1\ncat > "$T3_LOG"\nexit "$T3_RC"\n', { mode: 0o700 });
+    f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', PATH: `${bin}:${f.env.PATH}`,
+      T3_SEND_BIN: bun, T3_RC: String(t3Rc), T3_LOG: log, STUB_OUT: output, STUB_RC: '1' });
+    if (output === CREDIT_LOW) assert.equal(existsSync(log), false);
+    else assert.match(readFileSync(log, 'utf8'), /^\[api-lane call-failed\]/);
+    assert.equal(alerts(f).length, paged);
+    assert.equal(inboxText(root, 'test-chief'), '');
+  }
+});
+
 test('an operator-actionable failure (credit gone, key rejected) pages the operator even with a chief inbox', () => {
   for (const out of [CREDIT_LOW, JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' })]) {
     const f = fixture();

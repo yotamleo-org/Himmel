@@ -6,7 +6,7 @@
       "class": "escalate",
       "group": "needs-you",
       "sender": "scripts/lib/merge-block-alert.sh",
-      "pin": "@${short}: ${rule}\" merge-blocked",
+      "pin": "_mba_send \"$chat\" \"$text\" merge-blocked",
       "sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants"
     },
     {
@@ -518,56 +518,6 @@
       "kind": "cadence:himmel-update",
       "class": "monitor",
       "sender": "scripts/himmel-update-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-semantic-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",

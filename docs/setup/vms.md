@@ -62,9 +62,6 @@ are in the header comment of its script.
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
   alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
   Restore `suite-ready-v4` and power off after.
-- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
-  graph choices from install to uninstall against a loopback stub API: no real key,
-  no paid call.
 - **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
   himmel into scratch git projects and checks each adopted feature from the
   project, not from the clone. `gh` is a stub, so a live authenticated verdict is
@@ -353,11 +350,11 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
-them the install exits 1 before any crontab line exists. With
+tool, and scheduling the qmd cadence needs `qmd` on `PATH`; without
+it the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
-requires a `# HIMMEL-Pipeline`, `# HIMMEL-Qmd` and `# HIMMEL-GraphMap` line
+requires a `# HIMMEL-Pipeline` and a `# HIMMEL-Qmd` line
 there. A missing line fails that check, and the run cannot go green, but the
 FAIL is in neither RED direction: it means the harness cannot observe the
 cadence removal, not that the uninstall is wrong. A failed install ends the

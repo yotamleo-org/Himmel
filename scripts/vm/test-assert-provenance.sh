@@ -335,8 +335,8 @@ run_assert all 0
 has "all: no cadence line armed at B is a precondition failure" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B '
 printf '5 * * * * /x/pipeline.sh # HIMMEL-Pipeline-Harvest\n' >>"$LB/crontab-B.txt"
 run_assert all 0
-has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd GraphMap'
-printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n5 * * * * /x/gm.sh # HIMMEL-GraphMapAst-Luna\n' >>"$LB/crontab-B.txt"
+has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd'
+printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n' >>"$LB/crontab-B.txt"
 run_assert all 0
 has "all: every cadence armed at B passes the precondition" 'CHECK precondition precondition PASS cadence-crontab-armed-at-B '
 run_assert core 0
