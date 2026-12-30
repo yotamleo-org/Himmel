@@ -30,9 +30,9 @@ reject() {
         *) case "$out" in *user-summary:*) echo "unexpected user-summary rejection: $out" >&2; exit 1 ;; esac ;;
     esac
 }
-mkdir docs && touch docs/notes.txt || exit 1
-git add docs/notes.txt || exit 1
-git commit -qm docs || exit 1
+touch test-notes.sh || exit 1
+git add test-notes.sh || exit 1
+git commit -qm test || exit 1
 check || exit 1
 touch code.sh || exit 1
 git add code.sh || exit 1

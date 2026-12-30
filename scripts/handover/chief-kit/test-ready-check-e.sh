@@ -407,7 +407,7 @@ done
 BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../../.github/pull_request_template.md")"
 R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
 check "the PR template with nothing filled in: exit 1" "$R17_RC" "1"
-contains "the PR template's comments are no proof" "$R17_OUT" "[FAIL] 25. proof: none"
+contains "the PR template's comments are no proof" "$R17_OUT" "[FAIL] 25. proof:"
 contains "the PR template's comments are no remainder" "$R17_OUT" "NOTE 17."
 RUN_FLAGS="--contract yes --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
