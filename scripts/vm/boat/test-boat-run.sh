@@ -217,6 +217,12 @@ own boat_minute_cap paid100 '{"share":0.25,"minute_share":1}' '{"starts":{"minut
 started_under() { own boat_admission paid20 "{\"canStart\":true,\"billingStatus\":\"active\",\"nextStartDollars\":0,\"sandboxPlanKey\":\"$1\"}" 1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'; }
 started_under plan_big; check "own-limits: a start under another plan than the money yes names is refused" answered "4:plan-mismatch"
 started_under plan_mid; check "own-limits: the named plan passes that check" answered "4:missing-counter"
+mkdir -p "$ol/boat-pool/demo"
+echo '{"starts":[1797768000,1797768000]}' >"$ol/boat-pool/demo/pool.json"
+own boat_admission paid20 '{"canStart":true,"billingStatus":"active","nextStartDollars":0,"sandboxPlanKey":"plan_mid",
+    "activeSandboxes":0,"maxActiveSandboxes":7,"starts":{"minute":{"limit":2,"used":0}}}' \
+    1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'
+check "a pool start and wake fill the local minute window" answered "4:local-window-minute"
 own boat_minute_cap paid100 '{"share":1,"minute_share":0.25}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: the minute's own share goes before the general one" answered "0:3"
 echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
 booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
