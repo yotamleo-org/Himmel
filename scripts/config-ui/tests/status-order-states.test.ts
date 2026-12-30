@@ -79,3 +79,12 @@ test("14220: without a Jira copy a piece and its line still agree", () => {
   const m = build(["PROJ-1"], { noJira: true, merged: ["PROJ-1"], rows });
   expect([m.order!.rows[0].state, m.work!.audit!.pieces[0].state]).toEqual(["main", "main"]);
 });
+
+test("14220: a ticket the Jira copy does not hold has the same state on its line and on its piece", () => {
+  const rows = [dbRow("l", "list", "open", { text: "ledger" }), dbRow("p", "piece", "open", { audit: "a", key: "PROJ-1", text: "Piece" })];
+  const both = (merged: string[]) => {
+    const m = build(["PROJ-1"], { merged, rows });
+    return [m.order!.rows[0].state, m.work!.audit!.pieces[0].state];
+  };
+  expect([both(["PROJ-1"]), both([])]).toEqual([["main", "main"], ["nobody", "nobody"]]);
+});

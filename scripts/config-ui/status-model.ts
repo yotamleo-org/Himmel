@@ -269,9 +269,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const keys = [...new Set(String(r.body.where ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])];
     if (keys.length === 1 || LIVE.includes(r.state)) for (const k of keys) push(own, k, r);
   }
-  // Without a Jira copy a piece keeps its ticket only where the database knows it, so its own key names it here.
+  // A ticket the Jira copy does not hold is taken off its piece above, so the piece's own key names it here.
   for (const p of work?.audit?.pieces ?? []) {
-    const key = p.ticket ?? (!f.jira && /^[A-Z][A-Z0-9]+-\d+$/.test(p.key) ? p.key : null);
+    const key = p.ticket ?? (/^[A-Z][A-Z0-9]+-\d+$/.test(p.key) ? p.key : null);
     if (key) push(piecesOf, key, p);
   }
   /** One state for a ticket, for the order of work and for the dropped work. why = what it waits for, why it was let go, or the source that was not read. */
@@ -304,7 +304,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       if (step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && live.every((s) => s.kind === "chief")) return { state: "waits", why: blockers.length ? blockers.join(", ") : holdNote(holds).replace(/^Waiting for /, "") };
     }
     // A piece of dropped work carries its own record of nobody having it.
-    if (i && said.has("nobody")) return { state: "nobody" };
+    if (said.has("nobody") && (i || pieces.length)) return { state: "nobody" };
     const unread = (["jira", "db", "git", "github", "t3"] as const).find((id) => f.sources[id].state !== "ok");
     const lost = work?.failed?.ledger ? "the list of open work" : unread ? SOURCE_NAMES[unread] : "";
     return { state: "unknown", ...(lost ? { why: `${lost} could not be read` } : {}) };
