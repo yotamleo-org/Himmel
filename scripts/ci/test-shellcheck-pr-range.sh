@@ -1003,6 +1003,19 @@ disable=SC2034
 '; csweep
 want_linted cache_rcfile "${ALLSH[@]}"
 
+cache_fixture
+w scripts/zzc/plainlib 'P=1
+'
+w scripts/zzc/p.sh '#!/usr/bin/env bash
+. "$ROOT/plainlib"
+echo "$P"
+'; commit_case cache_plain_source; csweep; csweep
+want_skipped cache_plain_source_warm scripts/zzc/p.sh
+w scripts/zzc/plainlib 'P=2
+'; csweep
+want_linted cache_plain_source scripts/zzc/p.sh
+want_skipped cache_plain_source_others scripts/zzc/a.sh
+
 cache_fixture; csweep
 : > "$T/stub.log"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_OPTS=--severity=style SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"

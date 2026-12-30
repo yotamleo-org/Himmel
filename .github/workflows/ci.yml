@@ -1736,7 +1736,7 @@ jobs:
           v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           jar="$RUNNER_TEMP/tla2tools.jar"
-          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          curl -fsSL --retry 5 --retry-all-errors -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
           echo "$sum  $jar" | sha256sum -c -
           "$JAVA_HOME_21_X64/bin/java" -version
           echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"

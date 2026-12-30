@@ -255,7 +255,7 @@ sweep_pack() {
       i = index($0, ":"); file = substr($0, 1, i - 1); rest = substr($0, i + 1); sub(/^[0-9]+:/, "", rest)
       if (!(file in isf) || !(file in sh)) next
       if (rest ~ /^[[:space:]]*#/ && rest !~ /shellcheck[[:space:]]+source=/) next
-      d = file; sub(/[^\/]*$/, "", d)
+      d = file; sub(/[^\/]*$/, "", d); plain = rest
       while (match(rest, /[A-Za-z0-9_.\/+-]*[A-Za-z0-9_+#-]\.(sh|bash)/)) {
         nm = substr(rest, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(rest, RSTART - 1, 1) : ""
         rest = substr(rest, RSTART + RLENGTH)
@@ -265,6 +265,12 @@ sweep_pack() {
         if (k == 1 && ((d base) in isf)) { edge(file, d base); continue }
         m = split(byname[base], c, "\n")
         for (j = 1; j <= m; j++) if (c[j] != "" && (k == 1 || c[j] == nm || substr(c[j], length(c[j]) - length(nm)) == "/" nm)) edge(file, c[j])
+      }
+      while (match(plain, /[A-Za-z0-9_.+-]+/)) {
+        nm = substr(plain, RSTART, RLENGTH); plain = substr(plain, RSTART + RLENGTH)
+        if (nm ~ /\.(sh|bash|md|json|jsonl|yml|yaml|txt|tsv|mjs|cjs|js|ts|py)$/ || !(nm in byname)) continue
+        m = split(byname[nm], c, "\n")
+        for (j = 1; j <= m; j++) if (c[j] != "") edge(file, c[j])
       }
     }
     END {

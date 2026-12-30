@@ -160,6 +160,7 @@ case "$LINT_CACHE" in *"key: "*"job.container.id"*"hashFiles("*) pass "pre-commi
 lint_cache_line="$(job_block lint | grep -n -F -- 'name: Cache pre-commit environments' | head -n 1 | cut -d: -f1)"
 lint_sc_line="$(job_block lint | grep -n -F -- '- name: shellcheck (PR range)' | head -n 1 | cut -d: -f1)"
 if [ -n "$lint_cache_line" ] && [ -n "$lint_sc_line" ] && [ "$lint_cache_line" -lt "$lint_sc_line" ]; then pass "pre-commit cache restores before the first shellcheck step"; else fail "cache step ($lint_cache_line) is not before the shellcheck step ($lint_sc_line)"; fi
+case "$(step_block lint 'Restore shellcheck result cache')" in *" if: "*) fail "the store's restore step has a condition, a pull request may skip it" ;; *'actions/cache/restore@'*) pass "every run restores the stored results, read only" ;; *) fail "no read-only restore step for the stored results" ;; esac
 case "$(job_block lint)" in *"- name: Restore shellcheck result cache"*"- name: shellcheck (PR range)"*"SHELLCHECK_RESULT_CACHE:"*"- name: shellcheck (all files)"*) pass "a pull request's shellcheck step reads the results main stored" ;; *) fail "the PR range step does not read the stored shellcheck results" ;; esac
 LINT_INFRA="$(step_block lint 'Name a shellcheck release-host outage')"
 case "$LINT_INFRA" in *"failure()"*"cache-hit"*) pass "outage line runs only on a failure with no cache hit" ;; *) fail "outage step missing or ungated: $LINT_INFRA" ;; esac
