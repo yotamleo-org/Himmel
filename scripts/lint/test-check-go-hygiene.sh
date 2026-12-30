@@ -330,6 +330,7 @@ go_files "$R"
 expect "ci: a change without a Go file does not download Go" 0 "changed=false"
 go_files "$T/nogo"
 expect "ci: a change that cannot be read sets up Go" 0 "changed=true"
+if grep -A 1 'uses: actions/setup-go@' "$ci" | grep -qxF "        if: steps.go-files.outputs.changed == 'true'"; then pass "ci: the Go set-up follows that answer"; else fail "ci: the Go set-up does not follow that answer"; fi
 
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"

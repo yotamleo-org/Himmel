@@ -266,8 +266,8 @@ sweep_pack() {
         m = split(byname[base], c, "\n")
         for (j = 1; j <= m; j++) if (c[j] != "" && (k == 1 || c[j] == nm || substr(c[j], length(c[j]) - length(nm)) == "/" nm)) edge(file, c[j])
       }
-      while (match(plain, /[A-Za-z0-9_.+-]+/)) {
-        nm = substr(plain, RSTART, RLENGTH); plain = substr(plain, RSTART + RLENGTH)
+      while (match(plain, /[\/=][A-Za-z0-9_.+-]+/)) {
+        nm = substr(plain, RSTART + 1, RLENGTH - 1); plain = substr(plain, RSTART + RLENGTH)
         if (nm ~ /\.(sh|bash)$/ || !(nm in byname)) continue
         m = split(byname[nm], c, "\n")
         for (j = 1; j <= m; j++) if (c[j] in sh) edge(file, c[j])
