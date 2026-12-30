@@ -364,8 +364,8 @@ if bwrap --ro-bind / / true 2>/dev/null; then
   check 'live: the jail guard passes inside the jail' '"${R1[@]}" bash -c "$G"'
   check 'live: /var/lib, /var/spool and /var/cache are empty in the jail (core dumps, crontabs)' '[ -n "$(ls -A /var/lib)" ] && (for d in /var/lib /var/spool /var/cache; do [ -z "$("${R1[@]}" ls -A "$d" 2>/dev/null)" ] || exit 1; done)'
   HP=$((20000 + $$ % 20000))
-  socat TCP-LISTEN:$HP,bind=127.0.0.1,reuseaddr,fork SYSTEM:"echo pong" & S4=$!
-  socat TCP6-LISTEN:$HP,bind='[::1]',reuseaddr,fork SYSTEM:"echo pong" & S6=$!
+  socat TCP-LISTEN:$HP,bind=127.0.0.1,reuseaddr,fork SYSTEM:"IFS= read -r request && echo pong" & S4=$!
+  socat TCP6-LISTEN:$HP,bind='[::1]',reuseaddr,fork SYSTEM:"IFS= read -r request && echo pong" & S6=$!
   sleep 0.5
   check 'live: control, the host listeners answer on the host' '(exec 4<>/dev/tcp/127.0.0.1/$HP) 2>/dev/null && (exec 4<>/dev/tcp/::1/$HP) 2>/dev/null'
   check 'live: host loopback (v4 and v6) is unreachable in the row jail' '! "${R1[@]}" bash -c "(exec 4<>/dev/tcp/127.0.0.1/$HP) || (exec 4<>/dev/tcp/::1/$HP)" 2>/dev/null'
