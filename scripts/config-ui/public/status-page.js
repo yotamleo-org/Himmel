@@ -3,7 +3,8 @@ import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, l
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
-import { deskMessages, live } from "./status-live.js";
+import { columns, deskMessages, kept, live } from "./status-live.js";
+import { weigh, withItems } from "./status-items.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
@@ -128,10 +129,16 @@ export function statusPage(page) {
     }
     return box;
   }
-  function countLine(m) {
+  function inColumns(m, seen) {
+    const table = withItems(m), zoom = table.stages.find((s) => s.id === seen.zoom && s.id !== "done");
+    const cols = zoom ? [zoom] : columns(table, seen), rows = kept(table, seen);
+    return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
+  }
+  function countLine(m, seen) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
-      const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      const all = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      const live = ui.view === "live" ? inColumns(m, seen) : all;
       const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
       if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
       return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
@@ -140,7 +147,7 @@ export function statusPage(page) {
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
       : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown"]
         : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`)];
-    return { count: (s) => c.stage[s.id] ?? 0, sub };
+    return { count: ui.view === "live" ? inColumns(m, seen) : (s) => c.stage[s.id] ?? 0, sub };
   }
   function notStarted(m) {
     const rows = ui.view === "breakdown" && m.closed && !ui.step ? rowsOf(m, ui) : [], still = rows.filter((r) => r.counts.open && !r.counts.moving).length;
@@ -192,7 +199,7 @@ export function statusPage(page) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
-    const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
+    const { count, sub } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
@@ -432,7 +439,10 @@ export function statusPage(page) {
     if (left?.address === addressOf(ui)) recall(host, left.was, false);
     left = null;
     if (!answer || failed || versionOf(answer) !== ui.v) load();
-    else extras();
+    else {
+      extras();
+      if (answer.owed?.reading) load();
+    }
     return () => {
       clearInterval(timer);
       clearTimeout(again);

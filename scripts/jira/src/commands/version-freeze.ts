@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request, projectKey } from '../client.js';
+import { chiefCall } from '../release/chief-thread.js';
 import { searchAllIssues } from './list.js';
 import { fetchVersions, checkDate, setFixVersion, addFixVersionGated } from './versions.js';
 import { appendAdmission, readAdmissions, type Admission } from './admissions-ledger.js';
@@ -29,8 +30,9 @@ export function parseFrozen(description: string | undefined): { date: string; ke
   return { date, keys: raw.split(',').map((k) => k.trim()).filter((k) => k.length > 0) };
 }
 
-export function hasConsoleMarker(): boolean {
-  return process.env.HIMMEL_CONSOLE === '1';
+function assertChief(what: string): void {
+  const call = chiefCall();
+  if (!call.chief) throw new Error(`${what} (${call.why})`);
 }
 
 export interface CiResult {
@@ -386,7 +388,8 @@ export async function versionReady(
   const lines: string[] = [];
   const overrides = opts.chiefOverride ?? [];
   if (overrides.length > 0) {
-    if (!hasConsoleMarker()) lines.push('chief-override ignored: no chief marker (HIMMEL_CONSOLE=1 is not set)');
+    const call = chiefCall();
+    if (!call.chief) lines.push(`chief-override ignored: no chief marker (${call.why})`);
     else {
       for (const o of overrides) {
         if (!o.reason.trim()) lines.push(`chief-override ${o.id} ignored: a reason is mandatory`);
@@ -430,7 +433,7 @@ export async function versionReady(
 }
 
 export async function deferTicket(key: string, version: string, reason: string | undefined, to?: string, by?: string): Promise<string> {
-  if (!hasConsoleMarker()) throw new Error('version-defer needs the chief marker: only the chief defers a frozen ticket');
+  assertChief('version-defer needs the chief marker: only the chief defers a frozen ticket');
   if (!reason?.trim()) throw new Error('version-defer: --reason is mandatory');
   if (to === version) throw new Error(`version-defer: --to ${to} is the version the ticket is deferred from`);
   if (to) await addFixVersionGated(key, to, {});
@@ -453,7 +456,7 @@ export async function deferTicket(key: string, version: string, reason: string |
 }
 
 export function admitTicket(key: string, version: string, reason: string | undefined, by: string | undefined): string {
-  if (!hasConsoleMarker()) throw new Error('version-admit needs the chief marker: only the chief records an admission');
+  assertChief('version-admit needs the chief marker: only the chief records an admission');
   if (!KEY.test(key)) throw new Error(`version-admit: "${key}" is not a ticket key`);
   if (!reason?.trim()) throw new Error('version-admit: --reason is mandatory');
   if (!by?.trim()) throw new Error('version-admit: --by <rm-session> is mandatory');
@@ -481,7 +484,7 @@ export function registerVersionFreeze(program: Command): void {
     .option('--out <path>', 'Also write the rows to this file, then sha=, at= and exit=; needs --sha, refuses --chief-override')
     .option(
       '--chief-override <values...>',
-      'Chief only (HIMMEL_CONSOLE=1), repeatable, as <row-id> "<reason>": turn one FAIL row into an overridden PASS, recording the reason in the admissions ledger',
+      'Chief only, repeatable, as <row-id> "<reason>": turn one FAIL row into an overridden PASS, recording the reason in the admissions ledger',
     )
     .action(async (name: string, options: { project?: string; sha?: string; out?: string; chiefOverride?: string[] }) => {
       const flat = chiefOverrideOf(options) ?? [];
