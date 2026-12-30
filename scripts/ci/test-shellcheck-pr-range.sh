@@ -1004,14 +1004,16 @@ disable=SC2034
 want_linted cache_rcfile "${ALLSH[@]}"
 
 cache_fixture
-w scripts/zzc/plainlib 'P=1
-'
+w scripts/zzc/plainlib '#!/usr/bin/env bash
+P=1
+'; chmod +x scripts/zzc/plainlib
 w scripts/zzc/p.sh '#!/usr/bin/env bash
 . "$ROOT/plainlib"
 echo "$P"
 '; commit_case cache_plain_source; csweep; csweep
 want_skipped cache_plain_source_warm scripts/zzc/p.sh
-w scripts/zzc/plainlib 'P=2
+w scripts/zzc/plainlib '#!/usr/bin/env bash
+P=2
 '; csweep
 want_linted cache_plain_source scripts/zzc/p.sh
 want_skipped cache_plain_source_others scripts/zzc/a.sh

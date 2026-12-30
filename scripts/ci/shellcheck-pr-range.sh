@@ -268,9 +268,9 @@ sweep_pack() {
       }
       while (match(plain, /[A-Za-z0-9_.+-]+/)) {
         nm = substr(plain, RSTART, RLENGTH); plain = substr(plain, RSTART + RLENGTH)
-        if (nm ~ /\.(sh|bash|md|json|jsonl|yml|yaml|txt|tsv|mjs|cjs|js|ts|py)$/ || !(nm in byname)) continue
+        if (nm ~ /\.(sh|bash)$/ || !(nm in byname)) continue
         m = split(byname[nm], c, "\n")
-        for (j = 1; j <= m; j++) if (c[j] != "") edge(file, c[j])
+        for (j = 1; j <= m; j++) if (c[j] in sh) edge(file, c[j])
       }
     }
     END {
