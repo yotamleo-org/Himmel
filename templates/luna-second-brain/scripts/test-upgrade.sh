@@ -1863,5 +1863,142 @@ assert_eq "T88 control: upgrade with a base rc" "0" "$rc"
 assert_eq "T88 control: the removed line goes" "0" "$(grep -c '^removed-line$' "$V/_CLAUDE.md")"
 assert_eq "T88 control: the adopter's line stays" "1" "$(grep -c '^MY-OWN-LINE$' "$V/_CLAUDE.md")"
 
+T89_REPO="$(cd "$HERE/../../.." 2>/dev/null && pwd)"
+T89_PS1S=(
+    "scripts/setup.ps1"
+    "scripts/upgrade.ps1"
+    "scripts/test-upgrade.ps1"
+    "scripts/test-vault-git.ps1"
+    "scripts/test-vault-sweeper.ps1"
+    "scripts/vault-autosync.ps1"
+    "scripts/Test-SalusOverlay.ps1"
+    "scripts/lib/Salus-Overlay.ps1"
+)
+if git -C "$T89_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null \
+    && git -C "$T89_REPO" cat-file -e d82892d2d9:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
+    T="$TMP/t89-tmpl"; V="$TMP/t89-vault"; make_template "$T" "1.0.0"
+    mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
+    for p in "${T89_PS1S[@]}"; do
+        git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/$p" > "$V/$p" \
+            || fail "T89 extract cf569dc176:$p" "git show failed"
+    done
+    git -C "$T89_REPO" show "d82892d2d9:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89 extract d82892d2d9:scripts/setup.ps1" "git show failed"
+    "$PY" -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(p,"wb").write(d)' "$V/scripts/upgrade.ps1" \
+        || fail "T89 convert upgrade.ps1 to CRLF" "python failed"
+    printf '* text=auto\n' > "$V/.gitattributes"
+    if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+        fail "T89 git fixture commit" "git setup failed"
+    fi
+    out=$(run_upgrade --dry-run --plan-paths 2>&1); rc=$?
+    assert_eq "T89 dry-run rc" "0" "$rc"
+    for p in "${T89_PS1S[@]}"; do
+        case "$out" in *"PLAN-PATH	REMOVE	$p"*) pass "T89 dry-run plans removal of $p" ;; *) fail "T89 dry-run plans removal of $p" "got: $out" ;; esac
+        if [ -f "$V/$p" ]; then pass "T89 dry-run leaves $p on disk"; else fail "T89 dry-run leaves $p on disk" "missing"; fi
+    done
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T89 upgrade rc" "0" "$rc"
+    for p in "${T89_PS1S[@]}"; do
+        if [ ! -e "$V/$p" ]; then pass "T89 upgrade removes unmodified $p"; else fail "T89 upgrade removes unmodified $p" "still present"; fi
+    done
+    assert_eq "T89 git ls-files scripts/*.ps1 empty after upgrade" "" "$(git -C "$V" ls-files 'scripts/*.ps1')"
+
+    T="$TMP/t89b-tmpl"; V="$TMP/t89b-vault"; make_template "$T" "1.0.0"
+    mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89b extract setup.ps1" "git show failed"
+    printf '\n# local edit\n' >> "$V/scripts/setup.ps1"
+    t89_edited_sha="$(sha_of "$V/scripts/setup.ps1")"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-upgrade.ps1" > "$V/scripts/test-upgrade.ps1" \
+        || fail "T89b extract test-upgrade.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/vault-autosync.ps1" > "$V/scripts/vault-autosync.ps1" \
+        || fail "T89b extract vault-autosync.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-git.ps1" > "$V/scripts/test-vault-git.ps1" \
+        || fail "T89b extract test-vault-git.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-sweeper.ps1" > "$V/scripts/test-vault-sweeper.ps1" \
+        || fail "T89b extract test-vault-sweeper.ps1" "git show failed"
+    printf 'keep target\n' > "$V/keep-target.md"
+    ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
+    printf 'custom script\n' > "$V/scripts/custom.ps1"
+    t89_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
+    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/test-vault-git.ps1 scripts/upgrade.ps1 scripts/custom.ps1 scripts/test-vault-sweeper.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
+        fail "T89b git fixture setup" "git setup failed"
+    fi
+    printf '\n# uncommitted edit\n' >> "$V/scripts/test-vault-git.ps1"
+    t89_dirty_sha="$(sha_of "$V/scripts/test-vault-git.ps1")"
+    git -C "$V" update-index --assume-unchanged scripts/test-vault-sweeper.ps1 || fail "T89b assume-unchanged setup" "git update-index failed"
+    printf '\n# hidden edit\n' >> "$V/scripts/test-vault-sweeper.ps1"
+    t89_hidden_sha="$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
+    out=$(run_upgrade --dry-run 2>&1)
+    case "$out" in *"scripts/test-vault-git.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b dry-run keeps a tracked script with an uncommitted edit" ;; *) fail "T89b dry-run keeps a tracked script with an uncommitted edit" "got: $out" ;; esac
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T89b mixed retired upgrade rc" "0" "$rc"
+    assert_eq "T89b a kept script does not block the version stamp" "1.0.0" "$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$V/.vault-template.json")"
+    assert_eq "T89b keeps the uncommitted edit byte-identical" "$t89_dirty_sha" "$(sha_of "$V/scripts/test-vault-git.ps1")"
+    if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T89b removes tracked unmodified retired script"; else fail "T89b removes tracked unmodified retired script" "still present"; fi
+    if [ -f "$V/scripts/vault-autosync.ps1" ]; then pass "T89b keeps untracked retired script"; else fail "T89b keeps untracked retired script" "removed"; fi
+    case "$out" in *"scripts/vault-autosync.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names untracked retired script as kept" ;; *) fail "T89b names untracked retired script as kept" "got: $out" ;; esac
+    assert_eq "T89b keeps modified retired script byte-identical" "$t89_edited_sha" "$(sha_of "$V/scripts/setup.ps1")"
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names modified retired script as kept" ;; *) fail "T89b names modified retired script as kept" "got: $out" ;; esac
+    if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T89b keeps symlink retired script and target"; else fail "T89b keeps symlink retired script and target" "removed"; fi
+    case "$out" in *"scripts/upgrade.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names symlink retired script as kept" ;; *) fail "T89b names symlink retired script as kept" "got: $out" ;; esac
+    assert_eq "T89b leaves non-retired custom ps1 untouched" "$t89_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
+    assert_eq "T89b keeps an edit hidden by assume-unchanged" "$t89_hidden_sha" "$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
+    case "$out" in *"scripts/test-vault-sweeper.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names the hidden edit as kept" ;; *) fail "T89b names the hidden edit as kept" "got: $out" ;; esac
+
+    T="$TMP/t89c-tmpl"; V="$TMP/t89c-vault"; EXT="$TMP/t89c-ext"; make_template "$T" "1.0.0"
+    mkdir -p "$V" "$EXT"; stamp_vault "$V" "0.9.0"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$EXT/setup.ps1" \
+        || fail "T89c extract setup.ps1" "git show failed"
+    t89c_ext_sha="$(sha_of "$EXT/setup.ps1")"
+    ln -s "$EXT" "$V/scripts"
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T89c symlinked scripts dir upgrade rc" "0" "$rc"
+    if [ -f "$EXT/setup.ps1" ]; then pass "T89c symlinked scripts dir keeps external file intact"; else fail "T89c symlinked scripts dir keeps external file intact" "deleted"; fi
+    assert_eq "T89c external setup.ps1 byte-identical" "$t89c_ext_sha" "$(sha_of "$EXT/setup.ps1")"
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89c reports symlinked parent dir as kept" ;; *) fail "T89c reports symlinked parent dir as kept" "got: $out" ;; esac
+
+    if [ "$(id -u)" -ne 0 ]; then
+        T="$TMP/t89d-tmpl"; V="$TMP/t89d-vault"; make_template "$T" "1.0.0"
+        mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
+        git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+            || fail "T89d extract setup.ps1" "git show failed"
+        if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+            fail "T89d git fixture setup" "git setup failed"
+        fi
+        chmod 000 "$V/scripts/setup.ps1"
+        out=$(run_upgrade --yes 2>&1); rc=$?
+        chmod 644 "$V/scripts/setup.ps1"
+        assert_eq "T89d unreadable retired script upgrade rc" "0" "$rc"
+        if [ -f "$V/scripts/setup.ps1" ]; then pass "T89d keeps unreadable retired script"; else fail "T89d keeps unreadable retired script" "deleted"; fi
+        case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89d names unreadable retired script as kept" ;; *) fail "T89d names unreadable retired script as kept" "got: $out" ;; esac
+    else
+        echo "SKIP T89d — running as root"
+    fi
+
+    T="$TMP/t89e-tmpl"; V="$TMP/t89e-vault"; make_template "$T" "1.0.0"
+    mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89e extract setup.ps1" "git show failed"
+    if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+        fail "T89e git fixture setup" "git setup failed"
+    fi
+    if ! printf 'not-a-git-index\n' > "$V/.git/index"; then
+        fail "T89e corrupt git index write" "write failed"
+    fi
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    if [ "$rc" -eq 0 ] && [ -f "$V/scripts/setup.ps1" ] && [[ "$out" == *"kept: retired Windows script scripts/setup.ps1"* ]]; then
+        pass "T89e corrupt git index keeps the script, names it and finishes"
+    else
+        fail "T89e corrupt git index keeps the script, names it and finishes" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
+    fi
+elif [ "$(git -C "$T89_REPO" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+    echo "SKIP T89 — shallow checkout lacks historical commit cf569dc176"
+elif [ -d "$T89_REPO/templates/luna-second-brain" ]; then
+    fail "T89 himmel history for retired ps1 scripts reachable" "commit cf569dc176 missing"
+else
+    echo "SKIP T89 — himmel repo history not reachable from $HERE"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

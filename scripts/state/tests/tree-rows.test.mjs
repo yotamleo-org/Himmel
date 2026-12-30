@@ -336,3 +336,84 @@ test('T20 a deleted branch whose head is on the second computer main closes as m
   s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
   assert.equal(s.branch('later', '--host', 'other', '--state', 'gone').body.end, 'merged');
 });
+
+test('T23 a kept pass writes nothing before the first fill and keeps rows after it', () => {
+  const s = sandbox();
+  s.work('a');
+  const before = s.events();
+  assert.match(s.pass('--kept').stdout, /: 0 events/);
+  assert.equal(s.events(), before);
+  s.pass();
+  s.work('b');
+  s.pass('--kept');
+  assert.equal(s.branch('b').state, 'underway');
+});
+
+test('T21 waits names what each unmerged branch waits for, ownerless first', () => {
+  const s = sandbox();
+  const head = s.work('feat/proj-8-thing');
+  s.pass();
+  const due = () => { const r = s.tree('waits', '--json'); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['not known', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'mine', dir, 'feat/proj-8-thing');
+  fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
+  s.pass();
+  assert.deepEqual(due().map((w) => [w.name, w.who]), [['feat/proj-8-thing', ''], ['mine', 'thread-a']]);
+  assert.notEqual(s.tree('waits', '--repo', s.repo).status, 0);
+});
+
+test('T22 waits follows the state of the branch and the furthest step recorded at its head', () => {
+  const s = sandbox();
+  const J = 'the independent reviewer (judge)', C = 'the chief', M = 'the agent or the chief';
+  const cases = [
+    ['under', 'underway', '', [], ['not known', '']],
+    ['proj-1-built', 'built', '', [], ['Review it', J]],
+    ['built-reviewed', 'built', '', ['reviewed'], ['Run the checks', '']],
+    ['built-passed', 'built', '', ['reviewed', 'checks-passed'], ['Report ready', '']],
+    ['built-refused', 'built', '', ['checks-passed', 'checks-refused'], ['Fix it and run the checks again', '']],
+    ['built-repaired', 'built', '', ['checks-refused', 'checks-passed'], ['Report ready', '']],
+    ['approved', 'approved', '', [], ['Upload it', '']],
+    ['approved-up', 'approved', '1', [], ['not known', '']],
+    ['open', 'pr', '2', [], ['not known', '']],
+    ['recorded', 'pr', '3', ['recorded'], ['Finish the checks and report ready', '']],
+    ['ready', 'pr', '4', ['ready'], ['Go through the final checklist', C]],
+    ['checklist', 'pr', '5', ['ready', 'checklist'], ['Decide on the go', C]],
+    ['judged', 'pr', '6', ['ready', 'judge'], ['Sign the go', C]],
+    ['refused-late', 'pr', '14', [], ['Fix it and run the checks again', '']],
+    ['chief-read', 'pr', '7', ['chief'], ['Sign the go', C]],
+    ['signed', 'pr', '8', ['judge', 'go-signed'], ['Merge it', M]],
+    ['signed-recorded', 'pr', '9', ['go-signed', 'recorded'], ['Merge it', M]],
+    ['signed-late-ready', 'pr', '10', ['go-signed', 'ready'], ['Merge it', M]],
+    ['by-hand', 'pr', '11', ['go-signed', 'manual-merge'], null],
+    ['landed', 'pr', '12', ['merged'], null],
+    ['older-head', 'pr', '13', [], ['Report ready again', '']],
+    ['landed-unnumbered', 'underway', '', [], null],
+    ['signed-unnumbered', 'underway', '', [], ['not known', '']],
+  ];
+  const heads = new Map(cases.map(([name]) => [name, s.work(name)]));
+  const seed = path.join(s.root, 'seed.tsv');
+  fs.writeFileSync(seed, cases.map(([name, state, pr]) => [name, heads.get(name), state, '', '', '', pr].join('\t')).join('\n') + '\n');
+  const filled = s.tree('fill', seed, '--repo', s.repo);
+  assert.equal(filled.status, 0, filled.stderr + filled.stdout);
+  for (const [name, , pr, steps] of cases) {
+    for (const step of steps) {
+      const r = s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', pr || '0', heads.get(name), step);
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+    }
+  }
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '99', heads.get('open'), 'go-signed').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '13', s.git('rev-parse', 'main'), 'ready').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-2', '0', heads.get('proj-1-built'), 'checks-refused').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '14', heads.get('refused-late'), 'checks-passed').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '0', heads.get('refused-late'), 'checks-refused').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '20', heads.get('landed-unnumbered'), 'merged').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '21', heads.get('signed-unnumbered'), 'go-signed').status, 0);
+  const r = s.tree('waits', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  const list = JSON.parse(r.stdout);
+  assert.deepEqual(list.filter((w) => !(Date.parse(w.since) > 0)), []);
+  const got = Object.fromEntries(list.map((w) => [w.name, [w.wait, w.who]]));
+  assert.deepEqual(got, Object.fromEntries(cases.filter((c) => c[4]).map((c) => [c[0], c[4]])));
+  console.log(s.tree('waits').stdout);
+});
