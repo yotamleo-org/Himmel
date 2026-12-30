@@ -32,7 +32,8 @@ console.log(`outbox after ack: ${line || "empty"}`);
 if (line !== '{"reaction":"👍","message_id":41}') process.exit(1);
 TS
 
-T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not reach the chief thread, or ack did not queue the one reaction line"
+printf '{"allowFrom":["7"]}' >"$w/access.json"
+TELEGRAM_ACCESS_PATH="$w/access.json" T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not reach the chief thread, or ack did not queue the one reaction line"
 
 list="${EVIDENCE_REPO:-.}/scripts/ci/ci-trust-paths.txt"
 [ -r "$list" ] || { echo "EVIDENCE-SETUP no trust list at $list"; exit 2; }

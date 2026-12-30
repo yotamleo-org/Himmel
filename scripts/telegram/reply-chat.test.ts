@@ -289,10 +289,11 @@ function t3Stub(r: string, fail: boolean | "send" = false): string {
 }
 async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {
   const dir = t3Stub(r, fail);
-  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT", "T3CODE_HOME", "T3M_DB", "HIMMEL_PROFILE_SETTINGS_DIR"] as const;
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT", "T3CODE_HOME", "T3M_DB", "HIMMEL_PROFILE_SETTINGS_DIR", "TELEGRAM_ACCESS_PATH"] as const;
   const saved = keys.map((k) => process.env[k]);
   delete process.env.T3M_DB; delete process.env.HIMMEL_PROFILE_SETTINGS_DIR;
-  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "threads.sqlite"), T3_SEND_TIMEOUT: "20", T3CODE_HOME: join(dir, "home") });
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "threads.sqlite"), T3_SEND_TIMEOUT: "20", T3CODE_HOME: join(dir, "home"), TELEGRAM_ACCESS_PATH: join(dir, "access.json") });
+  writeFileSync(join(dir, "access.json"), JSON.stringify(ACCESS));
   try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
 }
 const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
