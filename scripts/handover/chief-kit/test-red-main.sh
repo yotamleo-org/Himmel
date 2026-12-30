@@ -25,7 +25,8 @@ case "$url" in */logs) cat "$f" ;; *) jq -r "$q" "$f" ;; esac
 SH
 cat > "$W/bin/threads" <<'SH'
 #!/usr/bin/env bash
-cat "$GH_STAND/threads"
+[ "$1" = --record ] || exit 2
+jq -c --arg t "$2" '{threads: [.threads[] | select(.threadId == $t)]}' "$GH_STAND/threads"
 SH
 chmod +x "$W/bin/gh" "$W/bin/threads"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_REPO=o/r CHIEF_TARGET_THREAD_LIST="$W/bin/threads"
@@ -223,6 +224,15 @@ ack
 threads "$(t chief-1 running),$(t w-1 settled)"
 red next
 has "a worker that leaves a lesson owed is reported" "the lesson is still owed"
+
+fresh
+run 36 lint
+red event 36
+green 37
+run 38 docs
+red event 38
+red started e1 w-1 1
+if [ "$rc" = 2 ]; then ok "no worker attaches to an episode that is past"; else bad "no worker attaches to an episode that is past"; fi
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

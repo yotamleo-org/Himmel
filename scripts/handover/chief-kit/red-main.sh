@@ -27,7 +27,7 @@ thread_state() {
     local -a reader
     if [ -n "${CHIEF_TARGET_THREAD_LIST:-}" ]; then read -r -a reader <<< "$CHIEF_TARGET_THREAD_LIST"
     else reader=(bash "$ROOT/scripts/t3/thread-list.sh"); fi
-    "${reader[@]}" --no-procs 2>/dev/null </dev/null |
+    "${reader[@]}" --record "$1" 2>/dev/null </dev/null |
         jq -r --arg t "$1" 'if (.threads | type) != "array" then "unreadable" else ((.threads | map(select(.threadId == $t)) | .[0].state) // "missing") end' 2>/dev/null
 }
 
@@ -328,7 +328,7 @@ run_locked() {
             [ "$#" -eq 3 ] || usage
             case "$2" in ''|*[!A-Za-z0-9:._%-]*) die 2 "not a thread id" ;; esac
             case "$3" in ''|0|*[!0-9]*) die 2 "not a claim" ;; esac
-            [ "$(get --arg e "$1" --argjson c "$3" 'any(.episodes[]; .id == $e and .claim == $c and .thread == null)')" = true ] ||
+            [ "$(get --arg e "$1" --argjson c "$3" 'any(.episodes[]; .id == $e and .state == "open" and .claim == $c and .thread == null)')" = true ] ||
                 die 2 "claim $3 on $1 is not current: cancel that child"
             upd --arg e "$1" --arg t "$2" '.lines += [.episodes[] | select(.id == $e and (.runs | length) > .told)
                     | {to: $t, text: "red main \($e): red again since your brief; failing now: \(.checks | join(", "))"}]
