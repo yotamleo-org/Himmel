@@ -166,8 +166,8 @@ for key in runner_timeout token_in_output env_read witness account_home; do
   write_status; line=$(grep "^$key=" "$status"); printf '%s\n' "$line" >> "$status"
   clean 1 "two $key lines"
 done
-rm -f "$status"
-clean 1 "no status file"
+: > "$status"
+clean 1 "an empty status file"
 mkdir "$status" || exit 1
 clean 1 "a directory"
 
