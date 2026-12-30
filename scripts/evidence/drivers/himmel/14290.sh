@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: housekeeping
 # evidence: unlanded-work.sh prints a delete command only when a branch's content is shown to be on main, keeping real squash landings drop-ready while withholding delete commands for same-ticket conflicts and mismatched duplicate blocks.
 # verify: fix
 # mutate: scripts/unlanded-work.sh::[ -n "$merged" ] && [ "$merged" = "$(git rev-parse "$BASE^{tree}" 2>/dev/null)" ]

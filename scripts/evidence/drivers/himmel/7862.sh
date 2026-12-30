@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: housekeeping
 # evidence: unlanded-work.sh names a squash-merged branch as probably landed (STALE with patch-id and AGED 0, never offered for deletion) even after later edits on main, while unlanded work stays UNLANDED-LIVE
 # verify: fix
 # mutate: scripts/unlanded-work.sh::git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
