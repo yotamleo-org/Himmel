@@ -434,7 +434,9 @@ mkdir -m 700 "$W/elsewhere"; ln -s "$W/elsewhere" "$POISON"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3p: a pre-made symlink poison dir -> rc 2" "$rc" "2"
 rm -f "$POISON"
-R_FN="$(awk '/^poison_dirs\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$LS")"
+fn_body() { awk '/^poison_dirs\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$1"; }
+W_FN="$(fn_body "$HOOK_SRC")"; R_FN="$(fn_body "$LS")"
+check "R3t: the reader looks for markers exactly where the recorder writes them" "$([ -n "$W_FN" ] && [ "$W_FN" = "$R_FN" ] && echo same)" "same"
 pd_out() { (unset HIMMEL_SUBAGENT_STATE_DIR; eval "$R_FN"; if [ "$1" = set ]; then XDG_RUNTIME_DIR="$W/xdg"; else unset XDG_RUNTIME_DIR; fi; poison_dirs) 2>/dev/null; }
 check "R3p: the poison dirs do not depend on XDG_RUNTIME_DIR" "$(pd_out set)" "$(pd_out unset)"
 contains "R3p: the fallback poison dir is uid-named" "$(pd_out unset)" "/himmel-subagent-poison-$(id -u)"
