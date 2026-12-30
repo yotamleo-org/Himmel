@@ -337,31 +337,26 @@ gathering, per the rule below.>
 
 > **Judge checklist (code, CI and infra PRs).** A green CI and a
 > clean review are not a verdict. Rule on these, each with evidence:
-> 1. **Real environment, not fixtures.** For a CI, infra or environment change,
->    read this PR's own CI log and the upstream image or runner config; a unit
->    test on a hand-written fixture proves nothing about a real runner (PR #2268:
->    an apt mirror fallback was a no-op on the real runner, green with a
->    one-line fixture).
-> 2. **Mutation spot-check.** For every guard, gate or timeout the diff adds or
->    touches: remove it in a scratch copy; a test must go RED. A test that stays
->    green is vacuous (the chief's run is the control).
-> 3. **Recurring classes.** An env override sending a record away from the gate
+> 1. **The proof.** Read `## Proof` in the PR body and answer one question: is it the
+>    real thing, does it fit the kind of change, and could it fail? A stand-in or a
+>    hand-written fixture is not the real thing (PR #2268: a mirror fallback did nothing
+>    on the real runner, green with a one-line fixture). The kinds are the table in
+>    `worker-sections/shell-and-tests.md`: before and after, or one sentence that names
+>    the other check and why it fits; a removal is the flow working without the removed
+>    thing, never a lasting test that it is gone. It could fail when the before side
+>    failed; where there is no before (a guard, a gate, a timeout), take the changed line
+>    out in a scratch copy, and the proof must go red. For `# verify: refactor`, the duty
+>    under "Refactorings" in `docs/internals/pr-evidence.md` is part of this question.
+>    **A missing or unfit proof is a NO-GO, although no program refuses it.**
+> 2. **Recurring classes.** An env override sending a record away from the gate
 >    that reads it; a fail-open default (`${x:-0}`) beside fail-closed siblings;
 >    a silent rc-0 drop; a symlink target replaced, not refused; a string
 >    compared across processes or sessions (`ps lstart`, `date`, `sort`, `ls`)
 >    without `TZ` and `LC_ALL` pinned (`proc-tree.sh:94` is the reference;
 >    j2271a hit it).
-> 4. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
+> 3. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
 >    or shell script: name the tree-scan suites you ran in full (not only the impacted
 >    ones), with counts.
-> 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
->    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
->    any finding it names is a NO-GO.
-> 6. **Does it really work?** Look for good evidence that the change works for the
->    user or the flow. Before and after where that makes sense. Otherwise another
->    verification, named, with the reason why it fits this case; a removal is shown
->    by the flow running without the part. Missing or weak evidence is a NO-GO, and
->    so is a lasting test that only says a removed thing is gone.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if

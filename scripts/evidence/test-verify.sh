@@ -100,7 +100,7 @@ TITLEF="$SUITE/title"
 NAMES="$SUITE/names"
 HEAD="" BASE="$C0" TITLE="fix: [TEST-1] thing"
 proof() { printf '## Proof\n%s\n' "$1" > "$MIRROR/TEST-1.md"; mkdir -p "$HOME/.himmel/state/jira-mirror/TEST"; cp "$MIRROR/TEST-1.md" "$HOME/.himmel/state/jira-mirror/TEST/TEST-1.md"; }
-proof "Evidence: before-after"
+proof "Run the driver."
 
 drv() {
     local cls="$1" mut="${2:-}"
@@ -257,12 +257,12 @@ printf '\n' >> scripts/evidence/verify.py
 vrun --profile collect
 check "receipt-miss-verify-blob: a changed verify.py blob runs every side" "$(calls)" "4"
 cp "$SUITE/verify.keep" scripts/evidence/verify.py
-proof "Evidence: before-after
+proof "Run the driver.
 Different words"
 : > "$STUB_LOG"
 vrun --profile collect
 check "receipt-miss-decision-input: a changed Proof runs the sides again" "$(side_called after1)" "1"
-proof "Evidence: before-after"
+proof "Run the driver."
 rm -f "$R"/.git/evidence/receipts/*.json
 : > "$STUB_LOG"
 vrun --profile collect
@@ -484,11 +484,6 @@ fix_pr "" fix "scripts/x/run.sh:1"
 OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --keys TEST-1 --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
 check "decide-required: one decision line" "$OUT" "decision TEST-1 required required"
 check "decide-required: exits 0" "$RC" "0"
-proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
-OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
-has "decide-opt-out: reads opt-out" "$OUT" "decision TEST-1 opt-out evidence: not required (opt-out:"
-check "decide-opt-out: exits 0" "$RC" "0"
-proof "Evidence: before-after"
 OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --keys "TEST-1 TEST-2" --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
 has "decide-unreadable-mirror-exit-3: the key with no mirror is unreadable" "$OUT" "decision TEST-2 unreadable mirror-unreadable"
 has "decide-unreadable-mirror-exit-3: the readable key is still decided" "$OUT" "decision TEST-1 required"
@@ -526,14 +521,6 @@ check "ready-missing-mirror-multi-key: the driver key is judged" "$(printf '%s\n
 check "ready-missing-mirror-multi-key: a driverless secondary key is not required" "$(printf '%s\n' "$OUT" | awk '$2=="TEST-2" {print $3}')" "not-required"
 check "ready-missing-mirror-multi-key: exits 0" "$RC" "0"
 TITLE="fix: [TEST-1] thing"
-fix_pr "" fix "scripts/x/run.sh:1"
-vrun --profile prepublish
-proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
-clear_stub
-vrun --profile prepublish
-has "opt-out-no-receipt: an opt-out key is not-required with no receipt" "$OUT" "evidence TEST-1 not-required - evidence: not required (opt-out:"
-check "opt-out-no-receipt: and exits 0" "$RC" "0"
-proof "Evidence: before-after"
 
 echo "--- trace on Darwin"
 clear_stub

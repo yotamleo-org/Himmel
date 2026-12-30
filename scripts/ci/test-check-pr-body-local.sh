@@ -30,24 +30,24 @@ reject() {
         *) case "$out" in *user-summary:*) echo "unexpected user-summary rejection: $out" >&2; exit 1 ;; esac ;;
     esac
 }
-touch notes.txt || exit 1
-git add notes.txt || exit 1
+mkdir docs && touch docs/notes.txt || exit 1
+git add docs/notes.txt || exit 1
 git commit -qm docs || exit 1
 check || exit 1
 touch code.sh || exit 1
 git add code.sh || exit 1
 git commit -qm code || exit 1
-reject 'a change of code needs a line'
-printf '%s%s\n\n## RED → GREEN\n\n## More\nOther text\n' "$summary" "$coverage" > body || exit 1
-reject 'a change of code needs a line'
-proof='RED -> GREEN: the missing section failed before the patch and passed after it.'
+reject 'the body shows no proof'
+printf '%s%s\n\n## Proof\n<!-- before and after -->\n\n## More\nOther text\n' "$summary" "$coverage" > body || exit 1
+reject 'the body shows no proof'
+proof=$'## Proof\nBefore: the page stayed empty. After: it lists both changes.'
 printf '%s%s\n- Review output: deferred -> %s-2\n\n%s\n' "$summary" "$coverage" "$JIRA_PROJECT_KEY" "$proof" > body || exit 1
 check || exit 1
 cp "$here/fixtures/pr-body-ready.md" body || exit 1
 check || exit 1
 awk '/^<who /{print "Workers and operators can read what this pull request changes for them."; next}
     {print}' "$here/../../.github/pull_request_template.md" > body || exit 1
-reject 'a change of code needs a line'
+reject 'the body shows no proof'
 [ "$(python3 -I "$here/../lib/pr_remainder.py" "$JIRA_PROJECT_KEY-1" < body)" = none ] || { echo "the comment in the PR template reads as a remainder" >&2; exit 1; }
 printf '\n%s\n' "$proof" >> body || exit 1
 check || exit 1
@@ -57,15 +57,17 @@ printf '%s%s\n\n<details><summary>Logs</summary>\n\n%s\n</details>\n' "$summary"
 check || exit 1
 printf '%s%s\n\n<summary of change>\n%s\n' "$summary" "$coverage" "$proof" > body || exit 1
 reject 'the body still holds a placeholder'
-printf '%s%s\n\n## RED → GREEN\n%s\n' "$summary" "$coverage" 'The fixture failed before the fix and passed afterward.' > body || exit 1
-check || exit 1
+for old in 'RED -> GREEN: the fixture failed before the fix and passed afterward.' $'## RED → GREEN\nThe fixture failed before the fix and passed afterward.'; do
+    printf '%s%s\n\n%s\n' "$summary" "$coverage" "$old" > body || exit 1
+    check || exit 1
+done
 { printf '%s%s\n\n' "$summary" "$coverage" && cat <<'EOF'; } > body || exit 1
-## RED -> GREEN
+## Proof
 > ```text
 > Example failure and pass output
 > ```
 EOF
-reject 'a change of code needs a line'
+reject 'the body shows no proof'
 printf '%s\n' 'The fixture failed before the fix and passed afterward.' >> body || exit 1
 check || exit 1
 printf '%s\n\n%s\n' "$coverage" "$proof" > body || exit 1
@@ -90,9 +92,10 @@ printf '%s## Release note\nnone, internal\n\n%s\n' "$summary" "$proof" > body ||
 reject "release-note: this change touches what a user can notice: add a '## Release note' block"
 printf '%s## Release note\n- new: The page says how to start.\n\n%s\n' "$summary" "$proof" > body || exit 1
 check || exit 1
-mkdir -p "$scratch/scripts/ci" "$scratch/scripts/lib" "$scratch/scripts/hooks" "$scratch/scripts/release" || exit 1
+mkdir -p "$scratch/scripts/ci" "$scratch/scripts/evidence" "$scratch/scripts/lib" "$scratch/scripts/hooks" "$scratch/scripts/release" || exit 1
 cp "$here/../release/audience.json" "$scratch/scripts/release/" || exit 1
 cp "$here/check-pr-body-local.sh" "$scratch/scripts/ci/" || exit 1
+cp "$here/../evidence/required.sh" "$scratch/scripts/evidence/" || exit 1
 cp "$here/../hooks/check-commit-msg.sh" "$scratch/scripts/hooks/" || exit 1
 cp -R "$here/../lib/." "$scratch/scripts/lib/" || exit 1
 rm -f "$scratch/scripts/lib/pr_user_summary.py" || exit 1

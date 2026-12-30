@@ -99,12 +99,6 @@ if [ -z "$body" ]; then
     exit 1
 fi
 
-if ! grep -Eq '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)' <<< "$body"; then
-    if git diff --name-only "origin/$BASE...HEAD" 2>/dev/null | bash "$HERE/../lib/attest-trailers.sh" needs 2>/dev/null | grep -x security >/dev/null; then
-        echo "WARN worker-pr-open: PR body has no RED-then-GREEN line (ready-check item 13 requires one for code PRs, e.g. 'RED -> GREEN: test-x.sh failed before the change, passes after it')" >&2
-    fi
-fi
-
 if [ -n "$HUMANIZED_BODY" ]; then
     if python3 -I "$HERE/../../marketplace/plugins/himmel-ops/scripts/humanizer-facts.py" "$BODY_FILE" "$HUMANIZED_BODY"; then
         body=$(cat "$HUMANIZED_BODY")
@@ -430,7 +424,7 @@ update_body_check() {
     [ "$rc" -ne 0 ] || return 0
     printf '%s\n' "ERR worker-pr-open: the body breaks a rule or could not be checked (see above); the PR body is unchanged. The rules:" \
         "  - Remaining: is a line of its own, never a list line; it names plain work that is left, without 'owed ->'" \
-        "  - a code change has a line 'RED -> GREEN: what failed before and passes now'" >&2
+        "  - a change of code shows its proof under '## Proof': before and after, or one sentence that names the check that fits" >&2
     return 1
 }
 

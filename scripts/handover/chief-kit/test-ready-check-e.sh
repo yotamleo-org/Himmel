@@ -108,14 +108,13 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 NOTE 4. recorded for this head: codex
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
-[PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path)
+[PASS] 25. proof: the body shows one; the judge says whether it fits
 [PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
 [PASS] 11. the PR adds no files — added-but-unwired not applicable
 [PASS] 12. trust path: none
-[PASS] 13. the PR body names a RED-then-GREEN line
 [WARN] 17. partial-merge remainder not checked: no --contract given for $KP-100 (a GO writer names it)
 [PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
@@ -402,13 +401,13 @@ contains "17b: item 17 passes" "$R17_OUT" "[PASS] 17."
 BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../ci/fixtures/pr-body-ready.md")"
 R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
 check "a body the local check accepts: exit 0" "$R17_RC" "0"
-for BODY_ITEM in 13 17; do
+for BODY_ITEM in 17 25; do
     contains "a body the local check accepts: item $BODY_ITEM passes" "$R17_OUT" "[PASS] $BODY_ITEM."
 done
 BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../../.github/pull_request_template.md")"
 R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
 check "the PR template with nothing filled in: exit 1" "$R17_RC" "1"
-contains "the PR template's comments are no RED-then-GREEN line" "$R17_OUT" "[FAIL] 13."
+contains "the PR template's comments are no proof" "$R17_OUT" "[FAIL] 25. proof: none"
 contains "the PR template's comments are no remainder" "$R17_OUT" "NOTE 17."
 RUN_FLAGS="--contract yes --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
@@ -416,13 +415,11 @@ check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
 contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
-check "17d a title with no key is not a partial merge: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17d a title with no key is not a partial merge: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
-check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'
