@@ -2,9 +2,8 @@
 // The rows are written by the real tree-rows fill on a made-up repository, then read, modelled and drawn by the page's own code.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdirSync } from "node:fs";
 import { breakdown } from "../public/status-breakdown.js";
 import { branchesOf, readBranches } from "../status-branches";
 import { readDbFacts } from "../status-db";
@@ -31,9 +30,7 @@ afterEach(() => { world.document = realDocument; while (dirs.length) rmSync(dirs
 
 const NOW = new Date();
 const scratch = () => {
-  const base = join(homedir(), "himmel_tmp");
-  mkdirSync(base, { recursive: true });
-  const dir = mkdtempSync(join(realpathSync(base), "status-branches-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "status-branches-"));
   dirs.push(dir);
   return dir;
 };
