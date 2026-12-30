@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: himmel-ops ships an add-model skill under a new plugin version, the skill index /skill-find searches lists it, and every repo path it names exists
-# mutate: marketplace/plugins/himmel-ops/.claude-plugin/plugin.json:3
+# mutate: marketplace/plugins/himmel-ops/.claude-plugin/plugin.json::"version": "
 # not-shown: the qmd query over the built index (it needs a qmd collection) and a worker onboarding a real model with the skill
 # billed-exempt: repo files and the local index builder only
 set -u

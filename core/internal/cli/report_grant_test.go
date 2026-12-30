@@ -26,6 +26,8 @@ func TestReportFaultAndTheGrant(t *testing.T) {
 	recorded(tr)
 	tr.write(tr.script("changed"), "exit 0 # changed\n")
 	grant := filepath.Join(t.TempDir(), "grant")
+	marks := "AFK_GRANT_DIR=" + t.TempDir()
+	const look = `,"look_for_approval":true`
 	left := func() bool {
 		_, err := os.Lstat(grant)
 		return err == nil
@@ -51,9 +53,13 @@ func TestReportFaultAndTheGrant(t *testing.T) {
 		tr.write(grant, "")
 		var checks []string
 		for _, name := range c.checks {
-			checks = append(checks, check(name, `,"timeout_ms":3000`))
+			more := `,"timeout_ms":3000`
+			if name == grantCheck {
+				more += look
+			}
+			checks = append(checks, check(name, more))
 		}
-		a := tr.run("PreToolUse", tr.index("PreToolUse", checks...), "GRANT="+grant, "AFTER="+c.after)
+		a := tr.run("PreToolUse", tr.index("PreToolUse", checks...), "GRANT="+grant, "AFTER="+c.after, marks)
 		tr.want(c.label, a, c.rc, c.report...)
 		if left() != c.kept {
 			t.Errorf("%s: the grant is left: %v, want %v", c.label, left(), c.kept)
@@ -63,7 +69,7 @@ func TestReportFaultAndTheGrant(t *testing.T) {
 		}
 		// Today's chain, which runs after a fault, has the whole grant or none, and never a refusal.
 		if c.rc == 44 {
-			again := tr.run("PreToolUse", tr.index("PreToolUse", check("quiet"), check(grantCheck)), "GRANT="+grant)
+			again := tr.run("PreToolUse", tr.index("PreToolUse", check("quiet"), check(grantCheck, look)), "GRANT="+grant, marks)
 			tr.want(c.label+": the chain after it", again, 0, "ran quiet.sh", "ran approval-grant-check.sh", "allow")
 			if strings.Contains(again.out, "granted once") != c.kept {
 				t.Errorf("%s: the chain after it answers %q", c.label, again.out)

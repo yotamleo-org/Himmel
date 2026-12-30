@@ -2,7 +2,7 @@
 # evidence: the chief waiter carries no path for the retired PR poller and polls every watched PR row over REST, the unused event rules table is gone, and retiring an armed station stops the leftover poller services while their unit files still exist
 # not-shown: a real systemd user manager stopping a running service; the unit directory and systemctl are fixtures (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
 # verify: fix
-# mutate: scripts/station-ops/retire-units.sh:65
+# mutate: scripts/station-ops/retire-units.sh::timeout -k 2 30 "$sc" --user stop "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true  # swallow-ok: an inactive or unknown service, or no user manager, still gets its files removed
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

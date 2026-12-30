@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: guard-pr-check-literal lets a command through when no command word runs a guarded script (an echo or pgrep that only names one, even with a $ or a > inside its quotes), while a real run of a guarded script with a redirect, a glob or a pipe into a shell is still denied.
 # not-shown: the 14-day live refusal count on the station (the replayed rows are the shapes the refusal log held, not the log)
-# mutate: scripts/hooks/guard-pr-check-literal.sh:1258
+# mutate: scripts/hooks/guard-pr-check-literal.sh::PR_RO_EXTRA=' echo pgrep '::+3
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

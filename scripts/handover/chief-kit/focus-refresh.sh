@@ -138,7 +138,12 @@ mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails
 if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
     if command -v himmel_flock >/dev/null 2>&1; then
         exec 9>>"$MIR.lock" || { echo "focus-refresh: cannot open $MIR.lock" >&2; exit 2; }
-        if ! himmel_flock -n 9; then # prim-ok: a non-blocking single-instance guard, not a wait
+        lock_rc=0
+        himmel_flock -n 9 || lock_rc=$? # prim-ok: a non-blocking single-instance guard, not a wait
+        if [ "$lock_rc" -gt 1 ]; then
+            echo "focus-refresh: cannot take $MIR.lock (lock call exit $lock_rc)" >&2
+            failed lock
+        elif [ "$lock_rc" -eq 1 ]; then
             # swallow-ok: an unwritable marker only loses the request to re-run, the state file is unaffected
             now > "$AGAIN" 2>/dev/null
             echo "focus=busy"
