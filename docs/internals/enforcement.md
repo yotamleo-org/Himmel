@@ -6661,7 +6661,7 @@ Spec: `scripts/hooks/test-auto-arm-on-subagent-cap.sh` (paired smoke suite).
 ### Command guards judge what `rtk` runs
 
 A guard sees the text the agent typed, before the rewrite of `rtk hook claude`. The guards for deleting,
-for reading secrets, for infrastructure and for graph-tool egress call `guard_drop_rtk`
+for reading secrets, for infrastructure, for graph-tool egress and for `git stash` call `guard_drop_rtk`
 (`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
