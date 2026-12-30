@@ -724,7 +724,8 @@ assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
 if [ "$(uname -s)" = Linux ]; then
 echo "Test 13: cgroup_watch — a running watcher whose code changed after it started is restarted once, any other is left alone"
 make_mock_clone
-mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui"
+mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui/agui"
+fleet_13="$CHECKOUT_DIR/scripts/config-ui/agui/fleet.ts"; printf 'fleet\n' > "$fleet_13"
 shared_13=("$CHECKOUT_DIR/scripts/himmelctl/lib/cgroup.js" "$CHECKOUT_DIR/scripts/config-ui/station-pressure.ts" "$CHECKOUT_DIR/scripts/config-ui/token-file.ts")
 for f in "${shared_13[@]}"; do printf 'shared\n' > "$f"; done
 warden_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-warden.ts"; sampler_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-sampler.ts"
@@ -732,7 +733,7 @@ printf 'warden\n' > "$warden_13"; printf 'sampler\n' > "$sampler_13"
 git -C "$CHECKOUT_DIR" add -A
 git -C "$CHECKOUT_DIR" commit --quiet -m "cgroup scripts"
 git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
-touch -t 202001010000 "$warden_13" "$sampler_13" "${shared_13[@]}"
+touch -t 202001010000 "$warden_13" "$sampler_13" "$fleet_13" "${shared_13[@]}"
 fake_home_13="$TMP/fake-home-test13"; mkdir -p "$fake_home_13/.himmel/state" "$TMP/cw13"
 claude_ok_13="$TMP/claude-ok-test13"; make_claude_stub "$claude_ok_13" 0
 bin_13="$TMP/bin-test13"; mkdir -p "$bin_13"
@@ -832,8 +833,13 @@ for f in "${shared_13[@]}"; do
     assert_eq "cgroup_watch, ${f##*/} changed: both units load it and are restarted once" "himmel-cgroup-warden.service himmel-cgroup-sampler.service" "$(printf '%s' "$calls_13" | tr '\n' ' ')"
     touch -t 202001010000 "$f"
 done
+units_13
+touch -t 202001010000 "$warden_13"; touch -t 202401010000 "$fleet_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, fleet.ts changed: only the warden loads it and is restarted" "himmel-cgroup-warden.service" "$calls_13"
+touch -t 202001010000 "$fleet_13"; touch -t 202401010000 "$warden_13"
 loads_13=$(cd "$(dirname "$SCRIPT")/station-ops" && sed -n 's/^import .* from "\(\.[^"]*\)";$/\1/p' cgroup-warden.ts cgroup-sampler.ts ../config-ui/station-pressure.ts ../config-ui/token-file.ts | sed 's|^\./||; s|\.js$||' | LC_ALL=C sort -u | tr '\n' ' ')
-assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/station-pressure ../config-ui/token-file ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
+assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/agui/fleet ../config-ui/station-pressure ../config-ui/token-file ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
 
 units_13
 printf 't 1700000000000001\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"
