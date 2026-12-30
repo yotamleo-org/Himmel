@@ -33,7 +33,67 @@ env:
   PINNED_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Divide the packages
+        id: parts
+        working-directory: core
+        run: |
+          one="$(go list ./internal/guards/block-destructive-commands \
+            ./internal/guards/block-chokepoint-env-prefix \
+            ./internal/guards/block-tail-pipe-on-gates \
+            ./internal/guards/block-write-into-main-checkout)"
+          two="$(go list ./internal/guards/block-read-secrets \
+            ./internal/guards/block-bank-lift-writes \
+            ./internal/guards/block-bare-qmd-query \
+            ./internal/guards/guard-pr-check-literal)"
+          all="$(go list ./...)"
+          rest="$(grep -Fxv -e "$one"$'\n'"$two" <<< "$all")"
+          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$rest" '[$a, $b, $c] | map(gsub("\n"; " "))')"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  race:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: go test -race
+        working-directory: core
+        env:
+          CGO_ENABLED: '1'
+          PACKAGES: ${{ fromJSON(needs.plan.outputs.parts)[matrix.part] }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          [ "${#packages[@]}" -gt 0 ] || { echo "this part has no package" >&2; exit 1; }
+          go test -race "${packages[@]}"
+
   test:
+    needs: [plan, race]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,12 +119,6 @@ jobs:
             exit 1
           fi
 
-      - name: go test -race
-        working-directory: core
-        env:
-          CGO_ENABLED: '1'
-        run: go test -race ./...
-
       - name: test-core-version
         run: bash scripts/himmel/test-core-version.sh
 
@@ -75,8 +129,18 @@ jobs:
           printf '%s\n' "$out"
           if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
+      - name: Every package was tested once and every part passed
+        working-directory: core
+        env:
+          PARTS: ${{ needs.plan.outputs.parts }}
+          RACE: ${{ needs.race.result }}
+        run: |
+          [ "$RACE" = success ] || { echo "go test -race ended with: $RACE" >&2; exit 1; }
+          listed="$(jq -r '.[]' <<< "$PARTS" | tr ' ' '\n' | sort)"
+          diff <(go list ./... | sort) <(printf '%s\n' "$listed")
+
   build:
-    needs: test
+    needs: [race, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

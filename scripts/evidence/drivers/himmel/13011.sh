@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
-# verify: feature
-# mutate: scripts/hooks/block-merged-pr-commit.sh::case "$raw_cmd" in *commit*) ;; *) exit 0 ;; esac
+# evidence: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# verify: fix
+# mutate: core/internal/integrity/closure_wired_test.go::"phase-entry.sh",
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
 # not-shown: the real runtime in a live session, because the hook table calls the runtime's wrapper for three after-call checks only and no program is placed until the switch-on command runs (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
 set -u
@@ -101,6 +101,8 @@ git -C "$sandbox" add core scripts || fail "git add"
 gotests() {
     local pkg=$1 out rc name
     shift
+    (cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -run '^$' "$pkg") >"$w/build" 2>&1 ||
+        { cat "$w/build"; echo "setup: $pkg does not build"; exit 2; }
     out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
         -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
     rc=$?
@@ -113,6 +115,9 @@ gotests() {
 }
 
 gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
+copy=$sandbox sandbox=$PWD
+gotests ./internal/integrity TestWiredChecksAreRead
+sandbox=$copy
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
 (cd "$sandbox/core/internal/dispatch" && node -e '
 const item = require("./schema/registry.json").properties.guards.items;

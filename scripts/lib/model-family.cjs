@@ -120,6 +120,93 @@ function accepted(row, families, slot, { head } = {}) {
   return family !== null && !families.includes(family);
 }
 
+const NOT_A_REVIEW = new Set(["codex-adv", "gemini-floor", "codex-floor", "coderabbit"]);
+const NOT_A_LANE = new Set(["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"]);
+const OUT_REASONS = new Set(["quota", "quota-5h", "quota-long", "rate-limit"]);
+const SKIP_ROWS = new Set(["critic-skipped", "tier-excluded", "keep-one-skipped", "pair-reserve", "same-family-skipped", "standby-skipped"]);
+const CARRIED = /^trivial-descendant of reviewed head [0-9a-f]+ \(carried by clear-cr-marker\)$/;
+const slugOf = row => typeof row.model === "string" ? row.model.trim().toLowerCase() : "";
+const lower = value => typeof value === "string" ? value.trim().toLowerCase() : "";
+
+function lanesOut(avail, emptyPanel = false) {
+  const lanes = new Map();
+  for (const row of avail) {
+    const model = slugOf(row);
+    const status = lower(row.status);
+    if (!model || NOT_A_LANE.has(model)) continue;
+    if (model === "coderabbit" && status === "ok") lanes.delete(model);
+    else lanes.set(model, { status, reason: lower(row.reason) });
+  }
+  const out = [];
+  const bad = [];
+  for (const [model, { status, reason }] of lanes) {
+    if (status === "unavailable" && (OUT_REASONS.has(reason) || (model === "coderabbit" && reason === "vacuous")))
+      out.push(model + "(reason=" + reason + ")");
+    else bad.push(model + "(status=" + (status || "?") + ",reason=" + (reason || "none") + ")");
+  }
+  if (!lanes.size && emptyPanel) out.push("empty-panel");
+  return { out, bad };
+}
+
+function writerReview({ rows, branch, head = "", recordFile, avail = [], floorRead = false, fallback = false,
+  requireCross = true, emptyPanel = false }) {
+  const active = activeLineage(rows, branch);
+  const own = avail.filter(row => !CARRIED.test(String(row.detail || "")));
+  const readings = new Map();
+  for (const row of own) {
+    const model = slugOf(row);
+    if (!model) continue;
+    if (row.status === "unavailable" && lower(row.reason) === "record-failed") readings.delete(model);
+    else if (row.status === "ok" && !NOT_A_REVIEW.has(model) && (model !== "claude-floor" || floorRead)) {
+      const family = familyOf(row.responding_model) ?? familyOf(model);
+      if (family) readings.set(model, (readings.get(model) ?? new Set()).add(family));
+    }
+  }
+  const lanes = lanesOut(own, emptyPanel);
+  const standIn = fallback && floorRead && readings.has("claude-floor") && lanes.out.length && !lanes.bad.length
+    ? lanes.out.join(" ") : "";
+  const readers = [...new Set([...readings.values()].flatMap(families => [...families]))].sort();
+  const result = { applies: false, writers: [], readers, missing: [], standIn, broken: [], way: "" };
+  if (!active.some(({ row, verified }) => !verified || row.kind_of === "model")) return result;
+  const writers = new Set();
+  const broken = [];
+  const name = row => "source=" + row.source + " model=" + row.model;
+  for (const { row, verified } of active) {
+    if (!verified) broken.push("signature does not verify: " + name(row));
+    else if (row.kind_of === "model" && row.family !== "unknown") writers.add(row.family);
+  }
+  for (const [, row] of latestBySource(active)) {
+    if (row.kind_of === "model" && row.family === "unknown") broken.push("writer family unknown: " + name(row));
+  }
+  if (recordFile) {
+    try {
+      const text = fs.readFileSync(recordFile, "utf8").replace(/\s/g, "").toLowerCase();
+      if (!text) throw new Error("empty writer record " + recordFile);
+      writers.add(familyOf(text) ?? text);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const families = [...writers].sort();
+  const claudeOnlyInstall = !requireCross && floorEligible(families) && own.every(row => {
+    const model = slugOf(row);
+    return !model || model === "coderabbit" || familyOf(model) === "anthropic" || SKIP_ROWS.has(lower(row.reason));
+  });
+  const unread = families.includes("anthropic")
+    ? (readers.some(family => family !== "anthropic") ? [] : ["anthropic"])
+    : families.filter(writer => !readers.some(family => family !== writer));
+  const missing = standIn || claudeOnlyInstall ? [] : unread;
+  let way = "";
+  if (missing.length && families.includes("anthropic")) {
+    way = "run /pr-check on the branch: Codex reads it, and the Claude stand-in runs when the lanes are out";
+    if (!fallback && lanes.out.length && !lanes.bad.length) way += "; no stand-in while CR_FLOOR_FALLBACK is not claude-only";
+  } else if (missing.length) {
+    way = "a Claude session that did not write the branch reviews the diff at this head and records: scripts/cr/ledger-append.sh avail --branch "
+      + (/^[\w./-]+$/.test(branch) ? branch : "'" + branch.replaceAll("'", "'\\''") + "'") + " --head " + head + " --model claude --status ok, with its findings";
+  }
+  return { ...result, applies: true, writers: families, missing, broken: [...new Set(broken)], way };
+}
+
 function readLedger(file) {
   try {
     return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => {
@@ -177,5 +264,5 @@ function gitCheckBranch(branch) {
   }
 }
 
-module.exports = { familyOf, sourceState, authors, mode, floorEligible, accepted };
+module.exports = { familyOf, sourceState, authors, mode, floorEligible, accepted, lanesOut, writerReview };
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
