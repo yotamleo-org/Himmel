@@ -5,6 +5,7 @@
 # not-shown: the key machine, the key itself and what the service answers
 # not-shown: the refusals of the client and of the guest on the key path, and the naming of the machine in the result
 # not-shown: the read of the branch's own table out of git, which this driver replaces with a file
+# not-shown: the list of what GitHub runs and the model replay job, which this driver replaces with stand-ins
 set -u
 
 check=scripts/cr/pr-check-prepublish.sh
@@ -36,11 +37,11 @@ cp "$tmp/impacted" "$tmp/local"
 : > "$tmp/left"
 
 place() {
-    if [ "$(awk -F '\t' -v s="$1" '$2 == s {print $1}' "$tmp/jobs")" = key ]; then
-        echo "key machine"
-    else
-        echo "ordinary machine"
-    fi
+    case "$(awk -F '\t' -v s="$1" '$2 == s {print $1}' "$tmp/jobs")" in
+        key) echo "key machine" ;;
+        shell) echo "ordinary machine" ;;
+        *) echo "no job" ;;
+    esac
 }
 bad=""
 expect() {
@@ -59,6 +60,12 @@ expect "2. the branch asks a key for the test main's table allows" "key machine"
 
 printf 'key\t%s\tneeds a model key\nkey-may\t%s\twritten by the branch\n' "$unlisted" "$unlisted" > "$tmp/branch-table"
 expect "3. the branch asks a key for another test and allows it itself" "ordinary machine" "ordinary machine" own-row
+
+mkdir -p "$tmp/main/scripts/ci" || fail "no scratch directory"
+awk -F '\t' -v s="$listed" '!($1 == "skip" && $2 == s)' "$table" > "$tmp/main/$table"
+printf 'key\t%s\tneeds a model key\n' "$listed" > "$tmp/branch-table"
+HIMMEL_REPO="$tmp/main"
+expect "4. main no longer skips the test the branch asks a key for" "ordinary machine" "ordinary machine" no-skip
 
 [ -z "$bad" ] || fail "wrong machine in:$bad"
 echo "EVIDENCE-CLAIM holds"
