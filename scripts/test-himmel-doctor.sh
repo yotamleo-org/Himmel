@@ -122,10 +122,15 @@ out="$(c45_refresh --root "$t/project")"
 if grepq "$out" 'OK   C45-qmd-refresh' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
     pass "C45 sees the station schedule before the first refresh runs even with --root"
 else fail "C45 old index with a schedule -> $out"; fi
+printf '#!/bin/sh\nexit 2\n' > "$t/crontab"
+out="$(c45_refresh)"
+if grepq "$out" 'INFO C45-qmd-refresh' && ! grepq "$out" -E '^(WARN|OK|FAIL) +C45-qmd-refresh'; then
+    pass "C45 reports an unreadable schedule without guessing whether it is armed"
+else fail "C45 failed schedule lookup -> $out"; fi
 printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
 touch "$t/refresh-stamp"
 out="$(c45_refresh)"
-if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
     pass "C45 accepts a recent refresh even when the database did not change"
 else fail "C45 recent refresh -> $out"; fi
 touch -r "$t/index.sqlite" "$t/refresh-stamp"
@@ -140,6 +145,11 @@ out="$(c45_refresh)"
 if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
     pass "C45 accepts a fresh nonempty WAL despite an old index and stamp"
 else fail "C45 fresh WAL with an old index and stamp -> $out"; fi
+touch -t 202101010000 "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 warns when the nonempty WAL is newer than the index but also stale"
+else fail "C45 stale nonempty WAL -> $out"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
