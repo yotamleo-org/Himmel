@@ -371,10 +371,14 @@ FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAI
   HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (non-numeric digest bound)"
 check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
-C8s="$TMP/c8s"; mkdir -p "$C8s/home/.claude/projects/proj" "$C8s/badbun"
+C8s="$TMP/c8s"; mkdir -p "$C8s/badbun"
+# shellcheck source=fixtures/made-up-home.sh
+. "$HERE/fixtures/made-up-home.sh"
+made_up_home "$C8s/home" || bad "the made-up home of the real run cannot be built"
+mkdir -p "$C8s/home/.claude/projects/$MUH_DIR"
 RSID=8942c1a5-0000-4000-8000-000000000001
 YDAY="$(date -u -d '1 day ago' +%FT%T.000Z 2>/dev/null || date -u -v-1d +%FT%T.000Z)"
-printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/proj/$RSID.jsonl"
+printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/$MUH_DIR/$RSID.jsonl"
 printf '#!/usr/bin/env bash\nexit 3\n' >"$C8s/badbun/bun"; chmod +x "$C8s/badbun/bun"
 real_run() {
   env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" PATH="$1$PATH" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
@@ -473,7 +477,21 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
   check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
     '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
 done
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+printf '%s\n' '#!/usr/bin/env bash' "n=\$(cat '$C8s/pf.n' 2>/dev/null || echo 0); n=\$((n + 1)); echo \"\$n\" > '$C8s/pf.n'" \
+  "[ \"\$n\" -ge \"\$(cat '$C8s/pf.answer-at')\" ] && { echo PROCEED; exit 0; }" 'echo "usage-preflight.sh: seam refused" >&2; exit 96' >"$STUB/preflight-silent"
+fr_silent() {
+  fr_reset; rm -rf "$C8s/out"; rm -f "$C8s/pf.n"; echo "$1" >"$C8s/pf.answer-at"
+  FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-silent" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+fr_silent 9; rc=$?
+check "a silent check skips: rc 0, no digest" '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ]'
+check "a silent check logs its exit code and error line" 'grep -q "exit 96, usage-preflight.sh: seam refused" "$C8s/run.out"'
+check "a silent check alerts the first time" 'grep -q "failure-review-skip bank preflight gave no answer twice" "$TMP/cadence-alerts.log" && [ "$(sends)" = 1 ]'
+fr_silent 2
+check "one silent answer then PROCEED runs the review and writes no alert row" 'ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ]'
+for v in SKIPPED-BANK SKIPPED-FLEET; do
   fr_reset; fr_run "$v"; rc=$?
   check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
     '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && [ "$(sends)" = 0 ]'

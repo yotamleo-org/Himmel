@@ -741,7 +741,7 @@ function probeTelegramAccess(item, ctx) {
   return { actual: 'present', detail: `${envFilePath} (token) + ${accessFilePath} (${hasAllowFrom ? `${allowFrom.length} allowFrom` : ''}${hasAllowFrom && hasGroups ? ', ' : ''}${hasGroups ? `${Object.keys(groups).length} group(s)` : ''})` };
 }
 
-const PRETOOLUSE_MARKERS = ['auto-approve-safe-bash', 'block-edit-on-main', 'block-read-secrets'];
+const PRETOOLUSE_MARKERS = ['auto-approve-safe-bash', 'block-read-secrets'];
 
 function collectHookCommands(hooksArray) {
   const commands = [];

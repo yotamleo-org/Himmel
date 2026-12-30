@@ -3830,7 +3830,8 @@ own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A 
 id inside another object, such as `delegatedFrom`, and a schedule are judged by this
 computer's own state.
 
-**Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
+**Chief control (Decisions 1340, 2005, 2006, 2293).** A chief can authorize one named
+worker to edit hooks for signed work. The rule for a direct launch is
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
 onto `claudeAgent_maintainer-hooks`, and `t3_thread_send` to a thread on it. A
 launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
@@ -3887,8 +3888,17 @@ it still denies under `bypass-instance`. For any other caller the instance is
 denied as before, flag or no flag.
 Still denied for the chief: `claudeAgent_maintainer-billed`, any `_relay` id,
 renamed maintainer-file and bypass-flag instances, `create_threads`,
-`t3_thread_configure`, every other write-shaped tool on a maintainer thread,
-`scripts/t3/t3-send.sh` and the `t3` CLI.
+`t3_thread_configure`, every other write-shaped tool on a maintainer thread
+and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the `t3`
+command line.
+
+**Starting and finishing a hook edit.** The operator can select the maintainer instance
+in the T3 window for one thread in a new worktree. When the chief cannot launch or
+send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
+The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
+(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+thread in its linked worktree. Other threads keep their usual checks. After the pull
+request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
 **Escalation flag.** `.t3.maintainer_hooks_require_telegram` in
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
@@ -3896,8 +3906,7 @@ guard cannot read as one JSON document with a boolean or absent flag (a symlinke
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
 the chief's launch and send, naming `kind=t3-maintainer-launch` and
 `kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's allow. Those bypass-daemon kinds ship in a later slice, so
-leave the flag unset until they merge; set it with `jq` and a tmp-and-`mv` from
+removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -6079,7 +6088,7 @@ shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
-matches. An OAuth match ends early only where a complete token of one of these
+matches. An OAuth match ends early where a complete token of one of these
 four shapes starts inside it: an API key, a plain OAuth token, a service-account
 OAuth token (one character and a dot after the prefix), and a GitHub token that
 starts after the first 20 characters of the OAuth body.
@@ -6133,7 +6142,7 @@ plus ONE worker. Stdlib-only node; no new dependency runs on every session end.
 | `status` | report-only census: what is pending, and what the log recorded as run, deduped, expired or abandoned. Never mutates. |
 
 Layout, under `$HIMMEL_STOP_QUEUE_DIR` (default `~/.himmel/stop-queue`, the same
-convention as the ci-queue / flow-run ledgers — deliberately NOT in the repo, so
+convention as the flow-run ledgers — deliberately NOT in the repo, so
 the queue outlives a worktree pruned mid-drain):
 
 ```text
@@ -6480,8 +6489,8 @@ tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
 present or the list cannot be read, and nothing is added to sessions at start.
 So a session that calls Grep before its first successful Bash call is not
 warned in time, and the note does not return after a compaction.
-`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
-behaviour goes away.
+The project's settings do not start it.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 

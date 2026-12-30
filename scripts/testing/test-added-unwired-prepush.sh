@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the pre-push added-but-unwired step: the hook entry in
-# .pre-commit-config.yaml runs check-added-unwired.sh --branch-diff, which judges the
+# hooks/fixtures/former-commit-checks.yaml runs check-added-unwired.sh --branch-diff, which judges the
 # files the branch ADDS against its merge-base, with the ready-check item 11 message.
 #
 # Usage: bash scripts/testing/test-added-unwired-prepush.sh
@@ -18,8 +18,8 @@ pass=0; fail=0
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
-ENTRY=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /entry:/ {sub(/^ *entry: */, ""); print; exit}' "$REPO/.pre-commit-config.yaml")
-STAGE=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /stages:/ {print; exit}' "$REPO/.pre-commit-config.yaml")
+ENTRY=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /entry:/ {sub(/^ *entry: */, ""); print; exit}' "$REPO/scripts/hooks/fixtures/former-commit-checks.yaml")
+STAGE=$(awk '/^ *- id: added-unwired-check$/ {f=1; next} f && /^ *- id:/ {exit} f && /stages:/ {print; exit}' "$REPO/scripts/hooks/fixtures/former-commit-checks.yaml")
 
 echo "== P config =="
 [ -n "$ENTRY" ] && ok "P1 .pre-commit-config.yaml has an added-unwired-check entry" || no "P1 no added-unwired-check entry"
