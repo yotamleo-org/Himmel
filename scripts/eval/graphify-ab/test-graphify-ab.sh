@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-graphify-ab.sh -- suite for the graphify A/B harness: truth rules, scorer, run matrix, report maths, preflight stop.
+# No model call: run.sh is driven by a stub claude and a stub bank-preflight.
 # Platform guard: Linux/macOS bash; operator-run, like scripts/eval/harness-run.py.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1
@@ -19,17 +20,6 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 py() { python3 -I "$@"; }
-
-SRC_REPO="$(cd "$HERE/../../.." && pwd)"
-objects="$(git -C "$SRC_REPO" rev-parse --path-format=absolute --git-path objects)" || { echo "FAIL - cannot find the git objects of $SRC_REPO"; exit 1; }
-{ git init -q "$W/repo" \
-  && printf '%s\n' "$objects" > "$W/repo/.git/objects/info/alternates" \
-  && mkdir -p "$W/repo/scripts/eval" "$W/repo/scripts/lib" "$W/repo/scripts/lanes/lib" \
-  && cp -R "$HERE" "$W/repo/scripts/eval/graphify-ab" \
-  && cp "$SRC_REPO/scripts/lib/burn_weights.py" "$W/repo/scripts/lib/" \
-  && cp "$SRC_REPO/scripts/lanes/lib/cache-read-weights.tsv" "$W/repo/scripts/lanes/lib/"; } \
-  || { echo "FAIL - cannot build the scratch repository"; exit 1; }
-HERE="$W/repo/scripts/eval/graphify-ab"
 
 sizes="$(py "$HERE/truth.py" compute | py -c 'import json,sys; d=json.load(sys.stdin); print(",".join(str(len(d[k])) for k in sorted(d)))')"
 eq "truth sizes (go,graphify-bin,mustrun,qmd-profiles,trust)" "6,6,16,3,7" "$sizes"
