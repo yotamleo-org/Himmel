@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { resolveProfile, validateRegistry, parseAddPlugins, loadRegistry, readEnabledPluginIds, resolveProfileByName, mcpServersForProfile, collectMcpServerDefs } from '../plugin-profiles.mjs';
 import * as PP from '../plugin-profiles.mjs';
 import { ROLE_REQUIRES } from '../role-requires.mjs';
+import { BASH_BIN } from './lib/resolve-bash.mjs';
 
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
@@ -922,10 +923,10 @@ test('every profile denies each tool it names in denyTools or disallowedTools (T
   const home = makeTmpDir('pp-t3-deny-');
   const file = join(home, 'settings.json');
   writeFileSync(file, '{"providerInstances":{}}');
-  const names = Object.keys(REG.profiles).filter((name) => declaredDeny(name).length && !name.startsWith('maintainer-'));
+  const names = Object.keys(REG.profiles).filter((name) => declaredDeny(name).length && REG.profiles[name].t3Entry !== false && !name.startsWith('maintainer-'));
   assert.ok(names.includes('lane-review') && names.includes('worker-impl'));
   const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 't3', 'provider-instances.sh');
-  const run = spawnSync('bash', [script, '--dry-run', ...names.flatMap((name) => ['--only', `claudeAgent_${name}`]), '--settings-file', file], {
+  const run = spawnSync(BASH_BIN, [script, '--dry-run', ...names.flatMap((name) => ['--only', `claudeAgent_${name}`]), '--settings-file', file], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: home, HIMMEL_TEST_FIXTURE: '1' },
   });

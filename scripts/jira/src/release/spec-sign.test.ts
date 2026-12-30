@@ -2388,6 +2388,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
       vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
       vi.stubEnv('HOME', mkdtempSync(join(root, 'home-')));
+      vi.stubEnv('BRIDGE_ROOT', mkdtempSync(join(root, 'bridge-')));
       declared();
     });
     afterEach(() => spawnReset());

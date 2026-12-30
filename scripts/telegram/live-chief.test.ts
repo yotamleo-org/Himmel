@@ -843,6 +843,8 @@ describe("a delivery that waits outlives the process", () => {
   });
 });
 
+const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
+
 describe("a line T3 did not take", () => {
   const heldAt = (r: string) => join(r, "consoles", "held");
   const kept = (r: string) => existsSync(heldAt(r)) ? readdirSync(heldAt(r)).sort() : [];
@@ -1310,7 +1312,6 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: cli, t3Send: send, operator });
     await chiefDeliveriesIdle();
   };
-  const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
   const older = { createdAt: "2026-11-01T00:00:00Z" };
 
   test("a lockdown set and lifted before the send starts stops the line", async () => {

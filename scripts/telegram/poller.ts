@@ -1241,6 +1241,35 @@ export const usagePreflight = async (): Promise<string> => {
   return out.trim().split("\n").at(-1)?.trim() || "PROCEED";
 };
 
+function runTarget(session: string, parked: Awaited<ReturnType<typeof readMeta>>, repoCwd: string, vaultFor?: VaultForFn, cwdFor?: CwdForFn, access?: Access | null) {
+  const vault = (vaultFor && parked ? vaultFor(parked.chat_id) : null) || null;
+  const configuredCwd = (cwdFor && parked ? cwdFor(parked.chat_id) : null) || null;
+  const groupPolicy = access?.groups?.[String(parked?.chat_id)];
+  const cwdRejected = !!cwdFor && !configuredCwd && Object.prototype.hasOwnProperty.call(groupPolicy ?? {}, "cwd");
+  const routeRefused = cwdRejected || (!!configuredCwd && !hasReadOnlyFloor(configuredCwd));
+  if (routeRefused) logRedacted(`[poller] cwd route REFUSED for ${session}: ${cwdRejected ? `${JSON.stringify(groupPolicy?.cwd)} is not an absolute path` : `'${configuredCwd}' has no verifiable read-only floor (a .claude/settings.json registering a PreToolUse hook whose script exists)`} — the route is dropped and the session runs in the himmel checkout with no bypass (check the access.json cwd path)`);
+  const routedCwd = routeRefused ? null : configuredCwd;
+  let sessionCwd: string, permissionMode: PermissionMode | undefined,
+      extraEnv: Record<string, string> | undefined, filingVault: string | null;
+  if (routedCwd) {
+    sessionCwd = routedCwd;
+    permissionMode = "dontAsk";
+    extraEnv = { HERMES_BOUNDED_RUN: "1", GGS_ROLE: "readonly" };
+    filingVault = null;
+  } else if (routeRefused) {
+    sessionCwd = repoCwd;
+    permissionMode = undefined;
+    extraEnv = undefined;
+    filingVault = null;
+  } else {
+    sessionCwd = vault ?? repoCwd;
+    permissionMode = vault ? "dontAsk" : undefined;
+    extraEnv = undefined;
+    filingVault = vault;
+  }
+  return { sessionCwd, permissionMode, extraEnv, filingVault, routedCwd };
+}
+
 export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
   const retryAt = () => new Date(Date.now() + RETRY_MS).toISOString();
   const noticed = new Set<string>();
@@ -1286,31 +1315,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     if (existsSync(join(sd, "stop"))) { await settleStopped(); return; }
     const isTicket = isTicketKey(session);
     if (isTicket && !(await pendingHasOperatorLine(sd, 0))) return;
-    const vault = (vaultFor && parked ? vaultFor(parked.chat_id) : null) || null;
-    const configuredCwd = (cwdFor && parked ? cwdFor(parked.chat_id) : null) || null;
-    const groupPolicy = access?.groups?.[String(parked?.chat_id)];
-    const cwdRejected = !!cwdFor && !configuredCwd && Object.prototype.hasOwnProperty.call(groupPolicy ?? {}, "cwd");
-    const routeRefused = cwdRejected || (!!configuredCwd && !hasReadOnlyFloor(configuredCwd));
-    if (routeRefused) logRedacted(`[poller] cwd route REFUSED for ${session}: ${cwdRejected ? `${JSON.stringify(groupPolicy?.cwd)} is not an absolute path` : `'${configuredCwd}' has no verifiable read-only floor (a .claude/settings.json registering a PreToolUse hook whose script exists)`} — the route is dropped and the session runs in the himmel checkout with no bypass (check the access.json cwd path)`);
-    const routedCwd = routeRefused ? null : configuredCwd;
-    let sessionCwd: string, permissionMode: PermissionMode | undefined,
-        extraEnv: Record<string, string> | undefined, filingVault: string | null;
-    if (routedCwd) {
-      sessionCwd = routedCwd;
-      permissionMode = "dontAsk";
-      extraEnv = { HERMES_BOUNDED_RUN: "1", GGS_ROLE: "readonly" };
-      filingVault = null;
-    } else if (routeRefused) {
-      sessionCwd = repoCwd;
-      permissionMode = undefined;
-      extraEnv = undefined;
-      filingVault = null;
-    } else {
-      sessionCwd = vault ?? repoCwd;
-      permissionMode = vault ? "dontAsk" : undefined;
-      extraEnv = undefined;
-      filingVault = vault;
-    }
+    const { sessionCwd, permissionMode, extraEnv, filingVault, routedCwd } = runTarget(session, parked, repoCwd, vaultFor, cwdFor, access);
     const paths: BusPaths = { inbox: join(sd, "inbox.pending.jsonl"), outbox: join(sd, "outbox.jsonl"), context: join(sd, "context.md"), cwd: repoCwd, sessionCwd };
     const settings = await resolveTelegramProfileSettings(sessionCwd, lanesDir);
     const mcpConfig = await resolveTelegramMcpConfig(repoCwd, lanesDir);
