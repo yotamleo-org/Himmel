@@ -127,7 +127,7 @@ export function kindOf(t) {
   if (stageOf(t.step) !== "todo") return "flight";
   const tags = tagsOf(t);
   if (tags.length) return KINDS.find(([, , words]) => words && tags.some((tag) => words.test(tag)))?.[0] ?? "other";
-  return READY.has(t.step) ? "free" : t.step === "todo/waits" ? "other" : "later";
+  return READY.has(t.step) ? "free" : /^todo\/(design|backlog)$/.test(t.step) ? "later" : "other";
 }
 /** The short form for a narrow column. */
 export const brief = (t, label) => (tagsOf(t).length ? KINDS.find(([id]) => id === (kindOf({ ...t, step: "todo/waits" })))[1] : label);
