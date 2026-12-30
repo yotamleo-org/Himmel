@@ -3266,6 +3266,7 @@ POLICY
         check "InstaBox $why, wrong pack: reason" said "start refused: gitleaks hit or scan failed"
         check "InstaBox $why, wrong pack: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
         check "InstaBox $why, wrong pack: no Boat call" no_calls
+        check "InstaBox $why, wrong pack: it is the first answer" not_said "instabox refused"
     done
     mv "$CASE/whole.pack" "$CASE/payload/tree.pack"
     places instabox boat
