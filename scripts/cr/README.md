@@ -41,10 +41,11 @@ with no signed spec fails the `core` step before any suite runs, unless `release
 core-check` answers that the ticket carries a bypass.
 
 The gates that read only files on your computer run first and report together,
-before any test machine is asked: the core spec, the text, the consent for a
-protected path, the range checks, the review and, with `--tests github`, the
-secret scan and the ruled-skip lines. Run them alone before you wait for an
-upload turn:
+before any test machine is asked: the core spec, the text and its release note,
+the consent for a protected path, the range checks, the review and, with
+`--tests github`, the secret scan and the ruled-skip lines. The release note is
+read by the rule GitHub's policy gate runs, also for a pull request opened before
+that rule. Run them alone before you wait for an upload turn:
 
 ```bash
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --files-only

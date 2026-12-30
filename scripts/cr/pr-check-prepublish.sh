@@ -1228,6 +1228,7 @@ check() {
     else
         fail body "invalid PR" "correct the title and body"
     fi
+    release_note_gate
     if [ "$tests_github" = 1 ]; then
         gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || { gh_refused=1; fail tests-github "$gh_yes" "$without"; }
     fi
@@ -1315,6 +1316,16 @@ check() {
 }
 
 note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
+release_note_gate() {
+    local rule=$anchor/lib/release_note.py audience=$anchor/release/audience.json
+    if [ ! -f "$rule" ] || [ ! -f "$audience" ]; then
+        note release-note "not checked: this himmel copy has no release-note rule"
+    elif python3 -I "$rule" check "$tmp/body" "$tmp/changed" "$audience"; then
+        pass release-note
+    else
+        fail release-note "GitHub's policy gate would refuse this PR text" "correct the '## Release note' block of the body"
+    fi
+}
 install_recipe() {
     local line
     line=$(bash "$anchor/vm/try-install.sh" --check "$mb" "$tip") || line="cannot tell whether this head was tried"

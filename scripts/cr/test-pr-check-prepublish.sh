@@ -1738,26 +1738,49 @@ git update-ref -d refs/remotes/origin/topic
 check 2 --files-only --trial google
 has 'do not go together'
 mkdir -p "$HIMMEL_REPO/scripts/vm/boat" "$HOME/.himmel"
-echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' > "$HOME/.himmel/config.json"
+echo '{"policy":{"PREPUBLISH_OFFBOX":"boat","PREPUBLISH_LEFT_OUT":"boat"}}' > "$HOME/.himmel/config.json"
+cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.sh" "$tmp/offbox.saved"
+cp "$HIMMEL_REPO/scripts/lib/vm-places.sh" "$tmp/vm-places.saved"
+client=$(cat "$tmp/offbox.saved")
+was='$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)'
+now='$HOME/.himmel/config.json'
+[[ "$client" == *"$was"* ]] || fail "the read of the account settings has another spelling"
+printf '%s\n' "${client//"$was"/$now}" > "$HIMMEL_REPO/scripts/cr/pr-check-offbox.sh"
+echo 'exit 3' > "$HIMMEL_REPO/scripts/lib/vm-places.sh"
 pool_says() {
     printf 'echo %s\n' "'{\"remote\":{\"vm_hours_remaining\":$1},\"sandboxes\":[],\"starts_last_day\":$2}'" > "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"
 }
 pool_says 5 1
-check 75 --files-only
+check 0 --files-only
+[[ "$out" != *' pool: '* ]] || fail "a run that needs no Boat read the pool: $out"
+check 75 --files-only --tests boat
 has 'DEFER pool: 5 hours are left'
-cp "$HIMMEL_REPO/scripts/lib/vm-places.sh" "$tmp/vm-places.saved"
 echo 'echo "{\"startsPerDay\":3}"' > "$HIMMEL_REPO/scripts/lib/vm-places.sh"
 pool_says 500 3
-check 75 --files-only
+check 75 --files-only --tests boat
 has 'DEFER pool: 3 of 3 Boat starts'
 pool_says 500 2
-check 0 --files-only
+check 0 --files-only --tests boat
 has 'NOTE pool: open 500 hours left'
-cp "$tmp/vm-places.saved" "$HIMMEL_REPO/scripts/lib/vm-places.sh"
 rm -r "$HIMMEL_REPO/scripts/vm/boat"
-check 0 --files-only
+check 0 --files-only --tests boat
 has 'NOTE pool: the state of the Boat pool cannot be read'
+cp "$tmp/offbox.saved" "$HIMMEL_REPO/scripts/cr/pr-check-offbox.sh"
+cp "$tmp/vm-places.saved" "$HIMMEL_REPO/scripts/lib/vm-places.sh"
 rm "$HOME/.himmel/config.json" "$cert"
+check 0 --files-only
+has 'NOTE release-note: not checked'
+mkdir -p "$HIMMEL_REPO/scripts/release"
+echo '{"default":"adopter","rows":[]}' > "$HIMMEL_REPO/scripts/release/audience.json"
+cp "$body" "$tmp/body.saved"
+printf '\n## Release note\n- changed: the check reads one more line.\n' >> "$body"
+check 0 --files-only
+has 'PASS release-note'
+printf -- '- fix: the check reads one more line.\n' >> "$body"
+check 1 --files-only
+has 'FAIL release-note:'
+cp "$tmp/body.saved" "$body"
+rm -r "$HIMMEL_REPO/scripts/release"
 check 0 --files-only
 [ ! -e "$cert" ] || fail "a files-only run wrote a certificate"
 run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
@@ -2457,6 +2480,15 @@ fi
     }
     wb_files_only
     wb_row "WB a files-only run passes, writes no certificate and starts no suite, command or replay"
+    wb_no_release_note() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        mkdir -p "$HIMMEL_REPO/scripts/release" && echo '{"default":"adopter","rows":[]}' > "$HIMMEL_REPO/scripts/release/audience.json" || return 1
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        rm -r "$HIMMEL_REPO/scripts/release"
+        wb_refused release-note 'GitHub'
+    }
+    wb_no_release_note
+    wb_row "WB a change a user can notice with no release note is refused"
     wb_removed() {
         wb_new && wb_key > docs/note && commit key && git rm -q docs/note && echo ok > docs/other && commit removed || return 1
         wb_check
