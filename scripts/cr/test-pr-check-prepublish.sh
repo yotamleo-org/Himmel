@@ -11,10 +11,17 @@ t=$(tmpdir) || exit 2
 trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
-mkdir -p "$HOME" "$t/himmel/scripts/cr"
+mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/ci"
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-for f in "$root"/scripts/*; do [ "${f##*/}" = cr ] || ln -s "$f" "$t/himmel/scripts/"; done
+for f in "$root"/scripts/*; do case "${f##*/}" in cr | ci) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
+for f in "$root"/scripts/ci/*; do [ "${f##*/}" = lint-changed.sh ] || ln -s "$f" "$t/himmel/scripts/ci/"; done
+cat > "$t/himmel/scripts/ci/lint-changed.sh" <<'FAKE'
+#!/usr/bin/env bash
+[ "${PWD##*/}" = lint ] || exit 0
+printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nFAIL three (exit 1):\n    foo.sh:3: another\n'
+exit 1
+FAKE
 for f in "$root"/scripts/cr/*; do [ "${f##*/}" = pr-check-offbox.sh ] || ln -s "$f" "$t/himmel/scripts/cr/"; done
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 #!/usr/bin/env bash
@@ -57,7 +64,7 @@ FAKE
     git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
 printf 'fix(x): %s the count is right\n' "$id" > "$t/title"
-printf '## User summary\n\nThe count on the page is right again. Nothing else changes for you.\n\nRED -> GREEN: test-foo.sh failed before the change, passes after it.\n' > "$t/body"
+printf '## User summary\n\nThe count on the page is right again. Nothing else changes for you.\n\n## Proof\nBefore: the page showed the wrong count. After: it shows the right one.\n' > "$t/body"
 printf 'the count\n' > "$t/badtitle"
 printf 'I changed the count.\n' > "$t/badbody"
 model='Co-Authored-By: Some Model <noreply@example.com>'
@@ -78,6 +85,7 @@ make clean
 mkdir -p .git/cr-pending/fix && echo owed > .git/cr-pending/fix/count
 make secret "key=$key"
 make private "cat /home/$(printf 'somebody')/notes.md"
+make lint
 make red
 make hang
 make dirty
@@ -88,7 +96,7 @@ make text "" "no model here"
 make nomachine
 make long
 echo 'echo 2' >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
-runs="long clean secret private red hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint red hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -99,6 +107,7 @@ ended clean 0 && told clean GREEN && told clean '1 green on a rented machine'; s
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
+ended lint 1 && told lint 'FAIL lint' && told lint 'foo.sh:2: a finding' && told lint 'foo.sh:3: another' && [ ! -e "$t/lint.asked" ]; say $? "a finding of GitHub's lint job is refused, all of them at once, before a machine is asked" lint
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
@@ -106,7 +115,7 @@ ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writabl
 say $? "a test that needs a git copy the machine cannot give is named as not run and left to GitHub" nocopy
 ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)'; say $? "such a test stays red when GitHub does not run it either" nocopynorun
 ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
-ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'RED -> GREEN' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
+ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'the body shows no proof' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }

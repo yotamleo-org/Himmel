@@ -10,7 +10,7 @@ ensure="$here/ensure-tools.sh"
 setup_sh="$(cd "$here/.." && pwd)/setup.sh"
 fails=0
 check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-has(){ printf '%s' "$2" | grep -q "$1" && echo yes || echo no; }
+has(){ grep -q -F -- "$1" <<< "$2" && echo yes || echo no; }
 
 # shellcheck source=ensure-tools.sh
 # shellcheck disable=SC1091
@@ -93,6 +93,13 @@ if [ -n "$pf_line" ] && [ -n "$rr_line" ] && [ "$rr_line" -gt "$pf_line" ]; then
 else
   echo "FAIL - SC7 ordering: pf=$pf_line rr=$rr_line"; fails=$((fails+1))
 fi
+
+big="HOME/.bun/bin"
+pad="0123456789abcdef"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do pad="$pad$pad"; done
+big="${big}"$'\n'"${pad}"
+check "has matches needle at start of >256KB input under pipefail" "$(has 'HOME/.bun/bin' "$big")" "yes"
+check "has returns no when needle is absent" "$(has 'definitely-absent-needle-7875' "$big")" "no"
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

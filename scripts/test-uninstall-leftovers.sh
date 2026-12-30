@@ -44,6 +44,8 @@ own_leftovers() {
   mkdir -p "$HOME/.himmel/tmp-reap.log.d" || exit 1
   : > "$HOME/.himmel/tmp-reap.log.d/run.aB123456.gz" || exit 1
   : > "$HOME/.himmel/state/tmp-reap-last.json"
+  : > "$HOME/.himmel/state/tmp-reap.go"
+  : > "$HOME/.himmel/state/tmp-reap.passes"
   : > "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
 }
 
@@ -66,6 +68,8 @@ if install_and_uninstall own_leftovers; then
   gone "a: the reaper's log is removed" "$HOME/.himmel/tmp-reap.log"
   gone "a: the reaper's archives and empty folder are removed" "$HOME/.himmel/tmp-reap.log.d"
   gone "a: the reaper's last-run stamp is removed" "$HOME/.himmel/state/tmp-reap-last.json"
+  gone "a: the reaper's permission is removed" "$HOME/.himmel/state/tmp-reap.go"
+  gone "a: the reaper's pass count is removed" "$HOME/.himmel/state/tmp-reap.passes"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"
   else bad "a: the shared caches are not named"; fi

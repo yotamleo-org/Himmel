@@ -25,8 +25,8 @@ check() {
 }
 
 T="$W/repo"
-mkdir -p "$T/scripts/vm" "$T/scripts/lib" "$W/bin" "$W/bin-realss"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json; do
+mkdir -p "$T/scripts/vm" "$T/scripts/lib/flock-fallback" "$W/bin" "$W/bin-realss"
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json scripts/lib/flock.sh scripts/lib/flock-fallback/flock; do
     [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$T/$f"
 done
 LEASE="$T/scripts/vm/vm-lease.sh"

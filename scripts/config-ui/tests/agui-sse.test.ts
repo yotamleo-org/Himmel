@@ -1,13 +1,14 @@
+// Promise: Fleet and the run stream agree on which journals are unique and inside the project roots.
 import { test, expect, afterEach } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
-import { journalStream, resolveJournal } from "../agui/sse.ts";
+import { journalStream, resolveJournal, resolveJournals } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
-import { stubKeychain, stubKeyring } from "./keyring-stub";
+import { KEYRING_TOOL, stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const FIX = join(import.meta.dir, "fixtures", "agui");
@@ -30,15 +31,33 @@ function journal(h: string, slug: string, run: string, body: string): string {
   writeFileSync(p, body);
   return p;
 }
-type Extra = { aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
+type Extra = { root?: string; now?: () => number; aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
 function boot(h: string, extra: Extra = {}) {
   const s = startServer({
-    port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
+    port: 0, token: TOKEN, root: extra.root, now: extra.now, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
     aguiPollMs: extra.aguiPollMs ?? 20, aguiIdleMs: extra.aguiIdleMs ?? 200, aguiMaxMs: extra.aguiMaxMs ?? 10_000, onIdle: extra.onIdle ?? (() => {}),
   });
   cleanup.push(() => s.stop());
   return s;
 }
+test("one census keeps distinct runs, aliases, collisions and escaped journals separate", async () => {
+  const h = home(), other = RUN.replace(/^0/, "1"), escaped = RUN.replace(/^0/, "2");
+  const unique = journal(h, "a", RUN, ""), second = journal(h, "b", other, "");
+  const outside = join(h, "outside");
+  writeFileSync(outside, "");
+  symlinkSync(outside, join(h, ".claude/projects/a", escaped + ".jsonl"));
+  symlinkSync(unique, join(h, ".claude/projects/b", RUN + ".jsonl"));
+  const runs = [RUN, other, escaped, RUN, "../bad", null];
+  const first = await resolveJournals(h, runs);
+  expect(first.size).toBe(2);
+  expect(first.get(RUN)).toEqual({ path: unique });
+  expect(first.get(other)).toEqual({ path: second });
+  journal(h, "a", other, "");
+  const next = await resolveJournals(h, runs);
+  expect(next.get(other)).toEqual({ status: 409 });
+  expect(next.get(RUN)).toEqual({ path: unique });
+});
+
 const get = (port: number, run: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", ...headers }, signal });
 
@@ -393,6 +412,146 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
   expect(text).not.toContain(kr);
+});
+
+async function readOn(reader: ReadableStreamDefaultReader<Uint8Array>, dec: TextDecoder, sofar: string): Promise<string> {
+  const { value, done } = await reader.read();
+  if (done) throw new Error(`the stream ended early: ${sofar}`);
+  return sofar + dec.decode(value, { stream: true });
+}
+
+function keyed(secretTool: string) {
+  const h = home(), kr = "kr-only-" + "q7x2".repeat(2), k = stubKeyring(h), bin = join(h, "kbin");
+  k.put("FIRECRAWL_API_KEY", kr);
+  const tool = join(bin, KEYRING_TOOL);
+  writeFileSync(tool, readFileSync(tool, "utf8").replace("\n", () => `\nop=$1; [ "$1" = find-generic-password ] && op=lookup\n${secretTool}\n`));
+  if (process.platform === "darwin") stubKeychain(h);
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
+  const path = journal(h, "-proj", RUN, body);
+  const env = { ...k.env, HOME: h, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" };
+  return { h, kr, k, path, env };
+}
+const NOT_CURRENT = "the key list could not be read again; nothing is sent";
+const lateRecord = (content: string) => JSON.stringify({ parentUuid: null, isSidechain: false, promptId: "p-late", type: "user", message: { role: "user", content },
+  uuid: "u-late", timestamp: "2026-10-06T11:00:00.000Z", sessionId: "sess-happy" }) + "\n";
+
+async function openRun(port: number) {
+  const open = await get(port, RUN);
+  expect(open.status).toBe(200);
+  const reader = open.body!.getReader(), dec = new TextDecoder();
+  let text = "";
+  while (!text.includes("TOOL_CALL_START")) text = await readOn(reader, dec, text);
+  return { reader, dec, text };
+}
+
+test("after a later read fails the live view sends nothing, and answers again once the list is read", async () => {
+  const s = keyed('[ "$op" = lookup ] && [ -e "$KSTUB_STORE.broken" ] && { echo "the store failed" >&2; exit 1; }');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  writeFileSync(`${s.env.KSTUB_STORE}.broken`, "");
+  t += 10_000;
+  const refused = await get(port, RUN);
+  expect(refused.status).toBe(503);
+  expect(await refused.json()).toEqual({ error: NOT_CURRENT });
+  expect((await get(port, "fleet")).status).toBe(503);
+  appendFileSync(s.path, lateRecord("after-the-change"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-change")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-change");
+  rmSync(`${s.env.KSTUB_STORE}.broken`);
+  t += 10_000;
+  expect((await get(port, "fleet")).status).toBe(200);
+});
+
+test("a key changed while the list is being read again is masked in an open stream", async () => {
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  appendFileSync(s.path, lateRecord(`after ${next} end`));
+  let text = run.text;
+  while (!text.includes(" end")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(text).not.toContain(next);
+  expect(text).toContain("after ‹redacted› end");
+});
+
+for (const other of [false, true]) test(`an open stream sends nothing more once the key store locks${other ? ", also when another request saw it first" : ""}`, async () => {
+  const s = keyed("");
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  s.k.lock();
+  t += 10_000;
+  if (other) expect((await get(port, "fleet")).status).toBe(200);
+  appendFileSync(s.path, lateRecord("after-the-lock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-lock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-lock");
+});
+
+test("a stream opened on a locked store ends once the store unlocks and locks again, seen by other requests", async () => {
+  const s = keyed("");
+  s.k.lock();
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  for (const turn of [s.k.unlock, s.k.lock]) {
+    turn();
+    t += 10_000;
+    expect((await get(port, "fleet")).status).toBe(200);
+  }
+  appendFileSync(s.path, lateRecord("after-the-relock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-relock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-relock");
+});
+
+test("a new live view waits for a slow later read before it sends", async () => {
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t });
+  await (await get(port, RUN)).text();
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(s.path, readFileSync(s.path, "utf8").replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  const text = await (await get(port, RUN)).text();
+  expect(text).not.toContain(next);
+  expect(text).toContain("List ‹redacted› files.");
+});
+
+test("a machine with no keyring: the live view answers and nothing is called unread", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
+  rmSync(join(s.h, "Library", "Keychains", "login.keychain-db"), { force: true });
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("read");
+  expect(parse(await r.text()).at(-1)?.type).toBe("RUN_FINISHED");
+});
+
+test("a keyring that is there but fails its check is called unread, not absent", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), '#!/bin/sh\ncase "$*" in *list) echo "org.freedesktop.secrets 1 x";; *) exit 1;; esac\n');
+  writeFileSync(join(s.h, "kbin", "security"), "#!/bin/sh\nexit 51\n", { mode: 0o755 });
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("unread");
 });
 
 test("a keyring value holding a quote and a backslash is masked in a tool call's arguments", async () => {

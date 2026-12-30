@@ -216,6 +216,9 @@ test_home=$(getent passwd "$user" | cut -d: -f6)
 ! sudo -n -u "$user" sudo -n true </dev/null >/dev/null 2>&1 || unfit "the user of this run has sudo"
 ! sudo -n -u "$user" test -w /var/run/docker.sock </dev/null || unfit "the user of this run may use docker"
 
+rented=/etc/himmel-rented-machine
+sudo -n install -m 644 /dev/null "$rented" </dev/null || die "cannot mark the machine as rented"
+
 run="$test_home/himmel-offbox/run"
 co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"

@@ -22,7 +22,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | adopter-project | install | - | - | pluginSet: lean; lanes: - | - | - | `himmelctl install --from-profile docs/setup/profiles/adopter-project.install-profile.json` |
 | adopter-user | install | - | - | pluginSet: lean; lanes: - | - | - | `himmelctl install --from-profile docs/setup/profiles/adopter-user.install-profile.json` |
 | operator | install | - | - | pluginSet: lean; lanes: codex, hermes | - | - | `himmelctl install --from-profile docs/setup/profiles/operator.install-profile.json` |
-| auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh auditor)" --mcp-config "$(bash scripts/lanes/profile-settings.sh auditor --mcp-config)" --strict-mcp-config` |
+| auditor | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh auditor)" --mcp-config "$(bash scripts/lanes/profile-settings.sh auditor --mcp-config)" --strict-mcp-config` |
 | bare | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh bare)"` |
 | chief | launch | - | - | enable: -; deny: ScheduleWakeup, ReportFindings, SendFeedback, NotebookEdit, DesignSync, RemoteTrigger | qmd, himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief --mcp-config)" --strict-mcp-config` |
 | chief-relay | launch | - | - | enable: -; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief-relay --mcp-config)" --strict-mcp-config` |
@@ -50,7 +50,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)" --mcp-config "$(bash scripts/lanes/profile-settings.sh signer --mcp-config)" --strict-mcp-config` |
 | t3-relay | launch | - | - | enable: -; deny: Agent, Task | himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh t3-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh t3-relay --mcp-config)" --strict-mcp-config` |
 | telegram | launch | - | - | enable: obsidian-triage@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
-| user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, graphify@himmel, pstack@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
+| user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, pstack@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
 | worker-bus | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-bus)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-bus --mcp-config)" --strict-mcp-config` |
 | worker-docs | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-docs)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-docs --mcp-config)" --strict-mcp-config` |
 | worker-e2e | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, playwright, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-e2e)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-e2e --mcp-config)" --strict-mcp-config` |
@@ -66,9 +66,10 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | comment-sicko | agent | sonnet | medium | Read, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent comment-sicko` |
 | edit-runner | agent | haiku | medium | Read, Edit, Write, Bash, WebFetch, WebSearch | - | default | `claude --agent edit-runner` |
 | haiku-worker | agent | haiku | medium | -; deny: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task | - | default | `claude --agent haiku-worker` |
-| judge | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge` |
+| judge | agent | opus | medium | Read, Bash | - | default | `claude --agent judge` |
 | judge-ro | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
 | page-reviewer | agent | sonnet | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent page-reviewer` |
+| reader | agent | opus | medium | Read, Bash | - | default | `claude --agent reader` |
 | ticket-auditor | agent | haiku | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent ticket-auditor` |
 | audit | route | deep | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
 | browser-check | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind browser-check` |
@@ -125,7 +126,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 Overlaps found in the sources above. Nothing is pruned or changed here; a later decision owns that.
 
 - `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-gcp, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
-- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) have the same tools.
+- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds WebFetch, WebSearch, Write.
 - `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
 - Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
 
@@ -139,7 +140,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent` | Claude | - | no | Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>) |
 | `codex` | Codex | - | no | Built-in plain Codex default (code builds, Minerva specs/plans, critics & research) |
 | `antigravity` | Antigravity | - | no | Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics) |
-| `claudeAgent_auditor` | Claude | auditor | no | Read-only codebase, security & graphify auditor |
+| `claudeAgent_auditor` | Claude | auditor | no | Read-only codebase and security auditor |
 | `claudeAgent_bare` | Claude | bare | no | Minimal floor-only Claude session |
 | `claudeAgent_chief` | Claude | chief | no | Fleet workflow chief |
 | `claudeAgent_chief-relay` | Claude | chief-relay | no | Headed chief bus relay |

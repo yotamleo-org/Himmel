@@ -125,8 +125,8 @@ docs reviewer cites it as its NIT-only generic layer. Its licence is the same
 
 ## Vendored plugin: `pstack` (MIT, Lauren Tan)
 
-`marketplace/plugins/pstack/` distributes twelve skills
-(`correct`, `blast-radius`, `create-verification-skill`,
+`marketplace/plugins/pstack/` distributes thirteen skills
+(`arena`, `correct`, `blast-radius`, `create-verification-skill`,
 `maintain-verification-skill`, `benchmark-checklist`,
 `principle-explain-the-number`, `in-your-own-words`, `statechart`,
 `create-formal-verification-skill`, `maintain-formal-verification-skill`, `reframe`, `sharpen`),

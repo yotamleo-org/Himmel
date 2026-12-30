@@ -3,40 +3,19 @@
 import type { DbEvent, DbFacts, DbRecord, GoStep } from "./status-db";
 import type { Pr, RecordLine, Way, WayRow, WayStep } from "./status-types";
 import { GO_STEPS } from "../state/reducers.mjs";
+import { MERGER, furthest as furthestOf, standing as standingOf, wordsOf as words } from "../state/way-steps.mjs";
 
 type Act = [who: string, next: string];
 /** next = what follows the step; again = what it takes when the step was for an older head. A step without them is the merge itself. */
 type Step = { said: string; next?: Act; again?: Act };
-const CHIEF = "the chief", MERGER = "the agent or the chief", JUDGE = "the independent reviewer (judge)", AGENT = "the assigned agent";
-/** Words for the steps of GO_STEPS. After the go the record does not say who was given the merge. */
-const WORDS: Record<string, Step | undefined> = {
-  reviewed: { said: "Changes reviewed", next: [AGENT, "Run the checks"], again: [AGENT, "Have the changes reviewed again"] },
-  "checks-passed": { said: "Checks passed", next: [AGENT, "Report ready"], again: [AGENT, "Run the checks again"] },
-  "checks-refused": { said: "Checks found a problem", next: [AGENT, "Fix it and run the checks again"], again: [AGENT, "Run the checks again"] },
-  recorded: { said: "Recording of the change published", next: [AGENT, "Finish the checks and report ready"], again: [AGENT, "Record the change again"] },
-  ready: { said: "Agent ready to merge", next: [CHIEF, "Go through the final checklist"], again: [AGENT, "Report ready again"] },
-  checklist: { said: "Final checklist done", next: [CHIEF, "Decide on the go"], again: [CHIEF, "Go through the final checklist again"] },
-  judge: { said: "Reviewed by the independent reviewer (judge)", next: [CHIEF, "Sign the go"], again: [JUDGE, "Review it again"] },
-  chief: { said: "Reviewed by the chief", next: [CHIEF, "Sign the go"], again: [CHIEF, "Review it again"] },
-  "go-signed": { said: "Go signed", next: [MERGER, "Merge it"], again: [CHIEF, "Sign the go again"] },
-  "manual-merge": { said: "Merged by hand" },
-  merged: { said: "Merged" },
-};
+export const wordsOf = words as (step: string) => Step;
 const upper = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
-/** A step without words here shows its plain name and is never taken for a merge. */
-export const wordsOf = (step: string): Step =>
-  (Object.hasOwn(WORDS, step) && WORDS[step]) || { said: upper(step.replaceAll("-", " ")), next: [CHIEF, "Check what comes next"], again: [CHIEF, "Check what has to be repeated"] };
 const ORDER: string[] = GO_STEPS;
 const CHECK = "Check which commit is the present one";
 const NO_HEAD ="The present commit of this pull request is not recorded, so the step may have to be repeated";
 
-/** The checks can run more than once on a commit: a problem they found takes back the steps before it, and only a later pass clears the problem. */
-function standing(steps: GoStep[]): GoStep[] {
-  const problem = steps.findLastIndex((s) => s.step === "checks-refused"), since = steps.slice(problem + 1);
-  return problem < 0 || since.some((s) => s.step === "checks-passed") ? since : steps.slice(problem);
-}
-const furthest = (steps: GoStep[]) => standing(steps)
-  .reduce<GoStep | undefined>((a, s) => (a && ORDER.indexOf(a.step) >= ORDER.indexOf(s.step) ? a : s), undefined);
+const standing = standingOf as (steps: GoStep[]) => GoStep[];
+const furthest = furthestOf as (steps: GoStep[]) => GoStep | undefined;
 const time = (s: { since: string }) => Date.parse(s.since);
 const later = (a: string, b: string | undefined) => (b && Date.parse(b) > Date.parse(a) ? b : a);
 

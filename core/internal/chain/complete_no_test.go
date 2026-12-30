@@ -32,7 +32,7 @@ func TestCompleteNoCountsWhileAChildHoldsTheOutput(t *testing.T) {
 			if r.Kind != c.kind || r.Reason != c.reason {
 				t.Errorf("got %s %q, want %s %q", r.Kind, r.Reason, c.kind, c.reason)
 			}
-			if r.Elapsed > 4*time.Second {
+			if r.Elapsed > 3*time.Second {
 				t.Errorf("waited %s for the child", r.Elapsed)
 			}
 		})

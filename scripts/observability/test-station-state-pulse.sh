@@ -60,16 +60,49 @@ case "$3" in
     fetch) exit "${FETCH_RC:-0}" ;;
     rev-parse) cat "$PULSE_HEAD_FILE"; exit 0 ;;
     diff) cat "$PULSE_DIFF_FILE"; exit 0 ;;
+    remote) printf '%s\n' "${ORIGIN_URL:-}"; exit 0 ;;
 esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
 export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
-export HANDOVER_DIR="$W/bucket"
+cat > "$W/doctor" <<'EOS'
+#!/usr/bin/env bash
+echo "doctor $*" >> "$PULSE_CALLS"
+cat "$DOCTOR_ROWS" 2>/dev/null
+exit "${DOCTOR_RC:-0}"
+EOS
+cat > "$W/send" <<'EOS'
+#!/usr/bin/env bash
+echo "send $*" >> "$PULSE_CALLS"
+cat > "$SEND_MSG"
+exit "${SEND_RC:-0}"
+EOS
+chmod +x "$W/doctor" "$W/send"
+export PULSE_DOCTOR="$W/doctor" PULSE_SEND="$W/send" DOCTOR_ROWS="$W/doctor.rows" SEND_MSG="$W/send.msg"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
+export HANDOVER_DIR="$W/bucket" HIMMEL_CONFIG_DIR="$W/conf"
+unset HIMMEL_FOCUS_DRIFT TICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3_USERDATA T3CODE_HOME DRIFT_SUMMARY_KNOWN
+mkdir -p "$HANDOVER_DIR/me/himmel" "$HIMMEL_CONFIG_DIR"
+FD="$HANDOVER_DIR/me/himmel/focus-drift.txt"
+cat > "$W/drift" <<'EOF'
+#!/usr/bin/env bash
+echo "run-drift $*" >> "$PULSE_CALLS"
+if [ -n "${DRIFT_OUT:-}" ]; then printf '%b\n' "$DRIFT_OUT"; else echo "sdrift=0:00000000"; fi
+exit "${DRIFT_RC:-0}"
+EOF
+cat > "$W/owners" <<'EOF'
+#!/usr/bin/env bash
+echo "run-owners $*" >> "$PULSE_CALLS"
+[ -z "${OWNERS_OUT:-}" ] || printf '%b\n' "$OWNERS_OUT"
+exit "${OWNERS_RC:-0}"
+EOF
+chmod +x "$W/drift" "$W/owners"
+export PULSE_DRIFT="$W/drift" PULSE_PR_OWNERS="$W/owners"
+
+fresh() { rm -rf "$PULSE_STATE_DIR/daily" "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock" "$PULSE_STATE_DIR/state-pulse-retry"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -350,7 +383,7 @@ steps_sum="$(grep -oE 'step_run [a-z_]+ [0-9]+' "$SCRIPT" | sort -u | awk '{ if 
 # shellcheck disable=SC2016
 to_sum="$(grep -oE '"\$TO" [0-9]+' "$SCRIPT" | awk '{ s += $2 } END { print s + 0 }')"
 unit_to="$(sed -n 's/^TimeoutStartSec=//p' "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service")"
-check "15 the budgets the script spends sum to the worst case of 2790 s" "$((steps_sum + to_sum))" 2790
+check "15 the budgets the script spends sum to the worst case of 2940 s" "$((steps_sum + to_sum))" 2940
 check "15 the service timeout covers the summed step budgets, heal and sync both" "$([ "${unit_to:-0}" -ge "$((steps_sum + to_sum))" ] && echo yes || echo no)" yes
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; bash "$SCRIPT" arm >/dev/null 2>&1; : > "$SC_FAIL_DISABLE"
@@ -697,5 +730,321 @@ ln -s "$W/nd-home/no-such-settings" "$W/nd-home/.himmel/himmel.conf"
 fresh; out="$(unset HANDOVER_DIR; HOME="$W/nd-home" PULSE_REPO="$W/nd" bash "$SCRIPT" run 2>&1)"; calls="$(cat "$PULSE_CALLS")"
 contains "51 a lost settings file is not covered by the default folder" "$(cat "$H/owe_spool.json" 2>/dev/null)" "is not inside the handover folder"
 lacks "51 and reads no owed events" "$calls" "owed "
+
+behind() { cp "$PULSE_STATE_DIR/state-pulse-retry" "$W/retry" 2>/dev/null || rm -f "$W/retry"; fresh; [ ! -f "$W/retry" ] || cp "$W/retry" "$PULSE_STATE_DIR/state-pulse-retry"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "${2:-aaa}" > "$W/head"; echo "$1" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins,owe_spool_stale"; contains "52 a first behind run heals" "$calls" "sync --heal"
+behind "BEHIND:plugins"; contains "52 the second with the same reason still does" "$calls" "sync --files"
+behind "BEHIND:plugins,focus_state_stale"
+lacks "52 the third waits: no heal and no sync, whatever the stale markers say" "$calls" "sync "
+check "52 and that is not a failure" "$rc" 0
+contains "52 and the skip is recorded" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
+behind "BEHIND:plugins" bbb; contains "52 a moved origin/main is synced all the same" "$calls" "sync --files"
+behind "BEHIND:jira_cli"; contains "52 a new reason is tried at once" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; why="$(cut -d' ' -f3- "$PULSE_STATE_DIR/state-pulse-retry")"
+printf '%s 2 %s\n' "$(date +%s)" "$why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind ok; behind "BEHIND:plugins"; contains "52 after a recovery the same reason is new again" "$calls" "sync --heal"
+printf '0 2 %s\n' "$why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "52 an old attempt is retried" "$calls" "sync --heal"
+echo garbage > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "52 a damaged retry record runs as before" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"
+behind "BEHIND:plugins"; behind "BEHIND:plugins"
+mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "52 tries with no chief doc do not hold back the first heal" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; why="$(cut -d' ' -f3- "$PULSE_STATE_DIR/state-pulse-retry")"
+held="$(($(date +%s) - 100)) 2 $why"
+echo "$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins" bbb
+check "53 a moved origin/main does not push the end of a hold later" "$(cat "$PULSE_STATE_DIR/state-pulse-retry")" "$held"
+check "53 and that pulse ends normally" "$rc" 0
+contains "53 and it synced the moved origin/main" "$calls" "sync --files"
+echo "0$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "53 a recent time written with a leading zero still holds" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
+cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; : > "$W/bucket/chief-b.md"
+sed 's/chief-a/chief-b/g' "$W/ct.bak" > "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "53 a new chief is not held by the old chief's tries" "$calls" "sync --heal"
+cp "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+echo "0 08 $why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"
+check "53 a count written with a leading zero is read as decimal" "$(cut -d' ' -f2 "$PULSE_STATE_DIR/state-pulse-retry")" 9
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+
+echo '{"station":{"heal":"off"}}' > "$CFG"
+behind "BEHIND:plugins"; behind "BEHIND:plugins"; behind "BEHIND:plugins"
+contains "54 a held sync still reports disabled healing" "$(cat "$H/station_heal.json")" "skipped:station.heal is off"
+rm -f "$CFG"
+behind "BEHIND:plugins"; contains "54 re-enabling healing allows an immediate attempt" "$calls" "sync --heal"
+behind "BEHIND:config_ui-waiting"; behind "BEHIND:config_ui-waiting"; behind "BEHIND:config_ui-waiting"
+contains "55 an owed restart is rechecked on every pulse" "$calls" "sync --files"
+
+export HIMMEL_JIRA_MIRROR="$W/mirror"; mkdir -p "$HIMMEL_JIRA_MIRROR"
+D="$PULSE_STATE_DIR/daily"
+again() { : > "$PULSE_CALLS"; run_pulse; }
+hours_ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%S.000Z 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%S.000Z; }
+printf '{"lastSync":"%s","total":1}\n' "$(hours_ago 5)" > "$HIMMEL_JIRA_MIRROR/.cursor.json"
+WRONG='DONE-WITH-OPEN-PR ACME-7 Done with open PR #7 | writer=jira | fix=x\nsdrift=1:abcd1234'
+
+fresh; rm -f "$FD"; run_pulse
+contains "32 the first pulse of a day runs the drift check" "$calls" "run-drift "
+contains "32 and the owner check" "$calls" "run-owners "
+check "32 a clean day exits 0" "$rc" 0
+check "32 a clean day writes no result" "$(find "$D" -name '*.txt' 2>/dev/null | wc -l | tr -d ' ')" 0
+lacks "32 and sends nothing" "$calls" "alert fail"
+check "32 the list is saved where the Board page and the doctor read it" "$(cat "$FD" 2>/dev/null)" "sdrift=0:00000000"
+again
+lacks "32 a second pulse on that day runs no drift check" "$calls" "run-drift "
+lacks "32 and no owner check" "$calls" "run-owners "
+for id in ticket_drift pr_owners; do echo 2020-01-01 > "$D/$id.day"; done
+again
+contains "32 the next day runs the drift check again" "$calls" "run-drift "
+contains "32 and the owner check" "$calls" "run-owners "
+
+fresh; mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; DRIFT_OUT="$WRONG" run_pulse; mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+contains "33 a wrong ticket is named in the result, also with no chief doc" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "DONE-WITH-OPEN-PR ACME-7"
+contains "33 with its owner" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "owner: ticket list owner"
+contains "33 and the age of the Jira copy" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "Jira copy: 5 h old"
+contains "33 the message names ticket and owner" "$(grep 'alert fail ticket_drift' "$PULSE_CALLS")" "ACME-7 DONE-WITH-OPEN-PR ticket list owner"
+check "33 a finding is not a failed pulse" "$rc" 0
+check "33 no pull request result is written" "$([ -e "$D/pr_owners.txt" ] && echo yes || echo no)" no
+DRIFT_OUT="$WRONG" again
+lacks "33 the finding is sent once a day" "$calls" "alert fail"
+echo 2020-01-01 > "$D/ticket_drift.day"; ALERT_RC=1 again
+check "33 an alert that cannot be cleared keeps the result and the day open" "$rc:$([ -e "$D/ticket_drift.txt" ] && echo yes || echo no):$(cat "$D/ticket_drift.day")" "1:yes:2020-01-01"
+again
+check "33 the next clean day takes the result away" "$([ -e "$D/ticket_drift.txt" ] && echo yes || echo no)" no
+
+fresh; OWNERS_RC=1 OWNERS_OUT='UNOWNED 11 fix/a\nSHIP-LINE-ONLY 12 fix/b ship:t1' run_pulse
+contains "34 an ownerless pull request is named" "$(cat "$D/pr_owners.txt" 2>/dev/null)" "UNOWNED 11 fix/a"
+contains "34 and goes to the Ship lead" "$(grep 'alert fail pr_owners' "$PULSE_CALLS")" "#11 UNOWNED, #12 SHIP-LINE-ONLY Ship lead"
+
+unknown_day() {
+    check "35 $1: the pulse exits 1" "$rc" 1
+    contains "35 $1: it says unknown" "$out" "$2 rc=3 unknown"
+    contains "35 $1: the record says unknown" "$(cat "$H/$2.json" 2>/dev/null)" "unknown: "
+    check "35 $1: no result is written" "$([ -e "$D/$2.txt" ] && echo yes || echo no)" no
+    check "35 $1: the day is not used up" "$([ -e "$D/$2.day" ] && echo yes || echo no)" no
+}
+printf 'sdrift=0:0000beef\n' > "$FD"
+fresh; DRIFT_OUT='HEALTH - jira: the ladder search is unreadable | writer=jira | fix=x\nsdrift=unknown' run_pulse; unknown_day "a drift check that could not read" ticket_drift
+check "35 and the last complete list is kept" "$(cat "$FD")" "sdrift=0:0000beef"
+again; check "35 the next pulse tries again and is clean" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes)" "0:yes"
+fresh; DRIFT_RC=124 run_pulse; unknown_day "a drift check cut off by its time limit" ticket_drift
+fresh; OWNERS_RC=3 run_pulse; unknown_day "an owner check that could not read" pr_owners
+fresh; OWNERS_RC=1 run_pulse; unknown_day "an owner check that died without rows" pr_owners
+fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift
+lacks "35 and that run starts no drift check" "$calls" "run-drift "
+fresh; ALERT_RC=1 DRIFT_OUT="$WRONG" run_pulse
+check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes || echo no)" "1:no"
+limit="$(sed -n 's/^RUN_LIMIT=.*:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"
+check "35 the daily checks end inside the service timeout" "$([ "${limit:-9999}" -lt "${unit_to:-0}" ] && echo yes || echo no)" yes
+
+fresh; PULSE_DRIFT='' PULSE_PR_OWNERS='' HIMMEL_JIRA_MIRROR="$W/nocopy" run_pulse
+check "53 with no Jira copy and no T3 store the daily checks are no failure" "$rc" 0
+contains "53 the drift check says why it was skipped" "$(cat "$H/ticket_drift.json" 2>/dev/null)" "skipped:no-copy"
+contains "53 and so does the owner check" "$(cat "$H/pr_owners.json" 2>/dev/null)" "skipped:no-t3-store"
+lacks "53 and nothing is sent" "$calls" "alert fail"
+
+mv "$W/bucket/me" "$W/me.kept"; fresh; HANDOVER_DIR="$W/bucket" run_pulse; mv "$W/me.kept" "$W/bucket/me"
+check "54 with no handover folder for the list the pulse passes" "$rc" 0
+check "54 the list is kept beside the pulse's state" "$(cat "$PULSE_STATE_DIR/daily/focus-drift.txt" 2>/dev/null)" "sdrift=0:00000000"
+
+mkdir -p "$W/rbin" "$W/ghroot" "$W/t3" "$HOME/.himmel/state/cp"; : > "$W/ghroot/.env"; : > "$W/remote"
+cat > "$W/rbin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >> "$REMOTE_LOG"
+case "$*" in
+    "pr list --state open "*) [ -z "${GH_DOWN:-}" ] || exit 1; cat "$GH_PRS" ;;
+    "pr list --state merged "*) echo '[]' ;;
+    *mutation*|*" -X "*|*" --method "*|*" --input "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+    "api graphql "*|"api -i graphql "*|"pr view "*) echo '{}' ;;
+    "pr checks "*) echo '[]' ;;
+    *" -f "*|*" -F "*|*" --field "*|*" --raw-field "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+    "api "*) echo '{}' ;;
+    *) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+esac
+EOF
+cat > "$W/rbin/jira" <<'EOF'
+#!/usr/bin/env bash
+echo "jira $*" >> "$REMOTE_LOG"
+case "$1" in
+    list) printf 'ACME-7\tTask\t%s\n' "$JIRA_STATE" ;;
+    get) printf '{"fields":{"status":{"name":"%s"},"issuetype":{"name":"Task"},"labels":[]}}\n' "$JIRA_STATE" ;;
+    comments) ;;
+    versions) [ "$*" = "versions --project ACME" ] || { echo "WRITE jira $*" >> "$REMOTE_LOG"; exit 97; }; printf 'v1.0.0\tfalse\t\tfalse\n' ;;
+    *) echo "WRITE jira $*" >> "$REMOTE_LOG"; exit 97 ;;
+esac
+EOF
+chmod +x "$W/rbin/gh" "$W/rbin/jira"
+export REMOTE_LOG="$W/remote" GH_PRS="$W/prs.json" JIRA_STATE=Done
+real() {
+    PATH="$W/rbin:$PATH" GH_REPO=acme/app GH_READ_ENV_ROOT="$W/ghroot" HIMMEL_SECRETS_KEYRING=off GH_TOKEN='' GITHUB_TOKEN='' \
+        WORKER_SESSION_JIRA_CLI="$W/rbin/jira" T3_USERDATA="$W/t3" "$@"
+}
+pr_json() { printf '{"number":%s,"title":"fix: [ACME-%s] x","headRefName":"fix/acme-%s","headRefOid":"aaaaaaaaa","baseRefName":"main","reviewDecision":"","isCrossRepository":false,"author":{"login":"dev"}}' "$1" "$1" "$1"; }
+prs() { local n sep=""; { printf '['; for n in "$@"; do printf '%s' "$sep"; pr_json "$n"; sep=,; done; echo ']'; } > "$GH_PRS"; }
+threads() {
+    python3 -I - "$W/t3/statev2.sqlite" "$@" <<'EOF'
+import json, os, sqlite3, sys
+if os.path.exists(sys.argv[1]):
+    os.remove(sys.argv[1])
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)")
+for spec in sys.argv[2:]:
+    tid, state, prs, text = spec.split("|")
+    body = {"settledOverride": "settled" if state == "settled" else None, "settledAt": "2026-01-01T00:00:00Z" if state == "auto" else None,
+            "pullRequests": [{"repository": "Acme/App", "number": int(n), "source": "agent"} for n in prs.split(",")]}
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,NULL,?)", (tid, "Ship lead chief", json.dumps(body)))
+    for n, said in enumerate((text, "ROUTE: build")):
+        con.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,'user',?,?)", ("%s-%d" % (tid, n), tid, str(n), json.dumps({"text": said.replace("\\n", "\n")})))
+con.commit()
+EOF
+}
+owner_check() { out="$(real bash "$REPO_ROOT/scripts/handover/chief-kit/pr-owner-check.sh" 2>"$W/err")"; rc=$?; }
+
+printf '{"v":1,"chiefs":{"c":{"mode":"t3","state":"active","threadId":"t-chief"}}}\n' > "$HOME/.himmel/state/cp/chief-target.json"
+prs 1 2 3 4 5 6 7 8 9
+threads 't-impl|open|9|ROUTE: implementation' 't-ship|open|3,4,6|Hello.\n\nROUTE: ship-only-resume' 't-build|open|4,8|ROUTE: build' 't-done|settled|2|ROUTE: build' 't-auto|auto|2|ROUTE: build' \
+    't-chief|open|5|hello' 't-old-chief|open|6|ROUTE: chief' 't-plain|open|7,8|please look after this pull request'
+owner_check
+check "36 the owner check reports with rc 1" "$rc" 1
+contains "36 a pull request with no thread is ownerless" "$out" "UNOWNED 1 fix/acme-1"
+contains "36 one whose only linked threads are settled is ownerless" "$out" "UNOWNED 2 fix/acme-2"
+contains "36 one linked only to the thread that ships is on the ship line" "$out" "SHIP-LINE-ONLY 3 fix/acme-3 ship:t-ship"
+lacks "36 control: with an unsettled builder as well it is in no list" "$out" " 4 fix/acme-4"
+contains "36 a registered chief is no owner" "$out" "SHIP-LINE-ONLY 5 fix/acme-5 chief:t-chief"
+contains "36 nor is a chief of an earlier epoch" "$out" "SHIP-LINE-ONLY 6 fix/acme-6 chief:t-old-chief ship:t-ship"
+lacks "36 a builder whose route the table does not list still owns it" "$out" " 9 fix/acme-9"
+contains "36 a thread of no known role is unknown, whatever its title says" "$out" "ROLE-UNKNOWN 7 fix/acme-7 unknown:t-plain"
+lacks "36 control: a builder owns it beside a thread of no known role" "$out" " 8 fix/acme-8"
+prs 4; owner_check
+check "36 control: when every pull request has an owner nothing is printed" "$rc:$out" "0:"
+GH_DOWN=1 owner_check
+check "36 an unreadable pull request list is unknown" "$rc:$out" "3:"
+printf 'not a database, not a database\n' > "$W/t3/statev2.sqlite"; owner_check
+check "36 an unreadable thread store is unknown" "$rc:$out" "3:"
+rm -f "$W/t3/statev2.sqlite"; owner_check
+check "36 a missing thread store is unknown and is not created" "$rc:$out:$(find "$W/t3" -type f | wc -l | tr -d ' ')" "3::0"
+
+prs 7; threads 't-done|settled|7|ROUTE: build'
+fresh; PULSE_DRIFT='' PULSE_PR_OWNERS='' real run_pulse
+contains "37 with the real checks a Done ticket with an open pull request is named" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "DONE-WITH-OPEN-PR ACME-7"
+contains "37 the Board page's file holds it" "$(cat "$FD")" "DONE-WITH-OPEN-PR ACME-7"
+contains "37 and its ownerless pull request is named" "$(cat "$D/pr_owners.txt" 2>/dev/null)" "UNOWNED 7 fix/acme-7"
+contains "37 GitHub was read" "$(cat "$REMOTE_LOG")" "gh pr list --state open"
+contains "37 Jira was read" "$(cat "$REMOTE_LOG")" "jira list"
+check "37 no run tried to write to Jira or GitHub" "$(grep -c '^WRITE' "$REMOTE_LOG")" 0
+"$W/rbin/gh" pr edit 7 >/dev/null 2>&1; "$W/rbin/jira" transition ACME-7 Done >/dev/null 2>&1
+check "37 control: the stand-ins refuse and record a write" "$(grep -c '^WRITE' "$REMOTE_LOG")" 2
+
+told="$PULSE_STATE_DIR/unsigned-told.json"
+cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.good"
+t3_chief() { printf '{"v":1,"chiefs":{"chief-a":{"state":"active","mode":"t3","threadId":"%s","doc":"%s"},"old":{"state":"retired","mode":"t3","threadId":"th-retired"}},"epochs":{}}\n' "$1" "$W/bucket/chief-a.md" > "$PULSE_STATE_DIR/cp/chief-target.json"; }
+row() { jq -cn --arg s "$1" --arg i "$2" --arg m "$3" '{sev:$s,id:$i,msg:$m,remedy:"",scope:"project"}'; }
+ready() { row WARN C119-unsigned-ready "n design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC): $1"; }
+built_ok() { row OK C120-build-unsigned "every open core ticket in phase:build has a sign record"; }
+rows() { { "$@"; built_ok; } > "$DOCTOR_ROWS"; }
+pulse() { : > "$PULSE_CALLS"; rm -f "$SEND_MSG"; run_pulse; msg="$(cat "$SEND_MSG" 2>/dev/null)"; sends="$(grep -c '^send ' "$PULSE_CALLS")"; }
+forget() { fresh; rm -f "$told"; unset DOCTOR_RC SEND_RC; t3_chief th-1; }
+
+forget; rows ready "key-1 (w-alpha)"; pulse
+check "32 a new unsigned design exits 0" "$rc" 0
+check "32 and sends one message" "$sends" 1
+contains "32 the doctor is asked for the two checks alone" "$calls" "doctor --only C119,C120 --json --no-color"
+contains "32 it goes to the chief's thread and refuses a settled one" "$calls" "--refuse-settled th-1 -"
+contains "32 under an idempotency key" "$calls" "send --idempotency-key "
+check "32 the count comes first" "$(printf '%s\n' "$msg" | head -n 1)" "Unsigned designs and builds you have not been told about: 1"
+contains "32 with the key and the document" "$msg" "key-1: w-alpha"
+contains "32 and the command that lists them again" "$msg" "scripts/himmel-doctor.sh --only C119,C120"
+contains "32 what was told is kept" "$(cat "$told" 2>/dev/null)" "key-1 (w-alpha)"
+contains "32 the step has its health record" "$(cat "$H/unsigned_designs.json" 2>/dev/null)" '"last_rc":0'
+pulse
+check "32 the second run sends none" "$sends" 0
+
+forget; rows ready "key-1 (w-alpha); key-2 (w-beta)"; pulse
+check "33 two new ones in one run make one message" "$sends" 1
+contains "33 naming the first" "$msg" "key-1: w-alpha"
+contains "33 and the second" "$msg" "key-2: w-beta"
+rows ready "key-1 (w-alpha); key-2 (w-beta); key-3 (w-gamma)"; pulse
+check "33 a third one later makes one message" "$sends" 1
+contains "33 that names the third" "$msg" "key-3: w-gamma"
+lacks "33 and only the third" "$msg" "key-1"
+
+rows ready "key-2 (w-beta); key-3 (w-gamma)"; pulse
+check "34 a signed design sends nothing" "$sends" 0
+lacks "34 and leaves the file" "$(cat "$told" 2>/dev/null)" "key-1"
+contains "34 the open ones stay in it" "$(cat "$told" 2>/dev/null)" "key-2 (w-beta)"
+rows ready "key-1 (w-alpha); key-2 (w-beta); key-3 (w-gamma)"; pulse
+contains "34 unsigned again, it is told again" "$msg" "key-1: w-alpha"
+
+{ row OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"; row WARN C120-build-unsigned "1 core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed: key-9 (phase:build, core)"; } > "$DOCTOR_ROWS"; pulse
+contains "35 an unsigned build is told too" "$msg" "key-9: in phase:build with no sign record"
+
+forget; rows ready "key-1 (w-alpha); +4 more"; pulse
+contains "36 the doctor's overflow is said" "$msg" "4 more the doctor does not name"
+pulse
+check "36 once" "$sends" 0
+rows ready "key-5 (w-eps); +4 more"; pulse
+rows ready "key-1 (w-alpha); +4 more"; pulse
+check "36 a design pushed past the cut and back is not told twice" "$sends" 0
+
+forget; rows ready "key-1 (w-alpha)"; pulse
+{ row INFO C119-unsigned-ready "1 worker document(s) could not be read -- not judged"; built_ok; } > "$DOCTOR_ROWS"; pulse
+check "37 an unreadable result is one message" "$sends" 1
+contains "37 said as unreadable" "$msg" "could not be read (C119-unsigned-ready)"
+contains "37 and keeps what was told" "$(cat "$told" 2>/dev/null)" "key-1 (w-alpha)"
+pulse
+check "37 said once" "$sends" 0
+built_ok > "$DOCTOR_ROWS"; pulse
+contains "37 a run with no C119 row is unreadable too" "$msg" "no C119-unsigned-ready row"
+rows ready "key-1 (w-alpha)"; pulse
+check "37 readable again, the told design is not repeated" "$sends" 0
+built_ok > "$DOCTOR_ROWS"; pulse
+check "37 and the same fault is said again after a readable run" "$sends" 1
+
+forget; : > "$DOCTOR_ROWS"; export DOCTOR_RC=124; pulse
+check "38 a failing doctor call fails the run" "$rc" 1
+contains "38 names the step" "$out" "unsigned_designs rc=124"
+contains "38 and tells the chief it could not be read" "$msg" "the doctor call failed rc=124"
+contains "38 and the run still ends in its alert" "$calls" "alert fail station-pulse"
+unset DOCTOR_RC
+
+forget; rows ready "key-1 (w-alpha)"; cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"; pulse
+check "39 with no active T3 chief nothing is sent" "$sends" 0
+check "39 and the run is clean" "$rc" 0
+contains "39 the step says why it was skipped" "$(cat "$H/unsigned_designs.json" 2>/dev/null)" "skipped:no-t3-chief"
+check "39 and nothing is marked as told" "$([ -e "$told" ] && echo yes || echo no)" no
+
+forget; export SEND_RC=1; pulse
+check "40 a failed send fails the run" "$rc" 1
+lacks "40 and is not marked as told" "$(cat "$told" 2>/dev/null)" "key-1"
+unset SEND_RC; pulse
+contains "40 it is sent again at the next run" "$msg" "key-1: w-alpha"
+t3_chief th-2; pulse
+check "41 a new chief thread gets the open one" "$sends" 1
+contains "41 on its own thread" "$calls" "th-2"
+pulse
+check "41 once" "$sends" 0
+
+forget; rows ready "key-1 (w-alpha)"
+printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-old","doc":"%s/a.md"},"b":{"state":"active","mode":"t3","threadId":"th-new","doc":"%s/b.md"}}}\n' "$W" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
+: > "$W/a.md"; : > "$W/b.md"; touch -t 202601010000 "$W/a.md"; pulse
+contains "42 of two active T3 chiefs the newest doc wins" "$calls" "th-new"
+: > "$W/a.md"; touch -t 202601010000 "$W/b.md"; pulse
+contains "42 the other gets it once when it becomes the newest" "$calls" "th-old"
+: > "$W/b.md"; touch -t 202601010000 "$W/a.md"; pulse
+check "42 and switching back repeats nothing" "$sends" 0
+printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-own","doc":"%s/a.md","nwo":"acme/app","primary":true},"b":{"state":"active","mode":"t3","threadId":"th-other","doc":"%s/b.md","nwo":"acme/else","primary":true}}}\n' "$W" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
+rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; ORIGIN_URL=git@github.com:Acme/App.git pulse
+contains "42 the chief of this repository is told, though another chief has a newer doc" "$calls" "th-own"
+lacks "42 and the chief of another repository is not" "$calls" "th-other"
+rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; pulse
+check "42 with no origin a chief of a named repository is told nothing" "$sends" 0
+
+cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

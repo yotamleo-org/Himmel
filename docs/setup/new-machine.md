@@ -10,7 +10,7 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites run on macOS twice a week, not on every PR: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
+| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
@@ -25,7 +25,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
 
@@ -570,6 +570,52 @@ A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash
 
 **Retired CLI proxy.** A machine that once ran the old Codex proxy (`cli-proxy-api`) should stop and disable it once with `systemctl --user disable --now cli-proxy-api.service`. If nothing else uses it, also remove `~/.config/claude-codex/`.
 
+#### Claude's scratch files on the disk
+
+You need this only when `/tmp` is held in memory (`findmnt -T /tmp` says `tmpfs`) and you want
+Claude Code's temp folder, `/tmp/claude-<uid>`, to lie on the disk. The path stays the same, so
+nothing in himmel changes. `<uid>` is `id -u`, `<user>` your login name.
+
+Write the lines shortly before a restart you make anyway, and do not run `sudo mount -a` in
+between: a mount over a folder in use hides the files of running sessions.
+
+1. Keep a copy of the table: `sudo cp /etc/fstab /etc/fstab.before-claude-scratch`
+2. Make the two folders. The upper one belongs to root, so there is no second path to the files.
+
+   ```bash
+   sudo install -d -m 700 /var/lib/claude-scratch
+   sudo install -d -m 700 -o <user> -g <user> /var/lib/claude-scratch/claude-<uid>
+   ```
+
+3. Add this line to `/etc/fstab`:
+
+   ```text
+   /var/lib/claude-scratch/claude-<uid> /tmp/claude-<uid> none bind,nofail,x-systemd.before=systemd-user-sessions.service 0 0
+   ```
+
+4. Write `/etc/tmpfiles.d/claude-scratch.conf`:
+
+   ```text
+   d  /var/lib/claude-scratch               0700 root     root     -
+   D! /var/lib/claude-scratch/claude-<uid>  0700 <user>   <user>   -
+   e  /var/lib/claude-scratch/claude-<uid>/* -   -        -        10d
+   d  /tmp/claude-<uid>                     0700 <user>   <user>   10d
+   ```
+
+5. `sudo findmnt --verify` must name no error for the new line. Then restart.
+
+After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
+emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
+its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
+how full the disk under it is.
+
+`nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
+desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
+without a login do not wait for it. After a failed mount, sessions work in memory as before.
+Repair it at a restart, or with no session running: `sudo mount /tmp/claude-<uid>`.
+
+To go back: remove the line from `/etc/fstab` and the file from `/etc/tmpfiles.d`, then restart.
+
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`
@@ -689,6 +735,33 @@ Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
+
+### CodeRabbit App gates (optional, per clone)
+
+The gates are off by default. If your repository does not use CodeRabbit and
+tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
+one (a fork, or a removed App), opt out with
+`git config --local himmel.coderabbit false`, or delete the file. If it uses the
+CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
+not an env var, and a value in `~/.gitconfig` is ignored:
+
+```bash
+git config --local himmel.coderabbit true
+```
+
+Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
+`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+
+| State | How you get there | Effect |
+|---|---|---|
+| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
+| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
+| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
+| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+
+`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
+`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
+audit log.
 
 ---
 

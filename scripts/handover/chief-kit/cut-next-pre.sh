@@ -31,7 +31,6 @@ stop() { line "no pre-release: $*"; exit 1; }
 
 git fetch origin main --tags --quiet || stop "cannot fetch main"
 workflow=ci.yml
-[ -z "$(git ls-tree --name-only origin/main .github/workflows/main-full.yml)" ] || workflow=main-full.yml
 sha=$("$gh" run list --workflow "$workflow" --branch main --status success --limit 30 --json headSha,event \
     --jq 'map(select(.event != "pull_request"))[0].headSha // "-"') || stop "cannot read the runs of $workflow"
 [ "$sha" != - ] || nothing "no green run of $workflow on main"

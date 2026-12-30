@@ -104,6 +104,7 @@ build_hook_sandbox() {
     cp "$SCRIPT" "$sb/scripts/luna/pipeline-cadence.sh"
     cp "$HOME_LIB" "$sb/scripts/lib/resolve-user-home.sh"
     cp "$real_lib/cadence-format.sh" "$sb/scripts/lib/cadence-format.sh"
+    cp "$real_lib/crontab-locked-rmw.sh" "$real_lib/prim.sh" "$sb/scripts/lib/"
     cp "$real_lib/flow-run-ledger.sh" "$sb/scripts/lib/flow-run-ledger.sh"
     cp "$real_lib/flow-run-ledger-path.sh" "$sb/scripts/lib/flow-run-ledger-path.sh"
     cp "$real_lib/macos-fda-warning.sh" "$sb/scripts/lib/macos-fda-warning.sh"

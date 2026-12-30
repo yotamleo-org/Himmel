@@ -5,18 +5,12 @@ set -u
 DAYS=7
 MINTOOLS=0
 UNTIL=""
-if [ -z "${HANDOVER_DIR:-}" ] && . "$(dirname "${BASH_SOURCE[0]}")/../../lib/load-dotenv.sh" 2>/dev/null; then
-  load_dotenv --no-env HANDOVER_DIR || true
-fi
-HDIR="${HANDOVER_DIR:-}"
-HEXPLICIT=0
 ROOTS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --days) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || { echo "graph-use-report: --days needs a number" >&2; exit 2; }; DAYS="$2"; shift 2 ;;
     --until-epoch) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || { echo "graph-use-report: --until-epoch needs epoch seconds" >&2; exit 2; }; UNTIL="$2"; shift 2 ;;
     --min-tools) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || { echo "graph-use-report: --min-tools needs a number" >&2; exit 2; }; MINTOOLS="$2"; shift 2 ;;
-    --handovers) [ $# -ge 2 ] || { echo "graph-use-report: --handovers needs a directory" >&2; exit 2; }; HDIR="$2"; HEXPLICIT=1; shift 2 ;;
     --root) [ $# -ge 2 ] || { echo "graph-use-report: --root needs a directory" >&2; exit 2; }; ROOTS+=("$2"); shift 2 ;;
     *) echo "graph-use-report: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -26,10 +20,6 @@ if [ ${#ROOTS[@]} -eq 0 ]; then
 fi
 [ ${#ROOTS[@]} -gt 0 ] || { echo "graph-use-report: no ~/.claude*/projects directory and no --root" >&2; exit 2; }
 for d in "${ROOTS[@]}"; do [ -d "$d" ] || { echo "graph-use-report: no such directory $d" >&2; exit 2; }; done
-if [ -n "$HDIR" ] && [ ! -d "$HDIR" ]; then
-  [ "$HEXPLICIT" = 1 ] && { echo "graph-use-report: no such directory $HDIR" >&2; exit 2; }
-  HDIR=""
-fi
 command -v jq >/dev/null || { echo "graph-use-report: jq is required" >&2; exit 2; }
 
 # shellcheck disable=SC2016  # jq program, $x, $t, $g and $errs are jq variables
@@ -134,7 +124,6 @@ done
 
 echo "graph-use-report: window ${DAYS}d${UNTIL:+ ending at epoch $UNTIL}, $njournals journals in ${#ROOTS[@]} roots"
 echo "counted: a Bash call whose command leads with graphify, worker-graph.sh or leg-graph.sh then query, explain or path, and every mcp__graphify__ tool call (graph); a Bash call whose command leads with qmd or qmd-bounded.sh then a verb, and every mcp__qmd__ or mcp__plugin_qmd_qmd__ tool call (qmd), with the search verbs query, search, vsearch and deep_search apart from every other verb (status, update, embed, get, multi_get and the rest). A command leads when it starts or follows cd, env, timeout N, rtk, rtk proxy, bash, sh, bash -c or -lc, a newline, ; && |, \$( ), do or then. Text inside a quoted string is read only when the quote follows bash -c, bash -lc or sh -c (a shell body) or is a command substitution, \$( ) or a backtick pair, inside a double-quoted string, quotes inside the substitution included (that part runs, the text around it does not), so echo \"x; graphify query y\" is not a call. A path that only names a script (cat, ls or git log of scripts/lib/qmd-bounded.sh) is not a call. A call failed when its tool_result has is_error, except that an exit 3 or exit 4 of worker-graph.sh or leg-graph.sh (no match, ambiguous) is a miss, an honest no-answer, not a failure (wrapper_miss; a bare graphify keeps bare_fail, and a qmd call is unchanged). Main = a session journal, sub = a subagent journal. Role: a main journal whose recorded name ends in -chief is console, one named HIMMEL-<key>-N<n>... is leg, any other or no name is other; a subagent journal whose .meta.json agentType is judge or judge-ro is judge, any other subagent is sub. Scope himmel = a project directory whose name contains himmel. graph_pct and qmd_pct = journals with a call over journals that ran any tool; search_pct = journals with a qmd search call over the same. A refused or failed call still counts as a call there, so the decision numbers are the answered ones: with_graph_ok and graph_ok_pct = journals with at least one answered graph call (its tool_result exists and is not is_error; a wrapper exit 3 or 4 miss counts as answered; a call with no tool_result, such as a session that ended mid-call, is not answered), with_search_ok and search_ok_pct the same for qmd search calls, and searched_no_graph = journals that searched with no answered graph call. The fail columns are a floor: output piped to another command (| head) hides a failing exit status. searched = journals with a Grep or Glob call or a Bash command that has grep, rg or ugrep after a command boundary or a quote, so it counts mentions, not use (echo use grep here counts)."
-echo "bullets: one row per role over the handover docs under --handovers (default \$HANDOVER_DIR) changed in the window that have a ## Results heading; role by file name: *-chief* is console, HIMMEL-<key>-N<n>... is leg, any other is other. A doc's graph-qmd: bullet is used_or_cited when it says used or cited (and not not used), called_only when it names results without that, none_found for none found, na_shipping for n/a; a doc with no bullet is no_data, not a zero. The words are the worker's own claim, not a check. --min-tools N keeps only journals that ran at least N tools (the audit's population is 5)."
 echo "not counted: a call behind any other wrapper (xargs, env -i, sudo, a function), a call whose command is not a string, a call that only a pipe builds, and the second graph call (or second qmd call) of a command that holds two (one command counts once per tool, a bare call before a wrapper call), so those are missed; a line inside a here-doc that begins like a call is counted by mistake; a substitution body with nested parentheses is missed, and an apostrophe, double quote or backtick inside a here-doc body can hide a later call, so the numbers are approximate, not a floor."
 [ "$unread" -gt 0 ] && echo "journals that could not be read, left out of every number: $unread"
 [ "$unwalked" -gt 0 ] && echo "directories that could not be walked, journals under them left out of every number: $unwalked"
@@ -185,39 +174,3 @@ printf '%s' "$rows" | awk -F'\t' -v mt="$MINTOOLS" '
         wso[k], wt[k] ? sprintf("%.0f%%", 100 * wso[k] / wt[k]) : "n/a",
         c[k], ss[k], ms[k], so[k], mo[k], b[k], bf[k], w[k], wf[k]
   }' | sort -t "$TAB" -k1,1 -k2,2 -k3,3 -k4,4
-
-if [ -n "$HDIR" ]; then
-  hrows=""
-  while IFS= read -r -d '' d; do
-    grep -q '^## Results' "$d" 2>/dev/null || continue
-    case "$(basename "$d")" in
-      *-chief*) role=console ;;
-      HIMMEL-[0-9]*-N[0-9]*) role=leg ;;
-      *) role=other ;;
-    esac
-    st="$(awk '
-      /^## Results/ { r = 1; next }
-      /^## / { r = 0 }
-      r && /^- .*graph-qmd:/ {
-        t = $0; sub(/^.*graph-qmd:/, "", t); t = tolower(t)
-        if (t ~ /^ *n\/a/) s = 1
-        else if (t ~ /(used|cited)/ && t !~ /(not used|did not use|unused|never used|not cited|neither|none of)/) s = 4
-        else if (t ~ /none found/) s = 2
-        else s = 3
-        if (s > best) best = s
-      }
-      END { print best + 0 }' "$d" 2>/dev/null)"
-    hrows="$hrows$role$TAB${st:-0}"$'\n'
-  done < <(find "$HDIR" -type f -name '*.md' "${WIN[@]}" -not -path '*/specs/*' -not -path '*/verdicts/*' -print0 2>"$WORK/herr")
-  hunwalked=$(grep -c . "$WORK/herr")
-  [ "$hunwalked" -gt 0 ] && echo "handover directories that could not be walked, docs under them left out of the bullets table: $hunwalked"
-  echo "== bullets =="
-  printf 'role\tdocs\twith_bullet\tused_or_cited\tcalled_only\tnone_found\tna_shipping\tno_data\n'
-  printf '%s' "$hrows" | awk -F'\t' '
-    NF == 2 {
-      seen[$1] = 1; d[$1]++
-      if ($2 > 0) wb[$1]++
-      if ($2 == 4) u[$1]++; else if ($2 == 3) ca[$1]++; else if ($2 == 2) nf[$1]++; else if ($2 == 1) na[$1]++
-    }
-    END { for (r in seen) printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", r, d[r], wb[r], u[r], ca[r], nf[r], na[r], d[r] - wb[r] }' | sort
-fi

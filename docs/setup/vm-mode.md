@@ -86,7 +86,7 @@ that gap, until it gains a remote route.
 
 ## Test places
 
-`vm.places` says where your tests may run, in the order to try; today only the Boat test pool and its proof recording read it. Without the key every
+`vm.places` says where your tests may run, in the order to try; today the Boat test pool, its proof recording and `scripts/vm/install-update-e2e.sh` read it. Without the key every
 program does what its own setting says. With `[]` the test pool rents nothing and sends nothing. Only you
 change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 
@@ -99,7 +99,7 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | Field | Kinds | Meaning |
 | --- | --- | --- |
 | `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
-| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name. The last check has no day number of its own: with no `boat` `startsPerDay` the Boat account's limits are the only ones, and it never pays for a Boat start; InstaBox keeps its own money rules |
+| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name. The last check has no day number of its own: with no `boat` `startsPerDay` the Boat account's limits are the only ones, and it asks for no start Boat lists as paid; InstaBox keeps its own money rules |
 | `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
 | `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
