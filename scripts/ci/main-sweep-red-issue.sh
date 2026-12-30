@@ -39,9 +39,17 @@ REPO="${GITHUB_REPOSITORY:-}"
 LABEL="${MAIN_RED_ISSUE_LABEL:-main-red}"
 TITLE="main is red: the push-to-main CI sweep is failing (main-red)"
 MAX_RANGE=40
+CI_FILE=".github/workflows/ci.yml"
+REFUSED_JOB="GitHub refuses $CI_FILE"
+
+PUSHED=""
+if [ "$RUN_ID" = --refused ]; then
+  PUSHED="${2:-}"; RUN_ID=0
+  case "$PUSHED" in ''|*[!0-9a-f]*) RUN_ID="" ;; esac
+fi
 
 case "$RUN_ID" in
-  ''|*[!0-9]*) echo "usage: main-sweep-red-issue.sh <ci-run-id>  (GITHUB_REPOSITORY=owner/repo)" >&2; exit 2 ;;
+  ''|*[!0-9]*) echo "usage: main-sweep-red-issue.sh <ci-run-id> | --refused <pushed-sha>  (GITHUB_REPOSITORY=owner/repo)" >&2; exit 2 ;;
 esac
 if [ -z "$REPO" ]; then
   echo "main-sweep-red-issue: GITHUB_REPOSITORY is unset" >&2
@@ -66,6 +74,24 @@ static_name() {
 pass_deferred() {
   if grep -Fxq ci-quick "$2"; then cat "$1" >> "$2"; fi # read-sink-ok: both paths are this script's own files under $TMP
 }
+
+if [ -n "$PUSHED" ]; then
+  found=""
+  for _ in 1 2 3 4 5 6; do
+    if ! found="$(gh api "repos/$REPO/actions/runs?head_sha=$PUSHED&event=push&per_page=100" \
+        --jq ".workflow_runs[] | select(.path == \"$CI_FILE\") | \"\(.id) \(.name)\"")"; then
+      echo "main-sweep-red-issue: could not read the runs of $PUSHED (gh api failed)" >&2
+      exit 1
+    fi
+    [ -z "$found" ] || break
+    sleep 10
+  done
+  RUN_ID="$(awk -v f="$CI_FILE" '$2 == f { print $1; exit }' <<< "$found")"
+  if [ -z "$RUN_ID" ]; then
+    echo "main-sweep-red-issue: no refused $CI_FILE run for $PUSHED -- nothing to report."
+    exit 0
+  fi
+fi
 
 if ! run_line="$(gh api "repos/$REPO/actions/runs/$RUN_ID" \
     --jq '"\(.head_sha) \(.conclusion // "none") \(.html_url)"')"; then
@@ -146,6 +172,11 @@ if [ -s "$TMP/agg-failed" ]; then
   fi
 fi
 
+if [ -n "$PUSHED" ]; then
+  printf '%s\n' "$REFUSED_JOB" >> "$TMP/failed"
+  n_jobs=1
+fi
+
 if [ "$is_nightly" -eq 1 ]; then
   echo "main-sweep-red-issue: run $RUN_ID is the nightly (guard-corpus-full ran) -- its tier=all jobs are not the fast-sweep verdict; nothing to report."
   exit 0
@@ -159,6 +190,7 @@ if [ "$RUN_CONCLUSION" = "cancelled" ] && [ ! -s "$TMP/failed" ] && [ ! -s "$TMP
   echo "main-sweep-red-issue: run $RUN_ID was cancelled with no job finished -- not a verdict on main; nothing to report."
   exit 0
 fi
+[ -n "$PUSHED" ] || printf '%s\n' "$REFUSED_JOB" >> "$TMP/passed"
 
 if ! num="$(gh issue list --label "$LABEL" --state open --limit 1 \
     --json number --jq '.[0].number // empty' 2>/dev/null)"; then
@@ -210,6 +242,7 @@ newer_sweep_clears() {
   jl="$(gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" --paginate \
     --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)"' 2>/dev/null)" || return 1
   : > "$TMP/newer-passed"; : > "$TMP/newer-deferred"
+  [ -z "$jl" ] || printf '%s\n' "$REFUSED_JOB" > "$TMP/newer-passed"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     c="${line%%"$tab"*}"; n="${line#*"$tab"}"

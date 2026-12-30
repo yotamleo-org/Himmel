@@ -52,6 +52,10 @@ case "$*" in
     else
       cat "$STUB/lastgreen" 2>/dev/null
     fi ;;
+  "api "*"/actions/runs?head_sha="*)
+    f=""; prev=""
+    for a in "$@"; do [ "$prev" = "--jq" ] && f="$a"; prev="$a"; done
+    jq -r "$f" "$STUB/pushed.json" ;;
   "api "*"/actions/runs/"*) cat "$STUB/run.txt" ;;
   "issue list"*"--state closed"*) [ -e "$STUB/closed_list_fail" ] && exit 1; cat "$STUB/closed_issue" 2>/dev/null ;;
   "issue list"*)            [ -e "$STUB/list_fail" ] && exit 1; cat "$STUB/open_issue" 2>/dev/null ;;
@@ -684,6 +688,50 @@ if command -v jq >/dev/null 2>&1; then
   printf 'success%sci-quick\nskipped%s%s\n' "$tab" "$tab" "$RAW_JIRA" > "$STUB/jobs-950.tsv"
   sweep
   has "newer sweep 950 passed every job" "$out" "a newer sweep's skipped sentinel with a green ci-quick supersedes"
+fi
+
+REFUSED="GitHub refuses .github/workflows/ci.yml"
+SHA_P=cccccccccccccccccccccccccccccccccccccccc
+printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/sleep"; chmod +x "$BIN/sleep"
+refused() {
+  out="$(PATH="$BIN:$PATH" GITHUB_REPOSITORY=o/r bash "$SCRIPT" --refused "$SHA_P" 2>&1)"; rc=$?
+  log="$(cat "$STUB/gh.log")"
+}
+
+if command -v jq >/dev/null 2>&1; then
+  newcase refused-open
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  refused
+  if [ "$rc" -eq 0 ]; then ok "refused ci.yml exits 0"; else bad "refused exit=$rc; out: $out"; fi
+  has "head_sha=$SHA_P" "$log" "the runs of the pushed commit are asked"
+  has "gh issue create" "$log" "a refused ci.yml opens the issue"
+  has "--label main-red" "$log" "the refused report is the main-red issue"
+  has "failed: $REFUSED" "$out" "the report names the refused file"
+
+  newcase refused-existing
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'body\n<!-- main-red-failed: lint -->\n' > "$STUB/issue_body"
+  refused
+  has "gh issue edit 7" "$log" "refused with an open issue -> the same issue"
+  hasnt "gh issue create" "$log" "refused never opens a second issue"
+  has "failed: lint" "$out" "the other red job stays on the issue"
+
+  newcase refused-accepted
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":"CI"}]}' > "$STUB/pushed.json"
+  refused
+  if [ "$rc" -eq 0 ]; then ok "accepted ci.yml exits 0"; else bad "accepted exit=$rc; out: $out"; fi
+  hasnt "gh issue" "$log" "an accepted ci.yml touches no issue"
+
+  newcase refused-then-green
+  printf 'success%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'body\n<!-- main-red-failed: %s -->\n' "$REFUSED" > "$STUB/issue_body"
+  sweep
+  has "gh issue close 7" "$log" "a later sweep that ran closes the refused report"
 fi
 
 echo ""
