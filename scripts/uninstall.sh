@@ -1586,7 +1586,6 @@ ledger_teardown_bridge_agent() {
       prov_read_outcome kept "$entry" "${verdict#* }"
       return 0 ;;
   esac
-  target="gui/$UID/com.himmel.telegram-bridge"
   if ! run launchctl bootout "$target"; then
     launchctl print "$target" >/dev/null 2>&1 || status=$?
     if [ "$status" -ne "$service_not_found" ]; then
