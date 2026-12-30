@@ -98,3 +98,34 @@ if command -v go >/dev/null; then
 else
   echo "SKIP - Go unavailable for the live fixture"
 fi
+
+mkdir -p mod/crashed || exit 1
+make_test crashed/x_test.go crashed '' TestHung
+git add mod/crashed || exit 1
+cat > packages.json <<EOF
+{"Dir":"$PWD/mod/crashed","ImportPath":"example.org/mod/crashed","TestGoFiles":["x_test.go"]}
+EOF
+cat > events.jsonl <<'EOF'
+{"Package":"example.org/mod/crashed","Test":"TestHung","Action":"run"}
+{"Package":"example.org/mod/crashed","Action":"fail"}
+EOF
+printf '%s\n' 'ran 1 mod/crashed/x_test.go' partial > expected
+check_manifest
+echo "ok - a test that never finished reads red and leaves the list partial"
+
+cat > events.jsonl <<'EOF'
+{"Package":"example.org/mod/crashed","Action":"fail"}
+EOF
+echo partial > expected
+check_manifest
+echo "ok - a failed package that started no test leaves the list partial"
+
+cat > events.jsonl <<'EOF'
+[]
+{"Package":"example.org/mod/crashed","Test":"TestHung","Action":"run"}
+{"Package":"example.org/mod/crashed","Test":"TestHung","Action":"pass"}
+{"Package":"example.org/mod/crashed","Action":"pass"}
+EOF
+printf '%s\n' 'ran 0 mod/crashed/x_test.go' partial > expected
+check_manifest
+echo "ok - a line that is no event reads as a damaged report"

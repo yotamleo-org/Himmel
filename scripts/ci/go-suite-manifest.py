@@ -35,6 +35,9 @@ def results(report):
             except json.JSONDecodeError:
                 damaged = True
                 continue
+            if not isinstance(event, dict) or "Action" not in event:
+                damaged = True
+                continue
             name, action, test = event.get("Package"), event["Action"], event.get("Test")
             if test:
                 top = test.split("/")[0]
@@ -53,7 +56,7 @@ def results(report):
 def outcome(declared, seen, verdict):
     mine = [seen[name] for name in declared if name in seen]
     broke_elsewhere = verdict == "fail" and "fail" not in seen.values()
-    if "fail" in mine or broke_elsewhere:
+    if "fail" in mine or None in mine or broke_elsewhere:
         return "ran 1"
     if declared:
         return "ran 0" if "pass" in mine else "skip"
@@ -72,7 +75,8 @@ def main():
     for package in packages(args.packages):
         files = package.get("TestGoFiles", []) + package.get("XTestGoFiles", [])
         name = package["ImportPath"]
-        if files and name not in verdicts:
+        cut_short = verdicts.get(name) == "fail" and (name not in tests or None in tests[name].values())
+        if files and (name not in verdicts or cut_short):
             partial = True
         if name not in verdicts or name not in tests:
             continue
