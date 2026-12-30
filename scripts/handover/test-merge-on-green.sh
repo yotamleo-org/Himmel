@@ -1666,6 +1666,19 @@ if [ -d "$P_WT" ]; then fail "11h: merged worktree was not removed"; else pass; 
 if prune_branch_gone "$P_REPO"; then pass; else fail "11h: merged branch was not deleted"; fi
 assert_audit_has "11h: audit records the prune outcome" "prune=removed branch=deleted"
 
+# 14521: the merge closes the rows of the branch it merged; a close that fails changes nothing about the merge.
+# shellcheck disable=SC2317,SC2329
+mog_rows_setup() {
+    mkdir -p "$1/scripts/state"
+    printf 'import fs from "node:fs";\nfs.appendFileSync(new URL("../../rows.log", import.meta.url), process.argv.slice(2).join(" ") + "\\n");\n' > "$1/scripts/state/tree-rows.mjs"
+}
+# shellcheck disable=SC2317,SC2329
+mog_rows_broken_setup() { mkdir -p "$1/scripts/state" && echo 'process.exit(2);' > "$1/scripts/state/tree-rows.mjs"; }
+MOG_ANCHOR_SETUP=mog_rows_setup STUB_SHA="feedface14" STUB_HEAD_BRANCH="feat/rows" run_mog 0 "14521: merged run closes the rows"
+if grep -qx 'merged --branch feat/rows --head feedface14 --pr 77' "$LAST_TMP/rows.log" 2>/dev/null; then pass; else fail "14521: the rows were not closed for the merged branch ($(cat "$LAST_TMP/rows.log" 2>/dev/null))"; fi
+MOG_ANCHOR_SETUP=mog_rows_broken_setup STUB_SHA="feedface14" run_mog 0 "14521: a failed close does not fail the merge"
+assert_err_has "14521: the failed close is said" "were not closed"
+
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 PLUG_JSON="$P_REPO/../installed_plugins.json"
 jq -n --arg a "$P_WT" --arg live "$P_REPO" \

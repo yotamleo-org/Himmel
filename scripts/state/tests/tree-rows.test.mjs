@@ -518,3 +518,46 @@ test('T29 a merge and delete while the other computer is being read closes no ro
   s.pass('--ssh', 'other');
   assert.equal(s.branch('squashed', '--host', 'other').state, 'underway');
 });
+
+test('T30 the merge step closes the rows of the merged branch, and a later pass does not open them again', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  const commit = (m) => s.git('-C', dir, 'commit', '-q', '--allow-empty', '-m', m);
+  s.git('worktree', 'add', '-q', '-b', 'feat/x', dir);
+  commit('work');
+  const head = s.git('rev-parse', 'feat/x');
+  s.pass();
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head, '--pr', '5');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /2 rows closed/);
+  assert.equal(s.branch('feat/x'), undefined);
+  assert.equal(s.rows('--type', 'worktree').some((w) => w.body.branch === 'feat/x'), false);
+  assert.deepEqual(s.rows('--state', 'gone').map((x) => [x.type, x.body.end]).sort(), [['branch', 'merged'], ['worktree', 'merged']]);
+  assert.match(s.pass().stdout, /: 0 events/);
+  commit('more');
+  s.pass();
+  assert.equal(s.branch('feat/x').state, 'underway');
+  assert.equal(s.rows('--type', 'worktree').some((w) => w.body.branch === 'feat/x'), true);
+});
+
+test('T31 the merge step leaves a branch with work beyond the merged head open', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.git('checkout', '-q', 'feat/x');
+  s.git('commit', '-q', '--allow-empty', '-m', 'not merged');
+  s.git('checkout', '-q', 'main');
+  s.pass();
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head);
+  assert.match(r.stdout, /0 rows closed/, r.stderr);
+  assert.equal(s.branch('feat/x').state, 'underway');
+});
+
+test('T32 the merge step closes the other computer row only at exactly the merged head', () => {
+  const s = sandbox();
+  execFileSync('git', ['clone', '-q', s.repo, path.join(s.home, 'theirs')], { env: s.env });
+  const head = s.git('rev-parse', 'main');
+  s.pass('--ssh', 'far', '--ssh-repo', 'theirs');
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', 'f'.repeat(40)).stdout, /0 rows closed/);
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', head).stdout, /rows closed/);
+  assert.equal(s.rows('--type', 'branch', '--host', 'far').length, 0);
+});

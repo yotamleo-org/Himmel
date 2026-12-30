@@ -2591,6 +2591,16 @@ _mog_shorten_secs() {
     case "$1" in ""|*[!0-9]*|0*|???*) echo "$2"; return 0 ;; esac
     if [ "$1" -lt "$2" ]; then echo "$1"; else echo "$2"; fi
 }
+# The branch and work tree rows of the merged branch (scripts/state/tree-rows.mjs). Best effort: a database that is off,
+# broken or slow never changes the merge's outcome.
+close_tree_rows() {
+    local tool="$himmel_repo/scripts/state/tree-rows.mjs" to=""
+    [ -f "$tool" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v timeout >/dev/null 2>&1; then to=timeout; elif command -v gtimeout >/dev/null 2>&1; then to=gtimeout; fi
+    ${to:+"$to" 30} node "$tool" merged --branch "$1" --head "$2" --pr "$pr_num" >/dev/null 2>&1 \
+        || echo "merge-on-green: WARN the branch and work tree rows of '$1' were not closed; the merge is unaffected." >&2
+}
+
 record_cr_threads() {
     local pr="$1" rec_to="" rec_secs="" rec_gcd=""
     CR_THREADS_RESULT="not-attempted"
@@ -3413,6 +3423,7 @@ if [ "$merge_rc" -ne 0 ]; then
     if [ "$post_state" = "MERGED" ]; then
         _ic_receipt_once merged merged "$post_head"
         prune_merged_worktree "$head_branch" "$sha"
+        close_tree_rows "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
@@ -3467,6 +3478,7 @@ if [ "$merge_rc" -eq 0 ]; then
     if [ "$final_state" = "MERGED" ]; then
         _ic_receipt_once merged merged "$final_head"
         prune_merged_worktree "$head_branch" "$sha"
+        close_tree_rows "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
