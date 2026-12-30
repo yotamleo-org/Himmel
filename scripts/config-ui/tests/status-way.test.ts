@@ -217,6 +217,7 @@ test("the last result of the checks counts, and a problem they found takes back 
   expect(said("checks-passed", "recorded")).toMatch(/Recording of the change publishedWaiting since .*Next: Finish the checks and report ready$/);
   expect(said("ready", "checks-passed", "recorded")).toContain("Agent ready to merge");
   expect(said("ready", "go-signed", "checks-refused")).toContain("Checks found a problem");
+  expect(said("ready", "go-signed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
   expect(said("checks-refused", "ready")).toContain("Agent ready to merge");
 });
 

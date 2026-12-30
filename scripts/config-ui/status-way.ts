@@ -30,11 +30,10 @@ const ORDER: string[] = GO_STEPS;
 const CHECK = "Check which commit is the present one";
 const NO_HEAD ="The present commit of this pull request is not recorded, so the step may have to be repeated";
 
-const isCheck = (s: GoStep) => s.step === "checks-passed" || s.step === "checks-refused";
-/** The checks can run more than once on a commit: only their last result counts, and a problem they found takes back the steps before it. */
+/** The checks can run more than once on a commit: a problem they found takes back the steps before it, and only a later pass clears the problem. */
 function standing(steps: GoStep[]): GoStep[] {
-  const last = steps.findLastIndex(isCheck);
-  return steps[last]?.step === "checks-refused" ? steps.slice(last) : steps.filter((s, i) => !isCheck(s) || i === last);
+  const problem = steps.findLastIndex((s) => s.step === "checks-refused"), since = steps.slice(problem + 1);
+  return problem < 0 || since.some((s) => s.step === "checks-passed") ? since : steps.slice(problem);
 }
 const furthest = (steps: GoStep[]) => standing(steps)
   .reduce<GoStep | undefined>((a, s) => (a && ORDER.indexOf(a.step) >= ORDER.indexOf(s.step) ? a : s), undefined);
