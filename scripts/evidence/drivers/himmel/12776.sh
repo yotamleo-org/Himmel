@@ -138,12 +138,13 @@ cp "$w/routes" "$w/save"
 jq -c '.tool_use_id="unresolved"' "$w/save" > "$w/routes"
 refuse 6 'unresolved judge run' bind_trust
 cp "$w/save" "$w/routes"
+refuse 1 'no verdict under' ready
 bind_trust >/dev/null || fail "trust bind"
 echo "bound trust to PR 7"
-refuse 1 'no verdict under' ready
+ready | grep -F '[PASS] 22.' | grep -F 'judge good ruled GO' || fail "item 22 with the judge's GO alone"
 bind_lane >/dev/null || fail "lane bind"
 echo "bound lane to PR 7"
-ready | grep -F '[PASS] 22.' | cut -d ';' -f 1 || fail "item 22"
+ready | grep -F '[PASS] 22.' | grep -F 'lane verdict GO' || fail "item 22"
 trust >/dev/null || fail "trust-reviewed GO"
 echo "trust-reviewed GO written"
 git remote set-url origin https://mirror.example.org/example/himmel.git
@@ -153,10 +154,11 @@ git remote set-url origin https://example.org/example/himmel.git
 [ "$(grep -c '^You are a judge' "$w/prompts")" = 1 ] || fail "extra judge call"
 cp "$lane" "$w/lane"
 echo edit >> "$lane"
-refuse 1 'lane GO is missing or was changed' ready
-cp "$w/lane" "$lane"
+ready | grep -F '[PASS] 22.' | grep -F 'judge good ruled GO' || fail "a changed lane record next to the judge's GO"
 echo edit >> "$logs/judge-question-good.txt"
+refuse 1 'lane GO is missing or was changed' ready
 refuse 5 'question is missing or was changed' trust
+cp "$w/lane" "$lane"
 cp "$w/q" "$logs/judge-question-good.txt"
 refuse 2 'an open PR exists' judge blocked "$r"
 echo '[]' > "$w/list"
