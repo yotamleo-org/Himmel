@@ -152,8 +152,8 @@ new_case() {
 run_uninstall() {
   ( cd "$CASE_DIR/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
-    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" \
+    TELEGRAM_CHANNEL_DIR="${CASE_TG_DIR:-$HOME/.claude/channels/telegram}" BRIDGE_ROOT="${CASE_BRIDGE_DIR:-$HOME/.claude/handover/bridge}" \
+    HIMMELCTL_CACHE_DIR="${CASE_CACHE_DIR:-$HOME/.claude/himmel}" \
     QMD_FORK_DIR="${CASE_QMD_FORK_DIR:-$CASE_DIR/no-qmd-fork}" \
     BUN_INSTALL="${CASE_BUN_INSTALL:-$CASE_DIR/no-bun}" \
     QMD_CALL_LOG="$CASE_DIR/qmd.log" \
