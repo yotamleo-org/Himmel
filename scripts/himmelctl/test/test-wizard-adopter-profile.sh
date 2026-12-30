@@ -460,7 +460,7 @@ grepq "$out" 'himmelctl runs NO OS hardening steps' \
   || fail "caseE: alwaysOn=true must state honestly that himmelctl runs no OS hardening steps: $out"
 grepq "$out" 'No OS-level machine-hardening checklist is published for' \
   || fail "caseE: alwaysOn=true must state that no OS hardening checklist is published: $out"
-grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume' \
+grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend[[:space:]]*$' \
   || fail "caseE: alwaysOn=true must link the scheduler backend setup section: $out"
 grepq "$out" 'docs/cadences.md' \
   || fail "caseE: alwaysOn=true must link docs/cadences.md: $out"
@@ -485,7 +485,7 @@ grepq "$out" 'always-on hardening: skipped' \
   || fail "caseF: alwaysOn=false should print the skipped line: $out"
 grepq "$out" 'no OS hardening checklist' \
   || fail "caseF: alwaysOn=false should state that no OS hardening checklist is published: $out"
-grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume' \
+grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend)' \
   || fail "caseF: alwaysOn=false should link the scheduler backend setup section: $out"
 grepq "$out" 'to print the checklist' \
   && fail "caseF: alwaysOn=false must not promise a nonexistent checklist on re-run: $out"
@@ -501,7 +501,7 @@ grep -q 'print the unattended-run hardening checklist' "$wizard" \
 not_asked=$("$node_bin" -e 'console.log(require(process.argv[1]).hardeningNotAskedLines().join("\n"))' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")")
 grepq "$not_asked" 'to print the checklist' \
   && fail "caseF: hardeningNotAskedLines must not promise a nonexistent checklist: $not_asked"
-grepq "$not_asked" 'docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume' \
+grepq "$not_asked" 'docs/setup/new-machine.md#4c-scheduler-backend,' \
   || fail "caseF: hardeningNotAskedLines must link the scheduler backend setup section: $not_asked"
 grep -q 'Phase-6 steps: power profile' "$repo_root/docs/setup/new-machine.md" \
   && fail "caseF: docs/setup/new-machine.md must not promise the nonexistent Phase-6 power-profile checklist"

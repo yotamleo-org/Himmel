@@ -884,7 +884,7 @@ mean the installer asserting something it cannot stand behind:
 - **No OS hardening checklist is run or published.** `himmelctl` neither executes nor
   publishes OS-level machine-hardening steps. With `alwaysOn=yes` the epilogue prints the
   links to what himmel supports for unattended runs today: the scheduler backend
-  ([§4c](#4c-scheduler-backend-auto-arm-resume)), scheduled cadences
+  ([§4c](#4c-scheduler-backend)), scheduled cadences
   ([`docs/cadences.md`](../cadences.md)), AFK shifts and unattended workflow rules
   ([`docs/handover/afk-mode.md`](../handover/afk-mode.md)), and Linux Telegram bridge
   persistence ([§8.6](#86-telegram-bridge-onboarding)).

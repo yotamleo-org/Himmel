@@ -1012,7 +1012,7 @@ const HANDOVER_HELP = {
 };
 
 const ALWAYS_ON_HELP = {
-  yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume and docs/handover/afk-mode.md)',
+  yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)',
   no: 'skip the unattended-run note and print a one-line pointer instead',
 };
 

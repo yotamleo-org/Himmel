@@ -21,7 +21,7 @@ for (const plat of ["linux", "darwin"]) {
     console.error("missing honest no-checklist line for " + plat); process.exit(1);
   }
   for (const link of [
-    "docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume",
+    "docs/setup/new-machine.md#4c-scheduler-backend\n",
     "docs/cadences.md",
     "docs/handover/afk-mode.md",
     "docs/setup/new-machine.md#86-telegram-bridge-onboarding",
@@ -33,15 +33,15 @@ for (const plat of ["linux", "darwin"]) {
   }
 }
 const ptr = a.hardeningPointerLines().join("\n");
-if (!ptr.includes("always-on hardening: skipped (you answered alwaysOn=no).") || !ptr.includes("no OS hardening checklist") || !ptr.includes("docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume") || ptr.includes("to print the checklist")) {
+if (!ptr.includes("always-on hardening: skipped (you answered alwaysOn=no).") || !ptr.includes("no OS hardening checklist") || !ptr.includes("docs/setup/new-machine.md#4c-scheduler-backend)") || ptr.includes("to print the checklist")) {
   console.error("bad hardeningPointerLines:\n" + ptr); process.exit(1);
 }
 const na = a.hardeningNotAskedLines().join("\n");
-if (!na.includes("always-on hardening: not asked") || !na.includes("docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume") || na.includes("to print the checklist")) {
+if (!na.includes("always-on hardening: not asked") || !na.includes("docs/setup/new-machine.md#4c-scheduler-backend,") || na.includes("to print the checklist")) {
   console.error("bad hardeningNotAskedLines:\n" + na); process.exit(1);
 }
 const sum = a.summaryLines(a.buildSummary({ role: "adopter", scope: "project", vault: { mode: "none", path: "" }, handover: { mode: "inline", path: "" }, pluginSet: "lean", lanes: [], alwaysOn: true }, [], { derived: "x", dryRun: true })).join("\n");
-if (sum.includes("run the checklist printed above") || !sum.includes("docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume")) {
+if (sum.includes("run the checklist printed above") || !sum.includes("docs/setup/new-machine.md#4c-scheduler-backend,")) {
   console.error("bad buildSummary manual line:\n" + sum); process.exit(1);
 }
 ' || fail "adopter-profile always-on output check failed"
