@@ -14,7 +14,7 @@ command -v python3 >/dev/null 2>&1 || { echo "setup: python3 is absent"; exit 2;
 w="$(mktemp -d "${TMPDIR:?}/ev-8757.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 run() {
-  env -i PATH="$w/bin:$PATH" HOME="$w/home" TMPDIR="$w/tmp" HIMMEL_CONFIG_DIR="$w/conf" GRAPHIFY_LEDGER="$w/egress.jsonl" \
+  env -i HIMMEL_BILLED_OK=1 PATH="$w/bin:$PATH" HOME="$w/home" TMPDIR="$w/tmp" HIMMEL_CONFIG_DIR="$w/conf" GRAPHIFY_LEDGER="$w/egress.jsonl" \
     GRAPHIFY_MAP_BIN="$w/bin/graphify" CADENCE_ALERT_SEND_CMD=true CADENCE_ALERT_FILE="$w/alerts.log" \
     CADENCE_ALERT_DEDUPE_DIR="$w/dedupe" CADENCE_ALERT_SEND_FAILED_MARK="$w/alert-failed" bash "$@"
 }

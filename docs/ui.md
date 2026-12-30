@@ -115,7 +115,6 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Reports and shifts settings (Configure) | `/api/report-settings` | `writeReports` in `scripts/config-ui/report-settings.ts` |
-| Graph choices (Configure, Project scope, Code graph) | `/api/graph-choices` | `writeGraph` in `scripts/config-ui/graph-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 | Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
@@ -303,6 +302,14 @@ row is `letgo` and gives a reason; **part on main** when its row has `"main": "p
 over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The list has a search and filters. Each audit is named with the date its folder name starts with and how
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
+
+Where the state database also holds the order of work, Now opens with that order in place of the three answers: the
+goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
+what is parked, and what needs you. The goal is one sentence, written with
+`node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
+known), what it waits for, and how many of its tickets are on main.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is

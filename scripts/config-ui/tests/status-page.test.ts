@@ -8,7 +8,7 @@ import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, listCounts, nowView, nowWords, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, listCounts, nowView, nowWords, orderChanged, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -516,6 +516,55 @@ test("a lost database with left-out rows does not say that nothing was stuck", (
 
 test("rows that were left out give no all-clear for every piece of work", () => {
   expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
+});
+
+const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
+const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}) => {
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "" }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  return { el, went, part: (id: string) => el.marked("top", id)[0] };
+};
+
+test("without the history of the order the block says that what moved back is not known", () => {
+  expect(drawTop({ moved: null }).part("moved").textContent).toBe("Moved back in the last two daysNot known: a file owns the order of work, so what moved is not recorded here.");
+});
+
+test("the order of work opens the first view in words, in place of the three answers", () => {
+  const { el, went, part } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
+  expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
+  expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
+  expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
+  expect(part("you").dataset.waits).toBe("1");
+  expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
+  expect(part("parked").textContent).toBe("ParkedTeam calendar");
+  part("you").tags("button")[0].onclick!();
+  expect(went).toEqual([{ view: "needs" }]);
+});
+
+test("an order with nothing in front, moved or parked says so, and nothing is marked for you", () => {
+  const { part } = drawTop({ front: [], moved: [], parked: [] });
+  expect([part("front").textContent, part("moved").textContent, part("parked")]).toEqual(["In front nowNothing is in front.", "Moved back in the last two daysNothing.", undefined]);
+  expect([part("you").textContent, part("you").dataset.waits]).toEqual(["Needs youNothing waits for you right now.", undefined]);
+});
+
+test("the top of the first view never reads as good news when something was not read, left out or is old", () => {
+  const unread = drawTop({}, [], { owed: { state: "failed" } }).part("you").textContent;
+  expect(unread).toBe("Needs youThis list could not be read.");
+  const lost = drawTop({}, [], { sources: { ...withWork({}).sources, db: { state: "error", stale: false } } }, { lost: 2 }).el.textContent;
+  expect(lost).toStartWith("The order of work could not be read again just now, so this is how it was before.2 pieces of work of the list could not be taken in and are not on this page.");
+  expect(drawTop({}, [], {}, { lists: { ...WORK.lists, needs: ago(216) } }).part("you").textContent).toContain("It is old, so this may not be true any more.");
+  expect(drawTop().part("you").textContent).not.toContain("last written");
+});
+
+test("text from outside is text in the top of the first view", () => {
+  const { el } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
+  expect([el.marked("top", "front")[0].tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
+});
+
+test("the last change of the order has its time, its day when that is not today, and its reason", () => {
+  const at = new Date(2026, 0, 15, 14, 5), later = new Date(2026, 0, 15, 20).getTime(), next = new Date(2026, 0, 16, 9).getTime();
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, later)).toBe("The order last changed at 14:05: “phones first”.");
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, next)).toBe("The order last changed on 15 January at 14:05: “phones first”.");
 });
 
 test("each block has its count, its rows and the time its source was written, and an old source is called old", () => {

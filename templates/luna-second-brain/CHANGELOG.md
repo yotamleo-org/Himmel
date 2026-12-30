@@ -8,6 +8,12 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.179] — 2026-12-31
+
+### Changed
+- `docs/retrieval-routing.md` no longer tells you to schedule the vault graph: Himmel has no scheduled graph job any more.
+- The comment on `graphify-out/` in `.gitignore` no longer names a scheduled graph job; the ignore rule is unchanged.
+
 ## [0.4.178] — 2026-12-30
 
 ### Removed
