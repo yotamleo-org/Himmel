@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { ROOT, OLD_ROOT, PLUGIN, SHIPPED, chainOf, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
 
 const { assertWindowsFit } = await import('./wire-plugin-hook-bash.mjs');
-const { MUST_RUN_CHAIN_MEMBERS } = (await import('./run-hook-with-bash.js')).default;
 
 const infraDeny = readFileSync(join(ROOT, 'scripts/hooks/fixtures/infra-destroy/deny.tsv'), 'utf8').split('\n')[0].split('\t')[1];
 const PRE_CASES = {
@@ -164,15 +163,31 @@ test('the lone command used above is the entry the wirer writes', { skip: !OLD_R
 });
 
 const HANG = 'cat >/dev/null; sleep 30';
+const KEPT = ['block-docker-privesc', 'block-infra-destroy', 'block-graphify-egress', 'block-agent-native-egress', 'peer-taint-gate'];
 const oneSecond = (command) => command.replace(/--window-s=\d+ /g, '').replace(/ (?=(?:--himmel-scope |--optional |--fail-closed-when "[^"]+" )*"(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PLUGIN_ROOT\})\/(?:scripts\/)?hooks\/)/g, (space, at, all) => (/(--himmel-scope|--optional|"[A-Z_]+=1")$/.test(all.slice(0, at)) || all.slice(0, at).endsWith('run-node.sh"') || !all.slice(0, at).includes('--each') ? space : ' --window-s=1 '));
-test('before: a hung guard refuses by name, and no guard after it runs', async () => {
-  const [first, last] = [PRE.members[0].name, PRE.members.at(-1).name];
+test('before: a guard after sixteen hung ones still refuses, and a hung guard alone lets the call run as today', async () => {
+  const last = PRE.members.at(-1).name;
   const dir = freshDir();
-  const t = stubTree(dir, PRE, (m) => (m.name === last ? say(m) : HANG));
+  const t = stubTree(dir, PRE, (m) => (m.name === last ? say(m) : KEPT.includes(m.name) ? 'cat >/dev/null' : HANG));
   const command = oneSecond(PRE.command());
   assert.equal(command.match(/--window-s=1 /g).length, PRE.members.length);
   const r = await run(command, { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t });
-  assert.deepEqual([r.status, r.stderr.includes(`DENY ${first}.sh (no answer within 1000 ms)`), r.stderr.includes(`stub ${last} speaks`)], [2, true, false], r.stderr);
+  assert.deepEqual([r.status, r.stderr.includes(`stub ${last} speaks`)], [2, true], r.stderr);
+  const dir2 = freshDir();
+  const t2 = stubTree(dir2, PRE, (m) => (KEPT.includes(m.name) ? 'cat >/dev/null' : HANG));
+  const all = await run(command, { ...payloadOf('PreToolUse', dir2, 'ls'), cwd: t2.project }, { dir: dir2, ...t2 });
+  assert.equal(refused(all), false, all.stderr);
+});
+test('each kept check, ended early, with another code or without an answer, is refused by name with the next step', async () => {
+  const endings = [['ended early', 'kill -9 $$', 60], ['another code', 'exit 7', 60], ['no answer', 'exec sleep 30', 2]];
+  const passed = await Promise.all(PRE.members.filter((m) => KEPT.includes(m.name)).flatMap((m) => endings.map(async ([how, body, window]) => {
+    const dir = freshDir();
+    const t = stubTree(dir, PRE, () => `cat >/dev/null; ${body}`);
+    const r = await run(PRE.command(windowed([m], m.name, window)), { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t });
+    const named = r.stderr.includes(`DENY ${m.name}.sh (`) && r.stderr.includes('Try the same command again');
+    return r.status === 2 && named ? null : `${m.name}, ${how}: ${JSON.stringify(r)}`;
+  })));
+  assert.deepEqual(passed.filter(Boolean), []);
 });
 test('before: the must-run guard refuses when it hangs, dies or answers nonsense while readiness is on', async () => {
   for (const body of [HANG, 'exit 1', 'kill -9 $$', 'cat >/dev/null; echo x']) {
@@ -299,49 +314,29 @@ async function ending(name, body, members) {
   const command = members ? PRE.command(members) : loneCommand(OPS, 'PreToolUse', PRE.members.find((m) => m.name === name));
   return seen(await run(command, { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t }), dir);
 }
-const STRICTER = ['exit 0, text on stdout', 'exit 0, broken JSON', 'exit 0, JSON cut off', 'exit 1, text on stderr', 'another exit code', 'killed by a signal', 'no file', 'a child left behind, exit 0'];
 for (const [label, body, overflow] of ENDINGS) {
   test(`ending: ${label}`, async () => {
-    await Promise.all(['block-docker-privesc', 'block-busy-loop'].map(async (name) => {
+    await Promise.all(['block-vault-sweep', 'block-busy-loop'].map(async (name) => {
       const s = label.startsWith('a child') ? 2 : 60;
       const [chained, lone] = await Promise.all([ending(name, body, windowed(PRE.members, name, s)), overflow ? null : ending(name, body)]);
       if (overflow) assert.deepEqual([chained.status, chained.stdout, overflow.test(chained.stderr)], [2, '', true], JSON.stringify(chained).slice(0, 300));
-      else if (refused(lone)) {
-        assert.deepEqual([chained.status, chained.stdout], [lone.status, lone.stdout]);
-        assert.ok(chained.stderr.startsWith(lone.stderr), JSON.stringify([chained, lone]));
-      } else if (refused(chained)) {
-        assert.ok(STRICTER.includes(label), JSON.stringify(chained));
-        assert.ok(chained.stderr.includes(`DENY ${name}.sh (`), chained.stderr);
-      } else {
-        if (chained.status === 0 && lone.status === 0) assert.equal(chained.stderr, lone.stderr, 'the text beside a pass');
-        assert.deepEqual(shown(chained), shown(lone));
+      else if (refused(lone)) assert.deepEqual(chained, lone);
+      else {
+        if (chained.status === 0 && lone.status === 0 && !jsonOf(chained.stdout)?.systemMessage?.includes('failed')) assert.equal(chained.stderr, lone.stderr, 'the text beside a pass');
+        assert.deepEqual({ ...shown(chained), user: shown(chained).user.replace(/^run-hook-with-bash: .* failed .*/, 'hook failed') }, shown(lone));
       }
     }));
   });
 }
 
-test('before: a guard that failed refuses by name, whatever it answered', async () => {
+test('before: a guard that failed allows nothing, and what it asks still asks', async () => {
   for (const decision of ['allow', 'ask']) {
     const answer = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: 'half done' } };
-    const r = await ending('block-docker-privesc', `${json(answer)}; echo crashed >&2; exit 1`, PRE.members);
-    assert.equal(r.status, 2, JSON.stringify(r));
-    assert.match(r.stderr, /crashed[^]*DENY block-docker-privesc\.sh \(exit 1 with output\)/);
+    const r = await ending('block-busy-loop', `${json(answer)}; echo crashed >&2; exit 1`, PRE.members);
+    assert.equal(r.status, 0, JSON.stringify(r));
+    assert.equal(jsonOf(r.stdout)?.hookSpecificOutput?.permissionDecision, decision === 'ask' ? 'ask' : undefined, r.stdout);
+    assert.match(shown(r).user, /crashed/);
   }
-});
-test('every guard of this chain is on the list of guards that must run', () => {
-  const ONLY_NOTES = [];
-  assert.deepEqual(PRE.members.map((m) => `${m.name}.sh`).filter((n) => !MUST_RUN_CHAIN_MEMBERS.has(n) && !ONLY_NOTES.includes(n)), []);
-});
-test('every guard of this chain, ended early, with another code or without an answer, is refused by name with the next step', async () => {
-  const endings = [['ended early', 'kill -9 $$', 60], ['another code', 'exit 7', 60], ['no answer', 'exec sleep 30', 2]];
-  const passed = await Promise.all(PRE.members.flatMap((m) => endings.map(async ([how, body, window]) => {
-    const dir = freshDir();
-    const t = stubTree(dir, PRE, () => `cat >/dev/null; ${body}`);
-    const r = await run(PRE.command(windowed([m], m.name, window)), { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t });
-    const named = r.stderr.includes(`DENY ${m.name}.sh (`) && r.stderr.includes('Try the same command again');
-    return r.status === 2 && named ? null : `${m.name}, ${how}: ${JSON.stringify(r)}`;
-  })));
-  assert.deepEqual(passed.filter(Boolean), []);
 });
 async function drifted(chain, event, name, body, commandOf) {
   const dir = freshDir();
@@ -372,7 +367,7 @@ test('before: a guard that must run gets no pass for an exit 0 after its time, a
   }));
 });
 async function ended(kind, body, window) {
-  const name = kind === 'must-run' ? 'guard-readiness-tools' : 'block-docker-privesc';
+  const name = kind === 'must-run' ? 'guard-readiness-tools' : 'block-busy-loop';
   const last = PRE.members.at(-1).name;
   const members = [name, last].map((n) => PRE.members.find((m) => m.name === n));
   const dir = freshDir();
@@ -395,10 +390,10 @@ for (const kind of ['ordinary', 'must-run']) {
     })));
     assert.deepEqual(passed.filter(Boolean), []);
   });
-  test(`rule: a guard that hangs until its limit is a refusal: ${kind}`, async () => {
+  test(`rule: a guard that hangs until its limit is ${kind === 'ordinary' ? 'skipped' : 'a refusal'}: ${kind}`, async () => {
     const r = await ended(kind, `${HELD} echo late >&2; wait`, 2);
-    assert.equal(r.text.includes(`DENY ${r.name}`), true, JSON.stringify(r));
-    assert.equal(r.text.includes(r.said), false);
+    assert.equal(`${r.text}\n${r.user}`.includes(`DENY ${r.name}`), kind === 'must-run', JSON.stringify(r));
+    assert.equal(r.text.includes(r.said), kind === 'ordinary');
     assert.ok(await gone(r.dir), 'the child is gone');
   });
 }
