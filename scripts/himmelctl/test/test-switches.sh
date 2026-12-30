@@ -41,7 +41,7 @@ MAILTO=""
 # a note about 5 things
 17 * * * * PATH=/usr/bin bash /r/tmp-reap.sh --apply # HIMMEL-TmpReap
 $PAUSED 0 6 * * * bash /r/doctor-cadence.sh run # HIMMEL-Doctor
-#per-merge# 30 * * * * bash /r/vault-stall.sh # HIMMEL-VaultStall
+#codemap-per-merge# 30 * * * * bash /r/vault-stall.sh # HIMMEL-VaultStall
 #  5 3 * * * bash /r/drift.sh 'a  b' # HIMMEL-DriftFix
 @daily /usr/bin/true	# HIMMEL-WeeklyRollup
 */5 * * * * /home/me/own-job.sh
@@ -63,7 +63,7 @@ check "listing exits 0" [ "$RC" -eq 0 ]
 check "a live job is on" is cron:HIMMEL-TmpReap state on
 check "#2520# reads as paused" is cron:HIMMEL-Doctor state off
 check "#2520# belongs to the operator" is cron:HIMMEL-Doctor owner operator
-check "#per-merge# reads as paused" is cron:HIMMEL-VaultStall state off
+check "#codemap-per-merge# reads as paused" is cron:HIMMEL-VaultStall state off
 check "plain # before a himmel job reads as paused" is cron:HIMMEL-DriftFix state off
 check "listing leaves the table alone" same
 check "the shown merge stop command names off.merge" has "$(json_get merge-stops back)" "/off.merge'"
@@ -88,7 +88,7 @@ check "and on again" [ "$RC" -eq 0 ]
 check "non-UTF-8 bytes and a trailing blank line survive" same
 
 sw on cron:HIMMEL-VaultStall
-check "#per-merge# comes back on" grep -qx '30 \* \* \* \* bash /r/vault-stall.sh # HIMMEL-VaultStall' "$CT"
+check "#codemap-per-merge# comes back on" grep -qx '30 \* \* \* \* bash /r/vault-stall.sh # HIMMEL-VaultStall' "$CT"
 
 reset_tab
 sw on cron:HIMMEL-DriftFix
