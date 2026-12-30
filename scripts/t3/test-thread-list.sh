@@ -375,7 +375,7 @@ for t in json.load(sys.stdin):
     payload = {"settledOverride": "settled" if t.get("settled") else None,
                "settledAt": t.get("settledAt"),
                "modelSelection": {"instanceId": "i", "model": "m"},
-               "pullRequests": t.get("prs", []), "activeProviderThreadId": None,
+               "pullRequests": t.get("prs", []), "activeProviderThreadId": None, "worktreePath": t.get("wt"),
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
               (tid, t.get("project", "p"), t["title"], when, when, when if t.get("archived") else None,
@@ -395,7 +395,7 @@ c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
 [
-  {"id": "run", "title": "Running", "runs": ["completed", "running"], "prs": [{"snapshot": {"state": "open"}}, {"snapshot": {"state": "merged"}}]},
+  {"id": "run", "title": "Running", "runs": ["completed", "running"], "wt": "/wt/run", "prs": [{"repository": "o/r", "number": 7, "snapshot": {"state": "open"}}, {"repository": "o/r", "number": 8, "snapshot": {"state": "merged"}}, {"repository": "o/r", "number": 9, "source": "stack-dismissed"}]},
   {"id": "par", "title": "Parent", "runs": ["completed"], "items": [{"type": "subagent", "status": "running", "childThreadId": "kid", "origin": "app_owned", "subagentId": "s1"}]},
   {"id": "kid", "title": "helper", "sub": "par", "runs": ["queued"]},
   {"id": "waits", "title": "Blocked on a peer", "runs": ["running"], "items": [{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}]},
@@ -422,6 +422,7 @@ expect_jq "D1 a live provider background task is counted" '.threads[] | select(.
 expect_jq "D1 a dead provider session background task is ignored" '.threads[] | select(.threadId == "bg-dead") | .backgroundTasks' '0'
 expect_jq "D1 subagent lineage" '.threads[] | select(.threadId == "kid") | [.parentThreadId, .relationshipToParent]' '["par","subagent"]'
 expect_jq "D1 only open pull requests count" '.threads[] | select(.threadId == "run") | [.pullRequests, .latestRunId]' '[1,"run-run-1"]'
+expect_jq "D1 a census row carries the record's worktree path and pull request links" '.threads[] | select(.threadId == "run") | [.worktreePath, [.linkedPullRequests[].number]]' '["/wt/run",[7,8]]'
 expect_jq "D1 a thread with no run has no run id" '.threads[] | select(.threadId == "new") | .latestRunId' 'null'
 if [ "$(cksum < "$T/db/statev2.sqlite")" = "$before" ]; then ok "D1 the database is unchanged"; else bad "D1 the database changed"; fi
 CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" T3_USERDATA="$T/db" expect_rc "D2 a host with the flags lists natively" 0 bash "$LIST" --census

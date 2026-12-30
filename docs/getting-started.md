@@ -56,8 +56,8 @@ sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-On macOS, with [Homebrew](https://brew.sh) installed first. The bash and python3 that macOS
-ships are too old for some scripts. The last line puts `~/.local/bin`, where `claude` and
+On macOS, with [Homebrew](https://brew.sh) installed first. The bash macOS ships works, but its
+python3 is too old for some scripts. The last line puts `~/.local/bin`, where `claude` and
 `pre-commit` land, on your `PATH`.
 
 ```bash
@@ -346,7 +346,7 @@ git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-t
 ```
 
 The conventional-commit gate fires at commit (the `#2` is the ticket reference it wants, see
-step 8). The pre-push gates run and record that a review is owed.
+step 8). The pre-push hook lets this branch push through; it refuses a default-branch push.
 
 In Claude Code, review the branch against `origin/<base>`:
 
@@ -367,7 +367,10 @@ already track, `/handover` saves notes on what you did and where you left off, s
 session (or a teammate) resumes with full context; see below.
 
 > **Handover in your own project.** The install copies `/handover-resume` and
-> `scripts/handover/set-handover-dir.sh`. Run
+> `scripts/handover/set-handover-dir.sh`. `/handover` and `/handover-setup` come with the
+> `handover` plugin, which a starter project does not enable; add it from the project's root
+> with `claude plugin install handover@himmel --scope project`, commit the changed settings
+> and restart Claude Code. Run
 > `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
 > to choose where notes live: the folder you name, in your vault or a separate
 > git repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
