@@ -17,8 +17,8 @@ USAGE
     exit 2
 fi
 mac_run=$1 report=$2 dry=${3:-} tag=- sha=-
-gh="${GH_BIN:-gh}"
 cd "$here/../../.." || exit 2
+gh="${GH_BIN:-$PWD/scripts/lib/gh-read.sh}"
 # shellcheck source=scripts/lib/git-clean.sh
 . scripts/lib/git-clean.sh && git_env_scrub || exit 2
 
