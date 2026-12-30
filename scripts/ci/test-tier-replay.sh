@@ -41,7 +41,6 @@ row() {
 echo "== tier-replay.sh"
 row "TR1: the repo tier file selects every catch and trust-owned suite" 0 "tier-replay: PASS"
 floor() { sed -n 's/.*tier floor \([0-9]*\) of.*/\1/p' "$1"; }
-floor1=$(floor "$tmp/out")
 
 demote scripts/parity/test-ws5-invariants.sh "$tmp/catch.tsv"
 row "TR2: a demoted catch suite is a miss" 1 \
@@ -53,6 +52,10 @@ row "TR3: a demoted trust-owned suite is a miss" 1 \
 
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
 
+awk -F'\t' -v OFS='\t' '$1 == "scripts/testing/test-mock-hook-smoke.sh" { $2 = "pr"; $3 = "guard" } { print }' \
+  "$REPO_ROOT/scripts/ci/suite-tiers.tsv" > "$tmp/promoted.tsv"
+bash "$REPLAY" --tiers "$tmp/promoted.tsv" > "$tmp/out" 2>&1
+floor1=$(floor "$tmp/out")
 demote scripts/testing/test-mock-hook-smoke.sh "$tmp/skipped.tsv"
 row "TR5a: a demoted standing-skip suite still replays clean" 0 "tier-replay: PASS" --tiers "$tmp/skipped.tsv"
 floor5=$(floor "$tmp/out")
