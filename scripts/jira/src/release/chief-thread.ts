@@ -1,11 +1,12 @@
 // Who may use the chief-only options of the release tool. A Claude or Codex thread in T3 is
 // judged by its process tree, T3's database and chief-target.json, never by a variable of the
-// call. Everywhere else HIMMEL_CONSOLE=1 marks the chief, as before.
+// call, and an Antigravity worker thread is refused. Everywhere else HIMMEL_CONSOLE=1 marks the
+// chief, as before.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_HOPS, passwdHome } from './fence-ancestry.js';
+import { agyRole, MAX_HOPS, passwdHome } from './fence-ancestry.js';
 
 export interface ChiefCall {
   chief: boolean;
@@ -143,6 +144,10 @@ export function chiefCall(opts: ChiefOpts = {}): ChiefCall {
   if (!existsSync(procRoot)) return byMarker;
   const hops = ancestry(procRoot, opts.pid ?? process.pid);
   if (!hops) return { chief: false, why: 'the process tree cannot be read' };
+  // T3 runs Antigravity workers too; only its chief instance keeps the variable.
+  if (hops.some((h, i) => h.name === 'agy' && hops[i + 1]?.name === 't3code') && agyRole(procRoot, opts.pid ?? process.pid) === 'worker') {
+    return { chief: false, why: 'an Antigravity worker thread of T3 is above the command' };
+  }
   const inT3 = hops.some((h, i) => (h.name === 'claude' || h.name === 'codex') && hops[i + 1]?.name === 't3code');
   return inT3 ? proveThread(hops, opts) : byMarker;
 }

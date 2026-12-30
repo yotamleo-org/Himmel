@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chiefCall, type ChiefOpts } from './chief-thread.js';
+import { AGY_CHIEF_HOME } from './fence-ancestry.js';
 
 const made: string[] = [];
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-/** A home with T3's database and the chief registry, and a fake /proc whose chain is given nearest first. */
+/** A home with T3's database and the chief registry, and a fake process tree given nearest first. */
 function machine(chain: Array<[string, ...string[]]>, registry: unknown = REGISTRY): ChiefOpts {
   const root = mkdtempSync(join(tmpdir(), 'chief-thread-'));
   made.push(root);
@@ -19,6 +20,7 @@ function machine(chain: Array<[string, ...string[]]>, registry: unknown = REGIST
     writeFileSync(join(dir, 'status'), `PPid:\t${i + 1 < chain.length ? 101 + i : 0}\n`);
     writeFileSync(join(dir, 'comm'), `${name}\n`);
     writeFileSync(join(dir, 'cmdline'), [name, ...args, ''].join('\0'));
+    writeFileSync(join(dir, 'environ'), 'HIMMEL_CONSOLE=1\0');
   });
   mkdirSync(join(root, '.t3', 'userdata'), { recursive: true });
   mkdirSync(join(root, '.himmel', 'state', 'cp'), { recursive: true });
@@ -61,17 +63,33 @@ describe('chiefCall', () => {
     expect(chiefCall({ ...machine(chain), env: marked }).chief).toBe(false);
   });
 
-  it.each<[string, unknown]>([
-    ['is missing', null],
-    ['has another version', { ...REGISTRY, v: 2 }],
-    ['holds a retired entry', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, state: 'retired' } } }],
-    ['names another repository', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, nwo: 'acme/else' } } }],
-  ])('refuses when the registry %s', (_name, registry) => {
-    expect(chiefCall({ ...machine(t3('S-chief'), registry), env: marked }).chief).toBe(false);
+  it.each<[string, unknown, string]>([
+    ['is missing', null, 'chief-target.json is missing or unreadable'],
+    ['has another version', { ...REGISTRY, v: 2 }, 'chief-target.json is missing or unreadable'],
+    ['holds a retired entry', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, state: 'retired' } } }, 'not registered'],
+    ['names another repository', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, nwo: 'acme/else' } } }, 'not registered'],
+  ])('refuses when the registry %s, and says why', (_name, registry, why) => {
+    const call = chiefCall({ ...machine(t3('S-chief'), registry), env: marked });
+    expect(call.chief).toBe(false);
+    expect(call.why).toContain(why);
   });
 
-  it('keeps the variable for a chief outside T3 and for Antigravity', () => {
-    for (const chain of [[['node'], ['claude'], ['tmux']], [['node'], ['zsh'], ['t3code']], [['node'], ['agy'], ['t3code']]] as Array<Array<[string]>>) {
+  it("refuses and says why when T3's database or the process tree cannot be read", () => {
+    const noDb = machine(t3('S-chief'));
+    rmSync(join(noDb.home!, '.t3'), { recursive: true });
+    expect(chiefCall({ ...noDb, env: marked })).toMatchObject({ chief: false, why: expect.stringContaining('thread database cannot be read') });
+    expect(chiefCall({ ...machine(t3('S-chief')), pid: 999, env: marked })).toEqual({ chief: false, why: 'the process tree cannot be read' });
+  });
+
+  it('refuses an Antigravity worker thread of T3, also with the variable, and keeps its chief', () => {
+    expect(chiefCall({ ...machine([['node'], ['agy'], ['t3code']]), env: marked }))
+      .toEqual({ chief: false, why: 'an Antigravity worker thread of T3 is above the command' });
+    const chief = machine([['node'], ['agy', '--gemini-dir', `/x/${AGY_CHIEF_HOME}`], ['t3code']]);
+    expect(chiefCall({ ...chief, env: marked })).toEqual({ chief: true, why: 'HIMMEL_CONSOLE=1' });
+  });
+
+  it('keeps the variable for a chief outside T3', () => {
+    for (const chain of [[['node'], ['claude'], ['tmux']], [['node'], ['zsh'], ['t3code']], [['node'], ['agy'], ['tmux']]] as Array<Array<[string]>>) {
       expect(chiefCall({ ...machine(chain), env: marked })).toEqual({ chief: true, why: 'HIMMEL_CONSOLE=1' });
       expect(chiefCall(machine(chain))).toEqual({ chief: false, why: 'HIMMEL_CONSOLE=1 is not set' });
     }
