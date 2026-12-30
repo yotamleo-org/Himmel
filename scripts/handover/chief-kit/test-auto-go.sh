@@ -668,8 +668,8 @@ lacks    "A5 no contract on record: the merge line has no --jira-transition" "$(
 contains "A5 no contract on record: the message says so" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: no contract on record; merge without --jira-transition"
 check    "A5 no contract on record: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "no contract on record"
 gofresh; printf '# worker\n\n## Results\n' > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run --dry-run 77 "$SHA"
-esc      "A5 no contract on record, a clean body: ready-go runs under contract no" 3
-contains "A5 no contract on record, a clean body: the escalation names why" "$OUT" "no contract on record"
+check    "A5 no contract on record, a clean body: exit 0" "$RC" "0"
+check    "A5 no contract on record, a clean body: ready-go runs under contract no" "$(q '.checks[] | select(.n == 3) | .reason')" "no contract on record"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_REST" run --dry-run 77 "$SHA"
 esc      "A6 body yes plus a Remaining line, brief yes" 3
 contains "A6 body yes plus a Remaining line: says so" "$OUT" "the PR body says completes-ticket: yes but leaves a remainder (remaining)"
