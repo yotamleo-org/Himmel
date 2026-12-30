@@ -13,9 +13,9 @@ command -v node >/dev/null 2>&1 || { echo "setup: node is required" >&2; exit 2;
 version=$(node -e '
     const {version} = require("./marketplace/plugins/himmel-ops/.claude-plugin/plugin.json");
     const v = typeof version === "string" && /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-    if (!v || (v[1] - 0 || v[2] - 4 || v[3] - 321) < 0) process.exit(1);
+    if (!v || (v[1] - 0 || v[2] - 4 || v[3] - 324) < 0) process.exit(1);
     console.log(version);
-') || fail "himmel-ops needs a valid manifest version of 0.4.321 or later"
+') || fail "himmel-ops needs a valid manifest version of 0.4.324 or later"
 echo "1. himmel-ops $version"
 
 row=$(grep "^| \`himmel-ops\` |" docs/tooling-catalog.md) || fail "missing himmel-ops catalog row"

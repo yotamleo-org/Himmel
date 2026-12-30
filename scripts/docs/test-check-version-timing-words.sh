@@ -6,24 +6,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/check-version-timing-words.sh"
 
-# shellcheck source=scripts/lib/fixture-tempdir.sh
-# shellcheck disable=SC1091
-. "$HERE/../lib/fixture-tempdir.sh"
-
-FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
-_d=''
-trap 'while IFS= read -r _d; do [ -n "$_d" ] && rm -rf "$_d"; done <"$FIXTURE_LIST"; rm -f "$FIXTURE_LIST"' EXIT
-tracked_fixture_dir() {
-  local d
-  d=$(fixture_mktemp_dir) || return 1
-  printf '%s\n' "$d" >>"$FIXTURE_LIST"
-  printf '%s\n' "$d"
-}
-
-pass=0
-fail=0
-ok() { pass=$((pass + 1)); }
-bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
+# shellcheck source=scripts/docs/testlib-doc-checks.sh
+. "$HERE/testlib-doc-checks.sh" || exit 1
 
 V=v1.1.3
 
@@ -32,7 +16,7 @@ must() {
 }
 
 setup_repo() {
-  R=$(tracked_fixture_dir) || exit 1
+  R=$(mktemp -d "$FIXTURE_ROOT/repo.XXXXXX") || exit 1
   must git -C "$R" init -q
   must git -C "$R" config user.email t@t
   must git -C "$R" config user.name t

@@ -138,19 +138,20 @@ wt_start() {
         CHIEF_WAIT_DISPATCH="$WT/stub/off.sh" CHIEF_WAIT_DUTY_CMD="$WT/stub/off.sh" CHIEF_WAIT_STATION="$WT/stub/off.sh" \
         CHIEF_WAIT_PAGE_CMD="$WT/stub/off.sh" CHIEF_WAIT_ORPHAN="$WT/stub/off.sh" CHIEF_WAIT_WORKER_EVENT="$WT/stub/off.sh" \
         HIMMEL_CORE_CHECK_BATCH=off HIMMEL_RELEASE_STATE_DIR="$WT/no-release" HIMMEL_DENIAL_ACK_DIR="$WT/acks" \
-        CHIEF_WAIT_INTERVAL=2 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
+        CHIEF_WAIT_INTERVAL=0 CHIEF_WAIT_INOTIFY=0 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
         bash "$HERE/chief-wait.sh" "$WTI" --doc "$WT/chief.md" --workers-from "$WT/fleet.json" > "$WT/out" 2> "$WT/err" &
     wp=$!
 }
-wt_settle() {
+wt_ticks() {
     local i=0
     while [ "$i" -lt 300 ]; do
-        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge 1 ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
+        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge "$1" ] && grep -q 'state=waiting' "$WTI.wait" 2>/dev/null; then return 0; fi
         kill -0 "$wp" 2>/dev/null || return 0
         sleep 0.1; i=$((i + 1))
     done
     return 1
 }
+wt_settle() { wt_ticks 1; }
 wt_finish() {
     local i=0
     while [ "$i" -lt 150 ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
@@ -204,15 +205,6 @@ printf -- '- 19:10 LIVE JUDGE-REQUEST PR 1 :: judge this head\n' >> "$WT/$JL.md"
 if wt_finish; then wt_has 'RR4 a JUDGE-REQUEST worker-request wakes the chief at once' "WAKE worker-request $JL" "$WT_OUT"
 else fail 'RR4: a JUDGE-REQUEST did not wake the chief'; fi
 
-wt_ticks() {
-    local i=0
-    while [ "$i" -lt 300 ]; do
-        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge "$1" ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
-        kill -0 "$wp" 2>/dev/null || return 0
-        sleep 0.1; i=$((i + 1))
-    done
-    return 1
-}
 wt_reset; printf '%s vms=ubuntu_new:N1:3m\n' "$WT_BASE" > "$WT/tick.line"
 wt_start; wt_settle || fail 'VO1: the baseline pass did not end'
 printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
