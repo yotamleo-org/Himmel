@@ -231,11 +231,11 @@ _gu_strip_heredocs() {
 # dropped and its file-reading steps count as cat. Sets GU_NO_RTK. Text replacement only.
 guard_drop_rtk() {
     local s=$1 re start step one
-    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else|timeout[[:space:]]+[0-9.]+[smhd]?)[[:space:]])'
+    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else|timeout[^;&|]*[[:space:]][0-9.]+[smhd]?)[[:space:]])'
     start+='[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
     re="($start)([^[:space:];&|\"'(]*/)?rtk(\\.exe)?([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|bypass|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$)((--skip-env|--shell(=|[[:blank:]]+)[^[:space:]]+)[[:blank:]]+)*)?"
-    # one quoted string and nothing after it: rtk hands that to a shell
-    one=$'^("[^"]*"|\'[^\']*\')[[:space:]]*($|[;&|)\n])'
+    # one quoted string and no further argument: rtk hands that to a shell
+    one=$'^("([^"\\\\]|\\\\.)*"|\'[^\']*\')[[:space:]]*($|[;&|)<>#\n]|[0-9]+[<>])'
     while [[ $s == *rtk* && $s =~ $re ]]; do
         case ${BASH_REMATCH[10]} in
             proxy | bypass | err | test | summary | run)

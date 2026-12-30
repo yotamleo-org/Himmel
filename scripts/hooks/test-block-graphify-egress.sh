@@ -21,7 +21,7 @@ cp "$HOOKS_DIR/lib/guard-unwrap.sh" "$HOOKS_DIR/lib/shell-tokenize.sh" "$PROJECT
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$PROJECT/scripts/guardrails/lib.sh"
 cat > "$PROJECT/scripts/guardrails/graphify-fence.sh" <<'FENCE_EOF'
 #!/usr/bin/env bash
-echo "FENCE_INVOKED"
+echo "FENCE_INVOKED $1"
 exit 0
 FENCE_EOF
 chmod +x "$PROJECT/scripts/guardrails/graphify-fence.sh"
@@ -60,9 +60,9 @@ else
 fi
 
 g="graphify update $T/luna/journal.md --backend claude"
-for w in "rtk bypass $g" "rtk run '$g'" "timeout 10 rtk proxy $g"; do
+for w in "rtk bypass $g" "rtk run '$g'" "rtk run '$g' 2>&1" "rtk run '$g' # note" "rtk run \"$g \\\"x\\\"\"" "timeout 10 rtk proxy $g" "timeout -k 5 30 rtk proxy $g"; do
     out="$(run_hook "$w" 2>&1)"; rc=$?
-    if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
+    if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out" && ! grep -qE 'FENCE_INVOKED.*rtk ' <<<"$out"; then
         ok "13321 reaches the fence: ${w%% "$T"*}"
     else
         bad "13321 ${w%% "$T"*}: rc=$rc out=$out"
