@@ -40,14 +40,14 @@ test('the import makes one row per paper, skips unchanged ones and drops removed
   f.ok('himmel-state.mjs', 'enable');
   const first = paper(f.store, 'q1', 'judge', { body: ['finding: src/list.js:4', 'note: WHY NO-GO: the list is empty', 'note: smallest repair: fill it', 'note: an aside', 'leftover: ACME-12 the second list', 'leftover: the UTF-8 case'] });
   paper(path.join(f.store, '..', 'other'), 'q3', 'judge', { at: '2026-01-09T00:00:00Z' });
-  paper(f.store, 'q2', 'judge', { answer: 'GO', head: NEXT, at: '2026-01-03T00:00:00Z', header: ['pr: 7'] });
+  paper(f.store, 'q2', 'judge', { answer: 'GO', head: NEXT, at: '2026-01-03T00:00:00Z', header: ['pr: 7'], body: ['finding: src/list.js:9'] });
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 2, unchanged: 0, removed: 0 });
   assert.deepEqual(f.q('SELECT qid, name, pr, branch, head, verdict, model, written_at, path FROM verdicts WHERE qid=?', 'q1'),
     [{ qid: 'q1', name: 'judge', pr: 7, branch: 'feat/made-up', head: HEAD, verdict: 'NO-GO', model: 'made-up-model', written_at: '2026-01-02T03:04:05Z', path: first }]);
   const [old] = JSON.parse(f.ok('verdicts.mjs', 'head', HEAD));
   assert.deepEqual(old.points.map((p) => [p.kind, p.state]), [['place', 'closed'], ['why', 'closed'], ['repair', 'closed'], ['leftover', 'filed'], ['leftover', 'closed']]);
   f.ok('verdicts.mjs', 'import', path.join(f.scratch, 'other'));
-  assert.equal(JSON.parse(f.ok('verdicts.mjs', 'head', NEXT))[0].verdict, 'GO');
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', NEXT))[0].points.map((p) => p.state), ['open']);
   const [newest] = JSON.parse(f.ok('verdicts.mjs', 'head', NEXT));
   assert.equal(newest.verdict, 'GO');
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 2, removed: 0 });
