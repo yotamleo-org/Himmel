@@ -63,13 +63,18 @@ if [ -n "$ci_hours" ]; then
   since="$(date -u -d "$ci_hours hours ago" +%Y-%m-%dT%H:%M:%SZ)"
   not_cancelled_or_skipped_ids='.[] | select(.conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
   if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion --jq "$not_cancelled_or_skipped_ids")"; then
+    newer_ran=0
     for id in $ci_ids; do
       if run_log="$(gh run view "$id" --log)"; then
+        newer_ran=1
         add_alerts "$(printf '%s\n' "$run_log" | alert_lines)"
-      elif [ "$(gh run view "$id" --json jobs --jq '.jobs | length')" = 0 ]; then
-        echo "timing-daily: run $id has no jobs, so it has no log to read" >&2
-      else
+      elif [ "$(gh run view "$id" --json jobs --jq '.jobs | length')" != 0 ]; then
         echo "timing-daily: gh run view $id failed; its log was not read" >&2
+        src_rc=1
+      elif [ "$newer_ran" -eq 1 ]; then
+        echo "timing-daily: run $id has no jobs, and a newer main run was read" >&2
+      else
+        echo "timing-daily: run $id has no jobs and no newer main run was read; GitHub may be refusing ci.yml" >&2
         src_rc=1
       fi
     done

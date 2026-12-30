@@ -126,22 +126,30 @@ GHEOF
   cat > "$sb/bin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 case "$*" in
-  "run list "*) echo 222 ;;
+  "run list "*) printf '%s\n' $GH_STUB_IDS ;;
+  "run view 223 --log") echo "shell-unit [PASS] scripts/x/test-fine.sh (3s)" ;;
   "run view 222 --json jobs --jq .jobs | length") echo "$GH_STUB_JOBS" ;;
   *) echo "log not found" >&2; exit 1 ;;
 esac
 GHEOF
-  out=$(GH_STUB_JOBS=0 PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+  jobless() { out=$(GH_STUB_IDS="$1" GH_STUB_JOBS="$2" PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?; }
+  jobless '223 222' 0
   if [ "$rc" -eq 0 ] && grepq "$out" -F 'run 222 has no jobs' && ! grepq "$out" -F 'alert sources: not all read'; then
-    pass "TD4e: a main run with no jobs has no log to read and does not fail the job"
+    pass "TD4e: a run with no jobs, older than a run that was read, does not fail the job"
   else
     fail "TD4e: rc=$rc out: $out"
   fi
-  out=$(GH_STUB_JOBS=3 PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+  jobless '223 222' 3
   if [ "$rc" -eq 1 ] && grepq "$out" -F 'gh run view 222 failed' && grepq "$out" -F 'alert sources: not all read'; then
     pass "TD4f: a run that had jobs and whose log cannot be read still exits 1"
   else
     fail "TD4f: rc=$rc out: $out"
+  fi
+  jobless '222 223' 0
+  if [ "$rc" -eq 1 ] && grepq "$out" -F 'may be refusing ci.yml' && grepq "$out" -F 'alert sources: not all read'; then
+    pass "TD4g: a newest run with no jobs exits 1, since GitHub may be refusing the CI file"
+  else
+    fail "TD4g: rc=$rc out: $out"
   fi
 fi
 
