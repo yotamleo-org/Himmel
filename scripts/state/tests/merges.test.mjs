@@ -273,7 +273,7 @@ test('the feed backfills GitHub merges as unknown with one call, and a second ru
   const f = github(t);
   f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-1', pr: '1', result: 'noop', stage: undefined, contract: 'yes' });
   f.ok('ingest', '--json');
-  f.answer([pr(1, 'fix: [ACME-1] older'), pr(2, 'fix(a): [ACME-2] newer'), pr(3, 'chore: no ticket')]);
+  f.answer([pr(1, 'fix: [ACME-1] older'), pr(2, 'fix(a): [acme-2] newer'), pr(3, 'chore: no ticket')]);
   assert.equal(f.feed().status, 0);
   assert.equal(f.asked().length, 1);
   assert.match(f.asked()[0], /--state merged --search merged:>=2026-12-30T21:08:00Z/);
@@ -285,7 +285,19 @@ test('the feed backfills GitHub merges as unknown with one call, and a second ru
   const events = f.q('SELECT count(*) n FROM events');
   assert.equal(f.feed().status, 0);
   assert.deepEqual(f.q('SELECT count(*) n FROM events'), events);
+  f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-2', pr: '2', result: 'noop', stage: undefined, contract: 'yes' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT contract, remaining FROM merges WHERE number=2'), [{ contract: 'yes', remaining: null }]);
   f.replay();
+});
+
+test('each repository keeps its own place', (t) => {
+  const f = github(t);
+  f.answer([]);
+  assert.equal(f.feed().status, 0);
+  f.env.GH_REPO = 'Acme/Second';
+  assert.equal(f.feed().status, 0);
+  assert.match(f.asked()[1], /--repo acme\/second .*merged:>=2026-12-30T21:08:00Z/);
 });
 
 test('a failed GitHub call writes nothing', (t) => {
@@ -302,10 +314,10 @@ test('a full page halves the span and moves on only past a whole one', (t) => {
   const f = github(t);
   f.answer(Array.from({ length: 100 }, (_, i) => pr(i + 1, 'chore: no ticket')));
   assert.equal(f.feed().status, 0);
-  const first = JSON.parse(fs.readFileSync(f.cursor, 'utf8'));
+  const first = JSON.parse(fs.readFileSync(f.cursor, 'utf8'))['acme/primary'];
   assert.equal(first.since, '2026-12-30T21:08:00Z');
   f.answer([pr(2, 'fix: [ACME-2] newer')]);
   assert.equal(f.feed().status, 0);
   assert.ok(f.asked()[1].includes(`merged:${first.since}..${first.until}`));
-  assert.deepEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')), { since: first.until });
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')), { 'acme/primary': { since: first.until } });
 });

@@ -429,8 +429,9 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   if (meta.enabled !== '1' || Number(meta.schema_version) < 3) return 0;
   const repo = repoId(repoDir);
   if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
-  let cursor = {};
-  try { cursor = JSON.parse(fs.readFileSync(cursorFile, 'utf8')) ?? {}; } catch (e) { if (e.code !== 'ENOENT' && e.name !== 'SyntaxError') throw e; }
+  let cursors = {};
+  try { cursors = JSON.parse(fs.readFileSync(cursorFile, 'utf8')) ?? {}; } catch (e) { if (e.code !== 'ENOENT' && e.name !== 'SyntaxError') throw e; }
+  const cursor = cursors[repo] ?? {};
   const at = (s) => (typeof s === 'string' && ISO_RE.test(s) ? Date.parse(s) : NaN);
   const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
   const started = Date.now();
@@ -450,7 +451,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
       if (!(Number.isInteger(number) && number > 0) || !/^[0-9a-f]{40}$/.test(sha)) continue;
       // A pull request that already has a record keeps it as it is, whoever wrote it.
       if (tx.get('SELECT 1 x FROM merges WHERE repo=? AND number=?', [repo, number])) continue;
-      const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Z][A-Z0-9]*-[0-9]+)\]/g), (m) => m[1]));
+      const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()));
       for (const ticket of keys) {
         const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'github', source_key: `gh:${repo}#${number}:${ticket}`,
           body: { repo, number, ticket, sha, contract: 'no', remaining: `unknown: nothing says whether PR #${number} completes the ticket` } };
@@ -463,7 +464,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   const next = prs.length >= MERGED_LIMIT
     ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
     : { since: stamp(until ?? Math.max(since, started - 3600000)) };
-  fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify(next) + '\n', { mode: 0o600 });
+  fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify({ ...cursors, [repo]: next }) + '\n', { mode: 0o600 });
   fs.renameSync(`${cursorFile}.tmp`, cursorFile);
   return ids.length;
 }
