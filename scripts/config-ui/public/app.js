@@ -772,14 +772,14 @@ async function loadJudges() {
   if (currentPage.id === "judges") paint();
 }
 async function loadPaper(id) {
-  let text = "The paper could not be read.";
+  let text = null;
   try {
     const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     if (r.ok) text = (await r.json()).text;
   } catch (_) {}
-  judgesView.texts.set(id, text);
+  if (text !== null) judgesView.texts.set(id, text);
   const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
-  if (pre) pre.textContent = text;
+  if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("toggle", (e) => {
   const id = e.target.dataset && e.target.dataset.paper;

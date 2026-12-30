@@ -144,7 +144,7 @@ export function latestByPr(db, limit = LIST_LIMIT) {
 }
 
 export function paperText(db, file) {
-  if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file)) throw new StateDbError('missing', 'no such paper');
+  if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file) || !stillThere(file)) throw new StateDbError('missing', 'no such paper');
   return fs.readFileSync(file, 'utf8');
 }
 

@@ -103,6 +103,10 @@ test('the list holds the newest paper of each pull request, and only a paper wit
   const refused = f.run('verdicts.mjs', 'text', other);
   assert.notEqual(refused.status, 0);
   assert.equal(refused.stdout, '');
+  const at = fs.realpathSync(newest), moved = path.join(f.scratch, 'moved.md');
+  fs.renameSync(at, moved);
+  fs.symlinkSync(moved, at);
+  assert.notEqual(f.run('verdicts.mjs', 'text', at).status, 0);
 });
 
 test('a cache reset empties the paper rows, the import fills them again and the ledger still replays', (t) => {
