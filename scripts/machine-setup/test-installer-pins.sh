@@ -56,6 +56,17 @@ if [ -f "$pins" ]; then
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
   check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"
   check "bun sha256 (1.5.0)"   test "$(bun_sha256 1.5.0 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
+  while read -r asset digest; do
+    check "Bun 1.5.0 $asset" test "$(bun_sha256 1.5.0 "$asset")" = "$digest"
+  done <<'PINS'
+bun-darwin-aarch64 f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67
+bun-darwin-x64 02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5
+bun-linux-aarch64 24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159
+bun-linux-x64-baseline 95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d
+bun-linux-x64 a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+PINS
+  if bun_sha256 1.5.0 bun-unknown 2>/dev/null; then bad "unknown target accepted"; else ok "unknown target refused"; fi
+  check "Bun has no checksum download" no_match 'SHASUMS|curl ' "$repo_root/scripts/lib/bun-install.sh"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
   check "gh linux-amd64 sha256 (2.108.0)" test "${GH_LINUX_AMD64_SHA256:-}  gh_${GH_VERSION:-}_linux_amd64.tar.gz" = "$FIXTURE_GH_CHECKSUMS"
   check "ubuntu.sh installs gh from its pin" grep -q 'GH_LINUX_AMD64_SHA256' "$ubuntu"
@@ -90,6 +101,8 @@ if [ -f "$pins" ]; then
   cat > "$stubs/curl" <<'EOF'
 #!/usr/bin/env bash
 out=""
+if [ -n "${PIN_TEST_MARKER:-}" ]; then touch "$PIN_TEST_MARKER"; fi
+[[ " $* " == *" --tlsv1.2 "* ]] || exit 1
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
@@ -103,10 +116,14 @@ EOF
   printf 'genuine bytes\n' > "$work/genuine"
   printf 'tampered bytes\n' > "$work/tampered"
   want=$( (sha256sum "$work/genuine" 2>/dev/null || shasum -a 256 "$work/genuine") | cut -d' ' -f1)
-  run_fetch() { ( PATH="$stubs:$PATH" PIN_TEST_SRC="$1" bash -c '. "$1"; pin_fetch https://example.invalid/x "$2" "$3"' _ "$pins" "$want" "$work/dest" ) >/dev/null 2>&1; }
+  run_fetch() { ( PATH="${fetch_path:-$stubs}:$PATH" PIN_TEST_SRC="$1" bash -c '. "$1"; pin_fetch https://example.invalid/x "$2" "$3"' _ "$pins" "$want" "$work/dest" ) >/dev/null 2>&1; }
   rm -f "$work/dest"
   check "genuine bytes accepted"          run_fetch "$work/genuine"
   check "genuine bytes left at dest"      test -s "$work/dest"
+  if PATH="$stubs:$PATH" PIN_TEST_MARKER="$work/fetched" PIN_TEST_SRC="$work/genuine" pin_fetch https://example.invalid/x "$want"$'\n'"$want" "$work/bad" 2>/dev/null; then
+    bad "multiple digests accepted"
+  fi
+  check "invalid digest rejected before download" test ! -e "$work/fetched"
   rm -f "$work/dest"
   if run_fetch "$work/tampered"; then bad "tampered bytes rejected (pin_fetch returned 0)"; else ok "tampered bytes rejected (non-zero)"; fi
   check "tampered bytes removed from dest" test ! -e "$work/dest"
@@ -118,12 +135,48 @@ exec "$PIN_TEST_CURL" "$@"
 EOF
   chmod +x "$work/flaky/curl"
   rm -f "$work/dest" "$work/once"
-  if ( export PIN_TEST_ONCE="$work/once" PIN_TEST_CURL="$stubs/curl"; stubs="$work/flaky:$stubs"; run_fetch "$work/genuine" ) && [ -s "$work/dest" ] && [ -e "$work/once" ]; then
+  if ( export PIN_TEST_ONCE="$work/once" PIN_TEST_CURL="$stubs/curl"; fetch_path="$work/flaky:$stubs"; run_fetch "$work/genuine" ) && [ -s "$work/dest" ] && [ -e "$work/once" ]; then
     ok "a download that fails once is fetched again"
   else
     bad "a download that fails once was not fetched again"
   fi
 fi
+
+echo "Bun bootstrap: exercise extraction, verification and reuse without a network"
+bun_fixture() (
+  cd "$work" || exit 1
+  export HOME="$work/bun-home" BUN_INSTALL="relative bun" PATH="$stubs:$PATH"
+  export PIN_TEST_SRC="$work/bun.zip" PIN_TEST_MARKER="$work/bun-fetched"
+  mkdir -p scripts/{lib,machine-setup} bun-linux-aarch64 || exit 1
+  cp "$repo_root/scripts/lib/prim.sh" scripts/lib/ || exit 1
+  cp "$pins" scripts/machine-setup/installer-pins.sh || exit 1
+  printf '1.5.0\n' > .bun-version
+  cat > bun-linux-aarch64/bun <<'BUN'
+#!/bin/sh
+[ "$1" = --version ] && echo fixture
+BUN
+  python3 -I -m zipfile -c bun.zip bun-linux-aarch64 || exit 1
+  digest=$( (sha256sum bun.zip 2>/dev/null || shasum -a 256 bun.zip) | cut -d' ' -f1) || exit 1
+  cat >> scripts/machine-setup/installer-pins.sh <<'PIN'
+bun_sha256() { [ "$1:$2" = 1.5.0:bun-linux-aarch64 ] && echo "$digest"; }
+PIN
+  cat > "$stubs/uname" <<'UNAME'
+#!/bin/sh
+case "$1" in -s) echo Linux ;; -m) echo aarch64 ;; esac
+UNAME
+  chmod +x "$stubs/uname" || exit 1
+  # shellcheck disable=SC1091
+  . "$repo_root/scripts/lib/bun-install.sh"
+  PIN_TEST_SRC="$work/tampered" install_pinned_bun "$work" && exit 1
+  [ -f "$PIN_TEST_MARKER" ] && [ ! -e "$BUN_INSTALL/bin/bun" ] && [ -z "$(ls -A "$BUN_INSTALL/bin")" ] || exit 1
+  install_pinned_bun "$work" || exit 1
+  [ "$(bun --version)" = fixture ] || exit 1
+  rm "$PIN_TEST_MARKER" || exit 1
+  install_pinned_bun "$work" && [ ! -e "$PIN_TEST_MARKER" ] || exit 1
+  cd "$HOME" || exit 1
+  [ "$(bun --version)" = fixture ] && [ "$("$HOME/.local/bin/bun" --version)" = fixture ]
+)
+check "Bun rejects tampering, installs once and remains callable after cd" bun_fixture
 
 echo "certifi: pinned past the emSign-compromised release"
 f=requirements-scrapling.txt

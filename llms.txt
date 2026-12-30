@@ -20,7 +20,7 @@ Four terms:
 - **Scope** — a new install is `project` scope: it wires the target repo's `.claude/settings.json`.
 - **Install profile** — `starter`, `luna`, `operator` or `custom`, resolving to the manifest categories `core`, `luna`, `all`. Membership: `scripts/install/manifest.json`.
 - **Saved install-profile file** — a `*.install-profile.json` preset of the wizard's answers; `--scope` loads a shipped one, `--from-profile <file>` your own. Detail: [docs/setup/profiles/README.md](docs/setup/profiles/README.md).
-- **Release channel** — `stable` (highest `vX.Y.Z` tag) or `pre` (prereleases too), from `HIMMEL_UPDATE_CHANNEL` or the saved file's `channel` (a new install records `stable`); neither set means a plain `git pull`. Detail: [docs/setup/updating.md](docs/setup/updating.md).
+- **Release channel** — `stable` (highest `vX.Y.Z` tag) or `pre` (prereleases too), from `HIMMEL_UPDATE_CHANNEL` or the saved file's `channel` (a new install records `pre`); neither set means a plain `git pull`. Detail: [docs/setup/updating.md](docs/setup/updating.md).
 
 Walkthrough and non-himmel adaptation checklist: [docs/setup/install.md](docs/setup/install.md). Coming from an older himmel install: [docs/setup/migrating.md](docs/setup/migrating.md).
 

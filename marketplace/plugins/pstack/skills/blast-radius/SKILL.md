@@ -4,7 +4,7 @@ description: "Find what a change could break somewhere else before it ships, bey
 disable-model-invocation: true
 ---
 
-<!-- Vendored from cursor/plugins pstack/skills/blast-radius/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: references to unshipped skills how, why, arena and unslop are replaced by standalone one-sentence equivalents. -->
+<!-- Vendored from cursor/plugins pstack/skills/blast-radius/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: references to the skills how, why, arena and unslop are replaced by standalone one-sentence equivalents. -->
 
 # Blast radius
 

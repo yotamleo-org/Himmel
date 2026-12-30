@@ -5,7 +5,7 @@ Read on demand from the chief doc's `## On demand`, in the batch of your first `
 A worker reports `READY <pr> <head> GREEN`. Verify:
 `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>` (`run_in_background`; all check-runs success
 at that head, zero unresolved threads, trailers in a non-merge commit; the diff stays
-your judgement), then `bash scripts/handover/chief-kit/go.sh --contract yes|no <pr> <head>`: that write IS the GO
+your judgement). Where no judge is owed, read `## Proof` in the PR text yourself and sign only a proof that is the real thing, fits the change and could have failed. Then `bash scripts/handover/chief-kit/go.sh --contract yes|no <pr> <head>`: that write IS the GO
 (`gh pr merge` needs the file; a messaged `GO` only notifies). The worker merges and reports `MERGED #<n> → <sha>`; pull the primary.
 
 With the `auto_go` flag on (the default, `scripts/lib/flags.tsv`), the waiter hands each new READY of a manifest worker to `worker-event.sh`, which runs `auto-go.sh` live: it repeats these checks and, when all pass, signs the GO through `go.sh` (model `auto-go`) and sends it. A refusal prints `ESCALATE auto-go <check#> <reason>` and you act: first clear what the refused check names, lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed check. `go.sh` itself refuses with exit 13 while a hold stands (a held or operator label on a title key, a `merge-hold:` line naming the PR, a key or `all`), while a judge sent out for this head, or for another head of the PR with no judge's GO since, has no verdict, or when `--contract` contradicts the PR text: `yes` while the text says no or leaves work, `no` while it says yes, either one while it says both. It reads the `merge-hold:` lines from `--doc`, else from `$HIMMEL_BUS_NAME.md`, else from the document of the registered chief; so give `--doc <your chief doc>` on the first call when you are not registered with a document. The note that no chief document is known comes after the GO is written and sent. Run `go.sh` again with `--doc <your chief doc>` then: when that ends with exit 13, the first GO file still stands and a merge can use it. Delete `<handover root>/.locks/go/<pr>.<head>` at once, tell the worker that the GO is withdrawn, and check that the PR is not merged yet. A GO with `--fix-main-red` or `--repo` skips all three: before you sign one, check the holds, a running judge and the PR text yourself. No other flag skips them: lift the hold, get the verdict or correct the text. A `> **Merge:** chief` brief is no hold: it only keeps the GO and the merge with you. A T3 thread worker's READY (`t3`) and an `ask` row are never auto-GOed; you read the READY, then sign and merge. With the flag off, every READY is yours by hand.
@@ -66,10 +66,3 @@ To merge a held PR, remove the hold, then press. Lift another chief's hold only 
 5. `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`. `disarm --unit merge-runner` removes it.
 
 **Start with tests.** Create `~/.himmel/state/cp/off.code` before merging the change that admits code. Keep it through the first unattended tests merge. Check the runner log for a start and an end with exit 0 and the merge log for a single MERGED entry. Only then lift `off.code` for the first unattended code or docs merge and check both logs again.
-
-**19. suite evidence.** Every impacted suite of `origin/main..<head>` needs proof at the
-exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
-line in the CI manifests (`docs/internals/validation-gates.md`). Read each ruled SKIP the
-PASS line names before a hand GO (`auto-go.sh` does not stop on one). No row: run pr-check step 3.6 for that head yourself.
-A list that grew after the final check through a new `scripts/ci/tree-invariant-suites.txt` row
-is read live here, and a listed suite with neither local proof nor a CI run refuses the merge.

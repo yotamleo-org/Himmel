@@ -50,7 +50,7 @@ json_field() {
 }
 
 cmd_run() {
-    local repo="" pdir="" chief="" claude pf out rc result err iserr date doc route_out routed_model
+    local repo="" pdir="" chief="" claude pf out rc result err iserr date doc route_out routed routed_model routed_effort effort_args=()
     local files="" f mem low=0 esc=0 cut path risk line inbox root backend prompt
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -68,12 +68,13 @@ cmd_run() {
         echo "ERR steering-cull: STEERING_CULL_BACKEND='${STEERING_CULL_BACKEND:-}' is not accepted: claude-cli or claude-api only" >&2; return 1; }
     case "$backend" in
         claude-cli)
-            if [ -n "${STEERING_CULL_PREFLIGHT_CMD:-}" ]; then pf="$("$STEERING_CULL_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
-            else pf="$(bash "$repo/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
+            local -a ask=(bash "$repo/scripts/lib/usage-preflight.sh")
+            [ -z "${STEERING_CULL_PREFLIGHT_CMD:-}" ] || ask=("$STEERING_CULL_PREFLIGHT_CMD")
+            pf="$(bash "$SCRIPT_DIR/../luna/cadence-preflight.sh" steering-cull-skip "$RUNNER_DIR/steering-cull-cadence.log" "${ask[@]}")"
             case "$pf" in
                 PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
                 *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
-                   bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
+                   [ "$pf" = NO-ANSWER ] || bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
                    return 0 ;;
             esac
             claude="${STEERING_CULL_CLAUDE:-$(command -v claude 2>/dev/null)}"
@@ -94,10 +95,12 @@ cmd_run() {
     done
     [ -n "$files" ] || { echo "ERR steering-cull: no steering file found" >&2; bash "$ALERT" fail steering-cull no-files ""; return 1; }
 
-    if ! route_out="$(node "${STEERING_CULL_ROUTE_MJS:-$SCRIPT_DIR/../lanes/route.mjs}" ask --kind research --no-lanes)" \
-        || ! routed_model="$(printf '%s' "$route_out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' alias)"; then
+    if ! route_out="$(node "${STEERING_CULL_ROUTE_MJS:-$SCRIPT_DIR/../lanes/route.mjs}" ask --kind steering-cull --no-lanes --record)" \
+        || ! routed="$(printf '%s' "$route_out" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")),m=r[process.argv[1]];if(!m)process.exit(1);process.stdout.write([m,r.effort_sent].filter(Boolean).join(" "))' alias)"; then
         echo "ERR steering-cull: route.mjs gave no model, no claude call" >&2; bash "$ALERT" fail steering-cull no-route ""; return 1
     fi
+    read -r routed_model routed_effort <<< "$routed"
+    [ -z "$routed_effort" ] || effort_args=(--effort "$routed_effort")
     mkdir -p "$STATE_DIR" || return 2
     out="$STATE_DIR/last-run.json"
     prompt="Run the vendored writing-for-agents skill (.claude/skills/writing-for-agents/SKILL.md) READ-ONLY to find ways to cull these steering files. Never edit anything. Files (use absolute paths exactly as listed; for the repo CLAUDE.md write the path as CLAUDE.md):
@@ -105,11 +108,11 @@ ${files}
 Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines> — <why>. LOW = a line that is duplicated, derivable from the repo, or a stale pointer. MEDIUM = anything that changes behaviour or needs judgement."
     if [ "$backend" = "claude-api" ]; then
         ( cd "$repo" && HIMMEL_API_TOOLS=Read HIMMEL_API_KIND=cull "$claude" -p "$prompt" \
-            --model "$routed_model" --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
+            --model "$routed_model" ${effort_args[@]+"${effort_args[@]}"} --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
     else
         ( cd "$repo" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
             "$claude" -p "$prompt" \
-            --model "$routed_model" --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
+            --model "$routed_model" ${effort_args[@]+"${effort_args[@]}"} --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
     fi
     rc=$?
     iserr="$(json_field is_error < "$out" 2>/dev/null)"

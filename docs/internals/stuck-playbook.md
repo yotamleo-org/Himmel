@@ -133,8 +133,7 @@ genuinely testing + reviewing. A missing one gets a new commit, never a
 rewritten one: in auto-mode a `git commit --amend` after a failed push is
 flagged as gate-circumvention and **HARD-blocked (uncleable)**.
 
-**The rule every gate reads.** The pre-push gates, CI commit-lint and the
-chief's `ready-check.sh` check 5 all read one helper,
+**The rule every gate reads.** The pre-push gates and CI commit-lint read one helper,
 `scripts/lib/attest-trailers.sh`: a trailer counts in **any non-merge commit
 of the branch**, never in the PR body or a merge commit. A typical gap: a
 docs-only first commit (which needs no trailer), then a later commit adds a
@@ -233,7 +232,7 @@ ahead. Exit 22 is retired.
    ordinary GO file (merge approval) (and a trust-reviewed GO on a trust path) is still required.
 3. **Your PR is unrelated:** it merges on the chief's GO. Report `MAIN-RED <job> <case> caused-by: #<pr>`
    (`caused-by: unknown` when no PR in the range can be named) to the
-   chief (or confirm one is open). Main stays "red" until the next push run, cron sweep or a manual
+   chief (or confirm one is open). Main stays "red" until the next full run or a manual
    `gh workflow run ci.yml --ref main` completes green; the advisory merge queues one.
 4. **An unreadable commit list or failed log** only leaves a declaration unverified,
    so the merge goes ahead as an advisory.
@@ -877,6 +876,18 @@ Never re-run the failed commit as-is hoping it will go through — the same
 race is deterministic and will revert the same files again.
 
 ---
+
+## Symptom: a hook you changed is refused in your own session
+
+`run-hook-with-bash: DENY <hook> — on-disk content no longer matches the git-committed version pinned at
+session start`. Either your branch changed a hook or a file it loads, or the worktree moved to an older commit
+while the session ran.
+
+Stop. If the refusal offers an in-session repair, run exactly one of its commands
+on its own. Otherwise preserve your changes and tell the chief which files changed.
+For signed work the registered chief can start a separate hook-editing thread or
+request the operator's approval by phone. See "Maintainer threads" in
+[enforcement](enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices).
 
 ## Why this is a playbook, not a `CLAUDE.md` rule
 

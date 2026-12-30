@@ -68,13 +68,14 @@ operator can tell the chief to hold any PR. A native worker then runs
 non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
-**PASS/FAIL semantics:** fail-closed on the verdict-presence axis. No
-validating-session verdict ⇒ not GO-eligible (the PR exists before the verdict).
+**PASS/FAIL semantics:** fail-closed on the verdict-presence axis. A judge's GO at
+the exact head, from a T3 thread that wrote none of the change, is enough while no judge's NO-GO stands; a separate lane
+verdict is optional. With neither ⇒ not GO-eligible (the PR exists before the verdict).
 A worker self-report ("done") is
 never a PASS input (a worker never grades its own work;
 [orchestration patterns](../orchestration-patterns.md)).
 
-**Verdict persistence:** the validating session records the verdict for the
+**Verdict persistence:** a validating session that gives a lane verdict records it for the
 exact head with `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n>
 --evidence-file <file> --model <id> --effort <level>`, a signed record at
 `<go root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md` carrying the header
@@ -86,8 +87,9 @@ line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
 **Enforcement honesty:** the review-owed marker hook
 (`scripts/hooks/check-cr-before-push.sh` +
 `scripts/hooks/check-cr-marker-on-pr-create.sh`) structurally enforces the
-panel/automated review half. For a himmel PR, ready-check item 22 requires the
-lane verdict's presence at the exact head, or at an earlier one with only clean
+panel/automated review half. For a himmel PR, ready-check item 22 requires a judge's
+signed GO at the exact head from a session that is no author, with no lane NO-GO there; or the
+lane verdict at the exact head, or at an earlier one with only clean
 merges of main since (a signed GO with `lane-rubric: R1-R4`,
 a `claude-*` model, no NO-GO for that head and no no-op carry), so `go.sh`, which
 runs ready-check, writes no GO without it. `go.sh --repo` (an adopted repo) does
@@ -252,13 +254,8 @@ dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent beside review; a newer push cancels a PR's older run);
-`ready-check.sh` item 19 reads its shard manifests as suite proof (see
-item 19 below).
-
-`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
-a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
-are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
+A pull request starts `pr.yml`: the three required scans and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, at every tenth merge;
+`ready-check.sh` item 2 reads its verdict.
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
@@ -292,8 +289,8 @@ an adoption-gate decision, not a build item here.
 ## 9. Deferred structural enforcement
 
 Publication runs through the worker's permission classifier. The chief's
-`scripts/handover/chief-kit/ready-check.sh` separately refuses a head without
-an `ok` CR-ledger row. These cover publication authorization and automated review readiness.
+`scripts/handover/chief-kit/ready-check.sh` separately names the review readings recorded for the
+head, as a note. These cover publication authorization and automated review readiness.
 
 **16. outside-PR full review.** For an outside PR (a fork, a deleted author, or
 an author not on `scripts/ci/ticket-id-internal-authors.txt`; a same-repo Bot is
@@ -368,97 +365,12 @@ review row; the Telegram approve reply writes the approval row, and hook rows pr
 files. Steps 2 to 2.8 read the fetched ref (`scripts/cr/pr-check-ref/20-step2-lanes.md`); no step
 file from step 3 on describes the route. A live run on a real outside PR is still owed.
 
-**19. suite evidence.** CI still runs its required suites. Pr-check
-step 3.6 records one verdict per impacted suite (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
-and `ready-check.sh` item 19 needs proof for every impacted suite of
-`origin/main..<head>`. A worker runs the suite its PR changed, with its failing-first proof, and the
-unchanged fast-local class (CI-selected hermetic shell suites measured at 15 seconds or less at the
-merge-base); the fast-local record is discovery-grade, not CI proof. A suite CI does not run needs no
-CI run (the tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split
-(`LOCAL <p> (<reason>)`, `LOCAL-FAST <p> (<reason>)`, or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it).
-A JS/TS suite follows the same rule: it is `CI` when the PR did not change it, `--runner` maps it, it is not
-on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on. A typical PR plans 5 or fewer
-`LOCAL` lines:
+**19. current base.** GitHub's required checks at the head are the proof that the tests ran; `ready-check.sh`
+reads their verdict in item 2 and asks for no second proof per suite. Which suites a worker runs before the push is
+in `scripts/cr/pr-check-ref/33-step3-impacted.md`; `impacted-suites.sh --plan <base>..<head>` prints the split
+(`LOCAL <p> (<reason>)`, `LOCAL-FAST <p> (<reason>)`, or `CI <p>`).
 
-| Proof | Counts when |
-|---|---|
-| local | the head's `impacted` ledger row lists the suite in `local_pass`, or a qualifying ancestor row does |
-| ruled SKIP | that row lists it in `ruled_skip` (`SUITE <p> = SKIP ruled <chief-session> <reason>`); the PASS line counts and names it apart from the local count. Only a hand GO reads that line: `auto-go.sh` does not stop on a ruled SKIP |
-| tier-skipped | a suite CI does not run needs no local run: the CI manifest lists it as `skip`, or it has no `ran 0` row and its tier in `scripts/ci/suite-tiers.tsv` (the anchor's copy, never the PR's) is `daily`, `local` or `quarantine`. The PASS line names each one with its tier (`<p> (daily)`) or `(CI skip)`. A `pr`-tier or `flow`-tier suite (CI runs both on every PR; a suite with no table row reads as `pr`, as does an unknown tier) with no `ran 0` row still FAILs, and so does a suite CI ran red, whatever its tier |
-| CI | an exact `ran 0 <path>` line in a manifest of the run behind the latest `SUCCESS` `shell-unit (ubuntu-latest)` check-run of workflow `CI`, whose `head_sha` is the head: a shell shard manifest (artifacts `shell-unit-manifest-ubuntu-latest-shard*`, files `manifest-shard*.txt`), or, for a suite no shard line proves, a JS suite manifest (artifacts `js-suite-manifest-*`, files `manifest-js-*.txt`) whose producing job concluded `success` in that run. A nonzero `ran` line in any JS manifest is red even if another job wrote `ran 0` |
-
-A suite the PR changed (it is on the PR's file list) needs the local proof or a
-ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
-One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
-path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt`.
-There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
-`skip` line or a tier does not.
-A change is covered by a registered model when main's registry names a changed path as a source of the model
-or as one of its own files under `scripts/`. It is merged only with a kept model run for this head, merge base
-and main's registry in which TLC ran every covering model and no answer is `CONFIRMED`
-([`blackbox-qa.md`](blackbox-qa.md#before-a-merge)): `the model run of <sha7> has no result that counts: ...`.
-A ruled skip of a suite does not stand in for it.
-A suite that a registered model replays, when the model covers a changed source, is
-proven by an exact `ran 0` line, a local PASS or a ruled SKIP. A CI `skip` line or a tier does not prove it:
-`<p> (the model <model> replays it for a changed source and run <id> has no ran-0 row for it)`.
-With any impacted suite, an unreadable file list FAILs item 19.
-A PR-body `Local suites: <path>` line needs the local proof even when CI proved
-the suite. Required subprocess and network reads (`gh`, the current-head
-`impacted-suites.sh` listing) are bounded. Failure or timeout fails item 19.
-The merge-base and `--lister-id` reads for a recorded list fall back to the
-live listing on failure. The exact-head ledger and downloaded manifests are
-read as local files without a timeout. The copy of a recorded list is bounded.
-An unreadable ledger supplies no local proof.
-For a suite without a local PASS or ruled SKIP at the current head, item 19
-looks for `local_pass` across ancestor rows of the same PR branch. A PASS at
-ancestor H carries when `impacted-suites.sh H..<head>` omits the suite and the
-suite file is unchanged between H and the head. Item 19 names each reused
-result with `carried from <h8>`. A PASS stays eligible when a separate row at
-the same ancestor records a ruled skip. Ruled skips and CI proof are specific
-to their head. The entire carry scan has a 30-second default timeout, with
-up to five additional seconds before forced termination. Item 19 accepts
-carry results only after a successful scan and uses its usual current-head
-proof checks for suites the scan could not prove.
-The impacted list comes from the head's newest `ok` `impacted` row when it stands, so a busy station
-does not time the read out. Step 3.6's `--record` keeps the list it computed as
-`<git-common-dir>/impacted-lists/<blob id>.txt`, and the row names it (`suites_blob`), its merge-base (`mb`)
-and the lister id (`lister`, from `impacted-suites.sh --lister-id`: the blob ids of `impacted-suites.sh`,
-`review-default-base.sh` (hashed as a guard file) and `tree-invariant-suites.txt`, plus the LC_CTYPE and
-LC_COLLATE values). The list stands only when these hold, checked in order: the three fields are 40 or
-64 lowercase hex; `mb` equals the merge-base of `origin/main` and the head; `lister` equals the id the
-primary checkout's copy prints (item 12's anchor, so a worker's run from its worktree and the chief's
-from the primary agree); the file's blob id and line count match the row. Otherwise item 19 prints
-the first condition that failed (`no impacted row`, `the row has no list`, `merge-base unreadable`,
-`merge-base differs`, `lister unreadable`, `lister moved`, `list file missing or altered`) and reads
-the list live, as before. A row stops standing when the recorder was a branch copy that differs from the
-anchor's (a drifted worktree moves the id only when a hashed file differs), when the anchor pulls a lister
-change, or when the recorder ran under another LC_CTYPE or LC_COLLATE locale; this assumes workers and chiefs on
-one station share one LC_CTYPE and LC_COLLATE pair. When the live read then times out and the condition
-is one a re-record fixes, the FAIL adds a remedy line. **The re-record (owner of this rule):** the chief
-runs step 3.6's record fence by HIMMEL_REPO's own path from a checkout of the head (the branch's
-worktree, or `git worktree add --detach <path> <head>` when it is gone), with that head's own verdict
-file, or one rebuilt from the replaced row: `SUITE <p> = PASS` for each `local_pass` entry, a fresh
-`SUITE <p> = SKIP ruled <chief-session> <reason>` for each `ruled_skip` entry, `SUITE <p> = CI` for the rest
-and for each suite `--check` names as missing. A suite `--check` refuses as `CI` goes back to the PR's
-worker for a local run. A prune between a reuse's stat and its unlink leaves a short window where the
-file goes missing; the row then reads `list file missing or altered`.
-The JS manifests are downloaded only when some suite still needs CI proof after the shard manifests,
-and then the run's jobs are read (`gh api .../actions/runs/<run>/jobs`). A JS artifact
-`js-suite-manifest-<job>` belongs to the job whose name is `<job>` or `<job> (<matrix values>)`, or, for a matrix
-artifact `js-suite-manifest-<job>-<value>`, `<job> (<value>[, ...])`. A manifest whose job is not `success`, or
-is not in the list, proves nothing, and its suites read `CI job <job> did not succeed`.
-An empty JS manifest supplies no suite evidence. An unreadable jobs list fails item 19.
-Under the verdict, `note: from JS manifests: <paths>` names every suite a JS manifest proved.
-
-Each download phase shares the existing 30-second budget between the artifact inventory, one pattern
-download, and named retries for missing or incomplete eligible artifacts. A cold download overlaps
-the inventory read with the pattern download. Expired artifacts supply no evidence. An eligible
-manifest that is still missing after retry fails item 19 and names the artifact.
-
-Item 19 checks the selected run's head through the API and reads only the expected files downloaded
-for that run.
-
-Item 19 also carries a current-base sub-step. After the suite evidence it reads the PR's
+Item 19 reads the PR's
 `baseRefName` and runs `interaction_gate` (`scripts/lib/interaction-gate.sh`) for it, bounded
 to 15 seconds. It prints `[PASS] 19. interaction: <audit>`, or `[WARN] 19. interaction
 (shadow): <reason>` with an `INTERACTION-NEXT: <command>` line, or `[WARN] 19. interaction
@@ -513,25 +425,15 @@ decisions, and at least 30 shadow merges are confirmed; `SHADOW MISS` (exit 1) w
 those fails; `SHADOW INCOMPLETE` (exit 2), which outranks a miss, when a log, merge or
 evidence record cannot be read, matched or reconciled.
 
-| Route | Result |
-|---|---|
-| A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
-| A manifest from an older head | That run's `head_sha` differs, so item 19 refuses it |
-| A `workflow_dispatch` run on the branch | Its aggregator is `shell-unit (dispatch verify) (...)`, which the pick never selects |
-| A PR edits `ci.yml`, a CI script, the JS reporter or writer, `check-hook-lib-suites.sh` or the reader | Trust paths (`scripts/ci/ci-trust-paths.txt`, read from main): the merge needs a trust-reviewed GO |
-| A second writer inside `shell-unit-manifest-*`: the `claude-startup` job publishes its suites' manifest there | CI writes it, but item 19 reads every artifact the glob matches, so a PR's own code could add one more (an open follow-up narrows the read to the artifacts the run expects) |
-| A vitest failure not tied to one file (an unhandled error, a crash after the report) leaves `ran 0` for the files that passed | **Closed:** a JS manifest counts only when its producing job concluded `success` |
-| A PR's own code writes a false line from a test or a source file a job runs | **Open**, ceiling row C-0039 |
-| A PR changes a package's `test` script, `vitest.config.*` or `bunfig.toml`, so a step runs less and stays green | **Open**, ceiling row C-0039 |
-| The impacted list recorded at step 3.6: a branch copy's list does not stand (`lister moved`); a recorder written to print the anchor's lister id, or one that under-lists to an empty list, passes, no wider than a forged `SUITE <p> = PASS` line | **Open**, ceiling row C-1303 |
+Open (ceiling row C-0039): a PR that changes a package's `test` script, `vitest.config.*` or `bunfig.toml`
+so that a step runs less stays green.
 
 A red CI run at the head appends one `fail` row per failed suite left to CI to
 `~/.himmel/state/suite-evidence/ci-failures.jsonl`, and a later head of that PR one
 `round` row; `scripts/cr/suite-fail-ledger.sh` prints the failure count and the
 extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the red
 (through `scripts/cr/ci-fail-record.sh`, which reads the run's shard and JS manifests apart), so a red
-that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
-only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
+that goes green on a re-run still leaves its row.
 The ledger never changes a verdict.
 GitHub runs the whole-tree scans on the pull request; the check before the upload does not.
 
@@ -539,8 +441,8 @@ A red suite outside the impacted set gets an `unselected` row. When the final ch
 suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
 `ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
 
-`check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
-`macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
+`check-ci.sh` does not gate on a macOS run. Every check run named
+`macos-cadence / <job>`, as older heads still carry, is left out of the
 verdict, so a red macOS run never holds a merge branch protection allows. They print under a
 `not gating` heading before the verdict line. The match is the exact prefix
 `macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
@@ -672,9 +574,6 @@ Each default above is one knob; changing it touches only the named sentence.
 
 ## Not built yet
 
-- **Two-context ruleset and auto-merge:** the ruleset requires the legacy contexts.
-  Requiring only `ci-gate` and `pr-policy-gate`, a signed stamp of the station
-  checks and `gh pr merge --auto` need a signed design and an operator ruleset step.
 - **Gate state on the Fleet page:** the himmel UI's Fleet page
   (see [Jarvis](../jarvis-subsystems.md#the-surface-the-himmel-ui-and-other-views)) shows
   each worker's stage, but not gate verdicts or trust-tier state.

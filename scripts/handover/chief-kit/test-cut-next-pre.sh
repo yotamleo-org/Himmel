@@ -35,6 +35,7 @@ echo "gh $*" >> "$CALLS"
 case "$*" in
     *"--workflow release.yml"*) echo "${RELEASE_STATE-success}" ;;
     "run list"*) echo "${GREEN:--}" ;;
+    "release view --json tagName"*) echo "${LATEST-v1.1.3-pre.2}" ;;
     "release view"*) echo https://example.invalid/release ;;
     *) exit 1 ;;
 esac
@@ -98,7 +99,7 @@ contains "cut: clean install at the green commit" "$calls" "mac bare $green v1.1
 contains "cut: update at the green commit" "$calls" "mac channel $green v1.1.3-pre.2"
 check "cut: tagged once, last of all but the release" "$(grep -c "^cut-tag v1.1.3-pre.2 $green\$" <<< "$calls")" 1
 check "cut: one line" "$(wc -l < "$tmp/report" | tr -d ' ')" 1
-contains "cut: the line has tag, commit and address" "$report" "$(printf 'news\tv1.1.3-pre.2\t%s\tcut-next-pre: is out: https://example.invalid/release' "$green")"
+contains "cut: the line has tag, commit and address" "$report" "$(printf 'news\tv1.1.3-pre.2\t%s\tcut-next-pre: is out and the Latest release: https://example.invalid/release' "$green")"
 
 for case in bare channel; do
     MAC_BAD=$case run
@@ -121,11 +122,14 @@ contains "release job red: the line says so" "$report" "its release job ended wi
 RELEASE_STATE='' run
 check "release job silent: rc 1" "$rc" 1
 contains "release job silent: the line says so" "$report" "no answer in 15 minutes"
+LATEST=v1.1.2 run
+check "another release is the Latest: rc 1" "$rc" 1
+contains "another release is the Latest: the line names it" "$report" "a new user gets 'v1.1.2'"
 
-contains "until then: ci.yml" "$calls" "--workflow ci.yml"
+contains "the full run counts" "$calls" "--workflow ci.yml"
 full=$(commit .github/workflows/main-full.yml "ci: full run")
 GREEN=$full run
-contains "main-full.yml on main: its runs count" "$calls" "--workflow main-full.yml"
+lacks "main-full.yml on main only counts merges" "$calls" "--workflow main-full.yml"
 
 written=$(commit docs/release/v1.1.3-pre.2-notes.md "docs: notes by hand")
 GREEN=$written run

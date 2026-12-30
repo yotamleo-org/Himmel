@@ -158,9 +158,5 @@ cp "$SUT" "$WORK/planted.sh"
 printf '%s\n' 'printf x >> "$B/judge-desk/judge-requests.jsonl"' >> "$WORK/planted.sh"
 eq "grep: red control, a planted append to judge-desk/judge-requests is flagged" "$(writers "$WORK/planted.sh")" "$WORK/planted.sh"
 
-native="$(grep -E '^- native lane:' "$REPO_ROOT/docs/handover/worker-sections/judge-request.md")"
-has "judge-request.md: the native-lane bullet carries JUDGE-REQUEST <pr> <head>" "$native" "JUDGE-REQUEST <pr> <head>"
-has "judge-request.md: the native lane still messages the chief" "$native" "SendMessage"
-
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

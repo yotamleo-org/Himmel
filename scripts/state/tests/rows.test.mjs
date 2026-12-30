@@ -88,7 +88,7 @@ test('Q3 of two claims at one moment one wins and the other exits 4 naming the h
     const p = spawn(process.execPath, [CLI, 'row', 'claim', JSON.stringify({ id, actor, role: 'worker' })], { env: s.env });
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
-    p.on('exit', (code) => res({ code, err, actor }));
+    p.on('close', (code) => res({ code, err, actor }));
   });
   const both = await Promise.all([claim('thread-a'), claim('thread-b')]);
   assert.deepEqual(both.map((r) => r.code).sort(), [0, 4], both.map((r) => r.err).join());
@@ -396,10 +396,10 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
   const allowed = new Set([
     'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
     'scripts/cr/pr-check-context.sh', 'scripts/lanes/worker-pr-open.sh', 'scripts/state/lines.mjs', 'scripts/telegram/operator-digest.ts',
-    'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
+    'scripts/handover/chief-kit/chief-target.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
     'scripts/handover/chief-kit/gen-judge-brief.py', 'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
-    'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/merge-waits.mjs',
+    'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/merge-waits.mjs', 'scripts/state/model/check.mjs',
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
     'scripts/state/state-ledger.sh', 'scripts/state/tree-rows.mjs', 'scripts/verify/live-target.mjs',
   ]);

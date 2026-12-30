@@ -62,7 +62,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -71,13 +71,13 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, and no area goes with it", () => {
     const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
-    expect(only({ cost: true })).toEqual(["status", "config", "board", "cost", "health", "agentsetup", "docs"]);
+    expect(only({ cost: true })).toEqual(["status", "config", "board", "judges", "cost", "health", "agentsetup", "docs"]);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(AREA_IDS);
   });

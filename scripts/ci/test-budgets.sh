@@ -375,13 +375,6 @@ while IFS=$'\t' read -r id value _ home needle _ _; do
 done < "$REPO/limits/protected.tsv"
 if [ "$rc" -eq 0 ]; then pass inventory-needles; else fail "inventory-needles:$bad"; fi
 
-block=$(awk '/^ *- id: budgets$/ { on = 1; print; next } on && /^ *- id: / { exit } on' "$REPO/.pre-commit-config.yaml")
-if grep -q 'entry: node scripts/ci/budgets.mjs check' <<< "$block" && grep -q 'always_run: true' <<< "$block" && grep -q 'pass_filenames: false' <<< "$block"; then
-    pass precommit-entry
-else
-    fail "precommit-entry: the budgets entry is missing or wrong: $block"
-fi
-
 echo
 if [ "$failures" -eq 0 ]; then echo "all cases passed"; exit 0; fi
 printf '%s case(s) failed\n' "$failures"

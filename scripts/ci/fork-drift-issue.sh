@@ -66,6 +66,7 @@ parse_report() {
   local re_arrow='([^ ]+) -> ([^ )]+)'
   local re_tag='latest tag ([^;]+); (fork synced to|installed) ([^ ]+)'
   local re_latest='latest ([^ )]+)'
+  local re_verdict='^([^ ]+): (RETIRE|ARCHIVE IT|UNREGISTERED|HOLD INCOMPLETE|HOLD EXPIRED) +\((.*)\)$'
   local re_fork='fork-behind upstream=([^ ]+) behind=([0-9]+) ahead=([0-9]+) action=(.+)\)$'
   : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"; : > "$wd/wording.txt"
   local carried held
@@ -90,7 +91,9 @@ parse_report() {
       esac
       continue
     fi
-    if [[ "$rest" == *": VENDORED"* ]]; then
+    if [[ "$rest" =~ $re_verdict ]]; then
+      printf '%s|fork: %s|-|-|%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" >> "$wd/behind.tsv"
+    elif [[ "$rest" == *": VENDORED"* ]]; then
       printf -- '- %s\n' "$rest" >> "$wd/vendored.txt"
     elif [[ "$rest" == *": BEHIND"* ]]; then
       detail="${rest#*: BEHIND}"

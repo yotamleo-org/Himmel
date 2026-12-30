@@ -656,7 +656,7 @@ def server_runs(userdata):
 
 
 def record(con, tid):
-    row = con.execute("SELECT payload_json FROM orchestration_v2_projection_threads "
+    row = con.execute("SELECT payload_json, project_id FROM orchestration_v2_projection_threads "
                       "WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL", (tid,)).fetchone()
     if row is None:
         return []
@@ -668,7 +668,9 @@ def record(con, tid):
                    if s != "queued" and not (s == "cancelled" and started is None)), None)
     out = {"threadId": tid, "launchedFrom": (thread.get("launchedFrom") or {}).get("threadId"),
            "turnRan": any(started is not None and s in ACTIVE + ("waiting", "completed") for s, started in runs),
-           "queued": any(s == "queued" for s, _ in runs)}
+           "queued": any(s == "queued" for s, _ in runs),
+           "projectId": row[1],
+           "createdBy": thread.get("createdBy"), "creationSource": thread.get("creationSource")}
     if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
         out["settled"] = thread["settledOverride"] == "settled"
     out["closed"] = is_closed(thread)
@@ -827,13 +829,30 @@ if [ "$NOPROCS" != 1 ]; then
         read -r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ st _ <<< "$rest"
         [ -n "$BOOT" ] && [ "$2" = "$BOOT:${st:-}" ]
     }
+    runtime_server_pid() {
+        local pid since line rest state st btime hz
+        read -r pid since <<< "$(jq -r 'select(.pid | type == "number" and . > 0 and . == floor) | "\(.pid) \(.startedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)"' "$USERDATA/server-runtime.json" 2>/dev/null)"
+        [[ "$pid" =~ ^[1-9][0-9]*$ && "$since" =~ ^[0-9]+$ ]] || return 1
+        line="$(cat "$PROC/$pid/stat" 2>/dev/null)" || return 1
+        rest="${line##*) }"
+        read -r state _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ st _ <<< "$rest"
+        btime="$(sed -n 's/^btime //p' "$PROC/stat" 2>/dev/null)"
+        hz="$(getconf CLK_TCK 2>/dev/null)"
+        [[ -n "$state" && "$state" != Z && "$state" != X && "$st" =~ ^[0-9]+$ &&
+            "$btime" =~ ^[0-9]+$ && "$hz" =~ ^[1-9][0-9]*$ ]] || return 1
+        [ $((btime + st / hz)) -le "$since" ] || return 1
+        printf '%s\n' "$pid"
+    }
     ROOTS=""
     TAGS=" "
     SERVERS=" "
+    registry_gap="has no provider registry record"
+    [ -n "$BOOT" ] || registry_gap="has no verifiable provider registry record"
     for f in "$USERDATA"/provider-processes/*.json; do
         [ -f "$f" ] || continue
-        owner="$(jq -r '"\(.owner.pid // "") \(.owner.startTime // "")"' "$f" 2>/dev/null)"
-        case "${owner%% *}" in ""|*[!0-9]*) continue ;; esac
+        owner="$(jq -r '"\(.owner.pid // "") \(.owner.startTime // "")"' "$f" 2>/dev/null)" || owner=""
+        case "${owner%% *}" in ""|*[!0-9]*) registry_gap="has no verifiable provider registry record"; continue ;; esac
+        [ -n "${owner#* }" ] || registry_gap="has no verifiable provider registry record"
         same_process "${owner%% *}" "${owner#* }" || continue
         SERVERS="$SERVERS${owner%% *} "
         ROOTS="$ROOTS $(jq -r '.processes[]? | select(.pid != null and .startTime != null) | "\(.pid):\(.startTime)"' "$f" 2>/dev/null | tr '\n' ' ')"
@@ -845,7 +864,19 @@ if [ "$NOPROCS" != 1 ]; then
 $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threadId // "") | type == "string") and (.threadId // "") != "") | [.pid, .startTime, .threadId] | @tsv' "$f" 2>/dev/null)
 EOF
     done
-    if server_alive >/dev/null; then SERVERS="$SERVERS$SERVER_PID "; fi
+    registered_servers="$SERVERS"
+    if server_alive >/dev/null; then
+        SERVERS="$SERVERS$SERVER_PID "
+        live_pid="$SERVER_PID"
+    else
+        live_pid="$(runtime_server_pid)" || live_pid=""
+    fi
+    if [ -n "$live_pid" ] && [ -r "$PROC/$live_pid/stat" ]; then
+        case "$registered_servers" in
+            *" $live_pid "*) ;;
+            *) echo "thread-list: a T3 server (pid $live_pid) $registry_gap; its provider process list may be incomplete" >&2 ;;
+        esac
+    fi
     PAIRS=""
     PARENT=()
     AGYPROCS=""

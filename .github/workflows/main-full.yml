@@ -1,0 +1,40 @@
+name: main-full
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7 2 * * *'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  count:
+    concurrency:
+      group: main-full
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Count the merges since the last full run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          need=10 store=use
+          if [ "$EVENT" = schedule ]; then need=1 store=ignore; fi
+          last=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event == "workflow_dispatch" and .conclusion != "cancelled" and .conclusion != "startup_failure")] | .[0].head_sha // empty')
+          count=$need
+          if [ -n "$last" ]; then count=$(gh api "repos/$REPO/compare/$last...main" --jq .ahead_by); fi
+          if [ "$count" -lt "$need" ]; then
+            echo "$count merged commits since the last full run (${last:0:11}); the next one starts at $need" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run ci.yml --repo "$REPO" --ref main -f "store=$store"
+          echo "started the full run: $count merged commits since ${last:-the beginning}" | tee -a "$GITHUB_STEP_SUMMARY"
