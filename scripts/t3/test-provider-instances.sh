@@ -56,6 +56,9 @@ case "$1" in
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
     if [ "$#" = 1 ]; then
+      if [ -n "${CSTUB_MISSING:-}" ] && [ -e "$CSTUB_ROOT/fresh" ]; then
+        echo "OK codex_design"; echo "NOT OK codex_trial; installed; missing expected skills: z"; exit 1
+      fi
       if [ -n "${CSTUB_EXTRA:-}" ] && [ ! -e "$CSTUB_ROOT/fresh" ]; then
         echo "NOT OK codex_design; installed; shared skill folder or config block differs"
         exit 1
@@ -1172,6 +1175,10 @@ expect_eq "CXR1 and re-checked after the refresh" "$(grep -c '^--check --profile
 expect_ok "CXR1 the refresh is named" grep -q "refreshed shared Codex role skills" <<<"$out"
 expect_fail "CXR1 no stale warning is left" grep -q "role skills are still stale after refresh" <<<"$out"
 expect_eq "CXR1 the converged homes get their instances" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
+stale_homes
+out="$(stale_run CSTUB_MISSING=1)"
+expect_ok "CXR1b a role with a missing plugin does not fail the refresh" grep -q "refreshed shared Codex role skills" <<<"$out"
+expect_fail "CXR1b and nothing is called stale" grep -q "role skills are still stale after refresh" <<<"$out"
 stale_homes; cp "$AS" "$T/cx.orig"
 out="$(env T3_PI_PROFILES=alpha PI_STUB=2 CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" bash "$GEN" --dry-run --settings-file "$AS" 2>&1)"; rc=$?
 expect_eq "CXR2 --dry-run: rc 0" "$rc" 0

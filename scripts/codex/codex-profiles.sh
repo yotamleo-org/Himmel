@@ -292,7 +292,7 @@ prepare() {
         case "$MODE" in
             apply) echo "codex-profiles: profile '$p': missing expected skills: $missing" >&2 ;;
             instance) die 2 "profile '$p': missing expected skills: $missing" ;;
-            *) printf 'missing expected skills: %s\n' "$missing" > "$out/unready" || exit 2 ;;
+            *) printf 'missing expected skills: %s (install the plugin that supplies them)\n' "$missing" > "$out/unready" || exit 2 ;;
         esac
     fi
 }
