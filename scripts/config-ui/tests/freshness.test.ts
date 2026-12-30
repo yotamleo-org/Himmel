@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readFreshness } from "../freshness";
-import { startServer } from "../server";
+import { startServer, stationRoot } from "../server";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -178,6 +178,9 @@ test("a rebuild and a UI write refuse each other", async () => {
   try {
     holdLock(f, "write.lock");
     expect((await s.post("/api/rebuild-stale")).status).toBe(409);
+    for (const path of ["/api/review-gate", "/api/report-settings", "/api/api-roles", "/api/graph-choices", "/api/vm"]) {
+      expect([path, (await s.post(path)).status]).toEqual([path, 409]);
+    }
     rmSync(lockFile(f, "write.lock"));
     holdLock(f, "rebuild.lock");
     const w = await s.post("/api/fleet-cap");
@@ -219,6 +222,40 @@ test("POST /api/rebuild-stale refuses no token, a non-JSON body and a checkout w
     expect((await fetch(url, { method: "POST", headers: { ...s.h, Origin: s.base }, body: "{}" })).status).toBe(415);
     expect((await s.post("/api/rebuild-stale")).status).toBe(404);
   } finally { s.stop(); }
+});
+
+test("the result is recorded by the updater's side, so it survives a restart of the server", async () => {
+  const f = fixture();
+  const path = stubBin(f, "systemd-run", 'while [ "$1" != -- ]; do shift; done; shift; "$@" </dev/null >/dev/null 2>&1 & exit 0');
+  script(join(f.root, "scripts/himmel-update.sh"), "sleep 0.3; exit 3");
+  const s = boot(f, { noIdle: true, path });
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(202);
+    await until(() => audit(f).some((a) => a.rc === 3));
+    expect(audit(f).map((a) => [a.rc, a.outcome])).toEqual([[null, undefined], [3, "error"]]);
+  } finally { s.stop(); }
+});
+
+test("an inherited GIT_DIR reaches neither the checkout lookup nor the updater", async () => {
+  const f = fixture();
+  const seen = join(f.d, "seen"), linked = join(f.d, "linked");
+  sh(f.root, "worktree", "add", "-q", linked, "-b", "w");
+  script(join(f.root, "scripts/himmel-update.sh"), 'echo "[$GIT_DIR$GIT_WORK_TREE$GIT_INDEX_FILE]" > "' + seen + '"');
+  const before = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(f.d, "elsewhere");
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
+    env: { PATH: process.env.PATH, GIT_DIR: join(f.d, "elsewhere"), CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: f.home, HANDOVER_DIR: join(f.d, "h"), HIMMEL_REPO: f.root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1" } });
+  try {
+    expect(stationRoot(linked)).toBe(f.root);
+    const base = "http://127.0.0.1:" + s.port;
+    await fetch(base + "/api/rebuild-stale", { method: "POST", headers: { "X-Himmel-Token": TOKEN, Origin: base, "Content-Type": "application/json" }, body: "{}" });
+    await until(() => existsSync(seen) && readFileSync(seen, "utf8").endsWith("\n"));
+    expect(readFileSync(seen, "utf8").trim()).toBe("[]");
+  } finally {
+    s.stop();
+    if (before === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before;
+  }
 });
 
 test("the rebuild button is locked in read-only mode", async () => {

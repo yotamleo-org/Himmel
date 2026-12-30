@@ -179,6 +179,21 @@ printf '%s tok\n' "$dead_pid" > "$RS_HOME/.himmel/state/config-ui/write.lock"
 run_rs
 assert_contains "dead owner's lock: proceeds and builds" "bun|.*agui-web|run build" "$rs_log"
 
+if command -v flock >/dev/null 2>&1; then
+    echo "Test 5b: a second rebuild waits for the one that runs"
+    make_rs_repo
+    mkdir -p "$RS_HOME/.himmel/state"
+    : > "$RS_HOME/.himmel/state/rebuild-stale.lock"
+    flock "$RS_HOME/.himmel/state/rebuild-stale.lock" sleep 3 &
+    holder=$!
+    sleep 1
+    started=$SECONDS
+    run_rs
+    assert_eq "second rebuild: waited for the first" "yes" "$([ "$((SECONDS - started))" -ge 1 ] && echo yes || echo no)"
+    assert_eq "second rebuild: rc 0" "0" "$rs_rc"
+    wait "$holder"
+fi
+
 echo "Test 6: a failing bundle build is reported, the other components still run, rc 1"
 make_rs_repo
 run_rs RS_BUN_FAIL=1
