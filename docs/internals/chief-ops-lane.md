@@ -66,9 +66,9 @@ The build and parked pool budget is computed by the read-only primitive
 `node scripts/lanes/pool-budget.mjs plan --state <file> [--ceiling <n>]`; the chief
 reads its decision JSON and acts on it. `pool-budget.mjs room --build <n> --parked <n>`
 prints how much of each cap is left. The fleet fill planner (`chief-kit/fill_plan.py`) runs it
-on every fill: a build cap set in the config or the environment limits the picks, the
-built-in 20 only warns (`WARN build-wip-cap`), and a full parked pool warns
-(`WARN parked-pr-cap`). `next-dispatchable.sh --priority-pool-only` also runs it on the
+on every fill: a build cap set in the config or the environment limits the picks, and a
+full parked pool under a configured parked cap warns (`WARN parked-pr-cap`). Neither cap
+has a built-in value. `next-dispatchable.sh --priority-pool-only` also runs it on the
 live workers and the open PRs and prints `# pool-budget build=<n>/<cap>
 parked=<n>/<cap>` above its `# pool=` line, with `blocked=<reasons>` at or over a cap.
 That line is advice: it withholds no row.

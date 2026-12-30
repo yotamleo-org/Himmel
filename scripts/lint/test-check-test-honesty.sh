@@ -1374,26 +1374,9 @@ case_seeded_config_keys_live() {
     if [ "$rc" -ne 0 ]; then echo "     $out"; fi
 }
 
-ci_block() {
-    sed -n '/^ *# test-honesty gate$/,/^ *# end test-honesty gate$/p' "$REPO_ROOT/.github/workflows/ci.yml"
-}
-
 ci_run() {
-    local scope="$1" changed="$2"
-    shift 2
-    ci_block > "$REPO/block.sh"
-    cat > "$REPO/driver.sh" <<'EOS'
-scope=$1
-changed=$2
-shift 2
-rc=0
-. ./block.sh
-echo "rc=$rc"
-EOS
     rm -f "$REPO/calls.log"
-    mkdir -p "$REPO/runner-temp"
-    (cd "$REPO" && BASE_SHA="${CI_BASE:-}" RUNNER_TEMP="$REPO/runner-temp" PATH="${CI_PATH:-$PATH}" \
-        "$BASH_ABS" -eo pipefail driver.sh "$scope" "$changed" "$@" >driver.out 2>&1 </dev/null)
+    (cd "$REPO" && PATH="${CI_PATH:-$PATH}" "$BASH_ABS" "$REPO_ROOT/scripts/ci/lint-changed.sh" "$REPO/runner-temp" "$CI_BASE" "$CI_BASE" test-honesty >driver.out 2>&1 </dev/null)
     CI_RC=$?
     CI_CALLS=$(cat "$REPO/calls.log" 2>/dev/null)
 }
@@ -1410,72 +1393,8 @@ ci_commit() {
     git -C "$REPO" diff --name-only -z "$CI_BASE" HEAD > "$REPO/changed.lst"
 }
 
-ci_block_placed() {
-    awk '
-/^ *- name: skill size \+ oxlint complexity\/hardening$/ { step = 1; next }
-step && /^ *- [a-z-]+:/ { step = 0 }
-step && !done_at && /^ *done < "\$changed"( *# .*)?$/ { done_at = NR }
-step && /^ *exit "\$rc"$/ { exit_at = NR }
-!start_at && /^ *# test-honesty gate$/ { start_at = NR; start_in = step }
-!end_at && /^ *# end test-honesty gate$/ { end_at = NR; end_in = step }
-END {
-    if (!start_at) print "no start marker"
-    else if (!start_in) print "start marker outside the lint step"
-    else if (!done_at || done_at > start_at) print "start marker before the files loop"
-    else if (!end_in) print "end marker outside the lint step"
-    else if (!exit_at) print "no exit in the lint step"
-    else if (exit_at < end_at) print "end marker after the step'"'"'s exit"
-    else print "ok"
-}
-' "$1"
-}
-
 case_ci_scope_branches() {
-    local n_start n_end fx
-    n_start=$(grep -c '^ *# test-honesty gate$' "$REPO_ROOT/.github/workflows/ci.yml")
-    n_end=$(grep -c '^ *# end test-honesty gate$' "$REPO_ROOT/.github/workflows/ci.yml")
-    assert_eq "ci-scope-branches has one start marker" 1 "$n_start"
-    assert_eq "ci-scope-branches has one end marker" 1 "$n_end"
-    assert_eq "ci-scope-branches block sits after the files loop in the lint step" ok "$(ci_block_placed "$REPO_ROOT/.github/workflows/ci.yml")"
     mk_repo || { fail "ci-scope-branches (no temp repo)"; return; }
-    fx="$REPO/placement.yml"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-          # test-honesty gate
-          set --
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block above the files loop" "start marker before the files loop" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-      - name: another step
-        run: |
-          # test-honesty gate
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block in a later step" "start marker outside the lint step" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-          exit "$rc"
-          # test-honesty gate
-          # end test-honesty gate
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block after the step's exit" "end marker after the step's exit" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-          # test-honesty gate
-          # end test-honesty gate
-      - name: another step
-        run: |
-          exit "$rc"
-EOS
-    assert_eq "ci-scope-branches placement check refuses a lint step with no exit" "no exit in the lint step" "$(ci_block_placed "$fx")"
     run_gate "$REPO" 1 "$PATH" --files README.md
     assert_eq "ci-scope-branches real gate on README.md exits 0" 0 "$GATE_RC"
     assert_has "ci-scope-branches real gate on README.md says nothing to lint" "nothing to lint" "$GATE_OUT"
@@ -1485,18 +1404,20 @@ printf 'argc=%s argv=%s\n' "$#" "$*" >> calls.log
 exit "${GATE_EXIT:-0}"
 EOS
     ci_commit scripts/lint/ticket-ref-allow.tsv
-    ci_run files changed.lst scripts/lint/ticket-ref-allow.tsv
+    ci_run
     assert_eq "ci-scope-branches ticket-ref-allow.tsv runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit scripts/lint/landmines/bun.lock scripts/foo.test.ts
-    ci_run files changed.lst scripts/lint/landmines/bun.lock scripts/foo.test.ts
+    ci_run
     assert_eq "ci-scope-branches a trigger among others runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit README.md
-    ci_run files changed.lst README.md
+    ci_run
     assert_eq "ci-scope-branches README.md runs --files" "argc=2 argv=--files README.md" "$CI_CALLS"
     assert_eq "ci-scope-branches README.md block exits 0" 0 "$CI_RC"
-    ci_run all "$REPO/no-such-changed-list" README.md
-    assert_eq "ci-scope-branches scope=all runs the full surface" "argc=0 argv=" "$CI_CALLS"
-    assert_has "ci-scope-branches scope=all does not read the list" "rc=0" "$(cat "$REPO/driver.out")"
+    ci_commit .github/workflows/ci.yml
+    ci_run
+    assert_eq "ci-scope-branches a changed workflow runs the full surface" "argc=0 argv=" "$CI_CALLS"
+    GATE_EXIT=1 ci_run
+    assert_eq "ci-scope-branches a failing full gate is red" 1 "$CI_RC"
 
     git -C "$REPO" config diff.renames true
     ci_commit x/VENDORED.md
@@ -1505,28 +1426,28 @@ EOS
     git -C "$REPO" commit -q -m "rename"
     git -C "$REPO" diff --name-only -z "$CI_BASE" HEAD > "$REPO/changed.lst"
     assert_eq "ci-scope-branches rename precondition: the changed list holds only the new path" "x/VENDORED.txt" "$(tr '\0' '\n' < "$REPO/changed.lst")"
-    ci_run files changed.lst x/VENDORED.txt
+    ci_run
     assert_eq "ci-scope-branches a renamed VENDORED.md runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit scripts/foo.test.ts
-    CI_BASE=0000000000000000000000000000000000000000 ci_run files changed.lst scripts/foo.test.ts
-    assert_eq "ci-scope-branches a rename-free diff that fails runs the full surface" "argc=0 argv=" "$CI_CALLS"
+    CI_BASE=0000000000000000000000000000000000000000 ci_run
+    assert_eq "ci-scope-branches an unreadable base is red" 2 "$CI_RC"
 
     ci_commit scripts/foo.test.ts
-    ci_run files changed.lst scripts/foo.test.ts
+    ci_run
     assert_eq "ci-scope-branches a test file runs --files" "argc=2 argv=--files scripts/foo.test.ts" "$CI_CALLS"
-    GATE_EXIT=1 ci_run files changed.lst scripts/foo.test.ts
-    assert_has "ci-scope-branches a failing gate sets rc=1" "rc=1" "$(cat "$REPO/driver.out")"
-    GATE_EXIT=1 ci_run all x
-    assert_has "ci-scope-branches a failing full gate sets rc=1" "rc=1" "$(cat "$REPO/driver.out")"
+    GATE_EXIT=1 ci_run
+    assert_eq "ci-scope-branches a failing gate is red" 1 "$CI_RC"
+
+
 
     stand_in "$REPO" node 'exit 1'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches a failing --triggers runs the full surface" "argc=0 argv=" "$CI_CALLS"
     stand_in "$REPO" node 'echo "("'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches an invalid trigger regex runs the full surface" "argc=0 argv=" "$CI_CALLS"
     stand_in "$REPO" node 'exit 0'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches an empty trigger list runs the full surface" "argc=0 argv=" "$CI_CALLS"
 }
 
