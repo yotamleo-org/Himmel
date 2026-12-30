@@ -153,6 +153,10 @@ commands:
   t3-compact plan         write a plan of long-settled childless threads, print its sha
   t3-compact apply --plan <file> --confirm <sha>
                           delete them through T3 (both need a T3 CLI with thread delete)
+  t3-update-compare --clone <dir> <old tag> <new tag>
+                          what two T3 Code builds differ in, where himmel
+                          depends on them. exit 0 nothing gone, 1 something is,
+                          2 could not compare
   status                 read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
@@ -6304,6 +6308,10 @@ async function main() {
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
+  }
+  if (argv[0] === 't3-update-compare') {
+    const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
+    return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));

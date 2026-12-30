@@ -571,6 +571,52 @@ A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash
 
 **Retired CLI proxy.** A machine that once ran the old Codex proxy (`cli-proxy-api`) should stop and disable it once with `systemctl --user disable --now cli-proxy-api.service`. If nothing else uses it, also remove `~/.config/claude-codex/`.
 
+#### Claude's scratch files on the disk
+
+You need this only when `/tmp` is held in memory (`findmnt -T /tmp` says `tmpfs`) and you want
+Claude Code's temp folder, `/tmp/claude-<uid>`, to lie on the disk. The path stays the same, so
+nothing in himmel changes. `<uid>` is `id -u`, `<user>` your login name.
+
+Write the lines shortly before a restart you make anyway, and do not run `sudo mount -a` in
+between: a mount over a folder in use hides the files of running sessions.
+
+1. Keep a copy of the table: `sudo cp /etc/fstab /etc/fstab.before-claude-scratch`
+2. Make the two folders. The upper one belongs to root, so there is no second path to the files.
+
+   ```bash
+   sudo install -d -m 700 /var/lib/claude-scratch
+   sudo install -d -m 700 -o <user> -g <user> /var/lib/claude-scratch/claude-<uid>
+   ```
+
+3. Add this line to `/etc/fstab`:
+
+   ```text
+   /var/lib/claude-scratch/claude-<uid> /tmp/claude-<uid> none bind,nofail,x-systemd.before=systemd-user-sessions.service 0 0
+   ```
+
+4. Write `/etc/tmpfiles.d/claude-scratch.conf`:
+
+   ```text
+   d  /var/lib/claude-scratch               0700 root     root     -
+   D! /var/lib/claude-scratch/claude-<uid>  0700 <user>   <user>   -
+   e  /var/lib/claude-scratch/claude-<uid>/* -   -        -        10d
+   d  /tmp/claude-<uid>                     0700 <user>   <user>   10d
+   ```
+
+5. `sudo findmnt --verify` must name no error for the new line. Then restart.
+
+After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
+emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
+its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
+how full the disk under it is.
+
+`nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
+desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
+without a login do not wait for it. After a failed mount, sessions work in memory as before.
+Repair it at a restart, or with no session running: `sudo mount /tmp/claude-<uid>`.
+
+To go back: remove the line from `/etc/fstab` and the file from `/etc/tmpfiles.d`, then restart.
+
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`

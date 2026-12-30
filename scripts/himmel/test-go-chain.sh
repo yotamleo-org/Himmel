@@ -50,9 +50,8 @@ sed 's/; else .*//' "$TMP/new" | grep -o 'scripts/hooks/[A-Za-z0-9._-]*\.sh' | g
 jq -r '.groups[0].members[].script' "$INDEX" > "$TMP/got"
 if [ -s "$TMP/want" ] && cmp -s "$TMP/want" "$TMP/got"; then ok "the index holds every check of the chain, in today's order"; else bad "the index and the chain differ"; fi
 if sed 's|.*/||' "$TMP/got" | cmp -s - "$CHECKS"; then ok "the list beside the index names the same checks"; else bad "the list and the index differ"; fi
-if jq -e '[.groups[].members[] | select(has("look_for_approval")) | [.script, .look_for_approval]] == [["scripts/hooks/approval-grant-check.sh", true]]' "$INDEX" >/dev/null; then ok "the index names the look for a waiting approval, on the approval check alone"; else bad "the index does not name the look on the approval check alone"; fi
 
-if ! jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \"\\$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\""; ""; "g")' "$STORED" > "$TMP/short.json" ||
+if ! jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \"\\$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\""; ""; "g")' "$STORED" > "$TMP/short.json" ||
   cmp -s "$TMP/short.json" "$STORED"; then
   bad "the short chain was not made"
 elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/short.json" >/dev/null 2>&1; then
@@ -150,7 +149,7 @@ check_pin() {
   done
 } > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 4 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got

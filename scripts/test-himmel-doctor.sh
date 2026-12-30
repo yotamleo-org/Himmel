@@ -93,6 +93,75 @@ write_mcp_warn() {
     printf '{ "mcpServers": { "obsidian-vault": { "command": "uvx", "args": ["x"] } }, "hooks": {} }\n' > "$1/settings.json"
 }
 
+echo "== C45: daily qmd refresh on this computer =="
+t="$(mktemp -d)" || exit 1
+mkdir -p "$t/home" "$t/claude"
+echo 4242 > "$t/mcp.pid"
+printf '#!/bin/sh\necho "1024 01:00 qmd mcp"\n' > "$t/ps"
+printf '#!/bin/sh\necho enabled\n' > "$t/systemctl"
+printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+chmod +x "$t/ps" "$t/systemctl" "$t/crontab"
+c45_refresh() {
+    HOME="$t/home" CLAUDE_DIR="$t/claude" HIMMEL_DOCTOR_QMD_SYSTEMCTL="$t/systemctl" \
+        HIMMEL_DOCTOR_QMD_PIDFILE="$t/mcp.pid" HIMMEL_DOCTOR_QMD_PS="$t/ps" \
+        HIMMEL_DOCTOR_QMD_INDEX="$t/index.sqlite" QMD_REFRESH_STAMP="$t/refresh-stamp" \
+        QMD_CADENCE_CRONTAB="$t/crontab" bash "$DOC" --only C45 --no-color "$@" 2>&1
+}
+touch -t 202001010000 "$t/index.sqlite"
+touch "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh' && grepq "$out" -F 'bash scripts/luna/qmd-cadence.sh arm'; then
+    pass "C45 warns about the old index and gives the local arm command"
+else fail "C45 old index without a schedule -> $out"; fi
+printf '#!/bin/sh\necho "  # 0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh' && ! grepq "$out" 'OK   C45-qmd-refresh'; then
+    pass "C45 ignores a commented-out refresh job"
+else fail "C45 old index with a commented-out schedule -> $out"; fi
+printf '#!/bin/sh\necho "0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+mkdir -p "$t/project/scripts"
+ln -s "$REPO_ROOT/scripts/lib" "$t/project/scripts/lib"
+out="$(c45_refresh --root "$t/project")"
+if grepq "$out" 'OK   C45-qmd-refresh' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 sees the station schedule before the first refresh runs even with --root"
+else fail "C45 old index with a schedule -> $out"; fi
+printf '#!/bin/sh\nexit 2\n' > "$t/crontab"
+out="$(c45_refresh)"
+if grepq "$out" 'INFO C45-qmd-refresh' && ! grepq "$out" -E '^(WARN|OK|FAIL) +C45-qmd-refresh'; then
+    pass "C45 reports an unreadable schedule without guessing whether it is armed"
+else fail "C45 failed schedule lookup -> $out"; fi
+printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+touch "$t/refresh-stamp"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a recent refresh even when the database did not change"
+else fail "C45 recent refresh -> $out"; fi
+touch -r "$t/index.sqlite" "$t/refresh-stamp"
+touch "$t/index.sqlite"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh index despite an old refresh stamp"
+else fail "C45 fresh index with an old stamp -> $out"; fi
+touch -r "$t/refresh-stamp" "$t/index.sqlite"
+printf 'write\n' > "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh nonempty WAL despite an old index and stamp"
+else fail "C45 fresh WAL with an old index and stamp -> $out"; fi
+touch -t 202101010000 "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 warns when the nonempty WAL is newer than the index but also stale"
+else fail "C45 stale nonempty WAL -> $out"; fi
+mv "$t/refresh-stamp" "$t/stamp-target"
+touch -t 202201010000 "$t/stamp-target"
+ln -s "$t/stamp-target" "$t/refresh-stamp"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 uses the age of the refresh stamp even through a new symlink"
+else fail "C45 symlink to a stale stamp -> $out"; fi
+rm -rf "$t"
+
 echo "== --file-issue with gh stub -> creates with resolved repo =="
 t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" create
 out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"

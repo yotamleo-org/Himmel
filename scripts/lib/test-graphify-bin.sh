@@ -1953,11 +1953,11 @@ unrelated_fixture="$tmpdir/price-unrelated-fields"
 write_unrelated_fields_fixture "$unrelated_fixture"
 out=$(bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_price_hooks "$1"; echo "RC=$?"' _ "$unrelated_fixture" 2>&1)
 assert "unrelated fields: rc 0" grep -q '^RC=0$' <<<"$out"
-assert "unrelated fields: settings reported repriced (the priced entry gets appended)" price_verdict "$out" "repriced" ".claude/settings.json"
+assert "unrelated fields: a list without the graphify hook gets none" price_verdict "$out" "already priced" ".claude/settings.json"
 assert "unrelated fields: the unrelated hook's command survives verbatim" grep -qF "unrelated-safety-net.sh" "$unrelated_fixture/.claude/settings.json"
 assert "unrelated fields: the unrelated hook's own entry+description survive untouched" grep -qF "graphify hook-guard style safety net" "$unrelated_fixture/.claude/settings.json"
 check_unrelated="$(node "$price_checker" "$unrelated_fixture")"
-assert "unrelated fields: total is unrelated(1) + priced(1) = 2" test "$(price_field "$check_unrelated" CLAUDE_TOTAL)" = "2"
+assert "unrelated fields: total is unrelated(1)" test "$(price_field "$check_unrelated" CLAUDE_TOTAL)" = "1"
 
 echo "[test-graphify-bin] graphify_price_hooks: Finding B regression guard — command-field matching still detects all three positive shapes plus survives the freshness advisory (follow-up)"
 write_guard_shapes_fixture() {
@@ -2034,8 +2034,8 @@ EOF
     assert "finding1 $slug: the survivor is exactly the standard priced entry" \
       test "$(price_field "$check" CLAUDE_GUARD_COMMAND)" = "$expected_priced_command"
   else
-    assert "finding1 $slug: NOT recognized as a guard -- original entry survives alongside the appended priced entry" \
-      test "$(price_field "$check" CLAUDE_TOTAL)" = "2"
+    assert "finding1 $slug: NOT recognized as a guard -- the original entry stays the only one" \
+      test "$(price_field "$check" CLAUDE_TOTAL)" = "1"
   fi
 }
 
@@ -2080,7 +2080,7 @@ if ln -s "$f2_probe_dir" "$f2_probe_dir/probe-link" 2>/dev/null && [ -L "$f2_pro
       {
         "matcher": ".*",
         "hooks": [
-          { "type": "command", "command": ".claude/hooks/auto-arm-on-cap.sh" }
+          { "type": "command", "command": "graphify hook-guard search" }
         ]
       }
     ]
@@ -2121,7 +2121,7 @@ if [ "$_mode_platform_ok" = 1 ]; then
       {
         "matcher": ".*",
         "hooks": [
-          { "type": "command", "command": ".claude/hooks/auto-arm-on-cap.sh" }
+          { "type": "command", "command": "graphify hook-guard search" }
         ]
       }
     ]
