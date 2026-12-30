@@ -3689,9 +3689,10 @@ one_answer() {
     echo planted-finding >"$CASE/payload/.ignorelist" && : >"$CASE/payload/.gitleaksignore"
     payload -- true
     refused_early "a file beside an ignore list"
-    for why in same other extra; do
+    for why in same other copied extra; do
         payload_case "answer-pack-$why"
         base=$(git -C "$WT" rev-parse HEAD)
+        [ "$why" != copied ] || { mkdir "$WT/new" && cp "$WT/a.txt" "$WT/new/copy.txt" && git -C "$WT" add new; } || exit 1
         seq 2000 >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam numbers || exit 1
         tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
         commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
@@ -3701,10 +3702,14 @@ one_answer() {
         list=$(git -C "$WT" rev-list --objects "$commit" "^$base")
         [ "$why" != extra ] || list+=$'\n'$(echo extra | git -C "$WT" hash-object -w --stdin)
         packed=(-c pack.compression=9); [ "$why" = same ] || packed=(-c pack.compression=0)
-        git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
+        if [ "$why" = copied ]; then
+            printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" -c pack.useSparse=true pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+        else
+            git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
+        fi
         (cd "$WT" && payload -- true && exit "$rc")
         rc=$?
-        if [ "$why" = extra ]; then refused_early "a pack with one object more"; else check "one answer: a pack in $why bytes runs" rc_is 0; fi
+        if [ "$why" = extra ]; then refused_early "a pack with one object more"; else check "one answer: a pack ($why) runs" rc_is 0; fi
     done
     for why in error missing skipped unread; do
         new_case "answer-$why"
