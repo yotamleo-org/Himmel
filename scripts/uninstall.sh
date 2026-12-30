@@ -586,11 +586,11 @@ index_path_dirs() {
     case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
     case "$part" in
       ""|.) continue ;;
-      ..) cur=$(dirname -- "$cur"); continue ;;
+      ..) printf '%s\n' "$cur"; cur=$(dirname -- "$cur"); continue ;;
     esac
     to="${cur%/}/$part"
     if [ -L "$to" ]; then
-      printf '%s\n' "$cur"
+      printf '%s\n' "$cur" "$to"
       [ "$hops" -lt 40 ] || return 2
       hops=$((hops + 1))
       to=$(readlink -n -- "$to" && printf x) || return 2
@@ -602,10 +602,31 @@ index_path_dirs() {
       [ -x "$to" ] || return 2
       cur="$to"
     else
+      [ -n "$rest" ] || printf '%s\n' "$to"
       break
     fi
   done
   printf '%s\n' "$cur"
+}
+
+index_start_paths() {
+  local d f out="" rc=0
+  for f in "${HOME:-}/.cache/qmd"/*.sqlite ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME/qmd"/*.sqlite}; do
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    out=$(index_path_dirs "$f") || rc=2
+    printf '%s\n' "$out"
+  done
+  d=$(pwd -P) || return 2
+  while :; do
+    f="${d%/}/.qmd/index.sqlite"
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      out=$(index_path_dirs "$f") || rc=2
+      printf '%s\n' "$out"
+    fi
+    [ "$d" != / ] || break
+    d=$(dirname -- "$d")
+  done
+  return "$rc"
 }
 
 dir_holds() {
@@ -620,13 +641,20 @@ dir_holds() {
 
 _INDEX_START=""
 _INDEX_LOST=1
+_INDEX_BY_ENV=""
 index_path_inside() {
-  local dir="$1" d dirs="" rc="$_INDEX_LOST"
+  local dir="$1" d dirs="" job="" rc="$_INDEX_LOST" by=INDEX_PATH
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
+  [ -z "${QMD_INDEX_PATH:-}" ] || job=$(index_path_dirs "$QMD_INDEX_PATH") || rc=2
   while IFS= read -r d; do
-    [ -z "$d" ] || ! dir_holds "$dir" "$d" || return 0
+    [ -n "$d" ] || continue
+    case "$d" in =*) by="${d#=}"; continue ;; esac
+    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then _INDEX_BY_ENV=$by; return 0; fi
   done <<EOD || rc=2
 $dirs
+=QMD_INDEX_PATH
+$job
+=
 $_INDEX_START
 EOD
   return "$rc"
@@ -637,7 +665,11 @@ keep_for_index() {
   local rc=0
   index_path_inside "$1" || rc=$?
   case "$rc" in
-    0) echo "  kept: $1 (INDEX_PATH leads into it, and your search index is never deleted)" ;;
+    0) if [ -n "$_INDEX_BY_ENV" ]; then
+         echo "  kept: $1 ($_INDEX_BY_ENV leads into it, and your search index is never deleted)"
+       else
+         echo "  kept: $1 (your search index is reached through it, and is never deleted)"
+       fi ;;
     1) return 1 ;;
     *) echo "  kept: $1 (could not be searched for an index: INDEX_PATH cannot be followed)" ;;
   esac
@@ -892,6 +924,9 @@ restore_hook_backups() {
           continue
           ;;
       esac
+    fi
+    if keep_for_index "$backup" || keep_for_index "$target"; then
+      continue
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "  DRY: would restore: $target (from $hook.himmel-backup)"
@@ -1177,7 +1212,7 @@ if [ "$DRY_RUN" -eq 0 ] && ! real_home_check; then
   exit 3
 fi
 
-[ -z "${INDEX_PATH:-}" ] || _INDEX_START=$(index_path_dirs "$INDEX_PATH") || { _INDEX_START=""; _INDEX_LOST=2; }
+_INDEX_START=$(index_start_paths) || _INDEX_LOST=2
 
 LEDGER_OK=0
 _LEDGER_PROTECTED=""
@@ -1870,7 +1905,9 @@ else
       fail_step "[2/8] telegram pairing + bridge state: refused a suspicious path ('$_dir')"
       continue
     fi
-    if [ -L "$_dir" ]; then
+    if [ -L "$_dir" ] && keep_for_index "$_dir"; then
+      :
+    elif [ -L "$_dir" ]; then
       if guarded run rm -f -- "$_dir"; then
         if [ "$DRY_RUN" -eq 0 ]; then
           echo "  removed symlink (link only): $_dir"
@@ -2071,7 +2108,9 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
     fail_step "[3/8] scheduled jobs: refused a suspicious path ('$_cad_dir')"
     continue
   fi
-  if [ -L "$_cad_dir" ]; then
+  if [ -L "$_cad_dir" ] && keep_for_index "$_cad_dir"; then
+    :
+  elif [ -L "$_cad_dir" ]; then
     if guarded run rm -f -- "$_cad_dir"; then
       [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $_cad_dir"
     else
@@ -2985,6 +3024,8 @@ elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
 elif [ ! -e "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ]; then
   echo "  absent, skipping: $HIMMEL_CACHE_DIR"
+elif keep_for_index "$HIMMEL_CACHE_DIR"; then
+  :
 elif [ -L "$HIMMEL_CACHE_DIR" ]; then
   if guarded run rm -f -- "$HIMMEL_CACHE_DIR"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $HIMMEL_CACHE_DIR"
@@ -2992,8 +3033,6 @@ elif [ -L "$HIMMEL_CACHE_DIR" ]; then
     echo "  ERROR: failed to remove $HIMMEL_CACHE_DIR — residue remains; remove it manually." >&2
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
-elif keep_for_index "$HIMMEL_CACHE_DIR"; then
-  :
 else
   for _cache_file in install-profile.json state.json \
     himmel-update-check-last himmel-update-check-first himmel-latest-release himmel-latest-release.fail; do
@@ -3022,6 +3061,8 @@ elif suspicious_rm_path "$(dirname -- "$OBSERVABILITY_REGISTRY")"; then
   fail_step "[8/8] observability registry: refused a suspicious HIMMEL_OBSERVABILITY_CONFIG ('$OBSERVABILITY_REGISTRY')"
 elif [ ! -e "$OBSERVABILITY_REGISTRY" ] && [ ! -L "$OBSERVABILITY_REGISTRY" ]; then
   echo "  absent, skipping: $OBSERVABILITY_REGISTRY"
+elif keep_for_index "$OBSERVABILITY_REGISTRY"; then
+  :
 else
   if guarded run rm -f -- "$OBSERVABILITY_REGISTRY"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $OBSERVABILITY_REGISTRY"
@@ -3117,6 +3158,7 @@ remove_qmd_boot_unit() {
   fi
 }
 remove_qmd_boot_unit
+_cab="$(strip_trailing_slash "$(m_path "$_ix_ca_backups")")"
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then
@@ -3128,14 +3170,24 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
     fail_step "[8/8] config file ${M_ID[$_ix]}: refused a suspicious path ('$_cf')"
   elif [ ! -e "$_cf" ] && [ ! -L "$_cf" ]; then
     echo "  absent, skipping: $_cf"
+  elif keep_for_index "$_cf"; then
+    :
   else
     _ca_id=""
-    [ "$DRY_RUN" -eq 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
+    _ca_rc=0
+    _ca_live="$_cab"
+    [ -z "${HIMMEL_CONFIG_AUDIT_DIR:-}" ] || _ca_live="$HIMMEL_CONFIG_AUDIT_DIR/backups"
+    index_path_inside "$_ca_live" || _ca_rc=$?
+    [ "$DRY_RUN" -eq 1 ] || [ "$_ca_rc" -ne 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
     if guarded run rm -f -- "$_cf"; then
       if [ "$DRY_RUN" -eq 0 ]; then
         echo "  removed: $_cf"
-        bash "$SCRIPT_DIR/lib/config-audit.sh" post "$_ca_id" "$_cf" remove --script uninstall.sh --pid "$$" 2>/dev/null \
-          || echo "  WARN: no config audit row for $_cf" >&2
+        if [ "$_ca_rc" -ne 1 ]; then
+          echo "  no config audit row for $_cf: your search index is reached through the audit backups"
+        else
+          bash "$SCRIPT_DIR/lib/config-audit.sh" post "$_ca_id" "$_cf" remove --script uninstall.sh --pid "$$" 2>/dev/null \
+            || echo "  WARN: no config audit row for $_cf" >&2
+        fi
       fi
     else
       echo "  ERROR: failed to remove $_cf — residue remains; remove it manually." >&2
@@ -3143,7 +3195,6 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
     fi
   fi
 done
-_cab="$(strip_trailing_slash "$(m_path "$_ix_ca_backups")")"
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] config audit backups: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_ca_backups"; then
@@ -3166,6 +3217,7 @@ echo ""
 remove_if_empty() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ "$1" != "$HOME" ] || return 0
   [ -z "$(ls -A -- "$1" 2>/dev/null)" ] || return 0
+  ! keep_for_index "$1" || return 0
   if guarded run rmdir -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed (empty): $1"
   else
@@ -3175,6 +3227,7 @@ remove_if_empty() {
 
 remove_own_file() {
   [ -f "$1" ] || [ -L "$1" ] || return 0
+  ! keep_for_index "$1" || return 0
   if guarded run rm -f -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed: $1"
   else
@@ -3610,6 +3663,10 @@ qmd_unwire_global_symlink() {
         return 0 ;;
     esac
   fi
+  if keep_for_index "$path"; then
+    prov_read_outcome kept "$u" "index-path"
+    return 0
+  fi
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
@@ -3816,10 +3873,10 @@ EOF
                 _prov_retained_dir="$_prov_base_dir/retained-$(date -u +%Y%m%dT%H%M%SZ)-$_prov_retained_suffix"
               done
               if [ "$_prov_retain_ok" -eq 1 ]; then
-                if [ -d "$_prov_backups_dir" ] || [ -L "$_prov_backups_dir" ]; then
+                if { [ -d "$_prov_backups_dir" ] || [ -L "$_prov_backups_dir" ]; } && ! keep_for_index "$_prov_backups_dir"; then
                   guarded run mv -- "$_prov_backups_dir" "$_prov_retained_dir/provenance-backups" || _prov_retain_ok=0
                 fi
-                if [ "$_prov_retain_ok" -eq 1 ] && [ -f "$_prov_ledger_file" ]; then
+                if [ "$_prov_retain_ok" -eq 1 ] && [ -f "$_prov_ledger_file" ] && ! keep_for_index "$_prov_ledger_file"; then
                   guarded run mv -- "$_prov_ledger_file" "$_prov_retained_dir/provenance.jsonl" || _prov_retain_ok=0
                 fi
                 if [ "$_prov_retain_ok" -eq 1 ]; then
@@ -3831,21 +3888,21 @@ EOF
               fi
             fi
           else
-            if [ -L "$_prov_backups_dir" ]; then
-              guarded run rm -f -- "$_prov_backups_dir"
-            elif keep_for_index "$_prov_backups_dir"; then
+            if keep_for_index "$_prov_backups_dir"; then
               :
+            elif [ -L "$_prov_backups_dir" ]; then
+              guarded run rm -f -- "$_prov_backups_dir"
             else
               guarded run rm -rf -- "$_prov_backups_dir"
             fi
-            guarded run rm -f -- "$_prov_ledger_file"
+            keep_for_index "$_prov_ledger_file" || guarded run rm -f -- "$_prov_ledger_file"
           fi
         fi
       fi
     elif [ "$KEEP_BACKUPS" -ne 1 ]; then
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY: would prune provenance-backups/"
-      else
+      elif ! keep_for_index "$(prov_dir)/provenance-backups"; then
         prov_read_prune_backups
       fi
     fi
