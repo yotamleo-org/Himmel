@@ -1144,8 +1144,6 @@ instabox_scan_tree() {
     (umask 077 && mkdir -p "$scans") && with_lock "$scans/$head.lock" instabox_scan_once "$scans" "${args[@]}"
 }
 
-# A mark names a commit whose files were all clean under one key: rules, program and arguments. Only the files that
-# differ from the newest such commit are scanned; without one, or when anything is unclear, every file is.
 instabox_scan_once() (
     local scans="$1" key mark base="" file from=(-a) want list
     shift
@@ -1171,7 +1169,6 @@ instabox_scan_once() (
     fi
     as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false checkout-index -f "${from[@]}" <"$SCRATCH/differ" || return 1
     want=$(tr -cd '\0' <"$SCRATCH/differ" | wc -c)
-    # Two names that one file system holds as one file, or a submodule: not every name was read, so this commit gets no mark.
     [ "$(find "$SCRATCH/tree" -type f -print0 | tr -cd '\0' | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
     cd "$SCRATCH/tree" && gitleaks "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
