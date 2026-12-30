@@ -77,6 +77,7 @@ async function start() {
 }
 
 if (phase === "full") fill();
+if (phase === "mask") appendFileSync(join(bucket, "owed.jsonl"), JSON.stringify({ op: "add", id: "o2", kind: "step", actor: "operator", action: "next-step", next_action: "Read it", capability: "your-decision", due: "2030-01-02", key: "MADE-3", text: 'Read "/opt/made-up/Salary Letter" first' }) + "\n");
 if (phase === "broken") appendFileSync(join(bucket, "owed.jsonl"), "{ half a line\n");
 const s = await start();
 try {
@@ -105,6 +106,9 @@ try {
     row("owed: the ledger reads as fine", m.owed.state === "ok", m.owed);
     const bare = await s.get("/api/status", null);
     row("token: the data is refused without it", bare.status === 401, bare.status);
+  } else if (phase === "mask") {
+    const text = m.asks.find((a: any) => a.key === "MADE-3")?.text;
+    row("path with a space: a quoted path is hidden whole", text === 'Read "(file)" first' && !page.text.includes("Letter"), text);
   } else {
     row("broken state file: the error is named", same([m.sources.owed.state, m.sources.owed.reason, m.owed.state], ["error", "1 line of the owed ledger cannot be read", "failed"]), [m.sources.owed, m.owed]);
   }
@@ -129,6 +133,7 @@ rc=0
 check empty || rc=1
 merged || { echo "  FAIL  setup: no merged commit"; exit 1; }
 check full || rc=1
+check mask || rc=1
 check broken || rc=1
 muh_fenced && echo "  PASS  the real home is untouched" || { echo "  FAIL  the real home is untouched"; rc=1; }
 exit "$rc"
