@@ -183,10 +183,23 @@ of the uninstaller in `~/.himmel/`.
 [What changes on your machine](setup/footprint.md) lists every path and what
 uninstall does with it.
 
-A starter install does not set up qmd search. Add it later, from your project,
-with `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd`.
-It needs `bun` and downloads about 3 GB into your home folder
-([paths](setup/footprint.md#only-with-qmd-search)).
+The starter install also sets up qmd, the local search tool, with small
+models that run on your machine. It asks nothing; add `--without-search` to
+the install command (or set `"qmd": false` in an answers file) to leave it
+out. It is
+the longest part of this step and downloads about 3 GB: a ~1 GB clone of the
+qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of search models in
+`~/.cache/qmd`. If you do not have `bun`, the install first puts the pinned
+release in `~/.bun` (no sudo) and links it as `~/.local/bin/bun`. The search is
+not limited to this project: the download and a `himmel` search collection in
+`~/.config/qmd` live in your home folder, and the qmd search server on port
+8181 serves every project on the machine. The server keeps running after the
+install finishes.
+[What changes on your machine](setup/footprint.md#local-search-and-bun)
+lists each path and how to remove it. To change the search models, run
+`bash <himmel>/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote`; `remote`
+sends your notes and searches off the machine. `himmelctl status` shows `qmd-binary`,
+`qmd-himmel-collection` and `qmd-daemon` for this project.
 
 You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
 `.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your

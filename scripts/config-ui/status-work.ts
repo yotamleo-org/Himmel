@@ -46,6 +46,7 @@ export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s:
 export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string) => string, now: number, links: Links = { busy: new Set(), prs: null }): Work | null {
   const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
   if (!rows.some((r) => r.type === "list" || r.type === "work")) return null;
+  const failed = Object.fromEntries(rows.filter((r) => r.type === "list" && text(r.body.failed)).map((r) => [text(r.body.text), text(r.body.failed)]));
   const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const onRows = new Set<number>();
@@ -69,6 +70,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   return {
     ...(audit ? { audit } : {}),
     ...(Object.keys(prState).length ? { prState } : {}),
+    ...(Object.keys(failed).length ? { failed } : {}),
     lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
     total: dropped.length + unstarted.length + running.length + waiting.length, offRows: links.prs && links.prs.filter((p) => !onRows.has(p.number)).map((p) => p.number),
     dropped, unstarted, running, waiting, faster, merged,

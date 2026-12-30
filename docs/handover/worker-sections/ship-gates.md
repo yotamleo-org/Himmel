@@ -49,7 +49,7 @@
    pr=<number> head=<sha>` for that confirmed park, not a claim that the PR merged.
 4. After the PR opens and after each later push, run
    `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` and fix
-   any coverage issues it reports.
+   what it reports.
 5. Confirm `/pr-check` cleared for this head. As final CI starts, send
    `JUDGE-REQUEST <pr> <head>` per the [lane instructions](judge-request.md)
    if the PR changes a path in the default branch’s `scripts/ci/ci-trust-paths.txt`
