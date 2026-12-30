@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"himmel/core/internal/chain"
@@ -48,6 +49,8 @@ const grantCheck = "approval-grant-check.sh"
 // RunEntry runs the checks of an entry's index in order. All are compared
 // before the first one starts, so none runs from a damaged chain; runCheck
 // looks again from the record's kept reading.
+var Running atomic.Pointer[string]
+
 func RunEntry(o Options, payload []byte) (Entry, error) {
 	if o.Start.IsZero() {
 		o.Start = time.Now()
@@ -99,6 +102,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			e.Ran = append(e.Ran, Ran{Name: m.base, Left: true})
 			continue
 		}
+		Running.Store(&m.base)
 		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
 			e.Ran = append(e.Ran, Ran{Name: m.base, Fault: err != nil})

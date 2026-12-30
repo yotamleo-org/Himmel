@@ -144,12 +144,13 @@ live_line() {
 }
 
 log_fault() {
-    local dir="${HOME:-}/.himmel/log" log session='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
+    local dir="${HOME:-}/.himmel/log" log session='' port='' why='' more='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
     log="$dir/fallback.log"
     [[ $(cat <&3) =~ $pattern ]] && session=${BASH_REMATCH[1]}
     mkdir -p "$dir" || return 0
     case "$1" in pin|pin-changed|list-behind) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
-    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
+    [ ! -f "$work/report.why" ] || { { IFS= read -r port; IFS= read -r why; } < "$work/report.why"; more=" port=$port why=$why"; }
+    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" "$more" >> "$log"
 }
 
 [ -e "$bin" ] || today_runs
