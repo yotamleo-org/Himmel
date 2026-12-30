@@ -63,6 +63,7 @@ test("Fleet lists a resumed worktree-less session and its child from the provide
   const h = host((w) => {
     w.logs = {};
     w.procs.find((p) => p.pid === 400)!.argv = ["claude", "--resume=sess-chief-1"];
+    w.procs.find((p) => p.pid === 401)!.argv = ["tool", "--resume", "unrelated"];
   });
   const db = new Database(h.db);
   db.query("UPDATE orchestration_v2_projection_provider_threads SET payload_json=? WHERE thread_id=?")

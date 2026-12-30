@@ -837,21 +837,21 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
       if (hits.length === 1) thread = hits[0].id;
     }
     if (!thread && bare.length) {
-      let sid = "";
       for (const cur of chain) {
-        sid = sessionIdOf(await argvOf(cur));
-        if (sid) break;
-      }
-      const owner = sessionOwners.get(sid);
-      if (owner !== undefined) {
-        if (owner && bareIds.has(owner)) thread = owner;
-      } else if (sid) {
+        const sid = sessionIdOf(await argvOf(cur));
+        if (!sid) continue;
+        const owner = sessionOwners.get(sid);
+        if (owner !== undefined) {
+          if (owner && bareIds.has(owner)) thread = owner;
+          break;
+        }
         let lookup = sessionLookups.get(sid);
         if (!lookup) {
           lookup = sessionThread(deps, sid, bare);
           sessionLookups.set(sid, lookup);
         }
         thread = await lookup;
+        if (thread) break;
       }
     }
     own.set(pid, thread);

@@ -251,11 +251,10 @@ function zoomHead(grid, stage, cols, tickets, ui, go) {
   }
 }
 
-function deskMessages(model) {
+export function deskMessages(model, now = Date.parse(model.generatedAt)) {
   const desks = (model.desks ?? []).filter((d) => d.queue?.count !== 0);
   if (!desks.length) return [];
   const list = make("ul", "w21-desks");
-  const now = Date.parse(model.generatedAt);
   for (const { title, queue } of desks) {
     const age = queue?.oldest == null ? null : Math.max(0, now - queue.oldest);
     const warn = queue?.count > 20 || age > 30 * 60_000;
