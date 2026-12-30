@@ -491,7 +491,6 @@ github_runs() {
 }
 away_jobs() {
     local suite reason
-    local key_suites="scripts/statusline/test-usage-fetch-scheduled.sh"
     awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" || return 1
     while IFS=$'\t' read -r suite reason; do
         if grep -Fxq -- "$suite" "$tmp/local" && ! grep -Fxq -- "$suite" "$tmp/passed" && github_runs "$suite"; then
@@ -504,7 +503,7 @@ away_jobs() {
         !($0 in seen) {print (/\.sh$/ && !($0 in listed) ? "shell" : "js") "\t" $0; seen[$0]}' \
         "$tmp/listed" "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs-all" || return 1
     git show "$tip:scripts/ci/suite-reasons.tsv" > "$tmp/head-reasons" 2>/dev/null || : > "$tmp/head-reasons"
-    awk -F '\t' -v OFS='\t' -v may="$key_suites" 'BEGIN {n = split(may, name, " "); for (i = 1; i <= n; i++) allowed[name[i]]} FILENAME!=ARGV[3] {if ($1=="key") asked[$2]; else if ($1=="skip" && FILENAME==ARGV[1]) skipped[$2]; next}
+    awk -F '\t' -v OFS='\t' 'FILENAME!=ARGV[3] {if ($1=="key") asked[$2]; else if (FILENAME==ARGV[1]) {if ($1=="skip") skipped[$2]; else if ($1=="key-may") allowed[$2]} next}
             $2 ~ /\.sh$/ && $2 in asked && $2 in skipped && $2 in allowed {$1="key"} {print}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/head-reasons" "$tmp/jobs-all" > "$tmp/jobs" || return 1
     if [ "$fast_place" = wanted ]; then
         if [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&

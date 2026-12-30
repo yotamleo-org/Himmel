@@ -934,19 +934,18 @@ ox_case_google_down() {
     done
 }
 gx_key_listed() {
-    gx_own && swap "$oxa/scripts/cr/pr-check-prepublish.sh" 'key_suites="scripts/statusline/test-usage-fetch-scheduled.sh"' 'key_suites="scripts/t/test-daily.sh"' && gx_publish "$CASE_NAME"
+    gx_own && printf 'key-may\tscripts/t/test-daily.sh\tmade up\n' >> "$oxa/scripts/ci/suite-reasons.tsv" && gx_publish "$CASE_NAME"
 }
 ox_case_key_suite_unlisted() {
     gx google
     gx_plan ok daily
-    ox_write scripts/ci/suite-reasons.tsv $'key\tscripts/t/test-daily.sh\tmade up'
+    ox_write scripts/ci/suite-reasons.tsv $'key\tscripts/t/test-daily.sh\tmade up\nkey-may\tscripts/t/test-daily.sh\tmade up'
     ox_check 0
     gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-daily.sh' 'skip documented-commands no-docs-skills-hooks'
 }
 ox_case_key_suite_row_removed() {
     gx google
-    gx_own && swap "$oxa/scripts/cr/pr-check-prepublish.sh" 'key_suites="scripts/statusline/test-usage-fetch-scheduled.sh"' 'key_suites="scripts/t/test-daily.sh"' &&
-        printf 'key\tscripts/t/test-daily.sh\tmade up\n' >> "$oxa/scripts/ci/suite-reasons.tsv" && gx_publish "$CASE_NAME"
+    gx_own && printf 'key\tscripts/t/test-daily.sh\tmade up\nkey-may\tscripts/t/test-daily.sh\tmade up\n' >> "$oxa/scripts/ci/suite-reasons.tsv" && gx_publish "$CASE_NAME"
     gx_plan ok daily
     ox_check 0
     gx_ran 'google scripts/t/test-ok.sh' 'instabox scripts/t/test-daily.sh' 'skip documented-commands no-docs-skills-hooks'
