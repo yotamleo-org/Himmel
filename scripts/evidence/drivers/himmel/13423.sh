@@ -27,8 +27,7 @@ for n in 3 4 5 6 7; do
     case "$rows" in *"[bash32] line $n:"*) echo "lint flags form on line $n" ;; *) fail "the lint passes the form on line $n" ;; esac
 done
 
-host=example.org
-key=$(GH_REPO="git@$host:group/project.git" _ts_repo_key) || fail "cannot read repository address"
+key=$(GH_REPO=example.org:group/project.git _ts_repo_key) || fail "cannot read repository address"
 [ "$key" = 'example.org@group@project' ] || fail "wrong repository key"
 echo "The ticket reader recognized the repository."
 
