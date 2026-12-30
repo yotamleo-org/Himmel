@@ -800,9 +800,9 @@ _prov_read_owned_projects() {
         reduce (inputs | fromjson? | objects
                 | select(.op == "register" and .kind == "plugin" and .unit == $u
                          and .cli_scope == $s and (.project_path // "") != "")) as $r
-            ({}; if has($r.project_path) then . else .[$r.project_path] = ($r.preexisted | tostring) end)
+            ({}; .[$r.project_path] = (.[$r.project_path] == true or ($r.preexisted | tostring) != "true"))
         | if length == 0 then "plugin\t\($u)\t\($s)"
-          else to_entries[] | select(.value != "true") | "plugin\t\($u)\t\($s)\t\(.key)" end
+          else to_entries[] | select(.value) | "plugin\t\($u)\t\($s)\t\(.key)" end
     ' "$(prov_ledger_path)"
 }
 
