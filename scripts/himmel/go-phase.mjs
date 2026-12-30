@@ -15,12 +15,15 @@ const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
 const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;
 export const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
-const WRAPPER = 'command -p sh -c \'exec bash -p "$0" "$@"\' "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
+const FIRST_WRAPPER = 'command -p sh -c \'exec bash -p "$0" "$@"\' "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
+const WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
 
 export const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
 export const CHAINS = {'PreToolUse Bash': 'shell-chain' };
-const WRAPPED = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ ([\w.-]+) (\d+) '([\s\S]*)'(?: \|\| exit 2)?$/;
-export const REFUSE_UNKNOWN_END = ' || exit 2';
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wrapped = () => new RegExp(`^(?:${literal(ENTRY_VERDICT)})?(?:${literal(WRAPPER)}|${literal(FIRST_WRAPPER)}) \\w+ ([\\w.-]+) (\\d+) '([\\s\\S]*)'(?:${literal(REFUSE_UNKNOWN_END)}| \\|\\| exit 2)?$`);
+export const ENTRY_VERDICT = 'HIMMEL_ENTRY_VERDICT=1 ';
+export const REFUSE_UNKNOWN_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 
 const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);
@@ -46,7 +49,7 @@ export function declaredSeconds(event, name, limit) {
 export function unwrap(text) {
   return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, declared) => {
     const command = JSON.parse(s);
-    const m = (command.startsWith(MISSING_WRAPPER) ? command.slice(MISSING_WRAPPER.length) : command).match(WRAPPED);
+    const m = (command.startsWith(MISSING_WRAPPER) ? command.slice(MISSING_WRAPPER.length) : command).match(wrapped());
     if (!m) return all;
     const [, name, limit, body] = m;
     return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') ? limit : declared) : '');
@@ -54,8 +57,8 @@ export function unwrap(text) {
 }
 
 export function wrap(event, name, timeout, today) {
-  const call = `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
-  return BEFORE_CALL.has(event) ? `${MISSING_WRAPPER}${call}${REFUSE_UNKNOWN_END}` : call;
+  const call = `${BEFORE_CALL.has(event) ? WRAPPER : FIRST_WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
+  return BEFORE_CALL.has(event) ? `${MISSING_WRAPPER}${ENTRY_VERDICT}${call}${REFUSE_UNKNOWN_END}` : call;
 }
 
 export function parseList(text) {

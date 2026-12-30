@@ -39,6 +39,8 @@ export async function checkWritePath(root: string, segments: readonly string[], 
   }
 }
 
+export const foldName = (name: string): string => name.normalize("NFC").toLowerCase();
+
 export async function findCaseVariant(root: string, segments: readonly string[]): Promise<string | null> {
   let dir = root;
   for (let i = 0; i < segments.length; i++) {
@@ -51,7 +53,7 @@ export async function findCaseVariant(root: string, segments: readonly string[])
     }
     const wanted = segments[i] as string;
     if (!names.includes(wanted)) {
-      const other = names.find((n) => n.toLowerCase() === wanted.toLowerCase());
+      const other = names.find((n) => foldName(n) === foldName(wanted));
       return other === undefined ? null : [...segments.slice(0, i), other].join("/");
     }
     dir = join(dir, wanted);

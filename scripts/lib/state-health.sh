@@ -37,7 +37,7 @@ state_health_eval() {
     # shellcheck disable=SC2034
     while IFS=$'\t' read -r id class cadence max art hid wcmd heal owner; do
         case "$id" in ''|'#'*) continue ;; esac
-        case "$hid" in ''|*[!a-z0-9_]*) return 2 ;; esac
+        case "$hid" in ''|*[!abcdefghijklmnopqrstuvwxyz0123456789_]*) return 2 ;; esac
     done <<EOF
 $rows
 EOF

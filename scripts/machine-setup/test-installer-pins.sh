@@ -24,6 +24,7 @@ FIXTURE_NODE_BIN='6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a
 FIXTURE_CLAUDE_MANIFEST_LINUX_X64='b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5'
 FIXTURE_NVM_INSTALL='0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80  install.sh'
 FIXTURE_NVM_TAG_COMMIT='2c3c81460220c3164d991cfcd68f130dc85e25e2'
+FIXTURE_GH_CHECKSUMS='09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  gh_2.108.0_linux_amd64.tar.gz'
 FIXTURE_CERTIFI_WHEEL='7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f'
 FIXTURE_CERTIFI_SDIST='af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e'
 FIXTURE_TLA2TOOLS='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar'
@@ -56,7 +57,9 @@ if [ -f "$pins" ]; then
   check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"
   check "bun sha256 (1.5.0)"   test "$(bun_sha256 1.5.0 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
-  check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
+  check "gh linux-amd64 sha256 (2.108.0)" test "${GH_LINUX_AMD64_SHA256:-}  gh_${GH_VERSION:-}_linux_amd64.tar.gz" = "$FIXTURE_GH_CHECKSUMS"
+  check "ubuntu.sh installs gh from its pin" grep -q 'GH_LINUX_AMD64_SHA256' "$ubuntu"
+  check "node tarball sha256" test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
   check "node binary sha256"   test "${NODE_BIN_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64/bin/node" = "$FIXTURE_NODE_BIN"
   check "claude linux-x64 sha256" test "${CLAUDE_LINUX_X64_SHA256:-}" = "$FIXTURE_CLAUDE_MANIFEST_LINUX_X64"
   check "nvm install.sh sha256" test "${NVM_INSTALL_SHA256:-}  install.sh" = "$FIXTURE_NVM_INSTALL"

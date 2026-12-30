@@ -213,6 +213,30 @@ class TestConstruction(unittest.TestCase):
                     vmsdk.VM("ubuntu_new")
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
 
+    def _config_vm(self, name, registry):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        cfg = Path(tmp) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"registry": registry}}))
+        env = {"HIMMEL_VM_MODE_CONFIG": str(cfg), "ubuntu_vm_user": "osboxes",
+               "ubuntu_vm_pass": "pw", "other_pass": "pw2"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+                return vmsdk.VM(name)
+
+    def test_config_registry_entry_with_only_validated_fields_constructs(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2240, "himmel", "pw"))
+
+    def test_config_registry_override_of_shipped_entry_keeps_its_credentials(self):
+        vm = self._config_vm("ubuntu_new", {"ubuntu_new": {"os": "ubuntu", "ssh_port": 2250}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2250, "himmel", "pw"))
+
+    def test_config_registry_own_user_env_is_not_shadowed_by_inherited_user(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240,
+                                                 "user_env": "ubuntu_vm_user", "pass_env": "other_pass"}})
+        self.assertEqual((vm.user, vm.password), ("osboxes", "pw2"))
+
     def test_vm_entry_back_compat_unchanged(self):
         import tempfile
         tmp = tempfile.mkdtemp()
