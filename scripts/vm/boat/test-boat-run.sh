@@ -195,12 +195,25 @@ check "ledger-identity: every case holds" rc_is 0
 check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
 
 echo "== own limits and price, without namespaces =="
+fixture_path="$PATH"
+if [[ $OSTYPE == darwin* ]]; then
+    mkdir -p "$WORK/bin" || exit 1
+    cat >"$WORK/bin/date" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = -d ] && [ "$3" = +%s ]; then
+    exec /bin/date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$2" +%s
+fi
+exec /bin/date "$@"
+SH
+    chmod +x "$WORK/bin/date" || exit 1
+    fixture_path="$WORK/bin:$PATH:$REPO_ROOT/scripts/lib/flock-fallback"
+fi
 ol="$WORK/own"
 mkdir -p "$ol/state/runs" "$ol/gates"
 : >"$ol/state/starts.jsonl"
 echo '{"gate":"oc3","decision":"yes","account_id":"acct_1","plan":"paid20","plan_key":"plan_mid","date":"2026-12-19T09:00:00Z","recorded_by":"operator"}' >"$ol/gates/oc3.json"
 own() {
-    env BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+    env PATH="$fixture_path" BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
         bash -c '. "$0/boat-gates.sh" && . "$0/boat-ledger.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
     rc=$?
 }
@@ -217,6 +230,12 @@ own boat_minute_cap paid100 '{"share":0.25,"minute_share":1}' '{"starts":{"minut
 started_under() { own boat_admission paid20 "{\"canStart\":true,\"billingStatus\":\"active\",\"nextStartDollars\":0,\"sandboxPlanKey\":\"$1\"}" 1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'; }
 started_under plan_big; check "own-limits: a start under another plan than the money yes names is refused" answered "4:plan-mismatch"
 started_under plan_mid; check "own-limits: the named plan passes that check" answered "4:missing-counter"
+mkdir -p "$ol/boat-pool/demo"
+echo '{"starts":[1797768000,1797768000]}' >"$ol/boat-pool/demo/pool.json"
+own boat_admission paid20 '{"canStart":true,"billingStatus":"active","nextStartDollars":0,"sandboxPlanKey":"plan_mid",
+    "activeSandboxes":0,"maxActiveSandboxes":7,"starts":{"minute":{"limit":2,"used":0}}}' \
+    1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'
+check "a pool start and wake fill the local minute window" answered "4:local-window-minute"
 own boat_minute_cap paid100 '{"share":1,"minute_share":0.25}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: the minute's own share goes before the general one" answered "0:3"
 echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
 booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
@@ -258,7 +277,7 @@ for g in go-live:both oc1:trial oc4:both oc5:both; do
 done
 echo '{"opt_in":"flag","plan":"trial"}' >"$cr/state/runs/r1.json"
 closed_run() {
-    env HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" HIMMEL_BOAT_INPUTS="$cr" \
+    env PATH="$fixture_path" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" HIMMEL_BOAT_INPUTS="$cr" \
         bash "$HERE/boat-run.sh" "$@" </dev/null >"$WORK/out" 2>"$WORK/err"
     rc=$?
 }

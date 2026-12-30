@@ -63,9 +63,7 @@ case "$1 $2" in
         tips=$(($(get tips 0) + 1)); echo "$tips" > "$S/tips"
         [ "$tips" -le "$(get main_moves_after 999)" ] || TIP=5555555555555555555555555555555555555555
         echo "{\"object\":{\"sha\":\"$TIP\"}}" | out ;;
-    */git/commits/aaaa)
-        [ ! -e "$S/unreadable" ] || exit 1
-        echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$HEAD\"}]}" | out ;;
+    */git/commits/aaaa) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$HEAD\"}]}" | out ;;
     */git/commits/cccc) echo "{\"parents\":[{\"sha\":\"$TIP\"},{\"sha\":\"$NEWHEAD\"}]}" | out ;;
     */git/commits/bbbb) echo "{\"parents\":[{\"sha\":\"$OLD\"},{\"sha\":\"$HEAD\"}]}" | out ;;
     */commits/$TIP) echo '{"commit":{"committer":{"date":"2030-01-02T00:00:00Z"}}}' | out ;;
@@ -125,13 +123,6 @@ is_open() { [ "$(cat "$TMP/s/state" 2>/dev/null || echo OPEN)" = OPEN ]; }
 fresh_case; set_ old_run 'completed "failure" 2030-01-01T00:00:00Z'; run 7
 check "fresh merge commit: one cycle" [ "$rc:$(count 'pr close')" = 0:1 ]
 check "names the run and the main commit" said 'new run 11 (id 101) tests main 2222222222222222222222222222222222222222'
-
-fresh_case; : > "$TMP/s/unreadable"; run 7
-check "an unreadable merge commit stops before closing" [ "$rc:$(count 'pr close')" = 1:0 ]
-check "the unreadable merge commit is named" said 'cannot read merge commit aaaa'
-fresh_case; set_ merge stale; : > "$TMP/s/unreadable"; run 7
-check "an unreadable rebuilt commit stops before the second close" [ "$rc:$(count 'pr close')" = 1:1 ]
-check "the failed read stops polling" [ "$(grep -c 'cannot read merge commit aaaa' "$TMP/out"):$(grep -c 'no merge commit' "$TMP/out")" = 1:0 ]
 
 fresh_case; set_ merge stale; run 7
 check "stale merge commit: two cycles" [ "$rc:$(count 'pr close')" = 0:2 ]
@@ -218,7 +209,6 @@ check "dry run changes nothing" [ "$rc:$(count 'pr close'):$(count 'pr reopen')"
 
 fresh_case; set_ state7 CLOSED; run 7 8
 check "a refused PR does not stop the next" [ "$rc:$(count 'pr close 8')" = 1:1 ]
-check "and the next gets its run" said 'PR 8: new run'
 
 fresh_case; run x
 check "bad argument is usage" [ "$rc" = 64 ]

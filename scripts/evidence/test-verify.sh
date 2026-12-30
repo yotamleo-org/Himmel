@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: verify.py is the one verifier - prepublish, the rehearsal and Check 26 give one verdict for one driver, receipts and the before cache are signed, and every record.sh refusal word has one class.
+# Promise: verify.py is the one verifier - the rehearsal and Check 26 give one verdict for one driver, receipts and the before cache are signed, and every record.sh refusal word has one class.
 # Layer: shell CLI over a fixture repo that is its own anchor, a record.sh shim replaying side results, real required.sh, secret-scan.mjs and go-gate.sh. Nearest test: test-record.sh (real sides).
 # selector: tree-scan
 # shellcheck disable=SC2015,SC2034,SC2016,SC1090,SC2043,SC2012,SC2329
@@ -122,27 +122,7 @@ receipt_file() { ls "$R/.git/evidence/receipts"/*.json 2>/dev/null | head -n 1; 
 receipt_for_head() { local f; for f in "$R/.git/evidence/receipts"/*.json; do [ "$(jq -r '.key.head_sha' "$f")" = "$HEAD" ] && { printf '%s\n' "$f"; return 0; }; done; return 1; }
 fix_pr() { pr_begin "${1:-}"; put scripts/x/run.sh "echo changed"; drv "${2:-fix}" "${3:-}"; pr_end; }
 
-echo "--- the three callers: one verdict"
-EV_FN="$SUITE/evidence_fns.sh"
-awk '/^evidence_[a-z_]*\(\) \{/ { p = 1 } p { print } p && /^}/ { p = 0 }' "$ROOT/scripts/cr/pr-check-prepublish.sh" > "$EV_FN"
-prepublish_evidence() {
-    (
-        export HIMMEL_REPO="$R" tmp="$SUITE/ptmp"
-        mkdir -p "$tmp"
-        anchor="$R/scripts" tip="$HEAD" mb="$BASE" evidence_status=skip
-        git diff --name-only --no-renames "$BASE" "$HEAD" > "$tmp/changed"
-        git diff --name-status -M -z "$BASE" "$HEAD" > "$tmp/names"
-        printf '%s\n' "$TITLE" > "$tmp/title"
-        mutate="" tests_github=0 way=""
-        fail() { printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; }
-        skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
-        die() { echo "die: $*"; exit 2; }
-        . "$EV_FN"
-        : > "$tmp/ev-required"
-        evidence_key TEST-1
-        if grep -Fxq TEST-1 "$tmp/ev-required"; then evidence_run TEST-1; fi
-    ) 2>&1
-}
+echo "--- the two callers: one verdict"
 rehearsal_evidence() {
     rm -rf "$SUITE/rehearsal-out"
     bash "$R/scripts/ci/verify-pr-evidence.sh" --base "$BASE" --head "$HEAD" --title-file "$TITLEF" --proof-dir "$MIRROR" --out "$SUITE/rehearsal-out" 2>&1
@@ -152,13 +132,10 @@ check26_evidence() {
 }
 clear_stub
 fix_pr "" fix ""
-PRE="$(prepublish_evidence)"
-clear_stub
 REH="$(rehearsal_evidence)"
 clear_stub
 C26="$(check26_evidence)"
-has "unified-verdict: prepublish says the touched fix driver has no mutate line" "$PRE" "touched fix driver has no # mutate:"
-has "unified-verdict: the rehearsal says it too" "$REH" "touched fix driver has no # mutate:"
+has "unified-verdict: the rehearsal says the touched fix driver has no mutate line" "$REH" "touched fix driver has no # mutate:"
 has "unified-verdict: Check 26 says it too" "$C26" "touched fix driver has no # mutate:"
 lacks "unified-verdict: Check 26 does not pass it" "$C26" "verified"
 EXPL="$(python3 -I "$R/scripts/evidence/verify.py" --explain-policy --class fix --touched yes --headers verify)"
@@ -167,10 +144,9 @@ check "unified-verdict: the policy function prints the one verdict" "$EXPL" "fai
 echo "--- single-verifier"
 clear_stub
 fix_pr "" fix "scripts/x/run.sh:1"
-prepublish_evidence > /dev/null
 rehearsal_evidence > /dev/null
 check26_evidence > /dev/null
-check "single-verifier: the three callers ran sides" "$([ "$(calls)" -ge 9 ] && echo yes)" "yes"
+check "single-verifier: the two callers ran sides" "$([ "$(calls)" -ge 6 ] && echo yes)" "yes"
 check "single-verifier: every --mode verify caller is verify.py" "$(grep -vc 'verify.py' "$STUB_LOG")" "0"
 BAD_CALLERS="$(cd "$ROOT" && git ls-files scripts | grep -v -E '(^|/)(test-[^/]*|[^/]*\.test\.[a-z]+)$' | grep -v -E '^scripts/evidence/(record|verify)\.|^scripts/evidence/(record-sides|parity)\.sh$|^scripts/evidence/drivers/|^scripts/evidence/test-' | while IFS= read -r f; do [ -f "$ROOT/$f" ] && grep -l -E 'record\.sh["'"'"' ]+.*--mode[= ]verify|--mode verify.*record\.sh' "$ROOT/$f" 2>/dev/null; done | grep -v -E 'docs/|README|prove\.sh|check-live-caller')"
 check "single-verifier: no other non-test file runs record.sh --mode verify" "$BAD_CALLERS" ""

@@ -62,8 +62,6 @@ def clean(line):
 
 def normalize(text):
     text = re.sub(r'(?<=/)(run|stmp|prim)\.[A-Za-z0-9]{6}(?=/)', r'\1.X', text)
-    text = re.sub(r'(?<=/)(run|stmp|prim)\.(?:' + RANDOM + r'[A-Za-z0-9]{6}|[A-Z][a-z]{5})' + r"""(?=[:'"\s]|$)""", r'\1.X', text)
-    text = re.sub(r'(?<=/)tmp\.[A-Z][a-z]{5}(?![\w.])', 'tmp.X', text)
     text = re.sub(r'(?<=/)tmp\.' + RANDOM + r'(?:[A-Za-z0-9]{10}|[A-Za-z0-9]{6})(?![\w.])', 'tmp.X', text)
     text = re.sub(r'\b1[6-9]\d{8}\.\d+ ?', '', text)
     text = re.sub(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+(Z|[+-]\d\d:?\d\d)?', 'T', text)
@@ -74,8 +72,8 @@ def normalize(text):
     return text.strip()
 
 
-def compared(body, retry=False):
-    return [normalize(l) for l in body if l.strip() and not (retry and PASSING.match(l))]
+def compared(body):
+    return [normalize(l) for l in body if l.strip() and not PASSING.match(l)]
 
 
 def sign(kind, rest, body, full):
@@ -129,8 +127,7 @@ def read(text):
     log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
     found, firsts, finals = {}, {}, {}
     shard = [normalize(l) for l in log if OUTSIDE.match(l)]
-    listed, odd, failed_steps, i = None, [], 0, 0
-    step_failed = False
+    listed, odd, errors, i = None, [], 0, 0
     while i < len(log):
         line = log[i]
         header, retry = HEADER.match(line), RETRY.match(line)
@@ -143,10 +140,9 @@ def read(text):
             if j < len(log) and log[j].startswith('----- last 100 lines'):
                 body, end = block(log, j + 1)
                 if body is not None:
-                    full = sum(l.startswith(('    ', '##[')) for l in log[j + 1:end]) >= 100
-                    signature = sign(kind, rest, body, full)
+                    signature = sign(kind, rest, body, end - j - 1 >= 100)
                     rc = re.search(r'\brc=(\d+)', rest)
-                    finals[suite] = (rc and rc.group(1), set(compared(body, retry=True)))
+                    finals[suite] = (rc and rc.group(1), set(compared(body)))
                 i = end
             found.setdefault(suite, []).append(signature)
         elif retry:
@@ -154,13 +150,9 @@ def read(text):
             body = []
             if i + 1 < len(log) and log[i + 1].startswith('----- first attempt'):
                 body, i = block(log, i + 2)
-            firsts.setdefault(suite, []).append((rc, set(compared(body or [], retry=True))))
-        elif line.startswith('##[group]Run ') or line == 'Post job cleanup.':
-            step_failed = False
+            firsts.setdefault(suite, []).append((rc, set(compared(body or []))))
         elif line.startswith('##[error]'):
-            if not step_failed:
-                failed_steps += 1
-            step_failed = not line.startswith('##[error]Process completed with exit code ')
+            errors += 1
         elif line == 'Failed suites:':
             listed = listed or []
             while i + 1 < len(log) and log[i + 1].startswith('  '):
@@ -181,7 +173,7 @@ def read(text):
         suites[suite] = signature
     if listed is None:
         odd.append('no summary, a failed suite may be missing')
-    if failed_steps > 1:
+    if errors > 1:
         odd.append('another step of the job failed too')
     return suites, odd, sorted(set(shard))
 

@@ -151,9 +151,7 @@ got=$(chain_verdict "$WT" 'git stash drop')
 [ "$got" = DENY ] || { echo "FAIL the Bash hook did not run: the settings command returned $got for 'git stash drop', expected DENY: $(head -c 500 "$SB/err" | tr '\n' ' ')"; exit 1; }
 
 if [ "$MANIFEST" = "$SRC/scripts/testing/documented-commands.tsv" ]; then
-    for id in PP1 PP2 PP3; do
-        grep -q "^$id"$'\t' "$MANIFEST" || fail "missing prepublish command $id"
-    done
+    grep -q $'^PP1\t' "$MANIFEST" || fail "missing prepublish command PP1"
 fi
 ROWS=0
 RAN=0

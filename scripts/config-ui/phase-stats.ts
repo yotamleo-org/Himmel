@@ -62,7 +62,7 @@ function rounds(dir: string): { branch: string; round: number; at: number }[] {
   return out;
 }
 
-const keyOf = (branch: string) => { const m = /(?:^|\/)([a-z][a-z0-9]*)-(\d+)(?=-|$)/i.exec(branch); return m ? `${m[1].toUpperCase()}-${m[2]}` : null; };
+export const keyOf = (branch: string) => { const m = /(?:^|\/)([a-z][a-z0-9]*)-(\d+)(?=-|$)/i.exec(branch); return m ? `${m[1].toUpperCase()}-${m[2]}` : null; };
 
 function quantile(sorted: number[], q: number): number | null {
   if (!sorted.length) return null;

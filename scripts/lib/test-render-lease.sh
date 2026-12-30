@@ -47,13 +47,6 @@ render_lease_lock_release
 check "registry lock releases" "$(test -e "$RENDER_LEASE_DIR/.registry.lock" && echo held || echo released)" "released"
 
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:999999\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
-rc=0; render_lease_lock_acquire 2>"$tmp/legacy-dead.stderr" || rc=$?
-check "legacy dead-owner lock still breaks" "$rc" "0"
-check "legacy dead-owner break is confirmed" "$(grep -Fc 'confirmed-dead owner' "$tmp/legacy-dead.stderr")" "1"
-render_lease_lock_release
-
-mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
 printf 'pid:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 touch -t 202001010000 "$RENDER_LEASE_DIR/.registry.lock" || exit 1
 rc=0; RENDER_LEASE_LOCK_STALE_SECS=1 render_lease_lock_acquire 2>/dev/null || rc=$?
@@ -94,11 +87,10 @@ check "second claim on a fresh lease refuses" "$rc" "1"
 check "refused claim leaves the record intact" "$(render_lease_field "$lease_dir" status)" "launching"
 
 started_before=$(render_lease_field "$lease_dir" started_at)
-rc=0; render_lease_bind 'feat/worker' 4242 5252 'win:5252:637000000000000000' || rc=$?
+rc=0; render_lease_bind 'feat/worker' 4242 'win:5252:637000000000000000' || rc=$?
 check "bind succeeds on a held lease" "$rc" "0"
 check "bind records running status" "$(render_lease_field "$lease_dir" status)" "running"
 check "bind records leader pid" "$(render_lease_field "$lease_dir" leader_pid)" "4242"
-check "bind records leader winpid" "$(render_lease_field "$lease_dir" leader_winpid)" "5252"
 check "bind records leader identity" "$(render_lease_field "$lease_dir" leader_identity)" "win:5252:637000000000000000"
 check "bind preserves started_at" "$(render_lease_field "$lease_dir" started_at)" "$started_before"
 
@@ -106,7 +98,7 @@ render_lease_release 'feat/worker'
 check "release removes the lease dir" "$(test -e "$lease_dir" && echo present || echo gone)" "gone"
 rc=0; render_lease_probe 'feat/worker' || rc=$?
 check "probe after release reports free" "$rc" "0"
-rc=0; render_lease_bind 'feat/worker' 1 2 x 2>/dev/null || rc=$?
+rc=0; render_lease_bind 'feat/worker' 1 x 2>/dev/null || rc=$?
 check "bind without a held lease fails" "$rc" "1"
 
 make_stale_lease() {
@@ -145,19 +137,19 @@ STUB_IDENTITY_RC=1
 
 export RENDER_LEASE_DIR="$tmp/reg-launching"
 mkdir -p "$RENDER_LEASE_DIR/feat+2Fyoung"
-printf 'branch\tfeat/young\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\n' \
+printf 'branch\tfeat/young\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\n' \
     "$tmp/wt" > "$RENDER_LEASE_DIR/feat+2Fyoung/lease.record"
 touch -t 202001010000 "$RENDER_LEASE_DIR/feat+2Fyoung/lease.record"
 rc=0; render_lease_probe 'feat/young' || rc=$?
 check "stale launching record with dead wrapper is free" "$rc" "0"
 mkdir -p "$RENDER_LEASE_DIR/feat+2Falive"
-printf 'branch\tfeat/alive\nworktree\t%s\nacquired_by\t424242\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\n' \
+printf 'branch\tfeat/alive\nworktree\t%s\nacquired_by\t424242\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\n' \
     "$tmp/wt" > "$RENDER_LEASE_DIR/feat+2Falive/lease.record"
 touch -t 202001010000 "$RENDER_LEASE_DIR/feat+2Falive/lease.record"
 rc=0; render_lease_probe 'feat/alive' || rc=$?
 check "stale launching record with live wrapper stays held" "$rc" "1"
 mkdir -p "$RENDER_LEASE_DIR/feat+2Funknown"
-printf 'branch\tfeat/unknown\nworktree\t%s\nacquired_by\t434343\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\n' \
+printf 'branch\tfeat/unknown\nworktree\t%s\nacquired_by\t434343\nstarted_at\t2020-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\n' \
     "$tmp/wt" > "$RENDER_LEASE_DIR/feat+2Funknown/lease.record"
 touch -t 202001010000 "$RENDER_LEASE_DIR/feat+2Funknown/lease.record"
 rc=0; render_lease_probe 'feat/unknown' || rc=$?
@@ -181,21 +173,21 @@ check "unusable registry refuses with rc 2" "$rc" "2"
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-held"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "live-owner lock contention refuses with rc 1" "$rc" "1"
 check "contended lock is preserved" "$(test -d "$RENDER_LEASE_DIR/.registry.lock" && echo held || echo broken)" "held"
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-unverifiable"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:434343\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:434343\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "unverifiable-owner lock contention refuses with rc 1" "$rc" "1"
 check "unverifiable-owner lock is preserved" "$(test -d "$RENDER_LEASE_DIR/.registry.lock" && echo held || echo broken)" "held"
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-dead"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:999999\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:999999\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>"$tmp/lock-dead.stderr" || rc=$?
 check "dead-owner lock is broken and claim proceeds" "$rc" "0"
 check "dead-owner break names its disposition" "$(grep -Fc 'confirmed-dead owner' "$tmp/lock-dead.stderr" 2>/dev/null)" "1"
@@ -208,7 +200,7 @@ check "fresh cross-space lock is never pid-broken" "$rc" "1"
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-live-aged"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 touch -t 202001010000 "$RENDER_LEASE_DIR/.registry.lock"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "aged lock with verified-live owner refuses, never breaks" "$rc" "1"
@@ -224,27 +216,27 @@ check "cross-space age-break names its disposition" "$(grep -Fc 'age-breaking re
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-unverifiable-aged"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:not-a-pid\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:not-a-pid\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 touch -t 202001010000 "$RENDER_LEASE_DIR/.registry.lock"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "aged unverifiable-owner lock is age-broken" "$rc" "0"
 
 export RENDER_LEASE_DIR="$tmp/reg-lock-unverifiable-fresh"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:not-a-pid\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:not-a-pid\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 rc=0; render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "fresh unverifiable-owner lock refuses" "$rc" "1"
 
 export RENDER_LEASE_DIR="$tmp/reg-release-foreign"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:424242\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:424242\n' > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 render_lease_lock_release 2>"$tmp/release-foreign.stderr"
 check "release leaves a successor's lock intact" "$(test -d "$RENDER_LEASE_DIR/.registry.lock" && echo held || echo removed)" "held"
 check "refused release names the owner mismatch" "$(grep -Fc 'NOT releasing registry lock' "$tmp/release-foreign.stderr" 2>/dev/null)" "1"
 mkdir -p "$RENDER_LEASE_DIR/self-lock-probe"
 rm -rf "$RENDER_LEASE_DIR/.registry.lock"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 render_lease_lock_release 2>/dev/null
 check "release removes this process's own lock" "$(test -e "$RENDER_LEASE_DIR/.registry.lock" && echo held || echo removed)" "removed"
 
@@ -270,7 +262,7 @@ check "garbage stale env never collapses the threshold (fresh lock refuses)" "$r
 
 export RENDER_LEASE_DIR="$tmp/reg-ttl-honored"
 mkdir -p "$RENDER_LEASE_DIR/feat+2Fttl"
-printf 'branch\tfeat/ttl\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\n' \
+printf 'branch\tfeat/ttl\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\n' \
     "$tmp/wt" > "$RENDER_LEASE_DIR/feat+2Fttl/lease.record"
 sleep 2
 rc=0; render_lease_probe 'feat/ttl' || rc=$?
@@ -292,19 +284,19 @@ check "r9 claim acquires" "$rc" "0"
 r9_dir="$RENDER_LEASE_DIR/feat+2Fr9"
 r9_nonce=$(render_lease_field "$r9_dir" claim_nonce)
 check "claim stamps a claim nonce" "$(test -n "$r9_nonce" && echo stamped || echo missing)" "stamped"
-render_lease_bind 'feat/r9' 4242 5252 'win:5252:1' || true
+render_lease_bind 'feat/r9' 4242 'win:5252:1' || true
 check "bind preserves the claim nonce" "$(render_lease_field "$r9_dir" claim_nonce)" "$r9_nonce"
-printf 'branch\tfeat/r9\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\tsuccessor-nonce\n' \
+printf 'branch\tfeat/r9\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\tsuccessor-nonce\n' \
     "$tmp/wt" > "$r9_dir/lease.record"
 render_lease_release 'feat/r9' 2>"$tmp/r9-release.stderr"
 check "release leaves a successor's reclaimed lease intact" "$(test -d "$r9_dir" && echo held || echo removed)" "held"
 check "refused lease release names the reclaim" "$(grep -Fc 'NOT releasing lease' "$tmp/r9-release.stderr" 2>/dev/null)" "1"
-printf 'branch\tfeat/r9\nworktree\t%s\nacquired_by\t%s\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\t%s\n' \
+printf 'branch\tfeat/r9\nworktree\t%s\nacquired_by\t%s\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\t%s\n' \
     "$tmp/wt" "$$" "$r9_nonce" > "$r9_dir/lease.record"
 render_lease_release 'feat/r9' 2>/dev/null
 check "self-release still removes our own lease" "$(test -e "$r9_dir" && echo held || echo removed)" "removed"
 mkdir -p "$RENDER_LEASE_DIR/feat+2Fr9b"
-printf 'branch\tfeat/r9b\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_winpid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\tother-nonce\n' \
+printf 'branch\tfeat/r9b\nworktree\t%s\nacquired_by\t999999\nstarted_at\t2026-01-01T00:00:00Z\nleader_pid\t\nleader_identity\t\nstatus\tlaunching\nclaim_nonce\tother-nonce\n' \
     "$tmp/wt" > "$RENDER_LEASE_DIR/feat+2Fr9b/lease.record"
 unset _RENDER_LEASE_CLAIM_NONCE
 render_lease_release 'feat/r9b' 2>/dev/null
@@ -318,7 +310,7 @@ check "delay validator: double-dot -> 0.5" "$(_render_lease_delay '1.2.3')" "0.5
 check "delay validator: trailing dot -> 0.5" "$(_render_lease_delay '5.')" "0.5"
 export RENDER_LEASE_DIR="$tmp/reg-delay-junk"
 mkdir -p "$RENDER_LEASE_DIR/.registry.lock"
-printf 'msys:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
+printf 'pid:%s\n' "$$" > "$RENDER_LEASE_DIR/.registry.lock/owner.pid"
 rc=0
 RENDER_LEASE_LOCK_DELAY_SECS='junk' RENDER_LEASE_LOCK_ATTEMPTS=2 render_lease_claim 'feat/x' "$tmp/wt" 2>/dev/null || rc=$?
 check "garbage delay env falls back and still refuses cleanly" "$rc" "1"
