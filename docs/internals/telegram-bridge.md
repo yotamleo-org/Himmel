@@ -273,7 +273,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
-| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
+| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). Where the chief has an inbox (`~/.himmel/state/chief-inbox.tsv`) it is an alert row and one line there, not a message. |
 | `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
 | `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |

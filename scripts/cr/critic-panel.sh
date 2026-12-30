@@ -2405,6 +2405,10 @@ $rows
 $_fm_slot_rows
 FLOORROWSEOF
 fi
+if [ "$_nc_ok" -eq 1 ] && [ -z "$_codex_out" ] && [ -r "$SCRIPT_DIR/critic-alert.sh" ]; then
+    . "$SCRIPT_DIR/critic-alert.sh"
+    critic_alert_over
+fi
 _fl_why=""
 if [ -n "$_codex_out" ]; then
     _fl_why="codex ran out"

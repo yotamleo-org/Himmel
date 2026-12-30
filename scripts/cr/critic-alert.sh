@@ -21,6 +21,11 @@ critic_loud_alert() {
         done
         export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="critic $class" TG_KIND="$kind" TG_MESSAGE="$text"
         [ -z "${CR_CRITIC_ALERT_CMD:-}" ] || exec "$CR_CRITIC_ALERT_CMD" notification
+        # A missing review is the chief's: where the chief has an inbox it is an alert row, told once per cause.
+        if [ "$kind" = critic-no-review ] && [ -f "${HOME:-}/.himmel/state/chief-inbox.tsv" ]; then
+            CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 exec bash "$_cra_dir/../luna/cadence-alert.sh" \
+                fail critic-review "a change got no review ($class)" "" "$text" "run the review again once a critic answers"
+        fi
         # shellcheck source=scripts/lib/merge-block-alert.sh
         . "$_cra_dir/../lib/merge-block-alert.sh" || exit 1
         chat="$(_mba_operator_chat)" || exit 1
@@ -29,6 +34,11 @@ critic_loud_alert() {
     ) </dev/null >/dev/null 2>&1 || echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
     _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
+}
+
+# A critic of another family answered again, so the open alerts about missing reviews are over.
+critic_alert_over() {
+    bash "$_cra_dir/../luna/cadence-alert.sh" clear critic-review </dev/null >/dev/null 2>&1
 }
 
 _cra_route_chief() {

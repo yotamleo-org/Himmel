@@ -174,6 +174,23 @@ test('AL10 an alert its caller has told itself is a row that nobody is told abou
   assert.equal(s.rows()[0].state, 'done');
 });
 
+test('AL12 a change that got no review is a line for the chief, once per cause, and over when a critic answers', () => {
+  const run = (s, call) => spawnSync('bash', ['-c', `. "$1"; ${call}`, '_', path.join(STATE, '..', 'cr', 'critic-alert.sh')], { env: s.env, encoding: 'utf8' });
+  const missed = (n) => `critic_loud_alert critics-unavailable critic-no-review "PR ${n} got no review"`;
+  const s = sandbox();
+  run(s, missed(1));
+  run(s, missed(2));
+  assert.deepEqual([s.telegram(), s.inbox().length], [[], 1]);
+  assert.match(s.inbox()[0], /^critic-review: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
+  assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 2 got no review']]);
+  run(s, 'critic_alert_over');
+  assert.equal(s.rows()[0].state, 'done');
+  const none = sandbox({ inbox: false });
+  run(none, missed(1));
+  run(none, missed(2));
+  assert.equal(none.telegram().length, 2);
+});
+
 test('AL11 the chief closes the row of a job that is gone, with a reason', () => {
   const s = sandbox();
   s.sink('fail', 'gone-job', 'it broke', '/x.log');
