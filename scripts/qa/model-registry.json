@@ -259,98 +259,6 @@
       ]
     },
     {
-      "id": "ci-lease",
-      "spec": "scripts/qa/models/CiLease.tla",
-      "config": "scripts/qa/models/CiLease.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/CiLease.tla",
-          "sha256": "08d66918db604109c7b4243a49b8784c58b84895533a792add8ad56458c3c5d4"
-        },
-        {
-          "path": "scripts/qa/models/CiLease.cfg",
-          "sha256": "5409252b98253640f5f62cfde6baf6197588f7dd6a5cb9b8e69a5e3a66af7d9f"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-lapse.cfg",
-          "sha256": "fcc57cae00a7da9cb2a1d48b323628ea90ba61974ba708a48726557e77fd1eef"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nofence-complete.cfg",
-          "sha256": "0b8ea7fab4f6ba8aac1cd8643464fb271e2d27d5f69e2a21c9f6a48c4c40f49c"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nofence-dispatch.cfg",
-          "sha256": "680540017059196970ff9a6b14ec60a177f01070eedc95ed0e48930928b52332"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
-          "sha256": "ed72441a3b43fc60b647f9e6ba7d44f4e0d77330461fbb3c50cba10a23265a12"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-lapse.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nofence-complete.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nofence-dispatch.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nativenoclaim.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "01f832a5e09cbed34d09f0a30d0fa2e6e0d67118",
-        "blobs": [
-          {
-            "path": "scripts/ci-orchestrator/src/lease.ts",
-            "blob": "c5795fa38c50ac6e2f49301c4f229435a752a3e5"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/ledger.ts",
-            "blob": "8a94cf4b1cce8367d7472969914675da16f0f2d8"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/scheduler.ts",
-            "blob": "91aa2a548f9670d3eaa8d9cf1c666fb93e273bde"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/server.ts",
-            "blob": "e619b36df5b28db1859229f420d5298ca9782844"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/client.ts",
-            "blob": "5e5f67951a2ae1d7bc9a5fc1fae309c1834f823c"
-          }
-        ],
-        "note": "re-matched to the code at 01f832a5e09c"
-      },
-      "replay": [
-        {
-          "cwd": "scripts/ci-orchestrator",
-          "npm": true,
-          "cmd": [
-            "node_modules/.bin/vitest",
-            "run",
-            "tests/lease.test.ts",
-            "tests/ledger.test.ts",
-            "tests/scheduler.test.ts",
-            "tests/server.test.ts",
-            "tests/client.test.ts"
-          ]
-        }
-      ]
-    },
-    {
       "id": "retask-nonce",
       "spec": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.tla",
       "config": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.cfg",
@@ -1580,8 +1488,8 @@
       "reason": "earlier draft of queue-lock-lifecycle"
     },
     {
-      "spec": "model-check/protocol-ci-lease-*.4acelxsu/inputs/*.tla",
-      "reason": "earlier run of ci-lease"
+      "spec": "model-check/protocol-ci-lease-*/inputs/*.tla",
+      "reason": "the package it modelled was removed"
     },
     {
       "spec": "model-check/protocol-driver-smoke-*/inputs/*.tla",
@@ -1662,22 +1570,6 @@
     {
       "spec": "specs/models/ticket-ownership/chart/TicketOwnership.tla",
       "reason": "chart copy of ticket-ownership"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.4acelxsu/inputs/Model.tla",
-      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
-      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
-      "reason": "a variant of the same pre-fix model; CiLease.tla covers it"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-      "reason": "its planted control; replaced by CiLease.tla"
     },
     {
       "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
