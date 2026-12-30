@@ -14,7 +14,6 @@
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
 set -euo pipefail
-unset GREP_OPTIONS
 
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
@@ -22,6 +21,8 @@ trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 if [ "${DESTRUCTIVE_OK:-0}" = "1" ]; then
     exit 0
 fi
+
+unset GREP_OPTIONS || { echo "block-destructive-commands: GREP_OPTIONS cannot be cleared - failing closed" >&2; exit 2; }
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-destructive-commands.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
@@ -190,7 +191,7 @@ fi
 _rm_at() { [[ $1 =~ $2 ]] || { [ -n "$RMPOS_FLAG" ] && [[ $1 =~ ${RMPOS_FLAG}${2:${#RMPOS}} ]]; }; }
 _ere() {
     local rc=0 wr=0
-    printf '%s' "$1" | ( set +e; grep -E -e "$2" ) >/dev/null || wr=${PIPESTATUS[0]} rc=${PIPESTATUS[1]}
+    printf '%s' "$1" | ( set +e; command grep -E -e "$2" ) >/dev/null || wr=${PIPESTATUS[0]} rc=${PIPESTATUS[1]}
     case $rc:$wr in 0:*) return 0 ;; 1:0) return 1 ;; 1:*) deny "the text for grep broke off with code $wr" ;; esac
     deny "grep ended with code $rc while searching"
 }

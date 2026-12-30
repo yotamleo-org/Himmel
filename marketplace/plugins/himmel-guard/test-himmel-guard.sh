@@ -99,6 +99,14 @@ rc=0
 jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | bash -c 'printf() { [ "${FUNCNAME[1]-}" != _ere ] || return 1; builtin printf "$@"; }; export -f printf; exec bash "$1"' _ "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
 grep -qF 'broke off with code 1)' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a text for grep that breaks off refuses"
+rc=0
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | bash -c 'grep() { return 1; }; export -f grep; exec bash "$1"' _ "$dg" >/dev/null 2>&1 || rc=$?
+want 2 "$rc" "13189 an inherited grep function does not answer for the search"
+rc=0
+printf 'readonly GREP_OPTIONS=x\n' > "$tmp/ro-env"
+jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV="$tmp/ro-env" bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
+grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
+want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
 
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"

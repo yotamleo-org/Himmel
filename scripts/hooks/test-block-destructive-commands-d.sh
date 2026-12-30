@@ -566,6 +566,15 @@ _cut_script="printf() { [ \"\${FUNCNAME[1]-}\" != _ere ] || return 1; builtin pr
 _msg=$(printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_cut_script" _ "$HOOK" 2>&1 >/dev/null) || _rc=$?
 [[ $_msg == *"broke off with code 1)"* ]] || _rc="$_rc for another reason"
 assert_rc "13189 a text for grep that breaks off refuses" 2 "$_rc"
+_rc=0
+_fn_script="grep() { return 1; }; export -f grep; exec bash \"\$1\""
+printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_fn_script" _ "$HOOK" >/dev/null 2>&1 || _rc=$?
+assert_rc "13189 an inherited grep function does not answer for the search" 2 "$_rc"
+_rc=0
+printf 'readonly GREP_OPTIONS=x\n' > "$_fake/ro-env"
+_msg=$(printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env BASH_ENV="$_fake/ro-env" bash "$HOOK" 2>&1 >/dev/null) || _rc=$?
+[[ $_msg == *"cannot be cleared"* ]] || _rc="$_rc for another reason"
+assert_rc "13189 a GREP_OPTIONS that cannot be cleared refuses" 2 "$_rc"
 rm -rf "$_fake"
 
 _msg=$(printf '%s' "$(j_bash 'find /srv/x -exec rm -rf {} ;')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" 2>&1 >/dev/null)
