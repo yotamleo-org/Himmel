@@ -1,31 +1,42 @@
 #!/usr/bin/env bash
-# evidence: the last look of a check on a test machine finds a file the check's user left on a mounted filesystem other than the root and /run, and finds nothing on the same machine once it is gone
+# evidence: the last look of a check on a test machine goes over the mounted filesystems the machine lists, so a file the check's user left on another disk is found
 # verify: fix
 # mutate: scripts/cr/pr-check-offbox-keeper.sh::no places+=
-# not-shown: a whole check with its own user and suites; a number no user has stands in for that user, and the look is cut out of the program that runs the check
+# not-shown: a real machine, a real left file and the time the look takes; a made-up mount table and stand-ins for sudo and find answer, and the look is cut out of the program that runs the check
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-keeper="$PWD/scripts/cr/pr-check-offbox-keeper.sh" left="/dev/shm/ev-left.$$" uid=39999
-unfit() { fail "$1"; }
-sudo -n true || fail "no sudo on this machine"
-trap 'sudo -n rm -f "$left"' EXIT
+keeper="$PWD/scripts/cr/pr-check-offbox-keeper.sh"
+w="$(mktemp -d "${TMPDIR:?}/ev.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$w"' EXIT
+printf 'none %s 0 0\n' "/ ext4 rw" "/srv/disk ext4 rw" "/srv/view proc rw" "/srv/image squashfs ro" >"$w/table"
 
-eval "$(sed -n '/^places=()/,/^for at in /p' "$keeper")"
+unfit() { fail "$1"; }
+sudo() { [ "$1" != -n ] || shift; "$@"; }
+find() {
+    local at
+    case " $* " in *" -maxdepth 0 "*) return 0 ;; esac
+    for at in "$@"; do
+        case "$at" in -*) break ;; esac
+        [ "$at" != "$left" ] || echo "$at/left"
+    done
+}
+export uid=39999
+left=""
+block="$(sed -n '/^places=()/,/^for at in /p' "$keeper")"
+eval "${block//\/proc\/self\/mounts/\"\$w/table\"}"
 eval "$(sed -n '/^no_file() {$/,/^}$/p' "$keeper")"
 args="$(sed -n 's/^ *if no_file \(.*\); then return 0; else return 1; fi$/\1/p' "$keeper")"
 [ -n "$args" ] || fail "the last look is not found in the program"
-declare -a look; eval "look=($args)"
+declare -a look
+eval "look=($args)"
 echo "the last look goes over: ${look[*]}"
 
-{ : >"$left" && sudo -n chown "$uid" "$left"; } || fail "no file to leave behind"
-if no_file "${look[@]}"; then fail "a file left in /dev/shm is not seen"; fi
-echo "a file left in /dev/shm is seen"
-sudo -n rm -f "$left"
-start="$(date +%s%N)"
-no_file / /run || fail "the look over / and /run does not call this machine clean"
-mid="$(date +%s%N)"
-no_file "${look[@]}" || fail "the last look does not call a clean machine clean"
-end="$(date +%s%N)"
-echo "clean machine: the look over / and /run took $(((mid - start) / 1000000)) ms, the last look $(((end - mid) / 1000000)) ms"
+left=/srv/disk
+if no_file "${look[@]}"; then fail "a file left on /srv/disk is not seen"; fi
+echo "a file left on another disk is seen"
+for left in /srv/view /srv/image ""; do
+    no_file "${look[@]}" || fail "a clean machine is not called clean (${left:-nothing left})"
+done
+echo "a clean machine stays clean; a kernel view and a read-only mount are not looked at"
 echo "EVIDENCE-CLAIM holds"
