@@ -2993,23 +2993,20 @@ POLICY
     jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
     run -- true
     check "no paid start listed yet: runs" said "provider=instabox"
-    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1].used = 8'
-    jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money covers: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 6 | .cost.overageUSD = 2" "$F/free" >"$F/usage"
-    run -- true
-    check "paid starts with the allowance used up: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money does not cover: refused" rc_is 125
-    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.creditsUSD = 3' \
-        '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
-        jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
+    pay='.cost.starts.extraStarts = "pay"'
+    paid="$pay | .cost.starts.windows[1].used = 8"
+    for why in "$paid" "$pay | .cost.starts.nextStartUSD = 1"; do
+        jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "a paid start is refused: $why" rc_is 125
+        check "a start that would be bought is refused: $why" rc_is 125
+        check "a start that would be bought: reason" said "no free machine or included start"
     done
-    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
+    for why in "$pay" "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "extra starts on, an included start is free: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$pay | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
