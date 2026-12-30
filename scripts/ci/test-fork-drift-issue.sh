@@ -198,6 +198,14 @@ has 'fork-drift-behind: model-wording:claude-opus-9-9' "$b" "wording: the findin
 has '^### Needs update (0)' "$b" "wording: no pin row is added"
 has 'For a wording finding, re-check the listed sites' "$b" "wording: the closing line says what to do with a finding"
 
+verdicts="$(mktemp "${two%/*}/fork-drift-verdicts.XXXXXX")" || exit 1
+printf '== fork branches (upstream default-branch comparison) ==\n  o/a@main: RETIRE   (upstream pull request u/a#1 is merged)\n  o/b@main: ARCHIVE IT (role dormant)\n  o/c: UNREGISTERED (no row)\n  o/d@main: HOLD INCOMPLETE (no hold-owner)\n' > "$verdicts"
+b="$(body_of "$(DRY_RUN=1 DRY_RUN_OPEN_ISSUE="" bash "$SCRIPT" 2 "$verdicts" 2>&1)")"
+has '^### Needs update (4)' "$b" "verdicts: each fork finding is a row"
+has 'o/a@main | fork: RETIRE | - | - | upstream pull request u/a#1 is merged' "$b" "verdicts: retire row carries its reason"
+has 'fork-drift-behind: o/a@main,o/b@main,o/c,o/d@main' "$b" "verdicts: findings are in the machine marker"
+rm -f "$verdicts"
+
 live="$(mktemp -d "${two%/*}/fork-drift-live.XXXXXX")" || exit 1
 cat > "$live/gh" <<'GH'
 #!/usr/bin/env bash

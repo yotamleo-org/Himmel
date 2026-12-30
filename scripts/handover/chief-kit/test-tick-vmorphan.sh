@@ -19,8 +19,8 @@ field() {
 }
 
 ROOT="$HERE/../../.."
-mkdir -p "$W/repo/scripts/vm" "$W/vbin" "$W/vst/vb" "$W/vmlock"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json; do
+mkdir -p "$W/repo/scripts/vm" "$W/repo/scripts/lib/flock-fallback" "$W/vbin" "$W/vst/vb" "$W/vmlock"
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json scripts/lib/flock.sh scripts/lib/flock-fallback/flock; do
     [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$W/repo/$f"
 done
 VST="$W/vst"

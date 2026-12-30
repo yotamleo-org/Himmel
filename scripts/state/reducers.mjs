@@ -10,7 +10,7 @@ export class StateDbError extends Error {
   }
 }
 
-export const CACHE_TABLES = ['skip_seen', 'ingest_runs', 'ingest_obs', 'scope_obs', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'cache_meta'];
+export const CACHE_TABLES = ['skip_seen', 'ingest_runs', 'ingest_obs', 'scope_obs', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'cache_meta', 'verdicts'];
 export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_seq', 'source', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'status_log_generation'];
 
 
@@ -299,7 +299,9 @@ export const reducers = {
     for (const [k, v] of [['enabled', '0'], ['generation', '0'], ['lifecycle_seq', '0'], ['source', 'files'], ['status_log_generation', '1'], ['roster_dirty', '0']]) setMeta(tx, k, v);
   },
   'state.cache-reset'(tx) {
-    for (const t of CACHE_TABLES) tx.run(`DELETE FROM ${t}`);
+    for (const t of CACHE_TABLES) {
+      if (tx.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", t)) tx.run(`DELETE FROM ${t}`);
+    }
   },
   'ticket.record'(tx, row) {
     const b = row.body;

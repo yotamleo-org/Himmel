@@ -22,10 +22,7 @@
 //   FAILED <ticket> <branch> <first-failed-check>
 // Exit 0 = PASS, 1 = FAILED, 2 = cannot evaluate (git/gh errored — a gh
 // network failure must NOT read as "no PR"; fail closed, never a verdict).
-// a no-upstream FAILED whose branch has local commits ahead of
-// origin/main gets an EXTRA stderr hint line (never stdout — the one-line
-// contract above is load-bearing) naming the GLM lane's push-block as a
-// likely cause (the GLM lane is dropped).
+// A branch ahead of origin/main with no upstream gets a hint on stderr.
 // Contract-failing dispatches are counted, never silently absorbed: every
 // evaluated run appends one end-row to the flow-runs ledger (best-effort — a
 // ledger write failure warns on stderr but never flips the verdict).
@@ -80,7 +77,7 @@ function computeNoUpstreamHint(branch, exec) {
   } catch {
     return undefined;
   }
-  return 'branch has local commits but no upstream — GLM lane push-block? the parent must push before verifying';
+  return 'branch has local commits but no upstream — set the upstream before verifying again';
 }
 
 export function verifyReturn(branch, { exec, ticket } = {}) {

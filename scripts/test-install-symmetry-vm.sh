@@ -26,17 +26,27 @@ vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
 IDENT="${3:-$VM_MODE_IDENT}"
-SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/tmp/himmel-symmetry-vm"
 
-# shellcheck disable=SC2086,SC2029
-ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
+if [ -n "${HIMMEL_VM_E2E_VM:-}" ]; then
+  ssh_vm() { bash "$REPO/scripts/vm/guest-exec.sh" "$HIMMEL_VM_E2E_VM" --stdin --timeout 1800 -- "$@"; }
+  RSYNC_E=""
+else
+  SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
+  # shellcheck disable=SC2086,SC2029
+  ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
+  RSYNC_E="ssh $SSH_OPTS"
+fi
 
 echo "==> VM validation: $HOSTSPEC:$PORT (worktree: $REPO)"
 
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
-  vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
+  if [ -n "${HIMMEL_VM_E2E_VM:-}" ]; then
+    printf '==> Guest %s unavailable: %s\n' "$HIMMEL_VM_E2E_VM" "$PROBE_ERR" >&2
+  else
+    vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
+  fi
   exit 3
 fi
 
@@ -56,7 +66,7 @@ STAGE_PATHS=(scripts
 # shellcheck source=vm/lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
   || { echo "==> REFUSING: cannot load scripts/vm/lib/vm-clone.sh; nothing was copied" >&2; exit 1; }
-vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
+vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "$RSYNC_E" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
 
 ssh_vm "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
 set -uo pipefail

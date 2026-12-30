@@ -27,9 +27,9 @@ export type Lock = { bucket: string; role: "chief" | "worker"; doc: string; at: 
 export type Obs = { now: number; locks: Lock[]; lastEnd: number | null; chiefLiveAt: number | null };
 export type Open = { opened: number; lastHeld: number; buckets: string[]; offsetMin: number };
 export type State = { open: Open | null; closedAt: number | null; at?: number };
-export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean };
+export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean; unmarked?: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
-export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
+export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean; open?: boolean }; prs: number[] };
 export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; carriedUnread?: boolean; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
 export type WaitingSnap = { kind: string; ticket: string | null; title: string; chief: string; since: string | null };
 export type Pr = { number: number; mergedAt: string; [k: string]: unknown };
@@ -104,17 +104,18 @@ export function chiefSpans(docs: Doc[], offMin: number, held?: Set<string>): Spa
       prev = mins;
       marks.push({ at: base + add * DAY + mins * MIN, mark: m[3].replace(/[^A-Za-z-]/g, "") });
     }
-    return [{ d, marks, pred: PRED.exec(d.text)?.[1] ?? null }];
+    const markedEnd = marks.filter((m) => m.mark === "WRAPPED" || m.mark === "HALTED").at(-1)?.at;
+    return [{ d, marks, markedEnd, pred: PRED.exec(d.text)?.[1] ?? null }];
   });
   const ends = new Map<string, number | null>();
-  for (const s of stamped) ends.set(s.d.name, s.marks.filter((m) => m.mark === "WRAPPED" || m.mark === "HALTED").at(-1)?.at ?? (held && !held.has(s.d.name) ? s.marks.at(-1)?.at ?? null : null));
+  for (const s of stamped) ends.set(s.d.name, s.markedEnd ?? (held && !held.has(s.d.name) ? s.marks.at(-1)?.at ?? null : null));
   const out: Span[] = [];
   for (const s of stamped) {
     const live = s.marks.find((m) => m.mark === "LIVE")?.at;
     const predEnd = s.pred ? ends.get(s.pred) ?? null : null;
     const start = live ?? predEnd ?? s.marks[0]?.at;
     if (start === undefined) continue;
-    out.push({ name: s.d.name, bucket: s.d.bucket, start, end: ends.get(s.d.name) ?? null, approx: live === undefined });
+    out.push({ name: s.d.name, bucket: s.d.bucket, start, end: ends.get(s.d.name) ?? null, approx: live === undefined, ...(s.markedEnd === undefined && { unmarked: true }) });
   }
   return out.sort((a, b) => a.start - b.start);
 }
@@ -182,7 +183,7 @@ export function chiefsOf(spans: Span[], prs: Pr[], opened: number, closed: numbe
   return {
     chiefs: inShift.map((s) => ({
       name: s.name, bucket: s.bucket, prs: a.perChief[s.name],
-      span: { start: iso(Math.max(s.start, opened), offMin), end: s.end === null || (closed !== null && s.end >= closed) ? null : iso(s.end, offMin), approx: s.approx },
+      span: { start: iso(Math.max(s.start, opened), offMin), end: s.end === null || (closed !== null && s.end >= closed) ? null : iso(s.end, offMin), approx: s.approx, ...((s.end === null || s.unmarked) && { open: true }) },
     })),
     gap: a.gap,
     shipped: a.total,
