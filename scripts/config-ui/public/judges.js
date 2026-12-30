@@ -16,19 +16,21 @@ const day = (at) => (at ? new Date(at).toLocaleString("en-GB", { day: "numeric",
 const point = (x) => `<li><strong>${esc(LABEL[x.kind] || x.kind)}:</strong> ${esc(x.text)}${x.state === "filed" ? ' <span class="pill">ticket filed</span>' : ""}</li>`;
 
 function card(p, view) {
+  const paper = !p.id.startsWith("t3:");
   const open = view.open.has(p.id);
   const text = view.texts.get(p.id);
   return `<article class="card jp" data-pr="${esc(p.pr)}">` +
-    `<h3><span class="pill ${p.verdict === "GO" ? "ok" : "fail"}">${p.verdict === "GO" ? "Yes" : "No"}</span> ${esc(p.repo)} #${esc(p.pr)}</h3>` +
+    `<h3><span class="pill ${p.verdict === "GO" ? "ok" : "fail"}">${p.verdict === "GO" ? "Yes" : "No"}</span> ${p.pr ? `${esc(p.repo)} #${esc(p.pr)}` : esc(p.branch)}</h3>` +
     `<p class="jp-say">${esc(headline(p))}</p>` +
-    `<p class="ro">${[p.branch, day(p.writtenAt), p.model].filter(Boolean).map(esc).join(" · ")}</p>` +
+    `<p class="ro">${[paper || p.pr ? p.branch : null, day(p.writtenAt), p.model].filter(Boolean).map(esc).join(" · ")}</p>` +
+    (!paper ? `<p class="ro">Answered in its own session; the text is not copied here.</p></article>` :
     (p.points.length ? `<ul class="jp-points">${p.points.map(point).join("")}</ul>` : `<p class="ro">${p.verdict === "GO" ? "The paper lists no open point." : "The reason is in the whole paper."}</p>`) +
     `<details data-paper="${esc(p.id)}"${open ? " open" : ""}><summary>Read the whole paper</summary>` +
-    `<pre class="jp-text">${esc(open ? text ?? "loading…" : "")}</pre></details></article>`;
+    `<pre class="jp-text">${esc(open ? text ?? "loading…" : "")}</pre></details></article>`);
 }
 
 const REASON = { ...CAUSE, ci: "the tests were not green yet", "outside-code": "something outside the change was in the way", authority: "it needed your ruling", "thin-question": "the judge was not given enough to decide" };
-const UNNAMED = "not named in the paper";
+const UNNAMED = "not recorded";
 
 const num = (n) => n.toLocaleString("en-GB");
 const share = (part, all) => (all ? `${Math.round((100 * part) / all)} %` : "–");
@@ -41,8 +43,8 @@ function numbers(n, faults, open) {
   const flipped = n.reasons.reduce((sum, r) => sum + r.flipped, 0);
   return `<details class="card jn" data-numbers${open ? " open" : ""}><summary>Numbers: ${num(n.nogo)} no in ${num(n.go + n.nogo)} answers</summary>` +
     `<h3>By week, newest 12</h3>${table(["Week from", "Yes", "No", "No share"], n.weeks.map((w) => answers(week(w.from), w)))}` +
-    `<h3>Why the judge said no</h3><p>${num(flipped)} of ${num(n.nogo)} noes later became a yes on the same commit.</p>` +
-    table(["Reason", "No", "Later yes"], n.reasons.map((r) => [REASON[r.cause] || "the paper gives no reason", num(r.nogo), num(r.flipped)])) +
+    `<h3>Why the judge said no</h3><p>At least ${num(flipped)} of ${num(n.nogo)} noes later became a yes on the same commit.</p>` +
+    table(["Reason", "No", "Later yes"], n.reasons.map((r) => [REASON[r.cause] || "no reason recorded", num(r.nogo), num(r.flipped)])) +
     `<h3>By judge model</h3><p>This does not compare the models: they were not given the same questions.</p>` +
     table(["Judge", "Yes", "No", "No share"], n.models.map((m) => answers(m.model || UNNAMED, m))) +
     (faults ? `<h3>Kinds of faults</h3><p>${esc(faults.note)}</p>${table(["Kind of fault", "Share of noes", "Earliest cheaper catch"], faults.rows.map((r) => [r.kind, r.share, r.catch]))}` : "") +

@@ -228,12 +228,15 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
   `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request the judge's newest answer in plain words,
-  its open points, and the whole paper one tap away, read from the judge papers' rows in himmel-state;
+  its open points, and the whole paper one tap away, read from the judge rows in himmel-state. Loading
+  the page first reads the answers of judge sessions that are new since the last load from the T3 Code
+  store (titles starting with `judge`): yes or no, model, time, ticket and pull request, never the
+  answer's text;
   one folded Numbers block counts yes and no by week, the reasons for a no, noes that became a yes on
   the same commit and the share by judge model, and adds a hand-read table of fault kinds when
   `~/.himmel/state/config-ui/judge-faults.json` holds one (`{"note": "...", "rows": [{"kind", "share", "catch"}]}`);
-  until `himmel-state migrate` has run it says so. The page only reads: `GET /api/judges` and
-  `GET /api/judges/paper`), and **Fleet** at `/agui/`.
+  until `himmel-state migrate` has run it says so. Apart from those rows the page only reads:
+  `GET /api/judges` and `GET /api/judges/paper`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page

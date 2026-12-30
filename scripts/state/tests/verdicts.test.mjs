@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import * as D from '../db.mjs';
 
 const state = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -165,4 +166,54 @@ test('the numbers count each judge answer once, by week, reason and model', (t) 
     reasons: [{ cause: null, nogo: 5, flipped: 0 }, { cause: 'defect', nogo: 2, flipped: 2 }],
     models: [{ model: null, go: 0, nogo: 5 }, { model: 'claude-opus-5-5', go: 1, nogo: 2 }],
   });
+});
+
+function sessions(file) {
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT);
+    CREATE TABLE IF NOT EXISTS orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT)`);
+  const at = (minute) => `2026-01-02T10:${String(minute).padStart(2, '0')}:00Z`;
+  const session = (id, title, turns, { updated = 30, settled = true, relation = 'subagent', model = 'claude-opus-5-6' } = {}) => {
+    db.prepare('INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)').run(id, title, at(updated),
+      JSON.stringify({ lineage: { relationshipToParent: relation }, settledAt: settled ? at(updated) : null, modelSelection: { model } }));
+    db.prepare('DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=?').run(id);
+    turns.forEach(([type, minute, text], n) => db.prepare('INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)').run(id, n, `${type}_message`, at(minute), JSON.stringify({ text })));
+  };
+  return { session, close: () => db.close(), at };
+}
+
+test('each answer of a judge session is one row without its text, and only new sessions are read again', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge', { at: '2026-01-02T10:05:00Z' });
+  f.ok('verdicts.mjs', 'import', f.store);
+  const file = path.join(f.scratch, 't3.sqlite');
+  const s = sessions(file);
+  s.session('one', 'Judge the made-up change', [['user', 6, 'Judge HIMMEL-77, made-up order'], ['assistant', 7, 'looking'], ['assistant', 8, 'Two findings, made-up secret words.'], ['user', 9, 'repaired'], ['assistant', 10, '**None.**']]);
+  s.session('two', 'judge 9060', [['user', 11, 'ticket HIMMEL-78'], ['assistant', 12, '**GO**\n\nBlocking findings: none.']]);
+  s.session('early', 'Judge an old one', [['user', 1, 'HIMMEL-1'], ['assistant', 2, 'none']]);
+  s.session('open', 'Judge a running one', [['user', 13, 'HIMMEL-79'], ['assistant', 14, 'reading']], { settled: false, updated: 20 });
+  s.session('other', 'Judge a launched thread', [['user', 13, 'HIMMEL-80'], ['assistant', 14, 'none']], { relation: 'root' });
+  s.session('desk', 'the judges desk', [['user', 13, 'HIMMEL-81'], ['assistant', 14, 'none']]);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 3 });
+  const rows = () => f.q("SELECT path, pr, repo, branch, head, verdict, model, points FROM verdicts WHERE path LIKE 't3:%' ORDER BY written_at");
+  const row = (at, pr, branch, verdict) => ({ path: `t3:${at}`, pr, repo: 'himmel', branch, head: null, verdict, model: 'claude-opus-5-6', points: '[]' });
+  assert.deepEqual(rows(), [row('one#1', null, 'HIMMEL-77', 'NO-GO'), row('one#2', null, 'HIMMEL-77', 'GO'), row('two#1', 9060, 'HIMMEL-78', 'GO')]);
+  assert.doesNotMatch(JSON.stringify(f.q('SELECT * FROM verdicts')), /secret words/);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 0 });
+  s.session('open', 'Judge a running one', [['user', 13, 'HIMMEL-79'], ['assistant', 40, 'One finding.']], { updated: 41 });
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 1 });
+  s.close();
+  assert.equal(rows().length, 4);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'list')).filter((p) => p.id.startsWith('t3:')).map((p) => [p.pr, p.branch, p.verdict]),
+    [[null, 'HIMMEL-79', 'NO-GO'], [9060, 'HIMMEL-78', 'GO'], [null, 'HIMMEL-77', 'GO']]);
+  const n = JSON.parse(f.ok('verdicts.mjs', 'numbers'));
+  assert.deepEqual([n.go, n.nogo], [2, 3]);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD)).map((p) => p.path.startsWith('t3:')), [false]);
+});
+
+test('with no session store there is nothing to read', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', path.join(f.scratch, 'none.sqlite'))), { written: 0 });
 });

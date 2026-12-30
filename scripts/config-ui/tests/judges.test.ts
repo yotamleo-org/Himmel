@@ -40,14 +40,23 @@ test("the numbers are plain counts, say what they do not compare, and show the h
   expect(html).toContain("10 no in 40 answers");
   expect(html).toContain("12 Jan");
   expect(html).toContain("something in the change has to be fixed");
-  expect(html).toContain("the paper gives no reason");
+  expect(html).toContain("no reason recorded");
   expect(html).toContain("1 of 10 noes later became a yes on the same commit.");
   expect(html).toContain("This does not compare the models");
-  expect(html).toContain("not named in the paper");
+  expect(html).toContain("not recorded");
   expect(html).toContain("made-up reading, 2 January 2026");
   expect(html).toContain("A &lt;made-up&gt; fault");
   expect(renderJudges({ state: "ok", papers: [], numbers, faults: null }, view())).not.toContain("Kinds of faults");
   expect(renderJudges({ state: "ok", papers: [], numbers: null }, view())).toContain("The numbers could not be read just now.");
+});
+
+test("an answer read from a judge session shows no paper and no points", () => {
+  const paper = { id: "t3:thread:made-up#1", repo: "himmel", pr: null, branch: "HIMMEL-77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-01-02T03:04:05Z", points: [] };
+  const html = renderJudges({ state: "ok", papers: [paper], numbers: null, faults: null }, view());
+  expect(html).toContain("HIMMEL-77");
+  expect(html).toContain("the text is not copied here");
+  expect(html).not.toContain("Read the whole paper");
+  expect(html).not.toContain("#null");
 });
 
 test("GET /api/judges needs the token, serves the list and one paper's text", async () => {
