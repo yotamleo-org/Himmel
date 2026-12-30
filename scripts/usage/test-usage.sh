@@ -1602,7 +1602,10 @@ ixsaved() {
   [ "$want" = "$got" ] && echo yes || echo no
 }
 ixsess "$IX1" ACME-9951-N1-a; ixsess "$IX2" ACME-9952-N2-b
+printf '# ACME-9951 \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** design\n\n> **Writes:** scripts/x/\n' > "$IX/handovers/ACME-9951-N1-a.md"
 check "saved state: a first run exits 0 and equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: the first ticket has a classified leg" "design" "$(jq -r 'select(.ticket=="ACME-9951") | .legs[0].leg_kind' "$IXA/records.jsonl")"
+mv "$IX/handovers" "$IX/docs"
 check "saved state: the checkpoint and the route-call state hold what a full read of the file gives" "yes" "$(ixsaved)"
 ixh="$(cksum < "$IXA/records.jsonl")"
 check "saved state: a run with nothing new equals a full-read run (control)" "0/0/same" "$(ixstep)"
@@ -1614,6 +1617,7 @@ check "saved state: a normal run with new rows does not read the record file" "u
 check "saved state: the changed ticket is appended once (control)" "2" "$(ixn ACME-9951)"
 check "saved state: the new route-call row is appended once (control)" "1/1" "$(ixr "$IX3")/$(ixr "$IX1")"
 check "saved state: after those appends the saved state still matches the file" "yes" "$(ixsaved)"
+check "saved state: without the directory the appended record keeps its leg kind" "design" "$(jq -rs '[.[] | select(.ticket=="ACME-9951")] | last | .legs[0].leg_kind' "$IXA/records.jsonl")"
 
 rm -f "$IXA/route-call-state.json"; ixturn "$IX1" 02
 check "saved state: a missing route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
@@ -1656,6 +1660,12 @@ ixturn "$IX1" 07
 check "saved state: a run with another --since equals a full-read run (control)" "0/0/same" "$(ixstep --since 2026-11-01T00:00:00Z)"
 check "saved state: another --since starts the checkpoint afresh and keeps the saved state" "yes/unread" "$(ixsaved)/$(ixread)"
 check "saved state: back without --since equals a full-read run and reads nothing" "0/0/same/unread" "$(ixstep)/$(ixread)"
+mv "$IX/docs" "$IX/handovers"
+rm "$IX/handovers/ACME-9951-N1-a.md"
+check "saved state: removing a classification matches a full read" "0/0/same" "$(ixstep)"
+mv "$IX/handovers" "$IX/docs"
+check "saved state: without the directory a cleared kind stays cleared" "0/0/same/unread" "$(ixstep)/$(ixread)"
+mv "$IX/docs" "$IX/handovers"
 
 ixdrop() {
   jq -cn --arg s "$IX1" '[inputs] as $a | ([$a | to_entries[] | select(.value.ticket == "ACME-9951") | .key] | last) as $t

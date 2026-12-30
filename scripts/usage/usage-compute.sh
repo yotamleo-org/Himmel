@@ -287,13 +287,20 @@ for name, doc in best.items():
 json.dump(kinds, sys.stdout, sort_keys=True)
 '
 
+read_kinds() {
+  echo '{}' > "$WORK/kinds.json"
+  [ -f "$CF" ] || return 0
+  { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+    | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
+    | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+}
+
 leg_kinds() {
   echo '{}' > "$WORK/kinds.json"
   if [ -z "$HANDOVER_ROOT" ] || [ ! -d "$HANDOVER_ROOT" ]; then
-    [ -f "$CF" ] || return 0
-    { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
-      | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
-      | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    if [ "$PRINT" != 1 ] && [ "$(record_stamp)" = "$KNOWN" ]; then
+      jq -c '.kinds' "$WORK/ck-new.json" > "$WORK/kinds.json" || die "cannot read the saved leg kinds"
+    else read_kinds; fi
     return 0
   fi
   [ -f "$GEN_BRIEFS" ] && command -v python3 >/dev/null 2>&1 || return 0
@@ -376,7 +383,8 @@ keep_state() {
   [ "$PRINT" != 1 ] || return 0
   if [ -s "$WORK/tappend.jsonl" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
-    jq --slurpfile a "$WORK/tappend.jsonl" '.digests += ($a | map({ key: .ticket, value: .digest }) | from_entries)' "$WORK/ck-new.json" > "$WORK/ck-tmp.json" \
+    jq --slurpfile a "$WORK/tappend.jsonl" '.digests += ($a | map({ key: .ticket, value: .digest }) | from_entries)
+      | reduce ($a[] | .legs[]?) as $l (.; if $l.leg_kind == null then del(.kinds[$l.name]) else .kinds[$l.name] = $l.leg_kind end)' "$WORK/ck-new.json" > "$WORK/ck-tmp.json" \
       || die "cannot keep the stored digests"
     mv "$WORK/ck-tmp.json" "$WORK/ck-new.json" || die "cannot install the updated ticket digests"
   fi
@@ -442,7 +450,7 @@ if [ "$PRINT" != 1 ]; then
 fi
 
 if [ -f "$CHECKPOINT" ]; then cp "$CHECKPOINT" "$WORK/ck-in.json"; else echo '{"schema":1,"since":"","units":{}}' > "$WORK/ck-in.json"; fi
-jq -c --arg s "$SINCE" 'if .since != $s then {schema: 1, since: $s, units: {}} + (if has("digests") then {digests} else {} end) else . end' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" \
+jq -c --arg s "$SINCE" 'if .since != $s then {schema: 1, since: $s, units: {}} + (if has("digests") then {digests} else {} end) + (if has("kinds") then {kinds} else {} end) else . end' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" \
   || die "cannot read the checkpoint $CHECKPOINT"
 mv "$WORK/ck-tmp.json" "$WORK/ck-in.json"
 
@@ -522,6 +530,12 @@ if [ "$PRINT" != 1 ]; then
     read_digests
     # shellcheck disable=SC2016  # jq's own $vars
     jq -c --slurpfile d "$WORK/last.json" '.digests = $d[0]' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" || die "cannot keep the stored digests"
+    mv "$WORK/ck-tmp.json" "$WORK/ck-in.json"
+  fi
+  if [ "$saved" != 1 ] || ! saved_map .kinds "$WORK/ck-in.json"; then
+    read_kinds
+    # shellcheck disable=SC2016  # jq's own $vars
+    jq -c --slurpfile k "$WORK/kinds.json" '.kinds = $k[0]' "$WORK/ck-in.json" > "$WORK/ck-tmp.json" || die "cannot keep the stored leg kinds"
     mv "$WORK/ck-tmp.json" "$WORK/ck-in.json"
   fi
 fi
