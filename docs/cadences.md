@@ -79,8 +79,8 @@ under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
-(`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. A failed pull request read is tried once more in the same run; the
+(`hold-auto-release.sh`), looks for new red runs of main (`red-main.sh look`) and
+runs the Codex reset alert, with no Claude session and no chief tick. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
 The same run copies the work lists into the database's rows, which
