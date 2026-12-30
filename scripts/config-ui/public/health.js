@@ -84,7 +84,7 @@ function verdictHtml(feed, health, now) {
     : srcErrs || (m && m.state === "error" ? `<div class="nodata">monitoring unreachable: ${esc(m.reason || "no answer")}</div>` : "");
   const fr = health && health.freshness;
   const staleIds = fr && fr.state === "ok" && fr.stale ? fr.components.filter((c) => c.stale).map((c) => c.id) : [];
-  const upd = staleIds.length ? `<div class="nodata" role="status" data-testid="update-banner">Rebuild needed for ${esc(staleIds.map((id) => id === "config_ui" ? "Config UI" : "Jira CLI").join(" and "))}. Rebuild now runs every stale step of the updater: it can restart the UI service and the bypass daemon and update plugins. <button class="btn" data-act="rebuild-stale">Rebuild now</button></div>` : "";
+  const upd = staleIds.length ? `<div class="stale" role="status" data-testid="update-banner">Rebuild needed for ${esc(staleIds.map((id) => id === "config_ui" ? "Config UI" : "Jira CLI").join(" and "))}. Rebuild now runs every stale step of the updater: it can restart the UI service and the bypass launcher and update plugins. <button class="btn" data-act="rebuild-stale">Rebuild now</button></div>` : "";
   return `<div class="vhead strip v-${v.cls}"><span class="word st ${v.cls}">${esc(v.word)}</span><span class="inputs">${esc(inputs)}</span>${pills}
     <button class="btn" data-act="refresh-health">refresh</button></div>${upd}${mon}`;
 }
