@@ -18,24 +18,6 @@ n="$(find "$box" -name 'message.*' | wc -l | tr -d ' ')"
 cat > "$box/message.$n"
 printf '%s\n' "$*" >> "$box/calls"
 [ ! -f "$box/act" ] || . "$box/act"
-if grep -q '^Automatic note: your child thread ' "$box/message.$n"; then
-    python3 -I - "$T3_SEND_DB" "$4" <<'PYTURN' || exit 1
-import json
-import sqlite3
-import sys
-from datetime import datetime, timezone
-
-db, tid = sqlite3.connect(sys.argv[1]), sys.argv[2]
-runs = "orchestration_v2_projection_runs"
-ordinal, busy = db.execute(f"SELECT coalesce(max(ordinal), 0) + 1, max(status IN ('preparing','starting','running','waiting')) "
-                           f"FROM {runs} WHERE thread_id = ?", (tid,)).fetchone()
-now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-db.execute(f"INSERT INTO {runs} VALUES (?, ?, ?, 'claudeAgent', ?, ?, ?, ?, ?)",
-           (f"run-{tid}-{ordinal}", tid, ordinal, f"list-{tid}", "queued" if busy else "completed", now,
-            None if busy else now, json.dumps({"startedAt": None if busy else now})))
-db.commit()
-PYTURN
-fi
 exit 0
 SH
 unset T3_SEND_DB T3CODE_HOME T3_SEND_PROJECT T3_CTX_DB T3_USERDATA
@@ -185,8 +167,7 @@ class World:
     def later(self, seconds):
         path = self.record() / "seen.json"
         data = json.loads(path.read_text())
-        threads = [t for part in data["projects"].values() for t in part["threads"].values()]
-        for thread in threads + [t["prior"] for t in threads if "prior" in t]:
+        for thread in [t for part in data["projects"].values() for t in part["threads"].values()]:
             for name in ("cut", "noted"):
                 if thread.get(name):
                     thread[name] -= seconds
@@ -1029,8 +1010,7 @@ def _(w):
     said = "".join(w.messages())
     check("it names the child, its task, the kind, since when and the way to end it", [True] * 5,
           [word in said for word in ("thread kid ", "(task lead-kid)", "file-change", f"since {asked[:19]}Z", "task_cancel")])
-    inserted = w.db.execute(f"DELETE FROM {P}runs WHERE run_id = 'run-lead-2' AND thread_id = 'lead' AND status = 'completed'")
-    check("only the fake sender's turn changed T3's data", (1, True), (inserted.rowcount, before == "\n".join(w.db.iterdump())))
+    check("T3's data is unchanged", True, before == "\n".join(w.db.iterdump()))
 
 
 @case("approval: once per request")
@@ -1135,6 +1115,7 @@ def _(w):
     w.turn("lead", status="running")
     w.approval("kid")
     check("it is told as well", ("approval:woken", 1), (w.look("--wake"), len(w.calls())))
+    w.turn("lead", 2, status="queued", start=1)
     check("while the message waits for the end of that turn, the row says so", ("approval:told-queued", 0, 1), (w.look("--wake"), w.rc, len(w.calls())))
     w.turn("lead", end=0)
     w.turn("lead", 2, status="running", start=0)
@@ -1146,19 +1127,17 @@ def _(w):
     w.lost(lead={})
     w.family("kid")
     w.approval("kid", minutes=30)
-    check("the open child holds back the parent's loss", (["approval:woken", "lost-run:open-child"], 1, False),
-          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
-    w.turn("lead", 2, status="running", start=0)
-    check("the note is still being read", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+    w.look("--wake")
+    check("the approval message names the parent's loss despite the open child", (1, True),
+          (len(w.calls()), "your own background run job" in "".join(w.messages())))
     w.turn("lead", 2, start=0, end=0)
     w.child("lead", "kid", "completed")
     w.approval("kid", status="resolved")
-    check("the loss is still due once the child finishes", "lost-run:wake", w.look())
-    check("the parent hears about the original run once", ("lost-run:woken", True, "lost-run:already-woken", 2),
-          (w.look("--wake"), "background run job is gone" in w.messages()[-1], w.look("--wake"), len(w.calls())))
+    w.look("--wake")
+    check("the loss is told once", 1, len(w.calls()))
 
 
-@case("approval: T3 noted the parent's loss")
+@case("approval: the parent's loss is not yet due")
 def _(w):
     w.thread("chief")
     w.family("kid")
@@ -1166,14 +1145,16 @@ def _(w):
     w.turn("lead", note=[{"id": "job", "runId": "run-lead-1"}])
     w.approval("kid")
     w.look("--wake")
+    check("the approval message is held, so no turn starts", [], w.calls())
     w.later(100)
-    w.child("lead", "kid", "completed")
-    w.approval("kid", status="resolved")
-    w.question("lead")
-    check("a question on the approval turn still blocks the wake", ("lost-run:open-question", 1), (w.look("--wake"), len(w.calls())))
-    w.question("lead", status="resolved")
-    check("the original loss note survives the approval turn", ("lost-run:woken", True, 2),
-          (w.look("--wake"), "T3 noted the loss" in w.messages()[-1], len(w.calls())))
+    w.look("--wake")
+    check("one message names the approval and the loss", (1, True, True),
+          (len(w.calls()), "task_cancel" in "".join(w.messages()), "your own background run job" in "".join(w.messages())))
+    w.look("--wake")
+    check("nothing is sent again while the turn is not yet visible", 1, len(w.calls()))
+    w.turn("lead", 2, status="running", start=0)
+    w.look("--wake")
+    check("nor once it shows up late", 1, len(w.calls()))
 
 
 @case("approval: the parent's session is unclear")
@@ -1198,18 +1179,14 @@ def _(w):
     w.thread("kid", parent="lead")
     w.turn("kid", status="running")
     w.approval("kid", minutes=30)
-    check("the first approval leaves the cut-off turn waiting", (["approval:woken", "cut-off:wait"], 1, False),
-          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
-    check("the send started a second turn", 2, w.db.execute(f"SELECT max(ordinal) FROM {P}runs WHERE thread_id = 'lead'").fetchone()[0])
+    check("the approval waits for the cut-off turn", (["approval:wait", "cut-off:wait"], []),
+          (sorted(w.look("--wake").split()), w.calls()))
     w.later(100)
-    w.approval("kid", "request-2")
     w.look("--wake")
-    check("the next approval names the turn once it is due", (2, True), (len(w.calls()), "your turn run-lead-1 was cut off" in w.messages()[-1]))
+    check("then one message names both", (1, True, True),
+          (len(w.calls()), "task_cancel" in w.messages()[-1], "your turn run-lead-1 was cut off" in w.messages()[-1]))
     w.look()
     check("the turn counts as delivered", "cut-off:already-woken", w.verdicts().get("lead"))
-    w.turn("lead", 4, start=0, end=0)
-    w.look()
-    check("an unrelated turn clears the old finding", None, w.verdicts().get("lead"))
 
 
 @case("approval: nothing else is open")

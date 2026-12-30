@@ -56,7 +56,8 @@ verdict:
   session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
              or it is still listed although its session ended
 A lost run that T3 did not note and no longer lists is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
-So a wake by hand takes two or three runs. For an approval one run is enough. Prints and sends ids and times only,
+So a wake by hand takes two or three runs. For an approval one run is enough, unless the parent's own loss or
+cut-off is still within its 90 seconds: the approval message waits for it and names both. Prints and sends ids and times only,
 and in the message about an approval also its kind.
 """
 EXITS = """\
@@ -237,7 +238,7 @@ class T3:
                         "kind": task.get("kind"), "awaited": task.get("awaited") is True, "person": task.get("needsUserAction") is True,
                         "run": task.get("runId") or "-", "session": session_id})
         return {
-            "id": thread_id, "body": body, "tasks": tasks, "runs": {r["id"]: r for r in runs},
+            "id": thread_id, "body": body, "tasks": tasks,
             "active": any(r["status"] in ACTIVE for r in runs), "queued": any(r["status"] == "queued" for r in runs), "latest": latest,
         }
 
@@ -281,12 +282,8 @@ def remember(t3, thread, old, now):
         held.update({i: {**task, "gone": now} for i, task in seen.items() if task["person"] and i not in tasks
                      and (i in named or t3.session(task["session"]) in DEAD_SESSION)})
     noted = (same_turn and old.get("noted")) or now
-    memory = {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "person": person,
-              "held": held, "noted": noted if loss_note(thread) else None}
-    prior = old.get("prior")
-    if prior and run == prior["approval"] and prior["run"] in thread["runs"]:
-        memory["prior"] = {**prior, "lost": {i: task for i, task in prior["lost"].items() if i not in tasks}}
-    return memory
+    return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "person": person,
+            "held": held, "noted": noted if loss_note(thread) else None}
 
 
 def findings(t3, thread, memory, limit, now):
@@ -391,7 +388,7 @@ def cannot_hear(t3, chief, kept):
     return None
 
 
-def why_not(t3, thread, finding, person, leads):
+def why_not(t3, thread, finding, person, leads, telling=False):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
     if is_snoozed(body):
         return "snoozed"
@@ -409,7 +406,8 @@ def why_not(t3, thread, finding, person, leads):
         return "stopped"
     if any(link.get("watch") and link.get("source") != "stack-dismissed" for link in body.get("pullRequests") or []):
         return "waits-for-pr"
-    if t3.rows("children", thread["id"]):
+    # A parent that is being told about an approval is not held back by open children: the waiting child is one.
+    if not telling and t3.rows("children", thread["id"]):
         return "open-child"
     if t3.rows("told", thread["id"], latest["asked"]):
         return "parent-told"
@@ -459,22 +457,14 @@ class Ledger:
         return {"claimed": "unknown-if-woken", "sent": "already-woken"}.get(state)
 
 
-def judge(t3, thread, memory, options, now):
+def judge(t3, thread, memory, options, now, telling=False):
     rows = []
-    sources = [(thread, memory)]
-    prior = memory.get("prior")
-    if prior:
-        sources.append(({**thread, "latest": thread["runs"][prior["run"]]}, prior))
-    found = [(source, finding) for source, record in sources
-             for finding in findings(t3, source, record, options.limit_minutes * 60, now)]
-    for source, finding in found:
+    for finding in findings(t3, thread, memory, options.limit_minutes * 60, now):
         keys = {f"{finding['kind']}|{thread['id']}|{task['run']}|{i}": i for i, task in finding["tasks"].items()}
         told = {key: options.ledger.verdict(key) for key in keys}
         due = sorted(key for key in keys if told[key] is None)
-        selected = {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}}
-        verdict = why_not(t3, thread, selected, memory["person"], options.leads)
-        if verdict is None and source is not thread:
-            verdict = why_not(t3, source, selected, memory["person"], options.leads)
+        verdict = why_not(t3, thread, {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}},
+                          memory["person"], options.leads, telling)
         if verdict is None and not due:
             verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
         if verdict is None:
@@ -593,10 +583,11 @@ def wake(t3, recipient, rows, memory, options):
     fresh, ready, options.leads = {}, [], Leads(options.bucket)
     with t3:
         now = time.time()
-        for tid in {row["thread"] for row in rows}:
+        telling = any(row["kind"] == "approval" for row in rows)
+        for tid in {row["thread"] for row in rows} | ({recipient} if telling and recipient in memory else set()):
             thread = t3.thread(tid)
             if thread is not None:
-                fresh[tid] = judge(t3, thread, remember(t3, thread, memory[tid], now), options, now)
+                fresh[tid] = judge(t3, thread, remember(t3, thread, memory[tid], now), options, now, telling and tid == recipient)
         for row in rows:
             matches = [r for r in fresh.get(row["thread"], []) if r["kind"] == row["kind"] and r["to"] == recipient]
             current = next((r for r in matches if r["verdict"] == "wake" and r["keys"] == row["keys"]), None)
@@ -608,8 +599,16 @@ def wake(t3, recipient, rows, memory, options):
     if not ready:
         return
     approvals = [r for r in ready if r["kind"] == "approval"]
+    own = [r for r in fresh.get(recipient, []) if r["kind"] in ALSO and r["keys"]] if approvals else []
+    if any(r["verdict"] == "wait" for r in own):
+        # The message starts a turn, and a newer turn drops what the recipient's own finding rests on.
+        for row in ready:
+            row["verdict"] = "wait" if row["kind"] == "approval" else "next-time"
+        return
     if approvals:
         also = [r for r in ready if r["kind"] in ALSO]
+        listed = {key for r in also for key in r["keys"]}
+        also += [r for r in own if r["verdict"] == "wake" and not listed & set(r["keys"])]
         message = "\n".join(map(text_for, approvals))
         message += "".join(ALSO[r["kind"]].format(", ".join(r["ids"])) for r in also)
         included = approvals + also
@@ -625,22 +624,6 @@ def wake(t3, recipient, rows, memory, options):
         options.ledger.write(result, keys)
     for row in included:
         row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
-    return bool(approvals) and result == "sent"
-
-
-def keep_for_approval(t3, thread, memory):
-    # Only the turn started by this send may inherit an earlier finding.
-    # Re-read the original turn from T3 later, keeping no loss labels here.
-    prior = memory.get("prior")
-    if memory["cut"] or memory["lost"] or memory["noted"]:
-        prior = {key: memory[key] for key in ("run", "cut", "lost", "noted")}
-    if not prior or not memory["idle"]:
-        return False
-    started = {row[0] for row in t3.rows("runs", thread["id"])} - thread["runs"].keys()
-    if len(started) != 1:
-        return False
-    memory["prior"] = {**prior, "approval": started.pop(), "tasks": {}}
-    return True
 
 
 def save(path, data):
@@ -671,8 +654,7 @@ def look(options, home, t3):
             rows += judge(t3, thread, memory[thread_id], options, now)
     if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
-    snapshot = {"projects": {**projects, project: {"at": now, "threads": memory}}}
-    save(seen, snapshot)
+    save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     due = {}
     for row in rows if options.wake else ():
@@ -683,9 +665,7 @@ def look(options, home, t3):
                 due.setdefault(row["to"], []).append(row)
     for recipient, group in due.items():
         try:
-            approval_sent = wake(t3, recipient, group, memory, options)
-            if approval_sent and recipient in threads and keep_for_approval(t3, threads[recipient], memory[recipient]):
-                save(seen, snapshot)
+            wake(t3, recipient, group, memory, options)
         except BROKEN as err:
             failure = err
             break

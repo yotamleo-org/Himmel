@@ -192,10 +192,10 @@ question gives no row:
 - For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
   is open, the kind of approval and since when it waits, and says that `task_cancel` ends the child. One run is enough.
   If the parent is settled, archived, snoozed or was stopped, has an open or lost question itself, or had a run that waited for
-  a person, the row is only listed. The message starts a new turn, so it also names the parent's lost run or cut-off turn
-  that is due. If the 90 seconds have yet to pass or a child is still open, the script keeps the finding through the
-  approval turn and checks again on the next look. A busy parent gets the message when its turn ends. Until then the row
-  says `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
+  a person, the row is only listed. The message starts a new turn, so it also names the parent's lost run or cut-off turn,
+  also while a child of the parent is open. While that finding is still within its 90 seconds the message is held and the
+  row says `wait`. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
+  `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
   project cannot be told: the row ends as `could-not-wake`. A thread that a person started, a fork, and a child that
   works without an open request get no row.
 - For the other rows a wake comes 90 seconds after the first sight at the earliest, because T3 may still act by itself. By
