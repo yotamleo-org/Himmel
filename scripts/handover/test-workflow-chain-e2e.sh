@@ -281,6 +281,7 @@ if env PATH="$SC/nojq" /bin/sh -c 'command -p sh -c "command -v jq"' >/dev/null 
     nojq_script() { printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 77 --squash"},"cwd":"%s"}' "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" "$SC/nojq/bash" "$REPO_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"; }
     rc_run NJ_S nojq_script
     check "e: the guard script itself refuses a merge without jq" "$NJ_S_RC" "2"
+    contains "e: the wired refusal is the merge guard's own" "$NJ_M_OUT" "block-unresolved-cr-merge: "
     NJ_NAMED=$NJ_S_OUT
 fi
 contains "e: the refusal names jq" "$NJ_NAMED" "block-unresolved-cr-merge: jq is not on PATH"
