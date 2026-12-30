@@ -131,6 +131,15 @@ test('two competing imports and the real feed leave one order and the independen
   assert.equal(s.rows('log').length, 2);
 });
 
+test('the command still answers when it is run through a symlinked path', () => {
+  const s = sandbox();
+  const link = path.join(s.root, 'linked');
+  fs.symlinkSync(STATE, link);
+  const r = spawnSync(process.execPath, [path.join(link, 'lines.mjs'), 'dispatch'], { env: s.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'null\n');
+});
+
 test('a line command without a writer or a reason writes nothing', () => {
   const s = sandbox();
   for (const args of [['shift', '--front', 'a', '--why', 'w', '--owner', 'o'], ['shift', '--front', 'a', '--by', 't', '--owner', 'o'], ['shift', '--front', 'a', '--by', 't', '--why', 'w'], ['state', 'l-1', 'x']]) {
