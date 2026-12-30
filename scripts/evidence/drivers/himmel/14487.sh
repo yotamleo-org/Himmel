@@ -20,6 +20,7 @@ prover="$PWD/scripts/handover/take-back.sh"
 mkdir -p "$w/bin" "$w/home" || fail "no scratch folders"
 export HOME="$w/home"
 export GIT_CONFIG_NOSYSTEM="1"
+export GH_READ_ENV_ROOT="$w/home" GH_READ_QUIET=1
 export GIT_AUTHOR_NAME="t" GIT_COMMITTER_NAME="t"
 export GIT_AUTHOR_EMAIL="t" GIT_COMMITTER_EMAIL="t"
 r="$w/repo"
