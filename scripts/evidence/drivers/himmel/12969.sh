@@ -58,6 +58,10 @@ git init -q --bare "$w/up.git" && git init -q "$repo" || exit 2
 git -C "$repo" config user.email fixture && git -C "$repo" config user.name t || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" && cp scripts/upstreams/update-marketplaces.sh "$repo/scripts/upstreams/" && cp scripts/setup/dedupe-plugin-installs.sh "$repo/scripts/setup/" || exit 2
 ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
+if [ -f scripts/machine-setup/clear-retired-harness-entries.sh ]; then
+    mkdir -p "$repo/scripts/machine-setup" && cp scripts/machine-setup/clear-retired-harness-entries.sh scripts/machine-setup/clear-retired-harness-entries.mjs "$repo/scripts/machine-setup/" || exit 2
+    git -C "$repo" add scripts/machine-setup || exit 2
+fi
 printf 'x\n' > "$repo/file.txt"
 git -C "$repo" add file.txt scripts/himmel-update.sh scripts/upstreams scripts/setup && git -C "$repo" commit -q -m init || exit 2
 git -C "$repo" remote add origin "$w/up.git" && git -C "$repo" push -q origin HEAD 2>/dev/null || exit 2
@@ -112,6 +116,7 @@ echo "Stub plugin update calls: $calls"
 bad=""
 [ "$calls" = 2 ] || bad="$bad calls"
 grep -q 'still behind: hall@himmel' <<<"$out" || bad="$bad still-behind"
+grep -q 'OK: nothing to remove' <<<"$out" || bad="$bad clean-up-step"
 grep -q '1 updated, 1 still behind' <<<"$out" && echo "Summary: 1 updated, 1 still behind" || bad="$bad summary"
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

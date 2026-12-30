@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an update clears only retired entries Himmel is responsible for from a seeded old Codex and Antigravity configuration and keeps the user's own entries, the approval rules byte-identical; the dry run changes no file and a second real run reports nothing to remove.
 # verify: feature
-# mutate: scripts/machine-setup/clear-retired-harness-entries.mjs::if (owner) drop.push(
+# mutate: scripts/machine-setup/clear-retired-harness-entries.mjs::fs.unlinkSync(settings);
 set -u
 # not-shown: a real Codex (https://github.com/openai/codex) and Antigravity session started after the update (the test VM proof), and the update entry point itself (its own suite covers the call order)
 umask 077
@@ -63,6 +63,7 @@ printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\wor
 
 tree() { (cd "$w" && find h checkout -path checkout/.git -prune -o \( -type f -o -type l -o -type d \) -print | LC_ALL=C sort | while IFS= read -r p; do if [ -f "$p" ]; then printf '%s %s\n' "$p" "$(cksum < "$p")"; else printf '%s\n' "$p"; fi; done); }
 run() { bash "$step" --root "$ck" "$@"; }
+say() { printf '%s\n' "${1//"$w"/W}"; }
 
 echo "1. the seeded old configuration holds one retired hook record"
 echo "   retired hook records in config.toml: $(grep -c 'sha256:old' "$CODEX_HOME/config.toml")"
@@ -70,7 +71,7 @@ echo "   retired hook records in config.toml: $(grep -c 'sha256:old' "$CODEX_HOM
 echo "2. the dry run lists every retired entry and changes nothing"
 before="$(tree)"
 dry="$(run 2>&1)" || fail "the dry run failed"
-printf '%s\n' "$dry"
+say "$dry"
 [ "$before" = "$(tree)" ] || fail "the dry run changed a file"
 for want in "retired script" "antigravity-hook-adapter" "source-command-a" ".codex/agents" "old skill link keep" ".gemini/settings.json"; do
     grep -qF -- "$want" <<< "$dry" || fail "the dry run does not list $want"
@@ -82,7 +83,7 @@ grep -qF "kept, may be yours: project trust /Users/me/.hermes/hermes-agent" <<< 
 
 echo "3. the real run removes them, backs each file up first, and keeps the user entries"
 real="$(run --apply 2>&1)" || fail "the real run failed"
-printf '%s\n' "$real"
+say "$real"
 cmp -s "$w/want-config.toml" "$CODEX_HOME/config.toml" || fail "config.toml is not exactly the user's entries"
 cmp -s "$w/want.rules" "$CODEX_HOME/rules/default.rules" || fail "default.rules changed"
 grep -qF "echo mine" "$bs" || fail "the user's own Antigravity hook was removed"
@@ -100,7 +101,7 @@ echo "   backups written: $nbak"
 echo "4. a second real run reports nothing to remove and changes nothing"
 after="$(tree)"
 again="$(run --apply 2>&1)" || fail "the second run failed"
-printf '%s\n' "$again"
+say "$again"
 grep -qF "nothing to remove" <<< "$again" || fail "the second run did not report nothing to remove"
 [ "$after" = "$(tree)" ] || fail "the second run changed a file"
 echo "EVIDENCE-CLAIM holds"
