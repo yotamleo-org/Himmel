@@ -1115,8 +1115,8 @@
         "name": "Check the pull request is ready",
         "who": "chief",
         "place": "on the line",
-        "plain": "The chief checks the commit, CI, open threads, open review findings, the release note, the signed spec of a core change, the recorded proof where one is asked, and whether the change touches a trust path.",
-        "detail": "The readiness check. A change a Codex worker built also needs a judge's signed GO or a signed lane verdict for this commit, or for an earlier one when only clean merges of main lie between. A FAIL sends the change back to READY.",
+        "plain": "The chief checks the commit, CI, open threads, open review findings, the release note, the signed spec of a core change, the proof in the pull request text, and whether the change touches a trust path.",
+        "detail": "The readiness check. A change a Codex worker built also needs a judge's signed GO for this exact commit, or a signed lane verdict for this commit or an earlier one when only clean merges of main lie between. A FAIL sends the change back to READY.",
         "changes": [
           {
             "text": "When the check passes and a signed judge GO, or a plain GO case, is on the same commit, a script runs it with no chief turn.",
@@ -3923,7 +3923,7 @@
         "The commit message check.",
         "The checks on every push.",
         "The last check before an upload: a push goes through only with its pass at that commit.",
-        "A push that needs a review goes through and leaves a review-owed marker; the PR cannot open until the review runs."
+        "A push of docs alone goes through and leaves a review-owed marker; the PR cannot open until the review runs."
       ],
       "back": [
         "A commit refused by the message check: not recorded.",
@@ -4029,7 +4029,7 @@
           "step": "l.ready"
         },
         {
-          "gate": "a recorded proof, if the ticket asks"
+          "gate": "the proof in the pull request"
         },
         {
           "step": "c.verify"
@@ -4067,8 +4067,8 @@
       "gates": [
         "CI: every required check.",
         "The readiness check.",
-        "A recorded proof: where the ticket asks for a before and after, the pull request needs it for this commit.",
-        "A change a Codex worker built: a judge's signed GO, or a signed lane verdict, for this commit or for an earlier one when only clean merges of main lie between.",
+        "The proof: a change to more than docs, tests or housekeeping files shows in the pull request text what the real thing did before and after, or names in one sentence the check that fits.",
+        "A change a Codex worker built: a judge's signed GO for this exact commit, or a signed lane verdict for this commit or an earlier one when only clean merges of main lie between.",
         "Conflicts: a file resolved by hand with no line about it in the text is noted, and does not stop the merge.",
         "The judge, on a trust path or when the brief asks."
       ],
