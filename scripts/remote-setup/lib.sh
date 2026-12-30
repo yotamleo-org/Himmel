@@ -422,6 +422,7 @@ if (c) { console.log(c.conflictsWith + "|" + c.reason); process.exit(1); }
 
 rs_access_id() {
     [ -e "$1" ] || return 0
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
     local id
     id=$(jq -r 'if ((.allowFrom | type) == "array") and ((.allowFrom | length) == 1) and ((.allowFrom[0] | type) == "string") and (.allowFrom[0] | test("^[0-9]{1,16}$")) then .allowFrom[0] else "BAD" end' "$1" 2> /dev/null) || return 1
     [ -n "$id" ] && [ "$id" != BAD ] || return 1

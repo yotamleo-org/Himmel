@@ -65,6 +65,17 @@ rs_later() {
 
 cmd_away() { rs_later "part 2 (away launches)"; }
 cmd_sudo() { rs_later "part 3 (sudo bot)"; }
+
+rs_create_allowlist() (
+    local dir=${1%/*} tmp
+    umask 077
+    mkdir -p "$dir" || exit 1
+    tmp=$(mktemp "$dir/.access.json.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    printf '{"allowFrom":["%s"]}\n' "$2" > "$tmp" || exit 1
+    node -e 'require("fs").linkSync(process.argv[1], process.argv[2])' "$tmp" "$1"
+)
+
 cmd_bot() {
     rs_preflight curl jq node bun
     local access="$HOME/.claude/channels/telegram/access.json"
@@ -140,9 +151,12 @@ cmd_bot() {
         rs_pair
         lbl=$(printf '%s' "$RS_PAIR_LABEL" | LC_ALL=C tr -d '\000-\037\177')
         rs_step "paired with ${lbl:0:40} (Telegram id $RS_PAIR_ID)"
-        [ -z "$access_id" ] && [ -e "$access" ] && access_id=$(rs_access_id "$access" || printf BAD)
         if [ -z "$access_id" ]; then
-            (umask 077 && mkdir -p "$(dirname "$access")" && set -C && printf '{"allowFrom":["%s"]}\n' "$RS_PAIR_ID" > "$access") 2> /dev/null \
+            access_id=$(rs_access_id "$access") \
+                || rs_fix "access.json appeared during pairing and must be a regular file listing one Telegram account. Check it and run the same command again"
+        fi
+        if [ -z "$access_id" ]; then
+            rs_create_allowlist "$access" "$RS_PAIR_ID" 2> /dev/null \
                 || rs_fix "the allowlist could not be written to $(rs_tilde "$access"): check that the folder is writable (an allowlist that appeared meanwhile is left unchanged), then run the same command again"
             rs_step "the allowlist lists only your Telegram id ($RS_PAIR_ID)"
         elif [ "$access_id" != "$RS_PAIR_ID" ]; then
