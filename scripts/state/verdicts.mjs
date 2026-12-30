@@ -136,7 +136,7 @@ export function latestByPr(db, limit = LIST_LIMIT) {
     const repo = path.basename(path.dirname(path.dirname(path.dirname(r.path))));
     const key = `${repo}#${r.pr}`;
     if (out.has(key)) continue;
-    const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && /\b[A-Z]+-[0-9]+\b/.test(p.text) ? 'filed' : 'open' }));
+    const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && TICKET.test(p.text) ? 'filed' : 'open' }));
     out.set(key, { id: r.path, repo, pr: r.pr, branch: r.branch, verdict: r.verdict, cause: r.cause, model: r.model, writtenAt: r.written_at, points });
     if (out.size === limit) break;
   }
