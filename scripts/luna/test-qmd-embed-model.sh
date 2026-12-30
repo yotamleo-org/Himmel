@@ -319,11 +319,15 @@ new_home 11b
 make_index "$(IDX)" 768 "$GEMMA"
 copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
 make_index "$copy" 1024 "$QWEN" "$QWEN"
-sqlite3 "$copy" "PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+assert_rc "the resume fixture uses WAL" wal "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')"
+sqlite3 "$copy" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 rm -f "$copy-wal" "$copy-shm"
 mkdir "$H/bin"
 cat >"$H/bin/sqlite3" <<'EOF'
 #!/usr/bin/env bash
+if [ -n "${MOVE_COPY:-}" ]; then
+    mv "$MOVE_COPY" "$MOVE_COPY.moved" || exit 1
+fi
 if [ "$1" = -readonly ] && [ "$2" = "$WAL_COPY" ] && [ ! -e "$2-wal" ] && [ ! -e "$2-shm" ]; then
     echo "unable to open database file (14)" >&2
     exit 1
@@ -332,7 +336,6 @@ exec "$REAL_SQLITE" "$@"
 EOF
 chmod +x "$H/bin/sqlite3"
 wal_path="$H/bin:$STUBS:$PATH"
-if [ "$(uname -s)" = Darwin ]; then wal_path="$STUBS:$PATH"; fi
 : >"$copy.partial"
 : >"$H/qmd.log"
 rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" WAL_COPY="$copy" \
@@ -361,6 +364,27 @@ sqlite3 "$copy" "ALTER TABLE saved_vectors RENAME TO content_vectors; UPDATE con
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "a mixed copy cannot restart over finished vectors" 2 "$rc"
 assert_not_contains "a mixed copy never forces" "embed --force" "$(cat "$H/qmd.log")"
+
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" MOVE_COPY="$copy" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a copy removed before the model query stops reembed" 4 "$rc"
+if [ -s "$copy.moved" ] && [ ! -e "$copy" ] && [ ! -s "$H/qmd.log" ]; then
+    pass "the model query neither recreates the missing copy nor calls qmd"
+else
+    fail "the model query neither recreates the missing copy nor calls qmd"
+fi
+
+mv "$copy.moved" "$copy"
+cat >"$H/bin/grep" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = -Fxq ]; then exit 2; fi
+exec "$REAL_GREP" "$@"
+EOF
+chmod +x "$H/bin/grep"
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" REAL_GREP="$(command -v grep)" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a failed search for the requested model stops reembed" 4 "$rc"
+if [ ! -s "$H/qmd.log" ]; then pass "a failed search never calls qmd"; else fail "a failed search never calls qmd"; fi
 
 echo "== swap lock"
 new_home 12
