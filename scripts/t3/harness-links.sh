@@ -70,8 +70,10 @@ MANIFEST_FILE="${T3_HL_MANIFEST:-$HERE/test-antigravity-design-manifest.sh}"
 APPROVED_SCOPE="${T3_HL_APPROVED_SCOPE:-$REPO_ROOT/scripts/lib/approved-user-scope.json}"
 
 [ -n "${HOME:-}" ] || die 2 "HOME is not set"
-case "${HOME}${T3CODE_HOME:-}${HIMMEL_PRIMARY_ROOT:-}" in
-    *[$'\001'-$'\010'$'\012'-$'\037'$'\177']*) die 2 "refusing control character in environment path" ;;
+TAB=$'\t'
+ENV_PATHS="${HOME}${T3CODE_HOME:-}${HIMMEL_PRIMARY_ROOT:-}"
+case "${ENV_PATHS//$TAB/}" in
+    *[[:cntrl:]]*) die 2 "refusing control character in environment path" ;;
 esac
 HOME_TRIM="$HOME"
 while [ "$HOME_TRIM" != "/" ] && [ "${HOME_TRIM%/}" != "$HOME_TRIM" ]; do
@@ -341,7 +343,7 @@ if [ -d "$AGENTS_SKILLS" ]; then
         [ -e "$entry" ] || [ -L "$entry" ] || continue
         ename="${entry##*/}"
         case "$ename" in .*|*'/'*) continue ;; esac
-        case "$ename" in *[$'\001'-$'\037'$'\177']*) die 2 "refusing control character in skill name" ;; esac
+        case "$ename" in *[[:cntrl:]]*) die 2 "refusing control character in skill name" ;; esac
         validate_target "$entry"
         [ -e "$entry" ] || continue
         SHARED_SKILL_ARR+=("$ename")
@@ -895,7 +897,7 @@ for idx in "${!HR_ID[@]}"; do
                 [ ! -e "$cl_entry" ] || continue
                 cname="${cl_entry##*/}"
                 case "$cname" in
-                    *[$'\001'-$'\037'$'\177']*) die 2 "refusing control character in claude skill entry" ;;
+                    *[[:cntrl:]]*) die 2 "refusing control character in claude skill entry" ;;
                 esac
                 if is_registry_own_link "claude" "$cl_entry"; then
                     case "$MODE" in

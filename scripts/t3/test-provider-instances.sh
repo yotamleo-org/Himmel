@@ -280,8 +280,8 @@ expect_ok "unprefixed instance named like a profile: apply" env T3_PI_PROFILES=a
 expect_eq "an instance that merely shares a profile's name gets no limits switch" "$(limits_of "$L3" alpha)" null
 L2="$T/limits2.json"
 printf '{"providerInstances":{}}' > "$L2"
-expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
-expect_eq "deny-only profile instance has the limits switch off" "$(limits_of "$L2" claudeAgent_operator)" false
+expect_ok "the null profile: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
+expect_eq "the null profile gets no instance" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$L2")" false
 
 cp "$S" "$T/after1.json"
 expect_ok "second apply exits 0" bash "$GEN" --apply --settings-file "$S"
@@ -322,7 +322,7 @@ expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.
 expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
 
 eo_out="$(env T3_PI_PROFILES="alpha,operator" bash "$GEN" --settings-file "$S" 2>&1)"; eo_rc=$?
-expect_eq "empty-resolving profile gets the deny-only instance, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|1"
+expect_eq "a profile with no entry is not resolved, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|0"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
 G="$T/gcp.json"
@@ -482,7 +482,7 @@ A="$T/artifact.json"; printf '{"providerInstances":{"claudeAgent":{"driver":"cla
 env T3_PI_PROFILES="user,code,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
 expect_eq "default instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent)")" 0
 expect_eq "default instance keeps its other config" "$(jq -r '.providerInstances.claudeAgent.config.binaryPath' "$A")" /opt/claude
-expect_eq "no-settings profile instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_operator)")" 0
+expect_eq "the null profile has no instance beside the default one" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$A")" false
 expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code)")" 0
 expect_eq "artifact: true profile (user) keeps Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_user)")" null
 printf '{"providerInstances":{}}' > "$A"
@@ -1296,11 +1296,11 @@ real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=ope
 AP='{"design":"agy purpose"}'
 CP_MAP='{"design":"codex purpose"}'
 fresh_as
-real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+real_names CSTUB_LIST="design plain" CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
 expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
 expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
-expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" claudeAgent_operator)" "Claude (operator)"
+expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" codex_plain)" "Codex (plain)"
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 
@@ -1880,6 +1880,127 @@ w_reset working
 out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T3_SEND_BIN="$T/VALMARK-bin" T3_ACP_MCP_NODE="$T/VALMARK-node" T3_ACP_MCP_ENTRYPOINT="$T/VALMARK-entry" T3_PROC="$T/VALMARK-proc" T3_LIST_SHOW_TIMEOUT=VALMARK THREAD_LIST_SHOW_JOBS=VALMARK; w_run --apply)"; rc=$?
 w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 t3_stop
+
+RT="$T/retired"; mkdir -p "$RT"
+rt_seed() {
+    jq -n '{providerInstances:{
+        "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
+        "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
+        "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
+        "antigravity_lane-impl":{driver:"antigravity",enabled:true,environment:[{name:"HIMMEL_CONSOLE_LEG",value:"1"}]}}}' > "$RT/settings.json"
+}
+rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"; }
+rt_seed
+out="$(bash "$GEN" --apply --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt apply with no open thread exits 0" "$rc" 0
+for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; do
+    expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
+done
+expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true
+expect_ok "Rt the hand-made entry is named" grep -q 'antigravity_design-a11y is not an entry this program wrote' <<<"$out"
+expect_eq "Rt a hand-written launch line on a retired name stays" "$(rt_has claudeAgent_worker-eval)" true
+expect_ok "Rt the hand-written launch line is named" grep -q 'claudeAgent_worker-eval is not an entry this program wrote' <<<"$out"
+
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-done', 'done', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\",\"settledOverride\":\"settled\"}', NULL, NULL)")
+con.commit()
+PY
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt an open thread ends the run with rc 5" "$rc" 5
+expect_eq "Rt the entry with the open thread stays" "$(rt_has claudeAgent_worker-bus)" true
+expect_eq "Rt the entry with only a settled thread is removed" "$(rt_has claudeAgent_worker-gcp)" false
+expect_ok "Rt the open thread is named" grep -q 'claudeAgent_worker-bus is kept.*still open (t-open)' <<<"$out"
+
+printf 'not a database' > "$RT/statev2.sqlite"
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt unreadable thread state removes nothing" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt unreadable thread state is said" grep -q 'cannot be told which threads are open' <<<"$out"
+
+rm -f "$RT/statev2.sqlite"
+jq -n '
+  def args($p): "--settings /x/0123456789ab/" + $p + ".json";
+  def cx($extra): "-c \u0027skills.config=[]\u0027 -c \u0027mcp_servers.x.command=\"x\"\u0027" + $extra;
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances:{
+    "codex_worker-impl":{driver:"codex",enabled:true,displayName:"Codex (worker-impl — Code builds)",config:{launchArgs:cx("")},environment:mark("t3")},
+    "codex_worker-bus":{driver:"codex",enabled:true,config:{launchArgs:cx(" -c model=mine")}},
+    "codex_worker-vm":{driver:"codex",enabled:true,config:{launchArgs:cx(""),homePath:"/x/home"}},
+    "antigravity_lane-impl":{driver:"antigravity",enabled:true,displayName:"Antigravity (lane-impl)",environment:mark("1")},
+    "antigravity_worker-vm":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp)",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-gcp_relay":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp) + chief relay",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("worker-eval")},environment:[{name:"GCLOUD",value:"x"}]},
+    "antigravity_design-a11y":{driver:"antigravity",enabled:false},
+    "antigravity_design-trial":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}}}}' > "$RT/settings.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt hand-changed entries do not fail the run" "$rc" 0
+for id in antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
+    expect_eq "Rt the generated entry $id is removed" "$(rt_has "$id")" false
+done
+for id in antigravity_worker-vm antigravity_design-a11y antigravity_design-trial claudeAgent_worker-bus claudeAgent_worker-eval; do
+    expect_eq "Rt the hand-changed entry $id stays" "$(rt_has "$id")" true
+    expect_ok "Rt the hand-changed entry $id is named" grep -q "$id is not an entry this program wrote" <<<"$out"
+done
+for id in codex_worker-impl codex_worker-bus codex_worker-vm; do
+    expect_eq "Rt the Codex entry $id is never removed" "$(rt_has "$id")" true
+done
+
+jq -n --slurpfile c "$REPO/scripts/lanes/plugin-profiles.json" --slurpfile a "$REPO/scripts/t3/antigravity-profiles.json" --slurpfile x "$REPO/scripts/codex/codex-profiles.json" '
+  def names($r): ($r[0].profiles | keys_unsorted[]);
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances: ([
+    (names($c) | {key:("claudeAgent_" + .), value:{driver:"claudeAgent",enabled:true,
+        config:{launchArgs:("--settings /x/0123456789ab/" + (if . == "operator" then "artifact-deny" else . end) + ".json")}}}),
+    (names($a) | {key:("antigravity_" + .), value:({driver:"antigravity",enabled:true} + (if . == "chief" then {} else {environment:mark("1")} end))}),
+    (names($x) | {key:("codex_" + .), value:{driver:"codex",enabled:true,config:{launchArgs:"-c \u0027skills.config=[]\u0027"}}})
+  ] | from_entries)}' > "$RT/settings.json"
+cp "$RT/settings.json" "$RT/seeded.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt every profile seeded: rc 0" "$rc" 0
+expect_eq "Rt the update removes exactly these" \
+    "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
+    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-eval claudeAgent_worker-gcp "
+
+rt_seed
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.commit()
+PY
+out="$(bash "$GEN" --apply --close-working-sessions --only claudeAgent_worker-gcp --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt --only is not failed by another entry's thread" "$rc" 0
+expect_eq "Rt --only removes the asked entry" "$(rt_has claudeAgent_worker-gcp)" false
+expect_eq "Rt --only leaves the other entry" "$(rt_has claudeAgent_worker-bus)" true
+
+rm -f "$RT/statev2.sqlite"
+rt_seed
+mkdir -p "$RT/shim"
+cat > "$RT/late.py" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-late', 'late', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\"}', NULL, NULL)")
+con.commit()
+PY
+printf '#!/bin/sh\npython3 -I "%s" "%s"\nexec "%s" "$@"\n' "$RT/late.py" "$RT/statev2.sqlite" "$(command -v diff)" > "$RT/shim/diff"
+chmod +x "$RT/shim/diff"
+out="$(PATH="$RT/shim:$PATH" bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt a thread opened during the run ends it with rc 2" "$rc" 2
+expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
 
 
 echo "pass=$PASS fail=$FAIL"

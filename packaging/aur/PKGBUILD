@@ -30,7 +30,7 @@
 #      ssh://aur@aur.archlinux.org/himmel.git and push
 
 pkgname=himmel
-pkgver=1.1.2
+pkgver=1.1.3pre1
 pkgrel=1
 _tag="${pkgver/pre/-pre.}"
 pkgdesc='Harness for running Claude Code as a managed agent: hooks, guardrails, commands, handover'
@@ -44,7 +44,7 @@ optdepends=('github-cli: gh attestation verify, PR workflow'
 options=('!strip' '!debug')
 install=himmel.install
 source=("${url}/releases/download/v${_tag}/himmel-${_tag}-linux.tar.gz")
-sha256sums=('f55494c3546e4ac2c0d3bda79df6d2c4d018649720fa391e7ce45b98d3de2263')
+sha256sums=('2fe9012a0d9ed6d9972501bc6380f5bd80d85fff9bdc9f6eed5ba03fef6cec49')
 
 package() {
   install -d "$pkgdir/opt"

@@ -36,8 +36,25 @@ description: Rule version intake, reversion, discharge; status, burn-down, READY
 > A key never leaves a version it holds: only rules Ch to W move it nearer
 > current, and anything else keeps it where it is (`door:stays:<W>`). Rules R and
 > O are not clamped. A REVERSION toward current moves only when rules Ch to W
-> place the key in that version or nearer current; any other REVERSION keeps the
-> key. Only the operator moves a key out. A DISCHARGE is
+> place the key in that version or nearer current. When Jira already shows the
+> ticket in current alone, a REVERSION into current is recorded as that move, with
+> no version write (`door:already:<v>`), unless the operator's record or ruling
+> names another place. A ruling of the operator that itself placed the ticket there
+> closes the request with its number, but only when no other ruling and no frozen
+> baseline holds the ticket in the old version, and between two later versions only
+> when it made that very move. While the ticket stands in the old version
+> alone, any other REVERSION keeps the key and closes with the reason. A ticket
+> moved elsewhere keeps its REVERSION open: each run prints `HELD` with where the
+> ticket is. The way out is `jira release withdraw` and a new request from where the
+> ticket is now; `--chief-reason` works only on that new request. It places the
+> ticket when Jira shows no version besides the two the request names, also when it
+> shows neither of them. A request into a version that is not current still stays
+> open while Jira shows that version alone, unless a standing operator ruling
+> already placed the ticket there and none holds it in the old version (between
+> two later versions that ruling must have made this very move); then the run
+> closes it and cites that ruling. `--chief-reason` does not work while an
+> operator ruling stands on either version; then only a newer operator record moves the ticket. Only the operator
+> moves a key out. A DISCHARGE is
 > accepted for a resolved ticket. A ruling made on the operator's authority
 > stands until a newer operator record (`door:operator-standing:<R-id>`).
 

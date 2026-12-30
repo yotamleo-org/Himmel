@@ -120,8 +120,7 @@ EOF
 _resolve_profile_home() {
     _hh="${HERMES_HOME:-}"
     if [ -z "$_hh" ]; then
-        if [ -n "${LOCALAPPDATA:-}" ]; then _hh="$LOCALAPPDATA/hermes"
-        elif [ -d "$HOME/.hermes" ]; then _hh="$HOME/.hermes"
+        if [ -d "$HOME/.hermes" ]; then _hh="$HOME/.hermes"
         else _hh="$HOME/.local/share/hermes"; fi
     fi
 }
@@ -299,11 +298,6 @@ if [ -z "$capture_log" ] || ! : > "$capture_log" 2>/dev/null; then
     exit 2
 fi
 
-pf_native="$prompt_file"
-if command -v cygpath >/dev/null 2>&1; then
-    pf_native="$(cygpath -w "$prompt_file")"
-fi
-
 profile_arg=""
 if [ -n "$profile" ]; then
     _resolve_profile_home
@@ -396,7 +390,7 @@ if [ -n "$receipt_file" ]; then
 fi
 
 run_hermes() {
-    HERMES_ONESHOT_USAGE_FILE="$usage_tmp" HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
+    HERMES_ONESHOT_USAGE_FILE="$usage_tmp" HERMES_PROMPT_FILE="$prompt_file" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
     "$py" -I -c '
 import os, sys, io
 with io.open(os.environ["HERMES_PROMPT_FILE"], encoding="utf-8") as fh:

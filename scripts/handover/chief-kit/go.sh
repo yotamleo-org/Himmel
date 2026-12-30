@@ -110,7 +110,7 @@
 #      a worker never writes its own GO, or from a chief relay - only the chief writes a GO
 #   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
 #      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
-#   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
+#   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1); or --take-back unproven
 #   5  refused: --trust-reviewed <qid> has no GO verdict for <head> (none carried over clean merges of main)
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
 #   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the adapter's GO base
@@ -172,6 +172,7 @@ GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-o
 usage() {
     echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override \"<reason>\"] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>" >&2
+    echo "       go.sh --take-back <merged-pr> --why \"<one line>\" <reversal-pr> <full-40-hex-head-sha>" >&2
     echo "       go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>" >&2
 }
 
@@ -199,6 +200,9 @@ DELIVER_DOC_SET=0
 NO_DELIVER=0
 PRED_OVERRIDE=""
 PRED_OVERRIDE_SET=0
+TAKE=""
+TAKE_SET=0
+WHY_TAKE=""
 while :; do
     case "${1:-}" in
         --doc)
@@ -240,6 +244,13 @@ while :; do
             [ "$FIX_SET" -eq 0 ] || { usage; exit 2; }
             FIXRUN="${2:-}"; FIX_SET=1
             shift 2 2>/dev/null || shift "$#" ;;
+        --take-back)
+            [ "$TAKE_SET" -eq 0 ] || { usage; exit 2; }
+            TAKE="${2:-}"; TAKE_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --why)
+            WHY_TAKE="${2:-}"
+            shift 2 2>/dev/null || shift "$#" ;;
         --repo)
             [ "$FORK_SET" -eq 0 ] || { usage; exit 2; }
             FORK="${2:-}"; FORK_SET=1
@@ -256,6 +267,14 @@ if [ "$#" -ne 2 ]; then
     exit 2
 fi
 PR="$1"; SHA="$2"
+if [ "$TAKE_SET" -eq 1 ] || [ -n "$WHY_TAKE" ]; then
+    if [ "$TAKE_SET" -eq 0 ] || ! [[ $TAKE =~ ^[1-9][0-9]*$ ]] || [ -z "${WHY_TAKE//[[:space:]]/}" ] || [[ $WHY_TAKE == *[$'\n\r']* ]] \
+        || [ $((TRUST_SET + FIX_SET + FORK_SET + CONTRACT_SET + PRED_OVERRIDE_SET)) -ne 0 ]; then
+        usage
+        echo "go: --take-back needs the merged PR's number and --why \"<one line: why taken back and not repaired>\", and combines with no other form" >&2
+        exit 2
+    fi
+fi
 if { [ "$DELIVER_DOC_SET" -eq 1 ] || [ "$NO_DELIVER" -eq 1 ]; } && { [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; }; then
     usage
     echo "go: --doc and --no-deliver belong to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
@@ -334,7 +353,7 @@ unset -f go_pr_hold _go_pr_hold go_judge_pending go_judge_pending_holds 2>/dev/n
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same go_branch_records go_import_branch_nogos 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same go_branch_records go_import_branch_nogos _go_branch_candidates 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -510,6 +529,29 @@ if ! ROOT=$(go_resolve_root "$ANCHOR"); then
 fi
 if _go_in_harness "$ROOT" "$ANCHOR"; then
     echo "go: note - writing the GO under the harness repo's inline handovers/ ($ROOT): no external HANDOVER_DIR is configured, so this is Mode A" >&2
+fi
+
+if [ "$TAKE_SET" -eq 1 ]; then
+    TAKE_OUT=$(TAKE_BACK_DIR="$GATE_DIR" bash "$HERE/../take-back.sh" prove "$TAKE" "$SHA") || {
+        printf '%s\n' "$TAKE_OUT" >&2
+        echo "go: refusing the take-back of PR #$TAKE by PR #$PR at $SHA (above). No GO written." >&2
+        exit 4; }
+    NWO=$(cd "$ANCHOR" && "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner) || NWO=""
+    MAC=""
+    if [ -n "$NWO" ] && go_key_ensure; then
+        MAC=$(go_msg_mac himmel-go-takeback-v1 "$NWO|$PR|$SHA|$TAKE|$WHY_TAKE") || MAC=""
+    fi
+    [ -n "$MAC" ] || { echo "go: cannot sign (repo name or GO key unreadable). No GO written." >&2; exit 1; }
+    DEST=$(go_takeback_file "$ROOT" "$PR" "$SHA")
+    printf -v APPROVAL 'pr=%s\nhead=%s\ntake-back=%s\nwhy=%s\nmac=%s' "$PR" "$SHA" "$TAKE" "$WHY_TAKE" "$MAC"
+    # shellcheck source=scripts/lib/prim.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lib/prim.sh" || ! mkdir -p "$ROOT/.locks/go" || ! atomic_write "$DEST" <<< "$APPROVAL"; then
+        echo "go: could not write $DEST" >&2
+        exit 1
+    fi
+    printf '%s\n' "$DEST"
+    exit 0
 fi
 
 VREPO=""
@@ -1088,16 +1130,11 @@ if [ "$FIX_SET" -eq 0 ]; then
                 exit 11
             fi
             if [ "${BHEAD%% *}" = false ]; then
-                BNAME=${BHEAD#* } BMINE=""
-                while IFS= read -r bf; do
-                    [ -n "$bf" ] || continue
-                    BRC=0; grep -qxF -e "branch: $BNAME" -e "branch: $BNAME"$'\r' "$bf" || BRC=$?
-                    case "$BRC" in
-                        0) BMINE="$BMINE$bf"$'\n' ;;
-                        1) ;;
-                        *) _go_branch_refuse "the branch record $bf cannot be read" ;;
-                    esac
-                done <<< "$BRECS"
+                BNAME=${BHEAD#* }
+                # shellcheck disable=SC2016
+                BMINE=$(set -o pipefail; printf '%s\n' "$BRECS" | tr '\n' '\0' \
+                    | xargs -0 sh -c 'cr=$1; shift; grep -lxF -e "$0" -e "$cr" -- "$@"; [ "$?" -le 1 ]' "branch: $BNAME" "branch: $BNAME"$'\r') \
+                    || _go_branch_refuse "a branch record cannot be read"
                 if [ -n "$BMINE" ] && ! go_import_branch_nogos "$BVD" "$PR" "$BNAME" "$HSCOPE" "" "$BMINE"; then
                     _go_branch_refuse "a record of branch $BNAME cannot be read, has no valid signature or cannot be copied to the PR"
                 fi

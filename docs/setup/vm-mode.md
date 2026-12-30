@@ -42,6 +42,9 @@ HIMMEL_UPDATE_VM_ACK=<rollback point path> bash scripts/himmel-update.sh --only 
 The path must exist. The full update ignores the ack: it is an operator action,
 never an unattended one.
 
+`vm.pool` and `vm.registry` in the same file set the after-report clone pool and extra
+VMs; see [vms.md](vms.md). A malformed value is a config error (exit 2), never a silent default.
+
 The install wizard (`himmelctl`) asks `vm.mode` (and, for `remote`, the ssh
 target, port and identity, checked with the resolver's own rules) right before
 the cadences question, whenever a cadence that wants VM proof (`vm_proof` in
