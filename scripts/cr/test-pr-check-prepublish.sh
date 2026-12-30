@@ -1762,6 +1762,18 @@ has 'DEFER pool: 3 of 3 Boat starts'
 pool_says 500 2
 check 0 --files-only --tests boat
 has 'NOTE pool: open 500 hours left'
+pool_says 60.005 1
+check 75 --files-only --tests boat
+has 'DEFER pool: 60 hours are left'
+pool_sandbox() {
+    printf 'echo %s\n' "'{\"remote\":{\"vm_hours_remaining\":500},\"sandboxes\":[{\"state\":\"warm\",\"idle_seconds\":$1,\"idle_ttl\":600}],\"starts_last_day\":3}'" > "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"
+}
+pool_sandbox 10
+check 0 --files-only --tests boat
+has 'NOTE pool: open 500 hours left, 3 starts in the last day, 1 idle sandboxes'
+pool_sandbox 600
+check 75 --files-only --tests boat
+has 'DEFER pool: 3 of 3 Boat starts'
 pool_says 500 '"2"'
 check 0 --files-only --tests boat
 has 'NOTE pool: the state of the Boat pool cannot be read'
@@ -2507,6 +2519,7 @@ fi
     wb_files_only() {
         wb_new && echo work >> scripts/sample/code && commit change || return 1
         wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        if grep -q -- '--record' "$LOG"; then return 1; fi
         [ "$rc" = 0 ] && [ ! -e "$wcert" ] && [[ "$out" == *'FILES-ONLY:'* ]] && wb_only_shellcheck
     }
     wb_files_only
@@ -2525,6 +2538,25 @@ fi
     }
     wb_files_left_out
     wb_row "WB a files-only run fails on a suite no machine can answer and leaves the certificate good"
+    wb_full_left_out() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        GH_LEAVES=scripts/sample/test-mapped.sh REVIEW=14 wb_check
+        wb_refused review '' && wb_refused suites 'no test machine is set'
+    }
+    wb_full_left_out
+    wb_row "WB a refused full run also names a suite no machine can answer"
+    wb_joined() {
+        wb_new && echo mine > scripts/sample/code && commit mine || return 1
+        git checkout -q -f main && echo theirs > scripts/sample/code && commit theirs && git push -q origin main 2> /dev/null || return 1
+        git checkout -q -f topic || return 1
+        local held=0
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        [ "$rc" = 0 ] && [[ "$out" == *'NOTE conflict: this version does not join '*'scripts/sample/code'* ]] || held=1
+        git checkout -q -f main && git revert --no-edit HEAD > /dev/null && git push -q origin main 2> /dev/null || return 1
+        return "$held"
+    }
+    wb_joined
+    wb_row "WB a head that no longer joins the default branch is noted, not refused"
     wb_note_base() {
         wb_new && echo work >> scripts/sample/code && commit parent && git push -q -f origin HEAD:refs/heads/parent 2> /dev/null || return 1
         mkdir -p tests "$HIMMEL_REPO/scripts/release" && echo child > tests/note && commit child || return 1
@@ -2543,9 +2575,13 @@ fi
     wb_no_release_note() {
         wb_new && echo work >> scripts/sample/code && commit change || return 1
         mkdir -p "$HIMMEL_REPO/scripts/release" && echo '{"default":"adopter","rows":[]}' > "$HIMMEL_REPO/scripts/release/audience.json" || return 1
+        local held=0
         wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        wb_refused release-note 'GitHub' || held=1
+        wb_check
+        wb_refused release-note 'GitHub' || held=1
         rm -r "$HIMMEL_REPO/scripts/release"
-        wb_refused release-note 'GitHub'
+        return "$held"
     }
     wb_no_release_note
     wb_row "WB a change a user can notice with no release note is refused"

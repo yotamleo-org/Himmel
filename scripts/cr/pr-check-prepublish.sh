@@ -1266,7 +1266,7 @@ check() {
         start_phase suite-rows
         suites_rows || fail suites "$suites_why" "$suites_fix"
     fi
-    [ "$files_only" = 0 ] || [ "$rows_left" = 0 ] || files_left_out
+    [ "$rows_left" = 0 ] || { [ "$files_only" = 0 ] && [ "$failed" = 0 ]; } || files_left_out
     [ "$files_only" = 0 ] || pool_room
     [ "$failed" = 0 ] || finish
     if [ "$files_only" = 1 ]; then

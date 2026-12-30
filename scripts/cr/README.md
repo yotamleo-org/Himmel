@@ -48,9 +48,11 @@ read by the rule GitHub's policy gate runs, also for a pull request opened befor
 that rule. Run them alone before you wait for an upload turn:
 
 ```bash
-bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --files-only
+bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --tests github --files-only
 ```
 
+Give it the same `--tests` as the upload check: without `--tests github` it skips
+the gates of that way, and where no test may start on this computer it does not start.
 It takes the other options of `check` except `--trial`, still fetches from
 origin, writes no certificate and proves nothing to the push hook. When the run needs Boat it
 also reads the pool. With Boat as the only place, a plan at its hour stop or a
