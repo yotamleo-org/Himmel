@@ -797,7 +797,7 @@ for mode38 in keep purge retry unmarked; do
     prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
       --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
     prov_end ok >/dev/null )
-  [ "$mode38" = unmarked ] || echo himmel > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
+  [ "$mode38" = unmarked ] || echo 'moved aside by himmel install' > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
   [ "$mode38" != retry ] || rm -f "$GLOBAL38"
   flag38="--purge-state"; [ "$mode38" != keep ] || flag38=""
   run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null

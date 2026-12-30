@@ -3442,16 +3442,23 @@ qmd_stop_server() {
 }
 
 qmd_put_back_own() {
-  local path="$1" aside="" d
+  local path="$1" aside="" d n best=-1
   [ ! -e "$path" ] || [ "$DRY_RUN" -eq 1 ] || return 0
   for d in "$path".pre-fork-backup "$path".pre-fork-backup.[0-9]*; do
-    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] && aside="$d"
+    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] || continue
+    [ "$(cat -- "$d/.himmel-moved-aside" 2>/dev/null)" = 'moved aside by himmel install' ] || continue
+    n="${d#"$path".pre-fork-backup}"
+    n="${n#.}"
+    case "$n" in *[!0-9]*) continue ;; esac
+    [ "$((10#${n:-0}))" -gt "$best" ] || continue
+    best=$((10#${n:-0}))
+    aside="$d"
   done
   [ -n "$aside" ] || return 0
   ! keep_for_index "$aside" || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would restore: $path (from $aside)"
-  elif guarded run mv -- "$aside" "$path" && { [ "$(cat -- "$path/.himmel-moved-aside" 2>/dev/null)" != himmel ] || guarded run rm -f -- "$path/.himmel-moved-aside"; }; then
+  elif guarded run mv -- "$aside" "$path" && guarded run rm -f -- "$path/.himmel-moved-aside"; then
     echo "  restored: $path (your own qmd, moved aside at install)"
   else
     echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
