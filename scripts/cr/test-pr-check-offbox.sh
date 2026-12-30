@@ -2436,6 +2436,23 @@ case_boat_run() {
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
 }
+case_key_guest() {
+    local pools="$CASE/home/.himmel/vm/boat-pool"
+    ticket "$CASE/home"
+    mkdir -p "$CASE/home/.local/bin" "$pools/prepublish-key" && cp "$CASE/bin/boat" "$CASE/bin/curl" "$CASE/home/.local/bin/" &&
+        ln -s "$F" "$CASE/home/.local/fake" && cp "$pools/prepublish/watcher.pid" "$pools/prepublish-key/" || exit 1
+    own_anchor
+    swap "$CLIENT" 'run --billed --model-key ' 'run --billed '
+    swap "$CLIENT" '-- bash -l guest.sh' '-- env OPENROUTER_TEST_API_KEY=ibsec_made bash guest.sh'
+    publish "$CASE_NAME"
+    write "$T/test-keyed.sh" '[ "$OPENROUTER_TEST_API_KEY" = ibsec_made ] && [ -z "${HIMMEL_TMP_ROOT:-}" ] && echo seen'
+    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" >"$CASE/jobs"
+    ask boat
+    check "key-guest: the key suites run at InstaBox's turn" ran_at instabox
+    check "key-guest: the suite gets the placeholder and passes" says keyed pass 0
+    check "key-guest: a red suite is red" says red red 7
+    check "key-guest: the output comes back" grep -qx seen "$OUT/logs/scripts_t_test-keyed.sh.log"
+}
 case_install_fails() {
     local name="${1:-}"
     real_places
@@ -2605,7 +2622,7 @@ tree-before-differs tree-after-differs stray-file-voids left-repository exit-124
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
-replay-machine replay-box replay-own-box"
+replay-machine replay-box replay-own-box key-guest"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
