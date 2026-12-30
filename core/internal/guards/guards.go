@@ -29,7 +29,8 @@ const defaultPath = "/usr/gnu/bin:/usr/local/bin:/usr/bin:/bin:."
 // looks beside it; empty means its place below Root.
 // Output, when it is set, runs the programs that the check starts.
 // Shared, when the caller gives every check of one event the same one, keeps
-// what Call and Line read, so that they read it once.
+// what Call and Line read, so that they read it once. A new check reads the
+// call through those two and decodes and parses nothing itself.
 type Input struct {
 	Payload []byte
 	Env     []string

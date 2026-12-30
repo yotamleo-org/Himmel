@@ -131,8 +131,6 @@ type run struct {
 	harness   *Harness
 	dialect   *dialect
 	call      Call
-	// shared is what the Go checks of this event have read of the call.
-	shared    guards.Shared
 	env       []string
 	envNames  map[string]bool
 	bash      string
@@ -151,6 +149,9 @@ type run struct {
 
 	// ctx ends when the join timer abandons the groups.
 	ctx context.Context
+
+	// shared is what the Go checks of this event have read of the call.
+	shared guards.Shared
 }
 
 type groupResult struct {
