@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The twenty removed files are gone, and the suite list and the lists of test starts stay true without them (https://github.com/yotamleo-org/Himmel).
+# evidence: The twenty removed files are gone, and the suite list and the lists of test starts stay true without them, and pstack's manifest names a version (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: marketplace/plugins/pstack/.claude-plugin/plugin.json::"version":
 # not-shown: that the kept tests catch what the removed files caught, which the pull request shows with planted faults

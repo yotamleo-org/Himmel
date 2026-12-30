@@ -8,6 +8,14 @@ SUT="$REPO/scripts/handover/librarian.sh"
 QL="$REPO/scripts/handover/queue-lock.sh"
 PASS=0; FAIL=0
 W="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/librarian.XXXXXX")" || exit 1; trap 'rm -rf "$W"' EXIT
+W="$(cd "$W" && pwd -P)" || exit 1
+
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p "$W/linux"
+  printf '%s\n' '#!/bin/sh' 'if [ "$1" = -s ]; then echo Linux; else exec /usr/bin/uname "$@"; fi' > "$W/linux/uname"
+  chmod +x "$W/linux/uname"
+  export PATH="$W/linux:$PATH:$REPO/scripts/lib/flock-fallback"
+fi
 
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
   else FAIL=$((FAIL+1)); echo "FAIL - $1: expected '$2' got '$3'"; fi; }
@@ -326,8 +334,18 @@ fresh; mkd "$D" 8h; seal; mkproc 103 claude --name "${D%.md}"; out="$(lib)"
 check "K3 --name <stem> keeps" yes "$(yn has_keep "$D" K3)"
 fresh; mkd "$D" 8h; seal; mkproc 104 bash "$FB/$D"; out="$(lib)"
 check "K3 absolute path argument keeps" yes "$(yn has_keep "$D" K3)"
-fresh; mkd "$D" 8h; seal; python3 -I -c 'import time; time.sleep(300)' "$FB/$D" & SLP=$!
-out="$(LH_PROC=/proc lib)"; kill "$SLP" 2>/dev/null; wait "$SLP" 2>/dev/null
+fresh; mkd "$D" 8h; seal
+mkfifo "$W/k3.up" || exit 1
+python3 -I -c 'import time; print("up", flush=True); time.sleep(300)' "$FB/$D" > "$W/k3.up" & SLP=$!
+read -r _ < "$W/k3.up" || exit 1
+if [ -d /proc ]; then
+  out="$(LH_PROC=/proc lib)"
+else
+  args="$(ps -ww -p "$SLP" -o command=)"
+  case "$args" in *" $FB/$D") mkproc "$SLP" "$FB/$D" ;; esac
+  out="$(lib)"
+fi
+kill "$SLP" 2>/dev/null; wait "$SLP" 2>/dev/null
 check "K3 a real sleep process whose argv names the doc keeps" yes "$(yn has_keep "$D" K3)"
 fresh; mkd "$D" 8h; seal; out="$(LH_PROC="$W/no-such-proc" lib --apply)"
 check "K3 no readable proc dir moves nothing in the bucket" yes "$(yn has_line '^SKIP unreadable K3')"
@@ -504,7 +522,21 @@ out="$(lib --apply)"
 check "recheck: an all-untracked group with a lock taken at index 0 is not renamed" yes "$(here "$FB/${D%.md}.out")"
 fresh; mkd "$D" 8h; seal
 mkhook "[ \"\$2\" = 0 ] && mkdir -p '$FR/.locks/queue/$(slug_of "$D").lock'"
-out="$(env -u LIBRARIAN_TEST_MODE LIBRARIAN_PRE_MOVE_HOOK="$LH_HOOK" HANDOVER_DIR="$FR" bash "$SUT" --root "$FR" --bucket "$FB" --sessions-dir "$NOSES" --mirror "$MIR" --apply 2>&1)"
+mkdir -p "$W/no-test-mode"
+if [ ! -d /proc ]; then
+  cat > "$W/no-test-mode/python3" <<EOF
+#!/usr/bin/env bash
+[ "\${2:-}" = - ] || exec "$(command -v python3)" "\$@"
+shift 2
+exec "$(command -v python3)" -I -c '
+import os, sys
+listdir = os.listdir
+os.listdir = lambda path=".": [] if path == "/proc" else listdir(path)
+exec(compile(sys.stdin.read(), "librarian", "exec"), {"__name__": "__main__"})' "\$@"
+EOF
+  chmod +x "$W/no-test-mode/python3"
+fi
+out="$(env -u LIBRARIAN_TEST_MODE PATH="$W/no-test-mode:$PATH" LIBRARIAN_PRE_MOVE_HOOK="$LH_HOOK" HANDOVER_DIR="$FR" bash "$SUT" --root "$FR" --bucket "$FB" --sessions-dir "$NOSES" --mirror "$MIR" --apply 2>&1)"
 check "the pre-move hook is ignored without LIBRARIAN_TEST_MODE" yes "$(here "$FB/archive/$YM8/$D")"
 
 fresh; mkd "$D" 8h; setat 2026-06-15 "$FB/$D"; seal
