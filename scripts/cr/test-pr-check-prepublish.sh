@@ -2459,6 +2459,30 @@ fi
     wb_registry_broken
     wb_row "WB an unreadable registry is refused"
 
+    wb_pool() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        local client=$HIMMEL_REPO/scripts/cr/pr-check-offbox.sh places=$HIMMEL_REPO/scripts/lib/vm-places.sh text held=0
+        local was='$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' now='$HOME/.himmel/config.json'
+        cp "$client" "$tmp/pool-client" && cp "$places" "$tmp/pool-places" && mkdir -p "$HIMMEL_REPO/scripts/vm/boat" "$HOME/.himmel" || return 1
+        text=$(cat "$tmp/pool-client")
+        [[ "$text" == *"$was"* ]] || return 1
+        printf '%s\n' "${text//"$was"/$now}" > "$client"
+        echo 'exit 3' > "$places"
+        echo "echo '{\"remote\":{\"vm_hours_remaining\":5},\"sandboxes\":[],\"starts_last_day\":1}'" > "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"
+        echo '{"policy":{"PREPUBLISH_OFFBOX":"boat","PREPUBLISH_LEFT_OUT":"boat"}}' > "$HOME/.himmel/config.json"
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        if [ "$rc" != 75 ] || [ -e "$wcert" ] || [[ "$out" != *'DEFER pool: 5 hours are left'* ]]; then held=1; fi
+        if [ "$held" = 0 ]; then
+            echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' > "$HOME/.himmel/config.json"
+            wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+            if [ "$rc" != 0 ] || [[ "$out" == *' pool: '* ]]; then held=1; fi
+        fi
+        cp "$tmp/pool-client" "$client" && cp "$tmp/pool-places" "$places" && rm -r "$HIMMEL_REPO/scripts/vm/boat" && rm "$HOME/.himmel/config.json" || return 1
+        return "$held"
+    }
+    wb_pool
+    wb_row "WB a shut Boat pool defers a files-only run only when the change would be sent there"
+
     wb_planted() {
         wb_new && wb_key > docs/note && commit key || return 1
         wb_check

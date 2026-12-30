@@ -208,9 +208,11 @@ drop_certificate() {
 pool_room() {
     local at=$order said
     if [ "$tests_github" = 1 ]; then
-        [ "$rows_left" = 1 ] || return 0
         at=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 0
-        [ "$at" = boat ] || at=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 0
+        if [ "$at" != boat ]; then
+            at=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 0
+            [ "$at" != boat ] || return 0
+        fi
     fi
     case "$at" in boat | boat-google) ;; *) return 0 ;; esac
     if ! said=$(bash "$anchor/cr/pr-check-offbox.sh" room 2> /dev/null); then
