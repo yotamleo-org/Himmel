@@ -1390,7 +1390,7 @@ core_step() {
 
 refuse() { echo "REFUSED $1"; failed=1; }
 left_out_refused() {
-    local dir=$tmp/main-ci top suite place words why rc=0
+    local dir=$tmp/main-ci top suite place words why rc=0 absent
     local -a names=()
     if ! { mkdir "$dir" && git archive "$base" scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$dir" && [ -r "$dir/scripts/ci/suite-tiers.tsv" ] &&
         top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay"' "$cert" > "$tmp/rows"; }; then
@@ -1409,11 +1409,16 @@ left_out_refused() {
         return
     fi
     if [ -s "$tmp/left-out" ] && ! left_out_answers; then refuse "tests-github: what counts for the suites GitHub leaves out cannot be read"; return; fi
+    if ! absent=$(awk 'FILENAME==ARGV[1] {have[$0]; next} $2=="github" && !($3 in have) {print $3}' "$tmp/at-github" "$tmp/rows"); then
+        refuse "tests-github: main's suite tiers or its suite coverage cannot be read"
+        return
+    fi
+    absent=$'\n'$absent$'\n'
     while read -r _ place suite words; do
         case "$place" in
             github)
                 case "${suite##*/}" in test-*.sh) ;; *) continue ;; esac
-                grep -Fxq -- "$suite" "$tmp/at-github" || refuse "tests-github: GitHub leaves out $suite" ;;
+                [[ $absent != *$'\n'"$suite"$'\n'* ]] || refuse "tests-github: GitHub leaves out $suite" ;;
             skip)
                 if ! awk -F '\t' -v s="$suite" -v w="$words" '$1==s && index(w, "ruled skip, decision " $2 ", ")==1 {hit=1} END {exit !hit}' "$tmp/ruled"; then
                     why=$(awk -F '\t' -v s="$suite" '$1==s {print $2}' "$tmp/open")
@@ -1444,6 +1449,7 @@ verify() {
     [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] || die "branch is not checked out"
     if [[ "$(sed -n '8p' "$cert")" == "step suites github "* ]]; then
         by_github=1
+        tests_github_remember "$tmp/routed"
         gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || refuse "tests-github: $gh_yes"
     fi
     if ! awk '

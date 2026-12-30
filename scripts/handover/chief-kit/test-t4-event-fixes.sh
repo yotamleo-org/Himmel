@@ -3,4 +3,5 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 python3 -I "$HERE/test-owed-service.py" || exit "$?"
-exec python3 -I "$HERE/test-t4-event-fixes.py" "$@"
+source "$HERE/test-chief-wait-stream.sh" || exit "$?"
+run_stream_tests "$HERE/test-t4-event-fixes.py" "$@"

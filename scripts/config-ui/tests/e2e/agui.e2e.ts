@@ -53,6 +53,7 @@ test("2. a wrong token shows the page's error state, not a transcript", async ({
   h = await bootAgui(J.prompt("hi") + J.text("hello") + J.end());
   await page.goto(h.url.replace(/#t=[0-9a-f]{64}/, `#t=${"0".repeat(64)}`));
   await expect(page.getByRole("alert")).toContainText("The run stopped");
+  await expect(page.getByRole("alert")).toContainText("run himmelctl ui in a terminal");
   await expect(page.getByRole("status")).toHaveText("stopped");
   await expect(page.locator(".msg")).toHaveCount(0);
 });

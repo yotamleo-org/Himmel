@@ -5,10 +5,13 @@ import { describe, it } from "node:test";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import {
   bearerGate,
+  canWrite,
   checkHostAndOrigin,
   defaultKeysFile,
   hashKey,
   KeyStore,
+  keyState,
+  parseRecord,
   principalFrom,
   readKeysFile,
   writeKeysFile,
@@ -280,5 +283,41 @@ describe("checkHostAndOrigin", () => {
   it("refuses a forged or opaque Origin", () => {
     assert.equal(checkHostAndOrigin(req({ host: HOST, origin: "https://evil.example" }), URL_), "origin");
     assert.equal(checkHostAndOrigin(req({ host: HOST, origin: "null" }), URL_), "origin");
+  });
+});
+
+describe("write permission on a key", () => {
+  it("a record without writeCollections cannot write", async (t) => {
+    const dir = await scratch(t);
+    const clock = makeClock();
+    const file = join(dir, "keys.json");
+    await writeKeysRaw(file, [keyRecord("tok-read-only", clock)]);
+    const { out } = await run(new KeyStore(file, clock.now), "tok-read-only");
+    assert.ok(!(out instanceof Response));
+    const p = principalFrom(out);
+    assert.ok(!Object.hasOwn(p, "writeCollections"));
+    assert.equal(canWrite(p, "luna"), false);
+    assert.equal(canWrite({ ...p, writeCollections: ["luna"] }, "luna"), true);
+    assert.equal(canWrite({ ...p, writeCollections: ["luna"] }, "himmel"), false);
+  });
+
+  it("write is accepted for luna only", () => {
+    const clock = makeClock();
+    const record = (writeCollections: string[], allowedCollections = ["luna", "himmel", "salus"]) =>
+      parseRecord({ ...keyRecord("tok-parse", clock), allowedCollections, writeCollections });
+    assert.deepEqual(record(["luna"])?.writeCollections, ["luna"]);
+    assert.equal(record(["salus"]), undefined);
+    assert.equal(record(["himmel"]), undefined);
+    assert.equal(record(["luna", "salus"]), undefined);
+    assert.equal(record(["luna"], ["himmel"]), undefined);
+  });
+
+  it("keyState tells active, expired, revoked and unknown", () => {
+    const clock = makeClock();
+    const rec = keyRecord("tok-state", clock);
+    assert.equal(keyState([rec], rec.keyId, clock.now()), "active");
+    assert.equal(keyState([rec], rec.keyId, Date.parse(rec.expiresAt)), "expired");
+    assert.equal(keyState([{ ...rec, revoked: true }], rec.keyId, clock.now()), "revoked");
+    assert.equal(keyState([rec], "key-nobody", clock.now()), "unknown");
   });
 });

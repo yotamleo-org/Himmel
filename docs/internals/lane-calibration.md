@@ -88,14 +88,15 @@ cost is joined later from the session transcript, not written at launch.
 
 `worker-impl` is the profile a worker gets from
 `headed-arm-worker.sh --profile worker-impl`. **The worker profiles are thin on purpose:** `worker-impl`
-is the floor plus base `lean-skills` (dropped on the native lane), with a tool deny list, workflows
+is the floor plus base `lean-skills` (kept on every lane, for the test-first skills), with a tool deny list, workflows
 off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
 a profile by skill set would either resolve to `bare` and
 lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
-shares `worker-impl`'s plugin selection and exists to carry a different context setting;
-`worker-docs` carries one too, and also keeps `lean-skills` on every lane, where
-`worker-impl` drops it on the native lane (see **Per-profile ceilings** below). All
+exists to carry a different context setting and drops `lean-skills` on the native lane
+so eval arms keep their baseline (in a terminal; it has no T3 entry, and an eval arm
+started in T3 Code runs on `worker-impl`, with `lean-skills`);
+`worker-docs` carries a different context setting too (see **Per-profile ceilings** below). All
 three carry the configured `contextBudget: 55000` target, **not a
 measured attainable floor**. The context-budget audit below retains it for lack of
 three attributable workers; measure a real worker with `scripts/lanes/worker-burn.sh`.
@@ -395,9 +396,8 @@ one level, then move up a model at a lower effort. Before you raise an Opus
 above `high` on a hard task, test Fable 5.2: on FrontierCode 2.0, Fable 5.2 at
 `high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
 cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
-<reason>` line (`headed-arm-worker.sh`), and `arm-resume.sh` still refuses a
-Fable pin with no `--fable-ok` reason (ruling 30). Both checks match the whole
-Fable family, so `claude-fable-5-2` passes them with no code change. The
+<reason>` line (`headed-arm-worker.sh`). The check matches the whole
+Fable family, so `claude-fable-5-2` passes it with no code change. The
 OpenRouter lane does not take Fable 5.2 yet: its launcher maps only
 `claude-fable-5-1`.
 
@@ -1117,7 +1117,7 @@ an opted-in codex-exec dispatch can do.
 ## Context mode — an arming-time choice, not a station default
 
 Context mode is chosen **per launch** via `--context 1m|standard`
-(`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
+(the 7th positional of `headed-arm.sh`). The baseline
 default is **`standard`**; the headed launchers use per-profile defaults,
 including a declared `1m` mode, without an
 operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
@@ -1153,8 +1153,7 @@ profile's instance, whoever set it; any other number stays.
 `auto`; a chief needs no override, since it defaults to `1m`. The brief line alone does
 not elevate a standard profile; a bare `WORKER_SESSION_CONTEXT=1m` without it refuses. Launch logs
 record the resolved profile and context source; argv must match the
-profile plus the sanctioned override. The older `arm-resume.sh` context API is
-unchanged; the profile defaults here apply to the two headed launchers.
+profile plus the sanctioned override. The profile defaults here apply to the two headed launchers.
 
 ### Context-budget evidence audit — 2026-10-02
 
@@ -1284,9 +1283,7 @@ wrapper around `headed-arm.sh` whose resolved worker launch must be a
 standard-context one. `WORKER_SESSION_CONTEXT=1m` now refuses with
 exit 2; absence of a `[1m]` model suffix
 is not equivalent because Fable-family launches can strip that suffix while
-still receiving `--autocompact auto`. Scheduled workers opt into the same
-guard with `arm-resume.sh --tier worker`; `--tier worker --context 1m` refuses before
-scheduler work. A caller that hands the headed wrapper an already-`[1m]`-
+still receiving `--autocompact auto`. A caller that hands the headed wrapper an already-`[1m]`-
 suffixed model still gets it forwarded unchanged, and `headed-arm.sh` strips
 the literal suffix under standard mode (`scripts/handover/chief-kit/
 test-headed-arm-worker.sh` asserts this end-to-end). The wrapper also adds the
@@ -1328,9 +1325,8 @@ excluding names containing `-chief` — chiefs are not workers) and refuses a
 new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
 line, default **4**; the process env is ignored). Wired before the launch is
-scheduled or started in both `scripts/handover/chief-kit/headed-arm-worker.sh` and
-`scripts/handover/arm-resume.sh`, so a new worker is refused before the
-scheduler entry (or the konsole window) is ever created — cheaper than
+started in `scripts/handover/chief-kit/headed-arm-worker.sh`, so a new worker is
+refused before the konsole window is ever created — cheaper than
 refusing after a signal/deadline wait. Off switch: `FLEET_CAP_OK=1` in the
 *launching* shell only (a per-call prefix is refused by
 `block-chokepoint-env-prefix.sh`, `scripts/chokepoints.json`).
@@ -1358,7 +1354,7 @@ derived number.
 
 **Launch vs. read.** The `SKIPPED-FLEET` refusal itself only
 fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual launch
-intent (`arm-resume.sh`, `headed-arm-worker.sh`) — a plain usage budget READ (a
+intent (`headed-arm-worker.sh`) — a plain usage budget READ (a
 `/pr-check` critic pass, a statusline probe, a hook-smoke test) gets the same
 informational `FLEET native=N claudex=M total=X/CAP` line, printed
 unconditionally either way, but is never itself refused by a cap that exists
@@ -1368,7 +1364,7 @@ to gate new launches, not reads.
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
 (`scripts/lanes/plugin-profiles.json`). Previously only `headed-arm-worker.sh`
-did this; the chief launch, `arm-resume.sh`, `hop.sh`, `schedule-resume.sh`, the
+did this; the chief launch, `hop.sh`, `schedule-resume.sh`, the
 morning-briefing `--llm` call and the automated review critic launched claude with the
 operator's FULL plugin set. They now all go through
 `scripts/lanes/profile-settings.sh <profile>` (writes
@@ -1378,7 +1374,7 @@ fallback to the full set) and the profile is picked from the role:
 | Launch path | Profile |
 |---|---|
 | `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
-| `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
+| `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh` |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
 | `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
@@ -1395,7 +1391,7 @@ parent must be launched with the profile its CHILDREN need, not just the one it
 needs itself: a chief that dispatches design work launches with a profile that
 carries the design tools, and a fanout parent that will spawn reviewers launches with
 a profile that includes the review plugins. Pick it when launching (`--profile`
-on the worker, `profile:` in the brief, `--profile` on `arm-resume.sh`); it cannot
+on the worker, `profile:` in the brief); it cannot
 be fixed from inside a running session.
 
 ## Fold or delegate — the main-loop test
