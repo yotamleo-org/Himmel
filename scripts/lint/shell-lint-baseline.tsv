@@ -20,8 +20,6 @@ marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
 marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh	errexit	1
-marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	mktemp	6
-marketplace/plugins/obsidian-triage/tests/test-archive-deload.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	regex-class	1
@@ -31,7 +29,6 @@ marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-evidence-substrate.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-dossier.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-judge-prep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-list-score-assemble.sh	mktemp	1
@@ -62,7 +59,6 @@ marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-roadmap-aggregate.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-synthesize-invariants.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	mktemp	2
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	mktemp	4
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	mktemp	1
@@ -70,7 +66,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-triage-evidence-move.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	errexit	1
@@ -221,11 +216,8 @@ scripts/guardrails/test-guard-gh.sh	mktemp	1
 scripts/guardrails/test-lesson-write-fence.sh	gnu-flag	1
 scripts/guardrails/test-lib.sh	mktemp	5
 scripts/guardrails/test-lint-fail-open.sh	mktemp	1
-scripts/handover/arm-resume.sh	errexit	1
-scripts/handover/arm-resume.sh	quote-break	1
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/cap-reset-time.sh	errexit	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	10	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
@@ -245,17 +237,9 @@ scripts/handover/hop.sh	gnu-flag	2
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/register-state.sh	errexit	1
-scripts/handover/resume-slot.sh	errexit	1
 scripts/handover/set-handover-dir.sh	errexit	1
 scripts/handover/test-append-cr-bugs.sh	mktemp	1
 scripts/handover/test-append-cr-findings.sh	mktemp	1
-scripts/handover/test-arm-resume-bank-refresh.sh	mktemp	1
-scripts/handover/test-arm-resume-identity.sh	mktemp	1
-scripts/handover/test-arm-resume-long-gap.sh	mktemp	1
-scripts/handover/test-arm-resume-proxy.sh	mktemp	1
-scripts/handover/test-arm-resume-queue-lock.sh	mktemp	1
-scripts/handover/test-arm-resume-source-key.sh	mktemp	1
-scripts/handover/test-arm-resume.sh	mktemp	1
 scripts/handover/test-auto-commit.sh	errexit	1
 scripts/handover/test-auto-commit.sh	mktemp	1
 scripts/handover/test-breadcrumb.sh	mktemp	1
@@ -263,7 +247,6 @@ scripts/handover/test-bug.sh	mktemp	1
 scripts/handover/test-bugs-dashboard.sh	mktemp	1
 scripts/handover/test-cache-health-line.sh	errexit	1
 scripts/handover/test-cache-health-line.sh	mktemp	1
-scripts/handover/test-cap-reset-time.sh	mktemp	1
 scripts/handover/test-flush.sh	errexit	1
 scripts/handover/test-flush.sh	mktemp	1
 scripts/handover/test-friction-gate-docs.sh	mktemp	1
@@ -282,7 +265,6 @@ scripts/handover/test-register-state.sh	mktemp	1
 scripts/handover/test-resolve-active-item.sh	mktemp	1
 scripts/handover/test-resume-armed.sh	mktemp	1
 scripts/handover/test-resume-context.sh	mktemp	1
-scripts/handover/test-resume-slot.sh	mktemp	1
 scripts/handover/test-resume.sh	mktemp	1
 scripts/handover/test-set-handover-dir.sh	mktemp	1
 scripts/handover/test-worker-lifecycle.sh	mktemp	1
@@ -457,6 +439,7 @@ scripts/hooks/test-block-tail-pipe-on-gates.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
 scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
+scripts/hooks/test-block-write-into-main-checkout-cd.sh	mktemp	1	a test row whose command text holds mktemp -d; nothing runs it
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
@@ -564,7 +547,7 @@ scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/test-bank-attribution.sh	errexit	1
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
-scripts/lib/test-bash-ast.sh	bash32	1
+scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
 scripts/lib/test-ci-green-gate.sh	mktemp	1
 scripts/lib/test-compute-duration.sh	mktemp	1
@@ -630,8 +613,6 @@ scripts/lib/wire-statusline.sh	mktemp	1
 scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
-scripts/luna/file-clipper-tickets.sh	errexit	1
-scripts/luna/file-clipper-tickets.sh	mktemp	1
 scripts/luna/graphmap-cadence.sh	errexit	1
 scripts/luna/graphmap-cadence.sh	gnu-flag	1
 scripts/luna/pipeline-cadence.sh	errexit	1
@@ -739,7 +720,6 @@ scripts/test-adopt-only-hooks.sh	errexit	1
 scripts/test-adopt-provenance.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-qmd-jira.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-user-luna.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
-scripts/test-adopt-wizard.sh	errexit	2	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt.sh	errexit	4
 scripts/test-check-ci.sh	mktemp	1
 scripts/test-check-marketplace-source-hermetic.sh	errexit	1
@@ -803,7 +783,6 @@ scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
 scripts/vm/lib/seed-provenance.sh	errexit	1
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
-scripts/web/research/test-research-path.sh	errexit	1
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1
 scripts/where-are-we/test-statusline-wrapper.sh	mktemp	1

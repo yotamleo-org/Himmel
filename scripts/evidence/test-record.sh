@@ -77,6 +77,7 @@ set_driver() {
     mkdir -p "$d"
     { printf '# evidence: fixture claim\n# not-shown: nothing else\n'; [ -n "${SIZE_LINE:-}" ] && printf '%s\n' "$SIZE_LINE"; printf '%s\n' "$1"; } > "$d/$n.sh"
     printf 'v%s\n' "$RANDOM" > "$FIX/app.txt"
+    printf 'head\n' > "$FIX/head-marker.txt"
     fg add -A && fg commit -q -m "drv $RANDOM"
     HEAD_SHA="$(fg rev-parse HEAD)"
     mkpr OPEN false ""
@@ -87,8 +88,9 @@ mkpr() {
     printf '{"state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":%s}\n' "$1" "$2" "$BASE_SHA" "$HEAD_SHA" "$merge" > "$GHF/pr.json"
     rm -f "$GHF/calls.jsonl"
 }
-BOTH='if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+BOTH='if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
+if grep -q 'EVIDENCE_SIDE\|side_env' "$REC_SRC"; then bad "(no-side-on-any-platform) record.sh still names the side variable"; else pass "(no-side-on-any-platform) no platform branch of record.sh names the side variable"; fi
 
 outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
 rec() {
@@ -368,8 +370,15 @@ if [ "$sb_ok" -eq 1 ]; then
     set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
 '"$BOTH"
     outd a; rec after --no-media
-    want="ENVNAMES: COLUMNS EVIDENCE_REPO EVIDENCE_SIDE HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
-    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+    want="ENVNAMES: COLUMNS EVIDENCE_REPO HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
+    if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) (guest-env-has-no-side) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) (guest-env-has-no-side) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    set_driver '# mutate: app.txt:1
+n="$(grep -c "^# mutate:" "$0")"; echo "MUTATE-LINES: $n"
+echo "LINE3: [$(sed -n 3p "$0")]"
+'"$BOTH"
+    outd gm; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'MUTATE-LINES: 0' "$OUTD/transcript.txt" && grep -qx 'LINE3: \[#\]' "$OUTD/transcript.txt"; then pass "(guest-driver-has-no-mutate-line) the guest copy blanks the mutate line and keeps its line number"; else bad "(guest-driver-has-no-mutate-line) rc=$RC $(grep -e MUTATE -e LINE3 "$OUTD/transcript.txt" 2>/dev/null | tr '\n' '|')"; fi
 
     printf 'canary-tmp-secret\n' > "$SUITE/canary-tmp"
     printf 'canary-home-secret\n' > "$HOME/canary-home"
@@ -450,7 +459,7 @@ echo "EVIDENCE-CLAIM holds"'
 if [ "$EVIDENCE_SIDE" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old app"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd r3; rec before --no-media
-    refused "R3 a check skipped by EVIDENCE_SIDE runs on Before and fails" 'claim-mismatch side=before exit=1'
+    refused "R3 a check that names the side is refused before it runs" 'side-read scripts/evidence/drivers/test/1.sh:4'
     for cls in fix feature ""; do
         if [ -n "$cls" ]; then set_driver "# verify: $cls
 $HOLDS"; else set_driver "$HOLDS"; fi
@@ -546,7 +555,7 @@ mk_try "$SUITE/g5"; ln -s "$SUITE/g5" "$SUITE/g5-link"; TRY_DIR="$SUITE/g5-link"
 
 fh_dir; mkpr OPEN false ""
 set_driver 'echo "benign line"
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 mkpr OPEN false ""
 
@@ -567,6 +576,12 @@ mkdir -p "$SUITE/glshim"; printf '#!/usr/bin/env bash\nexit 2\n' > "$SUITE/glshi
 set_driver "$BOTH"
 outd l3c; PATH="$SUITE/glshim:$PATH" rec after --no-sandbox --no-media
 if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED scanner-error' && no_out && no_run_dirs; then pass "(l3) a gitleaks shim exiting 2 refuses scanner-error and keeps no output"; else bad "(l3) scanner error (rc=$RC; got: $ROUT)"; fi
+
+set_driver "touch '$SUITE/ran-unsandboxed'
+$BOTH"
+outd nogh
+ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --no-sandbox --no-media 2>&1)"; RC=$?
+if refused "(ns) --no-sandbox without --test-gh is refused" no-sandbox-needs-test-gh && [ ! -e "$SUITE/ran-unsandboxed" ] && no_out; then :; else bad "(ns) the driver ran without a sandbox"; fi
 
 set_driver 'echo "EVIDENCE-CLAIM holds"'
 outd m; rec before --no-sandbox --no-media
@@ -844,16 +859,15 @@ want="$(printf 'verify\tfix\tx\nmutate\ta.sh::x')"
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 class fix followed by a tab and text prints as before"; else bad "R8 fix with a tab (rc=$RC; got: $OUT)"; fi
 if [ "$(uname -s)" = Linux ]; then
     build_fixture
-    for row in "refactor|after" "fix|before"; do
-        cls="${row%%|*}" want="${row#*|}"
+    for cls in refactor fix; do
         set_driver "# verify: $cls
 p=''; for x in $(pieces "$SUITE/r9.side"); do p=\"\$p\$x\"; done
-printf '%s\n' \"\$EVIDENCE_SIDE\" > \"\$p\"
+env | grep -o '^EVIDENCE_[A-Z_]*' > \"\$p\"
 echo \"EVIDENCE-CLAIM holds\""
         rm -f "$SUITE/r9.side"
         outd r9; rec before --no-sandbox --no-media
         got="$(cat "$SUITE/r9.side" 2>/dev/null)"
-        if [ "$got" = "$want" ]; then pass "R9 --no-sandbox: class $cls sees EVIDENCE_SIDE=$want"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
+        if [ "$got" = EVIDENCE_REPO ]; then pass "R9 --no-sandbox: class $cls has no side variable"; else bad "R9 $cls (got: $got; rc=$RC; $(printf '%s' "$ROUT" | head -2 | tr '\n' '|'))"; fi
     done
 fi
 printf '# tools: bun\n# verify: holds\necho hi\n' > "$hdr"
@@ -862,6 +876,35 @@ if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'tools\tbun\nverify\tholds')" ]; then
 printf '#!/usr/bin/env bash\n# verify: holds\n' > "$hdr"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'verify\tholds')" ]; then pass "(R-v10) a shebang line is never read as a key"; else bad "(R-v10) shebang (rc=$RC; got: $OUT)"; fi
+
+lint="$SUITE/lint"
+mkdir -p "$lint"
+lint_run() { OUT="$(cd "$lint" && bash "$ROOT/scripts/evidence/record.sh" --lint "$@" 2>&1)"; RC=$?; }
+printf '#!/usr/bin/env bash\n# evidence: x\n# not-shown: y\n# verify: fix\n: > ran\n' > "$lint/good.sh"
+printf 'fix: [TEST-1] x\n' > "$lint/fix.txt"
+printf 'feat: [TEST-1] x\n' > "$lint/feat.txt"
+printf 'refactor: [TEST-1] x\n' > "$lint/refactor.txt"
+lint_run "$lint/good.sh"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ ! -e "$lint/ran" ]; then pass "(L1) --lint accepts a good driver and runs nothing of it"; else bad "(L1) good driver (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/good.sh" --title-file "$lint/fix.txt"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then pass "(L2) a fix driver under a fix title is accepted"; else bad "(L2) fix title (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/good.sh" --title-file "$lint/refactor.txt"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED title-mismatch $lint/good.sh: class fix" ]; then pass "(L3) a fix driver under a refactor title is title-mismatch"; else bad "(L3) refactor title (rc=$RC; got: $OUT)"; fi
+printf '# evidence: x\n# not-shown: y\n# verify: refactor\necho hi\n' > "$lint/ref.sh"
+lint_run "$lint/ref.sh" --title-file "$lint/feat.txt"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED title-mismatch $lint/ref.sh: class refactor" ]; then pass "(L4) a refactor driver under a feat title is title-mismatch"; else bad "(L4) feat title (rc=$RC; got: $OUT)"; fi
+printf '# evidence: x\necho %s\ncd /ho''me/someone\necho a''@example.com\n' "scripts/evidence/drivers/test/a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ.sh" > "$lint/many.sh"
+lint_run "$lint/many.sh"
+missing=""
+for want in "driver-header $lint/many.sh:1" "high-entropy $lint/many.sh:2" "driver-secret-path $lint/many.sh:3" "identity $lint/many.sh:4"; do
+    case "$OUT" in *"EVIDENCE-REFUSED $want"*) ;; *) missing="$missing [$want]" ;; esac
+done
+if [ "$RC" -eq 1 ] && [ -z "$missing" ]; then pass "(L5) --lint prints every refusal line of a driver"; else bad "(L5) rc=$RC missing:$missing got: $OUT"; fi
+printf '# evidence: x\n# not-shown: y\n# verify: fix\n# verify: fix\necho hi\n' > "$lint/twice.sh"
+lint_run "$lint/twice.sh"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "(L6) --lint reports an invalid header"; else bad "(L6) header (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/none.sh"
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED driver-missing $lint/none.sh" ]; then pass "(L7) --lint on a missing file is driver-missing"; else bad "(L7) missing (rc=$RC; got: $OUT)"; fi
 
 fn="$(sed -n '/^mask_extra_roots()/,/^}/p' "$REC_SRC")"
 got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '\n' ' ')" # leak-allow: home-path
@@ -957,9 +1000,10 @@ if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ] && [ "$sb_ok" -eq 1 ]; then
     printf '{\n  "keep": 1,\n  "list": [\n    1\n  ],\n  "added": "json-row",\n  "last": 2\n}\n' > "$FIX/conf.json"
     printf '{\n  "keep": NaN,\n  "added": 1,\n  "last": 2\n}\n' > "$FIX/nan.json"
     printf 'const keep = 1;\nconst added = {\n  a: 1,\n};\n' > "$FIX/mod.cjs"
+    printf 'package mod\n\nvar added = []string{\n\t"go-row",\n}\n' > "$FIX/mod.go"
     fg mv old-name.sh new-name.sh
-    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json) $(cat mod.cjs)"
-case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    set_driver 'out="$(bash mod.sh) $(bash added.sh) $(bash new-name.sh) $(cat typed.ts) $(cat allow.tsv) $(cat conf.json) $(cat mod.cjs) $(cat mod.go)"
+case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"*go-row*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
     mut() { outd "$1"; vrec mutant fails --base "$BASE_SHA" --mutate "$2"; }
     mut_ok() { if [ "$RC" -eq 0 ] && grep -q '"side": "mutant"' "$OUTD/side.json"; then pass "$1"; else bad "$1 (rc=$RC; got: $ROUT)"; fi; }
     mut m1 mod.sh:2; mut_ok "(R-v4) a line in a new-side hunk is blanked and the mutant fails"
@@ -993,6 +1037,12 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
     mut x17 nan.json:3; vrefused "(R-v4) a .json file left holding NaN is mutate-invalid" mutate-invalid
     mut m9 mod.cjs:2; vrefused "(R-v4) a .cjs line whose blanking breaks node --check is mutate-invalid" mutate-invalid
     mut m10 mod.cjs:3; mut_ok "(R-v13) a changed .cjs line is blanked, passes node --check and the mutant fails"
+    if command -v gofmt >/dev/null 2>&1; then
+        mut m11 mod.go:4; mut_ok "(R-v13) a changed .go line is blanked, passes gofmt -e and the mutant fails"
+        mut x19 mod.go:3; vrefused "(R-v4) a .go line whose blanking does not parse is mutate-invalid" mutate-invalid
+    else
+        skip "(R-v13) .go target: no gofmt"
+    fi
     mut x7 added.sh:1; vrefused "(R-v4) a line whose blanking breaks bash -n is mutate-invalid" mutate-invalid
     set_driver '# verify: refactor
 if [ -n "$(find mod.sh -newer scripts/evidence/drivers/test/1.sh)" ]; then echo "EVIDENCE-CLAIM fails: a younger file"; exit 1; fi
@@ -1069,7 +1119,7 @@ fi
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     seed
     set_driver '. ./lib.sh
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd lv1; vrec before fails; rb=$RC; rbo="$ROUT"
     outd lv1a; vrec after holds
@@ -1256,6 +1306,18 @@ if [ "$(uname -s)" = Linux ]; then
     else
         skip "14032 R2 both halves name Boat and the number (no real sandbox)"
     fi
+    if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+        outd b4; drec after "${boat[@]}" --place instabox --test-machine "$SUITE/machine-missing"
+        [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OUTD/side.json" && pass "14032 R4 the named service is in the side" || bad "14032 R4 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
+    else
+        skip "14032 R4 the named service is in the side (no real sandbox)"
+    fi
+    outd b3; drec after "${boat[@]}" --place elsewhere --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 another service name is a usage error"
+    outd b3; drec after "${boat[@]}" --place "" --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 an empty service name is a usage error"
+    outd b3; drec after --pr-data "$SUITE/data.json" --place instabox --pin-ref HEAD --test-machine "$SUITE/machine-missing" --no-media
+    usage_row "14032 R4 a service without a number is a usage error"
     outd b3; drec after --boat-number "$BN" --pin-ref HEAD --no-media
     usage_row "14032 R3 a number without the data file is a usage error"
     for v in 0123 "${BN}0" 0123456789ABCDEF0123456789ABCDEF; do

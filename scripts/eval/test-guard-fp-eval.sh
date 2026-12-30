@@ -70,6 +70,19 @@ check "without an epic the ticket is filed standalone" '! grep -q -- "--parent" 
 check "live run names the new key" 'grep -q "filed TST-99999" <<<"$LIVE_OUT"'
 check "ticket body carries the numbers and the shapes, with no path and no token" 'grep -q "refused 130 calls" "$TMP/created-body" && grep -q "^ls (129 refused)$" "$TMP/created-body" && ! grep -q "/srv/" "$TMP/created-body" && ! grep -q "ghp_" "$TMP/created-body"'
 check "ticket body has the seven sections" 'for s in Impact What Why Plan DoD Proof "Agent detail"; do grep -q "^## $s\$" "$TMP/created-body" || exit 1; done'
+cat >"$TMP/policy.mjs" <<'EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const [policy, file] = process.argv.slice(2);
+const { validateTicketBody } = await import(pathToFileURL(policy).href);
+for (const labels of [['guard-fp-tuning'], ['guard-fp-tuning', 'standalone']]) {
+  const r = validateTicketBody({ format: 'markdown', body: readFileSync(file, 'utf8') }, { issueType: 'Task', labels });
+  if (!r.valid) { console.log(JSON.stringify(r.diagnostics)); process.exit(1); }
+}
+EOF
+check "the ticket body is accepted by the ticket policy with the labels the job sets" 'node "$TMP/policy.mjs" "$ROOT/marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs" "$TMP/created-body"'
+check "the ticket names the scorecard metric" 'grep -qx "Metric: guard_denials_24h" "$TMP/created-body"'
+check "the create call answers the duplicate search with a reason naming the guard" 'grep -q "^create .* --new-reason .*noisy-guard" "$TMP/jira-calls"'
 
 : >"$TMP/jira-calls"; printf 'TST-123\tTask\tTo Do\tnoisy guard tuning\n' >"$TMP/list-out"
 OUT="$(run "$TMP/dirty" 2>&1)"; RC=$?
@@ -83,6 +96,39 @@ OUT="$(GUARD_FP_JIRA="$TMP/stub/jira-bad" run "$TMP/dirty" 2>&1)"; RC=$?
 check "a failing Jira search is reported and exits 4 live" '[ "$RC" -eq 4 ] && grep -q "FAIL noisy-guard.sh" <<<"$OUT"'
 OUT="$(GUARD_FP_JIRA="$TMP/stub/jira-bad" run "$TMP/dirty" --dry-run 2>&1)"; RC=$?
 check "a failing Jira search also exits 4 in dry-run" '[ "$RC" -eq 4 ] && grep -q "FAIL noisy-guard.sh" <<<"$OUT"'
+
+cat >"$STUB/jira-why" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "$WHY_ON" ]; then
+  printf 'jira: --new-reason: x\njira: refused: REASON-%s see /srv/made/up.md with ghp_madeupmadeupmadeup0000.\nStart the body with this shape:\n\n## Impact\n<a hint>\n\n' "$1" >&2
+  exit 1
+fi
+[ "$1" = "list" ] && [ "$WHY_ON" = "comment" ] && printf 'TST-123\tTask\tTo Do\tnoisy guard\n'
+exit 0
+EOF
+chmod +x "$STUB/jira-why"
+cat >"$STUB/jira-shapes" <<'EOF'
+#!/usr/bin/env bash
+printf 'jira: refused: REASON-shapes %s\n' "$SHAPE" >&2
+exit 1
+EOF
+chmod +x "$STUB/jira-shapes"
+SHAPES_OUT=""
+for shape in 'Bearer made-up-bearer' 'password=made-up-pw' 'api_key: made-up-key' '{"access_token": "made-up-at"}' \
+    'password="made-up two words"' '"passwd": "made\"up-tail"' "secret='made-up lit-tail\\'" \
+    'Cookie: sessionid=made-up-cookie' 'Set-Cookie: id=made-up-cookie' 'session_id=made-up-id' \
+    'eyJmYWtl.eyJmYWtl.c2ln' 'AKIAMADEUPMADEUP0000'; do
+    SHAPES_OUT="$SHAPES_OUT$(SHAPE="$shape" GUARD_FP_JIRA="$STUB/jira-shapes" run "$TMP/dirty" 2>&1)"$'\n'
+done
+export SHAPES_OUT
+check "short secret shapes are removed from a logged reason too" '[ "$(grep -c "FAIL .*REASON-shapes .*<token>" <<<"$SHAPES_OUT")" -ge 12 ] && ! grep -Eq "made-up|two words|up-tail|lit-tail|eyJmYWtl|AKIAMADE" <<<"$SHAPES_OUT"'
+printf '#!/usr/bin/env bash\nkill -TERM "$$"\n' >"$STUB/jira-stopped"
+chmod +x "$STUB/jira-stopped"
+OUT="$(GUARD_FP_JIRA="$STUB/jira-stopped" run "$TMP/dirty" 2>&1)"; RC=$?
+check "a ticket command that stopped without stderr reports its signal" '[ "$RC" = 4 ] && grep -q "SIGTERM" <<<"$OUT"'
+WHY_OUT=""
+for on in list create comment; do WHY_OUT="$WHY_OUT$(WHY_ON=$on GUARD_FP_JIRA="$STUB/jira-why" run "$TMP/dirty" 2>&1)"$'\n'; done
+check "a refused list, create or comment logs the reason without a path or token" 'grep -q "FAIL noisy-guard.sh: .*REASON-list" <<<"$WHY_OUT" && grep -q "FAIL create: .*REASON-create" <<<"$WHY_OUT" && grep -q "FAIL comment on TST-123: .*REASON-comment" <<<"$WHY_OUT" && ! grep -q "/srv/" <<<"$WHY_OUT" && ! grep -q "ghp_" <<<"$WHY_OUT"'
 
 : >"$TMP/jira-calls"; rm -f "$TMP/list-out"
 OUT="$(run "$TMP/dirty" --dryrun 2>&1)"; RC=$?
@@ -138,6 +184,14 @@ check "cadence run with a failing eval exits non-zero and raises the alert" '[ "
 ALERTS_BEFORE="$(wc -l <"$TMP/alerts.log")"; export ALERTS_BEFORE
 GUARDFP_EVAL_MJS="$TMP/eval-stub.mjs" bash "$CAD" run --repo "$ROOT" --dry-run >/dev/null 2>&1
 check "cadence run --dry-run raises and clears no alert" '[ "$(wc -l <"$TMP/alerts.log")" -eq "$ALERTS_BEFORE" ]'
+
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"%s"\n' "$TMP/sent" >"$STUB/notify"
+printf 'console.log("  FAIL create: REASON-alert"); process.exit(4);\n' >"$TMP/eval-why.mjs"
+CADOUT="$(GUARDFP_EVAL_MJS="$TMP/eval-why.mjs" bash "$CAD" run --repo "$ROOT" 2>&1)"; CRC=$?
+check "cadence run puts the refusal reason into the alert and keeps it in the log" '[ "$CRC" -eq 4 ] && grep -q "REASON-alert" "$TMP/sent" && grep -q "FAIL create: REASON-alert" <<<"$CADOUT"'
+printf 'console.log("  FAIL comment: REASON-second"); process.exit(4);\n' >"$TMP/eval-why.mjs"
+GUARDFP_EVAL_MJS="$TMP/eval-why.mjs" bash "$CAD" run --repo "$ROOT" >/dev/null 2>&1; CRC=$?
+check "cadence sends a second alert when the refusal changes at the same exit code" '[ "$CRC" -eq 4 ] && [ "$(wc -l <"$TMP/sent")" -eq 2 ] && tail -n 1 "$TMP/sent" | grep -q "comment: REASON-second"'
 
 echo "guard-fp-eval: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

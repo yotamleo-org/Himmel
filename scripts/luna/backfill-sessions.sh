@@ -125,6 +125,8 @@ VAULT_REGISTRY="$_HOME/.claude/luna-vaults.json"
 
 EXPLICIT_PROJECTS_LIST=""
 PROJECTS_DIR_OVERRIDE=""
+unset TIME_BOX_FLAG
+_ARGV_COPY=("$@")
 
 _add_sources() {
     local raw="${1:-}" item rest
@@ -206,12 +208,27 @@ while [ $# -gt 0 ]; do
             shift ;;
         --state-file)
             shift; STATE_FILE="$1"; shift ;;
+        --time-box)
+            [ $# -ge 2 ] || { printf 'backfill: --time-box needs a value\n' >&2; exit 2; }
+            TIME_BOX_FLAG="$2"; shift 2 ;;
+        --time-box=*)
+            TIME_BOX_FLAG="${1#--time-box=}"; shift ;;
         --vault-registry)
             shift; VAULT_REGISTRY="$1"; shift ;;
         --luna-vault-path)
             shift; LUNA_VAULT_PATH="$1"; export LUNA_VAULT_PATH; shift ;;
         --help|-h)
             grep '^#' "$0" | grep -v '^#!/' | sed 's/^# *//'
+            printf '\nTime box:\n'
+            printf '  --time-box <SECONDS>   Stop cleanly between sessions once SECONDS have elapsed\n'
+            printf '                         (env BACKFILL_TIME_BOX; the flag wins; 0 or unset = no limit;\n'
+            printf '                         anything but a non-negative integer exits 2). The clock is read\n'
+            printf '                         only between sessions, and at least one session runs per run.\n'
+            printf '                         On expiry the counts are saved beside --state-file, a\n'
+            printf '                         "backfill: partial" line is printed and the run exits 3; the\n'
+            printf '                         same command resumes ("resumed after N") and skips counted sessions.\n'
+            printf '                         Ignored by --dry-run, --reheal, --recrystallize, --hermes-finalize.\n'
+            printf 'Exit codes: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).\n'
             exit 0
             ;;
         *)
@@ -228,6 +245,14 @@ fi
 if [ "$HERMES_ASKED" = "true" ] && [ "$SRC_CLAUDE$SRC_CODEX$SRC_ANTIGRAVITY" = "falsefalsefalse" ]; then
     exit 0
 fi
+
+TIME_BOX="${TIME_BOX_FLAG-${BACKFILL_TIME_BOX:-0}}"
+case "$TIME_BOX" in
+    ""|*[!0-9]*)
+        printf 'backfill: --time-box / BACKFILL_TIME_BOX needs a non-negative integer number of seconds, got: %s\n' "$TIME_BOX" >&2
+        exit 2 ;;
+esac
+TIME_BOX=$((10#$TIME_BOX))
 
 [ -n "$PROJECTS_DIR_OVERRIDE" ] && PROJECTS_DIR="$PROJECTS_DIR_OVERRIDE"
 [ "$SRC_EXPLICIT" = "true" ] || SRC_CLAUDE=true
@@ -1611,6 +1636,10 @@ CNT_REHEAL_INERT=0
 CNT_REHEAL_SKIP=0
 CNT_RECRYS=0
 CNT_RECRYS_SKIP=0
+CNT_INDEX_MISS=0
+CNT_FOLDER_WALKS=0
+TRANSCRIPT_INDEX="$TMP_VAULTSETS_DIR/transcripts"
+TRANSCRIPT_PATH=""
 
 _note_fm() {
     awk -v key="$1" '
@@ -1632,12 +1661,29 @@ _is_husk_note() {
     return 0
 }
 
+_build_transcript_index() {
+    local d f name
+    CNT_FOLDER_WALKS=$((CNT_FOLDER_WALKS + 1))
+    for d in "$PROJECTS_DIR"/*/; do
+        for f in "$d"*.jsonl; do
+            [ -f "$f" ] || continue
+            name="${f##*/}"
+            printf '%s\t%s\n' "${name%.jsonl}" "$f"
+        done
+    done > "$TRANSCRIPT_INDEX"
+}
+
 _find_transcript() {
     local sid="$1" d cand
+    TRANSCRIPT_PATH=""
     [ -n "$sid" ] || return 1
+    cand="$(_SID="$sid" LC_ALL=C awk -F '\t' '($1 "") == (ENVIRON["_SID"] "") { print substr($0, length($1) + 2); exit }' "$TRANSCRIPT_INDEX" 2>/dev/null)"
+    [ -n "$cand" ] && [ -f "$cand" ] && { TRANSCRIPT_PATH="$cand"; return 0; }
+    CNT_INDEX_MISS=$((CNT_INDEX_MISS + 1))
+    CNT_FOLDER_WALKS=$((CNT_FOLDER_WALKS + 1))
     for d in "$PROJECTS_DIR"/*/; do
         cand="${d}${sid}.jsonl"
-        [ -f "$cand" ] && { printf '%s' "$cand"; return 0; }
+        [ -f "$cand" ] && { TRANSCRIPT_PATH="$cand"; return 0; }
     done
     return 1
 }
@@ -1734,7 +1780,8 @@ _reheal_one() {
 
     local sid jl
     sid="$(_note_fm session_id "$note")"
-    jl="$(_find_transcript "$sid")"
+    _find_transcript "$sid" || true
+    jl="$TRANSCRIPT_PATH"
     if [ -z "$jl" ]; then
         CNT_REHEAL_INERT=$((CNT_REHEAL_INERT + 1))
         return 0
@@ -1776,7 +1823,8 @@ _recrystallize_one() {
     fi
     local sid jl
     sid="$(_note_fm session_id "$note")"
-    jl="$(_find_transcript "$sid")"
+    _find_transcript "$sid" || true
+    jl="$TRANSCRIPT_PATH"
     if [ -z "$jl" ]; then
         CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         return 0
@@ -1860,6 +1908,9 @@ _run_reheal() {
     total="$(awk 'END{print NR}' "$TMP_JSONL_LIST" 2>/dev/null)"
     [ -n "$total" ] || total=0
 
+    _build_transcript_index
+    [ "$PROGRESS_EVERY" -gt 0 ] && printf '%s: scanned 0/%d\n' "$mode" "$total" >&2
+
     while IFS= read -r note; do
         [ -n "$note" ] || continue
         scanned=$((scanned + 1))
@@ -1879,6 +1930,8 @@ _run_reheal() {
         fi
     done < "$TMP_JSONL_LIST"
 
+    printf '%s: folder-walks=%d index-miss=%d\n' "$mode" "$CNT_FOLDER_WALKS" "$CNT_INDEX_MISS" >&2
+
     if [ "$mode" = "recrystallize" ]; then
         printf 'recrystallize: crystallized=%d skipped=%d' "$CNT_RECRYS" "$CNT_RECRYS_SKIP"
         [ "$RECRYS_LIMIT" -gt 0 ] && printf ' (--limit %d)' "$RECRYS_LIMIT"
@@ -1895,19 +1948,131 @@ if [ "$REHEAL" = "true" ] || [ "$RECRYSTALLIZE" = "true" ]; then
     exit 0
 fi
 
+TIME_BOX_ACTIVE=false
+if [ "$TIME_BOX" -gt 0 ] && [ "$DRY_RUN" != "true" ]; then
+    TIME_BOX_ACTIVE=true
+fi
+RUN_PARTIAL=false
+RESUMED_AFTER=0
+RESUME_DONE_TMP="$TMP_VAULTSETS_DIR/resume-done"
+: > "$RESUME_DONE_TMP"
+RESUME_STATE=""
+RESUME_DONE=""
+RUN_START_EPOCH=0
+_processed_this_run=0
+
+_now_epoch() {
+    local t="" now_argv=()
+    if [ -n "${BACKFILL_NOW_CMD:-}" ]; then
+        read -r -a now_argv <<< "$BACKFILL_NOW_CMD"
+        t="$("${now_argv[@]}" 2>/dev/null)" || t=""
+    fi
+    case "$t" in ""|*[!0-9]*) t="$(date +%s)" ;; esac
+    printf '%s' "$t"
+}
+
+_resume_args_key() {
+    local a skip=0 joined="" from=""
+    [ "$SCOPE_ALL" = "true" ] || from="$PWD"
+    for a in ${_ARGV_COPY[@]+"${_ARGV_COPY[@]}"}; do
+        if [ "$skip" = 1 ]; then skip=0; continue; fi
+        case "$a" in
+            --time-box) skip=1; continue ;;
+            --time-box=*) continue ;;
+        esac
+        joined="$joined$a
+"
+    done
+    _vault_hash "${LUNA_VAULT_PATH:-}|$VAULT_REGISTRY|$from|$joined"
+}
+
+_resume_load() {
+    local line name val
+    [ -f "$RESUME_STATE" ] || return 0
+    while IFS= read -r line; do
+        name="${line%%=*}"
+        val="${line#*=}"
+        case "$val" in ""|*[!0-9]*) continue ;; esac
+        case "$name" in
+            processed) RESUMED_AFTER="$val" ;;
+            CNT_MISSING_PROJECT) ;;
+            CNT_*[!A-Z_]*) ;;
+            CNT_*)
+                [ -n "${!name+x}" ] && printf -v "$name" '%s' "$val" ;;
+        esac
+    done < "$RESUME_STATE"
+    [ ! -f "$RESUME_DONE" ] || cp "$RESUME_DONE" "$RESUME_DONE_TMP"
+    printf 'backfill: resumed after %d session(s)\n' "$RESUMED_AFTER"
+}
+
+_resume_done_has() {
+    [ -s "$RESUME_DONE_TMP" ] || return 1
+    grep -qxF -- "$1" "$RESUME_DONE_TMP" 2>/dev/null
+}
+
+_resume_clear() {
+    [ -n "$RESUME_STATE" ] || return 0
+    rm -f "$RESUME_STATE" "$RESUME_DONE" 2>/dev/null || true
+}
+
+_summary_captured() { printf '%d' "$((CNT_LEDGER + CNT_INVAULT + CNT_NEW))"; }
+_summary_excluded() { printf '%d' "$((CNT_OPTOUT + CNT_SCOPE))"; }
+_summary_ineligible() { printf '%d' "$((CNT_UNDERMIN + CNT_HUSK + CNT_ORPHANED))"; }
+
+_resume_save() {
+    local pending="$1" var
+    {
+        printf 'processed=%d\n' "$_done_entries"
+        printf 'captured=%d\n' "$(_summary_captured)"
+        printf 'deliberately_excluded=%d\n' "$(_summary_excluded)"
+        printf 'ineligible=%d\n' "$(_summary_ineligible)"
+        printf 'unresolved=%d\n' "$CNT_UNRESOLVED"
+        printf 'not_yet_looked_at=%d\n' "$pending"
+        for var in $(compgen -A variable CNT_); do
+            printf '%s=%s\n' "$var" "${!var}"
+        done
+    } > "$TMP_VAULTSETS_DIR/resume-state"
+    { atomic_write "$RESUME_DONE" < "$RESUME_DONE_TMP" && atomic_write "$RESUME_STATE" < "$TMP_VAULTSETS_DIR/resume-state"; } ||
+        printf 'backfill: warning: could not save the resume state beside %s\n' "$STATE_FILE" >&2
+}
+
+_time_box_expired() {
+    [ "$TIME_BOX_ACTIVE" = "true" ] || return 1
+    [ "$_processed_this_run" -ge 1 ] || return 1
+    [ $(( $(_now_epoch) - RUN_START_EPOCH )) -ge "$TIME_BOX" ]
+}
+
 _collect_all_entries > "$TMP_JSONL_LIST" || exit 1
 
 _total_entries="$(tr -cd '\0' < "$TMP_JSONL_LIST" | wc -c | tr -d ' ')"
 _done_entries=0
 _last_progress=$SECONDS
 
+if [ "$DRY_RUN" != "true" ]; then
+    _resume_key="$(_resume_args_key)" || exit 1
+    RESUME_STATE="${STATE_FILE}.resume-${_resume_key}"
+    RESUME_DONE="${RESUME_STATE}.done"
+    _resume_load
+fi
+[ "$TIME_BOX_ACTIVE" != "true" ] || RUN_START_EPOCH="$(_now_epoch)"
+
 while IFS= read -r -d '' entry; do
     [ -n "$entry" ] || continue
     _entry_harness="${entry%%|*}"
     _entry_path="${entry#*|}"
     [ -n "$_entry_path" ] || continue
+    if _resume_done_has "$entry"; then
+        _done_entries=$((_done_entries + 1))
+        continue
+    fi
+    if _time_box_expired; then
+        RUN_PARTIAL=true
+        break
+    fi
     _process_one "$_entry_harness" "$_entry_path"
     _done_entries=$((_done_entries + 1))
+    _processed_this_run=$((_processed_this_run + 1))
+    [ "$TIME_BOX_ACTIVE" != "true" ] || printf '%s\n' "$entry" >> "$RESUME_DONE_TMP"
     if [ "$PROGRESS_SECS" -ge 0 ] 2>/dev/null && [ $((SECONDS - _last_progress)) -ge "$PROGRESS_SECS" ]; then
         _last_progress=$SECONDS
         printf 'backfill: progress %d/%d files, new=%d\n' "$_done_entries" "$_total_entries" "$CNT_NEW" >&2
@@ -1935,10 +2100,27 @@ if [ "$CNT_MISSING_PROJECT" -gt 0 ]; then
         "$CNT_MISSING_PROJECT"
 fi
 
+_pending=$((_total_entries - _done_entries))
+if [ "$RUN_PARTIAL" = "true" ]; then
+    _resume_save "$_pending"
+    printf 'backfill: partial captured=%d deliberately_excluded=%d ineligible=%d unresolved=%d not_yet_looked_at=%d time-box=%ds (re-run the same command to resume)\n' \
+        "$(_summary_captured)" "$(_summary_excluded)" "$(_summary_ineligible)" "$CNT_UNRESOLVED" "$_pending" "$TIME_BOX"
+elif [ "$DRY_RUN" != "true" ]; then
+    if [ "$TIME_BOX_ACTIVE" = "true" ] || [ "$RESUMED_AFTER" -gt 0 ]; then
+        printf 'backfill: complete captured=%d deliberately_excluded=%d ineligible=%d unresolved=%d not_yet_looked_at=0\n' \
+            "$(_summary_captured)" "$(_summary_excluded)" "$(_summary_ineligible)" "$CNT_UNRESOLVED"
+    fi
+    _resume_clear
+fi
+
 if [ "$DRY_RUN" != "true" ] && [ "$CNT_NEW" -gt 0 ]; then
     printf '\nbackfill: %d new note(s) are mechanical (crystallized: false).\n' "$CNT_NEW"
     printf 'backfill: preview the crystallize cost, then run it (one real claude run per note):\n'
     printf '    bash scripts/luna/backfill-sessions.sh --recrystallize --dry-run   # count\n'
     printf '    bash scripts/luna/backfill-sessions.sh --recrystallize [--limit N] # apply\n'
     printf 'backfill: (add the same --all / --luna-vault-path / --vault-registry scope you used here).\n'
+fi
+
+if [ "$RUN_PARTIAL" = "true" ]; then
+    exit 3
 fi

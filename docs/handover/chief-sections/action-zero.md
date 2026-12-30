@@ -1,6 +1,6 @@
 # Chief section — ACTION ZERO steps 2 to 7
 
-Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not `ok`. `action-zero.sh` already runs these six steps and prints one verdict line each; the full output sits in the `.action-zero.txt` file beside the chief doc. `<repo>` is the repo and `<root>` the handover root, both named in the doc's preface; `<prefix>` is the session prefix of the doc's step-1 call. Moved verbatim from the template.
+Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not `ok`. `action-zero.sh` already runs steps 2 through 6 and step 8 and prints one verdict line each; the full output sits in the `.action-zero.txt` file beside the chief doc. `<repo>` is the repo and `<root>` the handover root, both named in the doc's preface; `<prefix>` is the session prefix of the doc's step-1 call. Moved verbatim from the template.
 
 2. **Locks at the ROOT, not your bucket** (the bucket reports a false "no held
    locks"): `HANDOVER_DIR="<root>" bash "<repo>/scripts/handover/queue-lock.sh" status --sweep "<root>"`.
@@ -13,7 +13,7 @@ Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not
 5. **Worker processes:** `pgrep -af 'claude .*-n <prefix>-'` against step 1, then
    `bash "<repo>/scripts/himmel-doctor.sh" | grep C29`: **if it names YOU, your
    transcript is not being saved**, `scripts/context-fill.sh --percent` reads
-   `UNKNOWN`, so hand over on a proxy and say so in bullet 1.
+   `UNKNOWN`, so say so in bullet 1.
 6. **Host load:** `uptime`; a vanished watcher proves nothing — poll CI by hand.
 7. **The kit:** the path the doc's step 2 line names (tick, arm, `inbox-send.sh`).
 

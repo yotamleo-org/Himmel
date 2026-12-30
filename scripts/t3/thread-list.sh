@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite)
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite)
 #   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
 #   --project   print the project path the list would use and exit 0, with no T3 call
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
@@ -24,9 +24,12 @@
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
-NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0
+NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; RECORD=""
 case "${1:-}" in
     "") ;;
+    --record) if [ "$#" -eq 2 ]; then RECORD="$2"; fi
+        [ -n "$RECORD" ] || { echo "thread-list: --record needs a thread id" >&2; exit 2; }
+        set -- --record ;;
     --no-procs) NOPROCS=1 ;;
     --project) PRINT_PROJECT=1 ;;
     --census) CENSUS=1; NOPROCS=1
@@ -35,9 +38,9 @@ case "${1:-}" in
         if [ "$#" -eq 2 ]; then WORKING="$2"; fi
         [ -n "$WORKING" ] || { echo "thread-list: --working needs T3's userdata folder" >&2; exit 2; }
         set -- --working ;;
-    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>]" >&2; exit 2 ;;
+    *) echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--record <threadId>]" >&2; exit 2 ;;
 esac
-[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>]" >&2; exit 2; }
+[ "$#" -le 1 ] || { echo "thread-list: usage: thread-list.sh [--no-procs|--project|--census [--also <id,...>]|--working <userdata folder>|--guard <userdata folder>|--record <threadId>]" >&2; exit 2; }
 if [ -n "${T3_SEND_BIN:-}" ]; then
     BIN="$T3_SEND_BIN"; T3CMD=("$BIN")
 elif [ -x "${T3_ACP_MCP_NODE:-}" ] && [ -r "${T3_ACP_MCP_ENTRYPOINT:-}" ]; then
@@ -381,12 +384,46 @@ def server_runs(userdata):
     return born <= recorded + timedelta(seconds=1)
 
 
+def record(con, tid):
+    row = con.execute("SELECT payload_json FROM orchestration_v2_projection_threads "
+                      "WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL", (tid,)).fetchone()
+    if row is None:
+        return []
+    thread = json.loads(row[0])
+    runs = con.execute(
+        "SELECT status, json_extract(payload_json, '$.startedAt') "
+        "FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal DESC", (tid,)).fetchall()
+    latest = next((s for s, started in runs
+                   if s != "queued" and not (s == "cancelled" and started is None)), None)
+    out = {"threadId": tid, "launchedFrom": (thread.get("launchedFrom") or {}).get("threadId"),
+           "turnRan": any(started is not None and s in ACTIVE + ("waiting", "completed") for s, started in runs),
+           "queued": any(s == "queued" for s, _ in runs)}
+    if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
+        out["settled"] = thread["settledOverride"] == "settled"
+    lineage = thread.get("lineage")
+    if isinstance(lineage, dict) and "parentThreadId" in lineage:
+        out["parentThreadId"] = lineage["parentThreadId"]
+        out["delegated"] = lineage.get("relationshipToParent") == "subagent" or thread.get("delegatedFrom") is not None
+    if out.get("settled"):
+        out["state"] = "settled"
+    elif latest in ("error", "failed", "blocked"):
+        out["state"] = "blocked"
+    elif latest in ACTIVE:
+        out["state"] = "running"
+    elif latest in (None, "waiting", "completed", "interrupted", "cancelled", "rolled_back"):
+        out["state"] = "waiting"
+    else:
+        out["state"] = "unknown"
+    return [out]
+
+
 def main(argv):
     everywhere = argv[1] == "--working"
     if everywhere and not server_runs(argv[2]):
         json.dump(working_sessions([]), sys.stdout)
         return
-    db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere else (argv[1], argv[2])
+    one = argv[1] == "--record"
+    db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere or one else (argv[1], argv[2])
     also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
     if not stat.S_ISREG(os.lstat(db).st_mode):
         raise ValueError("the database is not a regular file")
@@ -394,7 +431,9 @@ def main(argv):
     try:
         con.execute("PRAGMA query_only=ON")
         con.execute("BEGIN")
-        if everywhere:
+        if one:
+            json.dump({"threads": record(con, argv[3])}, sys.stdout)
+        elif everywhere:
             json.dump(working_sessions(census(con, every_thread(con))), sys.stdout)
         else:
             json.dump(census(con, project_threads(con, project, also)), sys.stdout)
@@ -410,6 +449,11 @@ if __name__ == "__main__":
         sys.exit(1)
 PY
 }
+if [ -n "$RECORD" ]; then
+    LIST="$(census_db --record "$USERDATA" "$RECORD" 2>&1)" || die 4 "$LIST"
+    printf '%s\n' "$(redact_high "$LIST")"
+    exit 0
+fi
 if [ -n "$WORKING" ]; then
     LIST="$(census_db --working "$WORKING" 2>&1)" || die 4 "$LIST"
     printf '%s\n' "$LIST"

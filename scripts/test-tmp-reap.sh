@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2086,SC2010,SC2016  # stub scripts expand their own $1; A && B || C reporters; positional split of /proc stat; ls /proc/<pid>/fd probe
-# scripts/test-tmp-reap.sh - suite for tmp-reap.sh, the /tmp
-# preserve-then-reap reaper. Hermetic: every root is a scratch dir reached
-# through TMP_REAP_TMP_ROOT / TMP_REAP_ARCHIVE_ROOT / TMP_REAP_SESSIONS_DIR;
-# the real /tmp, ~/.himmel and ~/.claude are never touched.
-#   1. dry-run (the default) changes nothing and writes no archive
-#   2. a live session (sessions json -> this shell, matching procStart) is kept
-#   3. a pid-reuse session json (procStart mismatch) does NOT keep a dead dir
-#   4. a dir with an open fd held by a background sleep is kept
-#   5. a dead session dir is archived (manifest row asserted) then reaped
-#   6. a young judge dir is kept, an old one is archived then reaped
-#   7. an old root fixture is reaped, a young one is kept
-#   8. a failed preserve (unwritable archive root) means no reap
-#   9. an archive target with different content keeps the dir
-#  10. an unreadable same-uid /proc entry refuses --apply (fake TMP_REAP_PROC);
-#      other-uid only warns (TMP_REAP_UID), dry-run warns, a readable proc is quiet;
-#      an empty census root refuses; a same-uid unreadable entry detached from every live
-#      session (ppid chain reads to pid 1) only warns, one under a live session refuses
-#  11. FAMILIES does not glob against the caller's cwd
-#  13. a judge dir's .holder: live keeps, dead reaps at once, unknown/absent = today's path
-#  15. a verdict marker releases a judge dir even with a live holder
-#  14. judge-dir.sh creates the dir + holder, refuses a bad PR/suffix, fails loudly
-# Platform guard: POSIX bash 3.2+.
+# test-tmp-reap.sh: every root is a scratch dir (TMP_REAP_* variables); the real /tmp, ~/.himmel
+# and ~/.claude are never touched. Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -1017,6 +997,24 @@ for n in $NEW; do
 done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
+
+echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
+fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
+touch -d '3 hours ago' "$DK/impacted-suites.new/f" "$DK/tree-logs/new/f"
+( exec 3< "$DK/impacted-suites.held/f" 4< "$DK/fast-local/aaaa/held/f"; exec sleep 3600 ) &
+HOLD27=$!; D_PIDS="$D_PIDS $HOLD27"
+i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD27/fd/4" 2>/dev/null)" != "$DK/fast-local/aaaa/held/f" ]; do sleep 0.1; i=$((i+1)); done
+out="$(TMP_REAP_REPO="$WR" dreap --apply)"; rc=$?
+check "27. apply rc 0" "$rc" 0
+absent "27. an old unused list tree is reaped" "$DK/impacted-suites.old"
+absent "27. an old unused fast step tree is reaped" "$DK/fast-local/aaaa/old"
+absent "27. old copied logs are reaped" "$DK/tree-logs/old"
+exists "27. a list tree a process holds open is kept" "$DK/impacted-suites.held/f"
+exists "27. a fast step tree a process holds open is kept" "$DK/fast-local/aaaa/held/f"
+exists "27. a list tree changed within the day is kept" "$DK/impacted-suites.new/f"
+exists "27. copied logs changed within the day are kept" "$DK/tree-logs/new/f"
+kill "$HOLD27" 2>/dev/null
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
