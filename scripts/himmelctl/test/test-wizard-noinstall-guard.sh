@@ -41,7 +41,6 @@ ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
 register-state.sh
-api-credit-state.mjs
 bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh
