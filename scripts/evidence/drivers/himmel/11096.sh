@@ -27,6 +27,9 @@ printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hoo
 git -C "$mine" worktree add -q -b feat/work "$wt" || fail "fixture worktree"
 
 export HOME="$w/user"
+export T3CODE_HOME="$w/t3"
+mkdir -p "$T3CODE_HOME/userdata" || fail "fixture settings folder"
+printf '{"providerInstances":{}}\n' >"$T3CODE_HOME/userdata/settings.json"
 export HIMMEL_HOOK_INTEGRITY_DIR="$w/integrity" HIMMEL_PRIMARY_BASELINE_DIR="$w/baseline"
 export RUN_HOOK_CHAIN_RUN_LOG="$w/runs.jsonl" RUN_HOOK_CHAIN_SKIP_LOG="$w/skips.jsonl"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$mine" BUSY_LOOP_LOG="$w/busy.jsonl"
@@ -51,10 +54,7 @@ ask() {
         case "$why" in *"$mark"*) ;; *) got="deny by another check" ;; esac
     fi
     echo "$label -> $got (expected $want)"
-    if [ "$got" != "$want" ]; then
-        echo " [$label]" >>"$w/bad"
-        printf 'why: %.400s\n' "$why"
-    fi
+    [ "$got" = "$want" ] || echo " [$label]" >>"$w/bad"
 }
 cmd() { jq -cn --arg c "$1" '{CommandLine:$c}'; }
 query() { jq -cn --arg q "$1" '{query:$q}'; }
