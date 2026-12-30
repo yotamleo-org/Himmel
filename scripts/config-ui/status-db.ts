@@ -66,6 +66,24 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void):
   }
 }
 
+export function readTicketRuns(env: Env, key: string, limit: number): { rows: DbRow[]; total: number } {
+  const db = openReader(resolveRoot({ env }).dbPath) as Db;
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [], total: 0 };
+    const where = "FROM rows WHERE type = 'run' AND json_extract(body, '$.ticket') = ?";
+    db.exec("BEGIN");
+    try {
+      const rows: DbRow[] = db.prepare(`SELECT id, type, state, owner, changed, body ${where} ORDER BY json_extract(body, '$.started') DESC, event_id DESC LIMIT ?`).all(key, limit)
+        .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
+      return { rows, total: db.prepare(`SELECT count(*) n ${where}`).all(key)[0].n };
+    } finally {
+      db.exec("ROLLBACK");
+    }
+  } finally {
+    db.close();
+  }
+}
+
 export function readDbFacts(env: Env, onFile?: (file: string) => void): DbFacts {
   const { root, dbPath } = resolveRoot({ env });
   const db = openReader(dbPath) as Db;
