@@ -10,6 +10,6 @@ Environment=LC_ALL=C
 Environment=HIMMEL_REPO=@HIMMEL_ROOT@
 UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
 ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log
-TimeoutStartSec=1800
+TimeoutStartSec=2400
 KillMode=process
 SuccessExitStatus=1
