@@ -861,7 +861,7 @@ shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
-`inject-where-are-we.sh`, `graphify-freshness-advisory.sh`) measured 0.3–0.9 s
+`inject-where-are-we.sh`, `core-bare-notice.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
 to 2.2 s p95 with several benchmark and panel processes competing at once. Which
 hook is slowest changes run to run; the ceiling does not. Under real concurrent
@@ -1054,7 +1054,7 @@ resolves under all three.)
 
 The dispatcher's SessionStart half. Block 1's four warn-only injectors
 (`check-update-available`, `inject-initiative`, `qmd-staleness-notice`,
-`graphify-freshness-advisory`) each ran as its own node launch; `--lifecycle`
+`core-bare-notice`) each ran as its own node launch; `--lifecycle`
 (which **requires** `--chain`) collapses them to one entry, one launcher.
 SessionStart hooks are warn-only — Claude injects plain stdout as context and
 there is no permission gate — so the PreToolUse combining rules above are all

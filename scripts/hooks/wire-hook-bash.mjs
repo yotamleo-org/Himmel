@@ -35,7 +35,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'check-update-available.sh',
   'inject-initiative.sh',
   'qmd-staleness-notice.sh',
-  'graphify-freshness-advisory.sh',
+  'core-bare-notice.sh',
   'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
   'remarks-hook.sh',

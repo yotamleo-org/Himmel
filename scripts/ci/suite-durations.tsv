@@ -813,6 +813,7 @@ scripts/hooks/test-codex-sessionstart-hooks.sh	1
 scripts/hooks/test-codex-stop-hooks.sh	2
 scripts/hooks/test-chief-compact-reinject.sh	1
 scripts/hooks/test-chief-precompact-snapshot.sh	1
+scripts/hooks/test-core-bare-notice.sh	2
 scripts/hooks/test-crlf-boundary.sh	39
 scripts/hooks/test-detect-dirty-primary.sh	1
 scripts/hooks/test-detect-token-in-output.sh	2
@@ -822,7 +823,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-agent-model.sh	4
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-chief-dispatch.sh	2

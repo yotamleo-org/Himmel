@@ -299,7 +299,7 @@ test('installs the bus delivery hooks into PostToolUse and SessionStart, dark an
     assert.equal(post.hooks[post.idx].timeout, 30);
     const start = find('SessionStart', 'bus-deliver-sessionstart.sh');
     assert.ok(start, 'bus-deliver-sessionstart.sh installed under SessionStart');
-    assert.match(start.hooks[start.idx - 1].command, /graphify-freshness-advisory\.sh/);
+    assert.match(start.hooks[start.idx - 1].command, /core-bare-notice\.sh/);
     assert.ok(!find('SessionStart', 'bus-deliver-hook.sh'), 'the PostToolUse script is not installed under SessionStart');
 
     const again = invoke(fixture);

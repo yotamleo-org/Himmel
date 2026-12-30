@@ -716,7 +716,7 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `graphify` hook-guards
 (Claude-specific tooling), `qmd-staleness-notice` /
-`graphify-freshness-advisory` (warn-only; cheap to mirror), and — the two the
+`core-bare-notice` (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
 and `telegram-session-end.sh`, which was the gap and is now **mirrored** onto
