@@ -156,23 +156,29 @@ test('the dispatcher ranks and holds by the lines only while the database owns t
   };
   fs.writeFileSync(path.join(lists, 'work-import.json'), '{"order":"order.md","needs":"needs.md"}');
   fs.writeFileSync(path.join(lists, 'order.md'), '### In front\n| What | Tickets |\n|---|---|\n| Bind | PROJ-1 |\n| Print | PROJ-2 |\n\n### Behind\n| What |\n|---|\n| File |\n');
+  fs.writeFileSync(`${mirror}.versions.tsv`, 'v1.0.1\tfalse\t\n');
+  const fleet = path.join(s.root, 'fleet.json');
+  fs.writeFileSync(fleet, '{"schema":1,"workers":[]}\n');
   const env = {
-    ...s.env, NEXT_DISPATCH_GH_CMD: stub('gh', 'echo "[]"'), NEXT_DISPATCH_CLASSIFY_CMD: stub('classify', 'exit 0'),
+    ...s.env,
+    NEXT_DISPATCH_GH_CMD: stub('gh', 'case "$1 $2" in "pr list") exit 0 ;; esac\nexit 64'),
+    NEXT_DISPATCH_CLASSIFY_CMD: stub('classify', 'for k in "$@"; do printf \'%s\\tLOCAL-NATIVE\\tstub\\n\' "$k"; done'),
     NEXT_DISPATCH_GIT_DIR: repo, NEXT_DISPATCH_MAIN_REF: 'main', NEXT_DISPATCH_MIRROR: mirror, NEXT_DISPATCH_PR_SNAPSHOT: 'off',
     NEXT_DISPATCH_BODY_CACHE: 'off', HIMMEL_CORE_CHECK_BATCH: 'off', TICKET_STATUS_STATE_DIR: path.join(s.root, 'none'),
   };
-  const listed = () => {
-    const r = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/next-dispatchable.sh'), '--mirror', mirror], { env, encoding: 'utf8' });
+  const listed = (want) => {
+    const r = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/next-dispatchable.sh'), '--classify', '--workers-from', fleet, '--owners', 'PROJ-999', '--mirror', mirror], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    return [...r.stdout.matchAll(/^LOCAL\??\s+(PROJ-[0-9]+)/gm)].map((m) => m[1]);
+    const keys = [...r.stdout.matchAll(/^LOCAL\??\s+(PROJ-[0-9]+)/gm)].map((m) => m[1]);
+    assert.deepEqual(keys, want, `${r.stdout}\n${r.stderr}`);
   };
   s.ok('cutover', lists, '--by', 'first', '--owner', 'desk');
   const [bind, print] = JSON.parse(s.ok('show'));
   s.ok('shift', '--front', print.id, '--by', 'first', '--why', 'asked');
-  assert.deepEqual(listed(), ['PROJ-2', 'PROJ-1']);
+  listed(['PROJ-2', 'PROJ-1']);
   s.ok('state', bind.id, 'held', '--by', 'first', '--runs', 'word:operator');
-  assert.deepEqual(listed(), ['PROJ-2']);
+  listed(['PROJ-2']);
   s.ok('rollback', lists, '--by', 'first');
   assert.equal(s.ok('dispatch').trim(), 'null');
-  assert.deepEqual(listed().sort(), ['PROJ-1', 'PROJ-2']);
+  listed(['PROJ-1', 'PROJ-2']);
 });
