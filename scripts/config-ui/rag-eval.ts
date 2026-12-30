@@ -61,6 +61,7 @@ export function readRagEvalRows(env: Env): { state: "ok" | "absent" | "unreadabl
     if (!r || typeof r !== "object" || !EVALS.has((r as { eval?: string }).eval ?? "")) continue;
     const row = r as Record<string, unknown>;
     const out = Object.fromEntries(FIELDS.map((k) => [k, row[k]]));
+    if ((row.config as { corpus?: unknown } | undefined)?.corpus === "luna") out.corpus = "luna";
     if (row.protocol === PILOT_PROTOCOL) Object.assign(out, { protocol: PILOT_PROTOCOL, pilot: pick(row.pilot, PILOT) });
     rows.push(out);
   }

@@ -1,0 +1,317 @@
+[
+  {
+    "event": "PreToolUse",
+    "script": "inject-minerva-critic.sh",
+    "source": "plugin",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "entryTimeoutS": 400,
+    "each": [
+      {
+        "script": "guard-readiness-tools.sh",
+        "failClosedWhen": "HIMMEL_READINESS=1",
+        "himmelScope": true
+      },
+      {
+        "script": "block-docker-privesc.sh",
+        "himmelScope": true
+      },
+      {
+        "script": "block-infra-destroy.sh",
+        "himmelScope": true
+      },
+      {
+        "script": "block-merged-pr-commit.sh",
+        "himmelScope": true,
+        "windowS": 60
+      },
+      {
+        "script": "block-unresolved-cr-merge.sh",
+        "himmelScope": true,
+        "windowS": 60
+      },
+      {
+        "script": "block-worker-write-fence.sh",
+        "failClosedWhen": "HIMMEL_WORKER=1",
+        "himmelScope": true
+      },
+      {
+        "script": "block-graphify-egress.sh",
+        "himmelScope": true
+      },
+      {
+        "script": "block-rogue-codex-exec.sh",
+        "himmelScope": true
+      },
+      {
+        "script": "block-lesson-enforcement-writes.sh",
+        "failClosedWhen": "HIMMEL_LESSON_LOOP=1",
+        "himmelScope": true
+      },
+      {
+        "script": "guard-chief-foreground.sh",
+        "failClosedWhen": "HIMMEL_CONSOLE=1",
+        "himmelScope": true
+      },
+      {
+        "script": "guard-chief-kill.sh",
+        "failClosedWhen": "HIMMEL_CONSOLE=1",
+        "himmelScope": true
+      },
+      {
+        "script": "block-agent-native-egress.sh",
+        "source": "plugin",
+        "himmelScope": false
+      },
+      {
+        "script": "guard-judge-writes.sh",
+        "source": "plugin",
+        "himmelScope": false
+      },
+      {
+        "script": "guard-rm-writes.sh",
+        "source": "plugin",
+        "himmelScope": false
+      },
+      {
+        "script": "block-busy-loop.sh",
+        "source": "plugin",
+        "himmelScope": true
+      },
+      {
+        "script": "block-vault-sweep.sh",
+        "source": "plugin",
+        "himmelScope": true
+      },
+      {
+        "script": "peer-taint-gate.sh",
+        "source": "plugin",
+        "himmelScope": false,
+        "windowS": 10
+      }
+    ]
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-docker-privesc.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-infra-destroy.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-merged-pr-commit.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-unresolved-cr-merge.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-worker-write-fence.sh",
+    "failClosedWhen": "HIMMEL_WORKER=1",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-graphify-egress.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-rogue-codex-exec.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-lesson-enforcement-writes.sh",
+    "failClosedWhen": "HIMMEL_LESSON_LOOP=1",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-implementor-dispatch.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-chief-dispatch.sh",
+    "failClosedWhen": "HIMMEL_CONSOLE=1",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-subagent-model.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-retask-channel.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-agent-native-egress.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-judge-writes.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-rm-writes.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-vault-sweep.sh",
+    "source": "plugin",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "redirect-webfetch-walled-hosts.sh",
+    "source": "plugin",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "steer-t3-tool-calls.sh",
+    "source": "plugin",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "block-token-shaped-web-query.sh",
+    "source": "plugin",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "guard-readiness-tools.sh",
+    "failClosedWhen": "HIMMEL_READINESS=1",
+    "himmelScope": true
+  },
+  {
+    "event": "PreToolUse",
+    "script": "peer-taint-gate.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "SessionStart",
+    "script": "inject-where-are-we.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionStart",
+    "script": "inject-doc-freshness.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionStart",
+    "script": "inject-worktree-nudge.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionStart",
+    "script": "record-hook-integrity.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionStart",
+    "script": "record-primary-baseline.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionStart",
+    "script": "peer-taint-resume.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "SessionStart",
+    "script": "readiness-session.sh",
+    "args": [
+      "startup"
+    ],
+    "failClosedWhen": "HIMMEL_READINESS=1",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionEnd",
+    "script": "refresh-where-are-we-on-end.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionEnd",
+    "script": "jira-nudge-on-end.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionEnd",
+    "script": "telegram-session-end.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "SessionEnd",
+    "script": "readiness-session.sh",
+    "args": [
+      "cleanup"
+    ],
+    "failClosedWhen": "HIMMEL_READINESS=1",
+    "himmelScope": true
+  },
+  {
+    "event": "Notification",
+    "script": "telegram-notification.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PostToolUse",
+    "script": "peer-taint-mark.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PostToolUse",
+    "script": "phi-read-mark.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PostToolUse",
+    "script": "guard-retask-channel.sh",
+    "himmelScope": true
+  },
+  {
+    "event": "PostToolUseFailure",
+    "script": "peer-taint-mark.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PostToolUseFailure",
+    "script": "phi-read-mark.sh",
+    "source": "plugin",
+    "himmelScope": false
+  },
+  {
+    "event": "PostToolUseFailure",
+    "script": "suggest-missing-path.sh",
+    "source": "plugin",
+    "himmelScope": true
+  }
+]

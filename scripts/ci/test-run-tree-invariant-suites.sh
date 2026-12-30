@@ -42,17 +42,15 @@ if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -e "$W/ran" ]; then ok "7. a skipped su
 out="$(TREE_SUITE_SKIP="$W/s/test-red.sh $W/s/test-green.sh" bash "$RUNNER" "$W/one-red.txt" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "8. skipping every suite: exit 2"; else bad "8. skipping every suite: exit 2" "rc=$rc out=$out"; fi
 
-for pkg in ci-orchestrator jira; do
-    mkdir -p "$W/repo/scripts/$pkg/node_modules/.bin" "$W/repo/scripts/$pkg/tests"
-    printf "#!/usr/bin/env bash\necho \"\$PWD \$*\" >> '%s/vitest-calls'\n" "$W" > "$W/repo/scripts/$pkg/node_modules/.bin/vitest"
-    chmod +x "$W/repo/scripts/$pkg/node_modules/.bin/vitest"
-    printf 'touch "%s/shelled"\n' "$W" > "$W/repo/scripts/$pkg/tests/a.test.ts"
-    printf 'scripts/%s/tests/a.test.ts\t^x$\n' "$pkg" >> "$W/ts.txt"
-done
+pkg=jira
+mkdir -p "$W/repo/scripts/$pkg/node_modules/.bin" "$W/repo/scripts/$pkg/tests"
+printf "#!/usr/bin/env bash\necho \"\$PWD \$*\" >> '%s/vitest-calls'\n" "$W" > "$W/repo/scripts/$pkg/node_modules/.bin/vitest"
+chmod +x "$W/repo/scripts/$pkg/node_modules/.bin/vitest"
+printf 'touch "%s/shelled"\n' "$W" > "$W/repo/scripts/$pkg/tests/a.test.ts"
+printf 'scripts/%s/tests/a.test.ts\t^x$\n' "$pkg" >> "$W/ts.txt"
 out="$(cd "$W/repo" && bash "$RUNNER" "$W/ts.txt" 2>&1)"; rc=$?
 calls="$(cat "$W/vitest-calls" 2>/dev/null)"
 if [ "$rc" -eq 0 ] && [ ! -e "$W/shelled" ] \
-    && [[ "$calls" == *"/scripts/ci-orchestrator run tests/a.test.ts"* ]] \
     && [[ "$calls" == *"/scripts/jira run tests/a.test.ts"* ]]; then
     ok "9. a .ts row runs with its package's vitest, never a shell"
 else
