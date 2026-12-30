@@ -56,6 +56,6 @@ func TestWatchdogWarnsOnItsExitAndTheClockOnly(t *testing.T) {
 		{"killed", "dog.sh", "kill -KILL $$\n", "enforce", false, true, "signal killed"},
 		{"shell cannot start", "dog.sh", "exit 0\n", "enforce", true, true, "could not be started"},
 		{"exit 1", "dog.sh", "exit 1\n", "enforce", false, false, "exited rc=1"},
-		{"out of time", "dog.sh", "sleep 5\n", "enforce", false, false, "800ms window"},
+		{"out of time", "dog.sh", "sleep 5\n", "enforce", false, false, "800ms window (ETIMEDOUT); a watchdog that cannot run warns"},
 	})
 }

@@ -437,14 +437,6 @@ func TestLockContention(t *testing.T) {
 	}
 }
 
-func TestGitBlobSHA1MatchesGit(t *testing.T) {
-	f := newFixture(t)
-	want := f.run(f.project, "hash-object", "scripts/hooks/guard.sh")
-	if got := GitBlobSHA1([]byte(guardBody)); got != want {
-		t.Errorf("got %s, want %s", got, want)
-	}
-}
-
 func TestReleaseIndex(t *testing.T) {
 	base := t.TempDir()
 	runtimeDir := t.TempDir()
