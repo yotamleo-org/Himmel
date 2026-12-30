@@ -155,10 +155,9 @@ git remote set-url origin https://example.org/example/himmel.git
 cp "$lane" "$w/lane"
 echo edit >> "$lane"
 ready | grep -F '[PASS] 22.' | grep -F 'judge good ruled GO' || fail "a changed lane record next to the judge's GO"
-cp "$src" "$w/src"
-echo edit >> "$src"
+mv "${src%/*}/bind-pr7-$h.md" "$w/bound"
 refuse 1 'lane GO is missing or was changed' ready
-cp "$w/src" "$src"
+mv "$w/bound" "${src%/*}/bind-pr7-$h.md"
 cp "$w/lane" "$lane"
 echo edit >> "$logs/judge-question-good.txt"
 refuse 5 'question is missing or was changed' trust
