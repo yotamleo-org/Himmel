@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The Antigravity adapter refuses a token-shaped web search, a busy loop and a delegated brief with no RETASK block or a used one, and lets ordinary calls through.
 # verify: feature
-# mutate: scripts/hooks/antigravity-hook-adapter.sh:1208
+# mutate: scripts/hooks/antigravity-hook-adapter.sh::block-busy-loop.sh \
 # not-shown: a live Antigravity thread, which the sandbox has no model or T3 Code to run
 # not-shown: that a real Antigravity reports a finished delegation in the payload shape used here
 # not-shown: macOS
