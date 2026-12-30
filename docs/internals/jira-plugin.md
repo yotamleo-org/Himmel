@@ -403,7 +403,9 @@ v1-scoped work outside a sync run, or dropping a ticket from v1:
 
 The sync reads reachability from the tags of the clone it runs in, so it must
 run from a clone of the repo whose releases it lists (`--repo` must match), and
-`--apply` refuses when a published tag is missing locally (`git fetch --tags`).
+`--apply` refuses when a tag is missing locally (`git fetch --tags`). The tag of
+a hidden (draft) release counts too: without it, its PRs would move to the next
+visible version.
 
 **Ticket home.** `create` refuses a Task, Story or
 Bug with neither `--parent <epic>` nor `--labels standalone`, and, when Sector is
