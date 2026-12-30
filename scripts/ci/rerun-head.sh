@@ -27,7 +27,7 @@
 # atomic compare-and-rerun: each recheck narrows the race, none closes it). A rerun
 # or re-read that itself fails is reported, the rest still go, and the exit is 1.
 # -R comes from GH_REPO or the origin remote, never a hardcoded slug.
-# Chief-run only, not wired into any hook or workflow.
+# Run by the chief, and by .github/workflows/no-result-rerun.yml through no-result-rerun.sh.
 set -uo pipefail
 
 WORKFLOW="ci.yml"
@@ -35,14 +35,14 @@ RUN_LIMIT=50
 PR_LIMIT=200
 RUN_FIELDS="databaseId,status,conclusion,event,headBranch,headSha,workflowName,attempt"
 
-usage() { echo "usage: rerun-head.sh [--dry-run] (<pr> | --run <id> | --fleet)" >&2; exit 2; }
+usage() { echo "usage: rerun-head.sh [--dry-run] (<pr> | --run <id> | --exact-run <id> | --fleet)" >&2; exit 2; }
 
 DRY=0; MODE=""; ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
     --fleet) [ -z "$MODE" ] || usage; MODE=fleet; shift ;;
-    --run) [ -z "$MODE" ] && [ $# -ge 2 ] || usage; MODE=run; ARG="$2"; shift 2 ;;
+    --run|--exact-run) [ -z "$MODE" ] && [ $# -ge 2 ] || usage; MODE=run; [ "$1" != --exact-run ] || MODE=exact; ARG="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$MODE" ] || usage; MODE="pr"; ARG="$1"; shift ;;
   esac
@@ -92,6 +92,11 @@ plan_pr() {
   verdict="$(decide "$run")" || die "jq filter failed for PR #$1"
   IFS=$'\t' read -r action why <<< "$verdict"
   if [ "$action" = rerun ]; then
+    if [ "$MODE" = exact ]; then
+      local planned
+      planned=$(printf '%s' "$run" | jq -r '.databaseId') || die "cannot read the run id"
+      [ "$planned" = "$ARG" ] || die "newer run $planned at the same head"
+    fi
     PLAN+=("$1"$'\t'"$2"$'\t'"$(printf '%s' "$run" | jq -r '.databaseId')"$'\t'"$3"$'\t'"$why")
   else
     echo "skip PR #$1 ${2:0:8}: $why"
@@ -142,7 +147,7 @@ case "$MODE" in
     branch="$(printf '%s' "$prs" | jq -r --argjson n "$ARG" 'map(select(.number == $n)) | .[0].headRefName')" || die "jq filter failed"
     plan_pr "$ARG" "$oid" "$branch"
     ;;
-  run)
+  run|exact)
     view="$(gh run view -R "$REPO" "$ARG" --json "$RUN_FIELDS")" || die "gh run view $ARG failed"
     printf '%s' "$view" | jq -e 'type == "object"' >/dev/null 2>&1 || die "unparseable gh run view output"
     printf '%s' "$view" | jq -e '.workflowName == "CI" and .event == "pull_request"' >/dev/null 2>&1 \
