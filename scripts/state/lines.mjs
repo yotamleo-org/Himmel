@@ -20,7 +20,7 @@ const USAGE = [
   '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <who> --owner <default> | rollback <work-dir> --by <who>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
-const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role', '--threads', '--prs', '--repo', '--doc', '--bucket', '--next'];
+const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role', '--threads', '--prs', '--merged', '--repo', '--doc', '--bucket', '--next'];
 
 const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:mcp|thread):[A-Za-z0-9._:%-]+)`;
 const OWNER = new RegExp(`^${THREAD}$`);
@@ -144,15 +144,23 @@ function dropped(doc, next) {
   return [...new Set(held.match(/\b[A-Z][A-Z0-9]*-\d+\b/g))].filter((key) => closed(key) === false && !names(kept, key));
 }
 
-export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, said, lost, unread }) {
+export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, said, undated, lost, unread }) {
   const found = unread.map((what) => `not checked: ${what} cannot be read`), live = lines.filter((l) => PLACES.includes(l.place));
   const open = new Set(threads?.map((t) => t.threadId)), running = threads?.filter((t) => t.state === 'running') ?? [];
   const manned = (l) => running.some((t) => t.threadId === l.owner || keysOf(l).includes(t.ticket));
   const lastWrite = (l, when) => log.findLast((w) => w.changes.some((c) => c.id === l.id && when(c)));
   if (!threads) found.push('not checked: the thread list cannot be read');
   if (!prs) found.push('not checked: the open pull requests cannot be read');
+  const byId = new Map(threads?.map((t) => [t.threadId, t]));
+  const leads = (t) => t.role === 'chief' || t.role === 'sub-chief';
+  const onLine = (t) => live.some((l) => t.threadId === l.owner || keysOf(l).includes(t.ticket) || t.title.toLowerCase().includes(l.what.toLowerCase()));
+  const covered = (t, seen = new Set()) => {
+    if (!t || leads(t) || seen.has(t.threadId)) return false;
+    seen.add(t.threadId);
+    return onLine(t) || covered(byId.get(t.parent), seen);
+  };
   for (const t of running) {
-    if (live.some((l) => t.threadId === l.owner || keysOf(l).includes(t.ticket) || t.title.toLowerCase().includes(l.what.toLowerCase()))) continue;
+    if (leads(t) || t.role === 'judge' || /\breader\b/i.test(t.title) || covered(t)) continue;
     found.push(`outside: ${oneLine(t.title)} (${t.threadId}) is on no line`);
   }
   for (const l of live) {
@@ -165,7 +173,8 @@ export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, sai
       if (spoke && now - Date.parse(spoke) > STALE_MS) found.push(`old state: ${name}: no new sentence since ${spoke}`);
       const moved = lastWrite(l, (c) => !c.before || c.before.place !== c.after.place || c.before.owner !== c.after.owner);
       const asked = prs?.some((p) => keys.some((k) => names(`${p.headRefName} ${p.title}`, k)) || p.headRefName === l.branch);
-      if (threads && prs && !manned(l) && !asked && moved && now - Date.parse(moved.ts) > HOUR_MS) found.push(`nobody on it: ${name}: no running agent and no open pull request`);
+      const seen = threads?.filter((t) => t.threadId === l.owner || keysOf(l).includes(t.ticket)).map((t) => t.updatedAt ?? 0) ?? [];
+      if (threads && prs && !manned(l) && !asked && moved && now - Math.max(Date.parse(moved.ts), ...seen) > HOUR_MS) found.push(`nobody on it: ${name}: no running agent and no open pull request`);
     } else if (l.branch && threads && prs && !manned(l) && !prs.some((p) => p.headRefName === l.branch)) {
       const work = ahead(l.branch);
       if (work === null) found.push(`lying: ${name}: branch ${l.branch} is not known here`);
@@ -174,11 +183,14 @@ export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, sai
   }
   for (const w of waits) {
     const { taker, head } = w.metadata ?? {};
-    if (threads && THREAD_ID.test(taker ?? '') && !open.has(taker) && typeof head === 'string' && onMain(head) === false) found.push(`no taker: ${oneLine(w.text)}: ${taker} is settled and ${head} is not on main`);
+    if (!threads || !head || !THREAD_ID.test(taker ?? '') || open.has(taker)) continue;
+    if (typeof head !== 'string') found.push(`not checked: ${oneLine(w.text)}: ${taker} is settled and drift cannot tell whether its patch is on main`);
+    else if (onMain(head) === false) found.push(`no taker: ${oneLine(w.text)}: ${taker} is settled and ${head} is not on main`);
   }
   const recorded = Math.max(0, ...log.map((w) => Date.parse(w.ts)));
   const late = said.filter((ts) => Date.parse(ts) > recorded).sort().at(-1);
   if (late) found.push(`old record: a SHIFT or GOAL word of ${late} is newer than the record`);
+  if (undated) found.push("not checked: the chief doc's SHIFT and GOAL words carry no date");
   for (const key of lost) found.push(`not carried: ${key} is open, in the old chief's files and not in the successor's doc`);
   return found;
 }
@@ -200,8 +212,11 @@ function facts(opts) {
   };
   const threads = source(null, () => json(opts.threads ? read(opts.threads) : tried('bun', [path.join(HERE, 'drift-threads.ts'), process.env.HIMMEL_REPO || repo])), null);
   const prs = source(null, () => json(opts.prs ? read(opts.prs) : tried('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName,title'], { cwd: repo })), null);
+  const merged = source('the merged pull requests', () => json(opts.merged ? read(opts.merged) : tried('gh', ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'headRefOid'], { cwd: repo })), null);
+  const landed = (oid) => merged.some((p) => p.headRefOid?.startsWith(oid));
   const waits = opts.bucket ? source('the owed ledger', () => JSON.parse(run('bash', [path.join(HERE, '../handover/chief-kit/owe.sh'), 'list', '--bucket', opts.bucket, '--json'])).filter((w) => w.kind === 'step'), []) : [];
-  const said = opts.doc ? source('the chief doc', () => [...read(opts.doc).matchAll(/^[-* ]*(?:SHIFT|GOAL) +(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)/gm)].map((m) => m[1]), []) : [];
+  const words = opts.doc ? source('the chief doc', () => [...read(opts.doc).matchAll(/^[-* ]*(?:\d\d:\d\d +)?(?:SHIFT|GOAL)\b *(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)?/gm)].map((m) => m[1] ?? null), []) : [];
+  const said = words.filter(Boolean), undated = words.length > 0 && !said.length;
   const main = git('rev-parse', '--verify', '--quiet', 'origin/main') !== null;
   if (!main) unread.push('origin/main');
   const ahead = (branch) => {
@@ -210,10 +225,18 @@ function facts(opts) {
     const out = git('log', '--format=%ct', `origin/main..${branch}`);
     if (out === null) return null;
     const times = out.split('\n').filter(Boolean);
+    if (times.length && merged) {
+      const tip = git('rev-parse', branch)?.trim();
+      if (tip && landed(tip)) return { count: 0, last: 0 };
+    } else if (times.length) return { count: 0, last: 0 };
     return { count: times.length, last: times.length ? Number(times[0]) * 1000 : 0 };
   };
   const lost = opts.doc && opts.next ? source('the chief doc or the successor doc', () => dropped(opts.doc, opts.next), []) : [];
-  return { threads, prs, waits, said, lost, unread, ahead, onMain: (head) => (main ? git('merge-base', '--is-ancestor', head, 'origin/main') !== null : null) };
+  const onMain = (head) => {
+    if (main && git('merge-base', '--is-ancestor', head, 'origin/main') !== null) return true;
+    return main && merged ? landed(head) : null;
+  };
+  return { threads, prs, waits, said, undated, lost, unread, ahead, onMain };
 }
 
 export function main(argv) {

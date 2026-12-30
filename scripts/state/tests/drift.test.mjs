@@ -33,7 +33,7 @@ test('drift prints nothing when all is well, else one line per finding', () => {
   const threads = path.join(SCRATCH, 'one-running.json'), prs = path.join(SCRATCH, 'no-prs.json');
   fs.writeFileSync(threads, JSON.stringify([{ threadId: 't1', title: 'PROJ-1 build', ticket: 'PROJ-1', state: 'running' }, { threadId: 'mcp:o', title: 'o', ticket: null, state: 'waiting' }]));
   fs.writeFileSync(prs, '[]');
-  const quiet = ['--threads', threads, '--prs', prs];
+  const quiet = ['--threads', threads, '--prs', prs, '--merged', prs];
   assert.equal(node('2026-12-01T12:00:00.000Z', 'lines.mjs', 'drift', ...quiet), '');
   add('half closed', 'PROJ-1,PROJ-2', '--behind');
   add('all closed', 'PROJ-2', '--park');
@@ -61,6 +61,10 @@ test('drift names outside work, an unmanned front line, a settled owner, a lying
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   git('checkout', '-q', '-b', 'feat/left');
   git('commit', '-q', '--allow-empty', '-m', 'work');
+  const work = git('rev-parse', 'HEAD').trim();
+  git('checkout', '-q', '-b', 'feat/squashed');
+  git('commit', '-q', '--allow-empty', '-m', 'merged as a squash');
+  const squashed = git('rev-parse', 'HEAD').trim();
 
   const at = '2026-12-01T10:00:00.000Z';
   const state = (script, ...args) => run(process.execPath, [path.join(STATE, script), ...args], { HIMMEL_STATE_NOW: at });
@@ -70,24 +74,41 @@ test('drift names outside work, an unmanned front line, a settled owner, a lying
 
   const left = JSON.parse(state('himmel-state.mjs', 'row', 'list', '{"type":"line"}')).find((r) => r.body.what === 'left behind').id;
   state('lines.mjs', 'state', left, 'parked', '--by', 't', '--branch', 'feat/left');
+  state('lines.mjs', 'shift', '--park', 'already merged', '--by', 't', '--why', 'w', '--owner', 'thread:lead', '--runs', 'word:operator');
+  const done = JSON.parse(state('himmel-state.mjs', 'row', 'list', '{"type":"line"}')).find((r) => r.body.what === 'already merged').id;
+  state('lines.mjs', 'state', done, 'parked', '--by', 't', '--branch', 'feat/squashed');
 
   const file = (name, text) => { const p = path.join(root, name); fs.writeFileSync(p, text); return p; };
   const threads = file('threads.json', JSON.stringify([
     { threadId: 'thread:lead', title: 'lead', ticket: null, state: 'waiting' },
     { threadId: 'thread:stray', title: 'PROJ-9 stray build', ticket: 'PROJ-9', state: 'running' },
+    { threadId: 'thread:chief', title: 'the chief', ticket: null, state: 'running', role: 'chief' },
+    { threadId: 'thread:judge', title: 'a judge', ticket: null, state: 'running', role: 'judge' },
+    { threadId: 'thread:reader', title: 'Reader #1', ticket: null, state: 'running', role: 'builder' },
   ]));
   const doc = file('chief.md', '- SHIFT 2026-12-01T11:00:00Z web first\n');
-  fs.writeFileSync(path.join(bucket, 'owed.jsonl'), JSON.stringify({ op: 'add', id: 'o1', kind: 'step', chief: 'c', epoch: '18', text: 'merge the fix',
-    metadata: { taker: 'thread:gone', head: 'feat/left' } }) + '\n');
+  const wait = (id, text, head) => JSON.stringify({ op: 'add', id, kind: 'step', chief: 'c', epoch: '18', text, metadata: { taker: 'thread:gone', head } }) + '\n';
+  fs.writeFileSync(path.join(bucket, 'owed.jsonl'), wait('o1', 'merge the fix', work) + wait('o2', 'already in', squashed)
+    + wait('o3', 'a patch', { path: '/nowhere.patch', sha256: '0'.repeat(64) }));
+  const next = file('next.md', 'nothing carried\n');
+  fs.writeFileSync(doc, '- SHIFT 2026-12-01T11:00:00Z web first\n\n## Live state\nPROJ-7 is open\n');
+  fs.mkdirSync(path.join(home, '.himmel', 'state', 'jira-mirror', 'PROJ'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.himmel', 'state', 'jira-mirror', 'PROJ', 'PROJ-7.md'), '---\nstatusCategory: "To Do"\n---\n');
+  const merged = file('merged.json', JSON.stringify([{ headRefOid: squashed }]));
 
-  const out = run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--repo', repo, '--doc', doc, '--bucket', bucket],
+  const out = run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--repo', repo, '--doc', doc, '--bucket', bucket, '--next', next, '--merged', merged],
     { HIMMEL_STATE_NOW: '2026-12-01T12:00:00.000Z' });
   assert.deepEqual(out.trim().split('\n').map((l) => l.replace(/ l-\d+ /, ' ')).sort(), [
     'lying: left behind: branch feat/left has commits, no pull request and no agent for a day',
-    'no taker: merge the fix: thread:gone is settled and feat/left is not on main',
+    'no taker: merge the fix: thread:gone is settled and ' + work + ' is not on main',
     'nobody on it: unmanned: no running agent and no open pull request',
+    'not carried: PROJ-7 is open, in the old chief\'s files and not in the successor\'s doc',
+    'not checked: a patch: thread:gone is settled and drift cannot tell whether its patch is on main',
     'old record: a SHIFT or GOAL word of 2026-12-01T11:00:00Z is newer than the record',
     'outside: PROJ-9 stray build (thread:stray) is on no line',
     'settled owner: unmanned: thread:gone is not an open thread of this project',
-  ]);
+  ].sort());
+  fs.writeFileSync(doc, '- 18:19 SHIFT 18:11 web first\n');
+  assert.match(run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--merged', merged, '--repo', repo, '--doc', doc]),
+    /^not checked: the chief doc's SHIFT and GOAL words carry no date$/m);
 });
