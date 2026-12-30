@@ -13,7 +13,7 @@
       { "name": "installer, runner and tool version literals (installer-pins.sh, .nvmrc, CI runner, bun, gitleaks, Prometheus, Grafana)", "surface": "scripts/upstreams/literal-pins.json, read by pin-scan.py" },
       { "name": "workflow uses:, .github/ci-image Dockerfile and pip, obsidian-triage pip", "surface": "Dependabot (one owner per pin); pin-scan does not scan them" },
       { "name": "adapter forks", "surface": "fork-behind discovery over every scripts/guardrails/himmel-adapters.json owner and himmel_branch" },
-      { "name": "station-only tools (shfmt, bats, hermes-agent checkout, installed rtk)", "surface": "station probes in check-plugin-drift.sh; stripped in CI by .github/workflows/fork-drift.yml" }
+      { "name": "station-only tools (shfmt, bats, hermes-agent checkout, installed rtk, higgsfield)", "surface": "station probes in check-plugin-drift.sh; stripped in CI by .github/workflows/fork-drift.yml" }
     ],
     "skips": [
       { "name": "pstack", "reason": "Tracked in its own place, not by this registry." },
@@ -266,6 +266,21 @@
       "version_regex": "[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.-]*",
       "tier": "B",
       "note": "Opt-in code kit CLI (bash test runner), installed from the system package manager by scripts/machine-setup/install-code-kit-clis.sh, so distro-versioned: BEHIND is the normal steady state and report-only (no upgrade command). UNCHECKED if bats is absent."
+    },
+    {
+      "name": "higgsfield",
+      "kind": "tag_release",
+      "mode": "probe",
+      "tracked_repo": "higgsfield-ai/cli",
+      "version_command": "higgsfield --version",
+      "version_regex": "[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.-]*",
+      "tier": "A",
+      "upgrade": {
+        "command": ["bash", "scripts/machine-setup/install-higgsfield.sh"],
+        "unattended": true,
+        "note": "Operator asked on 2026-12-30 for the CLI to stay updated, through Homebrew on macOS and upstream's install.sh on Linux, not npm."
+      },
+      "note": "Opt-in CLI behind higgsfield-skills@himmel. UNCHECKED if higgsfield is absent."
     },
     {
       "name": "graphify",
