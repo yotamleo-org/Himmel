@@ -80,6 +80,7 @@ mounted() {
         case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
         case ",$options," in *,ro,*) continue ;; esac
         printf -v at '%b' "$at"
+        case "$at" in /run/user/*) continue ;; esac
         places+=("$at")
     done </proc/self/mounts
     [ "${#places[@]}" != 0 ]

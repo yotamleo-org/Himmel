@@ -2341,6 +2341,12 @@ PASSED
     mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
     echo /srv/closed >"$M1/unreadable"
     refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
+    mounts_of "/run/user/1000 tmpfs rw" "/run/user/1000/gvfs fuse.made-up rw" >"$M1/table"
+    echo /run/user/1000 >"$M1/unreadable"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a login user's runtime folder that cannot be listed: the run counts" ran_at google
+    check "mounted-places: a login user's runtime folder: the machine is clean" clean_machine "$M1"
     rm "$M1/unreadable"
     mounts_of >"$M1/table"
     echo /srv/late >"$M1/left-on"
