@@ -115,6 +115,20 @@ describe("landing", () => {
     }
   });
 
+  it("refuses a name the disk cannot hold in a new folder, and the write beside it lands", async (t) => {
+    const r = await rig(t, { "a.md": FULL, "b.md": FULL, "30-Resources/x.md": "x\n" });
+    const long = `30-Resources/new/${"\u05d0".repeat(200)}.md`;
+    const moved = await move(r, "a.md", long, FULL);
+    const created = await create(r, long.replace("/new/", "/other/"));
+    const clean = await change(r, FULL, small(FULL, "bot"), "b.md");
+    const report = await r.run();
+    assert.equal(await r.v.read("a.md"), FULL);
+    assert.deepEqual(report.landed, [clean.id]);
+    for (const q of [moved, created]) assert.equal(await r.state(q), "refused", q.action);
+    assert.equal(await r.v.read("b.md"), small(FULL, "bot"));
+    assert.equal(r.v.git("status", "--porcelain"), "");
+  });
+
   it("names a waiting write it refuses in the report of the run", async (t) => {
     const r = await rig(t);
     r.v.git("checkout", "-q", "-b", "side");
