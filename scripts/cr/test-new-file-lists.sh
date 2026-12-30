@@ -162,3 +162,16 @@ echo 'ok - different version and message lists leave the review, sidebar and scr
 report 2
 has "cannot run $telegram — list differs from the index in $telegram"
 echo 'ok - a staged report from another checkout refuses lists that differ from its index'
+
+git reset -q --hard || exit 1
+mkdir -p scripts/lanes scripts/ci || exit 1
+for file in scripts/new-file-lists.mjs scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs \
+    scripts/ci/ci-trust-paths.txt scripts/ci/core-paths.txt; do
+    cp "$root/$file" "$file" || exit 1
+done
+git rm -q --cached "$telegram" || exit 1
+rc=0
+out="$(node scripts/new-file-lists.mjs 2>&1)" || rc=$?
+[ "$rc" -eq 2 ] || fail "expected status 2, got $rc"
+has "cannot run $telegram — unstaged list changes in $telegram"
+echo 'ok - a list removed from the index but still on disk is not run'

@@ -134,7 +134,7 @@ async function report(dir, revs) {
     gaps.add(file + ' → ' + destination(list) + ' (' + reason + ')\n  ' + row);
   }
   async function check(script, deps, collect, args = []) {
-    const stale = (script === version ? [version, writers] : [script]).filter((file) => changed.has(file));
+    const stale = (script === version ? [version, writers] : [script]).filter((file) => changed.has(file) || missing.has(file));
     if (stale.length) {
       const reason = revs.tip ? 'list differs from tip in ' :
         process.cwd() === root ? 'unstaged list changes in ' : 'list differs from the index in ';
