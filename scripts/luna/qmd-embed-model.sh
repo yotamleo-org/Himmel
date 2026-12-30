@@ -189,7 +189,10 @@ index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
     if [ "${2:-}" = reembed ]; then
-        sqlite3 "$1" "$sql"
+        local uri_path="${1//%/%25}"
+        uri_path="${uri_path//\?/%3F}"
+        uri_path="${uri_path//\#/%23}"
+        sqlite3 "file:$uri_path?mode=rw" "$sql"
     else
         sqlite3 -readonly "$1" "$sql" 2>/dev/null
     fi
@@ -396,8 +399,13 @@ cmd_reembed() {
             reuse=1
             if [ "$models" = "$uri" ]; then
                 resume=1
-            elif grep -Fxq -- "$uri" <<<"$models"; then
-                die 2 "$copy holds both $name and other vectors; refusing to clear finished work"
+            else
+                grep -Fxq -- "$uri" <<<"$models" || rc=$?
+                case "$rc" in
+                    0) die 2 "$copy holds both $name and other vectors; refusing to clear finished work" ;;
+                    1) rc=0 ;;
+                    *) die 4 "cannot check for $name vectors in $copy; leaving the copy in place" ;;
+                esac
             fi
         elif [ -z "$models" ] || [ "$models" = "$uri" ]; then
             die 2 "$copy is a finished copy of an older live index; swap it in, or remove it to copy the current live index"

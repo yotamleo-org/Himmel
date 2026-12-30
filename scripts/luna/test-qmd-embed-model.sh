@@ -315,11 +315,11 @@ assert_rc "check passes after the swap" 0 "$rc"
 if [ ! -e "$H/.cache/qmd/embed-swap.lock" ]; then pass "the swap lock is released after the commit"; else fail "the swap lock is released after the commit"; fi
 
 echo "== interrupted reembed"
-new_home 11b
+new_home '11b %23?#'
 make_index "$(IDX)" 768 "$GEMMA"
 copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
 make_index "$copy" 1024 "$QWEN" "$QWEN"
-assert_rc "the resume fixture uses WAL" wal "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')"
+if [ "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')" = wal ]; then pass "the resume fixture uses WAL"; else fail "the resume fixture uses WAL"; fi
 sqlite3 "$copy" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 rm -f "$copy-wal" "$copy-shm"
 mkdir "$H/bin"
