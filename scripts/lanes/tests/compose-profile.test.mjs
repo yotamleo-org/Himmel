@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { compose, renderProfile } from '../compose-profile.mjs';
 
 const made = [];
@@ -55,4 +56,18 @@ test('one part, an unknown part or an empty reason is refused', () => {
   assert.ok(compose({ parts: ['worker-impl'], reason: REASON, home: home() }).refused);
   assert.ok(compose({ parts: ['worker-impl', 'nobody'], reason: REASON, home: home() }).refused);
   assert.ok(compose({ parts: PARTS, reason: 'because', home: home() }).refused);
+});
+
+test('each file sits in the folder its content names, as the thread guard reads it', () => {
+  const done = compose({ parts: PARTS, reason: REASON, home: home() });
+  for (const [file, prefix] of [[done.settings, ''], [done.mcp, 'mcp-']]) {
+    const sum = createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
+    assert.equal(path.basename(path.dirname(file)), `${prefix}${sum}`);
+  }
+});
+
+test("two parts that use the user's own servers get no server list of their own", () => {
+  const done = compose({ parts: ['design-motion', 'design-slides'], reason: REASON, home: home() });
+  assert.equal(done.refused, undefined);
+  assert.equal(done.mcp, null);
 });

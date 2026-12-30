@@ -178,17 +178,10 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
-COMPOSED_NAME="" COMPOSED_ARGS=""
+COMPOSED=""
 if [ -n "$COMPOSE" ]; then
-    made="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
-    csp="$(sed -n 's/^settings //p' <<<"$made")"
-    cmp_file="$(sed -n 's/^mcp //p' <<<"$made")"
-    COMPOSED_NAME="$(sed -n 's/^name //p' <<<"$made")"
-    { [ -n "$csp" ] && [ -n "$COMPOSED_NAME" ]; } || die 2 "the profile maker named no file; nothing written"
-    case "$csp$cmp_file" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
-    COMPOSED_ARGS="--settings $csp"
-    [ "$cmp_file" = - ] || COMPOSED_ARGS="$COMPOSED_ARGS --mcp-config $cmp_file --strict-mcp-config"
-    ONLY=" claudeAgent_$COMPOSED_NAME"
+    COMPOSED="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
+    ONLY=" claudeAgent_$(sed -n 's/^name //p' <<<"$COMPOSED")"
 fi
 WANT=" $ONLY "
 for oid in $ONLY; do
@@ -529,7 +522,37 @@ bus_free() {
 SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
-[ -z "$COMPOSED_NAME" ] || GEN="$(jq -nc --arg p "$COMPOSED_NAME" --arg a "$COMPOSED_ARGS" '{($p): $a}')" || die 2 "jq failed"
+add_made() {
+    local name csp full mp args
+    csp="$(sed -n 's/^settings //p' <<<"$1")"
+    full="$(sed -n 's/^mcp //p' <<<"$1")"
+    name="$(sed -n 's/^name //p' <<<"$1")"
+    { [ -n "$csp" ] && [ -n "$name" ]; } || die 2 "the profile maker named no file; nothing written"
+    [ "$full" != - ] || full=""
+    case "$csp$full" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
+    mp="$(bus_free "$name" "$full")" || die 2 "profile '$name': cannot write its T3 server list (nothing written)"
+    args="--settings $csp"
+    [ -z "$mp" ] || args="$args --mcp-config $mp --strict-mcp-config"
+    GEN="$(printf '%s' "$GEN" | jq --arg p "$name" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    [ "$mp" = "$full" ] || FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$name" --arg lean "$args" \
+        --arg full "--settings $csp --mcp-config $full --strict-mcp-config" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+}
+if [ -n "$COMPOSE" ]; then
+    add_made "$COMPOSED"
+else
+    MADE_ENTRIES="$(jq -r '(.providerInstances // {}) | to_entries[]
+      | select((.key | startswith("claudeAgent_x-")) and (.key | endswith("_relay") | not))
+      | .key as $k | .value | objects | .config | objects | .launchArgs | strings
+      | [scan("--settings ([^ ]+)")[0]] | select(length > 0) | "\($k) \(.[0])"' "$FILE")" || die 2 "jq failed"
+    while read -r mid msp; do
+        { [ -n "$mid" ] && wanted "$mid"; } || continue
+        if again="$(cd "$P" && node scripts/lanes/compose-profile.mjs --again "$msp")"; then
+            add_made "$again"
+        else
+            echo "provider-instances: '$mid' is kept as it is, because its profile cannot be made again from its parts" >&2
+        fi
+    done <<<"$MADE_ENTRIES"
+fi
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     ! no_entry "claudeAgent_$p" || continue

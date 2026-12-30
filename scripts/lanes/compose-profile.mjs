@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// compose-profile.mjs --parts <a,b,...> --reason <why>
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// compose-profile.mjs --parts <a,b,...> --reason <why> | --again <settings>
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -16,8 +16,8 @@ const LISTING_ONLY = new Set(['skillListingBudgetFraction', 'skillOverrides']);
 
 export function renderProfile(name) {
   const run = (...args) => execFileSync(process.execPath, [join(HERE, 'plugin-profiles.mjs'), name, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const mcp = run('--mcp-config');
-  return { settings: JSON.parse(run()), servers: mcp ? JSON.parse(mcp).mcpServers : null };
+  const servers = run('--mcp-servers') === 'null' ? null : JSON.parse(run('--mcp-config')).mcpServers;
+  return { settings: JSON.parse(run()), servers };
 }
 
 export function rightsOf({ settings, servers }) {
@@ -60,13 +60,27 @@ function refusal(parts, reason, registry, rules) {
   return bad ? `the reason is not one: ${bad}` : null;
 }
 
-function write(file, value) {
-  writeFileSync(`${file}.new`, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-  renameSync(`${file}.new`, file);
+const sum12 = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
+const logFile = (home) => join(home, '.himmel', 'log', 'composed-profiles.jsonl');
+
+function write(home, prefix, file, value) {
+  const text = `${JSON.stringify(value)}\n`;
+  const dir = join(home, '.himmel', 'launch-profiles', `${prefix}${sum12(text)}`);
+  mkdirSync(dir, { recursive: true });
+  if (prefix) chmodSync(dir, 0o700);
+  const out = join(dir, file);
+  writeFileSync(`${out}.new`, text, { mode: 0o600 });
+  renameSync(`${out}.new`, out);
+  return out;
+}
+
+export function madeBefore(settings, home = homedir()) {
+  const rows = readFileSync(logFile(home), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return rows.findLast((r) => r.settings === settings);
 }
 
 export function compose({ parts, reason, render = renderProfile, home = homedir(), by = process.env.CLAUDE_CODE_SESSION_ID ?? 'outside a session' }) {
-  const log = join(home, '.himmel', 'log', 'composed-profiles.jsonl');
+  const log = logFile(home);
   const record = (row) => {
     mkdirSync(dirname(log), { recursive: true });
     appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), by, parts, reason, ...row })}\n`);
@@ -86,26 +100,27 @@ export function compose({ parts, reason, render = renderProfile, home = homedir(
   } catch (e) {
     return refuse(`cannot compose: ${String(e.stderr || e.message).trim().slice(0, 400)}`);
   }
-  const hash = createHash('sha256').update(JSON.stringify(made)).digest('hex').slice(0, 12);
-  const dir = join(home, '.himmel', 'launch-profiles', hash);
-  mkdirSync(dir, { recursive: true });
   const joined = parts.join('-').replace(/[^A-Za-z0-9_-]/g, '-');
-  const name = `x-${joined.length <= 50 ? joined : hash}`;
-  const settings = join(dir, `${name}.json`);
-  write(settings, made.settings);
-  const mcp = made.servers === null ? null : join(dir, `${name}.mcp.json`);
-  if (mcp) write(mcp, { mcpServers: made.servers });
+  const name = `x-${joined.length <= 50 ? joined : sum12(joined)}`;
+  const settings = write(home, '', `${name}.json`, made.settings);
+  const mcp = made.servers === null ? null : write(home, 'mcp-', `${name}.mcp.json`, { mcpServers: made.servers });
   record({ settings, mcp, rights: rightsOf(made) });
   return { name, settings, mcp, profile: parts.join(',') };
 }
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  if (argv.length !== 4 || argv[0] !== '--parts' || argv[2] !== '--reason') {
-    process.stderr.write('usage: compose-profile.mjs --parts <a,b,...> --reason <why>\n');
+  const again = argv.length === 2 && argv[0] === '--again';
+  if (!again && (argv.length !== 4 || argv[0] !== '--parts' || argv[2] !== '--reason')) {
+    process.stderr.write('usage: compose-profile.mjs --parts <a,b,...> --reason <why> | --again <settings>\n');
     process.exit(2);
   }
-  const done = compose({ parts: argv[1].split(','), reason: argv[3] });
+  const asked = again ? madeBefore(argv[1]) : { parts: argv[1].split(','), reason: argv[3] };
+  if (!asked) {
+    process.stderr.write(`compose-profile: refused: no record of who made ${argv[1]}\n`);
+    process.exit(1);
+  }
+  const done = compose({ parts: asked.parts, reason: asked.reason });
   if (done.refused) {
     process.stderr.write(`compose-profile: refused: ${done.refused}\n`);
     process.exit(1);
