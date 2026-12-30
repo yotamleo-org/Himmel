@@ -93,6 +93,11 @@ done <<EOF
 $devs
 EOF
 
+pins="$PLUGIN_ROOT/../../../scripts/plugin-upstreams.json"
+vendored=$(sed -n 's|^vendored_from=mattpocock/skills@\([0-9a-f]*\) .*|\1|p' "$PLUGIN_ROOT/VENDORED.md")
+tracked=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))["mattpocock-skills"].ref' "$pins")
+{ [ -n "$vendored" ] && [ "$vendored" = "$tracked" ]; } || bad "VENDORED.md names mattpocock/skills@$vendored but plugin-upstreams.json pins $tracked"
+
 for d in "$PLUGIN_ROOT"/skills/*/; do
   n=$(basename "$d")
   out=$(emit "{\"tool_name\":\"Skill\",\"tool_input\":{\"skill\":\"lean-skills:$n\"}}")
