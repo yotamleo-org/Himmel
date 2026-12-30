@@ -86,6 +86,10 @@ if [ -n "$PUSHED" ]; then
     [ -z "$found" ] || break
     sleep 10
   done
+  if [ -z "$found" ]; then
+    echo "main-sweep-red-issue: no $CI_FILE run listed for $PUSHED -- cannot tell whether GitHub refused it" >&2
+    exit 1
+  fi
   RUN_ID="$(awk -v f="$CI_FILE" '$2 == f { print $1; exit }' <<< "$found")"
   if [ -z "$RUN_ID" ]; then
     echo "main-sweep-red-issue: no refused $CI_FILE run for $PUSHED -- nothing to report."

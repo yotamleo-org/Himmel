@@ -725,6 +725,12 @@ if command -v jq >/dev/null 2>&1; then
   refused
   has "gh issue create" "$log" "a run path carrying @ref is still the refused ci.yml"
 
+  newcase refused-unlisted
+  printf '%s\n' '{"workflow_runs":[]}' > "$STUB/pushed.json"
+  refused
+  if [ "$rc" -eq 1 ]; then ok "no listed ci.yml run ends the step red"; else bad "unlisted exit=$rc; out: $out"; fi
+  hasnt "gh issue" "$log" "an unlisted run touches no issue"
+
   newcase refused-accepted
   printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":"CI"}]}' > "$STUB/pushed.json"
   refused
