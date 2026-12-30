@@ -149,7 +149,7 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
     const fresh = landed ? 'merged' : pr ? 'pr' : null;
     if (!cur) {
       if (shut.some((r) => r.type === 'branch' && r.body.name === name && isShutAt(r, head))) continue;
-      const s =seed?.get(name);
+      const s = seed?.get(name);
       const sorted = s && head.startsWith(s.head) ? s : {};
       open('branch', fresh ?? sorted.state ?? 'underway', {
         host, machine, repo, name, head, ticket: ticketOf(name, key), holder: holders.get(name), pr: pr || sorted.pr, waits: sorted.waits, why: sorted.why, proof: sorted.proof, at,
