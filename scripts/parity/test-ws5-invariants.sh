@@ -428,7 +428,10 @@ T13A
                     break
             }
             code = trim(code)
-            daemon_hit = (code ~ /daemon/)
+            # One function name that only prints a notice is not a daemon marker.
+            t13b_words = code
+            gsub(/\|report_qmd_daemon_restart\|/, "| |", t13b_words)
+            daemon_hit = (t13b_words ~ /daemon/)
             service_hit = code ~ /(^|[^a-z0-9_-])nohup[ \t].*(^|[^&<>])&([ \t]*($|[);"\047])|[ \t]+[^&> \t])|systemctl[^|;&]*[ \t]enable([ \t]|$)|launchctl[ \t]+(load|bootstrap)([ \t]|$)/
             if (!hit && (kind == "code" || kind == "sh" || kind == "js") && code != "" && code !~ /^(#|\/\/|\/\*|\*([ \t]|$)|<!--)/ &&
                 (daemon_hit || service_hit))

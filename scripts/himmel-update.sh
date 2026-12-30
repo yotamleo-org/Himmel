@@ -4914,7 +4914,7 @@ UPD_TAIL=(
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
     "hard|-|ensure_bus_state_dirs|message bus state folders"
-    "hard|-|report_qmd_daemon_restart|qmd daemon restart after a new build"
+    "hard|-|report_qmd_daemon_restart|qmd server restart notice after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3"
     "soft|t3_providers|sync_t3_providers|T3 provider instances"

@@ -2,6 +2,7 @@
 # evidence: the update's preview lists the steps of a real run, the plugin line says how many installed plugins are behind, and a Codex plugin outside the default set is named with both versions.
 # not-shown: a real run on a station with Claude, Codex and T3 installed
 # mutate: scripts/himmel-update.sh::behind_n=$((behind_n + 1))
+# feature: install
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
