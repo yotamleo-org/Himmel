@@ -345,11 +345,15 @@ mixed() {
     HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
     [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
-j_ask=$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --exclude-family anthropic --record) || exit 1
+jq '[.lanes[] | select(.provider // "anthropic" | IN("google-antigravity", "openai-codex", "grok-harness")) as $l | $l.models[]? | {key: "\($l.provider)/\(.id)", value: {denied_kinds: ["judge"]}}]
+    | {models: from_entries, judge_fallback: {allow_same_family_fallback: true}}' "$REPO_ROOT/scripts/lanes/lanes.json" > "$tmp/j-policy.json" || exit 1
+j_env=(HIMMEL_ROUTE_LEDGER="$c22_rled" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/j-policy.json")
+j_ask=$(env HOME="$DISP_HOME" "${j_env[@]}" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --exclude-family anthropic --record) || exit 1
+jq -e '.same_family_fallback and .provider == "anthropic"' <<< "$j_ask" >/dev/null || exit 1
 j_rid=$(jq -er .route_id <<< "$j_ask") && j_model=$(jq -er .model <<< "$j_ask") || exit 1
 printf '{"thread":{"threadId":"lane-mix-22","providerInstanceId":"claudeAgent","model":"%s","options":[{"id":"effort","value":"high"}]}}\n' "$j_model" > "$c22_t3dir/lane-mix-22.json" || exit 1
 j_launch() { HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" "$1" bare claude-t3 judge "t3:$1" "$2" "$3" high --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1; }
-j_run() { HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run; }
+j_run() { local -x "${j_env[@]}" T3_SEND_BIN="$tmp/c22-t3bin/t3"; l_run; }
 j_mix=$'effort: high\nprovider: claudeAgent\nmodel: '"$j_model"$'\nroute_id: '"$j_rid"
 j_one=$'model: claude-opus-5-5\neffort: high\nprovider: claudeAgent\nroute_id: '"$c22_crid"
 j_fail="[FAIL] 22. lane gate: Codex-built (lineage=openai)"
