@@ -187,6 +187,39 @@ test("Status retries after two seconds across a remount", async () => {
   });
 });
 
+test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=workflow&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
+    const through = world.fetch;
+    let chains = 0;
+    world.fetch = (url, init) => (url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init));
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
+    const retry = {} as ReturnType<typeof setTimeout>, cleared: unknown[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => (ms === 2_000 ? retry : original(fn, ms))) as typeof setTimeout;
+      globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => { cleared.push(t); if (t !== retry) clear(t); }) as typeof clearTimeout;
+      unmount = status.mount();
+      await status.load();
+      await new Promise((done) => original(done, 0));
+      expect(chains).toBe(1);
+      cleared.length = 0;
+      unmount();
+      expect(cleared).toContain(retry);
+      serve(async () => new Response(null, { status: 304 }));
+      unmount = status.mount();
+      await status.load();
+      expect(chains).toBe(2);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+      globalThis.clearTimeout = clear;
+    }
+  });
+});
+
 test("13230: the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
   const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
   await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, ...good }), async (host, serve) => {
