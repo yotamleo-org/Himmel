@@ -457,5 +457,33 @@ check "RED79b: NEEDS YOU is zero" "$(printf '%s\n' "$out79b" | grep -c -E '^  NE
 check "RED79b: the created file is counted as reverted (removed 1)" "$(printf '%s\n' "$out79b" | grep -c -E '^  reverted +1 +\(removed 1,')" "1"
 check "RED79b: no held-backups line" "$(printf '%s\n' "$out79b" | grep -c '^  backups held')" "0"
 
+echo "==== RED80: a run that broke off after saving the live bytes goes on when started again ===="
+new_case red80
+DEST80="$CASE_DIR/cwd/scripts/red80.sh"
+seed_modified_unit "$DEST80"
+cp -p "$DEST80" "$DEST80.himmel-uninstall-backup"
+out80=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
+check "RED80: uninstall completed" "$(printf '%s\n' "$out80" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
+check "RED80: the file was restored" "$(cat "$DEST80")" "$(printf '#!/bin/sh\necho original-user-script')"
+check "RED80: the save still holds the live bytes" \
+  "$(cat "$DEST80.himmel-uninstall-backup")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
+
+echo "==== RED81: a copy that fails half way leaves no half save behind, so the next run goes on ===="
+new_case red81
+DEST81="$CASE_DIR/cwd/scripts/red81.sh"
+seed_modified_unit "$DEST81"
+mkdir -p "$CASE_DIR/badcp"
+cat > "$CASE_DIR/badcp/cp" <<STUB
+#!/usr/bin/env bash
+for last; do :; done
+case "\$last" in *.himmel-uninstall-backup*) printf 'half' > "\$last"; exit 1 ;; esac
+exec "$(command -v cp)" "\$@"
+STUB
+chmod +x "$CASE_DIR/badcp/cp"
+PATH="$CASE_DIR/badcp:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED81: no half save is left" "$(find "$CASE_DIR/cwd/scripts" -name '*.himmel-uninstall-backup*' | wc -l | tr -d ' ')" "0"
+out81=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
+check "RED81: the next run completes" "$(printf '%s\n' "$out81" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
+check "RED81: the file was restored" "$(cat "$DEST81")" "$(printf '#!/bin/sh\necho original-user-script')"
 
 uninstall_prov_finish
