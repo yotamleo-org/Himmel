@@ -448,6 +448,7 @@ git -C "$REPO" checkout -q -B "feat/$kp-100-thing" "$SHA"
 t3_fixture() {
     HOME="$T3_HOME" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:${1:-$T3_TID}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
+unset T3_DIR
 t3_run() {
     rc=0
     out="$(
@@ -477,6 +478,10 @@ contains "21 t3: --only 7 prints the FAIL" "$out" "[FAIL] 21."
 reset_stubs; t3_fixture; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
 check "21 t3: --only 7 with an unreadable head branch: exit 1" "$rc" "1"
 contains "21 t3: ...check 21 refuses with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
+reset_stubs; t3_fixture; STUB_PR_BRANCH=""; t3_run "$TS_NEW"
+contains "21 t3: a full run with an unreadable head branch refuses check 21 too" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
+reset_stubs; rm -f "$LEDGER"; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
+notcontains "21 t3: with no ledger an unreadable head branch is not check 21's refusal" "$out" "[FAIL] 21."
 unset RUN_MODE
 reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
 check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"

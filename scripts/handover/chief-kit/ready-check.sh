@@ -4500,20 +4500,20 @@ except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
     sys.exit(4)'
 check_ticket_comments_t3() {
     local key="$1" branch ledger ids root="" docs="" doc cj out rc start cid created who snippet tid missing="" n_bad=0 n_checked=0 args=() tids=()
-    if [ "$ONLY7" -eq 1 ]; then
-        if ! branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName') || [ -z "${branch//$'\r'/}" ]; then
-            echo "[FAIL] 21. ticket comments of $key cannot be checked: the PR head branch is unreadable, so a T3 agent's start record cannot be looked up"
-            mark_fail
-            return 0
-        fi
-    else
-        branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: as above
-    fi
-    branch=${branch//$'\r'/}
-    [ -n "$branch" ] || return 1
     ledger="${CR_LEDGER:-}"
     [ -n "$ledger" ] || ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl"  # swallow-ok: no git dir names no ledger file
     [ -e "$ledger" ] || return 1
+    if [ "$ONLY7" -eq 1 ]; then
+        branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName') || branch=""  # swallow-ok: an empty branch FAILs just below
+    else
+        branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch FAILs just below
+    fi
+    branch=${branch//$'\r'/}
+    if [ -z "$branch" ]; then
+        echo "[FAIL] 21. ticket comments of $key cannot be checked: the PR head branch is unreadable, so a T3 agent's start record cannot be looked up"
+        mark_fail
+        return 0
+    fi
     if ! ids=$(node -e "$C21_T3_ROWS" "$lib/model-family.cjs" "$ledger" "$branch" 2>/dev/null); then
         echo "[FAIL] 21. ticket comments of $key cannot be checked: the author rows in $ledger are unreadable, so the agent's start record cannot be found"
         mark_fail
