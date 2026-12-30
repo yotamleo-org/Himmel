@@ -641,6 +641,13 @@ if [ "$(id -u)" = 0 ]; then pass 'P8(f) unreadable directory SKIP root'; else
     mkdir "$P/unreadable"; chmod 000 "$P/unreadable"
     p_run --why-ticket HIMMEL-11001 --mirror "$P/unreadable"; chmod 700 "$P/unreadable"; p_unknown 'P8(f) unreadable mirror'
 fi
+if [ "$(id -u)" = 0 ]; then pass 'P8(f) unreadable blocker SKIP root'; else
+    p_reset; p_mk "$KP-11002"; chmod 000 "$M/$KP-11002.md"
+    p_run --why-ticket "$P_MAIN_KEY"; p_verdict 'P8(f) an unreadable ticket the answer does not need' 0
+    mk "$P_MAIN_KEY" 'To Do' Medium '[]' '["v1.0.1"]' "[\"$KP-11002\"]" fixture 'Writes: scripts/lib/alpha.sh'
+    p_run --why-ticket "$P_MAIN_KEY"; chmod 600 "$M/$KP-11002.md"; p_unknown 'P8(f) an unreadable blocker'
+    p_reset; p_mk "$P_MAIN_KEY"
+fi
 printf -- '---\nkey: HIMMEL-11001\n' > "$M/HIMMEL-11001.md"
 p_run --why-ticket HIMMEL-11001; p_unknown 'P8(g) malformed mirror'
 has 'P8(g) absent key reason' "$P_OUT" 'not in the mirror or the body file'
