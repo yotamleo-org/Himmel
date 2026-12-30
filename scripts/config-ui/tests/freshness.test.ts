@@ -247,6 +247,18 @@ test("a scope that cannot start is an error, not a started rebuild", async () =>
   } finally { s.stop(); }
 });
 
+test("the updater's side removes its own rebuild lock, so a restarted server leaves none behind", async () => {
+  const f = fixture();
+  script(join(f.root, "scripts/himmel-update.sh"), "true");
+  const run = (held: string) => {
+    holdLock(f, "rebuild.lock");
+    spawnSync(process.execPath, [join(import.meta.dir, "../rebuild-run.ts"), join(f.root, "scripts/himmel-update.sh"), join(f.d, "actions.jsonl"), lockFile(f, "rebuild.lock"), held]);
+    return existsSync(lockFile(f, "rebuild.lock"));
+  };
+  expect(run("held")).toBe(false);
+  expect(run("another")).toBe(true);
+});
+
 test("a launcher that prints and fails has not started the updater", async () => {
   const f = fixture();
   script(join(f.root, "scripts/himmel-update.sh"), "true");
