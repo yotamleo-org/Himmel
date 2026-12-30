@@ -133,8 +133,7 @@ genuinely testing + reviewing. A missing one gets a new commit, never a
 rewritten one: in auto-mode a `git commit --amend` after a failed push is
 flagged as gate-circumvention and **HARD-blocked (uncleable)**.
 
-**The rule every gate reads.** The pre-push gates, CI commit-lint and the
-chief's `ready-check.sh` check 5 all read one helper,
+**The rule every gate reads.** The pre-push gates and CI commit-lint read one helper,
 `scripts/lib/attest-trailers.sh`: a trailer counts in **any non-merge commit
 of the branch**, never in the PR body or a merge commit. A typical gap: a
 docs-only first commit (which needs no trailer), then a later commit adds a

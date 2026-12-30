@@ -23,6 +23,9 @@ case "$a" in
         id="${a#*/actions/runs/}"; n="${id#*/attempts/}"; serve "$E2E/jobs/${id%%/*}-${n%%/*}.json" ;;
     "api repos/"*"/actions/runs/"*"/artifacts?per_page=100")
         id="${a#*/actions/runs/}"; serve "$E2E/artifacts/${id%%/*}.json" ;;
+    "api repos/"*"/actions/artifacts/"*"/zip")
+        id="${a#*/actions/artifacts/}"; echo "$a" >> "$GH_LOG"
+        exec python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.stdout.buffer, "w").write(sys.argv[1], "e2e-attest.json")' "$E2E/att/artifact-${id%%/*}.json" ;;
     "api repos/"*"/actions/runs/"[0-9]*)
         case "$a" in *" "*" "*) ;; *) serve "$E2E/runs/${a##*/}.json" ;; esac ;;
     "run download "*" -n config-ui-e2e-attest -D "*)
@@ -108,7 +111,7 @@ rollup() {
 }
 run_rec() { jq -nc --argjson id "$1" --argjson n "$2" --argjson a "$3" --arg h "${4:-$SHA}" '{id:$id,run_number:$n,run_attempt:$a,head_sha:$h}' > "$E2E/runs/$1.json"; }
 jobs_rec() { jq -nc --argjson id "$3" --arg s "${4:-completed}" --arg c "${5:-success}" '{jobs:[{id:$id,name:"e2e",status:$s,conclusion:$c}]}' > "$E2E/jobs/$1-$2.json"; }
-arts() { local run="$1"; shift; printf '%s\n' "$@" | jq -R 'select(length > 0) | {name:.}' | jq -sc '{artifacts:.}' > "$E2E/artifacts/$run.json"; }
+arts() { local run="$1"; shift; printf '%s\n' "$@" | jq -R 'select(length > 0) | {name:.}' | jq -sc '{artifacts:(to_entries | map(.value + {id:(.key + 1)}) | reverse)}' > "$E2E/artifacts/$run.json"; }
 att() {
     jq -nc --arg h "$SHA" --argjson r "$1" --argjson a "$2" --arg s "$SPEC" '{schema:3,head_sha:$h,run_id:$r,run_attempt:$a,
         tests:[("one","two","three") | {spec:$s,title:.,expected_status:"passed",statuses:["passed"]}]}' \
@@ -160,7 +163,6 @@ case_25e_optout_ui() {
     ui_pr
     pass "25e-optout-ui control"
     verified "25e-optout-ui control" "scripts/config-ui/a.ts "
-    contains "25e-optout-ui control: Check 25 exempt" "$out" "[PASS] 25. evidence: not required"
     proof "$KP-100" "$OPT_UI"
     go
     check "25e-optout-ui" "$rc|$line" "1|[FAIL] 25e. required journey j1 not named"
@@ -201,8 +203,13 @@ case_25e_browser() {
     deny "25e-browser retried" "journey j1 did not pass once"
     green; arts 5
     deny "25e-browser no artifact" "attestation missing on run 5"
-    green; arts 5 config-ui-e2e-attest config-ui-e2e-attest
-    deny "25e-browser two artifacts" "attestation ambiguous on run 5"
+    att_as() { att 5 "$2"; mv "$E2E/att/5.json" "$E2E/att/artifact-$1.json"; }
+    green; run_rec 5 1 2; jobs_rec 5 2 50; arts 5 config-ui-e2e-attest config-ui-e2e-attest; att_as 1 1; att_as 2 2
+    pass "25e-browser two artifacts, the newer one is of the current attempt"
+    att_as 2 1
+    deny "25e-browser two artifacts, the newer one is of an older attempt" "attestation run_attempt does not match run 5"
+    "$REAL_RM" "$E2E/att/artifact-2.json"
+    deny "25e-browser two artifacts, the newer one cannot be read" "attestation unread"
     green; printf 'not json\n' > "$E2E/att/5.json"
     deny "25e-browser unreadable archive" "attestation unread"
     green; "$REAL_RM" "$E2E/att/5.json"

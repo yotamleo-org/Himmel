@@ -464,9 +464,8 @@ contains "10828 a failed repo-name read: the ESCALATE line carries gh's error" "
 reset
 
 git -C "$READY_REPO" rev-parse --git-common-dir >/dev/null
-THIRD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-STUB_PR_HEAD=$THIRD READY_STUB_HEAD=$THIRD run --dry-run 77 "$THIRD";  esc "check 3 ready-check FAIL (no CR-ledger row)" 3
-contains "check 3 names the failing line" "$OUT" "[FAIL] 4."
+READY_STUB_MSS=DIRTY run --dry-run 77 "$SHA";  esc "check 3 ready-check FAIL (the merge state is not clean)" 3
+contains "check 3 names the failing line" "$OUT" "[FAIL] 1."
 reset
 
 STUB_LABELS_HIMMEL_1="ui, held" run --dry-run 77 "$SHA";  esc "check 4 held label" 4

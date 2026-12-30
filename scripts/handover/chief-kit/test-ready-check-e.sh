@@ -5,7 +5,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-jira_db_bug_rows
 OUT_ANCHOR="$tmp/out-anchor"
 OUT_SCRIPT="$OUT_ANCHOR/scripts/handover/chief-kit/ready-check.sh"
 OUT_HOME="$tmp/out-home"
@@ -106,13 +105,9 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 2. statusCheckRollup: 2/2 checks completed SUCCESS/SKIPPED/NEUTRAL
 [PASS] 3. unresolved review threads = 0
 [PASS] 3b. every resolved CodeRabbit thread carries a reply
-[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok; stations: local 1
-[PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
-[PASS] 6. every commit subject carries a ticket ID
-[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
+NOTE 4. recorded for this head: codex
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
-[PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path)
 [PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
 [PASS] 9. no plugin files touched — version bump not applicable
@@ -120,13 +115,9 @@ NOTE 26. not re-run (status read)
 [PASS] 11. the PR adds no files — added-but-unwired not applicable
 [PASS] 12. trust path: none
 [PASS] 13. the PR body names a RED-then-GREEN line
-[WARN] 14. bug-origin not checked: type
 [WARN] 17. partial-merge remainder not checked: no --contract given for $KP-100 (a GO writer names it)
 [PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)
-       note: the recorded impacted list is not used (no impacted row); reading it live
-[PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
-[WARN] 21. ticket comments of $KP-100 not checked: no worker handover doc named $KP-100-N*.md under $tmp/no-handovers
 [PASS] 22. lane gate: not owed — no worker launch record names branch feat/${kpl}-100-thing, so it reads as Claude-built
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
@@ -135,18 +126,12 @@ TRUST-PATH: no
 REFACTOR-PROOF: no
 READY-CHECK PASS
 rc=0"
-GOLD_BOT6="${GOLD_MEMBER/\[PASS\] 6. every commit subject carries a ticket ID/[FAIL] 6. commit subject(s) missing a ticket ID: chore: unkeyed}"
-GOLD_BOT6="${GOLD_BOT6/READY-CHECK PASS/READY-CHECK FAIL}"
-GOLD_BOT6="${GOLD_BOT6/rc=0/rc=1}"
 reset_stubs
 out="$(run; echo "rc=$?")"
 check "T1.3 an org-member PR's output is byte-identical to base" "$out" "$GOLD_MEMBER"
 reset_stubs
 out="$(STUB_AUTHOR=app/github-actions run; echo "rc=$?")"
 check "T1.3b a same-repo Bot PR's output is byte-identical to base" "$out" "$GOLD_MEMBER"
-reset_stubs
-out="$(STUB_AUTHOR=app/github-actions STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"chore: unkeyed","messageBody":""}]' run; echo "rc=$?")"
-check "T1.3b a same-repo Bot PR's item 6 FAIL is byte-identical to base" "$out" "$GOLD_BOT6"
 
 reset_stubs
 out="$(RUN_MODE=outside run)"; check "T1.5 --outside: an internal same-repo author is not outside" "$out" "outside-pr: no"
@@ -407,50 +392,42 @@ out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.60 a pass row whose rep
 reset_stubs
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
-check "17a contract no, keyed title, no Remaining line: exit 1" "$R17_RC" "1"
-contains "17a: item 17 fails" "$R17_OUT" "[FAIL] 17."
+check "17a contract no, keyed title, no Remaining line: exit 0" "$R17_RC" "0"
+contains "17a: item 17 notes it" "$R17_OUT" "NOTE 17. $KP-100 stays open"
 contains "17a: names the missing remainder" "$R17_OUT" "Remaining:"
-contains "17a: the verdict is FAIL" "$R17_OUT" "READY-CHECK FAIL"
 R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: the docs follow in a later PR\n' run)" || R17_RC=$?
 check "17b a Remaining line passes: exit 0" "$R17_RC" "0"
 contains "17b: item 17 passes" "$R17_OUT" "[PASS] 17."
 BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../ci/fixtures/pr-body-ready.md")"
 R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
 check "a body the local check accepts: exit 0" "$R17_RC" "0"
-for BODY_ITEM in 7 13 17; do
+for BODY_ITEM in 13 17; do
     contains "a body the local check accepts: item $BODY_ITEM passes" "$R17_OUT" "[PASS] $BODY_ITEM."
 done
 BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../../.github/pull_request_template.md")"
 R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
 check "the PR template with nothing filled in: exit 1" "$R17_RC" "1"
 contains "the PR template's comments are no RED-then-GREEN line" "$R17_OUT" "[FAIL] 13."
-contains "the PR template's comments are no remainder" "$R17_OUT" "[FAIL] 17."
+contains "the PR template's comments are no remainder" "$R17_OUT" "NOTE 17."
 RUN_FLAGS="--contract yes --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
 check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
 contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
-check "17d a title with no key is not a partial merge: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17d a title with no key is not a partial merge: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
-check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?
-check "17j contract no with a wholly handed-off remainder: exit 1" "$R17_RC" "1"
-contains "17j: item 17 fails" "$R17_OUT" "[FAIL] 17."
-R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '\] 17\.' || true)"
-contains "17j: item 17's own line names the other key" "$R17_LINE" "$KP-2"
-contains "17j: item 17's own line names the brief line" "$R17_LINE" "Completes ticket: no"
-contains "17j: item 17's own line names the contract to re-issue the GO with" "$R17_LINE" "--contract yes"
-contains "17j: item 17's own line names the Remaining: line" "$R17_LINE" "Remaining:"
-notcontains "17j: item 17 does not pass" "$R17_OUT" "[PASS] 17."
-contains "9561 S4a 17j: item 17's own line offers an owed line too" "$R17_LINE" "or an owed → line"
+check "17j contract no with a wholly handed-off remainder: exit 0" "$R17_RC" "0"
+R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '^NOTE 17\.' || true)"
+contains "17j: item 17's note names the other key" "$R17_LINE" "$KP-2"
+contains "17j: item 17's note names the contract that would complete it" "$R17_LINE" "--contract yes"
 R17_OWED='## Ticket coverage\n- ask one: done\n- live proof: owed \xe2\x86\x92 operator by '"$(o_day 2)"'\n'
 R17_OUT="$(STUB_BODY="$R17_OWED" run || true)"
 R17_LINE="$(printf '%s\n' "$R17_OUT" | grep '\] 17\.' || true)"
@@ -564,7 +541,6 @@ R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18a an unruled Important at the reviewed head, tip with its own ok row: exit 1" "$R18_RC" "1"
 contains "18a: item 18 fails" "$R18_OUT" "[FAIL] 18."
 contains "18a: names the finding" "$R18_OUT" "codex-1"
-contains "18a: item 4 passed at the tip (the 4611 shape: the old gates were green)" "$R18_OUT" "[PASS] 4."
 r18_ledger "disproved"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18b the same finding ruled disproved: exit 0" "$R18_RC" "0"

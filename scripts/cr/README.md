@@ -86,7 +86,7 @@ after). It refuses a repo named Himmel, the anchor's own origin, or a public rep
 
 What it asserts, in order:
 
-1. `ready-check.sh` FAILs on check 4 (no CR ledger row yet).
+1. `ready-check.sh` notes that no reading is recorded for the head yet (note 4).
 2. A posted inline review finding plus a ledger row: FAILs on check 3 (open thread).
 3. After the thread is resolved and the repo's own status context settles:
    `ready-check.sh` PASSes.

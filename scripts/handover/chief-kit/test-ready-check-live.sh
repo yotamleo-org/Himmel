@@ -8,8 +8,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-jira_db_bug_rows
-
 C26_ANCHOR="$tmp/c26-anchor"
 cp -R "$TP_ANCHOR" "$C26_ANCHOR"
 mkdir -p "$C26_ANCHOR/scripts/evidence" "$C26_ANCHOR/scripts/verify"

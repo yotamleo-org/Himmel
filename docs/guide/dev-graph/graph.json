@@ -1100,7 +1100,7 @@
       "lane": "console",
       "phase": "verify",
       "label": "Ready-check",
-      "summary": "Head and CLEAN, rollup, threads, CR ledger row, trailers, ticket ids, coverage, plugin bump, workflow dispatch, added-unwired, TRUST-PATH",
+      "summary": "Head and CLEAN, rollup, threads, open findings, plugin bump, workflow dispatch, added-unwired, lane gate, core rule, release note, TRUST-PATH",
       "sources": [
         {
           "file": "scripts/handover/chief-kit/ready-check.sh",
@@ -1120,7 +1120,7 @@
         "name": "Check the pull request is ready",
         "who": "chief",
         "place": "on the line",
-        "plain": "The chief checks the commit, CI, open threads, the review record, the commit lines, the tickets and coverage, and whether the change touches a trust path.",
+        "plain": "The chief checks the commit, CI, open threads, open review findings and the release note, and whether the change touches a trust path.",
         "detail": "The readiness check. A FAIL sends the change back to READY.",
         "changes": [
           {
@@ -3515,10 +3515,6 @@
         "1": "e.verify.fail",
         "2": "e.verify.fail",
         "3": "e.verify.fail",
-        "4": "e.verify.fail",
-        "5": "e.verify.fail",
-        "6": "e.verify.fail",
-        "7": "e.verify.fail",
         "9": "e.verify.fail",
         "10": "e.verify.fail",
         "11": "e.verify.fail",
@@ -3529,14 +3525,12 @@
         "18": "e.verify.fail",
         "19": "e.verify.fail",
         "20": "e.verify.fail",
-        "21": "e.verify.fail",
         "22": "e.verify.fail",
         "23": "e.verify.fail",
-        "24": "e.verify.fail",
-        "25": "e.verify.fail"
+        "24": "e.verify.fail"
       },
       "unmapped": {
-        "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",
+        "4": "note only: the review readings recorded for the head, never a FAIL, so no workflow decision",
         "15": "warn only: a head whose CodeRabbit status reads rate limited, never a FAIL, so no workflow decision"
       }
     },

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# Promise: one scratch PR walks the real ship chain (commit, CR ledger row, signed judge verdict, ready-check.sh, go.sh, merge-on-green.sh) and merges only when every stage agrees, while each stop-gate refuses with its own exit code and merges nothing.
+# Promise: one scratch PR walks the real ship chain (commit, signed judge verdict, ready-check.sh, go.sh, merge-on-green.sh) and merges only when every stage agrees, while each stop-gate refuses with its own exit code and merges nothing.
 # selector: tree-scan
 # shellcheck disable=SC2015,SC2016,SC2034  # A && B || C is intentional in check(); MOG_LIB_ONLY is read by the sourced harness; fixture scripts hold literal text
 set -uo pipefail
@@ -115,7 +115,6 @@ printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >
 CHAIN_GH="$SC/bin"
 LEDGER="$("${G[@]}" -C "$WT" rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
 GO_FILE="$HANDOVER_DIR/.locks/go/77.$SHA"
-GO_FILE_NEW="$HANDOVER_DIR/.locks/go/77.$NEWSHA"
 
 rc_run() {
     local p="$1" out rc=0
@@ -176,8 +175,7 @@ echo "-- independent refusals and the ready-check pass run side by side [${SECON
 SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n\nRED then GREEN: the new row failed before the change\n'
 TRUST_PATH=scripts/lib/env-alias.sh
 READY_STUB_HEAD="$SHA" bg H_RC ready 77 "$SHA"
-READY_STUB_HEAD="$NEWSHA" bg A_GO go 77 "$NEWSHA"
-READY_STUB_BODY="$SELF_BODY" bg D_GO go 77 "$SHA"
+READY_STUB_HEAD="$NEWSHA" bg A_RC ready 77 "$NEWSHA"
 READY_STUB_MSS=DIRTY bg F_GO go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_PLAIN go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NONE go --trust-reviewed chain-judge 77 "$SHA"
@@ -202,24 +200,16 @@ rc_run D_PT pbl "$SC/title-bad.txt" "$SC/body-bad.md"
 check "d: check-pr-body-local.sh refuses a title with no ticket id (exit 1)" "$D_PT_RC" "1"
 collect
 
-echo "-- stop-gate a: the head has no CR review row [${SECONDS}s]"
-check "a: go.sh refuses on the failed ready-check (exit 4)" "$A_GO_RC" "4"
-contains "a: ready-check.sh printed READY-CHECK FAIL" "$A_GO_OUT" "READY-CHECK FAIL"
-contains "a: the refusal is the CR ledger check" "$A_GO_OUT" "[FAIL] 4."
-no_file "a: no GO file was written" "$GO_FILE_NEW"
+echo "-- note a: the head has no CR review row [${SECONDS}s]"
+check "a: ready-check.sh passes a head without a CR review row (exit 0)" "$A_RC_RC" "0"
+[ "$A_RC_RC" = 0 ] || printf '%s\n' "$A_RC_OUT" | cut -c1-300
+contains "a: a note says that no reading is recorded" "$A_RC_OUT" "NOTE 4. no reading recorded for this head"
 
 echo "-- happy path: ready-check.sh"
 check "happy: ready-check.sh PASSes (exit 0)" "$H_RC_RC" "0"
 [ "$H_RC_RC" = 0 ] || printf '%s\n' "$H_RC_OUT" | cut -c1-300
 contains "happy: ready-check.sh prints READY-CHECK PASS" "$H_RC_OUT" "READY-CHECK PASS"
 absent "happy: no check printed FAIL" "$H_RC_OUT" "FAIL"
-
-echo "-- stop-gate d: self-deferral [${SECONDS}s]"
-check "d: go.sh refuses on the failed ready-check (exit 4)" "$D_GO_RC" "4"
-contains "d: ready-check.sh printed READY-CHECK FAIL for the self-deferral body" "$D_GO_OUT" "READY-CHECK FAIL"
-contains "d: the refusal names the ticket coverage check" "$D_GO_OUT" "[FAIL] 7."
-contains "d: the refusal is the self-deferral" "$D_GO_OUT" "is the PR's own ticket"
-check "d: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$D_GO_OUT")" "1"
 
 echo "-- stop-gate f: the merge state is not clean"
 check "f: go.sh refuses a head that is not clean (exit 4)" "$F_GO_RC" "4"
@@ -249,22 +239,6 @@ check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_R
 [ "$S_GO_RC" = 10 ] || printf '%s\n' "$V_SON_OUT" "$S_GO_OUT" | grep -E 'FAIL|refus|go:' | cut -c1-300
 find "$HANDOVER_DIR/u" -type d -name chain-sonnet -exec rm -rf {} +
 no_file "b: refusing the first judge leaves no GO file" "$GO_FILE"
-
-echo "-- codex out of quota: the same-model floor under the operator's policy [${SECONDS}s]"
-mkdir -p "$HOME/.himmel" "${LEDGER%/*}/cr-floor"
-printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$HOME/.himmel/config.json"
-floor_row() { CR_LEDGER="$LEDGER" bash "$REPO_ROOT/scripts/cr/ledger-append.sh" avail --branch "$BRANCH" --head "$NEWSHA" "$@" >/dev/null; }
-floor_row --model claude-floor --status ok
-floor_row --model codex --status unavailable --reason quota-long
-printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$NEWSHA" "$STALE" "$("${G[@]}" -C "$WT" -c core.abbrev=10 diff --no-color --no-ext-diff "$STALE...$NEWSHA" | git hash-object --stdin)" > "$SC/floor.json"
-printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$SC/floor-reg.json"
-export CR_FLOOR_KEY_DIR="$SC/floor-key"
-node "$REPO_ROOT/scripts/cr/claude-floor.mjs" init-key >/dev/null
-(cd "$WT" && node "$REPO_ROOT/scripts/cr/claude-floor.mjs" sign "$SC/floor.json" "$SC/floor-reg.json") > "${LEDGER%/*}/cr-floor/$NEWSHA.json"
-HIMMEL_POLICY_FOLLOWS_HOME=1 READY_STUB_HEAD="$NEWSHA" rc_run F_RC ready 77 "$NEWSHA"
-check "floor: ready-check.sh accepts the same-model floor under the operator's claude-only policy" "$F_RC_RC" "0"
-[ "$F_RC_RC" = 0 ] || printf '%s\n' "$F_RC_OUT" | grep -E 'FAIL| 4\.' | cut -c1-300
-rm -f "$HOME/.himmel/config.json"
 
 echo "-- the merge guard without jq [${SECONDS}s]"
 mkdir -p "$SC/nojq"

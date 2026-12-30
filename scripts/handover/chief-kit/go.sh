@@ -85,8 +85,8 @@
 # merge completes the ticket (merge-on-green.sh --jira-transition), no for a partial merge.
 # A himmel merge GO needs it (ready-check.sh requires it by default: a keyed PR title
 # and no contract is a refusal), because merge-on-green.sh refuses a contract-no merge whose
-# PR body records no remainder (exit 26) and a GO must not be written for a merge that
-# refuses. Not for --repo; optional for --fix-main-red, which runs ready-check.sh with --observe.
+# PR body holds an owed line it cannot use (exit 26) and a GO must not be written for a
+# merge that refuses. Not for --repo; optional for --fix-main-red, which runs ready-check.sh with --observe.
 #
 # every himmel GO, trust-reviewed or not, first runs this directory's
 # ready-check.sh <pr> <head> and refuses (exit 4) unless

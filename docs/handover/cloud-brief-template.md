@@ -225,8 +225,7 @@ completes-ticket: yes|no
 ```
 
 - **One line per ask** of each cited ticket, each `done` or `deferred → HIMMEL-<n>`
-  (the chief's ready-check fails a missing section, a deferred key
-  that does not exist and one already Done). The chief files a follow-up
+  (the judge reads it against the ticket). The chief files a follow-up
   ticket for every ask the brief scopes out BEFORE writing the brief and names
   each key in `## The change`; the session writes it as `deferred → HIMMEL-<n>`.
   An ask is never silently dropped: no key to name means the ask belongs in the

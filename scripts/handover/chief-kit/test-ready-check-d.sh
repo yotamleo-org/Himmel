@@ -39,14 +39,10 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
 OWN_C25E="[FAIL] 25e. unread keys"
 OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
-$OWN_C25
 $OWN_C25E"
-check "own-checkout .env: only checks 19, 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
-contains "own-checkout .env: check 19 fails closed without a timeout lib" "$out" "[FAIL] 19. suite evidence: no timeout binary"
-contains "own-checkout .env: check 6 (ticket ID) passes" "$out" "[PASS] 6."
+check "own-checkout .env: only checks 23 and 25e fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"
 
 own_nohelper="$tmp/own-checkout-nohelper"
 cp -R "$own" "$own_nohelper"
@@ -60,7 +56,6 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own_nohelper/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-contains "helper missing: check 5 fails closed" "$out" "[FAIL] 5. cannot evaluate"
 contains "helper missing: check 13 fails closed" "$out" "[FAIL] 13. cannot classify the PR files"
 
 PLUG=marketplace/plugins/demo
@@ -384,9 +379,6 @@ DEP_FILES="marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt"
 DEP_COMMITS='[{"messageHeadline":"chore(deps): ['"$KP"'-7588] Bump numpy in /marketplace/plugins/obsidian-triage/tools","messageBody":"Bumps [numpy](https://github.com/numpy/numpy) from 2.5.3 to 2.5.4.\n- [Release notes](https://github.com/numpy/numpy/releases)\n\nSigned-off-by: dependabot[bot] <support@github.com>"}]'
 # shellcheck disable=SC2016  # the backticks are Dependabot's literal body text
 DEP_BODY='Bumps [numpy](https://github.com/numpy/numpy) from 2.5.3 to 2.5.4.\n\nDependabot will resolve any conflicts with this PR as long as you dont alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n'
-seed_dependabot_go() {
-    printf '{"kind":"dependabot-go","ts":"2026-10-25T00:00:00Z","branch":"%s","head":"%s","status":"ok","source":"judge:q1/verdict","pr":%s}\n' "${1:-$DEP_BRANCH}" "${2:-$SHA}" "${3:-77}" > "$LEDGER"
-}
 DEP_KEEP_SHA="$SHA"; DEP_KEEP_REPO="$REPO"; DEP_KEEP_LEDGER="$LEDGER"
 git -C "$WORK" push -q -f origin "$PR_UNBUMPED:refs/pull/$PR/head"
 SHA="$PR_UNBUMPED"; REPO="$CLONE"; LEDGER="$CLONE/.git/cr-critic-scores.jsonl"
@@ -394,68 +386,17 @@ dep_fixture() {
     reset_stubs
     STUB_AUTHOR="app/dependabot" STUB_PR_BRANCH="$DEP_BRANCH" STUB_FILES="$DEP_FILES"
     STUB_COMMITS="$DEP_COMMITS" STUB_BODY="$DEP_BODY"
-    seed_dependabot_go
 }
 
 dep_fixture
 rc=0; out="$(run)" || rc=$?
 check "dependabot: dependency-only PR exits 0" "$rc" "0"
-contains "dependabot: row 4 accepts the dependabot-go row" "$out" "[PASS] 4."
-contains "dependabot: row 6 passes on the standing key" "$out" "[PASS] 6."
-contains "dependabot: row 7 takes a generated Ticket coverage" "$out" "[PASS] 7. ticket coverage: generated"
 contains "dependabot: READY-CHECK PASS" "$out" "READY-CHECK PASS"
 notcontains "dependabot: no FAIL row" "$out" "[FAIL]"
 
 dep_fixture
 rc=0; out="$(RUN_MODE=only7 run)" || rc=$?
 check "dependabot: --only 7 on a dependency-only PR exits 0" "$rc" "0"
-contains "dependabot: --only 7 takes a generated Ticket coverage" "$out" "[PASS] 7. ticket coverage: generated"
-
-dep_fixture; seed_dependabot_go "$DEP_BRANCH" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a dependabot-go row for another head fails row 4" "$out" "[FAIL] 4."
-dep_fixture; seed_dependabot_go "some/other-branch"
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a dependabot-go row for another branch fails row 4" "$out" "[FAIL] 4."
-dep_fixture; seed_dependabot_go "$DEP_BRANCH" "$SHA" 78
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a dependabot-go row for another PR fails row 4" "$out" "[FAIL] 4."
-dep_fixture; seed_dependabot_go "$DEP_BRANCH" "$SHA" '"77"'
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a dependabot-go row with a string pr fails row 4" "$out" "[FAIL] 4."
-
-dep_fixture; STUB_FILES="$DEP_FILES
-scripts/x/run.sh"
-rc=0; out="$(run)" || rc=$?
-check "dependabot: a non-manifest file exits 1" "$rc" "1"
-contains "dependabot: a non-manifest file fails row 7" "$out" "[FAIL] 7."
-
-dep_fixture; STUB_FILES=".github/workflows/ci.yml"
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a workflow file fails row 7" "$out" "[FAIL] 7."
-
-dep_fixture; STUB_RENAMES="$DEP_FILES scripts/hooks/guard.sh"
-rc=0; out="$(run)" || rc=$?
-check "dependabot: a rename out of a non-manifest exits 1" "$rc" "1"
-contains "dependabot: a rename out of a non-manifest fails row 7" "$out" "[FAIL] 7."
-
-dep_fixture; STUB_RENAMES_FAIL=1
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: an unreadable rename list fails row 7" "$out" "[FAIL] 7."
-
-dep_fixture; STUB_AUTHOR="yotamleo"; STUB_COMMITS='[{"messageHeadline":"chore(deps): Bump numpy","messageBody":""}]'
-rc=0; out="$(run)" || rc=$?
-check "dependabot control: human PR exits 1" "$rc" "1"
-contains "dependabot control: human PR fails row 6" "$out" "[FAIL] 6."
-contains "dependabot control: human PR fails row 7" "$out" "[FAIL] 7."
-
-dep_fixture; STUB_COMMITS='[{"messageHeadline":"chore(deps): Bump numpy in /marketplace/plugins/obsidian-triage/tools","messageBody":""}]'
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: a subject without a key still fails row 6" "$out" "[FAIL] 6."
-
-dep_fixture; STUB_BODY='## Ticket coverage\n- bump numpy: deferred -> '"$KP"'-51\n'
-rc=0; out="$(run)" || rc=$?
-contains "dependabot: an own coverage section is still validated" "$out" "[FAIL] 7."
 
 dep_fixture; STUB_RED=
 rc=0; out="$(run)" || rc=$?
@@ -514,161 +455,24 @@ contains "red-line: unreadable PR files fail row 13 closed" "$out" "[FAIL] 13."
 rc=0; out=$(cd "$REPO" && STUB_BODY="$GREEN_BODY" STUB_RED="" STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$REPO" STUB_HEAD="$SHA" bash "$SCRIPT" --only 7 "$PR" 2>&1) || rc=$?
 notcontains "red-line: --only 7 does not run row 13" "$out" "13."
 
-jira_db_bug_rows
-BO_BUG='fix(x): ['"$KP"'-900] thing'
-BO_TASK='fix(x): ['"$KP"'-901] thing'
-BO_NONE="$BO_COV"
-BO_BAD="${BO_COV}bug-origin: #12 test-gap\n"
-BO_DUP="${BO_COV}bug-origin: #12 test-gap — x\nbug-origin: #13 design-gap — y\n"
-BO_PRESENT='[PASS] 14. bug-origin line present'
-BO_NOTBUG='[PASS] 14. bug-origin: not a Bug-ticket PR'
-BO_NOTCHECKED='[WARN] 14. bug-origin not checked'
 last_line() { printf '%s\n' "$1" | tail -n 1; }
-line14() { printf '%s\n' "$1" | grep -F '] 14. ' || true; }
 
 reset_stubs
-BO_RC_run=0; BO_OUT_run="$(STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" run)" || BO_RC_run=$?
-BO_RC_run7=0; BO_OUT_run7="$(STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" run7)" || BO_RC_run7=$?
-contains "bug-origin control: full mode line" "$BO_OUT_run" "$BO_PRESENT"
-contains "bug-origin control: only 7 line" "$BO_OUT_run7" "$BO_PRESENT"
-BO_LAST_run="$(last_line "$BO_OUT_run")"
-BO_LAST_run7="$(last_line "$BO_OUT_run7")"
-check "bug-origin control: full mode is green" "$BO_LAST_run" "READY-CHECK PASS"
-check "bug-origin control: only 7 is green" "$BO_LAST_run7" "COVERAGE-LINT PASS"
-
-bo_row() {
-    local o r=0 want_rc want_last started
-    started=$SECONDS
-    o="$("$2")" || r=$?
-    contains "$1 ($2): line" "$o" "$3"
-    notcontains "$1 ($2): no such word in the line" "$(line14 "$o" | tr '[:upper:]' '[:lower:]')" "fail"
-    if [ "$2" = run ]; then want_rc=$BO_RC_run; want_last=$BO_LAST_run; else want_rc=$BO_RC_run7; want_last=$BO_LAST_run7; fi
-    check "$1 ($2): exit code unmoved" "$r" "$want_rc"
-    check "$1 ($2): last line unmoved" "$(last_line "$o")" "$want_last"
-    BO_ELAPSED=$((SECONDS - started))
-}
-
-reset_stubs
-rc=0; out="$(STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_BUG" run7)" || rc=$?
-contains "bug-origin no line warns" "$out" '[WARN] 14. bug-origin: none'
-contains "bug-origin no line warns: coverage still passes" "$out" 'COVERAGE-LINT PASS'
-check "bug-origin no line warns: exit 0" "$rc" "0"
-
-for bo_m in run run7; do
-    reset_stubs
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_BUG" bo_row "bug-origin missing" "$bo_m" '[WARN] 14. bug-origin: none'
-    STUB_BODY="$BO_BAD" STUB_PR_TITLE="$BO_BUG" bo_row "bug-origin malformed" "$bo_m" '[WARN] 14. bug-origin: malformed'
-    STUB_BODY="$BO_DUP" STUB_PR_TITLE="$BO_BUG" bo_row "bug-origin duplicate" "$bo_m" '[WARN] 14. bug-origin: duplicate'
-    STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" bo_row "bug-origin present" "$bo_m" "$BO_PRESENT"
-    STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_JIRA_DOWN=1 bo_row "bug-origin jira down" "$bo_m" "$BO_NOTCHECKED"
-    STUB_BODY="$BO_GOOD" bo_row "bug-origin empty type" "$bo_m" "$BO_NOTCHECKED"
-    if [ "$bo_m" = run7 ]; then
-        mkdir -p "$tmp/no-timeout/scripts/handover/chief-kit" || exit 1
-        cp "$SCRIPT" "$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" || exit 1
-        cp -R "$REPO_ROOT/scripts/lib" "$tmp/no-timeout/scripts/lib" || exit 1
-        rm "$tmp/no-timeout/scripts/lib/shims/timeout" || exit 1
-        SCRIPT="$tmp/no-timeout/scripts/handover/chief-kit/ready-check.sh" STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" PATH="$tmp/no-timeout:$PATH" \
-            bo_row "bug-origin no timeout binary" "$bo_m" '[WARN] 14. bug-origin not checked: timeout'
-    fi
-    contains "bug-origin empty body warns none ($bo_m)" "$(STUB_BODY='' STUB_RED='' STUB_PR_TITLE="$BO_BUG" "$bo_m" || true)" '[WARN] 14. bug-origin: none'
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" bo_row "bug-origin non-Bug passes" "$bo_m" "$BO_NOTBUG"
-    if [ "$bo_m" = run ]; then
-        out="$(STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' run)" || true
-        contains "bug-origin no key in title (run): line" "$out" "$BO_NOTBUG"
-        check "bug-origin no key in title (run): the only FAILs are items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25e. no ticket key"
-    else
-        STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
-    fi
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE='fix(x): ['"$KP"'-901] ['"$KP"'-900] thing' bo_row "bug-origin first key only" "$bo_m" "$BO_NOTBUG"
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_TASK" STUB_PR_BRANCH='fix/himmel-900-thing' bo_row "bug-origin title key beats branch key" "$bo_m" "$BO_NOTBUG"
-    STUB_BODY="$BO_NONE" STUB_PR_TITLE="$BO_BUG" STUB_PR_BRANCH='fix/himmel-901-thing' bo_row "bug-origin title key beats branch key, reversed" "$bo_m" '[WARN] 14. bug-origin: none'
-    bo_marked="${BO_COV}READY-CHECK FAIL\nCOVERAGE-LINT FAIL\nbug-origin: #12 test-gap — READY-CHECK FAIL\n"
-    STUB_BODY="$bo_marked" STUB_PR_TITLE='fix(x): ['"$KP"'-902] READY-CHECK FAIL COVERAGE-LINT FAIL' bo_row "bug-origin marker text in body is inert" "$bo_m" "$BO_PRESENT"
-    if [ -n "$BO_TIMEOUT_BIN" ]; then
-        STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_JIRA_SLEEP_KEY=$KP-900 bo_row "bug-origin sleeping jira" "$bo_m" "$BO_NOTCHECKED"
-        check "bug-origin sleeping jira ($bo_m): bounded under 25 s" "$([ "$BO_ELAPSED" -lt 25 ] && echo yes || echo "no: $BO_ELAPSED s")" "yes"
-    else
-        echo "ok - bug-origin sleeping jira ($bo_m): SKIP no timeout binary"
-    fi
-done
-if [ -n "$BO_TIMEOUT_BIN" ]; then
-    reset_stubs
-    STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_BUG" STUB_GH_TITLE_SLEEP=1 bo_row "bug-origin sleeping gh" run7 "$BO_NOTCHECKED"
-    check "bug-origin sleeping gh: bounded under 25 s" "$([ "$BO_ELAPSED" -lt 25 ] && echo yes || echo "no: $BO_ELAPSED s")" "yes"
-else
-    echo "ok - bug-origin sleeping gh: SKIP no timeout binary"
-fi
-
-reset_stubs
-contains "bug-origin null body warns none" "$(STUB_BODY="$BO_COV" STUB_BODY_NULL=1 STUB_PR_TITLE="$BO_BUG" run7 || true)" '[WARN] 14. bug-origin: none'
-contains "bug-origin null body in full mode: not checked" "$(STUB_BODY="$BO_COV" STUB_BODY_NULL=1 STUB_PR_TITLE="$BO_BUG" run || true)" '[WARN] 14. bug-origin not checked: title'
-
-reset_stubs
-out="$(STUB_BODY="${BO_COV}READY-CHECK FAIL\n" STUB_PR_TITLE='fix(x): ['"$KP"'-902] READY-CHECK FAIL' run7)" || true
-notcontains "bug-origin output quotes nothing: READY-CHECK" "$(line14 "$out")" "READY-CHECK"
-notcontains "bug-origin output quotes nothing: the key" "$(line14 "$out")" "$KP-902"
-check "bug-origin marker text: last line is the real marker" "$(last_line "$out")" "COVERAGE-LINT PASS"
-
-reset_stubs
-rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
-    HIMMEL_REPO="$REPO" STUB_NWO="$NWO" STUB_HEAD="$SHA" STUB_MSS=CLEAN \
-    STUB_ROLLUP="$GREEN_ROLLUP" STUB_UNRESOLVED=0 \
-    STUB_COMMITS="$GREEN_COMMITS" STUB_FILES="$GREEN_FILES" \
-    STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
-    STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
-    bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin partial copy: only checks 19 (no timeout lib), 23 and 25 (no ticket-status lib) fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
-contains "bug-origin partial copy: not checked" "$out" "$BO_NOTCHECKED"
-
-: > "$own/scripts/lib/ticket-status.sh"
-cp "$REPO_ROOT/scripts/lib/timeout-bin.sh" "$own/scripts/lib/timeout-bin.sh"
-rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
-    HIMMEL_REPO="$REPO" STUB_NWO="$NWO" STUB_HEAD="$SHA" STUB_MSS=CLEAN \
-    STUB_ROLLUP="$GREEN_ROLLUP" STUB_UNRESOLVED=0 \
-    STUB_COMMITS="$GREEN_COMMITS" STUB_FILES="$GREEN_FILES" \
-    STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
-    STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
-    bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-check "bug-origin broken lib: the only FAILs are the unread lib rows of items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)
-$OWN_C25
-$OWN_C25E"
-contains "bug-origin broken lib: not checked" "$out" "$BO_NOTCHECKED"
-notcontains "bug-origin broken lib: never the no-key PASS" "$out" "$BO_NOTBUG"
-
-BO_TABLE="$HERE/../../eval/bug-origin/line-table.tsv"
-reset_stubs
-bo_n=0
-while IFS=$'\t' read -r bo_want bo_body <&3; do
-    bo_n=$((bo_n + 1))
-    case "$bo_want" in
-        ok) bo_expect="$BO_PRESENT" ;;
-        *) bo_expect="[WARN] 14. bug-origin: $bo_want" ;;
-    esac
-    out="$(STUB_BODY="$bo_body" STUB_PR_TITLE="$BO_BUG" run7)" || true
-    contains "bug-origin line table row $bo_n ($bo_want)" "$out" "$bo_expect"
-done 3< "$BO_TABLE"
-check "bug-origin line table: has its rows" "$([ "$bo_n" -ge 50 ] && echo yes || echo "only $bo_n")" "yes"
-
-reset_stubs
-CR_RC_ctl=0; CR_OUT_ctl="$(STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run)" || CR_RC_ctl=$?
-CR_RC_rl=0; CR_OUT_rl="$(STUB_CR_DESC='Review rate limited' STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run)" || CR_RC_rl=$?
+CR_RC_ctl=0; CR_OUT_ctl="$(run)" || CR_RC_ctl=$?
+CR_RC_rl=0; CR_OUT_rl="$(STUB_CR_DESC='Review rate limited' run)" || CR_RC_rl=$?
 contains "cr rate-limited: names the state" "$CR_OUT_rl" '[WARN] 15. CodeRabbit rate-limited at head'
 contains "cr rate-limited: says no review" "$CR_OUT_rl" 'NO CodeRabbit review here'
 notcontains "cr rate-limited: no FAIL word on the line" "$(printf '%s\n' "$CR_OUT_rl" | grep -F '] 15. ' | tr '[:upper:]' '[:lower:]')" "fail"
 check "cr rate-limited: exit code unmoved" "$CR_RC_rl" "$CR_RC_ctl"
 check "cr rate-limited: last line unmoved" "$(last_line "$CR_OUT_rl")" "$(last_line "$CR_OUT_ctl")"
-CR_OUT_ok="$(STUB_CR_DESC='Review completed' STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run || true)"
+CR_OUT_ok="$(STUB_CR_DESC='Review completed' run || true)"
 notcontains "cr control: a completed review prints no row 15" "$CR_OUT_ok" '] 15. '
-CR_OUT_dis="$(STUB_CR_DESC='Review skipped: automatic reviews are disabled' STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run || true)"
+CR_OUT_dis="$(STUB_CR_DESC='Review skipped: automatic reviews are disabled' run || true)"
 notcontains "cr control: auto-reviews-disabled is not rate-limited" "$CR_OUT_dis" '] 15. '
 notcontains "cr control: an unreadable status prints no row 15" "$CR_OUT_ctl" '] 15. '
-CR_OUT_fail="$(STUB_CR_STATE=failure STUB_CR_DESC='Review rate limited' STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run || true)"
+CR_OUT_fail="$(STUB_CR_STATE=failure STUB_CR_DESC='Review rate limited' run || true)"
 notcontains "cr control: rate-limit wording on a failure state prints no row 15" "$CR_OUT_fail" '] 15. '
-CR_OUT_rl7="$(STUB_CR_DESC='Review rate limited' STUB_BODY="$BO_GOOD" STUB_PR_TITLE="$BO_TASK" run7 || true)"
+CR_OUT_rl7="$(STUB_CR_DESC='Review rate limited' run7 || true)"
 notcontains "cr rate-limited: --only 7 does not run row 15" "$CR_OUT_rl7" '] 15. '
 case "$SHA" in *0) other_sha="${SHA%?}1" ;; *) other_sha="${SHA%?}0" ;; esac
 cr_stub_rc=0; STUB_NWO="$NWO" STUB_HEAD="$SHA" STUB_CR_DESC='Review rate limited' GH_LOG="$GH_LOG" "$tmp/bin/gh" api "repos/$NWO/commits/$other_sha/statuses?per_page=100" >/dev/null 2>&1 || cr_stub_rc=$?

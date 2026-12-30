@@ -358,10 +358,5 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - **The chief still records** `fix-here`, and a follow-up for an Important off a trust
     path, with `bash scripts/handover/chief-kit/cr-disposition.sh record <pr> <head> <fid>@<finding head> fix-here|follow-up:<KEY> --source chief [--attest ci-green --attest no-data-loss --attest no-weakened-guard]`
     (a follow-up needs all three attests or it is refused).
-  - **Coverage only:** when `ready-check.sh` item 7 refuses a deferral's key because its
-    carry rule does not reach it (an earlier-head finding with a finding row at a later
-    head), record a `--source chief` follow-up row with the three attests. Item 7 reads it
-    for the key. It is coverage, not the disposition: it never clears a Critical or a
-    trust-path Important by itself, and it does not block a judge's ruling.
   A `WAKE ready … disposition=open:<n>` already ran that same check at the
   READY head (`ok` = it passes): open findings need their disposition before GO.

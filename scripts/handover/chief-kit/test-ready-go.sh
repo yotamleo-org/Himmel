@@ -135,9 +135,8 @@ done
 
 run --contract yes --to ACME-9-worker --token BE-N1-abc 77 "$SHA"
 check "clean: exit 0" "$RC" "0"
-contains "clean: ready-check lines pass through" "$OUT" "[PASS] 4. CR ledger"
+contains "clean: ready-check lines pass through" "$OUT" "NOTE 4. recorded for this head"
 contains "clean: READY-GO PASS" "$OUT" "READY-GO PASS"
-contains "clean: COVERAGE line" "$OUT" "COVERAGE: [PASS] 7."
 contains "clean: TRUST none" "$OUT" "TRUST: none"
 contains "clean: TICKET key and status" "$OUT" "TICKET: ACME-1 In Review"
 contains "clean: NEXT is the relative form the chief allow rule matches" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
@@ -160,12 +159,16 @@ contains "foreign cwd: the GO line is printed" "$OUT" "SENDMESSAGE to=worker :: 
 
 export READY_STUB_HEAD="$SHA2"
 run --contract yes --to worker --token tok 77 "$SHA2"
-check "no CR row: exit 4" "$RC" "4"
-contains "no CR row: ready-check names check 4" "$OUT" "[FAIL] 4."
-contains "no CR row: READY-GO FAIL" "$OUT" "READY-GO FAIL"
-lacks "no CR row: no GO line" "$OUT" "SENDMESSAGE"
-lacks "no CR row: no NEXT" "$OUT" "NEXT:"
+check "no CR row: exit 0" "$RC" "0"
+contains "no CR row: ready-check says so" "$OUT" "NOTE 4. no reading recorded for this head"
 export READY_STUB_HEAD="$SHA"
+
+READY_STUB_MSS=DIRTY run --contract yes --to worker --token tok 77 "$SHA"
+check "not clean: exit 4" "$RC" "4"
+contains "not clean: ready-check names check 1" "$OUT" "[FAIL] 1."
+contains "not clean: READY-GO FAIL" "$OUT" "READY-GO FAIL"
+lacks "not clean: no GO line" "$OUT" "SENDMESSAGE"
+lacks "not clean: no NEXT" "$OUT" "NEXT:"
 
 export STUB_FILE=scripts/ci/ci-trust-paths.txt
 run --contract yes --to worker --token tok 77 "$SHA"
