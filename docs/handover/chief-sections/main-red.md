@@ -29,7 +29,8 @@ The script reads everything from GitHub and keeps the open episode in
 - **An episode closes only with a lesson**, on a green `main`: which merge, was
   the suite in that PR's list, did it run there, why did nobody see it, what
   prevents this kind of failure. `red-episodes.tsv` beside the state holds one
-  line per episode: date, merge, suite, cause class, prevention, done or open.
+  line per episode: date, merge, suite, cause class, prevention, done or open, and a key that stops a
+  retried close from adding it twice.
   A class seen twice puts its prevention at the front of the work. The third
   `stale-run` (the PR's run was older than a suite `main` gained before the
   merge) goes to the operator: may an old green run still merge?
@@ -44,8 +45,9 @@ not bound to a thread. Its whole prompt:
 Red run of main: {{body.workflow_run.id}}. You are its short dispatcher: you repair nothing and read no log.
 In this repository's checkout run `bash scripts/handover/chief-kit/red-main.sh event <that run id>`
 and carry out exactly the orders it prints: ORDER delegate (delegate_task, then `started`),
-ORDER send and ORDER chief (t3_thread_send, mode queue: the MESSAGE line, to the thread named; then
-run the command printed below it). If delegate_task fails, run the `failed` command the order names. Then end.
+ORDER send and ORDER chief (t3_thread_send, mode queue: the MESSAGE line, with the REASON line when
+one is printed, to the thread named; then run the command printed below it). If delegate_task fails, run
+the `failed` command the order names. Carry out what `started` and `failed` print too. Then end.
 ```
 
 ## Triage

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
+# Promise: a red run of main would start no worker, two workers, or close without a lesson
 set -uo pipefail
 unset WF
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SCRIPT="${RED_MAIN_SH:-$HERE/red-main.sh}"
-W="$(mktemp -d "${TMPDIR:-/tmp}/red-main.XXXXXX")" || exit 1
+. "$HERE/../../lib/prim.sh" || exit 1
+W="$(tmpdir)" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
 ok()  { echo "ok - $1"; }
@@ -14,6 +16,7 @@ hasnt() { if grep -Fq -- "$2" <<< "$out"; then bad "$1"; else ok "$1"; fi; }
 mkdir -p "$W/bin" "$W/gh" "$W/cp"
 cat > "$W/bin/gh" <<'SH'
 #!/usr/bin/env bash
+if [ "$1" = repo ]; then echo lookup >> "$GH_STAND/lookups"; echo o/r; exit 0; fi
 url="" q="."
 while [ "$#" -gt 0 ]; do
     case "$1" in api|--paginate|--allow-escape-sequences) ;; --jq) q="$2"; shift ;; *) url="$1" ;; esac
@@ -29,7 +32,7 @@ cat > "$W/bin/threads" <<'SH'
 jq -c --arg t "$2" '{threads: [.threads[] | select(.threadId == $t)]}' "$GH_STAND/threads"
 SH
 chmod +x "$W/bin/gh" "$W/bin/threads"
-export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_REPO=o/r CHIEF_TARGET_THREAD_LIST="$W/bin/threads"
+export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r CHIEF_TARGET_THREAD_LIST="$W/bin/threads"
 
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
@@ -253,8 +256,42 @@ started e1 w-1
 threads "$(t chief-1 running),{\"threadId\":\"w-1\",\"state\":\"waiting\",\"closed\":true}"
 red next
 has "a worker T3 settled by itself is replaced" "ORDER delegate e1"
-RED_MAIN_REPO="" red line "no lookup"
-has "the repository is looked up once and kept" "ORDER chief chief-1"
+rm -f "$W/cp/red-main.json" "$W/gh/lookups"
+RED_MAIN_SLUG="" red line "first"
+RED_MAIN_SLUG="" red line "second"
+if [ "$(wc -l < "$W/gh/lookups" | tr -d ' ')" = 1 ]; then ok "the repository is looked up once and kept"; else bad "the repository is looked up once and kept"; fi
+
+fresh
+run 42 lint
+red event 42
+started e1 w-1
+threads "$(t chief-1 running),$(t w-1 blocked)"
+red next
+has "a blocked worker is replaced" "ORDER delegate e1"
+has "and the next one takes over its pull request" "take it over"
+has "the delegation names an instance and a role" "providerInstanceId claudeAgent_worker-impl"
+has "the dispatcher carries out what started prints" "carry them out too"
+
+fresh
+run 43 lint
+RED_MAIN_NOW=1000 red event 43
+RED_MAIN_NOW=1100 red next
+hasnt "a fresh claim is left alone" "ORDER delegate"
+RED_MAIN_NOW=3000 red next
+has "a claim nobody took up is given out again" "ORDER delegate e1"
+red failed e1 1
+if [ "$rc" = 2 ]; then ok "the old claim is dead"; else bad "the old claim is dead"; fi
+red close e1 " " s defect p open why
+if [ "$rc" = 2 ]; then ok "a blank part is no lesson"; else bad "a blank part is no lesson"; fi
+
+fresh
+run 44
+printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_100"
+sed -i.bak 's/"run_attempt":1,"conclusion":"failure"/"run_attempt":2,"conclusion":null/' "$W/gh/actions_runs_44"
+printf '{"conclusion":"failure"}\n' > "$W/gh/actions_runs_44_attempts_1"
+red event 44
+has "a job cut off by its time limit is named" "- shell-unit-shard (ubuntu-latest, 1)"
+hasnt "without its aggregate beside it" "- shell-unit (ubuntu-latest)"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"
