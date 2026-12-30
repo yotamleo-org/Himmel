@@ -1953,6 +1953,8 @@ echo ""
 
 _scope_map=""
 _ledger_owned=""
+_kept_plugins=""
+_kept_settings='[]'
 if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
    { class_removes "$_ix_plug" || class_removes "$_ix_mkt"; }; then
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
@@ -2045,9 +2047,39 @@ else
   done; })
   _plug_args=(--plugins-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
-  if PATH="$(dirname "$_claude_bin"):$PATH" \
-      bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" ${_plug_args[@]+"${_plug_args[@]}"}; then
+  if { _kept_plugins=$(PATH="$(dirname "$_claude_bin"):$PATH" \
+      bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "${_plug_args[@]}" --report-kept 3>&1 >&4 4>&-); } 4>&1; then
     _plug_outcome="removed"; _plug_reason="ours"
+    if [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
+      _shared_enables=$(jq -Rnc '
+        [inputs | fromjson? | objects
+         | select(.writer == "install-plugins.sh" and .scope == "project" and .iid and (.path | type == "string"))
+         | select((.op == "register" and .kind == "marketplace" and .cli_scope == "local") or
+                  (.op == "create" and .kind == "json-key" and
+                   (.unit | strings | test("^/enabledPlugins(/|$)"))))]
+        | group_by(.iid) | [.[] as $run | $run[] | select(.kind == "marketplace")
+          | select(.path | endswith("/.claude/settings.local.json"))
+          | (.path | rtrimstr(".local.json") + ".json") as $shared
+          | select(any($run[]; .kind == "json-key" and .path == $shared))
+          | {path: $shared, marketplace: .unit}] | unique
+      ' "$_prov_ledger_path")
+      _kept_settings=$(prov_read_units --kind marketplace | jq -sc \
+        --argjson plugins "$_kept_plugins" --argjson shared "$_shared_enables" --arg user "$USER_SETTINGS" '
+        . as $registrations | [$plugins[] as $p |
+          (if $p.scope == "user" then $user, ($shared[] | select(.marketplace == $p.marketplace) | .path)
+           elif $p.projectPath then $p.projectPath +
+             (if $p.scope == "local" then "/.claude/settings.local.json" else "/.claude/settings.json" end)
+           else empty end | {path: ., group: "enabledPlugins", key: $p.id}),
+          ($registrations[] | select(.unit == $p.marketplace)
+           | {path: (if .fields.cli_scope == "user" then $user else .path end),
+              group: "extraKnownMarketplaces", key: .unit})
+        ] | group_by(.path)[]' |
+        while IFS= read -r _group; do
+          _path=$(jq -r '.[0].path' <<< "$_group")
+          _path=$(_prov_abs_path "$_path") || continue
+          jq -c --arg path "$_path" '.[] | .path = $path' <<< "$_group"
+        done | jq -sc '.')
+    fi
   else
     echo "  WARN: uninstall-plugins.sh reported failures — re-run it directly to inspect." >&2
     fail_step "[4/8] Claude plugins: uninstall-plugins.sh reported failures"
@@ -2182,7 +2214,7 @@ himmel_wiring_lines() {
 }
 
 unwire_settings() {
-  local settings="$1" helper _line _left _units _u _seen_sl=0 _seen_hd=0 _kept_as _prot _c
+  local settings="$1" helper _line _left _units _u _matched _seen_sl=0 _seen_hd=0 _kept_as _prot _c _mkts _snap
   local _mask_hooks=0 _mask_sl=0 _mask_repo=0 _mask_vault=0 _mask_hd=0
   _LEDGER_PROTECTED=""
   if ! rh_helper_ok "settings unwire" "$settings"; then
@@ -2192,6 +2224,15 @@ unwire_settings() {
   if [ "$LEDGER_OK" -eq 1 ]; then
     _units="$(prov_read_units --path "$settings" --kind json-key)
 $(prov_read_units --path "$settings" --kind json-elem)"
+    if [ "$_kept_settings" != '[]' ]; then
+      _mkts=$(jq -c 'select(.unit == "/extraKnownMarketplaces")' <<< "$_units")
+      if [ -n "$_mkts" ] && _snap=$(jq -ce '.extraKnownMarketplaces | objects' "$settings" 2>/dev/null) &&
+          [ "$(prov_sha_json "$_snap")" = "$(jq -r '.eff_post.sha // ""' <<< "$_mkts")" ]; then
+        _kept_settings=$(jq -c --argjson c "$_mkts" --argjson snap "$_snap" '
+          map(if .path == $c.path and .group == "extraKnownMarketplaces" and (.key as $k | $snap | has($k))
+              then .value = $snap[.key] else . end)' <<< "$_kept_settings")
+      fi
+    fi
     while IFS= read -r _u; do
       [ "$HALTED" -eq 0 ] || break
       [ -n "$_u" ] || continue
@@ -2200,6 +2241,17 @@ $(prov_read_units --path "$settings" --kind json-elem)"
         /statusLine)          _seen_sl=1 ;;
         /env/HANDOVER_DIR)    _seen_hd=1 ;;
       esac
+      if [ "$_kept_settings" != '[]' ] && _matched=$(jq -ce --argjson u "$_u" --slurpfile live "$settings" '
+          def matches_unit: .path == $u.path and ("/" + .group + "/" + .key) == $u.unit;
+          select(any(.[]; matches_unit)) | (.[] | select(matches_unit)) |= . + {value: $live[0][.group][.key]}
+        ' <<< "$_kept_settings"); then
+        case "$(prov_read_verdict "$_u")" in
+          'remove ours'|'restore ours')
+            _kept_settings=$_matched
+            prov_read_outcome kept "$_u" unrecorded-plugin
+            continue ;;
+        esac
+      fi
       ledger_apply_unit "$_u"
     done <<EOF
 $_units
@@ -2722,7 +2774,12 @@ else
   if [ -n "$_mkt_ours_units" ]; then
     while IFS= read -r _u; do
       [ -z "$_u" ] && continue
-      prov_read_outcome "$_mkt_outcome" "$_u" "$_mkt_reason"
+      if [ "$_mkt_outcome" = removed ] && [ -n "$_kept_plugins" ] &&
+          jq -e --argjson plugins "$_kept_plugins" '.unit as $m | any($plugins[]; .marketplace == $m)' <<< "$_u" >/dev/null; then
+        prov_read_outcome kept "$_u" unrecorded-plugin
+      else
+        prov_read_outcome "$_mkt_outcome" "$_u" "$_mkt_reason"
+      fi
     done <<EOF
 $_mkt_ours_units
 EOF
@@ -2755,6 +2812,17 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] \
       'keep user-modified'|'keep no-backup')
         _unit=$(printf '%s' "$_u" | jq -r '.unit')
         _path=$(printf '%s' "$_u" | jq -r '.path')
+        if [ "$_verdict" = 'keep user-modified' ] && [ "$_kept_settings" != '[]' ] &&
+            [ "$SKIP_SETTINGS" -eq 0 ] && jq -e --argjson kept "$_kept_settings" \
+              --arg path "$_path" --arg group "${_unit#/}" '
+            .[$group] | type == "object" and length > 0 and
+              all(to_entries[]; .key as $k | .value as $v | ($group != "enabledPlugins" or ($v | type == "boolean")) and
+                any($kept[]; .path == $path and .group == $group and .key == $k and
+                  ($group == "enabledPlugins" or (has("value") and .value == $v))))
+          ' "$_path" >/dev/null; then
+          prov_read_outcome kept "$_u" unrecorded-plugin
+          continue
+        fi
         echo "  NOT touched: $_path $_unit (${_verdict#* })"
         fail_step "[7/8] NOT touched: $_path $_unit (${_verdict#* })"
         prov_read_outcome kept "$_u" "${_verdict#* }" ;;
@@ -2828,9 +2896,8 @@ shim_is_ours() {
       return 1 ;;
     *)
       _l2=$(sed -n '2p' "$_f" 2>/dev/null) || return 1
-      case "$_l2" in
-        '# generated by himmelctl'|'// generated by himmelctl') return 0 ;;
-      esac
+      local _marker_re='^(#|//) generated by himmelctl( \(HIMMEL-[0-9]+\))?$'
+      [[ $_l2 =~ $_marker_re ]] && return 0
       return 1 ;;
   esac
 }
@@ -3293,7 +3360,7 @@ if [ "$LEDGER_OK" -eq 1 ]; then
       _prov_handled_keys=""
       if [ -n "$_prov_session_iid" ] && [ -n "$_prov_scan_ledger" ] && [ -f "$_prov_scan_ledger" ]; then
         _prov_handled_keys="$(jq -c --arg iid "$_prov_session_iid" \
-          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl")))) | [(.path // ""), (.unit // "")]' \
+          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl" and .reason != "unrecorded-plugin")))) | [(.path // ""), (.unit // "")]' \
           "$_prov_scan_ledger")"
       fi
       _prov_handled_keys="

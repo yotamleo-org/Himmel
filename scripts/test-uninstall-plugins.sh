@@ -56,6 +56,9 @@ cat > "$TMP/bin/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$CLAUDE_CALL_LOG"
+if [[ ${STUB_PROBE_REPORT:-} == 1 ]]; then
+    printf 'unexpected CLI output: %s\n' "$*" 2>/dev/null >&3 || :
+fi
 json_list() {
     if [ ! -s "$1" ]; then echo '[]'
     elif [ "$(cat "$1")" = "DEGRADED" ]; then exit 1
@@ -416,8 +419,11 @@ printf 'plugin\thimmel-ops@himmel\tuser\nmarketplace\tclaude-plugins-official\tu
 reset_case
 printf '[{"id":"context7@claude-plugins-official","scope":"user"},{"id":"himmel-ops@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"claude-plugins-official"}]\n' > "$STUB_MARKETPLACES_JSON"
-run_case_ledger "$LEDGER2" --plugins-only
+STUB_PROBE_REPORT=1 run_case_ledger "$LEDGER2" --plugins-only --report-kept 3>"$TMP/kept.json"
 assert_rc "L2 ledger-owned run exits 0" 0 "$rc"
+assert_has "L2 owned uninstall ran" 'plugin uninstall himmel-ops@himmel --scope user' "$calls"
+jq -se 'length == 1 and (.[0] | map(.id) == ["context7@claude-plugins-official"])' "$TMP/kept.json" >/dev/null
+assert_rc "L2 only the helper can write to the kept report" 0 "$?"
 assert_has "L2 foreign note reads 'no ledger row claims it'" "note: context7@claude-plugins-official — installed from claude-plugins-official but no ledger row claims it; left installed" "$out"
 
 LEDGER3="$TMP/ledger3.tsv"
