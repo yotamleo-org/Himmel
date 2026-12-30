@@ -491,6 +491,7 @@ matching_busy() {
 }
 still_allowed() {
     local missing
+    [ "$PLAN" != paid100 ] || return 0
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     return 0
 }
