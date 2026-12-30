@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look. run-hourly: test run import, worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -23,6 +23,7 @@ PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
 CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
+TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
 RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/chief-kit/red-main.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
@@ -89,6 +90,28 @@ work_dir() {
     )
 }
 
+version_count() (
+    local cli="$SCRIPT_DIR/himmel-state.mjs" due counted version came_in finished left mirror project
+    export NODE_NO_WARNINGS=1
+    due="$(timeout -k 2 30 node "$cli" version-count due)" || return 1
+    [ "$due" = yes ] || return 0
+    # shellcheck source=../lib/jira-project.sh
+    . "$ROOT/scripts/lib/jira-project.sh" || return 1
+    project="$(jira_project_key)"
+    mirror="${STATE_FEED_MIRROR_DIR:-$(jira_mirror_dir)}"
+    counted="$(timeout -k 5 120 bun "$SCRIPT_DIR/version-count.ts" "$mirror" "$project" </dev/null)" || return 1
+    [ -n "$counted" ] || return 0
+    IFS=$'\t' read -r version came_in finished left <<<"$counted"
+    timeout -k 5 60 node "$cli" version-count record "$version" "$came_in" "$finished" "$left" >/dev/null
+)
+
+version_count_step() {
+    local said="$STATE_DIR/version-count.said" msg
+    msg="$(version_count 2>&1)" || msg="${msg:+$msg$'\n'}WARN state-feed: the version count was not recorded"
+    [ -z "$msg" ] || [ "$msg" = "$(cat "$said" 2>/dev/null)" ] || printf '%s\n' "$msg"
+    { mkdir -p "$STATE_DIR" && printf '%s\n' "$msg" >"$said"; } || true
+}
+
 cmd_run() {
     local repo="" doc="${STATE_FEED_DOC:-}" rc=0 t0 mono0 errf step
     while [ $# -gt 0 ]; do
@@ -115,6 +138,7 @@ cmd_run() {
     local work
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    timeout -k 5 120 node "$TREE_ROWS" sync --repo "$repo" --kept || echo "WARN state-feed: the branch rows were not brought up to date"
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
     timeout -k 5 120 bash "$RED_MAIN" look || echo "WARN state-feed: the look for a red main failed"
 
@@ -122,6 +146,7 @@ cmd_run() {
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
     work="${work%/}"
     timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
+    version_count_step
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
