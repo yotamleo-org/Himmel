@@ -22,6 +22,15 @@ test("close moves the point under Done with the answer", () => {
   expect(() => closePoint(body, "1", "yes", new Date())).toThrow();
 });
 
+test("an unindented note after a blank line is not part of the point", () => {
+  const body = closePoint("## Questions\n1. Buy it?\n\nKeep this note.\n\n## Done\n", "1", "yes", new Date());
+  expect(body).toContain("## Questions\n\nKeep this note.");
+});
+
+test("a lettered point can be named", () => {
+  expect(refusal("Needs you A: buy it?", ["A"])).toBeNull();
+});
+
 test("a reply is refused only when what is for the operator names no standing point", () => {
   const no = ["1", "6a"];
   for (const reply of ["Shall I go on?", "Needs you: approve it", "Needs you 4: approve it", "1. Needs you: approve\nsee point 1"]) expect(refusal(reply, no)).not.toBeNull();
@@ -37,6 +46,10 @@ test("the command writes, sends the same text once and closes", () => {
     writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     chmodSync(route, 0o755);
     const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route } });
+    writeFileSync(route, "#!/bin/sh\nexit 1\n");
+    expect(run("add", "Go on?").exitCode).toBe(1);
+    expect(standing(readFileSync(join(dir, "list.md"), "utf8"))).toEqual([]);
+    writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     expect(run("add", "Go on?").exitCode).toBe(0);
     expect(readFileSync(join(dir, "sent"), "utf8")).toBe("reply|--kind|chief-ask|operator|Needs you 1: Go on?|");
     expect(run("close", "1", "yes").exitCode).toBe(0);

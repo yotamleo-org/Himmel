@@ -33,8 +33,23 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 reason=""
 needs_reason=""
+# shellcheck disable=SC2329  # run by finish()
+needs_check() {
+    case "$payload" in
+        *[Nn][Ee][Ee][Dd][Ss]' '[Yy][Oo][Uu]*|*'?'*)
+            sid="$(printf '%s' "$payload" | _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
+            if [ -n "$sid" ] && command -v bun >/dev/null 2>&1 && caller_is_chief "$sid"; then
+                # swallow-ok: an unreadable list or a late check lets the stop through
+                needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
+                    | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
+            fi
+            ;;
+    esac
+}
+
 # shellcheck disable=SC2329  # run by the EXIT trap
 finish() {
+    needs_check
     local all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
     [ -n "$all" ] || return 0
     # shellcheck disable=SC2016  # $r belongs to jq
@@ -42,6 +57,7 @@ finish() {
 }
 trap finish EXIT
 
+# shellcheck disable=SC2329  # run by needs_check()
 caller_is_chief() {
     if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then "$NEEDS_YOU_CHIEF_PROBE" "$1"; return; fi
     local home
@@ -50,17 +66,6 @@ caller_is_chief() {
     home="$(_t3m_account_home)" && [ -n "$home" ] || return 1
     _t3m_ask chief "$home" "$REPO" "$1" >/dev/null
 }
-
-case "$payload" in
-    *'Needs you'*|*'needs you'*|*'?'*)
-        sid="$(printf '%s' "$payload" | _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
-        if [ -n "$sid" ] && command -v bun >/dev/null 2>&1 && caller_is_chief "$sid"; then
-            # swallow-ok: an unreadable list or a late check lets the stop through
-            needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
-                | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
-        fi
-        ;;
-esac
 
 fields="$(printf '%s' "$payload" | _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),

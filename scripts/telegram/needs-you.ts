@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const USAGE = `usage:
@@ -48,7 +48,10 @@ export function parse(body: string): { lines: string[]; points: Point[]; done: n
     if (m) {
       open = { no: m[1] ?? m[2], from: i, to: i + 1 };
       points.push(open);
-    } else if (open && line.trim()) open.to = i + 1;
+    } else if (open && line.trim()) {
+      if (/^\s/.test(line) || i === open.to) open.to = i + 1;
+      else open = null;
+    }
   });
   return { lines, points, done };
 }
@@ -56,6 +59,27 @@ export function parse(body: string): { lines: string[]; points: Point[]; done: n
 function save(file: string, body: string): void {
   writeFileSync(`${file}.${process.pid}`, body);
   renameSync(`${file}.${process.pid}`, file);
+}
+
+function locked<T>(file: string, change: () => T): T {
+  const lock = `${file}.lock`;
+  for (let tries = 0; ; tries++) {
+    try {
+      writeFileSync(lock, "", { flag: "wx" });
+      break;
+    } catch (e) {
+      if (tries >= 200) throw new Refusal(`another change holds ${lock}; remove it if nothing runs`);
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 120_000) rmSync(lock, { force: true });
+      } catch {}
+      Bun.sleepSync(100);
+    }
+  }
+  try {
+    return change();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 export function addPoint(body: string, text: string): { body: string; no: number } {
@@ -101,7 +125,7 @@ export function refusal(reply: string, standing: string[]): string | null {
       else if (mark.startsWith(fence)) fence = "";
     } else if (!fence && !/^\s*[>|]/.test(line)) prose.push(line.replace(/`[^`]*`/g, "`_`"));
   }
-  const stands = (line: string) => [...line.matchAll(/\b(?:needs you|point)\s+([0-9]+[a-z]?)\b/gi)].some((m) => standing.includes(m[1]));
+  const stands = (line: string) => [...line.matchAll(/\b(?:needs you|point)\s+([0-9]+[a-z]?|[a-z])\b/gi)].some((m) => standing.includes(m[1]) || standing.includes(m[1].toUpperCase()));
   const forHim = prose.filter((l) => /^\s*(?:(?:[0-9]+[.)]|[-*•])\s*)?\**needs you\b(?!\**\s*:\s*\**\s*(?:nothing|none)\b)/i.test(l));
   const asks = prose.some((l) => /\?[\s*_")\]]*$/.test(l));
   if (forHim.every(stands) && (!asks || prose.some(stands))) return null;
@@ -113,7 +137,7 @@ function send(text: string): void {
   const cmd = route ? [route] : [process.execPath, join(import.meta.dir, "chief-route.ts")];
   const p = Bun.spawnSync([...cmd, "reply", "--kind", "chief-ask", "operator", text], { stderr: "pipe" });
   const cls = p.stdout.toString().trim().split("\n").pop();
-  if (p.exitCode !== 0 || cls !== "escalate") throw new Refusal(`the point stands on the list but was NOT sent to Telegram (${p.stderr.toString().trim() || `class ${cls}`})`);
+  if (p.exitCode !== 0 || cls !== "escalate") throw new Refusal(`NOT sent to Telegram, so the point was not added (${p.stderr.toString().trim() || `class ${cls}`})`);
 }
 
 if (import.meta.main) {
@@ -122,13 +146,22 @@ if (import.meta.main) {
     if (verb === "add" && args.length === 1 && args[0].trim()) {
       const text = args[0].replace(/\s+/g, " ").trim();
       const file = listFile();
-      const next = addPoint(readFileSync(file, "utf8"), text);
-      save(file, next.body);
-      send(`Needs you ${next.no}: ${text}`);
-      console.log(`Needs you ${next.no}: ${text}`);
+      const no = locked(file, () => {
+        const before = readFileSync(file, "utf8");
+        const next = addPoint(before, text);
+        save(file, next.body);
+        try {
+          send(`Needs you ${next.no}: ${text}`);
+        } catch (e) {
+          save(file, before);
+          throw e;
+        }
+        return next.no;
+      });
+      console.log(`Needs you ${no}: ${text}`);
     } else if (verb === "close" && args.length === 2 && args[1].trim()) {
       const file = listFile();
-      save(file, closePoint(readFileSync(file, "utf8"), args[0], args[1].replace(/\s+/g, " ").trim(), new Date()));
+      locked(file, () => save(file, closePoint(readFileSync(file, "utf8"), args[0], args[1].replace(/\s+/g, " ").trim(), new Date())));
       console.log(`closed point ${args[0]}`);
     } else if (verb === "check" && args.length === 0) {
       const why = refusal(await Bun.stdin.text(), parse(readFileSync(listFile(), "utf8")).points.map((p) => p.no));
