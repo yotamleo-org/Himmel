@@ -409,10 +409,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
     } catch { return null; }
   };
-  const changed = () => onFile(join(dirname(loginPath(env)), "ui-login-changed"));
-  const atStart = changed();
+  const loginStamp = () => onFile(join(dirname(loginPath(env)), "ui-login-changed"));
+  const atStart = loginStamp();
   const holds = (got: string | null) => {
-    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : changed() === atStart ? token : null;
+    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : loginStamp() === atStart ? token : null;
     return want !== null && sameToken(got, want);
   };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
