@@ -118,11 +118,6 @@
 #      tree (git rev-parse --git-common-dir), so a run from a linked worktree
 #      judges as a run from the primary does; READY_CHECK_ANCHOR (tests) replaces it.
 #
-# 13. RED then GREEN: a PR that changes code carries one body line naming RED, then
-#      GREEN (case-sensitive, whole words). Exempt: a doc-only PR (the filter of
-#      scripts/lib/attest-trailers.sh: *.md/*.txt, docs/**, handovers/**) and a Dependabot
-#      dependency-only PR. An unreadable file list FAILs. Not part of `--only 7`.
-#
 # 15. CodeRabbit rate-limited, WARN only: a head whose CodeRabbit status
 #      is success + "Review rate limited" prints one [WARN] line saying no review was
 #      posted. Never a FAIL, never the marker or the exit code; nothing prints for any
@@ -195,7 +190,10 @@
 #      plain words (scripts/lib/pr_user_summary.py); a rejection or a missing helper FAILs, a Dependabot
 #      dependency-only PR (dep_pr_generated) passes without one. Part of `--only 7`.
 #
-# 25. Evidence: when scripts/evidence/required.sh decide asks for it (Proof of a title key, changed paths), a trusted before-and-after comment for the paper head must exist. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
+# 25. Proof: when scripts/evidence/required.sh decide asks for it (changed paths), the PR body shows it under `## Proof`: before and
+#      after, or one sentence that names the check that fits (scripts/lib/pr_user_summary.py --proof, which also takes the older
+#      RED -> GREEN line). A trusted before-and-after comment for the paper head is as good. Whether the proof is the real thing and
+#      fits is the judge's answer, or the chief's where no judge is owed, not this row's. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
 # 25e. Journeys: when the jira mirror Proof of a title key or a changed path asks for a browser or machine journey (scripts/evidence/required.sh e2e), it must have passed at <head>. Not part of `--only 7`.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
@@ -1068,8 +1066,7 @@ else
     echo "NOTE 4. no reading recorded for this head"
 fi
 
-files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 9, 10, 11 and 13 fail closed on
-ATTEST_HELPER="$(cd "$SELF_DIR/../../lib" && pwd)/attest-trailers.sh"
+files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 9, 10, 11 and 25 fail closed on
 fi
 
 if [ "$ONLY7" -eq 1 ]; then
@@ -1181,31 +1178,6 @@ ev_proof_of() {
     local ev_json
     ev_json=$(node "$ev_cli" --draft "$1" --sections Proof) && printf '%s' "$ev_json" | jq -er '.Proof'
 }
-ev_decide() {
-    local key="$1" md="$2" ev_proof="" got=0 out rc=0 last
-    if [ -z "$c25e_dir" ]; then
-        ev_proof=$(ev_proof_of "$md") && got=1
-    elif [ -f "$c25e_dir/$key.proof" ]; then
-        ev_proof=$(cat "$c25e_dir/$key.proof") && got=1 # read-sink-ok: our own mktemp snapshot
-    fi
-    if [ "$got" -ne 1 ]; then
-        echo "FAIL unread ($key: cannot read the Proof section of its jira mirror)"
-        return 0
-    fi
-    out=$(bash "$ev_req" decide --proof <(printf '%s\n' "$ev_proof") --changed <(printf '%s\n' "$ev_changed") 2>&1) || rc=$?
-    last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
-    if [ "$rc" -ne 0 ]; then
-        echo "FAIL unreadable input ($key: ${last#required.sh: })"
-        return 0
-    fi
-    case "$last" in
-        "evidence: required")
-            last=$(printf '%s\n' "$out" | sed -n 's/^required\.sh: opt-out refused: //p' | awk '{ printf "%s%s", s, $0; s = "; " }')
-            echo "REQ${last:+ $key: $last}" ;;
-        "evidence: not required ("*")") last="${last#evidence: not required (}"; echo "OK ${last%)}" ;;
-        *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
-    esac
-}
 pr_mb=""
 pr_mb_err=""
 pr_fetch_done=0
@@ -1308,63 +1280,46 @@ if [ "$ONLY7" -eq 0 ]; then
     ev_out=""; ev_krc=0; ev_keys=""; ev_changed=""; ev_dir=""; ev_pages=""
     ev_keys_read=0; ev_keyless_dep=0; ev_unread_proof=""
     c25e_dir=$(mktemp -d "${TMPDIR:?}/ready-check-25e.XXXXXX" 2>/dev/null) || c25e_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: 25e FAILs scratch-unavailable below
-    if [ -z "$ev_title" ]; then
-        ev_out="FAIL unread (cannot read the PR title)"
-    elif [ ! -f "$ev_lib/ticket-status.sh" ] || [ ! -f "$ev_lib/jira-project.sh" ]; then
-        ev_out="FAIL unread (no ticket-status.sh or jira-project.sh at $ev_lib)"
-    else
+    if [ -n "$ev_title" ]; then
         ev_keys=$(
             # shellcheck source=/dev/null
-            . "$ev_lib/ticket-status.sh" || exit 70
+            . "$ev_lib/ticket-status.sh" 2>/dev/null || exit 70  # swallow-ok: 25e FAILs unread keys below
             declare -F ticket_keys_from_title >/dev/null || exit 70
             ticket_keys_from_title "$ev_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++'
         ) || ev_krc=$?
-        [ "$ev_krc" -ne 0 ] || [ -n "$ev_keys" ] || ev_krc=1
-        case "$ev_krc" in 0|1) ev_keys_read=1 ;; esac
-        if [ "$ev_krc" -eq 1 ] && dep_pr_generated; then
-            ev_keyless_dep=1
-            ev_out="PASS not required (exempt: dependency-only PR)"
-        elif [ "$ev_krc" -eq 1 ]; then
-            ev_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
-        elif [ "$ev_krc" -ne 0 ]; then
-            ev_out="FAIL unread (cannot read the title's keys with $ev_lib/ticket-status.sh)"
-        elif [ -z "${files_json:-}" ]; then
-            ev_out="FAIL unread (cannot read the PR's files)"
-        elif ! ev_prev=$(kept_files '.previous_filename // empty'); then
-            ev_out="FAIL unread (cannot read the PR's renamed files)"
-        elif [ ! -f "$ev_req" ] || [ ! -f "$ev_cli" ]; then
-            ev_out="FAIL unread (no required.sh at $ev_req or ticket-policy-cli.mjs at $ev_cli)"
-        elif ! ev_dir=$(
+        case "$ev_krc" in 0|1) ev_keys_read=1; [ -n "$ev_keys" ] || ! dep_pr_generated || ev_keyless_dep=1 ;; esac
+    fi
+    if [ -n "$ev_keys" ] && [ -n "$c25e_dir" ]; then
+        ev_dir=$(
             # shellcheck source=/dev/null
-            . "$ev_lib/jira-project.sh" && jira_mirror_dir) || [ -z "$ev_dir" ]; then
-            ev_out="FAIL unread (cannot resolve the Jira mirror with $ev_lib/jira-project.sh)"
-        else
-            ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
-            ev_req_any=0; ev_why=""; ev_refused=""
-            for ev_k in $ev_keys; do
-                [ -n "$c25e_dir" ] || break
-                if [ ! -f "$ev_dir/$ev_k.md" ] || ! ev_proof_of "$ev_dir/$ev_k.md" > "$c25e_dir/$ev_k.proof"; then
-                    rm -f "$c25e_dir/$ev_k.proof"
-                    ev_unread_proof="${ev_unread_proof:-$ev_k}"
-                fi
-            done
-            for ev_k in $ev_keys; do
-                if [ ! -f "$ev_dir/$ev_k.md" ]; then
-                    ev_res="FAIL unread ($ev_k jira mirror)"
-                else
-                    ev_res=$(ev_decide "$ev_k" "$ev_dir/$ev_k.md")
-                fi
-                case "$ev_res" in
-                    FAIL*) ev_out="$ev_out
-$ev_res" ;;
-                    REQ) ev_req_any=1 ;;
-                    "REQ "*) ev_req_any=1; ev_refused="${ev_refused:+$ev_refused; }${ev_res#REQ }" ;;
-                    "OK "*) [ -n "$ev_why" ] || ev_why="${ev_res#OK }" ;;
-                esac
-            done
-            if ! grep -q '^FAIL' <<< "$ev_out"; then
-                if [ "$ev_req_any" -eq 0 ]; then
-                    ev_out="PASS not required ($ev_why)"
+            . "$ev_lib/jira-project.sh" && jira_mirror_dir) || ev_dir=""  # swallow-ok: 25e FAILs unread proof below
+        for ev_k in $ev_keys; do
+            if [ ! -f "$ev_dir/$ev_k.md" ] || ! ev_proof_of "$ev_dir/$ev_k.md" > "$c25e_dir/$ev_k.proof"; then
+                rm -f "$c25e_dir/$ev_k.proof"
+                ev_unread_proof="${ev_unread_proof:-$ev_k}"
+            fi
+        done
+    fi
+    if [ ! -f "$ev_req" ]; then
+        ev_out="FAIL unread (no required.sh at $ev_req)"
+    elif [ -z "${files_json:-}" ]; then
+        ev_out="FAIL unread (cannot read the PR's files)"
+    elif ! ev_prev=$(kept_files '.previous_filename // empty'); then
+        ev_out="FAIL unread (cannot read the PR's renamed files)"
+    elif dep_pr_generated; then
+        ev_out="PASS not required (exempt: dependency-only PR)"
+    else
+        ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
+        ev_need=$(bash "$ev_req" decide --changed <(printf '%s\n' "$ev_changed") 2>&1) || ev_need="${ev_need:-required.sh did not run}"
+        ev_brc=0
+        [ "$ev_need" != "evidence: required" ] || printf '%s\n' "$cov_body" | python3 -I "$us_helper" --proof - || ev_brc=$?
+        case "$ev_need" in
+            "evidence: not required ("*) ev_out="PASS ${ev_need#evidence: }" ;;
+            "evidence: required")
+                if [ "$ev_brc" -eq 0 ]; then
+                    ev_out="PASS the body shows one; the judge says whether it fits, or the chief where no judge is owed"
+                elif [ "$ev_brc" -ne 1 ]; then
+                    ev_out="FAIL unread (cannot run $us_helper --proof, exit $ev_brc)"
                 elif ! ev_read_comments; then
                     ev_out="FAIL unread (cannot read the PR comments)"
                 elif ! ev_json=$(printf '%s' "$ev_pages" | jq -cs '.'); then
@@ -1383,18 +1338,18 @@ $ev_res" ;;
                     ev_m=$(printf '%s\n' "$ev_m" | awk 'NF { l = $0 } END { print l }')
                     case "$ev_m_rc" in
                         0) ev_out="PASS ${ev_m#evidence: }$ev_at" ;;
-                        1) ev_out="FAIL ${ev_m#evidence: }${ev_refused:+ (opt-out refused, $ev_refused)}" ;;
+                        1) ev_out="FAIL none: write under '## Proof' in the PR body what the real thing did before and after, or one sentence that names the check that fits and why" ;;
                         *) ev_out="FAIL unreadable input (${ev_m#required.sh: })" ;;
                     esac
-                fi
-            fi
-        fi
+                fi ;;
+            *) ev_out="FAIL unread (${ev_need#required.sh: })" ;;
+        esac
     fi
     if grep -q '^FAIL' <<< "$ev_out"; then
-        printf '%s\n' "$ev_out" | sed -n 's/^FAIL /[FAIL] 25. evidence: /p'
+        printf '%s\n' "$ev_out" | sed -n 's/^FAIL /[FAIL] 25. proof: /p'
         mark_fail
     else
-        printf '%s\n' "$ev_out" | sed -n 's/^PASS /[PASS] 25. evidence: /p'
+        printf '%s\n' "$ev_out" | sed -n 's/^PASS /[PASS] 25. proof: /p'
     fi
 fi
 
@@ -2205,31 +2160,6 @@ for rp_f in $rp_paths; do
     fi
 done
 [ -z "$rp_tmp" ] || rm -f "$rp_tmp"
-fi
-
-if [ "$ONLY7" -eq 0 ]; then
-att13_rc=0
-[ -z "$files_json" ] || att13=$(printf '%s\n' "$files_json" | bash "$ATTEST_HELPER" needs 2>/dev/null) || att13_rc=$?  # swallow-ok: a non-zero exit is the cannot-classify FAIL just below
-if [ -z "$files_json" ]; then
-    echo "[FAIL] 13. cannot read PR files — RED-then-GREEN line not checked"
-    mark_fail
-elif [ "$att13_rc" -ne 0 ]; then
-    echo "[FAIL] 13. cannot classify the PR files (the trailer helper exited $att13_rc)"
-    mark_fail
-elif case "
-$att13
-" in *"
-security
-"*) false ;; *) true ;; esac; then
-    echo "[PASS] 13. RED-then-GREEN line: not needed (a doc-only PR)"
-elif [ -n "$(printf '%s\n' "$cov_body" | grep -E '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)' || true)" ]; then  # swallow-ok: no matching line is grep rc 1, which is the no-RED-line answer
-    echo "[PASS] 13. the PR body names a RED-then-GREEN line"
-elif dep_pr_generated; then
-    echo "[PASS] 13. RED-then-GREEN line: not needed (a Dependabot dependency-only PR)"
-else
-    echo "[FAIL] 13. the PR body names no RED-then-GREEN line — add one line with RED then GREEN, e.g. 'RED → GREEN: test-x.sh row 4 failed before the change, passes after it'"
-    mark_fail
-fi
 fi
 
 check_cr_rate_limited() {

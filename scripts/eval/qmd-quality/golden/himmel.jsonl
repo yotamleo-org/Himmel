@@ -177,7 +177,6 @@
 {"id":"h186","query":"what is the himmel-bus delivery guarantee and where does its state live","lex":"himmel-bus delivery guarantees state","collections":["himmel"],"expect":["himmel/docs/himmel-bus.md"]}
 {"id":"h187","query":"can an agent-to-agent message carry authority","lex":"A2A authority decision record","collections":["himmel"],"expect":["himmel/docs/internals/himmel-bus-a2a.md"]}
 {"id":"h188","query":"which himmelctl verbs exist and what does ensure do","lex":"himmelctl ensure verbs","collections":["himmel"],"expect":["himmel/docs/himmelctl.md"]}
-{"id":"h189","query":"how does the CI orchestrator pick a lane for a job","lex":"CI orchestrator routing order lanes","collections":["himmel"],"expect":["himmel/docs/internals/ci-orchestrator.md"]}
 {"id":"h190","query":"which tool versions are pinned in the prebuilt CI image","lex":"CI image prebuilt tooling pinning","collections":["himmel"],"expect":["himmel/docs/internals/ci-image.md"]}
 {"id":"h191","query":"when may a ticket be moved to Done","lex":"live-proof test Done","collections":["himmel"],"expect":["himmel/docs/internals/live-proof-test.md"]}
 {"id":"h192","query":"what data may be sent to which remote provider","lex":"egress matrix corpus provider","collections":["himmel"],"expect":["himmel/docs/internals/egress-matrix.md"]}

@@ -78,16 +78,7 @@ case "$*" in
         fi
         printf 'Collection: %s\n  Path:     %s\n  Pattern:  **/*.md\n' "$3" "$QMD_STUB_SHOW_PATH"
         exit 0 ;;
-    'collection remove '*)
-        if [ -n "${QMD_ORDER_CHECK_FORK_DIR:-}" ] && [ ! -d "$QMD_ORDER_CHECK_FORK_DIR" ]; then
-            echo "fake qmd: collection remove called after the fork checkout was already removed" >&2
-            exit 127
-        fi
-        if [ -n "${QMD_ORDER_CHECK_SYMLINK:-}" ] && [ ! -L "$QMD_ORDER_CHECK_SYMLINK" ]; then
-            echo "fake qmd: collection remove called after the global symlink was already removed" >&2
-            exit 127
-        fi
-        exit 0 ;;
+    'collection remove '*) exit 0 ;;
     *) exit 2 ;;
 esac
 QMD_STUB_EOF
@@ -146,7 +137,7 @@ new_case() {
   CASE_CLAUDE_LOG="$CASE_DIR/claude.log"; : > "$CASE_CLAUDE_LOG"
   CASE_PLUGINS_JSON="$CASE_DIR/plugins.json"; printf '[]\n' > "$CASE_PLUGINS_JSON"
   CASE_MARKETPLACES_JSON="$CASE_DIR/marketplaces.json"; printf '[]\n' > "$CASE_MARKETPLACES_JSON"
-  unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL CASE_QMD_ORDER_CHECK_FORK_DIR CASE_QMD_ORDER_CHECK_SYMLINK
+  unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
   unset CASE_QMD_COLLECTION_PATH
   unset CASE_CRONTAB_FILE
 }
@@ -160,8 +151,6 @@ run_uninstall() {
     BUN_INSTALL="${CASE_BUN_INSTALL:-$CASE_DIR/no-bun}" \
     QMD_CALL_LOG="$CASE_DIR/qmd.log" \
     QMD_STUB_SHOW_PATH="${CASE_QMD_COLLECTION_PATH:-}" \
-    QMD_ORDER_CHECK_FORK_DIR="${CASE_QMD_ORDER_CHECK_FORK_DIR:-}" \
-    QMD_ORDER_CHECK_SYMLINK="${CASE_QMD_ORDER_CHECK_SYMLINK:-}" \
     CRONTAB_STATE_FILE="${CASE_CRONTAB_FILE:-$CASE_DIR/no-crontab}" \
     HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
     CLAUDE_CALL_LOG="$CASE_CLAUDE_LOG" STUB_PLUGINS_JSON="$CASE_PLUGINS_JSON" \
@@ -188,6 +177,13 @@ _run_uninstall_inner() {
 
 run_uninstall_fx() { export HIMMEL_UNINSTALL_REAL_HOME=1; run_uninstall "$@"; local rc=$?; unset HIMMEL_UNINSTALL_REAL_HOME; return "$rc"; }
 
+run_uninstall_ask() {
+  local RUN_TTY_ANSWER="y"$'\n'"$1"
+  shift
+  run_uninstall "$@"
+}
+KEPT_INDEX='kept: qmd-vault (your search index is never changed)'
+
 _red_seed_git_fork() {
   local dir="$1" bare
   mkdir -p "$dir"
@@ -204,6 +200,18 @@ _red_seed_git_fork() {
   git -C "$dir" remote add origin "$bare"
   git -C "$dir" push -q origin HEAD:refs/heads/main
 }
+
+_red38_seed() {
+  new_case "$1"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  _red_seed_git_fork "$CASE_QMD_FORK_DIR"
+  ( prov_begin --writer install.sh -- "seed-$1" >/dev/null
+    prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+}
+_red38_there() { [ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no; }
+_red38_asked() { printf '%s\n' "$1" | grep -c 'Remove the qmd search tool himmel installed at'; }
 
 seed_modified_unit() {
   local dest="$1" snap

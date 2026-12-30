@@ -317,6 +317,100 @@ const T3_TURNS: T3Turn[] = [
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
+test("cost: Claude usage is incomplete, not missing, when the figure already holds Claude dollars", () => {
+  const { env } = makeT3Home([{ thread: "extra", driver: "claudeAgent", native: "p2", model: "claude-opus-5-5", at: `${T3_DAY}T12:00:00Z`, usage: UNAVAILABLE }], {});
+  const m = readCost(env, T3_DAY);
+  expect(m.daily?.usd).toBe(1);
+  expect(m.daily?.gaps).toContain("Claude usage incomplete");
+  expect(m.daily?.gaps).not.toContain("Claude usage missing");
+});
+
+test("cost: GPT calls in Claude transcripts count toward Codex for the selected day", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const gpt = row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 });
+  appendFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), [gpt, { ...gpt, day: T3_DAY }].map((r) => JSON.stringify(r) + "\n").join(""));
+
+  const only = readCost(env, DAY).daily!;
+  expect(only.usd).toBe(2);
+  expect(only.providers).toEqual([{ name: "Codex", usd: 2 }]);
+  expect(only.gaps).not.toContain("Codex usage missing");
+  expect(only.gaps).toContain("Claude usage missing");
+
+  const both = readCost(env, T3_DAY).daily!;
+  expect(both.usd).toBe(3.44);
+  expect(both.providers).toHaveLength(2);
+  expect(both.providers).toContainEqual({ name: "Claude", usd: 1 });
+  expect(both.providers).toContainEqual({ name: "Codex", usd: 2.44 });
+});
+
+test("cost: the first figure adds the day's providers and counts a shared Claude call once", async () => {
+  const usage = use(200_000, 0, 0, 20_000);
+  const at = `${T3_DAY}T12:00:00Z`;
+  const { env } = makeT3Home([
+    { thread: "shared", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at, usage },
+    { thread: "extra", driver: "claudeAgent", native: "p2", model: "claude-opus-5-5", at, usage },
+    { thread: "gpt", driver: "codex", model: "gpt-6.1-sol", at, usage },
+    { thread: "gemini", driver: "antigravity", model: "gemini-4-neon", at, usage },
+  ], {});
+  const m = await readCostAsync(env, T3_DAY);
+  expect(m.usd).toBe(1);
+  expect(m.t3?.usd).toBe(2.7);
+  expect(m.daily?.usd).toBe(3.7);
+  const head = renderCost(m).split("</section>")[0];
+  expect(head).toContain('<span class="big">$3.7');
+  for (const part of ["Claude $2.2", "Codex $0.6", "Antigravity $0.9", "at list prices, not invoices"]) expect(head).toContain(part);
+});
+
+test("cost: the daily figure names the coverage limits without changing an ordinary day's sum", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const m = readCost(env, T3_DAY);
+  expect(m.daily?.usd).toBe(1.44);
+  const head = renderCost(m).split("</section>")[0];
+  for (const limit of [
+    "Native Codex and Antigravity usage outside T3 Code is excluded",
+    "No 30-day total",
+    "Unmarked copies can count twice",
+    "Routing can include copied helper launches",
+    "Calls without IDs or copied across differently named helper files can count twice",
+    "If the original was never read and all copies moved, the call can be missing",
+  ]) expect(head).toContain(limit);
+});
+
+test("cost: a newer T3-only day leads without borrowing yesterday's Claude dollars", () => {
+  const day = "2026-11-25";
+  const { env } = makeT3Home([{ ...T3_TURNS[2], at: `${day}T12:00:00Z` }], T3_TITLES);
+  const m = readCost(env);
+  expect(m).toMatchObject({ day, usd: null, daily: { usd: 0.44 } });
+  const head = renderCost(m).split("</section>")[0];
+  expect(head).toContain("Claude usage missing");
+  expect(head).toContain("Codex $0.4");
+  expect(readCost(env, T3_DAY).daily?.usd).toBe(1);
+});
+
+test("cost: missing usage and unpriced models are named beside the total, never priced at zero", () => {
+  const { env, home } = makeT3Home([
+    ...T3_TURNS, { ...T3_TURNS[2], model: "future-model" },
+  ], T3_TITLES);
+  const head = () => renderCost(readCost(env, T3_DAY)).split("</section>")[0];
+  expect(head()).toContain("Grok usage missing");
+  expect(head()).toContain("Future Model · Codex has no price");
+  expect(head()).not.toContain("Grok $0");
+  rmSync(join(home, "userdata", "statev2.sqlite"));
+  expect(head()).toContain("Claude $1.0");
+  expect(head()).toContain("Codex usage missing");
+  expect(head()).toContain("Antigravity usage missing");
+  expect(head()).toContain("No T3 Code usage recorded for this day");
+  expect(readCost(env, T3_DAY).daily?.usd).toBe(1);
+});
+
+test("cost: a day with T3 Claude turns and no usage store rows says Claude work outside T3 Code is missing", () => {
+  const day = "2026-11-25";
+  const { env } = makeT3Home([{ ...T3_TURNS[0], at: `${day}T12:00:00Z` }], T3_TITLES);
+  const head = renderCost(readCost(env, day)).split("</section>")[0];
+  expect(head).toContain("Claude usage outside T3 Code is missing");
+  expect(head).toContain("turns not yet collected are missing");
+});
+
 test("cost: a day with Claude work in T3 Code since the copies began says its sum can be too high; earlier days and Codex-only days do not", () => {
   const usage = use(100_000, 0, 0, 10_000);
   const days = { copied: "2026-12-15", codexOnly: "2026-12-16", before: "2026-12-14" };
@@ -1018,7 +1112,8 @@ test("cost once: the model is the one the usage-read rows build, and the async r
   const { env } = seedStore([...ROWS, row({ session: "w1", phase: "build", usd: 12 })]);
   const viaReader = buildCostModel(readPhaseCostRows(env));
   const m = readCost(env);
-  expect({ ...m, t3: undefined, route: undefined, fable: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined, fable: undefined });
+  expect(m.daily?.usd).toBe(viaReader.usd);
+  expect({ ...m, daily: undefined, t3: undefined, route: undefined, fable: undefined }).toEqual({ ...viaReader, daily: undefined, t3: undefined, route: undefined, fable: undefined });
   expect(await readCostAsync(env)).toEqual(m);
 });
 
@@ -1122,6 +1217,19 @@ test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the le
   expect(storeScans()).toBe(scans);
   expect(t3Reads()).toBe(turns);
   expect(ledgerReads()).toBe(ledger);
+});
+
+test("cost: telemetry keeps mixed transcript costs separate from Codex dollars", async () => {
+  const w = costWorld();
+  w.writeUsage([
+    row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 }),
+    row({ phase: "review", lane: "other", model: "claude-sonnet-5-5,gpt-6.1-sol", calls: 2, usd: 3 }),
+  ]);
+  w.ingestLedgers();
+  const daily = (await readCostAsync(w.env, DAY)).daily!;
+  expect(daily.usd).toBe(5);
+  expect(daily.providers).toContainEqual({ name: "Codex", usd: 2 });
+  expect(daily.providers).toContainEqual({ name: "Other", usd: 3 });
 });
 
 test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {

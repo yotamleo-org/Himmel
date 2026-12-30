@@ -1291,7 +1291,7 @@ run python3 -I "$W/trust-PROJ-9623/scripts/handover/chief-kit/holds.py" grant --
 same "8725 an invalid list: a grant still refuses" "$RC" 2
 same "8725 an invalid list: a grant writes nothing" "$(find "$(slugdir "$R9")" -name '*.grant.PROJ-9623' | wc -l | tr -d ' ')" 0
 
-CFG="$HERE/../../../.pre-commit-config.yaml"
+CFG="$HERE/../../hooks/fixtures/former-commit-checks.yaml"
 cat > "$W/entry.py" <<'PY'
 import re, sys
 lines = open(sys.argv[1], encoding='utf-8').read().split('\n')

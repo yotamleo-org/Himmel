@@ -14,8 +14,8 @@ description: Use when implementation is complete, all tests pass, and you need t
 ## Never-committed files are not yours to delete
 
 A file in a worktree that was never committed (anything `git status
---porcelain` lists) exists nowhere else: not on any branch, not in git
-history, not recoverable. Do not delete it yourself, by any route: no
+--porcelain --ignored -uall` lists, ignored files included) exists nowhere
+else: not on any branch, not in git history, not recoverable. Do not delete it yourself, by any route: no
 `rm`, no `git clean`, no `git stash`, no `git checkout`/`git restore`, no
 forced worktree removal. "Clean up", "remove the worktree" and
 "delete the branch" do not cover these files. Only your human partner's
@@ -244,6 +244,12 @@ d. Leave the worktree as it is
 
 Which?
 ```
+
+**Before you move anything into `<main repo root>`** (choice b, or a
+`.superpowers/` directory below), check every destination path. A move
+overwrites an existing file without asking, and that file may exist nowhere
+else. If a destination already exists, do not move onto it: name it to your
+human partner and ask.
 
 Act only on the choice they pick. No answer means (d), leave the
 worktree. Never pick (c), delete, for them, and never describe deleted
