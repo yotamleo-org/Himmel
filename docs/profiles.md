@@ -121,6 +121,17 @@ Copy the command after `launch line`. In it, change each `scripts/` to `~/himmel
 If the terminal shows an error that starts with `profile-settings:`, the profile wasn't loaded, for
 example because its name is misspelled. Close that session and correct the command.
 
+A chief that needs two or more profiles in one session makes it from them, and says why:
+
+```bash
+node ~/himmel/scripts/lanes/compose-profile.mjs --parts worker-impl,design-motion --reason "why this task needs both"
+```
+
+It prints the settings file it wrote. The result has no right that none of the parts has, and keeps every
+limit they have. Profiles for leading, judging or approving work, and the ones that carry a special
+grant, can't be parts. Each request is noted in `~/.himmel/log/composed-profiles.jsonl`. It changes
+nothing in T3 Code.
+
 ### T3 Code: Claude, Codex and Antigravity
 
 In T3 Code each profile is one entry in the provider list, for example "Claude (design …)". Choose it
