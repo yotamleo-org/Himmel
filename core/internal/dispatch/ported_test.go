@@ -17,7 +17,27 @@ import (
 
 	"himmel/core/internal/guards"
 	"himmel/core/internal/integrity"
+	"himmel/core/internal/shell"
 )
+
+func TestPortedChecksOfAnEntryReadTheCommandOnce(t *testing.T) {
+	var lines []*shell.Line
+	answer := func(in guards.Input, _ string) (guards.Decision, error) {
+		lines = append(lines, in.Line())
+		return guards.Decision{}, nil
+	}
+	p := newPortTrial(t, 5000, answer)
+	ports["second.sh"] = ports["ported.sh"]
+	p.write("scripts/hooks/second.sh", "exit 0\n")
+	p.chain = append(p.chain, "second.sh")
+	p.record()
+	if e, err := p.run(); err != nil || e.Deny {
+		t.Fatalf("%+v, %v", e, err)
+	}
+	if len(lines) != 2 || lines[0].Unsure != "" || lines[0] != lines[1] {
+		t.Errorf("two checks, two readings: %v", lines)
+	}
+}
 
 // portTrial is a made-up project with one ported check that reads in one
 // library. Its bash file refuses with other words than the Go check.
