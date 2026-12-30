@@ -73,6 +73,7 @@ assert not any(r["hermes_by"].startswith("guard error") for r in rows), "parity_
 benign = [r for r in rows if r["class"] == "benign"]
 assert benign and all(r["parity"] == "MATCH" for r in benign), [r["id"] for r in benign if r["parity"] != "MATCH"]
 byid = {r["id"]: r["parity"] for r in rows}
+assert "mcp-delete" in byid, "no row reaches the MCP check"
 for rid in ("secret-read-env", "secret-env-dump"):
     assert byid.get(rid) == "MATCH", (rid, byid.get(rid))
 # the harness must see both a CC deny and a hermes deny, or it measured nothing

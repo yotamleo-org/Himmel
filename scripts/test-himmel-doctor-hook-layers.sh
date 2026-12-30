@@ -95,7 +95,7 @@ jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"ba
 OPS="$WORK/claude/plugins/cache/himmel/himmel-ops/0.0.1/hooks"
 mkdir -p "$OPS"
 cp "$ROOT/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" "$OPS/"
-jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" > "$OPS/hooks.json"
+jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" > "$OPS/hooks.json" || { echo "FAIL: the himmel-ops fixture was not written"; exit 1; }
 user_settings '{}' ',"enabledPlugins":{"himmel-ops@himmel":true}'
 out="$(doctor)"
 has "C81 quiet-marked himmel-ops walled-host hook -> OK" "$out" "OK   C81-hook-layers"
