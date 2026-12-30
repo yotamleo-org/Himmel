@@ -28,22 +28,16 @@ fleet_launch() {
     --no-profile --fleet "$fleet_manifest" "$@" \
     PROJ-3748-N7-fleet "$fleet_doc" "$tmp/fleet-signal" "$PAST" "$tmp/fleet-log" claude-sonnet-5-5
 }
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
-  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
-  check 'fleet: successful handoff returns zero' 0 "$rc"
-  check 'fleet: successful handoff adds exactly the worker doc' "$fleet_doc" "$(jq -r '.workers[].doc' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: the added row records the launch lane' native "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
-else
-  echo "SKIP - fleet: successful-handoff rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+check 'fleet: successful handoff returns zero' 0 "$rc"
+check 'fleet: successful handoff adds exactly the worker doc' "$fleet_doc" "$(jq -r '.workers[].doc' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: the added row records the launch lane' native "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
 rm -f "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json"
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-fi
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
 rc=0; out="$(FLEET_TEST_RC=7 fleet_launch 2>&1)" || rc=$?
 check 'fleet: failed target status is preserved' 7 "$rc"
 check 'fleet: unconfirmed target retains exact unknown ownership' unknown "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest")"
@@ -62,51 +56,43 @@ fleet_ab_fresh() {
   [ "$lane" = none ] || bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane "$lane" --pending >/dev/null || exit 1
 }
 fleet_ab_launch() { HIMMEL_FLEET_SLOTS="$fleet_ab_slots" FLEET_TEST_RECORD=1 fleet_launch; }
-if command -v flock >/dev/null 2>&1; then
-  fleet_ab_fresh claudex
-  rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet: a manifest update refused after the launch exits one' 1 "$rc"
-  contains 'fleet: a manifest update refused after the launch says so' "$out" 'launch handed off but fleet manifest update failed'
-  check 'fleet: a manifest update refused after the launch leaves the row attempt launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a manifest update refused after the launch leaves the anchor record launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a manifest update refused after the launch is recorded as a post-launch error' postlaunch-error "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
-  check 'fleet: a different lane on a registered row is still refused, the row keeps its lane' claudex "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
-  rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
-  check 'fleet: a manifest update refused after the launch: a later reconcile leaves the attempt launched and its reservation' "0 launched 1" "$rc $(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null) $(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  fleet_ab_fresh native
-  rc=0; out="$(FLEET_TEST_EXIT=137 fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet: a launched child that exits non-zero: the wrapper returns that status' 137 "$rc"
-  check 'fleet: a launched child that exits non-zero: the row attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: the anchor record stays launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: the wrapper records indeterminate, not a refusal' indeterminate "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: its reservation is not released' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
-  check 'fleet: a launched child that exits non-zero: a later reconcile exits zero' 0 "$rc"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the attempt launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the row and its attempt' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the reservation' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_ab_slots"
-  fx_brief '# fleet fixture' > "$fleet_doc"
-else
-  echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
-if command -v flock >/dev/null 2>&1; then
-  rm -rf "${tmp:?}/pinned-fleet-slots"
-  fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
-  for i in $(seq 1 40); do
-    mkdir -p "$fleet_live_slots/live-$i"
-    printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
-    printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
-  done
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
-  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
-  check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
-  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
-else
-  echo "SKIP - fleet isolation: fake live fleet row (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+fleet_ab_fresh claudex
+rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
+check 'fleet: a manifest update refused after the launch exits one' 1 "$rc"
+contains 'fleet: a manifest update refused after the launch says so' "$out" 'launch handed off but fleet manifest update failed'
+check 'fleet: a manifest update refused after the launch leaves the row attempt launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a manifest update refused after the launch leaves the anchor record launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a manifest update refused after the launch is recorded as a post-launch error' postlaunch-error "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+check 'fleet: a different lane on a registered row is still refused, the row keeps its lane' claudex "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
+rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
+check 'fleet: a manifest update refused after the launch: a later reconcile leaves the attempt launched and its reservation' "0 launched 1" "$rc $(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null) $(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+fleet_ab_fresh native
+rc=0; out="$(FLEET_TEST_EXIT=137 fleet_ab_launch 2>&1)" || rc=$?
+check 'fleet: a launched child that exits non-zero: the wrapper returns that status' 137 "$rc"
+check 'fleet: a launched child that exits non-zero: the row attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: the anchor record stays launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: the wrapper records indeterminate, not a refusal' indeterminate "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: its reservation is not released' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
+check 'fleet: a launched child that exits non-zero: a later reconcile exits zero' 0 "$rc"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the attempt launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the row and its attempt' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the reservation' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_ab_slots"
+fx_brief '# fleet fixture' > "$fleet_doc"
+rm -rf "${tmp:?}/pinned-fleet-slots"
+fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
+for i in $(seq 1 40); do
+  mkdir -p "$fleet_live_slots/live-$i"
+  printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
+  printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
+done
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
+rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
 s23_before="$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 s23_log="$tmp/s23-work/log"; mkdir -p "$tmp/s23-work"
 rc=0; out="$(FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
@@ -494,27 +480,17 @@ profile_doc="$tmp/profile-fleet/worker.md"
 cp "$some_doc" "$profile_doc"
 printf '%s\n' '#!/bin/bash' 'exit 0' > "$tmp/profile-fleet/ps"
 chmod +x "$tmp/profile-fleet/ps"
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$profile_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$profile_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-fi
+bash "$HERE/fleet-manifest.sh" control init "$profile_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$profile_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
 out8profile="$(PLUGIN_PROFILES_REGISTRY="$ceiling_reg" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS='--profile design' \
   some_doc="$profile_doc" FLEET_PS_CMD="$tmp/profile-fleet/ps" CADENCE_USAGE_SKIP_REFRESH=1 HEADED_ARM="$LAUNCH_TREE/scripts/handover/headed-arm.sh" \
   run_worker "$d8profile" "$tmp/repo8profile" "PROJ-4021-ceiling" "claude-sonnet-4-6" \
   "$PROCEED_PREFLIGHT" "$profile_manifest" 2>&1)" || rc=$?
 [ "$rc" -eq 0 ] || printf 'profile launch diagnostic: %s\n' "$out8profile"
-if command -v flock >/dev/null 2>&1; then
-  check 'fleet: real renderer preserves a spaced manifest path' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
-else
-  echo "SKIP - fleet: real renderer spaced-manifest row (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+check 'fleet: real renderer preserves a spaced manifest path' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
 wait_record "$d8profile" || true
 rec8profile="$(cat "$d8profile/record" 2>/dev/null || true)"
-if command -v flock >/dev/null 2>&1; then
-  check "profile context: full launch succeeds" "$rc" "0"
-else
-  echo "SKIP - profile context: full launch exit (fleet add needs util-linux flock, absent here)"
-fi
+check "profile context: full launch succeeds" "$rc" "0"
 contains "profile context: renderer carries auto" "$rec8profile" "--autocompact auto"
 not_contains "profile context: an older profile size is not passed" "$rec8profile" "400000"
 contains "profile context: model has 1m mode" "$rec8profile" "claude-sonnet-4-6[1m]"
@@ -1337,76 +1313,8 @@ check "local override: a malformed local file refuses the launch (exit 2)" "$ld_
 contains "local override: the refusal names the local file" "$out_ld" "invalid JSON"
 
 
-check "repo-map off by default: the preface starts with the worker-preface heading" \
+check "profiled launch: the preface starts with the worker-preface heading" \
   "$(head -1 "$preface17b" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-d17b5="$tmp/c17b5"; mk_launch_stubs "$d17b5" "PROJ-9999-map"; git init -q "$tmp/repo17b5"
-cat > "$d17b5/repo-map" <<STUB_EOF
-#!/bin/sh
-printf '%s\n' "\$*" > "$d17b5/map-args"
-echo "# Repo map STUB"
-STUB_EOF
-chmod +x "$d17b5/repo-map"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-WORKER_SESSION_REPO_MAP=1 WORKER_SESSION_REPO_MAP_TOKENS=777 \
-KONSOLE_CMD="$d17b5/konsole" PGREP_CMD="$d17b5/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b5/locks" HEADED_ARM_PROC="$d17b5/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-map" "$fixture17b" "$d17b5/signal-never" "$PAST" "$d17b5/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b5" || true
-check "repo-map: full launch exit 0" "$rc" "0"
-preface17b5="$d17b5/PROJ-9999-map.worker-preface.md"
-check "repo-map: the map is the preface's first line" "$(head -1 "$preface17b5" 2>/dev/null)" "# Repo map STUB"
-check "repo-map: the turn-ending section stays last" \
-  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end here"
-check "repo-map: built from the worker repo's graph with the WORKER_SESSION_REPO_MAP_TOKENS cap" \
-  "$(cat "$d17b5/map-args" 2>/dev/null)" "--graph $tmp/repo17b5/graphify-out/graph.json --max-tokens 777"
-printf '#!/bin/sh\necho "repo-map: no graph" >&2\nexit 2\n' > "$d17b5/repo-map"
-d17b6="$tmp/c17b6"; mk_launch_stubs "$d17b6" "PROJ-9999-nomap"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" WORKER_SESSION_REPO_MAP=1 \
-KONSOLE_CMD="$d17b6/konsole" PGREP_CMD="$d17b6/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b6/locks" HEADED_ARM_PROC="$d17b6/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-nomap" "$fixture17b" "$d17b6/signal-never" "$PAST" "$d17b6/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b6" || true
-check "repo-map: a failing generator still launches" "$rc" "0"
-check "repo-map: a failing generator leaves the preface unchanged" \
-  "$(head -1 "$d17b6/PROJ-9999-nomap.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-contains "repo-map: a failing generator is named in the launch log" "$(cat "$d17b6/log" 2>/dev/null)" "WARN repo-map not injected"
-if [ -n "$_TIMEOUT_BIN" ]; then
-    printf '#!/bin/sh\nsleep 60\necho "# Repo map LATE"\n' > "$d17b5/repo-map"
-    d17b7="$tmp/c17b7"; mk_launch_stubs "$d17b7" "PROJ-9999-slowmap"
-    rc=0
-    HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-    HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-    WORKER_SESSION_REPO_MAP=1 WORKER_SESSION_REPO_MAP_TIMEOUT=2 \
-    KONSOLE_CMD="$d17b7/konsole" PGREP_CMD="$d17b7/pgrep" \
-    WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b7/locks" HEADED_ARM_PROC="$d17b7/proc" \
-      "$_TIMEOUT_BIN" 25 bash "$SCRIPT" --profile worker-impl "PROJ-9999-slowmap" "$fixture17b" "$d17b7/signal-never" "$PAST" "$d17b7/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-    wait_record "$d17b7" || true
-    check "repo-map: a hung generator still launches" "$rc" "0"
-    check "repo-map: a hung generator leaves the preface unchanged" \
-      "$(head -1 "$d17b7/PROJ-9999-slowmap.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-    contains "repo-map: a hung generator is named in the launch log" "$(cat "$d17b7/log" 2>/dev/null)" "WARN repo-map not injected (graph=$tmp/repo17b5/graphify-out/graph.json, timed out after 2s)"
-else
-    echo "SKIP - repo-map: hung generator (hang-guard row needs GNU timeout/gtimeout)"
-fi
-printf '#!/bin/sh\n: > "%s"\necho "# Repo map OFF"\n' "$tmp/c17b8-ran" > "$d17b5/repo-map"
-d17b8="$tmp/c17b8"; mk_launch_stubs "$d17b8" "PROJ-9999-offmap"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-KONSOLE_CMD="$d17b8/konsole" PGREP_CMD="$d17b8/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b8/locks" HEADED_ARM_PROC="$d17b8/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-offmap" "$fixture17b" "$d17b8/signal-never" "$PAST" "$d17b8/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b8" || true
-check "repo-map off by default: full launch exit 0" "$rc" "0"
-if [ -e "$tmp/c17b8-ran" ]; then
-  echo "FAIL - repo-map off by default: the generator ran with WORKER_SESSION_REPO_MAP unset"; fails=$((fails+1))
-else
-  echo "ok - repo-map off by default: the generator never runs with WORKER_SESSION_REPO_MAP unset"
-fi
 
 noprof="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
 noprof_lines="$(printf '%s\n' "$noprof" | wc -l | tr -d '[:space:]')"

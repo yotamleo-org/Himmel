@@ -1,9 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { homeGrants, keptFleet, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
+import { closeT3Stores, t3Owners } from "../agui/fleet";
+import { baseWorld, CHIEF, writeHost } from "./fixtures/fleet-owned/world";
 
 const G = 1024 ** 3;
 const M = 1024 ** 2;
@@ -536,6 +538,30 @@ describe("cgroup warden", () => {
     rmSync(join(b.o.cgroupRoot!, "app.slice", CHROME[0], "memory.low"));
     await tick(b.o);
     expect(d.desk.length).toBe(1);
+  });
+
+  test("13824: an armed warden pass asks the page service for nothing", async () => {
+    const b = box({ chiefs: "not json" });
+    const units = join(b.dir, ".config", "systemd", "user");
+    mkdirSync(units, { recursive: true });
+    writeFileSync(join(units, "himmel-cgroup-warden.service"), "[Service]\n");
+    writeFileSync(join(b.dir, ".himmel", "state", "ui-token"), "t0k\n", { mode: 0o600 });
+    const asked = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("{}")) as unknown as typeof fetch);
+    try {
+      expect(await main({ env: { HOME: b.dir, HIMMEL_CGROUP_ROOT: b.o.cgroupRoot }, once: true })).toBe(0);
+      expect(asked).not.toHaveBeenCalled();
+    } finally { asked.mockRestore(); }
+  });
+
+  test("13824: the threads the warden reads itself carry their nodes and process ids", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "warden-t3-"));
+    try {
+      const h = writeHost(dir, baseWorld());
+      const got = await t3Owners({ script: join(import.meta.dir, "../fleet.sh"), env: h.env, platform: "linux" }, (title) => title);
+      expect(got.t3Tree!.nodes.map((n) => n.threadId).sort()).toEqual(["thr-a", "thr-b", CHIEF].sort());
+      const pids = Object.fromEntries(got.t3Threads!.map((t) => [t.threadId, t.pids]));
+      expect(pids).toEqual({ "thr-a": [200, 201, 500], "thr-b": [300, 301], [CHIEF]: [400, 401] });
+    } finally { closeT3Stores(); rmSync(dir, { recursive: true, force: true }); }
   });
 
   test("with no armed unit file the warden does nothing", async () => {

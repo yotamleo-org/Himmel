@@ -24,13 +24,13 @@ function splitNote(text: string): { fm: Map<string, string>; body: string } {
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (line.trimEnd() === "---") return { fm, body: lines.slice(i + 1).join("\n") };
-    const item = /^\s*-\s+(.*)$/.exec(line);
+    const item = /^\s*-\s+(.*)$/s.exec(line);
     if (item && listKey !== null) {
       const prev = fm.get(listKey) || "[]";
       fm.set(listKey, `${prev.slice(0, -1)}${prev === "[]" ? "" : ","}${unquote(item[1] as string)}]`);
       continue;
     }
-    const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+    const m = /^([A-Za-z0-9_]+):\s*(.*)$/s.exec(line);
     listKey = null;
     if (m) {
       const value = unquote(m[2] as string);

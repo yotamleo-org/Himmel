@@ -69,6 +69,9 @@ function buildEntry(item, ctx, diagnosticState) {
       const resolverPath = path.join(scriptsDir, 'lib', 'qmd-bin.sh');
       const himmelPath = ctx.repoRoot;
       const lunaPath = ctx.vaultPath || '';
+      if (item.id === 'qmd-binary' && ctx.profile === 'core') {
+        return { cmd: 'bash', args: ['-c', '. "$1" && { command -v bun >/dev/null || { . "$2/scripts/lib/bun-install.sh" && install_pinned_bun "$2"; }; } && qmd_install && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
+      }
       if (item.id === 'qmd-himmel-collection') {
         return { cmd: 'bash', args: ['-c', '. "$1" && has_qmd && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
       }

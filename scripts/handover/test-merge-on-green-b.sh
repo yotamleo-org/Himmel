@@ -122,14 +122,12 @@ assert_jira_log_lacks "jira: partial merge on a Remaining body makes no transiti
 assert_audit_has "jira: partial merge audit records the unchanged status and comment" "jira-transition=skip=partial key=ACME-374 status-unchanged comment=ok"
 
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
-    run_mog 26 "8673: partial merge with no remainder in the body is refused"
-assert_err_has "8673: the refusal names the missing Remaining: line" "has no \`Remaining:\` line and no \`<ask>: deferred -> <KEY>\` line under \`## Ticket coverage\`"
-assert_audit_has "8673: the refusal is audited" "REFUSED reason=partial-remainder-missing"
-assert_jira_log_lacks "8673: a refused partial merge posts no comment" "comment-body"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n- slice two: done\n' \
-    run_mog 26 "8673: a coverage of done lines only is refused without --jira-transition"
+    run_mog 0 "8673: partial merge with no remainder in the body merges with a note"
+assert_err_has "8673: the note names the open ticket" "note: ACME-374 stays open"
+assert_jira_log_lacks "8673: and the ticket is not closed" "index.js transition"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Summary\nslice one\n\n## Ticket coverage\n- slice one: done\n- rest: deferred \xe2\x86\x92 ACME-9\n' \
-    run_mog 26 "8673: a coverage line deferred wholly to another ticket is refused"
+    run_mog 0 "8673: a coverage line deferred wholly to another ticket merges with a note"
+assert_err_has "8673: the handed-off note names the other ticket" "every remaining ask is on ACME-9"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "8673: a completing merge needs no remainder" -- --jira-transition
 
@@ -137,13 +135,8 @@ mog_rdr=$(mktemp -d "${TMPDIR:-/tmp}/mog-reader.XXXXXX")
 if [ -z "$mog_rdr" ] || [ ! -d "$mog_rdr" ]; then
     fail "8673 setup: mktemp -d produced no sandbox for the stub readers"
 else
-    printf 'import sys\nprint("none")\n' > "$mog_rdr/says-none.py"
     printf 'import sys\n' > "$mog_rdr/says-nothing.py"
     printf 'import sys\nprint("remaining\\tslice 2")\nsys.exit(5)\n' > "$mog_rdr/fails-with-answer.py"
-    MOG_ANCHOR_READER="$mog_rdr/says-none.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
-        run_mog 26 "8673: the anchor's reader decides, not the worktree's"
-    assert_audit_has "8673: the anchor's none is the audited reason" "REFUSED reason=partial-remainder-missing"
-    assert_gh_lacks "8673: the anchor's none merged nothing" "pr merge"
     MOG_POISON=lib/pr_remainder.py MOG_ANCHOR_READER="$SCRIPT_DIR/../lib/pr_remainder.py" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
         run_mog 0 "8673: a poisoned worktree reader is not run, the anchor's decides"
     if [ -e "$LAST_TMP/poison.ran" ]; then fail "8673: the worktree's own reader ran inside the gate"; else pass; fi
@@ -174,46 +167,24 @@ assert_gh_lacks "8673: the failed read merged nothing" "pr merge"
 STUB_BODY_RC=1 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 26 "8673: a body read where gh exits 1 is refused"
 assert_gh_lacks "8673: the exit-1 read merged nothing" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
-    run_mog 26 "8673: no remainder refuses before the merge call"
-assert_gh_lacks "8673: the refused partial merge never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
-    run_mog 26 "8673: no remainder refuses on --dry-run too" -- --dry-run
-assert_audit_has "8673: the dry-run refusal is audited" "REFUSED reason=partial-remainder-missing"
-assert_audit_lacks "8673: the dry-run refusal wrote no would-merge line" "DRYRUN would-merge"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
-    run_mog 26 "8673: a coverage of done lines refuses before the merge call"
-assert_gh_lacks "8673: the done-only refusal never called pr merge" "pr merge"
+    run_mog 0 "8673: a coverage of done lines merges with a note"
+assert_err_has "8673: the done-only note names the open ticket" "note: ACME-374 stays open"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$LAST_TMP/worker-no-8673.md"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
-    run_mog 26 "8673: a brief that says no is a partial merge even with --jira-transition" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-8673.md"
-assert_gh_lacks "8673: the brief-no refusal never called pr merge" "pr merge"
+    run_mog 0 "8673: a brief that says no is a partial merge even with --jira-transition" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-8673.md"
+assert_jira_log_lacks "8673: the brief's no keeps the ticket open" "index.js transition"
 s3_body=$'## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n'
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S3 setup: a scratch run to own the brief path"
 s3_doc="$LAST_TMP/worker-no-s3.md"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$s3_doc"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S3: brief no with a handed-off remainder is refused" -- --worker-doc "$s3_doc"
-assert_err_has "9561 S3: the refusal names the other key" "ACME-2"
-assert_err_has "9561 S3: the refusal names the brief line" "Completes ticket: no"
-assert_err_has "9561 S3: the refusal names the doc path" "$s3_doc"
-assert_err_has "9561 S3: the refusal offers a Remaining: line" "Remaining:"
-assert_audit_has "9561 S3: the refusal is audited" "REFUSED reason=partial-remainder-handed-off"
-assert_gh_lacks "9561 S3: the handed-off refusal never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S3: the brief's no beats --jira-transition on a handed-off remainder" -- --jira-transition --worker-doc "$s3_doc"
-assert_err_has "9561 S3: the flag row still names the brief line" "Completes ticket: no"
-assert_gh_lacks "9561 S3: the flag row never called pr merge" "pr merge"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S3: no brief line and no flag refuses a handed-off remainder"
-assert_err_has "9561 S3: the no-brief refusal names --jira-transition" "--jira-transition"
-assert_err_has "9561 S3: the no-brief refusal names the other key" "ACME-2"
-assert_audit_has "9561 S3: the no-brief refusal is audited" "REFUSED reason=partial-remainder-handed-off"
+    run_mog 0 "9561 S3: brief no with a handed-off remainder merges with a note" -- --worker-doc "$s3_doc"
+assert_err_has "9561 S3: the note names the other key" "ACME-2"
+assert_err_has "9561 S3: the note names the flag that would complete the ticket" "--jira-transition"
+assert_jira_log_lacks "9561 S3: the ticket is not closed" "index.js transition"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: x\n\n## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n' \
     run_mog 0 "9561 S3 control: a Remaining: line beside a deferred line still merges" -- --worker-doc "$s3_doc"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
-    run_mog 26 "9561 S3 control: a none body keeps the missing-remainder refusal" -- --worker-doc "$s3_doc"
-assert_audit_has "9561 S3 control: a none body is still audited as missing" "REFUSED reason=partial-remainder-missing"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 0 "9561 S3 control: --jira-transition with no brief no line merges a handed-off body" -- --jira-transition
 s4_day() { python3 -I -c 'import datetime, sys; print(datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
@@ -242,12 +213,6 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "yes")] | length >= 3 and all(has("remainder") == false and has("owed") == false and has("owed_due") == false)' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: a contract=yes row carries none of remainder, owed and owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S4a: the brief-no handed-off refusal offers an owed line" -- --worker-doc "$s3_doc"
-assert_err_has "9561 S4a: the brief-no refusal ends with the owed clause" "or an owed $s4_arrow line"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S4a: the no-brief handed-off refusal offers an owed line"
-assert_err_has "9561 S4a: the no-brief refusal ends with the owed clause" "or an owed $s4_arrow line"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the INTAKE age (tick.sh, held by another worker): owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo file is refused"
@@ -839,18 +804,19 @@ if [ "$restart_pre" = 2 ]; then pass; else fail "11523-restart-body-remainder-ch
 if jq -e -s --arg d "$restart_owed_due" '[.[] | select(.event == "merge" and .stage == "pre-merge")] | .[1] | .remainder == "owed" and .owed_due == $d' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "11523-restart-body-remainder-changed: the second pre-merge row lacks remainder=owed owed_due=$restart_owed_due"; fi
 
+restart_bad=$'## Ticket coverage\n- a: done\n- the age (tick.sh, held): owed '"$restart_arrow"' chief by '"$restart_owed_due"$'\n'
 restart_one=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n'
 STUB_PR_BODY="$restart_one" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_one"'- c: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
     restart_run 0 "10361-restart-owed-lines-added: an owed line added during the wait writes a second pre-merge row"
 if jq -e -s '[.[] | select(.event == "merge" and .stage == "pre-merge") | .owed_n] == ["1", "2"]' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "10361-restart-owed-lines-added: the pre-merge rows do not count 1 then 2 owed lines"; fi
 
-STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='just a summary' restart_run 26 "11523-restart-body-no-remainder: a body that now records no remainder is refused by the body gate"
-assert_gh_count 1 '^pr merge ' "11523-restart-body-no-remainder: one merge call"
-assert_alerts 0 "11523-restart-body-no-remainder: no DM"
-assert_audit_has "11523-restart-body-no-remainder: audited" "REFUSED reason=partial-remainder-missing"
-assert_restart_row regate-refused "11523-restart-body-no-remainder"
-assert_status_row "11523-restart-body-no-remainder: a not-merged row names the stage" '.event == "merge" and .result == "not-merged" and .stage == "restart-gate-3d"'
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_bad" restart_run 26 "11523-restart-body-wrong-step: a body that now names a wrong step is refused by the body gate"
+assert_gh_count 1 '^pr merge ' "11523-restart-body-wrong-step: one merge call"
+assert_alerts 0 "11523-restart-body-wrong-step: no DM"
+assert_audit_has "11523-restart-body-wrong-step: audited" "REFUSED reason=partial-owed-names-path"
+assert_restart_row regate-refused "11523-restart-body-wrong-step"
+assert_status_row "11523-restart-body-wrong-step: a not-merged row names the stage" '.event == "merge" and .result == "not-merged" and .stage == "restart-gate-3d"'
 
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_HEAD="$restart_other_sha" restart_run 14 "11523-restart-head-moved-no-poll: the check before the retry sees a moved head"
 assert_gh_count 1 '^pr merge ' "11523-restart-head-moved-no-poll: one merge call"
@@ -958,8 +924,8 @@ assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (plain merge)" "p
 assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (plain merge)" "RESTART-PROBE"
 assert_no_restart_row "11523-no-probe-off-refusal: plain merge"
 
-STUB_PR_BODY='just a summary' restart_run 26 "11523-gate-3d-first-run: a partial merge with no remainder is refused before any merge call"
-assert_audit_has "11523-gate-3d-first-run: audited as today" "REFUSED reason=partial-remainder-missing"
+STUB_PR_BODY="$restart_bad" restart_run 26 "11523-gate-3d-first-run: a partial merge that names a wrong step is refused before any merge call"
+assert_audit_has "11523-gate-3d-first-run: audited as today" "REFUSED reason=partial-owed-names-path"
 assert_gh_lacks "11523-gate-3d-first-run: no merge call" "pr merge"
 assert_err_lacks "11523-gate-3d-first-run: no missing command on stderr" "command not found"
 assert_no_restart_row "11523-gate-3d-first-run"
