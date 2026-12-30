@@ -393,7 +393,8 @@ rows = (("r-ran", {"launchedFrom": {"threadId": "boss"}}, [("completed", "x")], 
         ("r-rolled-back", {}, [("rolled_back", "x")], None),
         ("r-interrupted", {}, [("interrupted", "x")], None),
         ("r-stopped-later", {}, [("completed", "x"), ("cancelled", "x")], None),
-        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None))
+        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None),
+        ("r-auto", {"settledAt": "x"}, [("completed", "x")], None))
 for tid, extra, runs, parent in rows:
     payload = {"settledOverride": None, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}, **extra}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)", (tid, "p", tid, "x", "x", None, None, json.dumps(payload)))
@@ -419,6 +420,8 @@ for want in 'r-ran|["boss",null,false,false,true,false,"waiting"]' 'r-queued|[nu
     [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
 done
 [ "$(one r-none | jq -c .threads)" = '[]' ] || all=0
+[ "$(one r-auto | jq -c '.threads[0] | [.closed, .settled]')" = '[true,false]' ] || all=0
+[ "$(one r-ran | jq -c '.threads[0].closed')" = 'false' ] || all=0
 [ ! -e "$T/sentinel-called" ] || all=0
 if [ "$all" = 1 ]; then ok "12592 launched by, parent and latest turn are shown"; else bad "12592 launched by, parent and latest turn are shown"; fi
 CENSUS_HOST=old T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/nodb" expect_rc "12592 a record from a missing database is refused" 4 bash "$LIST" --record r-ran

@@ -28,7 +28,8 @@ thread_state() {
     if [ -n "${CHIEF_TARGET_THREAD_LIST:-}" ]; then read -r -a reader <<< "$CHIEF_TARGET_THREAD_LIST"
     else reader=(bash "$ROOT/scripts/t3/thread-list.sh"); fi
     "${reader[@]}" --record "$1" 2>/dev/null </dev/null |
-        jq -r --arg t "$1" 'if (.threads | type) != "array" then "unreadable" else ((.threads | map(select(.threadId == $t)) | .[0].state) // "missing") end' 2>/dev/null
+        jq -r --arg t "$1" 'if (.threads | type) != "array" then "unreadable" else (.threads | map(select(.threadId == $t)) | .[0]) as $r
+            | if $r.closed == true then "settled" else ($r.state // "missing") end end' 2>/dev/null
 }
 
 chief_thread() {
@@ -319,6 +320,10 @@ run_locked() {
     if [ -f "$FILE" ]; then
         STATE="$(jq -ce 'select(.v == 1 and (.episodes | type) == "array")' "$FILE")" || die 1 "$FILE is unreadable; nothing written"
     fi
+    REPO="${RED_MAIN_REPO:-$(get '.repo // empty')}"
+    [ -n "$REPO" ] || REPO="$(cd "$ROOT" && gh repo view --json nameWithOwner --jq .nameWithOwner)"
+    [ -n "$REPO" ] || die 1 "cannot tell which repository this is"
+    upd --arg r "$REPO" '.repo = $r'
     case "$cmd" in
         event)
             reap; do_event "$1"; fill; flush_lines ;;
@@ -368,7 +373,5 @@ cmd="$1"; shift
 case "$cmd" in event|next|started|failed|line|sent|hand|close) ;; *) usage ;; esac
 [ "$cmd" != event ] || [ "$#" -eq 1 ] || usage
 command -v jq >/dev/null 2>&1 || die 1 "jq is required"
-REPO="${RED_MAIN_REPO:-$(cd "$ROOT" && gh repo view --json nameWithOwner --jq .nameWithOwner)}"
-[ -n "$REPO" ] || die 1 "cannot tell which repository this is"
 mkdir -p "$CP_DIR" || die 1 "cannot make $CP_DIR"
 with_lock "$FILE.lock" run_locked "$cmd" "$@"

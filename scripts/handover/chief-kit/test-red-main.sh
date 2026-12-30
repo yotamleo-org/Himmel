@@ -246,5 +246,15 @@ ack
 red next
 hasnt "a hand-over drops what waited for the old worker" "ORDER send w-1"
 
+fresh
+run 41 lint
+red event 41
+started e1 w-1
+threads "$(t chief-1 running),{\"threadId\":\"w-1\",\"state\":\"waiting\",\"closed\":true}"
+red next
+has "a worker T3 settled by itself is replaced" "ORDER delegate e1"
+RED_MAIN_REPO="" red line "no lookup"
+has "the repository is looked up once and kept" "ORDER chief chief-1"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"
