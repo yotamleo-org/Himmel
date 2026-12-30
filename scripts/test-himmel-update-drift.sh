@@ -77,8 +77,8 @@ case "$1" in
     fi
     if [ -f "$FIX/project" ]; then
       [ -n "$items" ] && items="$items,"
-      items="$items"'{"id":"wiring-pretooluse","desired":true,"actual":"absent","severity":"red","detail":"missing wiring"}'
-      items="$(printf '%s' "$items" | sed "s|\"id\":|\"project\":\"$(cat "$FIX/project")\",\"id\":|g")"
+      items="$items"'{"id":"wiring-pretooluse","desired":true,"actual":null,"severity":"red","detail":"missing wiring"}'
+      items=$(node -e 'console.log(JSON.parse(process.argv[1]).map(i => JSON.stringify({...i, project: process.argv[2]})).join(","))' "[$items]" "$(cat "$FIX/project")")
     fi
     gone=""
     if [ -f "$FIX/gone" ]; then gone=',"gone":["/x/old app"]'; fi
@@ -128,6 +128,13 @@ grep -qF 'remedy: ensure cannot fix credentials' <<< "$OUT" \
     && assert_pass "credential failures keep the manual remedy" || assert_fail "no credential remedy: $OUT"
 grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
     && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
+
+echo "a control character in a project path never selects another directory"
+reset_fix
+printf '%s\tother\n' "$TMP/my app" > "$FIX/project"
+run_update drift
+[ ! -s "$FIX/ensure.log" ] && grep -qF 'invalid project path' <<< "$OUT" \
+    && assert_pass "unsafe project row reported without ensure" || assert_fail "unsafe project handling: $OUT"
 
 echo "a recorded project that is gone is named"
 reset_fix

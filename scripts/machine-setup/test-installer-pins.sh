@@ -123,6 +123,42 @@ EOF
   check "tampered bytes removed from dest" test ! -e "$work/dest"
 fi
 
+echo "Bun bootstrap: exercise extraction, verification and reuse without a network"
+bun_fixture() (
+  cd "$work" || exit 1
+  export HOME="$work/bun-home" BUN_INSTALL="relative bun" PATH="$stubs:$PATH"
+  export PIN_TEST_SRC="$work/bun.zip" PIN_TEST_MARKER="$work/bun-fetched"
+  mkdir -p scripts/{lib,machine-setup} bun-linux-aarch64 || exit 1
+  cp "$repo_root/scripts/lib/prim.sh" scripts/lib/ || exit 1
+  cp "$pins" scripts/machine-setup/installer-pins.sh || exit 1
+  printf '1.5.0\n' > .bun-version
+  cat > bun-linux-aarch64/bun <<'BUN'
+#!/bin/sh
+[ "$1" = --version ] && echo fixture
+BUN
+  python3 -I -m zipfile -c bun.zip bun-linux-aarch64 || exit 1
+  digest=$( (sha256sum bun.zip 2>/dev/null || shasum -a 256 bun.zip) | cut -d' ' -f1) || exit 1
+  cat >> scripts/machine-setup/installer-pins.sh <<'PIN'
+bun_sha256() { [ "$1:$2" = 1.5.0:bun-linux-aarch64 ] && echo "$digest"; }
+PIN
+  cat > "$stubs/uname" <<'UNAME'
+#!/bin/sh
+case "$1" in -s) echo Linux ;; -m) echo aarch64 ;; esac
+UNAME
+  chmod +x "$stubs/uname" || exit 1
+  # shellcheck disable=SC1091
+  . "$repo_root/scripts/lib/bun-install.sh"
+  PIN_TEST_SRC="$work/tampered" install_pinned_bun "$work" && exit 1
+  [ -f "$PIN_TEST_MARKER" ] && [ ! -e "$BUN_INSTALL/bin/bun" ] && [ -z "$(ls -A "$BUN_INSTALL/bin")" ] || exit 1
+  install_pinned_bun "$work" || exit 1
+  [ "$(bun --version)" = fixture ] || exit 1
+  rm "$PIN_TEST_MARKER" || exit 1
+  install_pinned_bun "$work" && [ ! -e "$PIN_TEST_MARKER" ] || exit 1
+  cd "$HOME" || exit 1
+  [ "$(bun --version)" = fixture ] && [ "$("$HOME/.local/bin/bun" --version)" = fixture ]
+)
+check "Bun rejects tampering, installs once and remains callable after cd" bun_fixture
+
 echo "certifi: pinned past the emSign-compromised release"
 f=requirements-scrapling.txt
 p="$repo_root/marketplace/plugins/obsidian-triage/tools/$f"
