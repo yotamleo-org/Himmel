@@ -617,7 +617,9 @@ for t in bash git jq awk sed tr grep cat date dirname basename cp mv rm mkdir ls
     tp="$(command -v "$t" 2>/dev/null)"
     case "$tp" in /*) ln -sf "$tp" "$nt/$t" ;; esac
 done
+mv "$tmp/np/scripts/lib/shims/timeout" "$tmp/timeout-aside" || exit 1
 rc=0; out=$(nbrun PATH="$nt" 2>&1) || rc=$?
+mv "$tmp/timeout-aside" "$tmp/np/scripts/lib/shims/timeout" || exit 1
 check "11 branch form: no timeout binary refuses" "$rc" 5
 contains "11 branch form: the no-timeout refusal says why" "$out" "timeout"
 check "11 branch form: the no-timeout refusal changes nothing" "$(snap_state)" "$before_nb"
