@@ -234,8 +234,8 @@
 #      line in the worker's handover doc (<handover root>/*/*/<KEY>-N*.md, read through
 #      `jira comments <KEY> --json`), else FAIL naming the comment and the doc. A worker status
 #      comment, a release-ruling audit copy, a merge notice and a polish-noted comment need none. No
-#      ticket key or an unreadable comment list WARNs. No start record (launch log or T3 thread,
-#      none later than the first own commit): every comment needs its line, doc or PR body. `--only 7` too.
+#      ticket key or an unreadable comment list WARNs. No launch record: a comment after the last own commit FAILs,
+#      one after the first WARNs; a failed fetch or no own commit WARNs. The line may stand in the PR body. `--only 7` too.
 #
 # 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
 #      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
@@ -4477,145 +4477,55 @@ for c in comments:
     if cid not in seen:
         print("\t".join([cid, c["created"], str(c.get("author") or "unknown"), " ".join(body.split())[:80]]))
 print("checked\t%d" % total)'
-# shellcheck disable=SC2016  # js program text
-C21_T3_ROWS='const fs = require("fs");
-const mf = require(process.argv[1]);
-const rows = fs.readFileSync(process.argv[2], "utf8").split("\n").filter(l => l.includes("\"lineage\"")).map(l => JSON.parse(l));
-for (const [s, r] of Object.entries(mf.sourceState(rows, process.argv[3]))) if (r.kind_of === "model") console.log(s);'
-C21_T3_START='import os, sqlite3, sys, urllib.parse
-from datetime import datetime
-db = os.path.join(sys.argv[1], "statev2.sqlite")
-sources = sys.argv[2:]
-full = ("t3:", "thread:")
-try:
-    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True, timeout=5)
-    ask = "SELECT created_at FROM orchestration_v2_projection_threads WHERE "
-    starts = []
-    for s in sources:
-        if s.startswith(full):
-            tid = s[3:] if s.startswith("t3:") else s
-            rows = con.execute(ask + "thread_id = ?", (tid,)).fetchall()
-            if not rows:
-                print("T3 has no record of thread %s in %s" % (tid, db))
-                sys.exit(4)
-        else:
-            tail = "%3A" + s
-            rows = con.execute(ask + "substr(thread_id, -length(?)) = ?", (tail, tail)).fetchall()
-        starts += [(datetime.fromisoformat(r[0].replace("Z", "+00:00")), r[0]) for r in rows]
-    if starts:
-        print(min(starts)[1])
-except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
-    print("cannot read %s: %s" % (db, e))
-    sys.exit(4)'
-check_ticket_comments_t3() {
-    local key="$1" branch ledger ids="" root="" docs="" doc stem first launch="" start="" trc=0 cj out rc cid created who snippet src cache missing="" n_bad=0 n_checked=0 args=() srcs=() head="" why="no start record names this branch"
-    ledger="${CR_LEDGER:-}"
-    [ -n "$ledger" ] || ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl"  # swallow-ok: no git dir names no ledger file
-    if [ -e "$ledger" ]; then
-        if [ "$ONLY7" -eq 1 ]; then
-            branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName') || branch=""  # swallow-ok: an empty branch FAILs just below
-        else
-            branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch FAILs just below
-        fi
-        branch=${branch//$'\r'/}
-        if [ -z "$branch" ]; then
-            echo "[FAIL] 21. ticket comments of $key cannot be checked: the PR head branch is unreadable, so a T3 agent's start record cannot be looked up"
-            mark_fail
-            return 0
-        fi
-        if ! ids=$(node -e "$C21_T3_ROWS" "$lib/model-family.cjs" "$ledger" "$branch" 2>/dev/null); then
-            echo "[FAIL] 21. ticket comments of $key cannot be checked: the author rows in $ledger are unreadable, so the agent's start record cannot be found"
-            mark_fail
-            return 0
-        fi
+check_ticket_comments_commits() {
+    local key="$1" tip dates="" first last why="" cj rc=0 late="" mid="" cid created who snippet lines="" where n_fail=0 n_warn=0
+    shift
+    tip="${SHA:-}"
+    [ "$ONLY7" -eq 0 ] || tip="${cov_head:-}"
+    if [ -z "$tip" ]; then
+        why="the PR head is unreadable"
+    elif [ "$ONLY7" -eq 0 ]; then
+        pr_fetch || why="$pr_mb_err"
+    elif ! pr_fetch_git -q origin '+refs/heads/main:refs/remotes/origin/main'; then
+        why="cannot fetch origin/main: $pr_fetch_why"
+    elif ! git cat-file -e "$tip^{commit}" 2>/dev/null && ! pr_fetch_git -q origin "refs/pull/$PR/head"; then
+        why="cannot fetch PR head $tip: $pr_fetch_why"
     fi
-    while IFS= read -r src; do
-        [ -z "$src" ] || srcs+=("$src")
-    done <<EOF
-${ids//$'\r'/}
-EOF
-    root=$(. "$lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null) || root=""  # swallow-ok: no handover root leaves the PR body as the only report
-    if [ -n "$root" ]; then
-        docs=$(find "$root" -maxdepth 4 -type f -name "${key}-N*.md" -not -path '*/specs/*' 2>/dev/null | sort)  # gnu-ok: BSD find takes -maxdepth too
+    if [ -z "$why" ]; then
+        dates=$(TZ=UTC git log --no-merges --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%ad "refs/remotes/origin/main..$tip" 2>/dev/null) || why="the branch's own commits cannot be read"  # swallow-ok: why WARNs just below
+        [ -n "$why" ] || [ -n "$dates" ] || why="the branch has no commit of its own"
     fi
-    cache="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}"
-    while IFS= read -r doc; do
-        [ -n "$doc" ] || continue
-        args+=("$doc")
-        stem="${doc##*/}"; stem="${stem%.md}"
-        first=$(grep -ho 'launched=[0-9T:Z-]*' "$cache/launch-logs/$stem.log" 2>/dev/null | sed 's/^launched=//' | sort | head -n 1)  # swallow-ok: no log reads as no launch record
-        if [ -n "$first" ] && { [ -z "$launch" ] || [[ "$first" < "$launch" ]]; }; then launch="$first"; fi
-    done <<EOF
-$docs
-EOF
-    if [ "${#srcs[@]}" -gt 0 ]; then
-        start=$(python3 -I -c "$C21_T3_START" "${T3_USERDATA:-${HOME:-}/.t3/userdata}" "${srcs[@]}" 2>/dev/null) || trc=$?  # swallow-ok: a non-zero rc FAILs below
+    if [ -n "$why" ]; then
+        echo "[WARN] 21. ticket comments of $key not checked: $why"
+        return 0
     fi
-    if [ "$trc" -eq 0 ] && [ -z "$start" ] && [ -n "$launch" ]; then
-        return 1
-    fi
+    dates=$(sort <<<"$dates")
+    first=$(head -n 1 <<<"$dates")
+    last=$(tail -n 1 <<<"$dates")
     cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
-    rc=0
-    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" 1970-01-01T00:00:00Z <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    late=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$last" <(printf '%s' "${cov_body:-}") "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    mid=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$first" <(printf '%s' "${cov_body:-}") "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
         return 0
     fi
+    where="the PR body${1:+ or a worker doc}"
     while IFS=$'\t' read -r cid created who snippet; do
-        [ -z "$cid" ] || [ "$cid" = checked ] || missing="$missing $cid"
-    done <<EOF
-$out
-EOF
-    if [ -z "$missing" ]; then
-        echo "[PASS] 21. ticket comments of $key: no comment lacks its TICKET-SEEN line"
-        return 0
-    fi
-    if [ "$trc" -ne 0 ]; then
-        echo "[FAIL] 21. $key: comment(s)$missing have no TICKET-SEEN line and the T3 agent's start record cannot be read (${start:-python3 exit $trc}), so none can be ruled older than the agent"
-        echo "       read them (jira comments $key), act on them, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body or a worker doc"
-        mark_fail
-        return 0
-    fi
-    if [ -n "$launch" ] && [[ "${launch%Z}" < "${start%Z}" ]]; then start="$launch"; fi
-    if [ -n "$start" ]; then
-        head="${SHA:-}"
-        [ "$ONLY7" -eq 0 ] || head="${cov_head:-}"
-        first=""
-        [ -z "$head" ] || first=$(TZ=UTC git log --no-merges --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%ad "refs/remotes/origin/main..$head" 2>/dev/null | sort | head -n 1)  # swallow-ok: an empty result drops the start just below
-        if [ -z "$first" ]; then
-            why="the branch's own commits cannot be read, so the start found ($start) does not count"
-            start=""
-        elif [[ "${first%Z}" < "${start%Z}" ]]; then
-            why="the start found ($start) is later than the branch's oldest own commit ($first), so it does not count"
-            start=""
-        fi
-    fi
-    if [ -n "$start" ]; then
-        rc=0
-        out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$start" <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
-        if [ "$rc" -ne 0 ]; then
-            echo "[FAIL] 21. ticket comments of $key cannot be compared with the agent's start record ($start)"
-            mark_fail
-            return 0
-        fi
-    fi
-    while IFS=$'\t' read -r cid created who snippet; do
-        [ -n "$cid" ] || continue
-        if [ "$cid" = checked ]; then n_checked="$created"; continue; fi
-        n_bad=$((n_bad + 1))
-        if [ -n "$start" ]; then
-            echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the agent's start ($start), with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
+        [ -n "$cid" ] && [ "$cid" != checked ] || continue
+        if grep -q "^$cid"$'\t' <<<"$late"; then
+            n_fail=$((n_fail + 1))
+            lines="$lines 'TICKET-SEEN $cid'"
+            echo "[FAIL] 21. $key has comment $cid by $who at $created, written after the branch's last commit ($last), with no 'TICKET-SEEN $cid' line in $where: \"$snippet\""
         else
-            echo "[FAIL] 21. $key has comment $cid by $who at $created and $why, with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
+            n_warn=$((n_warn + 1))
+            echo "[WARN] 21. $key has comment $cid by $who at $created, written after the branch's first commit ($first), with no 'TICKET-SEEN $cid' line in $where: \"$snippet\""
         fi
-    done <<EOF
-$out
-EOF
-    if [ "$n_bad" -gt 0 ]; then
-        echo "       read it (jira comments $key), act on it, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body or a worker doc"
+    done <<<"$mid"
+    if [ "$n_fail" -gt 0 ]; then
+        echo "       read it (jira comments $key), act on it, then add to $where, one line each:$lines"
         mark_fail
-    else
-        echo "[PASS] 21. ticket comments of $key: $n_checked newer than the agent's start ($start), each has its TICKET-SEEN line"
+    elif [ "$n_warn" -eq 0 ]; then
+        echo "[PASS] 21. ticket comments of $key: none written after the branch's first commit ($first) lacks its TICKET-SEEN line"
     fi
 }
 check_ticket_comments() {
@@ -4639,15 +4549,10 @@ check_ticket_comments() {
         echo "[WARN] 21. ticket comments not checked: the PR title carries no [KEY], or its reader is unreadable"
         return 0
     fi
-    ! check_ticket_comments_t3 "$key" || return 0
     root=$(. "$lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null) || root=""  # swallow-ok: no handover root reads as no doc, just below
     docs=""
     if [ -n "$root" ]; then
         docs=$(find "$root" -maxdepth 4 -type f -name "${key}-N*.md" -not -path '*/specs/*' 2>/dev/null | sort)  # gnu-ok: BSD find takes -maxdepth too
-    fi
-    if [ -z "$docs" ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: no worker handover doc named $key-N*.md under ${root:-<no handover root>}"
-        return 0
     fi
     cache="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}"
     launched=""
@@ -4660,13 +4565,10 @@ check_ticket_comments() {
     done <<EOF
 $docs
 EOF
-    if [ -z "$launched" ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: no launch record (launched=) under $cache/launch-logs for ${args[0]##*/}"
-        return 0
-    fi
+    [ -n "$launched" ] || { check_ticket_comments_commits "$key" ${args[@]+"${args[@]}"}; return 0; }
     cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
     rc=0
-    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$launched" "${args[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$launched" <(printf '%s' "${cov_body:-}") "${args[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
         return 0
@@ -4675,7 +4577,7 @@ EOF
         [ -n "$cid" ] || continue
         if [ "$cid" = checked ]; then n_checked="$created"; continue; fi
         n_bad=$((n_bad + 1))
-        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the worker's launch ($launched), with no 'TICKET-SEEN $cid' line in ${args[0]}: \"$snippet\""
+        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the worker's launch ($launched), with no 'TICKET-SEEN $cid' line in ${args[0]} or the PR body: \"$snippet\""
     done <<EOF
 $out
 EOF

@@ -370,6 +370,12 @@ TS_NEW='[{"id":"10001","created":"2026-11-24T12:30:00.000+0100","author":"Yotam"
 TS_OLD='[{"id":"10002","created":"2026-11-24T10:30:00.000+0100","author":"Yotam","body":"older steer"}]'
 TS_MACHINE='[{"id":"10003","created":"2026-11-24T12:30:00.000+0100","author":"Yotam","body":"WORKER N100 (live)\nPRs: none"},{"id":"10004","created":"2026-11-24T12:31:00.000+0100","author":"Yotam","body":"[release-ruling R-1] RULING audit copy"}]'
 
+TS_LATE='[{"id":"10001","created":"2099-01-01T12:30:00.000+0100","author":"Yotam","body":"steer: widen the Writes"}]'
+T3_BASE=$(git -C "$REPO" rev-parse "$SHA^")
+own_commit() { GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git -C "$REPO" commit-tree "$SHA^{tree}" "${@:2}" -m "feat(x): [$KP-100] own" </dev/null; }
+OWN_FIRST=$(own_commit 2026-11-23T12:00:00Z -p "$T3_BASE")
+OWN_LAST=$(own_commit 2026-11-24T10:00:00Z -p "$OWN_FIRST")
+
 reset_stubs; ts_fixture
 ts_run "$TS_NEW"
 check "21: a comment newer than the launch with no TICKET-SEEN line: exit 1" "$rc" "1"
@@ -403,14 +409,14 @@ ts_run "$TS_MACHINE"
 check "21: a worker status comment and a release-ruling audit copy need no line: exit 0" "$rc" "0"
 
 reset_stubs; ts_fixture; rm -f "$TS_LOG"
-ts_run "$TS_NEW"
-check "21: no start record refuses a comment with no line: exit 1" "$rc" "1"
-contains "21: no start record is named" "$out" "no start record names this branch"
+ts_run "$TS_LATE"
+check "21: no launch record refuses a comment after the last commit: exit 1" "$rc" "1"
+contains "21: no launch record: the reason names the last commit" "$out" "written after the branch's last commit ("
 
 reset_stubs; ts_fixture; rm -f "$TS_DOC"
-ts_run "$TS_NEW"
-check "21: no worker doc and no other record refuses it too: exit 1" "$rc" "1"
-contains "21: no worker doc: the reason is the missing start record" "$out" "no start record names this branch"
+ts_run "$TS_LATE"
+check "21: no worker doc refuses it too: exit 1" "$rc" "1"
+contains "21: no worker doc: it gives the line for the PR body" "$out" "add to the PR body, one line each: 'TICKET-SEEN 10001'"
 
 reset_stubs; ts_fixture
 STUB_PR_TITLE="chore: a title with no key"
@@ -435,103 +441,57 @@ check "21: --only 7 with the TICKET-SEEN line: exit 0" "$rc" "0"
 contains "21: --only 7 with the TICKET-SEEN line ends COVERAGE-LINT PASS" "$out" "COVERAGE-LINT PASS"
 unset RUN_MODE
 
-T3_HOME="$tmp/t3-home"; T3_DATA="$tmp/t3-data"; T3_TID="thread:delegated-task:t3-agent"
-mkdir -p "$T3_HOME/.config/himmel" "$T3_DATA"
-printf "a%.0s" {1..64} > "$T3_HOME/.config/himmel/go-hmac.key"
-python3 -I -c 'import sqlite3, sys
-con = sqlite3.connect(sys.argv[1])
-con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, created_at TEXT)")
-con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (sys.argv[2], "2026-11-24T09:00:00.000Z"))
-con.commit()' "$T3_DATA/statev2.sqlite" "$T3_TID"
-git -C "$REPO" checkout -q -B "feat/$kp-100-thing" "$SHA"
-t3_src() {
-    HOME="$T3_HOME" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "$1" --actor launcher --worktree "$REPO" >/dev/null || exit 1
-}
-t3_fixture() { t3_src "t3:${1:-$T3_TID}"; }
-unset T3_DIR
-t3_run() {
+bare_run() {
     rc=0
     out="$(
-        export HANDOVER_DIR="${T3_DOCS:-$tmp/t3-no-docs}" T3_USERDATA="${T3_DIR:-$T3_DATA}" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1"
-        RUN_HOME="$T3_HOME" RUN_LAUNCH_CACHE="$TS_CACHE" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
+        export HANDOVER_DIR="$tmp/no-docs" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1" STUB_COMMENTS_FAIL="${TS_FAIL:-}"
+        RUN_LAUNCH_CACHE="$TS_CACHE" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
     )" || rc=$?
 }
+BARE_BETWEEN='[{"id":"10009","created":"2026-11-24T08:00:00.000+0000","author":"Yotam","body":"between the commits"}]'
+BARE_BEFORE='[{"id":"10006","created":"2026-11-23T08:00:00.000+0000","author":"Yotam","body":"before the work"}]'
 
-reset_stubs; t3_fixture; t3_run "$TS_NEW"
-check "21 t3: a comment newer than the thread's start with no TICKET-SEEN line: exit 1" "$rc" "1"
-contains "21 t3: the refusal names the comment" "$out" "[FAIL] 21. $KP-100 has comment 10001"
-reset_stubs; t3_fixture; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; t3_run "$TS_NEW"
-check "21 t3: the same comment confirmed in the PR body: exit 0" "$rc" "0"
-contains "21 t3: ...and check 21 passes" "$out" "[PASS] 21."
-reset_stubs; t3_fixture; t3_run '[{"id":"10006","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"before the agent"}]'
-check "21 t3: a comment older than the thread needs no line: exit 0" "$rc" "0"
-contains "21 t3: ...the pass names the start" "$out" "newer than the agent's start (2026-11-24T09:00:00.000Z)"
-reset_stubs; t3_fixture; T3_DIR="$tmp/no-t3" t3_run "$TS_NEW"
-check "21 t3: an unreadable start record with an unconfirmed comment: exit 1" "$rc" "1"
-contains "21 t3: ...refused with the reason" "$out" "start record cannot be read (cannot read $tmp/no-t3/statev2.sqlite"
-reset_stubs; t3_fixture "thread:gone"; t3_run "$TS_NEW"
-check "21 t3: a thread T3 does not know: exit 1" "$rc" "1"
-contains "21 t3: ...names the missing thread" "$out" "T3 has no record of thread thread:gone"
-reset_stubs; t3_fixture; RUN_MODE=only7 t3_run "$TS_NEW"
-check "21 t3: --only 7 refuses it too: exit 1" "$rc" "1"
-contains "21 t3: --only 7 prints the FAIL" "$out" "[FAIL] 21."
-reset_stubs; t3_fixture; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
-check "21 t3: --only 7 with an unreadable head branch: exit 1" "$rc" "1"
-contains "21 t3: ...check 21 refuses with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
-reset_stubs; t3_fixture; STUB_PR_BRANCH=""; t3_run "$TS_NEW"
-contains "21 t3: a full run with an unreadable head branch refuses check 21 too" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
-reset_stubs; rm -f "$LEDGER"; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
-notcontains "21 t3: with no ledger an unreadable head branch is not check 21's refusal" "$out" "head branch is unreadable"
-python3 -I -c 'import sqlite3, sys
-con = sqlite3.connect(sys.argv[1])
-con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:delegated-task:x%3Adelegate-task%3Ahelper-a", "2026-11-24T09:00:00.000Z"))
-con.commit()' "$T3_DATA/statev2.sqlite"
-reset_stubs; t3_src helper-a; t3_run "$TS_NEW"
-check "21 t3: a helper-name source with an unconfirmed comment: exit 1" "$rc" "1"
-contains "21 t3: ...its thread gives the start" "$out" "newer than the agent's start (2026-11-24T09:00:00.000Z)"
-reset_stubs; t3_src helper-a; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; t3_run "$TS_NEW"
-check "21 t3: a helper-name source with the line: exit 0" "$rc" "0"
-reset_stubs; t3_src commit-lines; t3_run "$TS_OLD"
-check "21 t3: a source that names no thread refuses even an old comment: exit 1" "$rc" "1"
-contains "21 t3: ...no start record" "$out" "no start record names this branch"
-reset_stubs; ts_fixture
-sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T08:00:00Z/' "$TS_LOG" > "$TS_LOG.tmp" && mv "$TS_LOG.tmp" "$TS_LOG"
-t3_fixture; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10007","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"between the two starts"}]'
-check "21 t3: a launch record older than the T3 thread counts: exit 1" "$rc" "1"
-contains "21 t3: ...the earlier start is named" "$out" "newer than the agent's start (2026-11-24T08:00:00Z)"
-reset_stubs; ts_fixture; t3_src helper-a; T3_DIR="$tmp/no-t3" T3_DOCS="$TS_ROOT" t3_run "$TS_NEW"
-check "21 t3: a helper-name source with an unreadable database does not fall back to the launch record: exit 1" "$rc" "1"
-contains "21 t3: ...refused with the reason" "$out" "start record cannot be read"
-python3 -I -c 'import sqlite3, sys
-con = sqlite3.connect(sys.argv[1])
-con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:half", "2026-11-24T09:00:00.500Z"))
-con.commit()' "$T3_DATA/statev2.sqlite"
-reset_stubs; ts_fixture
-sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T09:00:00Z/' "$TS_LOG" > "$TS_LOG.tmp" && mv "$TS_LOG.tmp" "$TS_LOG"
-t3_fixture "thread:half"; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10008","created":"2026-11-24T09:00:00.200+0000","author":"Yotam","body":"inside the second"}]'
-check "21 t3: a launch in the same second as the thread, but earlier, counts: exit 1" "$rc" "1"
-contains "21 t3: ...the launch is the start" "$out" "newer than the agent's start (2026-11-24T09:00:00Z)"
-T3_OLD=$(GIT_AUTHOR_DATE="2026-11-23T12:00:00Z" GIT_COMMITTER_DATE="2026-11-23T12:00:00Z" git -C "$REPO" commit-tree "$SHA^{tree}" -p "$SHA" -m "feat(x): [$KP-100] the first agent" </dev/null)
-T3_BETWEEN='[{"id":"10009","created":"2026-11-24T08:00:00.000+0000","author":"Yotam","body":"after the first commit, before the thread"}]'
-reset_stubs; t3_fixture; SHA="$T3_OLD" t3_run "$T3_BETWEEN"
-check "21 t3: a thread younger than the first commit is no start, the comment between is refused: exit 1" "$rc" "1"
-contains "21 t3: ...the reason names the late start" "$out" "is later than the branch's oldest own commit (2026-11-23T12:00:00Z)"
-reset_stubs; t3_fixture; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10009 read\n'; SHA="$T3_OLD" t3_run "$T3_BETWEEN"
-contains "21 t3: ...with its line check 21 passes" "$out" "[PASS] 21."
+reset_stubs; bare_run "$TS_LATE"
+check "21 bare: a comment after the last commit with no line: exit 1" "$rc" "1"
+contains "21 bare: ...named" "$out" "[FAIL] 21. $KP-100 has comment 10001"
+reset_stubs; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; bare_run "$TS_LATE"
+check "21 bare: the same comment confirmed in the PR body: exit 0" "$rc" "0"
+contains "21 bare: ...and check 21 passes" "$out" "[PASS] 21."
+reset_stubs; bare_run "$BARE_BEFORE"
+check "21 bare: a comment older than the first commit: exit 0" "$rc" "0"
+contains "21 bare: ...one PASS line" "$out" "[PASS] 21."
+notcontains "21 bare: ...and the comment is not named" "$out" "10006"
+reset_stubs; SHA="$OWN_LAST" RUN_MODE=only7 bare_run "$BARE_BETWEEN"
+check "21 bare: a comment between the first and last commit: exit 0" "$rc" "0"
+contains "21 bare: ...it is a WARN naming it" "$out" "[WARN] 21. $KP-100 has comment 10009"
+notcontains "21 bare: ...and no PASS line" "$out" "[PASS] 21."
 unset RUN_MODE
-reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
-check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"
-contains "21 t3: ...it is a WARN" "$out" "[WARN] 21. ticket comments of $KP-100 not checked"
+reset_stubs; RUN_MODE=only7 bare_run "$TS_LATE"
+check "21 bare: --only 7 refuses it too: exit 1" "$rc" "1"
+contains "21 bare: --only 7 prints the FAIL" "$out" "[FAIL] 21."
+unset RUN_MODE
+reset_stubs; SHA="$T3_BASE" RUN_MODE=only7 bare_run "$TS_LATE"
+contains "21 bare: a branch with no commit of its own is a WARN" "$out" "[WARN] 21. ticket comments of $KP-100 not checked: the branch has no commit of its own"
+unset RUN_MODE
+reset_stubs; TS_FAIL=1; STUB_COMMENTS_FAIL=1 bare_run "$TS_LATE"
+check "21 bare: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"
+contains "21 bare: ...it is a WARN" "$out" "[WARN] 21. ticket comments of $KP-100 not checked: the comment list is unreadable"
 unset TS_FAIL
-python3 -I -c 'import sqlite3, sys
-con = sqlite3.connect(sys.argv[1])
-con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:earlier", "2026-11-24T08:00:00.000Z"))
-con.commit()' "$T3_DATA/statev2.sqlite"
-reset_stubs; t3_fixture; t3_fixture "thread:earlier"; t3_run "$TS_NEW"
-contains "21 t3: several threads: the earliest start counts" "$out" "newer than the agent's start (2026-11-24T08:00:00.000Z)"
-reset_stubs; t3_fixture; printf '{"kind":"lineage",\n' >> "$LEDGER"; t3_run "$TS_NEW"
-check "21 t3: unreadable author rows: exit 1" "$rc" "1"
-contains "21 t3: ...refused with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the author rows"
+reset_stubs; mv "$tmp/repo-origin.git" "$tmp/repo-origin.gone"
+RUN_MODE=only7 bare_run "$TS_LATE"
+mv "$tmp/repo-origin.gone" "$tmp/repo-origin.git"
+contains "21 bare: a failed fetch of main is a WARN" "$out" "[WARN] 21. ticket comments of $KP-100 not checked: cannot fetch origin/main"
+unset RUN_MODE
+MAIN_NEXT=$(own_commit 2026-11-25T10:00:00Z -p "$T3_BASE")
+JOINED=$(own_commit 2026-11-25T11:00:00Z -p "$OWN_LAST" -p "$MAIN_NEXT")
+git -C "$REPO" push -q origin "$MAIN_NEXT:refs/heads/main"
+git -C "$REPO" update-ref refs/remotes/origin/main "$T3_BASE"
+reset_stubs; SHA="$JOINED" RUN_MODE=only7 bare_run "$TS_NEW"
+check "21 bare: merging main covers no comment, also with an old local main: exit 1" "$rc" "1"
+contains "21 bare: ...the last own commit stays the branch's" "$out" "written after the branch's last commit (2026-11-24T10:00:00Z)"
+unset RUN_MODE
+git -C "$REPO" push -q -f origin "$T3_BASE:refs/heads/main"
+git -C "$REPO" update-ref refs/remotes/origin/main "$T3_BASE"
 
 adopter_checks='{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build","integration_id":15368},{"context":"deploy-gate","integration_id":999}]}}'
 reset_stubs
