@@ -273,6 +273,7 @@ gate-edge	scripts/lib/go-gate.sh	node "$anchor/scripts/lib/verify-judge-route.mj
 gate-edge	scripts/lib/jira-cli-path.sh	"$cli"	scripts/jira/src/index.ts	variable or substitution in command position
 gate-edge	scripts/lib/jira-cli-path.sh	node "$cli"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/lib/load-dotenv.sh	"$_ld_resolver"	scripts/lib/himmel-secrets	variable or substitution in command position
+gate-edge	scripts/lib/load-dotenv.sh	. "$_ld_lib_dir/check-project.sh"	scripts/lib/check-project.sh	unresolved word
 gate-edge	scripts/lib/merge-block-alert.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/merge-block-alert.sh	"$node"	-	variable or substitution in command position
 gate-edge	scripts/lib/merge-block-alert.sh	$tmo	scripts/telegram/chief-route.ts	variable or substitution in command position
@@ -380,6 +381,7 @@ gate-edge	scripts/lib/chokepoint-seam-guard.sh	"$(_csg_bin readlink)"	-	variable
 gate-edge	scripts/lib/chokepoint-seam-guard.sh	"$(_csg_bin stat)"	-	variable or substitution in command position
 gate-edge	scripts/lib/chokepoint-seam-guard.sh	"$(_csg_bin uname)"	-	variable or substitution in command position
 gate-edge	scripts/lib/chokepoint-seam-guard.sh	${!seam}	-	indirect expansion
+gate-edge	scripts/lib/chokepoint-seam-guard.sh	. "$_csg_lib_dir/check-project.sh"	scripts/lib/check-project.sh	unresolved word
 gate-edge	scripts/lib/cr-first-release.sh	bash "$_CRF_APPEND"	scripts/handover/chief-kit/append-results.sh	unresolved word
 gate-edge	scripts/lib/cr-first-release.sh	bash "$_CRF_LEDGER_CLI"	scripts/cr/cr-trigger-ledger.sh	unresolved word
 gate-edge	scripts/lib/flock.sh	"$HIMMEL_FLOCK_BIN"	-	variable or substitution in command position
