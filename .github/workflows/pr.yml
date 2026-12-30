@@ -266,8 +266,13 @@ jobs:
           GUARD_CORPUS_TIER: fast
         run: |
           picked="$RUNNER_TEMP/picked" red=""
-          grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true
-          if grep -q '^marketplace/plugins/obsidian-triage/' "$RUNNER_TEMP/shell"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
+          awk -F '\t' '
+            FILENAME ~ /suite-reasons/ { if ($1 == "skip" && $3 !~ /off-Linux only/) never[$2] = $3; next }
+            FILENAME ~ /suite-tiers/ { if ($2 == "daily") never[$1] = $3; next }
+            $0 in never { print "not run here: " $0 " (" never[$0] ")" > "/dev/stderr"; next }
+            /\.sh$/
+          ' scripts/ci/suite-reasons.tsv scripts/ci/suite-tiers.tsv "$picked" > "$RUNNER_TEMP/shell"
+          if grep -q '^marketplace/plugins/obsidian-triage/' "$picked"; then bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh; fi
           if [ -s "$RUNNER_TEMP/shell" ]; then bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" . || red="$red shell"; fi
           while IFS= read -r t <&3; do
             echo "== $t"
@@ -289,8 +294,8 @@ jobs:
                   fi
                 ) || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
-              *.mjs | *.js) node --test "$t" || red="$red $t" ;;
-              *.ts | *.tsx) bun test "./$t" || red="$red $t" ;;
+              *.mjs | *.js | *.ts | *.tsx)
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"
