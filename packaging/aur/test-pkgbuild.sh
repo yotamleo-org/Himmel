@@ -250,7 +250,7 @@ if [ "$mode" = in-container ]; then
   inst tarball "node $w/tarball/scripts/himmelctl/bin.js"
   inst aur /usr/bin/himmelctl
   su builder -c "for s in clone tarball aur; do mkdir -p $w/target-\$s/.git/hooks; printf '#!/bin/sh\nexit 0\n' > $w/target-\$s/.git/hooks/commit-msg; chmod 755 $w/target-\$s/.git/hooks/commit-msg; done"
-  su builder -c "bash /src/scripts/release/converge-check.sh \
+  su builder -c "bash $w/clone/scripts/release/converge-check.sh \
     --a-home $w/home-clone --a-prefix $w/clone --a-target $w/target-clone \
     --b-home $w/home-tarball --b-prefix $w/tarball --b-target $w/target-tarball \
     --c-home $w/home-aur --c-prefix /opt/himmel --c-target $w/target-aur" >/tmp/converge.log 2>&1; crc=$?
