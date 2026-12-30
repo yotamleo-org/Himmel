@@ -1557,6 +1557,9 @@ classify_clause() {
                 case "${toks[$k]}" in *')'|*'`') k=$((k+1)); break ;; esac
                 k=$((k+1))
             done
+            case "$s" in
+                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh) [ "$k" -lt "$n" ] || found=0 ;;
+            esac
             if [ "$found" = 1 ]; then
                 _gf_deny_on_endpoint_override
                 _gf_deny_on_chdir_unresolved
@@ -1586,13 +1589,18 @@ classify_clause() {
                         classify_clause ${1+"$@"}
                         return
                         ;;
-                    [-+]*[oO])
+                    [-+]*[oO]|--rcfile|--init-file)
+                        k=$((j+1))
                         # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns
-                        case "${toks[$((j+1))]:-}" in
-                            *'$('*|*'`'*) j=$((j+1)) ;;
-                            *) j=$((j+2)) ;;
+                        case "${toks[$k]:-}" in
+                            *'$('*|*'`'*)
+                                classify_clause "${toks[@]:$k}"
+                                while [ "$k" -lt "$n" ]; do
+                                    case "${toks[$k]%[\"\']}" in *')'|*'`') break ;; esac
+                                    k=$((k+1))
+                                done ;;
                         esac
-                        continue ;;
+                        j=$((k+1)); continue ;;
                     [-+]*) j=$((j+1)); continue ;;
                     *)
                         classify_clause "${toks[@]:$j}"
