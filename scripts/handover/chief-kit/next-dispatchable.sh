@@ -3701,7 +3701,7 @@ def pool_budget_line():
             raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
         budget = json.loads(r.stdout)
         caps, blocked = budget['caps'], list(budget['blocked'])
-        if len(parked) >= caps['parked_pr']:
+        if caps['parked_pr'] is not None and len(parked) >= caps['parked_pr']:
             blocked.append('parked-over-cap' if budget['over_cap']['parked'] else 'parked-full')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         return '# pool-budget unknown: %s' % printable(e)
