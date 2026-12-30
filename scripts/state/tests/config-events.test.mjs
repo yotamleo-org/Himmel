@@ -808,6 +808,23 @@ test('CE38 a change whose record moved on in the meantime is not written, and th
   assert.equal(s.drifts().length, 0);
 });
 
+test('CE40 a change nobody was told about is still told when the same file then loses a key', () => {
+  const s = written(), down = path.join(s.root, 'sink-down');
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const before = s.alerts().length;
+  fs.writeFileSync(down, '');
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\nHANDOVER_DIR=/x\n');
+  s.ca('watch');
+  fs.rmSync(down);
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
+  for (let i = 0; i < 3; i++) ok(s.ca('watch'));
+  const told = s.alerts().slice(before);
+  assert.equal(told.filter((l) => /lost keys: HANDOVER_DIR/.test(l)).length, 1);
+  assert.equal(told.filter((l) => /changed: JIRA_EMAIL/.test(l)).length, 1);
+});
+
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\n');

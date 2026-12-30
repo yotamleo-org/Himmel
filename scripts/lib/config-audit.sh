@@ -789,6 +789,7 @@ const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was abou
   : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
   + keyNames(d);
 let lossTold = false, oldLosses = [], beside = null, unsure = false, stateless = false;
+const lossNames = new Map(), words = (l) => (l || "").split(" ").filter(Boolean);
 function recordDrift(live, snap) {
   const first = observed(snap, live);
   let r = stateDb("compare", { files: first });
@@ -809,7 +810,12 @@ function recordDrift(live, snap) {
   const fresh = r.open.filter((d) => d.id > told);
   if (!fresh.length) return true;
   const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? lossesOf(snap, live).map((p) => path.resolve(p.path)) : []);
-  const tell = fresh.filter((d) => !covered.has(d.path));
+  // the loss alert stands for a change when it names all of it; an earlier one that is still untold is told by itself
+  const inLoss = (d) => {
+    const n = lossNames.get(d.path);
+    return n ? ["added", "removed", "changed"].every((k) => words(d[k]).every((w) => words(n[k]).includes(w))) : d === fresh.filter((x) => x.path === d.path).at(-1);
+  };
+  const tell = fresh.filter((d) => !covered.has(d.path) || !inLoss(d));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
   if (lossTold) {
     const allCovered = [...covered].every((p) => fresh.some((d) => d.path === p));
@@ -844,6 +850,7 @@ function sayRenamed(all) {
 function besideLoss(p, was, is) {
   if (p.kind !== "lost keys" || !was.digests) return "";
   const d = diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))), to = p.renames.map((r) => r[1]);
+  lossNames.set(path.resolve(p.path), eventNames(p.file, d));
   return keyNames(eventNames(p.file, { ...d, keys_added: d.keys_added.filter((k) => !to.includes(k)), keys_removed: [] }));
 }
 function watch(readOnly, live = snapshot(), snap = loadWatch()) {
