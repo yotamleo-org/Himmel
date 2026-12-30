@@ -111,6 +111,11 @@ out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin" PRE_COMMIT=1 PRE_COMMIT
 [ "$rc" -eq 0 ] || fail "pre-push: a pre-commit-framework push to release/v1 was refused ($out)"
 ok "pre-push honours the PRE_COMMIT_* environment of the pre-commit framework"
 
+out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin" PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH='' bash "$run_sh" --stage pre-push --pack core < /dev/null 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "pre-push: a framework push that names no remote branch was allowed ($out)"
+case "$out" in *"without PRE_COMMIT_REMOTE_BRANCH"*) ;; *) fail "pre-push: the unknown branch was not named ($out)" ;; esac
+ok "pre-push refuses a framework run that names no remote branch"
+
 out="$(push_stdin feat/work trunk | HIMMEL_PROTECTED_BRANCHES=trunk run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
 [ "$rc" -ne 0 ] || fail "pre-push: configured protectedBranches=trunk not honoured"
 ok "pre-push honours configured protectedBranches"
@@ -222,19 +227,29 @@ chmod +x "$stub/git"
 out="$( cd "$r" && HOME="$fakehome" PATH="$stub:$sandbox" HIMMEL_PACK_PATH_EXTRA="" "$sandbox/bash" "$run_sh" --stage pre-commit --pack hygiene 2>&1 )"; rc=$?
 [ "$rc" -ne 0 ] || fail "hygiene: passed although git could not list the staged files ($out)"
 ok "hygiene refuses when git cannot list the staged files"
+stub="$tmp/git-size-fails"; mkdir -p "$stub"
+printf '#!/bin/sh\ncase " $* " in *" --batch-check="*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$stub/git"
+chmod +x "$stub/git"
+out="$( cd "$r" && HOME="$fakehome" PATH="$stub:$sandbox" HIMMEL_PACK_PATH_EXTRA="" "$sandbox/bash" "$run_sh" --stage pre-commit --pack hygiene 2>&1 )"; rc=$?
+[ "$rc" -ne 0 ] || fail "hygiene: passed although git could not size the staged files ($out)"
+case "$out" in *"could not size the staged files"*) ;; *) fail "hygiene: the size failure was not named ($out)" ;; esac
+ok "hygiene refuses when git cannot size the staged files"
 
 r="$(mkrepo tilde)"
 mkdir -p "$fakehome/myhooks"
 printf '[core]\n\thooksPath = ~/myhooks\n' >> "$r/.git/config"
 out="$(run_pack "$r" --stage pre-commit --pack core)"
 case "$out" in *"does not exist"*) fail "core: a ~ in core.hooksPath was read literally ($out)" ;; esac
+case "$out" in *"resolves outside this repository"*"/myhooks)"*) ;; *) fail "core: the expanded ~ path was not judged ($out)" ;; esac
 ok "core reads core.hooksPath the way git does"
 
 r="$(mkrepo spaced)"
 out="$(push_stdin topic main | run_pack "$r" --stage pre-push --pack "core shell")"; rc=$?
 [ "$rc" -ne 0 ] || fail "packs: a space-separated list turned every check off ($out)"
+case "$out" in *"protected branch 'main'"*) ;; *) fail "packs: 'core shell' ran no branch check ($out)" ;; esac
 out="$(run_pack "$r" --stage pre-commit --pack "  ")"; rc=$?
 [ "$rc" -ne 0 ] || fail "packs: a list that names no pack passed"
+case "$out" in *"no pack named"*) ;; *) fail "packs: the empty list was refused for another reason ($out)" ;; esac
 if [ "$have_gitleaks" -eq 1 ]; then
   printf 'aws = "%s"\n' "$(aws_key)" > "$r/creds.txt"
   git -C "$r" add creds.txt
@@ -288,10 +303,19 @@ if command -v shellcheck >/dev/null 2>&1; then
     stub="$tmp/git-fails$word"; mkdir -p "$stub"
     printf '#!/bin/sh\ncase " $* " in *" %s "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$word" "$(command -v git)" > "$stub/git"
     chmod +x "$stub/git"
-    out="$( cd "$r" && HOME="$fakehome" PATH="$stub:/usr/bin:/bin:/usr/sbin:/sbin" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
+    out="$( cd "$r" && HOME="$fakehome" PATH="$stub:/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$(command -v shellcheck)")" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
     [ "$rc" -ne 0 ] || fail "shell: passed although git $word failed ($out)"
+    case "$word" in show) want="cannot read the staged a.sh" ;; *) want="could not list the staged files" ;; esac
+    case "$out" in *"$want"*) ;; *) fail "shell: git $word failed but the refusal says something else ($out)" ;; esac
   done
   ok "shell pack refuses when git cannot list or read the staged scripts"
+
+  r="$(mkrepo shelllink)"
+  ln -s 'no such (target' "$r/link.sh"
+  git -C "$r" add link.sh
+  out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$(command -v shellcheck)")" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
+  [ "$rc" -eq 0 ] || fail "shell: a staged symlink named like a script was linted as one ($out)"
+  ok "shell pack leaves a staged symlink alone"
 fi
 
 if [ "$have_gitleaks" -eq 1 ]; then

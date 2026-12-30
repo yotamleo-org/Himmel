@@ -1246,7 +1246,7 @@ else
   bash "\$fp_gate" "\$@" < "\$reffile" || gate_rc=1
 fi
 pack="\$hook_dir/himmel-payload/packs/run.sh"
-[ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(CDPATH='' cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
 [ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
 if [ ! -f "\$pack" ]; then
   echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2
@@ -1282,7 +1282,7 @@ fi
 bash "\$gate" "\$@"
 gate_rc=\$?
 pack="\$hook_dir/himmel-payload/packs/run.sh"
-[ -f "\$pack" ] || pack="\$(cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
+[ -f "\$pack" ] || pack="\$(CDPATH='' cd "\$(git rev-parse --git-common-dir)" && pwd)/himmel-payload/packs/run.sh"
 [ -f "\$pack" ] || pack="\$root/scripts/precommit-packs/run.sh"
 if [ ! -f "\$pack" ]; then
   echo "himmel gate: packs/run.sh not found in \$hook_dir/himmel-payload, the git directory or \$root/scripts/precommit-packs — re-run adopt.sh against this repository" >&2

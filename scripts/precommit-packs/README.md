@@ -18,7 +18,7 @@ it with your hooks, so that other clones can run them.
 | `core` | pre-push | bash, git | refuse direct push, force-push and deletion on protected branches (less under pre-commit, see Git plumbing) |
 | `hygiene` | pre-commit | git | staged blobs over the size limit (object database sizes, no `stat`), whitespace |
 | `shell` | pre-commit | shellcheck | staged `.sh`/`.bash`; `--extended-analysis=false` only above 32 KiB or when configured |
-| `privacy` | pre-commit | python3 | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
+| `privacy` | pre-commit | bash, git, perl (merge commits) | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
 
 With native hooks, Himmel's `commit-msg` gate runs before the pack and asks for a ticket (`#N`,
 or a project key) by default, whatever `ticketRequired` says; the environment variable

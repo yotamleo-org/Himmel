@@ -236,13 +236,21 @@ hygiene_pre_commit() {
     fail "hygiene: git could not list the staged files"
     return
   fi
+  if ! git cat-file --batch-check='%(objectsize) %(rest)' < "$tmp" > "$tmp.sizes"; then
+    rm -f "$tmp" "$tmp.sizes"
+    fail "hygiene: git could not size the staged files"
+    return
+  fi
   while read -r sz path; do
-    [ -n "$sz" ] || continue
-    if [ "$sz" -gt "$limit" ] 2>/dev/null; then
+    case "$sz" in
+      '') continue ;;
+      *[!0-9]*) fail "hygiene: git could not size a staged file ($sz $path)"; continue ;;
+    esac
+    if [ "$sz" -gt "$limit" ]; then
       fail "large staged file: $path is $((sz / 1024)) KiB (limit ${HYGIENE_MAX_KIB} KiB)"
     fi
-  done < <(git cat-file --batch-check='%(objectsize) %(rest)' < "$tmp")
-  rm -f "$tmp"
+  done < "$tmp.sizes"
+  rm -f "$tmp" "$tmp.sizes"
   if ! out="$(git diff --cached --check 2>&1)"; then
     fail "whitespace problems in staged changes:"
     printf '%s\n' "$out" | head -n 20 >&2
@@ -265,7 +273,7 @@ shell_pre_commit() {
     return
   fi
   while IFS= read -r -d '' path; do
-    case "$(git ls-files -s -- ":(literal)$path")" in 160000*) continue ;; esac
+    case "$(git ls-files -s -- ":(literal)$path")" in 160000*|120000*) continue ;; esac
     if ! git show ":$path" > "$blob" 2>/dev/null; then
       say "shell pack: cannot read the staged $path"
       bad=1
@@ -295,7 +303,6 @@ privacy_pre_commit() {
     if [ -f "$cand" ]; then gate="$cand"; break; fi
   done
   if [ -z "$gate" ]; then fail "privacy pack: leak-classes.sh not found"; return; fi
-  command -v python3 >/dev/null 2>&1 || { fail "privacy pack needs python3"; return; }
   bash "$gate" --staged >&2 || fail "privacy pack: leak-class gate refused the staged changes"
 }
 
@@ -314,6 +321,8 @@ case "$STAGE" in
       if [ ! -t 0 ]; then core_pre_push; fi
       if [ "${PRE_COMMIT:-}" = 1 ] && [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
         core_pre_push <<< "$PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_TO_REF:-HEAD} $PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_FROM_REF:-0000000000000000000000000000000000000000}"
+      elif [ "${PRE_COMMIT:-}" = 1 ]; then
+        fail "pre-push: PRE_COMMIT=1 without PRE_COMMIT_REMOTE_BRANCH, so the pushed branch is unknown"
       fi
     fi
     ;;
