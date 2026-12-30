@@ -1108,7 +1108,8 @@ fi
 varsrc="$work/varsrc"
 : > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"
 grep_rc=0
-git grep -z -l -E "${src_lead}"'(source|\.)[[:space:]]+["'"'"']?\$' "$head_sha" -- ':(glob)**/*.sh' > "$work/varsrc.raw" || grep_rc=$?
+src_tail='(source|\.)[[:space:]]+["'"'"']?\$'
+git grep -z -l -E -e "$src_tail" --and -e "${src_lead}${src_tail}" "$head_sha" -- ':(glob)**/*.sh' > "$work/varsrc.raw" || grep_rc=$?
 if [ "$grep_rc" -gt 1 ]; then
     echo "impacted-suites: git grep failed (rc=$grep_rc) listing variable-sourcing files — cannot tell which suites are impacted" >&2
     exit 2
@@ -1389,7 +1390,7 @@ fi
 : > "$work/importers" || io_fail "creating the importer list"
 : > "$work/import-edges" || io_fail "creating the import index"
 grep_rc=0
-git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a -E '(^|[^A-Za-z0-9_])(import|from|require)([^A-Za-z0-9_]|$)' "$head_sha" -- \
+git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a -E -e 'import|from|require' --and -e '(^|[^A-Za-z0-9_])(import|from|require)([^A-Za-z0-9_]|$)' "$head_sha" -- \
     ':(glob)**/*.js' ':(glob)**/*.mjs' ':(glob)**/*.cjs' ':(glob)**/*.ts' ':(glob)**/*.py' > "$work/importers" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing importers"
 LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"

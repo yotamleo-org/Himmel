@@ -89,9 +89,16 @@ if [ -z "$cache" ]; then
     exit 0
 fi
 if [ "$role" = judge ] && [ "$is_t3_lane" -eq 1 ]; then
+    taken=" role=judge session=[^ ]* session_id=t3:.* route_id=$route_id( |\$)"
+    logs=()
     for log in "$cache"/launch-logs/*.log; do
-        [ -f "$log" ] || continue
-        first="$(grep -E " role=judge session=[^ ]* session_id=t3:.* route_id=$route_id( |\$)" "$log")"
+        [ ! -f "$log" ] || logs+=("$log")
+    done
+    if [ "${#logs[@]}" -gt 0 ] && [ -z "$(printf '%s\0' "${logs[@]}" | xargs -0 grep -l -E "$taken" -- 2>&1)" ]; then
+        logs=()
+    fi
+    for log in ${logs[@]+"${logs[@]}"}; do
+        first="$(grep -E "$taken" "$log")"
         found=$?
         [ "$found" -ne 1 ] || continue
         [ "$found" -eq 0 ] || { echo "launch-record: refused, $log cannot be read, so an earlier T3 judge record for route number $route_id cannot be ruled out; nothing written" >&2; exit 2; }
