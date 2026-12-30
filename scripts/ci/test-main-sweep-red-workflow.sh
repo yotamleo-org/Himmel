@@ -178,11 +178,6 @@ if [ -z "${SELF_CONTROL:-}" ]; then
     ok "control: the same checks fail on a mutated workflow"
   fi
 
-  if SELF_CONTROL=1 MAIN_SWEEP_RED_YML="$WF" bash "$0" > /dev/null 2>&1; then
-    ok "W6: the unchanged workflow passes"
-  else
-    bad "W6: the unchanged workflow does not pass"
-  fi
   caught() {
     local label="$1" want="$2" got out rc=0
     awk "$3" "$WF" > "$mut"

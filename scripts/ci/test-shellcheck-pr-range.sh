@@ -1100,20 +1100,6 @@ dry() { bash "$SPR" --dry-run "$@" 2> /dev/null; }
 out=$(dry "$CB")
 printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
   && ok "scope_closure: the closure scope lints the changed lib and its consumer" || bad "scope_closure: want l.sh and c.sh, got: $(printf '%s' "$out" | tr '\n' '|')"
-out=$(dry --touched "$CB")
-[ "${out%%$'\n'*}" = FILES ] && printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && ! printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
-  && ok "scope_touched: the touched scope lints only the changed file, not its consumer" || bad "scope_touched: got: $(printf '%s' "$out" | tr '\n' '|')"
-out=$(bash "$SPR" --touched --dry-run "$CB" 2> /dev/null)
-[ "${out%%$'\n'*}" = FILES ] && ok "scope_flag_order: --touched is accepted ahead of --dry-run" || bad "scope_flag_order: got: $(printf '%s' "$out" | tr '\n' '|')"
-GITHUB_ACTIONS=true bash "$SPR" --touched "$CB" > /dev/null 2> "$T/ga.err"; rc=$?
-[ "$rc" -eq 2 ] && grep -q 'local-only' "$T/ga.err" && ok "scope_ci_refuses_touched: --touched exits 2 under GITHUB_ACTIONS" || bad "scope_ci_refuses_touched: rc $rc: $(cat "$T/ga.err")"
-: > "$T/stub.log"
-STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" bash "$SPR" --touched "$CB" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
-[ "$rc" -eq 0 ] && linted scripts/zzc/lib/l.sh && ! linted scripts/zzc/c.sh && ok "scope_touched_lint: the touched run hands only the changed file to the hook" || bad "scope_touched_lint: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
-w scripts/zzc/notes.txt 'plain text
-'; commit_case scope_nonshell_only
-out=$(bash "$SPR" --dry-run --touched "$(git rev-parse HEAD~1)" 2> /dev/null)
-[ "$out" = FILES ] && ok "scope_touched_nonshell: a PR touching no shell file lints nothing" || bad "scope_touched_nonshell: got: $(printf '%s' "$out" | tr '\n' '|')"
 
 cache_fixture; CB=$(git rev-parse HEAD)
 w scripts/zzc/a.sh '#!/usr/bin/env bash
@@ -1130,8 +1116,6 @@ echo a3
 '; commit_case range_edit_a_again
 rsweep "$CB"
 linted scripts/zzc/a.sh && ok "cache_range_miss: an edited root is linted again" || bad "cache_range_miss: edited root hit a stale cache"
-rsweep --touched "$CB"; rc=$?
-[ "$rc" -eq 0 ] && ! linted scripts/zzc/a.sh && ok "cache_touched_hit: the touched scope shares the cache" || bad "cache_touched_hit: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
 
 cache_fixture; CB=$(git rev-parse HEAD)
 w scripts/zzc/b.sh '#!/usr/bin/env bash

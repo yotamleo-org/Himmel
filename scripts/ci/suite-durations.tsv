@@ -1543,10 +1543,8 @@ scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
 scripts/ci/test-budgets.sh	12
-scripts/ci/test-dev-contract.sh	46
 scripts/ci/test-docs-check-workflow.sh	41
 scripts/ci/test-ship-gate-Judge-and-settle.sh	65
-scripts/ci/test-verify-pr-evidence.sh	17
 scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55

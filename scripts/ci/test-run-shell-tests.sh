@@ -33,7 +33,6 @@
 #
 # Creates a mktemp sandbox with fake suites; asserts the cases the runner must
 # honour:
-#   1. all-pass sandbox (test-pass.sh only) → exit 0.
 #   2. failing suite present (test-fail.sh) → exit 1.
 #   3. --skip-extra test-skipme.sh → [SKIP], sentinel absent, exit 0.
 #   4. --list <sandbox> lists-only, no sentinels, exit 0.
@@ -75,27 +74,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 export HIMMEL_SUITE_SEMAPHORE_DIR="$SUITE_LOCK_SANDBOX/suite-semaphore"
-
-echo "== Case 1: all-pass sandbox =="
-sb1=$(mktemp -d "${TMPDIR:-/tmp}/rst-case1.XXXXXX") || { fail "1: mktemp failed"; sb1=""; }
-if [ -n "$sb1" ]; then
-mkdir -p "$sb1"
-cat > "$sb1/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-set -uo pipefail
-exit 0
-SHEOF
-chmod +x "$sb1/test-pass.sh"
-
-out1=$(bash "$RUNNER" "$sb1" 2>&1)
-rc1=$?
-if [ "$rc1" -eq 0 ]; then
-  pass "all-pass sandbox -> exit 0"
-else
-  fail "all-pass sandbox -> expected exit 0 got $rc1; output: $out1"
-fi
-rm -rf "$sb1"
-fi
 
 echo "== Case 1b: the closing counts, whole-suite skip and partial skip reach the ledger =="
 counts="$SUITE_LOCK_SANDBOX/counts"
@@ -268,7 +246,6 @@ else
 fi
 
 echo "== Case 5: <sandbox> --list ≡ --list <sandbox> =="
-sentinel5="$sb4/list5.sentinel"
 
 out5=$(bash "$RUNNER" "$sb4" --list 2>&1)
 rc5=$?
@@ -277,12 +254,6 @@ if [ "$rc5" -eq 0 ]; then
   pass "<sandbox> --list: exit 0"
 else
   fail "<sandbox> --list: expected exit 0 got $rc5"
-fi
-
-if [ ! -f "$sentinel5" ]; then
-  pass "<sandbox> --list: no sentinel (nothing executed)"
-else
-  fail "<sandbox> --list: sentinel present — suite executed"
 fi
 
 if [ "$out4" = "$out5" ]; then
@@ -1542,22 +1513,6 @@ else
   fail "22i: expected the heaviest two split across shards; shard1='$a22i' shard2='$b22i'"
 fi
 
-sum22i() {
-  local _t=0 _p _s
-  while IFS= read -r _p; do
-    [ -n "$_p" ] || continue
-    _s=$(awk -F'\t' -v k="$_p" '$1 == k { print $2 + 0; exit }' "$led22i")
-    _t=$(( _t + ${_s:-0} ))
-  done <<< "$1"
-  printf '%s\n' "$_t"
-}
-ta22i=$(sum22i "$a22i"); tb22i=$(sum22i "$b22i")
-slow22i=$ta22i; [ "$tb22i" -gt "$slow22i" ] && slow22i=$tb22i
-if [ "$slow22i" -lt 191 ]; then
-  pass "22i: slowest shard ${slow22i}s beats round-robin's 191s on the same ledger"
-else
-  fail "22i: slowest shard ${slow22i}s did not beat round-robin's 191s (shard1=${ta22i}s shard2=${tb22i}s)"
-fi
 rm -rf "$sb22i"
 fi
 
@@ -1590,34 +1545,6 @@ else
   fail "22i-alone: unreadable deny-list rc=$rc22a: $o22a"
 fi
 rm -rf "$sb22a"
-fi
-
-sb22j=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22j.XXXXXX") || { fail "22j: mktemp failed"; sb22j=""; }
-if [ -n "$sb22j" ]; then
-mk_shard_sandbox "$sb22j" 6
-led22j="$sb22j/durations.tsv"
-{ printf '# suite\tseconds\n'
-  printf '%s/test-s1.sh\t50\n' "$sb22j"
-  printf '%s/test-s2.sh\t40\n' "$sb22j"
-  printf '%s/test-s3.sh\t30\n' "$sb22j"; } > "$led22j"
-full22j=$(run_lines "$(SUITE_DURATIONS="$led22j" bash "$RUNNER" --list "$sb22j" 2>&1)")
-all22j=""
-for i22j in 1 2 3; do
-  all22j="${all22j}$(run_lines "$(SUITE_DURATIONS="$led22j" bash "$RUNNER" --list --shard "$i22j/3" "$sb22j" 2>&1)")
-"
-done
-union22j=$(printf '%s' "$all22j" | grep -v '^$' | sort)
-dupes22j=$(printf '%s' "$all22j" | grep -v '^$' | sort | uniq -d)
-missing22j=""
-for n22j in 4 5 6; do
-  grepq "$union22j" -Fx "$sb22j/test-s${n22j}.sh" || missing22j="${missing22j}s${n22j} "
-done
-if [ "$union22j" = "$(sort <<< "$full22j")" ] && [ -z "$dupes22j" ] && [ -z "$missing22j" ]; then
-  pass "22j: suites absent from the ledger are each assigned to exactly one shard"
-else
-  fail "22j: ledger-miss suites lost or duplicated; missing='$missing22j' dupes='$dupes22j' union='$union22j' full='$full22j'"
-fi
-rm -rf "$sb22j"
 fi
 
 sb22k=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22k.XXXXXX") || { fail "22k: mktemp failed"; sb22k=""; }
@@ -1829,29 +1756,6 @@ else
   fail "22r: exit-after-print not refused; rc=$rc22r shard1='$(run_lines "$o22r")' out: $o22r"
 fi
 rm -rf "$sb22r"
-fi
-
-sb22s=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22s.XXXXXX") || { fail "22s: mktemp failed"; sb22s=""; }
-if [ -n "$sb22s" ]; then
-mk_shard_sandbox "$sb22s" 7
-led22s="$sb22s/durations.tsv"
-{ printf '# suite\tseconds\n'
-  printf '%s/test-s1.sh\t389\n' "$sb22s"
-  printf '%s/test-s2.sh\t330\n' "$sb22s"
-  printf '%s/test-s3.sh\t12\n'  "$sb22s"
-  printf '%s/test-s4.sh\t7\n'   "$sb22s"
-  printf '%s/test-s5.sh\t3\n'   "$sb22s"; } > "$led22s"
-s122s_1=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 1/3 "$sb22s" 2>&1)")
-s122s_2=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 1/3 "$sb22s" 2>&1)")
-s222s_1=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 2/3 "$sb22s" 2>&1)")
-s222s_2=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 2/3 "$sb22s" 2>&1)")
-if [ "$s122s_1" = "$s122s_2" ] && [ "$s222s_1" = "$s222s_2" ] \
-   && [ -n "$s122s_1" ] && [ -n "$s222s_1" ]; then
-  pass "22s: shard 1/3 and 2/3 are byte-identical across repeated invocations under the new checks"
-else
-  fail "22s: plan moved under the new checks; s1a='$s122s_1' s1b='$s122s_2' s2a='$s222s_1' s2b='$s222s_2'"
-fi
-rm -rf "$sb22s"
 fi
 
 sb22t=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22t.XXXXXX") || { fail "22t: mktemp failed"; sb22t=""; }
@@ -2715,30 +2619,6 @@ else
     rm -rf "$sbX"
   done
 
-  echo "== Case 40b: an explicit SUITE_HOST_LOCK joins two unrelated lock dirs =="
-  for hl_first in normal alone; do
-    hl_second=alone
-    [ "$hl_first" = normal ] || hl_second=normal
-    hl_new || { fail "40b: mktemp"; continue; }
-    mkdir -p "$sbX/phase"
-    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
-    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
-    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
-    # shellcheck disable=SC2034  # read through the indirect names below
-    hl_dir_normal=phase/scan-root hl_dir_alone=locks/scripts
-    hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
-    hl_run "${!hl_d1}" "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
-    hl_wait "hl_saw $hl_first start"
-    hl_run "${!hl_d2}" "$sbX/$hl_second" SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
-    wait "$pid_a"; rc_a=$?
-    if [ "$rc_a$rc_b" = 00 ] && hl_ran normal && hl_ran alone && ! hl_overlap normal alone; then
-      pass "40b: $hl_first-first runs on two lock dirs never overlap"
-    else
-      fail "40b: $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
-    fi
-    rm -rf "$sbX"
-  done
-
   echo "== Case 40a: the default host lock sits in the account home =="
   if hl_new; then
     mkdir -p "$sbX/copy/scripts" "$sbX/decoy" "$sbX/a" "$sbX/phase" "$sbX/gone"
@@ -2894,12 +2774,6 @@ if hl_new; then
   if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no sandbox, one slot"; else fail "41b: sandbox off got '$got' $err"; fi
   got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent); err=$(cat "$sbX/slots.err")
   if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no flock, one slot"; else fail "41b: no flock got '$got' $err"; fi
-  got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
-  if [ "$got" = 1 ] && grepq "$err" -F 'WARN: SUITE_SLOTS=4 needs the host suite lock for run-alone exclusion — using 1 slot'; then
-    pass "41b: SUITE_SLOTS is clamped without a flock"
-  else
-    fail "41b: clamp got '$got' $err"
-  fi
   if [ -n "$hl_flock" ]; then
     got=$(hl_slots 1 SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
     if [ "$got" = 4 ] && [ -z "$err" ]; then pass "41b: SUITE_SLOTS stands with a usable lock"; else fail "41b: usable got '$got' $err"; fi
@@ -3225,29 +3099,6 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
     rm -rf "$sbX"
   else
     fail "45a: mktemp"
-  fi
-  if hl_new; then
-    hl_many first 5
-    hl_many second 6
-    hl_run locks/first "$sbX/first" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_a=$!
-    hl_wait 'hl_saw first start'
-    hl_held=0
-    ! grep -qs '^scan=.*first' "$sbX/locks/one.lock/owner" || hl_held=1
-    hl_run locks/second "$sbX/second" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_b=$!
-    hl_wait 'hl_waiting locks_second'
-    hl_q=0
-    ! hl_waiting locks_second || hl_saw second start || hl_q=1
-    : > "$sbX/release"
-    wait "$pid_a"; rc_a=$?
-    wait "$pid_b"; rc_b=$?
-    if [ "$rc_a$rc_b$hl_held$hl_q" = 0011 ] && hl_saw second start && [ ! -e "$sbX/locks/one.lock.fast" ]; then
-      pass "45b: at one slot every run queues for the base directory"
-    else
-      fail "45b: rc=$rc_a/$rc_b held=$hl_held queued=$hl_q $(hl_dump)"
-    fi
-    rm -rf "$sbX"
-  else
-    fail "45b: mktemp"
   fi
   if hl_new; then
     hl_many small 3

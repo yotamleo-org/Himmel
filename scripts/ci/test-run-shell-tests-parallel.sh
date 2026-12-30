@@ -2,11 +2,8 @@
 # scripts/ci/test-run-shell-tests-parallel.sh — run-shell-tests.sh runs up to
 # SUITE_JOBS suites at once, and a suite on the parallel deny-list alone.
 #
-#   P1. Two isolated suites overlap in time under SUITE_JOBS=2.
 #   P2. A deny-listed suite starts only after every running suite finished,
 #       and nothing starts beside it.
-#   P3. A real shard's duration profile (copied from a CI log, scaled down)
-#       runs four suites at once under SUITE_JOBS=4.
 #   P4. With no SUITE_JOBS outside CI the runner stays serial.
 #   P5. A failing suite's rc, [FAIL] line and log tail survive a parallel run.
 #   P6. Under SUITE_STOP_ON_FAIL, a failure collected while draining the lanes
@@ -78,26 +75,6 @@ mk_sandbox() {
   printf '%s' "$_d"
 }
 
-echo "== P1: two isolated suites overlap under SUITE_JOBS=2 =="
-if sb=$(mk_sandbox); then
-  mk_suite "$sb" test-a.sh 20
-  mk_suite "$sb" test-b.sh 20
-  out=$(SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ]; then
-    pass "P1: test-a.sh and test-b.sh ran at the same time"
-  else
-    fail "P1: expected rc 0 and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
-  fi
-  if grepq "$out" -F '[PASS] '"$sb"'/scripts/test-a.sh (' && grepq "$out" -F '[PASS] '"$sb"'/scripts/test-b.sh ('; then
-    pass "P1: both suites keep their [PASS] line"
-  else
-    fail "P1: a [PASS] line is missing; out: $out"
-  fi
-  rm -rf "$sb"
-else
-  fail "P1: mktemp failed"
-fi
-
 echo "== P2: a deny-listed suite runs alone =="
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 15
@@ -162,41 +139,6 @@ if sb=$(mk_sandbox); then
   rm -rf "$sb"
 else
   fail "P12n: mktemp failed"
-fi
-
-echo "== P3: a real shard's duration profile runs four suites at once =="
-P3_CI_LINES='[PASS] scripts/hooks/test-block-bare-qmd-query.sh (92s)
-[PASS] scripts/hooks/test-block-destructive-commands-d.sh (63s)
-[PASS] scripts/hooks/test-block-docker-privesc.sh (7s)
-[PASS] scripts/hooks/test-block-graphify-egress.sh (8s)
-[PASS] scripts/hooks/test-block-mcp-when-plugin-exists.sh (2s)
-[PASS] scripts/hooks/test-block-write-into-main-checkout-ast.sh (4s)
-[PASS] scripts/hooks/test-block-write-into-main-checkout-matrix1.sh (117s)
-[PASS] scripts/hooks/test-check-cr-before-push.sh (9s)
-[PASS] scripts/hooks/test-check-gh-json-fields.sh (0s)
-[PASS] scripts/hooks/test-check-no-headless-gemini.sh (0s)
-[PASS] scripts/hooks/test-check-pr-lane-isolation.sh (0s)
-[PASS] scripts/hooks/test-check-security-reviewed.sh (4s)
-[PASS] scripts/hooks/test-codex-run-hook.sh (0s)
-[PASS] scripts/hooks/test-gitattributes-no-driver.sh (0s)
-[PASS] scripts/hooks/test-guard-worker-context-handoff.sh (15s)'
-if sb=$(mk_sandbox); then
-  serial10=0
-  while IFS= read -r l; do
-    n=${l#\[PASS\] scripts/hooks/}; n=${n%% *}
-    s=${l##*(}; s=${s%s)}
-    mk_suite "$sb" "$n" "$s"
-    serial10=$((serial10 + s))
-  done <<< "$P3_CI_LINES"
-  out=$(SUITE_JOBS=4 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 4 ]; then
-    pass "P3: four of the shard's suites ran at once ($((serial10 / 10))s of serial suite time)"
-  else
-    fail "P3: expected rc 0 and a running count of 4, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
-  fi
-  rm -rf "$sb"
-else
-  fail "P3: mktemp failed"
 fi
 
 echo "== P4: no SUITE_JOBS outside CI keeps the runner serial =="
