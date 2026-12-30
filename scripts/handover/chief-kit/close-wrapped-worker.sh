@@ -167,6 +167,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lib/git-clean.sh"
 # shellcheck source=session-pid.sh
 . "$HERE/session-pid.sh"
+# shellcheck source=../../lib/detach-drain.sh
+. "$HERE/../../lib/detach-drain.sh"
 JQ_W='def W: .workers;'
 KILL="${KILL_BIN:-kill}"
 WRAP_SUBTREE_CHECK="${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}"
@@ -1044,10 +1046,7 @@ if [ "$CHIEF_MODE" -eq 1 ]; then
     exit 0
 fi
 
-proc_start=""
-if [ -r "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/stat" ]; then
-    proc_start=$(proc_start_time "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/stat")
-fi
+proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}") || proc_start="" # swallow-ok: a pid with no readable start records an empty proc_start, as before
 
 if ! "$KILL" -TERM "$matched"; then
     echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2
@@ -1086,11 +1085,7 @@ queue_record() {
     return 1
 }
 
-start_sweep() {
-    # shellcheck disable=SC2016  # the child shell expands $$ and $0 itself
-    setsid -f bash -c 'cd / || exit 1; for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in ""|*[!0-9]*) continue ;; esac; [ "$fd" -le 2 ] || eval "exec $fd>&-"; done; exec bash "$0" --drain' \
-        "$CLOSE_SWEEP" < /dev/null >> "$CLOSE_SWEEP_STATE/sweep.log" 2>&1
-}
+start_sweep() { detach_drain "$CLOSE_SWEEP" "$CLOSE_SWEEP_STATE/sweep.log"; }
 
 if queue_record; then
     start_sweep || echo "close-wrapped-worker: WARN cannot start the close sweep - the record waits in $CLOSE_SWEEP_STATE/pending/ for the next drain" >&2

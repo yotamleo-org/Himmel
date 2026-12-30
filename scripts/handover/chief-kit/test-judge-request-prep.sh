@@ -20,7 +20,34 @@ export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
 unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
-H1=1111111111111111111111111111111111111111
+PREP_REAL_GIT="$(command -v git)"
+export PREP_REAL_GIT
+cat > "$WORK/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${3:-}" = cat-file ]; then
+    case "${5:-}" in *:scripts/cr/real-use.py) exit 1 ;; esac
+fi
+if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
+    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
+fi
+exec "$PREP_REAL_GIT" "$@"
+SH
+chmod +x "$WORK/bin/git"
+
+PREP_REAL_BASH="$(command -v bash)"
+export PREP_REAL_BASH
+cat > "$WORK/bin/bash" <<'SH'
+#!/bin/sh
+case "${1:-}" in
+    */ready-check.sh) cat "$GH_FIXTURE_DIR/ready-$3.txt" 2>/dev/null || echo "READY-CHECK PASS"
+                      grep -q '^\[FAIL\]' "$GH_FIXTURE_DIR/ready-$3.txt" && exit 1
+                      exit 0 ;;
+esac
+exec "$PREP_REAL_BASH" "$@"
+SH
+chmod +x "$WORK/bin/bash"
+
+H1="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>/dev/null || git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 H2=2222222222222222222222222222222222222222
 KP=HIMMEL
 CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
@@ -100,16 +127,6 @@ brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
-PREP_REAL_GIT="$(command -v git)"
-export PREP_REAL_GIT
-cat > "$WORK/bin/git" <<'SH'
-#!/usr/bin/env bash
-if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
-    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
-fi
-exec "$PREP_REAL_GIT" "$@"
-SH
-chmod +x "$WORK/bin/git"
 judge_route() {
     sed -n 's/^agent-input: //p' "$WORK/stdout" | jq -r '[.model,.effort] | @tsv'
     sed -n '/^class: /p' "$WORK/stdout"
@@ -276,6 +293,37 @@ if [ -n "$himmel_branch" ] && [ -n "$himmel_parent" ]; then
 else
     printf 'SKIP: 13148 unpushed: the checkout is on a detached head or a root commit\n'
 fi
+
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] open gaps"}\n' "$H1" "$KP" > "$WORK/pr-6530.json"
+printf '[FAIL] 2. statusCheckRollup: not-green — lint=COMPLETED/FAILURE, unit=IN_PROGRESS/\n[FAIL] 7. PR body has no Ticket coverage section\n[FAIL] 4. CR ledger: no row\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 two gaps: refused" "$rc" 1
+has "14375 two gaps: names the red check" "$se" "[FAIL] 2. statusCheckRollup"
+has "14375 two gaps: names the paperwork gap in the same pass" "$se" "[FAIL] 7."
+lacks "14375 two gaps: a judgment item is not listed as a gap" "$se" "[FAIL] 4."
+eq "14375 two gaps: no judge input on stdout" "$so" ""
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] open gaps","statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""},{"state":"PENDING"}]}\n' "$H1" "$KP" > "$WORK/pr-6530.json"
+printf '[FAIL] 1. head=%s (want %s), mergeStateStatus=UNSTABLE (want CLEAN)\n[FAIL] 2. statusCheckRollup: not-green — CI: build (OS=LINUX, arch)=QUEUED/, unit=IN_PROGRESS/null, review=PENDING\n[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: s.sh (no settled CI run (latest shell-unit (ubuntu-latest): IN_PROGRESS/ 7))\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 only running checks: the judge is prepared" "$rc" 0
+has "14375 only running checks: and they are printed" "$se" "open while CI runs, not blocking: 2."
+printf '[FAIL] 20. conflicts resolved: 1 file has no line; add to the PR body:\n       - the-line-to-paste\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+has "14375 a gap: keeps the line that closes it" "$se" "the-line-to-paste"
+printf '[FAIL] 7. half a run\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+has "14375 no result line: refused" "$se" "ended without a result"
+printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=%s (want %s), mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 only a judgment item open: the judge is prepared" "$rc" 0
+has "14375 only a judgment item open: and it is printed" "$se" "open for the judgment, not blocking: 4."
+printf '[FAIL] 1. head=moved (want %s), mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' "$H1" > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 a head that moved under a blocked pull request: refused" "$rc" 1
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] open gaps","statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"},{"status":"IN_PROGRESS","conclusion":""}]}\n' "$H1" "$KP" > "$WORK/pr-6530.json"
+printf '[FAIL] 2. statusCheckRollup: not-green — unit=IN_PROGRESS/null\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 a check that failed since the ready check ran: refused" "$rc" 1
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

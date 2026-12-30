@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the named bash 3.2 traps (case patterns without a leading paren inside a substitution, a heredoc inside one, unguarded empty-array expansions) are gone from the six suites and tier-replay.sh
+# evidence: the named bash 3.2 traps (case patterns without a leading paren inside a substitution, a heredoc inside one, unguarded empty-array expansions) are gone from the five suites and tier-replay.sh
 # not-shown: any run under bash 3.2; this Linux sandbox only reads the source shapes, the Mac mini BEFORE and AFTER logs are the run proof
 # not-shown: the changed suites' own assertions, which the unit suites cover
 # shellcheck disable=SC2016
@@ -28,8 +28,6 @@ site "$sub/worker" "case in substitution (worker-state)" \
     "(in |;; )(''|\*swept\*|\*'<doc>'\*|\*) *\)" "in ('') echo none"
 site "$sub/models" "case in substitution (supported-models)" \
     '(in |;; |^[[:space:]]*)(\*\.\*|\*|\[0-9\]\*|claude-\*\|gpt-\*|gemini-\*)\)' '(claude-*|gpt-*)'
-site scripts/hooks/test-guard-worker-context-handoff.sh "heredoc in substitution (context-handoff)" \
-    '^GOLDEN="\$\(sed .*<<' "read -r -d '' GOLDEN_RAW <<'GOLD'"
 site scripts/ci/tier-replay.sh "empty array (tier-replay)" \
     '^  for pid in "\$\{pids\[@\]\}"' '${pids[@]+"${pids[@]}"}'
 site scripts/handover/chief-kit/test-worker-token.sh "empty array (worker-token)" \
@@ -41,5 +39,5 @@ if [ "$bad" -eq 0 ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails: $bad of 7 sites did not verify as free of the bash 3.2 trap shape"
+echo "EVIDENCE-CLAIM fails: $bad of 6 sites did not verify as free of the bash 3.2 trap shape"
 exit 1

@@ -406,6 +406,11 @@ contains "dependabot: row 7 takes a generated Ticket coverage" "$out" "[PASS] 7.
 contains "dependabot: READY-CHECK PASS" "$out" "READY-CHECK PASS"
 notcontains "dependabot: no FAIL row" "$out" "[FAIL]"
 
+dep_fixture
+rc=0; out="$(RUN_MODE=only7 run)" || rc=$?
+check "dependabot: --only 7 on a dependency-only PR exits 0" "$rc" "0"
+contains "dependabot: --only 7 takes a generated Ticket coverage" "$out" "[PASS] 7. ticket coverage: generated"
+
 dep_fixture; seed_dependabot_go "$DEP_BRANCH" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 rc=0; out="$(run)" || rc=$?
 contains "dependabot: a dependabot-go row for another head fails row 4" "$out" "[FAIL] 4."

@@ -16,8 +16,8 @@ A live capture of the operator's own reference machine: the most-loaded
 himmel install that exists, used as the "does the wizard cover everything a
 real setup needs" reference. Every machine-specific path in it is a
 placeholder token (`<LUNA_VAULT_PATH>`, `<HANDOVER_DIR>`, ...), never a real
-personal path; a path under `~` that is the same on every machine, such as
-`bridge.envPath`, stays as it is.
+personal path. The `bridge` section holds only `enabled` and
+`installPersistence`; the installer sets no `.env` path, speech program or model.
 
 Regenerate it with:
 
