@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.167] — 2026-12-30
+## [0.4.168] — 2026-12-30
 
 ### Fixed
 - Automatic sync now pushes `main` when it is ahead of its remote copy and there is nothing new to commit, so commits made by another program reach the remote.

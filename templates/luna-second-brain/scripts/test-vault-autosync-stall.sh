@@ -495,7 +495,8 @@ assert_eq "S26c the stall alert fires on the second run" "$((before + 1))" "$(al
 
 fx_commit_ahead() {
   printf 'landed\n' >"$FV/landed.md"
-  git -C "$FV" add landed.md
+  touch "$FV/.single-writer"
+  git -C "$FV" add landed.md .single-writer
   git -C "$FV" commit -q -m "landed elsewhere" --no-verify
 }
 
