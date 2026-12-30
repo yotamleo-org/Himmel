@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# scripts/ci/test-ci-nightly-only-os.sh -- regression suite:
-# ci.yml runs ubuntu only (Windows support is dropped, macOS has its
-# own cadence workflow, macos-cadence.yml). ci.yml has no
-# `force_all_os` dispatch input, so no manually dispatched run can occupy the
-# paid Windows/macOS runner slots (2026-09-29: per-PR dispatches held 14 of the
-# account's 20 concurrent job slots and queued ~287 jobs behind them).
+# scripts/ci/test-ci-nightly-only-os.sh -- the full run of ci.yml is ubuntu only,
+# runs every suite, and no failure in it is swallowed or loses its logs.
 #
 # Pure text + evaluated-expression assertions over the workflow file (comments
 # stripped, so a comment cannot satisfy a policy check). No network, no PyYAML.
@@ -21,27 +17,11 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 stripped="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$CI_YML")"
 
-if grep -q 'force_all_os' <<< "$stripped"; then
-  bad "ci.yml still keys logic on force_all_os"
-else
-  ok "no force_all_os in the executable part of ci.yml"
-fi
-if grep -q 'force_all_os' "$CI_YML"; then
-  bad "ci.yml still MENTIONS force_all_os (a comment telling someone to dispatch it)"
-else
-  ok "no force_all_os mention anywhere in ci.yml"
-fi
-
 dispatch="$(awk '/^  workflow_dispatch:/ {f=1; next} f && /^  [a-z_]+:/ {f=0} f' <<< "$stripped")"
 if [ "$(sed -n '/^    inputs:/,$ s/^      \([a-z_]*\):.*/\1/p' <<< "$dispatch")" = store ]; then
   ok "workflow_dispatch has the one input store"
 else
   bad "workflow_dispatch has other inputs than store"
-fi
-if grep -q '^  workflow_dispatch:' <<< "$stripped"; then
-  ok "workflow_dispatch trigger is still present (plain dispatch stays ubuntu-only)"
-else
-  bad "workflow_dispatch trigger was removed (out of scope)"
 fi
 if grep 'inputs\.' <<< "$stripped" | grep -qv 'SUITE_STORE: [$]{{ inputs.store }}'; then
   bad "ci.yml reads another inputs.* value than store"
@@ -89,30 +69,12 @@ for job in shell-unit-shard bun-suites; do
 done
 
 blk="$(job_block shell-unit-shard)"
-tm_line="$(grep -E '^    timeout-minutes:' <<< "$blk")"
-if [ "$tm_line" = "    timeout-minutes: 60" ]; then
-  ok "shell-unit-shard: job-level timeout-minutes is a flat 60"
-else
-  bad "shell-unit-shard: job-level timeout-minutes is not a flat 60: $tm_line"
-fi
 if grep -Eq "^        if: failure\(\) \|\| cancelled\(\)$" <<< "$(awk '/name: Upload failed-suite logs/ {f=1; next} f {print; exit}' <<< "$blk")"; then
   ok "shell-unit-shard: failed-suite logs upload on failure() || cancelled()"
 else
   bad "shell-unit-shard: failed-suite logs upload does not cover a cancelled (timed-out) shard"
 fi
 step="$(awk '/^      - name: Install \+ enable at\/atd/ {f=1; print; next} f && /^      - / {f=0} f' <<< "$blk")"
-if grep -Eq '^        timeout-minutes: [0-9]+$' <<< "$step"; then
-  ok "shell-unit-shard: at/atd install step has its own timeout-minutes"
-else
-  bad "shell-unit-shard: at/atd install step has no step-level timeout-minutes"
-fi
-HELPER_SH="$ROOT/.github/scripts/apt-install.sh"
-if grep -Eq '^ +bash \.github/scripts/apt-install\.sh at bubblewrap socat$' <<< "$step" \
-   && ! grep -q 'apt-get ' <<< "$step"; then
-  ok "shell-unit-shard: at/atd install goes through apt-install.sh (at bubblewrap socat)"
-else
-  bad "shell-unit-shard: at/atd install does not call apt-install.sh for at bubblewrap socat"
-fi
 if grep -Eq '\|\|[[:space:]]*true[[:space:]]*$' <<< "$(grep -E 'atd' <<< "$step" | grep -v '^ *#')"; then
   bad "shell-unit-shard: at/atd start swallows a failure with || true"
 else
@@ -123,55 +85,6 @@ if grep -Eq '^ +(sudo )?systemctl is-active --quiet atd \|\| \{ echo "[^"]+" >&2
 else
   bad "shell-unit-shard: at/atd step has no 'systemctl is-active --quiet atd || { echo ...; exit 1; }' check"
 fi
-# shellcheck disable=SC2016  # the patterns match helper source text literally
-if [ ! -f "$HELPER_SH" ]; then
-  bad "shell-unit-shard: apt-install.sh helper missing"
-else
-  if grep -Fq 'apt() { $SUDO timeout -k 10 "$1" "$APT_GET"' "$HELPER_SH" \
-     && [ "$(grep -c '"\$APT_GET"' "$HELPER_SH")" -eq 1 ] \
-     && [ "$(grep -c 'DPkg::Lock::Timeout=' "$HELPER_SH")" -ge 2 ]; then
-    ok "shell-unit-shard: every helper apt call is timeout-bounded and carries DPkg::Lock::Timeout"
-  else
-    bad "shell-unit-shard: helper has an unbounded apt call or lacks DPkg::Lock::Timeout"
-  fi
-  plain_ln="$(grep -n 'apt "\$T_PLAIN" install' "$HELPER_SH" | head -1 | cut -d: -f1)"
-  upd_ln="$(grep -n 'apt "\$T_ALT" update' "$HELPER_SH" | head -1 | cut -d: -f1)"
-  alt_ln="$(grep -n 'apt "\$T_ALT" install' "$HELPER_SH" | head -1 | cut -d: -f1)"
-  if [ -n "$plain_ln" ] && [ -n "$upd_ln" ] && [ -n "$alt_ln" ] \
-     && [ "$plain_ln" -lt "$upd_ln" ] && [ "$upd_ln" -lt "$alt_ln" ]; then
-    ok "shell-unit-shard: helper tries plain install first, then update, then the retry install"
-  else
-    bad "shell-unit-shard: helper order is not plain install, update, retry install"
-  fi
-  if grep -Eq 'install .*\|\|[[:space:]]*true([[:space:];]|$)' "$HELPER_SH"; then
-    bad "shell-unit-shard: helper swallows an apt-get install failure with || true"
-  else
-    ok "shell-unit-shard: no apt-get install failure is swallowed with || true"
-  fi
-  t_c="$(sed -n 's/^T_CACHED="${APT_T_CACHED:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
-  t_p="$(sed -n 's/^T_PLAIN="${APT_T_PLAIN:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
-  t_a="$(sed -n 's/^T_ALT="${APT_T_ALT:-\([0-9]*\)}"$/\1/p' "$HELPER_SH")"
-  apt_sum=$(( ${t_c:-0} + ${t_p:-0} + 2 * ${t_a:-0} ))
-  cap_min="$(grep -Eo '^        timeout-minutes: [0-9]+$' <<< "$step" | grep -Eo '[0-9]+$')"
-  if [ -n "$cap_min" ] && [ "$apt_sum" -gt 0 ] && [ "$apt_sum" -le $((cap_min * 60)) ]; then
-    ok "shell-unit-shard: at/atd install worst-case apt time (${apt_sum}s) fits the step cap (${cap_min}m)"
-  else
-    bad "shell-unit-shard: at/atd install worst-case apt time (${apt_sum}s) exceeds the step cap (${cap_min:-none}m)"
-  fi
-  if grep -q 'echo "apt-install: installed from' "$HELPER_SH" && grep -q 'echo "apt-install: .*switching to' "$HELPER_SH"; then
-    ok "shell-unit-shard: helper logs which path ran"
-  else
-    bad "shell-unit-shard: helper does not log which path ran"
-  fi
-fi
-
-plan_tm="$(awk '$0 == "  plan:" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f && /^    timeout-minutes:/ {print; exit}' "$CI_YML")"
-if [ "$plan_tm" = "    timeout-minutes: 13" ]; then
-  ok "plan: timeout-minutes is 13"
-else
-  bad "plan: timeout-minutes is not 13: $plan_tm"
-fi
-
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

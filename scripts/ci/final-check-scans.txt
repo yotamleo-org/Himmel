@@ -15,7 +15,6 @@ scripts/ci/test-final-check-scans.sh	run	1
 scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3
-scripts/ci/test-nightly-catch.sh	run	1
 scripts/ci/test-pick-tests.sh	run	1
 scripts/ci/test-plan-shards.sh	run	5
 scripts/ci/test-pr-plan.sh	long	6	over 5 seconds

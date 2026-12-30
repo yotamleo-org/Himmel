@@ -92,7 +92,6 @@ scripts/ci/test-ci-pr-fail-fast.sh
 scripts/ci/test-ci-push-concurrency.sh
 scripts/ci/test-fork-drift-issue.sh
 scripts/ci/test-impacted-selection.sh
-scripts/ci/test-macos-breakage.sh
 scripts/ci/test-main-sweep-red-workflow.sh
 scripts/ci/test-orphan-census.sh
 scripts/ci/test-os-verify-workflow.sh
@@ -105,7 +104,6 @@ scripts/ci/test-run-shell-tests-rotation-guards.sh
 scripts/ci/test-run-shell-tests-rotation.sh
 scripts/ci/test-run-shell-tests-scanroot.sh
 scripts/ci/test-run-shell-tests.sh
-scripts/ci/test-shell-unit-dispatch-name.sh
 scripts/ci/test-suite-concurrency.sh
 scripts/ci/test-suite-lock-brand-gap.sh
 scripts/ci/test-suite-lock-orphan-reaper.sh
