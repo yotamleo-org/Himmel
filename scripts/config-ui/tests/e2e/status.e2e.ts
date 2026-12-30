@@ -258,6 +258,22 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   expect(problems).toEqual([]);
 });
 
+test("Workflow counts a blocked start and a proof run from this station's records, and shows the time for each step", async ({ page }) => {
+  await open(page, "populated");
+  const state = join(h.home, ".himmel/state");
+  for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
+  writeFileSync(join(state, "denial-acks/feat+proj-6-x.page"), "class=SHIP-STEP\nts=1000\n");
+  writeFileSync(join(state, "proof-launch/PROJ-4-a-1.json"), '{"key":"PROJ-4","outcome":"launched"}\n');
+  writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
+  await page.reload();
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => { location.hash = "#/status?view=workflow&wv=lanes"; });
+  await expect(page.locator('[data-k="x8"]')).toContainText("1 ticket");
+  await expect(page.locator('[data-k="x23"]')).toContainText("1 ticket");
+  await expect(page.locator(".w21-times tr").nth(1)).toHaveText("Signed to merged8 min4 min");
+  expect(problems).toEqual([]);
+});
+
 test("13493: a picked step shows its groups with their counts", async ({ page }) => {
   await open(page, "jira");
   await page.locator('button.w21-ss[data-step="review/open"]').click();
@@ -992,4 +1008,39 @@ if (!OWN) test("Waves holds every row of the made-up list in main's cards, with 
   await view(page, "now");
   for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
   expect(problems).toEqual([]);
+});
+
+test("the ticket page counts a pass only for a suite the run asked for", async ({ page }) => {
+  const { openWriter, transact } = await import(join(__dirname, "../../../state/db.mjs"));
+  const asked = ["scripts/state/test-state-rows.sh", "scripts/state/test-state-lines.sh"];
+
+  h = await boot({}, {
+    seedState: (dir) => {
+      const seeded = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
+      const db = openWriter(seeded.dbPath);
+      try {
+        transact(db, (tx: any) => {
+          tx.append({
+            kind: "row.open", subject: "r-903", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: "row-r-903-0-open",
+            body: {
+              id: "r-903", type: "run",
+              data: {
+                run_id: "run-unasked", ticket: "PROJ-1", commit: "a".repeat(40), dirty: false, place: "vm-1",
+                started: "2026-12-25T11:00:00.000Z", ended: "2026-12-25T11:02:00.000Z", rc: 0,
+                suites: asked, results: { [asked[0]]: "PASS", "scripts/state/test-state-db.sh": "PASS" },
+                sha256: "c".repeat(64), for: "builder: one asked suite has no result",
+              },
+            },
+          });
+        }, { rows: true });
+      } finally { db.close(); }
+      return seeded.env;
+    },
+  });
+
+  await page.goto(`${h.url}&page=status`);
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => { location.hash = "#/status?t=PROJ-1"; });
+  await expect(page.locator('[data-run="run-unasked"]')).toContainText("1/2 passed");
 });
