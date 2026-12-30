@@ -3113,7 +3113,7 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
 ]);
 
 for (const name of [
-  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
+  'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
   'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
   'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
 ]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');

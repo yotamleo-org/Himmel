@@ -371,6 +371,8 @@ const OVERFLOW_HEAD_CHARS = 10_000;
 const READINESS_GUARD = 'guard-readiness-tools.sh';
 
 const MUST_RUN_CHAIN_MEMBERS = new Set([
+  'block-docker-privesc.sh',
+  'block-infra-destroy.sh',
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
   'block-git-stash.sh',
