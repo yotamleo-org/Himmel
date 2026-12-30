@@ -272,7 +272,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; fi",
             "timeout": 180
           }
         ]

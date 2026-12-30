@@ -237,8 +237,8 @@ function entryOf(doc, script) {
 }
 
 for (const [label, change] of [
-  ['a member is dropped', (h) => { h.command = h.command.replace(' --himmel-scope --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"', ''); }],
-  ['a member loses its scope flag', (h) => { h.command = h.command.replace(' --himmel-scope --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"', ' --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"'); }],
+  ['a member is dropped', (h) => { h.command = h.command.replace(' --himmel-scope --unless-project-runs --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"', ''); }],
+  ['a member loses its scope flag', (h) => { h.command = h.command.replace(' --himmel-scope --unless-project-runs --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"', ' --unless-project-runs --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh"'); }],
   ['a member gets a shorter window', (h) => { h.command = h.command.replace('--window-s=10', '--window-s=5'); }],
   ['the entry timeout is shorter', (h) => { h.timeout = 60; }],
   ['a failed entry is not refused', (h) => { delete h.onFailure; }],
