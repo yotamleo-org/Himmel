@@ -56,7 +56,7 @@ chmod +x "$DOCTOR_CRON_STUB_DIR/crontab"
 export PATH="$DOCTOR_CRON_STUB_DIR:$PATH"
 
 C8_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c8.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
-export PIPELINE_BAT_DIR="$C8_EMPTY/pipeline" GRAPHMAP_BAT_DIR="$C8_EMPTY/graphmap" QMD_CADENCE_BAT_DIR="$C8_EMPTY/qmd" GRAPH_CHOICES_BAT_DIR="$C8_EMPTY/graph-choices"
+export PIPELINE_BAT_DIR="$C8_EMPTY/pipeline" QMD_CADENCE_BAT_DIR="$C8_EMPTY/qmd"
 
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }

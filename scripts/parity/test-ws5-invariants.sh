@@ -189,6 +189,9 @@ try {
   const scripts = (command) => String(command).match(/\/scripts\/hooks\/[\w.-]+\.sh"/g) ?? [];
   const within = (some, all) => some.every((s) => some.filter((x) => x === s).length <= all.filter((x) => x === s).length);
   const runner = (command) => SINGLE.test(command) || CHAIN.test(command);
+  const START = new RegExp(CHAIN.source.replace('--entry-timeout-s=\\d+', '--lifecycle'));
+  // a --lifecycle chain ends 0 whatever its scripts say, so it only ever stands in for another one
+  const sameKind = (from, to) => (runner(from) && runner(to)) || (START.test(from) && START.test(to));
   const unused = [...base.list];
   const take = (entry, fits) => {
     const at = unused.findIndex((b) => b.matcher === entry.matcher && other(b.hook) === other(entry.hook) && fits(b.hook.command, entry.hook.command));
@@ -196,7 +199,7 @@ try {
     return at >= 0;
   };
   const changed = head.list.filter((entry) => !take(entry, (from, to) => from === to));
-  const added = changed.filter((entry) => !take(entry, (from, to) => runner(from) && runner(to) && within(scripts(to), scripts(from))));
+  const added = changed.filter((entry) => !take(entry, (from, to) => sameKind(from, to) && within(scripts(to), scripts(from))));
   if (added.length) red('an entry or a check that the base does not have');
 } catch (error) {
   red(`a table cannot be read: ${error.message.split('\n')[0]}`);

@@ -17,6 +17,7 @@
 # Run: bash scripts/graphify/test-refresh-graph-map-backup-prune.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/refresh-graph-map.sh"
 FAILS=0

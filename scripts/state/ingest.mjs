@@ -419,6 +419,52 @@ function statusEvents(rows, slg, rebase, schema) {
   return { events, diffs };
 }
 
+const MERGED_FLOOR = '2026-12-30T21:08:00Z';
+const MERGED_LIMIT = 100;
+
+export function importGithubMerges(db, repoDir, cursorFile) {
+  const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
+  if (meta.enabled !== '1' || Number(meta.schema_version) < 3) return 0;
+  const repo = repoId(repoDir);
+  if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
+  let cursors = {};
+  try { cursors = JSON.parse(fs.readFileSync(cursorFile, 'utf8')) ?? {}; } catch (e) { if (e.code !== 'ENOENT' && e.name !== 'SyntaxError') throw e; }
+  const cursor = cursors[repo] ?? {};
+  const at = (s) => (typeof s === 'string' && ISO_RE.test(s) ? Date.parse(s) : NaN);
+  const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const started = Date.now();
+  const since = at(cursor.since) || Date.parse(MERGED_FLOOR);
+  const until = at(cursor.until) || null;
+  const range = until ? `${stamp(since)}..${stamp(until)}` : `>=${stamp(since)}`;
+  const gh = process.env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
+  const r = spawnSync(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
+    '--limit', String(MERGED_LIMIT), '--json', 'number,title,mergeCommit,mergedAt'],
+  { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * KB * KB, env: { ...process.env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+  let prs = null;
+  try { if (r.status === 0) prs = JSON.parse(r.stdout); } catch { }
+  if (!Array.isArray(prs)) throw new StateDbError('bad-call', 'GitHub gave no list of merged pull requests: ' + (String(r.stderr ?? '').trim().split('\n').pop() || 'no error text'));
+  const { ids } = transact(db, (tx) => {
+    for (const pr of prs) {
+      const number = pr?.number, sha = String(pr?.mergeCommit?.oid ?? '').toLowerCase();
+      if (!(Number.isInteger(number) && number > 0) || !/^[0-9a-f]{40}$/.test(sha)) continue;
+      if (tx.get('SELECT 1 x FROM merges WHERE repo=? AND number=?', [repo, number])) continue;
+      const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()));
+      for (const ticket of keys) {
+        const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'github', source_key: `gh:${repo}#${number}:${ticket}`,
+          body: { repo, number, ticket, sha, contract: 'no', remaining: `unknown: nothing says whether PR #${number} completes the ticket` } };
+        if (at(pr.mergedAt)) event.ts = pr.mergedAt;
+        tx.append(event);
+      }
+    }
+  }, { rows: true });
+  const next = prs.length >= MERGED_LIMIT
+    ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
+    : { since: stamp(until ?? Math.max(since, started - 3600000)) };
+  fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify({ ...cursors, [repo]: next }) + '\n', { mode: 0o600 });
+  fs.renameSync(`${cursorFile}.tmp`, cursorFile);
+  return ids.length;
+}
+
 function splitLines(buf, base, slg) {
   const rows = [];
   let start = 0;
@@ -465,6 +511,47 @@ export function rebaseStatusLog(db, reason) {
     out = { status_log_generation: slg, matched, ambiguous, imported: events.length };
   }, { lifecycle: true });
   return out;
+}
+
+const VC = { actor: 'himmel-state', actor_role: 'system', trust: 'system', kind: 'version.count' };
+const feedKey = (at) => `version-count:feed:${at.slice(0, 13)}`;
+
+export function versionCountDue(db) {
+  return db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value === '1'
+    && !db.prepare('SELECT 1 x FROM events WHERE source_key=?').get(feedKey(now()));
+}
+
+function appendVersionCounts(db, root, events) {
+  for (const t0 = Date.now(); lockIngest(root) !== 'ok';) {
+    if (Date.now() - t0 >= 30000) throw new StateDbError('busy', 'an ingest is running; no version count was written');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  return transact(db, (tx) => {
+    if (tx.get("SELECT value FROM meta WHERE key='enabled'")?.value !== '1') throw new StateDbError('disabled', 'state is disabled');
+    for (const e of events) tx.append(e);
+  }, { lifecycle: true }).ids.length;
+}
+
+export function recordVersionCount(db, root, { version, ...counts }) {
+  const at = now();
+  return appendVersionCounts(db, root, [{ ...VC, subject: version, source: 'jira-mirror', source_key: feedKey(at), body: { version, at, ...counts } }]);
+}
+
+const TREND_ROW = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?)(?:Z|\+00:?00)?\t(\d+)\t(\d+)\t(\d+)$/;
+
+export function importVersionCounts(db, root, version, text) {
+  const events = [], seen = new Map();
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line || (i === 0 && line === 'at_utc\tcame_in\tdone\topen')) continue;
+    const m = TREND_ROW.exec(line);
+    const ms = m ? Date.parse(`${m[1]}T${m[2]}Z`) : NaN;
+    if (!Number.isFinite(ms) || !iso(ms).startsWith(m[1])) throw new StateDbError('bad-body', `line ${i + 1} of the trend file is not a time and three counts; nothing was imported`);
+    const at = iso(ms), [came_in, done, open] = m.slice(3).map(Number);
+    const row = `${at}:${came_in}:${done}:${open}`, nth = (seen.get(row) ?? 0) + 1;
+    seen.set(row, nth);
+    events.push({ ...VC, subject: version, source: 'trend-file', source_key: `version-count:trend-file:${version}:${row}:${nth}`, body: { version, at, came_in, done, open } });
+  }
+  return { lines: events.length, added: appendVersionCounts(db, root, events) };
 }
 
 function ensureSnapDir(rootDir) {

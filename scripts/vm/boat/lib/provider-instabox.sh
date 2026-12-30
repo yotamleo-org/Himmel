@@ -2,7 +2,9 @@
 # provider-instabox.sh — sourced by boat-pool.sh when vm.places names InstaBox.
 # Each lease is a new machine. Only a refusal before create returns to Boat.
 instabox_cli() {
-    ${INSTA_CLI_SECS:+timeout -k 2 "$INSTA_CLI_SECS"} env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
+    local secs=${INSTA_CLI_SECS:-${INSTA_LONG_SECS:-360}} foreground=--foreground
+    [ -z "${INSTA_CLI_SECS:-}" ] || foreground=""
+    timeout ${foreground:+"$foreground"} -k 2 "$secs" env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
 }
 
 instabox_room() {
@@ -90,7 +92,7 @@ instabox_run() {
     shift
     job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
         'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
-    answer=$(instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
+    answer=$(INSTA_LONG_SECS=$((TIMEOUT + 60)) instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
     jq -e --arg job "$job" --argjson rc "$rc" '.jobId == $job and .exitCode == $rc' <<<"$answer" >/dev/null || return 125
