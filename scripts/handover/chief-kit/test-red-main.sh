@@ -94,6 +94,7 @@ red started e1 w-1 99
 if [ "$rc" = 2 ]; then ok "a stale claim cannot attach a worker"; else bad "a stale claim cannot attach a worker"; fi
 started e1 w-1
 has "what came before the attach is sent with it" "red again since your brief"
+has "with the runs to read" "(runs 11 12)"
 red event 12
 has "an unsent message is ordered again" "red again since your brief"
 ack
@@ -242,6 +243,7 @@ run 38 docs
 red event 38
 red started e1 w-1 1
 if [ "$rc" = 2 ]; then ok "no worker attaches to an episode that is past"; else bad "no worker attaches to an episode that is past"; fi
+if [ "$(claim e1)" = 0 ]; then ok "and its claim dies with it"; else bad "and its claim dies with it"; fi
 
 fresh
 run 39 lint

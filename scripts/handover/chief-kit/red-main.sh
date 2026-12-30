@@ -282,7 +282,8 @@ do_event() {
         green_since "$cur"; rc=$?
         [ "$rc" != 2 ] || die 1 "cannot read main's runs"
         if [ "$rc" = 0 ]; then
-            upd --arg e "$cur" '.episodes |= map(if .id == $e then .state = "past" else . end)
+            upd --arg e "$cur" '.episodes |= map(if .id == $e then .state = "past"
+                    | if .thread == null then .claimed = 0 | .claim = 0 else . end else . end)
                 | .lines += [{text: "red main \($e): main is green again; its lesson is still owed"}]'
             cur=""
         fi
@@ -370,7 +371,7 @@ run_locked() {
             [ "$(get --arg e "$1" --argjson c "$3" 'any(.episodes[]; .id == $e and .state == "open" and .claim == $c and .thread == null)')" = true ] ||
                 die 2 "claim $3 on $1 is not current: cancel that child"
             upd --arg e "$1" --arg t "$2" '.lines += [.episodes[] | select(.id == $e and (.runs | length) > .told)
-                    | {to: $t, text: "red main \($e): red again since your brief; failing now: \(.checks | join(", "))"}]
+                    | {to: $t, text: "red main \($e): red again since your brief; failing now: \(.checks | join(", ")) (runs \([.runs[].id | tostring] | unique | join(" ")))"}]
                 | .episodes |= map(if .id == $e then .thread = $t else . end)'
             flush_lines ;;
         failed)
