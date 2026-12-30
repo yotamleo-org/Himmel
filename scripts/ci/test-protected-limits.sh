@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: every row of limits/protected.tsv still finds its number in its home file, and raising a soft limit
-# needs no trust review while the checks that hold the limits do.
+# needs no trust review while the checks that hold the limits do, and those checks take no limit from a new variable.
 # Platform guard (posix-bash): POSIX bash 3.2+.
 set -uo pipefail
 
@@ -8,6 +8,16 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
+
+rc=0
+grep -q 6144 "$REPO/scripts/ci/check-claude-md-budget.sh" && rc=1
+grep -q 'ROWS=' "$REPO/scripts/ci/check-doc-byte-budgets.sh" && rc=1
+[ -f "$REPO/limits/soft.tsv" ] || rc=1
+grep -Eq 'LIMITS_|SOFT_FILE|process\.env' "$REPO/scripts/ci/check-claude-md-budget.sh" "$REPO/scripts/ci/check-doc-byte-budgets.sh" && rc=1
+# shellcheck disable=SC2016
+extra=$(grep -o '\${[A-Z_]*:-' "$REPO/scripts/ci/check-claude-md-budget.sh" | tr -d '${:-' | grep -vx -e TMPDIR -e CLAUDE_MD_MAX_BYTES)
+[ -z "$extra" ] || rc=1
+if [ "$rc" -eq 0 ]; then pass no-literal-in-checks; else fail "no-literal-in-checks: a budget literal or a new env name is in a check script (extra=$extra)"; fi
 
 matches_any() {
     local p
