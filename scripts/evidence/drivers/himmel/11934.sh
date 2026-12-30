@@ -144,7 +144,8 @@ for mode in --check --versions "" "--only hermes"; do
         --check|"")
             grep -q '==> installer drift' <<< "$out" || fail "the installer drift step did not run"
             ! grep -q 'status --json unavailable' <<< "$out" || fail "himmelctl status did not run for real"
-            grep -q '==> retired harness entries' <<< "$out" || fail "the retired-entries step did not run" ;;
+            grep -q '==> retired Codex and Antigravity entries' <<< "$out" || fail "the retired-entries step did not run"
+            [ "$mode" != --check ] || grep -q '==> retired harness entries' <<< "$out" || fail "the retired-entries listing did not run" ;;
     esac
     all="$all$out"
     [ "$(cat "$skill/.graphify_version")" = 0.0.1 ] || fail "the graphify step rewrote the Hermes skill copy"
