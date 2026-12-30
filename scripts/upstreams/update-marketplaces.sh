@@ -11,7 +11,7 @@ _user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-KNOWN_MKTS="${DRIFT_KNOWN_MARKETPLACES:-$(_user_home)/.claude/plugins/known_marketplaces.json}"
+KNOWN_MKTS="${DRIFT_KNOWN_MARKETPLACES:-${CLAUDE_CONFIG_DIR:-$(_user_home)/.claude}/plugins/known_marketplaces.json}"
 
 mode="apply"
 only_names=""

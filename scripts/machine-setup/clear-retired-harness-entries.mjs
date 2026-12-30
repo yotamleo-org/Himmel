@@ -454,7 +454,7 @@ function planLeftovers(repo) {
         for (const link of links) items.push({ what: `old skill link ${path.basename(link)}`, cls: "retired" });
         if (links.length > 0) {
             removers.push(() => {
-                links.forEach((link) => fs.unlinkSync(link));
+                links.filter(ours).forEach((link) => fs.unlinkSync(link));
                 if (isEmptyRealDir(oldSkills)) fs.rmdirSync(oldSkills);
                 if (isEmptyRealDir(oldDir)) fs.rmdirSync(oldDir);
             });

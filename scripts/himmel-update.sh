@@ -3561,6 +3561,7 @@ _ext_due() {
 _ext_set() {
     _ext_load
     UPD_EXT_ROWS="$({ printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' -v i="$1" '$1 != i && NF'; printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$(date +%s)" "$3"; })"
+    UPD_EXT_TOUCHED="${UPD_EXT_TOUCHED:-}$1	"
     UPD_EXT_DIRTY=1
 }
 
@@ -3570,7 +3571,10 @@ _ext_save() {
     f="$(_ext_file)"
     mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
     tmp="$f.$$"
-    if printf '%s\n' "$UPD_EXT_ROWS" | sed '/^$/d' > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+    if {
+        [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"
+        printf '%s\n' "$UPD_EXT_ROWS" | T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && ($1 in set)'
+    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
         UPD_EXT_DIRTY=0
         return 0
     fi
@@ -3598,6 +3602,12 @@ _ext_note() {
 _plugin_reg() {
     jq -r --arg k "$2" '(.plugins[$k] // []) as $e | ([$e[] | select(.scope == "user")][0]) as $u | ($u // $e[0] // {}) as $x
         | [(if $u != null then "1" else "0" end), ($x.version // ""), ($x.gitCommitSha // ""), ($x.installPath // "")] | join("|")' "$1" 2>/dev/null || true
+}
+
+_plugin_present() {
+    local hu ip
+    IFS='|' read -r hu _ _ ip <<<"$(_plugin_reg "$1" "$2")"
+    [ "$hu" = 1 ] && { [ -z "$ip" ] || [ -d "$ip" ]; }
 }
 
 _sha_match() {
@@ -3758,7 +3768,9 @@ EOF
     fi
     local gone
     _ext_load
-    gone="$(printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' '$4 == "gone" {print $1}')"
+    gone="$(printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' '$4 == "gone" {print $1}' | while IFS= read -r spec_i; do
+        jq -e --arg k "$spec_i" '.enabledPlugins[$k] == false' "$settings" >/dev/null 2>&1 || printf '%s\n' "$spec_i"
+    done)"
     [ -z "$gone" ] || specs="$(printf '%s\n%s\n' "$specs" "$gone" | awk 'NF && !seen[$0]++')"
     if [ -z "$specs" ]; then
         echo "    no remote-sourced plugins installed."
@@ -3802,8 +3814,8 @@ EOF
         fpin="${rpin:--}"
         case "$kind" in want|sha) fpin="$off" ;; esac
         set -- plugin update "$spec"
-        if [ "$rstate" = gone ] && [ "$(_plugin_reg "$installed" "$spec")" = "0|||" ]; then
-            if out=$("$claude_bin" plugin install "$spec" </dev/null); then
+        if [ "$rstate" = gone ] && [ "${b_hu:-}" = 0 ]; then
+            if out=$("$claude_bin" plugin install "$spec" </dev/null) && _plugin_present "$installed" "$spec"; then
                 n_updated=$((n_updated + 1))
                 _ext_set "$spec" - ok
             else
@@ -3861,6 +3873,12 @@ EOF
         if ! jq -e --arg k "$spec" '.enabledPlugins[$k] == true and ((.pluginConfigs // {}) | has($k) | not)' "$settings" >/dev/null 2>&1; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec is turned off or has saved options, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (this turns it on and drops its options)"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$b_ip/.claude-plugin/plugin.json" >/dev/null 2>&1; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec takes options of yours, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (a saved secret is dropped)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi

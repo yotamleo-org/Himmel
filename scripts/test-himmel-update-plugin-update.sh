@@ -563,7 +563,7 @@ assert_not_contains "(12026) --versions reports no plugin version drift after th
 wnew() {
     make_mock_clone
     W="$TMP/w-$1"; W_HOME="$W/home"; W_LOG="$W/log"
-    mkdir -p "$W_HOME/.claude/plugins/marketplaces" "$W/stub/move" "$W/stub/fail" "$W/stub/note" "$W/stub/restore" "$CHECKOUT_DIR/marketplace/.claude-plugin"
+    mkdir -p "$W_HOME/.claude/plugins/marketplaces" "$W/stub/move" "$W/stub/fail" "$W/stub/note" "$W/stub/restore" "$W/stub/add""$CHECKOUT_DIR/marketplace/.claude-plugin"
     : > "$W_LOG"
     W_REG="$W_HOME/.claude/plugins/installed_plugins.json"
     W_TSV="$W_HOME/.himmel/state/external-refresh.tsv"
@@ -579,8 +579,10 @@ apply() {
         (if $v != "-" then .version = $v else . end) | (if $s != "-" then .gitCommitSha = $s else . end) else . end)' "$reg" > "$reg.new" && mv "$reg.new" "$reg"
 }
 case "$1 $2" in
-    "plugin update") [ ! -f "$STUB_DIR/fail/$3" ] || exit 1; apply "$3" ;;
+    "plugin update") [ ! -f "$STUB_DIR/fail/$3" ] || exit 1; apply "$3"
+        [ ! -f "$STUB_DIR/other-run" ] || cat "$STUB_DIR/other-run" >> "$HOME/.himmel/state/external-refresh.tsv" ;;
     "plugin install") if [ -f "$STUB_DIR/fail/$3.install-once" ]; then rm "$STUB_DIR/fail/$3.install-once"; exit 1; fi
+        [ ! -f "$STUB_DIR/add/$3" ] || { jq --arg k "$3" '.plugins[$k] += [{scope:"user",version:"1.0.0"}]' "$reg" > "$reg.new" && mv "$reg.new" "$reg"; }
         jq --arg k "$3" '.enabledPlugins[$k] = true' "$CLAUDE_USER_SETTINGS" > "$CLAUDE_USER_SETTINGS.new" && mv "$CLAUDE_USER_SETTINGS.new" "$CLAUDE_USER_SETTINGS"
         [ ! -f "$STUB_DIR/note/$3" ] || echo "warning: REINSTALL-NOTE"
         [ ! -f "$STUB_DIR/restore/$3" ] || mkdir -p "$(cat "$STUB_DIR/restore/$3")"
@@ -767,6 +769,42 @@ assert_contains "(o) it is reinstalled" "uninstall --keep-data gone@himmel" "$(c
 if [ "$(grep -c '^plugin install gone@himmel' "$W_LOG")" = 2 ]; then assert_pass "(o) a failed install is retried once"; else assert_fail "(o) install calls: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 assert_contains "(o) a reinstall warning reaches the terminal" "REINSTALL-NOTE" "$out_o"
 assert_not_contains "(o) and it is not counted as updated" "1 updated" "$out_o"
+
+echo "Test: (12969 u) a lost plugin is installed again only while it is on, and counted only when it is back"
+wnew u
+wmanifest '[{"name":"lost","source":{"source":"url","url":"https://example.invalid/u.git","sha":"'"$SHA_B"'"}}]'
+printf '{"enabledPlugins":{}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"lost@himmel":[{"scope":"project","version":"1.0.0"}]}}\n' > "$W_REG"
+mkdir -p "$(dirname "$W_TSV")"
+printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
+out_u="$(wrun)"
+assert_contains "(u) a project record does not stop the install" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(u) an install that restores nothing is not updated" "0 updated" "$out_u"
+assert_contains "(u) and stays on record" "gone|" "$(wrow lost@himmel)"
+: > "$W/stub/add/lost@himmel"
+wrun >/dev/null
+assert_contains "(u) a restored record is ok" "ok|" "$(wrow lost@himmel)"
+printf '{"enabledPlugins":{"lost@himmel":false}}\n' > "$W_HOME/.claude/settings.json"
+printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
+printf '{"version":2,"plugins":{}}\n' > "$W_REG"
+: > "$W_LOG"
+wrun >/dev/null
+assert_not_contains "(u) one you turned off is left off" "lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+
+echo "Test: (12969 v) a plugin that takes options is never uninstalled; another run's row is kept"
+wnew v
+wmanifest '[{"name":"opt","source":{"source":"url","url":"https://example.invalid/o.git","sha":"'"$SHA_B"'"}}]'
+mkdir -p "$W_HOME/inst/opt/.claude-plugin"
+printf '{"name":"opt","userConfig":{"token":{"sensitive":true}}}\n' > "$W_HOME/inst/opt/.claude-plugin/plugin.json"
+printf '{"enabledPlugins":{"opt@himmel":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"opt@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/opt" > "$W_REG"
+mkdir -p "$(dirname "$W_TSV")"
+printf 'other@x\t-\t1\tok\n' > "$W_TSV"
+printf 'late@x\t-\t1\tgone\n' > "$W/stub/other-run"
+out_v="$(wrun)"
+assert_not_contains "(v) no uninstall" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(v) it says why" "takes options of yours" "$out_v"
+assert_contains "(v) the row another run wrote meanwhile survives" "gone|" "$(wrow late@x)"
 
 echo "Test: (12969 p) a failed sha-pinned update waits for the TTL"
 wnew p

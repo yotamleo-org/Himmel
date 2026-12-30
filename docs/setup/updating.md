@@ -484,9 +484,11 @@ calls it only for a plugin that is behind or due:
   the registry shows the offered value; a recorded install directory must also
   exist. One installed at
   user scope that did not move gets one `uninstall --keep-data` plus `install`,
-  only when it is turned on and has no saved options in `pluginConfigs`; else it
-  is reported `still behind`. A secret that lives only in the system's credential
-  store cannot be seen, and an uninstall deletes it. A failed install is tried
+  only when it is turned on, has no saved options in `pluginConfigs` and its
+  installed manifest declares no `userConfig` (a secret option lives in the
+  system's credential store, and an uninstall deletes it); else it is reported
+  `still behind`. With the install directory already gone the manifest cannot be
+  read. A plugin you turn off after a failed reinstall stays off. A failed install is tried
   twice. If that moves it, it counts as updated; if
   both installs fail it counts as failed; otherwise it is reported `still behind`.
   A plugin that failed or is still behind is retried only after the TTL; one

@@ -197,6 +197,14 @@ assert_eq "rc 1 when a named row failed" "1" "$RC9"
 assert_contains "the failed named row is reported" "FAILED:.*bbb-broken" "$OUT9"
 assert_eq "per-name results: ok row" "ccc-last ok" "$(grep '^ccc-last ' "$RES9")"
 assert_eq "per-name results: failed row" "bbb-broken failed" "$(grep '^bbb-broken ' "$RES9")"
+
+echo ""
+echo "== test 10: another Claude profile's list is the one read =="
+mkdir -p "$TMP/profile/plugins"
+cp "$FIX3" "$TMP/profile/plugins/known_marketplaces.json"
+OUT10="$(HOME="$TMP/no-home" CLAUDE_CONFIG_DIR="$TMP/profile" DRIFT_KNOWN_MARKETPLACES='' HIMMEL_UPDATE_CLAUDE_BIN="$STUB4" bash "$SCRIPT" --check 2>&1)"; RC10=$?
+assert_eq "profile list: rc 0" "0" "$RC10"
+assert_contains "profile list: its rows are named" "bbb-broken" "$OUT10"
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
