@@ -39,7 +39,7 @@ const StateRowSchema = z.object({
   at: z.string(),
 });
 
-const StateFileSchema = z.object({ v: z.literal(1), rows: z.array(StateRowSchema) });
+export const StateFileSchema = z.object({ v: z.literal(1), rows: z.array(StateRowSchema) });
 
 export type StateRow = z.infer<typeof StateRowSchema>;
 
