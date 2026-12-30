@@ -7,6 +7,7 @@ failed) when ubuntu_new is not up on 127.0.0.1:2222.
 """
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -21,6 +22,12 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+if __name__ == "__main__" and importlib.util.find_spec("paramiko") is None and shutil.which("uv"):
+    sys.exit(subprocess.call(
+        ["uv", "run", "--no-project", "--python", sys.executable,
+         "--with", "paramiko>=3.4,<6", "--with", "python-dotenv>=1.0,<2",
+         "python", __file__, *sys.argv[1:]]))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vmsdk
