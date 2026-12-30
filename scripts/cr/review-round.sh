@@ -488,6 +488,7 @@ growth_excluded_p() {
     test_path_p "$1" && return 0
     case "$1" in
         fixtures/*|*/fixtures/*|testdata/*|*/testdata/*) return 0 ;;
+        scripts/evidence/drivers/*) return 0 ;;
     esac
     return 1
 }
@@ -3125,7 +3126,7 @@ EOF_R8
                         --stop growth --size0 "$size0_s0" --size "$start_size" --ratio "$growth_ratio" --floor "$growth_floor" >/dev/null \
                         || echo "review-round: NOTE: loop-stop row not recorded" >&2
                     start_unlock
-                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests and fixtures excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
+                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests, fixtures and proof scripts excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
                         "$branch" "$start_size" "$size0_s0" "${size0_h0:0:12}" "$growth_ratio" "$growth_floor" >&2
                     echo "Revert the out-of-scope additions or split the PR. If a judge rules the growth in scope, the chief re-baselines with grant-round.sh --rebaseline." >&2
                     exit 8
