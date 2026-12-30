@@ -5,7 +5,7 @@
 # redirected, and that a settings fixture lacking the guard flips deny to allow.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-unset EDIT_ON_MAIN_OK EDIT_LIVE_SETTINGS_OK
+unset AUTO_ARM_DISABLE CODEX_THREAD_ID
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -44,22 +44,23 @@ else
     fail "expected rc=0 PROBE ALLOW; rc=$rc out=$out"
 fi
 
-echo "== Edit on a main-checkout path → DENY from block-edit-on-main =="
-primary="$(git rev-parse --path-format=absolute --git-common-dir)"
-primary="${primary%/.git}"
-printf '{"tool_name":"Edit","tool_input":{"file_path":"%s/README.md","old_string":"a","new_string":"b"}}\n' "$primary" > "$TMP/edit.json"
-out=$(probe --payload "$TMP/edit.json"); rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" '^PROBE DENY' && grepq "$out" 'block-edit-on-main.sh deny'; then
-    pass "main-checkout edit denied by block-edit-on-main"
+echo "== a payload file that reads a secret file → DENY from block-read-secrets =="
+printf '{"tool_name":"Read","tool_input":{"file_path":"%s/.env"}}\n' "$TMP" > "$TMP/read.json"
+out=$(probe --payload "$TMP/read.json"); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" '^PROBE DENY' && grepq "$out" 'block-read-secrets.sh deny'; then
+    pass "secret read denied by block-read-secrets"
 else
-    fail "expected rc=1 PROBE DENY + block-edit-on-main deny; rc=$rc out=$out"
+    fail "expected rc=1 PROBE DENY + block-read-secrets deny; rc=$rc out=$out"
 fi
 
 echo "== state-writing hook leaves the real state dir untouched =="
 mkdir -p "$TMP/real-arm" "$TMP/real-where"
 printf 'seed\n' > "$TMP/real-arm/seed"
 before=$(find "$TMP/real-arm" "$TMP/real-where" | sort | cksum; cat "$TMP/real-arm/seed" | cksum)
-out=$(AUTO_ARM_STATE_DIR="$TMP/real-arm" WHERE_ARE_WE_STATE_DIR="$TMP/real-where" probe --tool Bash --command 'git status'); rc=$?
+cat > "$TMP/settings-arm.json" <<'EOF'
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":60,"command":"node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-arm-on-cap.sh\""}]}]}}
+EOF
+out=$(AUTO_ARM_STATE_DIR="$TMP/real-arm" WHERE_ARE_WE_STATE_DIR="$TMP/real-where" probe --settings "$TMP/settings-arm.json" --tool Bash --command 'git status'); rc=$?
 after=$(find "$TMP/real-arm" "$TMP/real-where" | sort | cksum; cat "$TMP/real-arm/seed" | cksum)
 if [ "$rc" -eq 0 ] && [ "$before" = "$after" ] && grepq "$out" -E '^auto-arm-on-cap.sh (allow|passthrough) rc=0'; then
     pass "auto-arm-on-cap ran and real state dir unchanged"
