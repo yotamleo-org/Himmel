@@ -9,6 +9,9 @@ import { ticketPage } from "../public/status-ticket.js";
 import { readDbFacts } from "../status-db";
 import { buildStatus, ticketMore, type Facts } from "../status-model";
 import type { Src, SrcId } from "../status-types";
+import { wordsOf } from "../status-way";
+// @ts-ignore plain ESM
+import { GO_STEPS } from "../../state/reducers.mjs";
 // @ts-ignore the fixture is plain ESM
 import { HEAD, seedStatusDb, wayEvents } from "../../state/tests/status-fixture.mjs";
 
@@ -197,9 +200,31 @@ test("a record over the limit says that it is cut, and one at the limit does not
   expect(full.textContent).not.toContain("Older ones");
 });
 
-test("the page knows every merge step that the state database accepts", async () => {
-  const { STEPS } = await import("../status-way");
-  // @ts-ignore plain ESM
-  const { GO_STEPS } = await import("../../state/reducers.mjs");
-  expect(Object.keys(STEPS)).toEqual(GO_STEPS);
+test("every merge step that the state database accepts counts, and one without words shows its plain name and is no merge", () => {
+  for (const name of GO_STEPS) {
+    const el = page(facts([step("PROJ-2", 12, HEAD, name, 2)]));
+    if (wordsOf(name).next) expect(row(el, 12)).toContain(wordsOf(name).said);
+    else expect(sentence(el)).toContain("1 pull request is recorded as merged");
+  }
+  expect(GO_STEPS.filter((name: string) => !wordsOf(name).next)).toEqual(["manual-merge", "merged"]);
+  expect(wordsOf("made-up-step")).toMatchObject({ said: "Made up step", next: ["the chief", "Check what comes next"] });
+});
+
+test("the last result of the checks counts, and a problem they found takes back the steps before it", () => {
+  const said = (...names: string[]) => row(page(facts(names.map((name, i) => step("PROJ-2", 12, HEAD, name, 9 - i)))), 12);
+  expect(said("reviewed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
+  expect(said("checks-passed", "checks-refused")).toMatch(/Checks found a problemWaiting since .*Next: Fix it and run the checks again$/);
+  expect(said("checks-passed", "recorded")).toMatch(/Recording of the change publishedWaiting since .*Next: Finish the checks and report ready$/);
+  expect(said("ready", "checks-passed", "recorded")).toContain("Agent ready to merge");
+  expect(said("ready", "go-signed", "checks-refused")).toContain("Checks found a problem");
+  expect(said("ready", "go-signed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
+  expect(said("checks-refused", "ready")).toContain("Agent ready to merge");
+});
+
+test("a step from before the pull request counts for it at the same commit, and the ticket's record gives it no pull request number", () => {
+  const events = [step("PROJ-2", 0, HEAD, "reviewed", 3), step("PROJ-3", 0, OLD, "reviewed", 3), step("PROJ-7", 0, OLD, "checks-refused", 2)];
+  const el = page(facts(events));
+  expect(row(el, 12)).toMatch(/PR #12Changes reviewedWaiting since .*Next: Run the checks$/);
+  expect(row(el, 13)).toContain("No step recorded yet");
+  expect(lines(recordPage(facts(events, "PROJ-7"), "PROJ-7"))).toContain("Before the pull request: Checks found a problem / by: not recorded");
 });
