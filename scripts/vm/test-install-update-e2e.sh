@@ -73,8 +73,9 @@ cat >"$STUBS/node" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
     *" $STUB_FAILS"*) exit 1 ;;
-    *"install --scope project"*) mkdir -p .git/hooks; printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit ;;
-    *"install --scope user"*) printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/himmel"; chmod +x "$HOME/.local/bin/himmel" ;;
+    *"install --scope project"*)
+        mkdir -p .git/hooks; printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+        printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/himmel"; chmod +x "$HOME/.local/bin/himmel" ;;
     *uninstall*) [ "$STUB_FAILS" = leftover ] || rm -f "$HOME/.local/bin/himmel" ;;
 esac
 STUB

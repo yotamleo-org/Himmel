@@ -83,14 +83,17 @@ fresh() {
 
 update() {
     new_home himmel-e2e-update
-    local h="$HOME/himmel"
+    local p="$HOME/himmel-trial" h="$HOME/himmel"
     git -C "$here/origin.git" update-ref refs/heads/main "$old"
-    git clone -q "$here/origin.git" "$h" || { echo "cannot make the checkout"; exit 3; }
-    check "install of the old version" node "$h/scripts/himmelctl/bin.js" install --scope user
+    if ! { git clone -q "$here/origin.git" "$h" && git init -q -b main "$p" && git -C "$p" commit -q --allow-empty -m "chore: initial commit"; }; then
+        echo "cannot make the checkout and the spare project"
+        exit 3
+    fi
+    cd "$p" || exit 3
+    check "install of the old version" node "$h/scripts/himmelctl/bin.js" install --scope project
     git -C "$here/origin.git" update-ref refs/heads/main "$commit"
     listing old
     check "git pull --ff-only" git -C "$h" pull -q --ff-only
-    cd "$HOME" || exit 3
     check "himmel update" himmel update
     check "the checkout stands on the new commit" test "$(git -C "$h" rev-parse HEAD)" = "$commit"
     listing new

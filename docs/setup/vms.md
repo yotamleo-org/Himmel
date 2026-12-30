@@ -73,9 +73,9 @@ the VM off afterwards on every exit path.
 
 **Install and update on your own machine.**
 `bash scripts/vm/install-update-e2e.sh [--from <old ref>] [<commit>]` runs a fresh
-project-scope install and uninstall, then `himmel update` from an older release
-and an uninstall that must leave nothing of Himmel, each in its own home folder,
-and lists what changed there. It runs over ssh on the `ssh` entry of
+project-scope install and uninstall, then `git pull` and `himmel update` on an
+install of an older release and an uninstall that must leave no Himmel command or
+plugin, each in its own home folder, and lists what changed there. It runs over ssh on the `ssh` entry of
 [`vm.places`](vm-mode.md#test-places), a throwaway Linux machine or Mac VM with
 git, node, jq, python3 and claude; it refuses a machine that already has Himmel
 or Claude settings, and starts nothing when no place is set. It makes no model call.
