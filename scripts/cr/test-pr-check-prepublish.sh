@@ -28,8 +28,11 @@ case "$work" in
 esac
 echo 'boat-pool: reused fake (1 start)' >&2
 mkdir -p "$out/logs"
+nocopy() { printf 'suite-bwrap: /far/%s asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy (installed: x)\n' "$1" > "$out/logs/batch.log"; }
 while IFS=$'\t' read -r _ name; do
-    if [ "$work" = hang ]; then printf '%s\tred\t124\t1\t\n' "$name"
+    if [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
+    elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
+    elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
@@ -45,6 +48,11 @@ mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t200\n' >> scripts/ci/suite-durations.tsv &&
     printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
+    cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
+#!/usr/bin/env bash
+[ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
+if [ "${PWD##*/}" = nocopynorun ]; then echo '[SKIP] scripts/x/test-foo.sh -- tier: local'; else echo '[RUN ] scripts/x/test-foo.sh'; fi
+FAKE
     echo old > scripts/cr/pr-check-prepublish.sh && git add -f -A && git commit -qm "chore(x): $id start" &&
     git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
@@ -73,11 +81,14 @@ make private "cat /home/$(printf 'somebody')/notes.md"
 make red
 make hang
 make dirty
+make nocopy
+make nocopynorun
+make othercopy
 make text "" "no model here"
 make nomachine
 make long
 echo 'echo 2' >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
-runs="long clean secret private red hang dirty nomachine"
+runs="long clean secret private red hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -91,6 +102,10 @@ ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a privat
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
+ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'
+say $? "a test that needs a git copy the machine cannot give is named as not run and left to GitHub" nocopy
+ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)'; say $? "such a test stays red when GitHub does not run it either" nocopynorun
+ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
 ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'RED -> GREEN' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
