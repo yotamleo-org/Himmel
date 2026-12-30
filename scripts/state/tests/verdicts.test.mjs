@@ -147,14 +147,15 @@ test('the numbers count each judge answer once, by week, reason and model', (t) 
   paper(f.store, 'lane-pr7', 'import-pr7-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
   paper(f.store, 'q2', 'bind-pr7-made-up', { at: '2026-01-07T10:00:00Z', ...yes('claude-opus-5-5') });
   paper(f.store, 'q2', 'delta-noop-made-up', { at: '2026-01-08T10:00:00Z', ...yes('claude-opus-5-5') });
+  paper(f.store, 'lane-pr8', 'import-pr8-judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null) });
   paper(f.store, 'q6', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
   paper(f.store, 'go-pr-7', 'chief', { at: '2026-01-13T10:00:00Z', head: NEXT, ...yes('claude-opus-5-5') });
   paper(f.store, 'q5', 'judge', { at: '2026-01-14T10:00:00Z', head: NEXT, ...yes('auto-go') });
   f.ok('verdicts.mjs', 'import', f.store);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'numbers')), {
-    go: 1, nogo: 3,
-    weeks: [{ from: '2026-01-12', go: 0, nogo: 2 }, { from: '2026-01-05', go: 1, nogo: 1 }],
-    reasons: [{ cause: null, nogo: 2, flipped: 0 }, { cause: 'defect', nogo: 1, flipped: 1 }],
-    models: [{ model: 'claude-opus-5-5', go: 1, nogo: 1 }, { model: null, go: 0, nogo: 2 }],
+    go: 1, nogo: 4,
+    weeks: [{ from: '2026-01-12', go: 0, nogo: 3 }, { from: '2026-01-05', go: 1, nogo: 1 }],
+    reasons: [{ cause: null, nogo: 3, flipped: 0 }, { cause: 'defect', nogo: 1, flipped: 1 }],
+    models: [{ model: 'claude-opus-5-5', go: 1, nogo: 2 }, { model: null, go: 0, nogo: 2 }],
   });
 });
