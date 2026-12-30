@@ -152,44 +152,6 @@ bash "$HERE/queue-lock.sh" release "$rdoc" "$tok" >/dev/null 2>&1
 check "R7 real siblings: the printed token releases the lock" "$?" "0"
 unset HANDOVER_DIR
 
-proj="$tmp/projects/x-worktrees-y"; mkdir -p "$proj"
-python3 - "$proj" "$tmp" <<'PY'
-import json, sys
-proj, tmp = sys.argv[1], sys.argv[2]
-named = tmp + '/A-N1-doc.md'
-unnamed = tmp + '/B-N2-doc.md'
-open(named, 'w').write('run worker-start.sh\n\n## Results\n')
-open(unnamed, 'w').write('old brief\n\n## Results\nworker-start.sh\n')
-
-def row(kind, content, **extra):
-    return dict({'type': kind, 'timestamp': '2026-12-10T10:00:00Z', 'message': content}, **extra)
-def use(mid, tid, cmd):
-    return row('assistant', {'id': mid, 'content': [{'type': 'tool_use', 'id': tid, 'name': 'Bash', 'input': {'command': cmd}}]})
-def text(mid, **extra):
-    return row('assistant', {'id': mid, 'content': [{'type': 'text', 'text': 'x'}]}, **extra)
-def result(tid, out, err=False):
-    return row('user', {'content': [{'type': 'tool_result', 'tool_use_id': tid, 'content': out, 'is_error': err}]})
-def write(name, rows):
-    with open('%s/%s.jsonl' % (proj, name), 'w') as f:
-        for r in rows:
-            f.write(json.dumps(r) + '\n')
-
-helper = 'bash /r/scripts/handover/worker-start.sh %s abc effort=high model=m'
-ok = 'release-token: `h-pid1`'
-write('s1', [text('a'), use('b', 't1', helper % named), result('t1', ok)])
-write('s2', [text('a'), text('a'), text('b'), text('side', isSidechain=True),
-             use('c', 't1', 'bash /r/append-results.sh %s "LIVE x"' % unnamed), result('t1', 'ok')])
-write('s3', [use('a', 't1', helper % named), result('t1', 'refused', True), text('b'), text('c'), text('d'),
-             use('e', 't2', helper % named), result('t2', ok)])
-write('s4', [use('a', 't1', helper % unnamed), result('t1', ok)])
-PY
-turns() { python3 "$HERE/worker-startup-turns.py" --projects "$tmp/projects" "$@" 2>&1; }
-check "turns: both call forms, blocks counted once, a failed first call is not the end" \
-  "$(turns 2026-12-01)" "sessions=4 median=2.5 p25=1.75 p75=3.5 failed-first-call=1"
-check "turns: --brief-names-helper drops a doc that does not name the helper" \
-  "$(turns 2026-12-01 --brief-names-helper)" "sessions=2 median=3.5 p25=2.75 p75=4.25 failed-first-call=1"
-check "turns: --until excludes later sessions" "$(turns 2026-12-01 --until 2026-12-09)" "sessions=0 failed-first-call=0"
-
 echo "---"
 [ "$fails" -eq 0 ] && { echo "PASS - test-worker-start.sh"; exit 0; }
 echo "$fails check(s) FAILED - test-worker-start.sh"

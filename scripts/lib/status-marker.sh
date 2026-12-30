@@ -12,8 +12,7 @@
 # The vocabulary and the line shape are scripts/lib/worker-tail-status.sh's: an
 # optional HH:MM stamp, optional bold, the word, then end of line or a
 # character that is not a letter, digit or underscore. fixtures/
-# status-marker-rows.tsv pins this, status-marker.mjs and status_marker.py to
-# the same answers. Bash 3.2-safe.
+# status-marker-rows.tsv pins this and status_marker.py to the same answers. Bash 3.2-safe.
 
 status_marker_parse() {
   local LC_ALL=C

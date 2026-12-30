@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-t3.sh - T0 checks for the T3 harness: path matching, queue batching, the macOS 2-VM cap, the canary-only .env, Arch-first VM choice, the frozen artifact schema and the inventory verdict. Touches no real VM.
+# test-t3.sh - T0 checks for the T3 harness: the macOS 2-VM cap, the canary-only .env, Arch-first VM choice, the frozen artifact schema and the inventory verdict. Touches no real VM.
 # Usage: bash scripts/verify/test-t3.sh
 # Exit: 0 all passed; 1 a check failed.
 # shellcheck disable=SC2016
@@ -18,7 +18,6 @@ bad() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
 check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 refuses() { ! "$@" >/dev/null 2>&1; }
 
-BATCH="$HERE/t3-batch.sh"
 LIFE="$HERE/t3-lifecycle-vm.sh"
 inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
 
@@ -42,89 +41,6 @@ if command -v flock >/dev/null 2>&1 && bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'
 else
     ok "SKIP: the slot rows need flock and bash 4"
 fi
-
-for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
-    scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do
-    check "t3 path: $p" bash "$BATCH" match "$p"
-done
-for p in README.md scripts/hooks/guard-foo.sh docs/internals/enforcement.md scripts/lib/prim.sh scripts/verify/test-t3.sh; do
-    check "not a t3 path: $p" refuses bash "$BATCH" match "$p"
-done
-
-REPO="$TMP/repo"
-commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }
-head_sha() { git -C "$REPO" rev-parse HEAD; }
-git init -q "$REPO" && commit base
-git -C "$REPO" update-ref refs/remotes/origin/main "$(head_sha)"
-mkdir -p "$REPO/scripts/himmelctl" "$REPO/docs"
-echo a >"$REPO/scripts/himmelctl/x.js"
-commit t3
-T3_HEAD="$(head_sha)"
-git -C "$REPO" update-ref refs/remotes/origin/main "$T3_HEAD"
-echo b >"$REPO/docs/a.md"
-commit doc
-DOC_HEAD="$(head_sha)"
-git -C "$REPO" update-ref refs/remotes/origin/main "$(git -C "$REPO" rev-parse HEAD~2)"
-
-QUEUE="$HIMMEL_VERIFY_HOME/t3-queue.jsonl"
-enq() { bash "$BATCH" enqueue --repo "$REPO" "$@" 2>/dev/null; }
-rows() { [ "$(wc -l <"$QUEUE")" -eq "$1" ]; }
-flush_says() {
-    local want="$1" out
-    shift
-    out="$(bash "$BATCH" flush --dry-run "$@" 2>&1)"
-    grep -q "$want" <<<"$out"
-}
-
-enq --pr 1 --head "$T3_HEAD"
-enq --pr 1 --head "$T3_HEAD"
-enq --pr 2 --head "$DOC_HEAD" --force
-check "enqueue dedups a head and keeps a forced one" rows 2
-check "queue rows carry the ledger envelope" jq -es 'all(.v == 1 and .ts and .host and .source == "t3-batch" and .kind == "t3-queue")' "$QUEUE" >/dev/null
-git -C "$REPO" update-ref refs/remotes/origin/main "$DOC_HEAD"
-commit empty
-enq --pr 3 --head "$(head_sha)"
-check "a head with no T3 path is not queued" rows 2
-check "queue rows record the upgrade base and an absolute repo" jq -es 'all(.base != .head and (.repo | startswith("/")))' "$QUEUE" >/dev/null
-check "enqueue fails closed on an unreadable path list" refuses env HIMMEL_T3_PATHS_FILE="$TMP/absent" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD"
-printf 'not json\n' >"$TMP/bad.jsonl"
-mkdir -p "$TMP/bad" && cp "$TMP/bad.jsonl" "$TMP/bad/t3-queue.jsonl"
-HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" flush --dry-run >/dev/null 2>&1
-check "a malformed queue is not reported as empty" test "$?" -eq 4
-HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD" --force >/dev/null 2>&1
-check "enqueue refuses a malformed queue" test "$?" -eq 4
-printf 'scripts/(\n' >"$TMP/badpaths"
-HIMMEL_T3_PATHS_FILE="$TMP/badpaths" bash "$BATCH" match scripts/x >/dev/null 2>&1
-check "an invalid path pattern is an error, not a non-match" test "$?" -eq 2
-check "2 fresh rows are not due" flush_says "not due"
-for i in 31 32 33; do
-    commit "g$i"
-    enq --pr "$i" --head "$(head_sha)" --force
-done
-check "5 rows are due and flush takes at most --max" flush_says "would flush 3 head" --max 3
-printf '{"pr":1,"head":"a","ticket":"","platform":"linux-arch","repo":"x","queued_at":"2026-01-01T00:00:00Z"}\n' >"$QUEUE"
-check "one row older than 2 h is due" flush_says "would flush 1 head"
-
-NOFLOCK="$TMP/noflock"
-mkdir -p "$NOFLOCK"
-for tool in bash perl jq git cat mkdir date sleep dirname basename mktemp rm mv cp ln sed grep awk head tail tr wc cut sort uname id stat env chmod ls readlink touch; do
-    path="$(type -P "$tool")" && ln -s "$path" "$NOFLOCK/$tool"
-done
-check "the test PATH hides flock" test -z "$(PATH="$NOFLOCK" type -P flock)"
-nf() { PATH="$NOFLOCK" HIMMEL_VERIFY_HOME="$TMP/nf" bash "$BATCH" "$@" >/dev/null 2>&1; }
-check "enqueue succeeds with no flock on PATH" nf enqueue --repo "$REPO" --pr 40 --head "$T3_HEAD" --force
-check "enqueue wrote its row with no flock on PATH" test "$(jq -r .pr "$TMP/nf/t3-queue.jsonl" 2>/dev/null)" = 40
-: >"$TMP/nf/empty"
-mv "$TMP/nf/empty" "$TMP/nf/t3-queue.jsonl"
-PATH="$NOFLOCK" bash -c '. "$1" || exit 99; exec 9>>"$2" || exit 98; himmel_flock -x 9 || exit 97; : > "$3"; exec sleep 30' _ \
-    "$HERE/../lib/flock.sh" "$TMP/nf/t3-queue.jsonl.flush-linux-arch.lock" "$TMP/nf/held" 2>/dev/null &
-HOLDER=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$TMP/nf/held" ] && break; sleep 0.1; done
-nf flush
-check "a second flush is refused with no flock on PATH" test "$?" -eq 3
-kill "$HOLDER" 2>/dev/null
-wait "$HOLDER" 2>/dev/null
-check "a free flush lock is taken with no flock on PATH" nf flush
 
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/tart" <<'EOF'

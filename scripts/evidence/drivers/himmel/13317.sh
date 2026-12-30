@@ -108,10 +108,10 @@ echo "both kept, no store reply in the vault"
 
 echo "5. the maintenance lock knows the QMD family only"
 printf '' > "$fx/index.sqlite"
-rc=0; bash scripts/luna/index-maintenance-fence.sh lock --family hermes --db "$fx/index.sqlite" -- true >/dev/null 2>&1 || rc=$?
+rc=0; python3 -I scripts/lib/index-maintenance-lock.py lock --family hermes --db "$fx/index.sqlite" -- true >/dev/null 2>&1 || rc=$?
 echo "family hermes: rc=$rc"
 [ "$rc" = 2 ] || fail "family hermes exited $rc"
-rc=0; QMD_MAINTENANCE_MARKER="$fx/qmd.marker" bash scripts/luna/index-maintenance-fence.sh lock --family qmd --db "$fx/index.sqlite" -- true || rc=$?
+rc=0; QMD_MAINTENANCE_MARKER="$fx/qmd.marker" python3 -I scripts/lib/index-maintenance-lock.py lock --family qmd --db "$fx/index.sqlite" -- true || rc=$?
 echo "family qmd: rc=$rc"
 [ "$rc" = 0 ] || fail "family qmd exited $rc"
 echo "EVIDENCE-CLAIM holds"

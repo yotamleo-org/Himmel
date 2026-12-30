@@ -54,9 +54,8 @@
 # start_time, read from /proc, is unavailable on hosts with no /proc
 # (macOS), where the code degrades to the pid alone.
 #
-# CONVENTIONS: bash 3.2-safe (no mapfile/associative arrays), same posture as
-# scripts/lib/render-lease.sh. No comment line may BEGIN with the linter's
-# name.
+# CONVENTIONS: bash 3.2-safe (no mapfile/associative arrays). No comment line
+# may BEGIN with the linter's name.
 # COVERAGE: scripts/hooks/test-record-hook-integrity.sh.
 
 # Overridable for tests; defaults are the spec values. Total

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: GET /api/tool-health reports a hook-chain log that was read and then removed as missing, matches a full-file read on a cold and a warm request with the warm cache lookup under 10 ms, and re-reads an appended, truncated or rotated log correctly
-# not-shown: logs past 16 MiB (the recorder caps a file at 10 MiB; the config-ui suite and the live verifier cover them), the live station logs, the rendered page, event-loop delay under real traffic and macOS
+# not-shown: logs past 16 MiB (the recorder caps a file at 10 MiB; the config-ui suite covers them), the live station logs, the rendered page, event-loop delay under real traffic and macOS
 # tools: bun
 set -u
 umask 077
@@ -55,9 +55,5 @@ process.exit(ok ? 0 : 1);
 TS
 
 bun "$w/check.ts" "$w" || fail "a removed log is dropped from the answer without a word"
-[ -f scripts/config-ui/verify-chain-window.ts ] || fail "no verifier"
-rm -rf "$w/repo/.claude/worktrees"
-NODE_ENV="test" bun scripts/config-ui/verify-chain-window.ts --since 2026-12-07 --through 2026-12-08T00:00:00Z --read-only --repo "$w/repo" --home "$w/home" \
-    || fail "the verifier found a mismatch"
 echo "EVIDENCE-CLAIM holds"
 exit 0

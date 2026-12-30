@@ -19,7 +19,7 @@ import unittest
 
 here, root = map(Path, sys.argv[1:])
 scripts = here.parent
-fence = here / "index-maintenance-fence.sh"
+lock = scripts / "lib/index-maintenance-lock.py"
 python = sys.executable
 
 
@@ -62,7 +62,7 @@ class Fence(unittest.TestCase):
         return hashlib.sha256(self.db.read_bytes()).hexdigest()
 
     def command(self, action, *args, **kwargs):
-        return subprocess.run(["bash", str(fence), action, *self.args, *args],
+        return subprocess.run([python, "-I", str(lock), action, *self.args, *args],
                               env=kwargs.get("env", self.env), capture_output=True,
                               text=True, timeout=20)
 
@@ -96,7 +96,7 @@ class Fence(unittest.TestCase):
 
     def test_shared_lifetime(self):
         ready = self.work / "shared-ready"
-        proc = self.spawn(["bash", str(fence), "lock", *self.args, "--shared",
+        proc = self.spawn([python, "-I", str(lock), "lock", *self.args, "--shared",
                            "--", python, "-c", "import pathlib,sys,time; "
                            "pathlib.Path(sys.argv[1]).touch(); time.sleep(60)", str(ready)])
         self.wait_path(ready)
@@ -283,7 +283,7 @@ class Fence(unittest.TestCase):
                          "c.execute('PRAGMA wal_checkpoint(TRUNCATE)')\n"
                          "pathlib.Path(sys.argv[4]).touch()\n"
                          "time.sleep(60)\n")
-        proc = self.spawn(["bash", str(fence), "run", *self.args,
+        proc = self.spawn([python, "-I", str(lock), "run", *self.args,
                            "--approval", "fixture", "--allow-v3-migrate",
                            "--quiesce-cmd", f"printf stopped > '{scheduler}'",
                            "--resume-cmd", f"printf resumed > '{scheduler}'",

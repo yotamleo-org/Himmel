@@ -176,11 +176,6 @@ else
   done
 fi
 
-if command -v node >/dev/null 2>&1; then
-  [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || out=$(node --test "$HERE/status-marker.test.mjs" 2>&1) || { echo "FAIL: status-marker.test.mjs" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }
-else
-  echo "FAIL: node missing, status-marker.test.mjs not run" >&2; FAIL=$((FAIL + 1))
-fi
 if command -v python3 >/dev/null 2>&1; then
   out=$(python3 -I "$HERE/test-status_marker.py" 2>&1) || { echo "FAIL: test-status_marker.py" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }
 else

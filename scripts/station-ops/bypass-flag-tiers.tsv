@@ -109,7 +109,6 @@ DNOOP_OK	none	scripts/handover/chief-kit/write-verdict.sh:345	an internal variab
 EARLY_CWD_OK	none	scripts/luna/backfill-sessions.sh:1279	an internal variable or option flag, not an env switch
 EMPTY_OK	none	scripts/t3/provider-instances.sh:304	an internal variable or option flag, not an env switch
 FORGE_OK	none	scripts/unlanded-work.sh:186	an internal variable or option flag, not an env switch
-FORWARD_OK	none	scripts/verify/cgroup-rehearse.sh:334	an internal variable or option flag, not an env switch
 GH_DEFAULT_OK	none	scripts/evidence/drivers/himmel/13123.sh:42	a fixture variable that driver sets for its own stub gh, not an env switch
 GH_OK	none	scripts/handover/chief-kit/go-batch.sh:80	an internal variable or option flag, not an env switch
 GH_READ_OFF	floor	scripts/handover/chief-kit/tick.sh:303	an env off-switch or override read at its source; not registered, so no go code grants it
@@ -143,7 +142,6 @@ RB_JOB_OK	none	scripts/handover/chief-kit/current-base-interaction.sh:387	an int
 RB_RUN_OK	none	scripts/handover/chief-kit/current-base-interaction.sh:365	an internal variable or option flag, not an env switch
 REMOTE_LIVE_OK	none	scripts/worktree.sh:1231	an internal variable or option flag, not an env switch
 REUSE_MERGED_BRANCH_OK	floor	scripts/_new-worktree.sh:204	an env off-switch or override read at its source; not registered, so no go code grants it
-ROLLBACK_OK	none	scripts/verify/cgroup-rehearse.sh:334	an internal variable or option flag, not an env switch
 ROOM_OK	none	scripts/worktree.sh:874	an internal variable or option flag, not an env switch
 R_OK	none	scripts/himmel-doctor.sh:1923	os.R_OK, a python access constant, not a switch
 SHA_OK	none	scripts/handover/chief-kit/cut-tag.sh:144	an internal variable or option flag, not an env switch

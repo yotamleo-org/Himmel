@@ -10,29 +10,6 @@
   ],
   "ledgers": [
     {
-      "id": "t3-queue",
-      "class": "queue",
-      "bound": "drain",
-      "default_path": "~/.himmel/verify/t3-queue.jsonl",
-      "override_env": "HIMMEL_VERIFY_HOME",
-      "writer": "scripts/verify/t3-batch.sh",
-      "readers": [
-        "scripts/verify/t3-batch.sh"
-      ],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "a row is removed once its head is flushed",
-      "schema_version": 1,
-      "envelope": [
-        "v",
-        "ts",
-        "host",
-        "source",
-        "kind"
-      ],
-      "grandfathered": false
-    },
-    {
       "id": "firecrawl-parked",
       "class": "queue",
       "bound": "unbounded",

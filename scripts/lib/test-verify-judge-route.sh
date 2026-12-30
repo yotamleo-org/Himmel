@@ -265,19 +265,6 @@ check "8. go_trust_verdict accepts the tool-enabled api-gemini verdict" "$rc" 0
 out="$(verify --require-cross-family true)"; rc=$?
 check "8b. strict cross-family verification accepts it" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
-
-pinned() (
-    export HIMMEL_API_CREDIT_CONFIG="$TMP/pin/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$TMP/pin/snapshot.json"
-    "$@"
-)
-mkdir -p "$TMP/pin"
-printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
-    "$TMP/pin/ledger.json" > "$TMP/pin/config.json"
-AFFINITY="$REPO/scripts/lib/api-affinity.mjs"
-pinned node "$AFFINITY" set --kind judge --model claude-opus-5-6 --account A --ttl 3600
-check "N3b. the judge pin is live" "$(pinned node "$AFFINITY" get --kind judge --model claude-opus-5-6)" A
-out="$(pinned verify --require-cross-family true)"; rc=$?
-check "N3b. strict cross-family verification accepts it beside a live pin" "$rc" 0
 out="$(judge second 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
 check "9. a route holds one API judge record: a second qid is refused" "$rc" 2
 

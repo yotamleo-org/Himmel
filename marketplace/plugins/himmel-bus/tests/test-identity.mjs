@@ -588,7 +588,7 @@ test('M3: CLI accepts --role console and refuses --console', async t => {
   assert.match(old.stderr, /--console was renamed to --chief/);
 });
 
-test('a 100-character session name registers, loads, formats and shows in the fleet view; 129 is refused', async t => {
+test('a 100-character session name registers, loads and formats; 129 is refused', async t => {
   const { root } = await fixture(t);
   const long = 'w'.repeat(100);
   await identity.register(root, 'con', { role: 'chief' });
@@ -599,11 +599,6 @@ test('a 100-character session name registers, loads, formats and shows in the fl
   const deliver = await import(new URL('../lib/deliver.mjs', import.meta.url));
   const head = deliver.formatRecord({ n: 1, f: long, r: 'con', c: 1, b: 'hi' }, {});
   assert.ok(head.includes(`from ${long}:`), head);
-  await store.append(root, long, { i: 'ID1', t: 1000, f: 'con', r: long, b: 'hello' });
-  const agui = await import(new URL('../lib/agui.mjs', import.meta.url));
-  const events = [];
-  for await (const e of agui.busEvents(root)) events.push(e);
-  assert.ok(events.some(e => e.delta[0].path === '/bus/msgs/ID1'));
 });
 
 const agyFix = await mkdtemp(join(tmpdir(), 'agy-lane-'));

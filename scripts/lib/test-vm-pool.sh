@@ -107,7 +107,7 @@ mkdir -p "$T/home/.himmel"
 printf '{not json\n' > "$T/home/.himmel/config.json"
 badhome() { (cd "$REPO_ROOT" && env -u HIMMEL_VM_MODE_CONFIG HOME="$T/home" HIMMEL_VERIFY_HOME="$T/verify" \
     HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false "$@" 2>&1); }
-for s in t3-lifecycle-vm t2 t3-batch cgroup-rehearse t3code-on-vm; do
+for s in t3-lifecycle-vm t2 t3code-on-vm; do
     # shellcheck disable=SC2016  # the body expands inside the child shell
     out="$(badhome bash -c '. "$1"; echo "alive $?"' _ "scripts/verify/$s.sh")"
     eq "P10 sourcing $s.sh leaves the shell alive and quiet" "$out" "alive 0"
@@ -115,7 +115,7 @@ done
 # shellcheck disable=SC2016
 out="$(badhome bash -c '. "$1"; free_candidates; echo "rc=$?"' _ scripts/verify/t3-lifecycle-vm.sh)"
 case "$out" in *"vm.pool config error"*"rc=2") pass "P10b a sourced pool function returns 2" ;; *) fail "P10b: $out" ;; esac
-for c in "t2.sh --ticket TEST-1 -- true" "t3-batch.sh flush --dry-run" "cgroup-rehearse.sh --selftest" "t3code-on-vm.sh"; do
+for c in "t2.sh --ticket TEST-1 -- true" "t3code-on-vm.sh"; do
     # shellcheck disable=SC2086
     out="$(badhome bash scripts/verify/$c)"; rc=$?
     if [ "$rc" -eq 2 ] && grep -q "vm.pool config error" <<<"$out"; then pass "P10c exit 2 on malformed vm.pool: $c"; else fail "P10c $c: rc=$rc out=$out"; fi

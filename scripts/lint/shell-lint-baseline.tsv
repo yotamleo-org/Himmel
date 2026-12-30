@@ -157,17 +157,14 @@ scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worktree-latency-curve.sh	errexit	1
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/gen-changelog.sh	errexit	1
-scripts/git/classify-branches.sh	mktemp	1
 scripts/graphify/ast-update.sh	errexit	2
 scripts/graphify/check-graph-freshness.sh	errexit	1
-scripts/graphify/detect-duplicate-notes.sh	errexit	1
 scripts/graphify/graph-publish.sh	errexit	1
 scripts/graphify/graph-refresh.sh	errexit	1
 scripts/graphify/refresh-graph-map.sh	errexit	1
 scripts/graphify/semantic-update.sh	errexit	1
 scripts/graphify/test-ast-update.sh	mktemp	1
 scripts/graphify/test-check-graph-freshness.sh	mktemp	1
-scripts/graphify/test-detect-duplicate-notes.sh	mktemp	1
 scripts/graphify/test-graph-cadence.sh	errexit	1
 scripts/graphify/test-graph-publish.sh	errexit	1
 scripts/graphify/test-graph-publish.sh	mktemp	1
@@ -530,7 +527,6 @@ scripts/lanes/stop-worker.sh	gnu-flag	1
 scripts/lib/adopt-test-fixture.sh	mktemp	1
 scripts/lib/usage-attribution.sh	errexit	1
 scripts/lib/branch-shipped.sh	mktemp	1
-scripts/lib/orphan-branches.sh	kill-after	1
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
@@ -560,7 +556,6 @@ scripts/lib/test-load-dotenv.sh	mktemp	1
 scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
-scripts/lib/test-orphan-branches.sh	mktemp	1
 scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
@@ -578,7 +573,6 @@ scripts/lib/test-unchecked-mktemp.sh	mktemp	126
 scripts/lib/test-unwire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-unwire-singlekey.sh	mktemp	1
 scripts/lib/test-vault-resolve.sh	mktemp	1
-scripts/lib/test-watch-loop.sh	mktemp	1
 scripts/lib/test-wire-handover-dir.sh	mktemp	1
 scripts/lib/test-wire-himmel-repo.sh	mktemp	1
 scripts/lib/test-wire-luna-vault.sh	mktemp	1
@@ -593,7 +587,6 @@ scripts/lib/unwire-luna-vault.sh	errexit	1
 scripts/lib/unwire-pretooluse-hooks.sh	errexit	1
 scripts/lib/unwire-statusline.sh	errexit	1
 scripts/lib/unwire-user-claude-md.sh	errexit	1
-scripts/lib/watch-loop.sh	kill-after	1
 scripts/lib/wire-handover-dir.sh	errexit	1
 scripts/lib/wire-himmel-repo.sh	errexit	1
 scripts/lib/wire-luna-vault.sh	errexit	1
@@ -611,7 +604,6 @@ scripts/luna/qmd-embed-model.sh	errexit	1
 scripts/luna/qmd-reindex.sh	errexit	1
 scripts/luna/qmd-staleness.sh	errexit	1
 scripts/luna/qmd-staleness.sh	gnu-flag	1
-scripts/luna/sweep-himmel.sh	errexit	1
 scripts/luna/test-backfill-sessions.sh	mktemp	1
 scripts/luna/test-crystallize-note.sh	mktemp	20
 scripts/luna/test-fetch-health.sh	errexit	1
@@ -623,7 +615,6 @@ scripts/luna/test-qmd-embed-model.sh	mktemp	1
 scripts/luna/test-qmd-reindex.sh	errexit	1
 scripts/luna/test-qmd-reindex.sh	mktemp	1
 scripts/luna/test-qmd-staleness.sh	errexit	1
-scripts/luna/test-sweep.sh	errexit	1
 scripts/machine-setup/install-code-kit-clis.sh	errexit	1
 scripts/machine-setup/install-plugins.sh	errexit	1
 scripts/machine-setup/macos.sh	errexit	1
