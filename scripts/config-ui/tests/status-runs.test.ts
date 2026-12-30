@@ -107,7 +107,7 @@ test("the ticket page draws the runs, says how many are left out, and tells read
   const HOSTILE = "<img src=x onerror=alert(1)>";
   const list = [one("green", { ...good, for: HOSTILE }), one("red", { ...good, run_id: "run-2", dirty: true, suites: ["a.sh", "b.sh"], results: { "a.sh": "FAIL", "b.sh": "PASS" } })];
   const paneFor = (runs: unknown) => {
-    const more = runs === undefined ? fixture.more : { ...fixture.more, "PROJ-4": { merged: [], runs } };
+    const more = { ...fixture.more, "PROJ-4": runs === undefined ? undefined : { merged: [], runs } };
     const m = { ...fixture.model, closed: fixture.closed.tickets, more };
     return (ticketPage(m, { t: "PROJ-4" }, () => {}) as unknown as El).marked("pane", "runs")[0];
   };
