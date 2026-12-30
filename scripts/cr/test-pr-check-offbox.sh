@@ -1278,6 +1278,13 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
+    check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
+    check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
+    ask google --google-hostkey "$HOSTKEY"
+    check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
+    check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
     echo "0 125 start refused: gitleaks hit or scan failed" | tee "$STUB/google.does" >"$STUB/boat.does"
     for order in google boat-google; do
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
@@ -1286,14 +1293,6 @@ case_order() {
         check "order: $order: a no of the scan ends the check" test "$(cat "$STUB/google.calls" "$STUB/boat.calls" | wc -l | tr -d ' ')" = 1
     done
     rm "$STUB/google.does" "$STUB/boat.does"
-    printf 'x\n' >"$STUB/google.calls" && printf 'x\n' >"$STUB/boat.calls"
-    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
-    check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
-    check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
-    check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
-    ask google --google-hostkey "$HOSTKEY"
-    check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
-    check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
 }
 only_google() {
     check "$1: Google's result counts" ran_at google
