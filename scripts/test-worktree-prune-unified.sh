@@ -400,7 +400,7 @@ expect "11: no-accounting deletes the old checkpoint ref" "$out" test -z "$(git 
 expect "11: no-accounting prints the cleanup summary" "$out" has "$out" "prune summary"
 expect "11: no-accounting prints no accounting" "$out" hasnt "$out" "accounting"
 expect "11: no-accounting prints no unlanded report" "$out" hasnt "$out" "unlanded"
-for bad_args in "--no-accounting --accounting-only" "--no-accounting --report" "--accounting-only --apply" "--accounting-only --max 1"; do
+for bad_args in "--no-accounting --accounting-only" "--no-accounting --report" "--accounting-only --apply" "--accounting-only --report" "--accounting-only --max 1"; do
     # shellcheck disable=SC2086
     out=$(run_prune $bad_args)
     expect "11: $bad_args is refused" "$out" has "$out" "rc=2"

@@ -320,8 +320,8 @@ if [ "$NO_ACCOUNTING" -eq 1 ] && { [ "$ACCOUNTING_ONLY" -eq 1 ] || [ "$REPORT" -
     echo "ERR worktree: --no-accounting cannot be combined with --accounting-only or --report" >&2
     exit 2
 fi
-if [ "$ACCOUNTING_ONLY" -eq 1 ] && { [ "$APPLY" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ] || [ -n "$ONLY_TARGET" ] || [ -n "$TIME_BUDGET" ]; }; then
-    echo "ERR worktree: --accounting-only removes nothing; it takes no --apply, --include-landed, --max, --only or --time-budget" >&2
+if [ "$ACCOUNTING_ONLY" -eq 1 ] && { [ "$APPLY" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ] || [ -n "$ONLY_TARGET" ] || [ -n "$TIME_BUDGET" ] || [ "$REPORT" -eq 1 ]; }; then
+    echo "ERR worktree: --accounting-only removes nothing; it takes no --report, --apply, --include-landed, --max, --only or --time-budget" >&2
     exit 2
 fi
 if [ "$INCLUDE_LANDED" -eq 1 ] && [ -n "$ONLY_TARGET" ]; then
