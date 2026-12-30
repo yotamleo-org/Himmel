@@ -42,7 +42,7 @@ room() {
             .remote.vm_hours_remaining as $h
             | ([.sandboxes[] | select(.state == "warm" and .idle_seconds < .idle_ttl)] | length) as $idle
             | if ($h | type) != "number" or (.starts_last_day | type) != "number" then empty
-              elif ($h * 100 | floor) <= $stop * 100 then "shut\($h | floor) hours are left in the Boat plan and the last check stops at \($stop)"
+              elif ($h * 100 | floor) <= $stop * 100 then "shut \($h | floor) hours are left in the Boat plan and the last check stops at \($stop)"
               elif $day != null and $idle == 0 and .starts_last_day >= $day then "shut \(.starts_last_day) of \($day) Boat starts of the day are used and no sandbox is idle"
               else "open \($h | floor) hours left, \(.starts_last_day) starts in the last day, \($idle) idle sandboxes" end') && [ -n "$said" ] || return 2
     printf '%s\n' "$said"
