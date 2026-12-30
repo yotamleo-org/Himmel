@@ -291,3 +291,4 @@ bash "$repo/scripts/release/build-tarball.sh" --version 0.0.0 --src "$repo" --ou
 git -C "$repo" bundle create "$art/himmel.bundle" HEAD >/dev/null 2>&1 || { echo "test-pkgbuild: git bundle failed" >&2; exit 1; }
 rm -f "$art/build.log"
 "$runtime" run --rm -v "$repo:/src:ro" -v "$art:/art:ro" "$image" bash /src/packaging/aur/test-pkgbuild.sh --in-container
+
