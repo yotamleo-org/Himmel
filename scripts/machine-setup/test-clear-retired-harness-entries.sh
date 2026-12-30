@@ -358,6 +358,13 @@ assert_eq "update step check: rc 0" 0 "$RC"
 assert_has "update step check: lists removals" "WOULD REMOVE" "$OUT"
 assert_eq "update step check: home unchanged" "$before_h" "$(snap "$H")"
 assert_eq "update step check: checkout unchanged" "$before_c" "$(snap "$CK")"
+mkdir -p "$T3/userdata"
+printf 'unreadable database' > "$T3/userdata/statev2.sqlite"
+printf '{"pid":%s}\n' "$$" > "$T3/userdata/server-runtime.json"
+OUT="$(step apply)"
+assert_has "an unknown Codex session state defers cleanup" "waiting:" "$OUT"
+rm "$T3/userdata/statev2.sqlite" "$T3/userdata/server-runtime.json"
+assert_eq "deferred cleanup leaves config untouched" "$before_h" "$(snap "$H")"
 OUT="$(step apply)"; RC=$?
 assert_eq "update step apply: rc 0" 0 "$RC"
 assert_has "update step apply: reports removals" "REMOVED" "$OUT"
@@ -365,9 +372,9 @@ assert_eq "update step apply: config.toml cleared" "$(cat "$TMP/want-update.toml
 OUT="$(step apply)"
 assert_has "update step second apply: nothing to remove" "nothing to remove" "$OUT"
 assert_eq "the update applies the step before the codex and antigravity installers" "1" \
-    "$(awk '/^step codex update_codex apply/{c=NR} /^clear_retired_harness_entries apply/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
+    "$(awk '/^step codex update_codex apply/{c=NR} /^step codex clear_retired_harness_entries apply/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
 assert_eq "the check path runs the step too" "1" \
-    "$(awk '/^    clear_retired_harness_entries check/{print 1; exit}' "$REPO_ROOT/scripts/himmel-update.sh")"
+    "$(awk '/^    step codex clear_retired_harness_entries check/{print 1; exit}' "$REPO_ROOT/scripts/himmel-update.sh")"
 
 echo "T9 one link for the whole skill folder goes when it points into the checkout"
 new_world t9

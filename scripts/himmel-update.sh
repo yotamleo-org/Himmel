@@ -411,20 +411,6 @@ restart_hermes_gateways() {
     return 0
 }
 
-clear_retired_harness_entries() {
-    local mode="$1"
-    local script="$ROOT/scripts/machine-setup/clear-retired-harness-entries.sh"
-    [ -f "$script" ] || return 0
-    echo ""
-    echo "==> retired Codex and Antigravity entries"
-    if [ "$mode" = "apply" ]; then
-        bash "$script" --apply || echo "    warn: clearing retired entries failed (non-fatal) — run bash scripts/machine-setup/clear-retired-harness-entries.sh --apply yourself." >&2
-    else
-        bash "$script" || echo "    warn: listing retired entries failed (non-fatal)." >&2
-    fi
-    return 0
-}
-
 codex_must_wait() {
     local t3="${T3CODE_HOME:-$HOME/.t3}/userdata" busy names settings='{}'
     CODEX_WAIT=""
@@ -457,6 +443,24 @@ codex_say_unseen() {
 codex_waits() {
     echo "    waiting: the Codex setup is left as it is, because $CODEX_WAIT. The next full update tries again. To apply it now all the same: bash scripts/codex/install-himmel-codex.sh"
     STATUS_codex_setup="waiting"; DETAIL_codex_setup="$CODEX_WAIT"
+}
+
+clear_retired_harness_entries() {
+    local mode="$1"
+    local script="$ROOT/scripts/machine-setup/clear-retired-harness-entries.sh"
+    [ -f "$script" ] || return 0
+    echo ""
+    echo "==> retired Codex and Antigravity entries"
+    if [ "$mode" = "apply" ]; then
+        if codex_must_wait; then
+            codex_waits
+            return 0
+        fi
+        bash "$script" --apply || echo "    warn: clearing retired entries failed (non-fatal) — run bash scripts/machine-setup/clear-retired-harness-entries.sh --apply yourself." >&2
+    else
+        bash "$script" || echo "    warn: listing retired entries failed (non-fatal)." >&2
+    fi
+    return 0
 }
 
 update_codex() {
@@ -5351,7 +5355,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     upd_step "hermes"
     step hermes run_hermes_step check || true
     upd_step "retired entries"
-    clear_retired_harness_entries check || true
+    step codex clear_retired_harness_entries check
     upd_step "codex plugin"
     step codex update_codex check || true
     upd_step "antigravity backstop"
@@ -5537,7 +5541,7 @@ ensure_bus_state_dirs() {
 
 UPD_STEP=7
 upd_step "retired entries"
-clear_retired_harness_entries apply
+step codex clear_retired_harness_entries apply
 upd_step "codex plugin"
 step codex update_codex apply
 upd_step "antigravity backstop"
