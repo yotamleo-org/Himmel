@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a sandbox launch whose setup never finishes is ended and says why, and a FIFO that reappears on a masked path does not hang it.
+# evidence: a sandbox launch whose setup never finishes, also on a masked path that came back as a FIFO, is ended and says why.
 # not-shown: the real bwrap blocking on a churning FIFO, stood in for by a stub; that this is why loaded runs hung is inferred.
 # verify: fix
-# mutate: scripts/lib/sandbox-run.sh::kill_tree "$(cat
+# mutate: scripts/lib/sandbox-run.sh::kill -KILL "${tree[@]}"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -21,7 +21,7 @@ while [ "$#" -gt 2 ]; do
     if [ "$1" = --ro-bind ] && [ "$2" = /dev/null ] && [[ "$3" == */race/swapped ]]; then
         rm -f "$3" && mkfifo "$3" || exit 3
         : > "$3"
-        echo PEER_SUPPLIED
+        echo LAUNCHED
         exit 0
     fi
     shift
@@ -35,7 +35,7 @@ echo "   setup that never finishes: rc=$rc ${out##*/}"
 [ "$rc" = 125 ] && [ "$out" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ] || fail "a stuck setup is not ended with its reason"
 
 mkfifo "$d/stage/race/swapped"
-out=$(PATH="$d/peer:$PATH" timeout -k 5 20 bash "$runner" -- true 2>&1); rc=$?
+out=$(PATH="$d/peer:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$runner" -- true 2>&1); rc=$?
 echo "   masked path that came back as a FIFO: rc=$rc ${out##*/}"
-[ "$rc" = 0 ] && [ "$out" = PEER_SUPPLIED ] || fail "a reappeared FIFO hangs the launch"
+[ "$rc" = 125 ] && [ "$out" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ] || fail "a reappeared FIFO hangs the launch"
 echo "EVIDENCE-CLAIM holds"

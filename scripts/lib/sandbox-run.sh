@@ -220,30 +220,11 @@ while IFS= read -r -d '' kind && IFS= read -r -d '' input; do
 done < "$mask_list"
 root_specials="$scratch_root/root-specials"
 find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
-special_id() {
-    stat -c %d:%i:%.9Z -- "$1" 2>/dev/null # gnu-ok: Linux only
-}
-peer_paths=()
-peer_ids=()
 while IFS= read -r -d '' special; do
     if [ -e "$special" ] || [ -L "$special" ]; then
         runtime_masks+=(--ro-bind /dev/null "$special")
-        peer_paths+=("$special")
-        peer_ids+=("$(special_id "$special")")
     fi
 done < "$root_specials"
-supply_peers() {
-    local i path
-    while kill -0 "$$" 2>/dev/null; do
-        for i in "${!peer_paths[@]}"; do
-            path=${peer_paths[$i]}
-            if [ -p "$path" ] && [ "$(special_id "$path")" != "${peer_ids[$i]}" ]; then
-                dd if="$path" iflag=nonblock,nofollow count=0 status=none 2>/dev/null # gnu-ok: Linux only
-            fi
-        done
-        sleep 0.1
-    done
-}
 for input in "${inputs[@]}"; do
     if [ "$input" != "$ROOT" ]; then
         first_special "$input" || exit 125
@@ -255,33 +236,31 @@ for input in "${inputs[@]}"; do
     binds+=(--ro-bind "$input" "$input")
 done
 
-peer_pid=''
-if [ "${#peer_paths[@]}" -gt 0 ]; then
-    supply_peers </dev/null >/dev/null 2>&1 &
-    peer_pid=$!
-fi
 case "${SANDBOX_RUN_SETUP_SECS:-}" in
     [1-9]|[12][0-9]|30) setup_secs=$SANDBOX_RUN_SETUP_SECS ;;
     *) setup_secs=30 ;;
 esac
-kill_tree() {
+tree=()
+stop_tree() {
     local child children=()
     kill -STOP "$1" 2>/dev/null
+    tree+=("$1")
     read -r -a children 2>/dev/null < "/proc/$1/task/$1/children"
     for child in "${children[@]}"; do
-        kill_tree "$child"
+        stop_tree "$child"
     done
-    kill -KILL "$1" 2>/dev/null
 }
 end_stuck_setup() {
     local deadline=$((SECONDS + setup_secs))
     while [ "$SECONDS" -le "$deadline" ]; do
-        [ ! -s "$setup_marker" ] || return 0
+        [ ! -s "$setup_marker" ] && [ ! -e "$setup_marker.done" ] || return 0
         sleep 0.1
     done
-    [ ! -s "$setup_marker" ] && [ -s "$setup_marker.pid" ] || return 0
+    [ -s "$setup_marker.pid" ] && [ ! -e "$setup_marker.done" ] || return 0
+    stop_tree "$(cat "$setup_marker.pid")"
+    if [ -s "$setup_marker" ]; then kill -CONT "${tree[@]}" 2>/dev/null; return 0; fi
     : > "$setup_marker.expired"
-    kill_tree "$(cat "$setup_marker.pid")"
+    kill -KILL "${tree[@]}" 2>/dev/null
 }
 setup_marker="$scratch_root/setup-marker"
 end_stuck_setup </dev/null >/dev/null 2>&1 &
@@ -300,15 +279,11 @@ closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
 rc=$?
 exec 4>&-
-kill "$watch_pid" 2>/dev/null
+: > "$setup_marker.done"
 wait "$watch_pid" 2>/dev/null
-if [ -e "$setup_marker.expired" ] && [ ! -s "$setup_marker" ]; then
+if [ -e "$setup_marker.expired" ]; then
     printf 'sandbox-run: the sandbox was not set up within %ss; refusing execution\n' "$setup_secs" >&2
     rc=125
-fi
-if [ -n "$peer_pid" ]; then
-    kill "$peer_pid" 2>/dev/null
-    wait "$peer_pid" 2>/dev/null
 fi
 if [ -e "$canary" ] || [ -L "$canary" ]; then
     printf 'sandbox-run: CANARY CHANGED; replay escaped containment\n' >&2

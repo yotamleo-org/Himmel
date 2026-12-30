@@ -328,14 +328,15 @@ exit 3
 STUB
 chmod +x "$TMP/peerstub/bwrap"
 mkfifo "$RACE/swapped"
-OUT=$(staged env PATH="$TMP/peerstub:$PATH" timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
+OUT=$(staged env PATH="$TMP/peerstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
 rm -f "$RACE/swapped"
-if [ "$RC" = 0 ] && [ "$OUT" = PEER_SUPPLIED ]; then ok 'a masked path that came back as a FIFO nobody opens does not hang the launch'
+if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ]; then ok 'a masked path that came back as a FIFO nobody opens is refused, not waited on'
 else bad "FIFO without a peer: rc=$RC $OUT"; fi
 mkdir -p "$TMP/stuckstub"
 printf '#!/bin/bash\nsleep 60 &\nwait\n' > "$TMP/stuckstub/bwrap"; chmod +x "$TMP/stuckstub/bwrap"
+stuck_start=$SECONDS
 OUT=$(staged env PATH="$TMP/stuckstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
-if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ]; then ok 'a launch whose setup never finishes is ended with a reason, children included'
+if [ "$RC" = 125 ] && [ "$OUT" = 'sandbox-run: the sandbox was not set up within 2s; refusing execution' ] && (( SECONDS - stuck_start < 45 )); then ok 'a launch whose setup never finishes is ended with a reason, children included'
 else bad "stuck setup: rc=$RC $OUT"; fi
 OUT=$(staged env SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 30 bash "$SRUNNER" -- bash -c 'sleep 4; echo RAN' 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$OUT" = RAN ]; then ok 'the setup bound does not end a command that runs longer than it'

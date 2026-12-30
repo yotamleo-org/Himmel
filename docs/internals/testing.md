@@ -61,8 +61,9 @@ create and delete files there while a launch runs) are masked with null-device
 overlays, so a read of one fails; unreadable runtime directories become read-only
 empty tmpfs. A scan error refuses execution with find's own words, except an entry
 that vanished mid-walk (find exit 1 and only "No such file or directory" lines), which
-is a race. On Linux a sandbox that is not set up within 30 seconds is ended and
-refused; the command's own run time has no such bound. Every refusal prints its reason on stderr. There is no wholesale host-root
+is a race. On Linux, once bubblewrap is started, a command that has not begun
+within 30 seconds is ended and refused; the scans before the start and the
+command's own run time have no such bound. Every refusal prints its reason on stderr. There is no wholesale host-root
 bind: read-only socket inodes would still permit IPC. Missing
 bubblewrap, prlimit, or namespace support refuses execution, never falls back to
 the host.
