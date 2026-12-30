@@ -287,8 +287,7 @@ export function list({ type = null, states = null, host = null, ownerless = fals
 
 const UNRECORDED = { built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
 
-export function waiting() {
-  const R = D.resolveRoot();
+export function waiting(R = D.resolveRoot()) {
   const rows = readState(R, false).rows.filter((r) => r.type === 'branch' && ['underway', 'built', 'approved', 'pr'].includes(r.state));
   const steps = new Map();
   const db = D.openReader(R.dbPath);
@@ -316,7 +315,7 @@ export function waiting() {
     const next = due(r);
     if (!next) return [];
     const [desk, wait, since] = next;
-    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host, pr: r.body.pr ?? '' }];
   }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
 }
 

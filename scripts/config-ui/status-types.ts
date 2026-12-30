@@ -54,6 +54,8 @@ export type Work = { total: number; offRows: number[] | null; prState?: Record<n
 export type OrderState = "waits" | "being built" | "in review" | "merged";
 export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+/** One unmerged branch as the branch rows have it. who is empty when nobody has it. */
+export type BranchWait = { name: string; ticket: string | null; title: string | null; who: string; next: string; since: string; host: string; repo: string | null; number: number | null };
 export type StatusModel = {
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
@@ -69,6 +71,8 @@ export type StatusModel = {
   promises: { n: number; part: string; text: string; shown: boolean }[];
   /** null = the state database gave nothing. */
   way: Way | null;
+  /** Every unmerged branch, those without an owner first, then the longest wait. null = the state database holds no branch rows, and way is what the page shows. */
+  branches: BranchWait[] | null;
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
   /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */
   owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true; reading?: ("github" | "questions")[] };

@@ -12,6 +12,7 @@ import { needsOf, workOf } from "./status-work";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { recordLines, wayOf } from "./status-way";
+import { branchesOf, type BranchRow } from "./status-branches";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -35,6 +36,7 @@ export type Facts = {
   outsideReading?: boolean;
   specsRead?: boolean;
   waits?: Waits;
+  branches?: BranchRow[] | null;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
   /** The tickets of the planned chain steps, from the private chain file. */
@@ -367,6 +369,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     },
     openPullRequests,
     way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
+    branches: branchesOf(f.branches ?? null, [...sessions.values()].flat(), (key) => issues.get(key)?.title ?? null, f.plain ?? String, f.slug),
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
