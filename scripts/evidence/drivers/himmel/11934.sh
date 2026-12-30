@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: The clip scanner gives a verdict with no ~/.hermes on the machine, and follow-web builds no rung from FOLLOW_WEB_HERMES; himmel-update leaves a user's ~/.hermes byte-identical and prints nothing about it.
 # verify: fix
 # mutate: scripts/himmel-update.sh::--only hermes" ] || exit 0

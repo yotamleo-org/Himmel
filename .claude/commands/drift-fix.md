@@ -47,8 +47,8 @@ step 1A exists to fix.
 bash scripts/himmel-update.sh --skip hermes,env_migration,codex
 ```
 
-`--skip` leaves three steps to a person: the Hermes pull, the `.env` key
-migration and the Codex refresh, whose hooks a person has to approve.
+`--skip` leaves two steps to a person: the `.env` key migration and the Codex
+refresh, whose hooks a person has to approve.
 
 **Why here, and why before reading drift.** There are two separate kinds of
 staleness and only one of them is a `BEHIND` row:

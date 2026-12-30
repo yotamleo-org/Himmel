@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sources himmel-update.sh via its HIMMEL_UPDATE_LIB seam, so review-panel
-# detection and the stale-cadence report run in isolation.
+# feature: install
+# Sources himmel-update.sh via its HIMMEL_UPDATE_LIB seam.
 # Promise: an update does not rebuild under a running review, and it tells the user when a scheduled job's runner is out of date.
 set -uo pipefail
 export HERMES_HOME=/nonexistent/hermes
