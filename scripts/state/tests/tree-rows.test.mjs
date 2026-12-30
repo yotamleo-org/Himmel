@@ -368,7 +368,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
   const J = 'the independent reviewer (judge)', C = 'the chief', M = 'the agent or the chief';
   const cases = [
     ['under', 'underway', '', [], ['not known', '']],
-    ['built', 'built', '', [], ['Review it', J]],
+    ['proj-1-built', 'built', '', [], ['Review it', J]],
     ['built-reviewed', 'built', '', ['reviewed'], ['Run the checks', '']],
     ['built-passed', 'built', '', ['reviewed', 'checks-passed'], ['Report ready', '']],
     ['built-refused', 'built', '', ['checks-passed', 'checks-refused'], ['Fix it and run the checks again', '']],
@@ -380,6 +380,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
     ['ready', 'pr', '4', ['ready'], ['Go through the final checklist', C]],
     ['checklist', 'pr', '5', ['ready', 'checklist'], ['Decide on the go', C]],
     ['judged', 'pr', '6', ['ready', 'judge'], ['Sign the go', C]],
+    ['refused-late', 'pr', '14', [], ['Fix it and run the checks again', '']],
     ['chief-read', 'pr', '7', ['chief'], ['Sign the go', C]],
     ['signed', 'pr', '8', ['judge', 'go-signed'], ['Merge it', M]],
     ['signed-recorded', 'pr', '9', ['go-signed', 'recorded'], ['Merge it', M]],
@@ -401,10 +402,14 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
   }
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '99', heads.get('open'), 'go-signed').status, 0);
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '13', heads.get('under'), 'ready').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-2', '0', heads.get('proj-1-built'), 'checks-refused').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '14', heads.get('refused-late'), 'checks-passed').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '0', heads.get('refused-late'), 'checks-refused').status, 0);
   const r = s.tree('waits', '--json');
   assert.equal(r.status, 0, r.stderr);
-  const got = Object.fromEntries(JSON.parse(r.stdout).map((w) => [w.name, [w.wait, w.who]]));
-  delete got.main;
+  const list = JSON.parse(r.stdout);
+  assert.deepEqual(list.filter((w) => !(Date.parse(w.since) > 0)), []);
+  const got = Object.fromEntries(list.map((w) => [w.name, [w.wait, w.who]]));
   assert.deepEqual(got, Object.fromEntries(cases.filter((c) => c[4]).map((c) => [c[0], c[4]])));
   console.log(s.tree('waits').stdout);
 });

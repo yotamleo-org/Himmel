@@ -255,20 +255,21 @@ export function waiting() {
   const steps = new Map();
   const db = D.openReader(R.dbPath);
   try {
-    for (const e of db.prepare("SELECT ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
+    for (const e of db.prepare("SELECT id, subject, ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
       const b = JSON.parse(e.body);
-      steps.set(b.number, [...(steps.get(b.number) ?? []), { step: b.step, head: b.head_sha, at: e.ts }]);
+      steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
     }
   } finally { db.close(); }
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
     const own = open ? steps.get(pr) ?? [] : [];
-    const here = [...(steps.get(0) ?? []), ...own].filter((s) => s.head === r.body.head);
+    const early = (steps.get(0) ?? []).filter((s) => !r.body.ticket || s.ticket === r.body.ticket);
+    const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
     if (here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
     if (last) return [...wordsOf(last.step).next, last.at];
     const older = own.filter((s) => wordsOf(s.step).next).at(-1);
-    if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, r.body.at];
+    if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, Date.parse(older.at) > Date.parse(r.body.at) ? older.at : r.body.at];
     return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
   };
   return rows.flatMap((r) => {
