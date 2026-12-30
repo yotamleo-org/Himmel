@@ -18,6 +18,7 @@
 #         look-alikes ignored, null/non-JSON → bad-response, no-jq degrades.
 #  24. state lives under ~/.claude/himmel, survives a reboot: offline
 #      past the window still says so, online stays quiet, /tmp leftovers ignored.
+#  27. core.bare=true on the shared config is named in every worktree, whatever the update check does.
 #   9. Cold remote-tracking refs → silent this run; the detached fetch refreshes
 #      them so the NEXT check nudges.
 #
@@ -695,6 +696,48 @@ start=$(date +%s)
 out=$(alarm_run HIMMEL_CODEX_BIN="$TMP/codex-hang")
 assert_contains "26c: hung codex: says it did not check" "not checked: codex app-server gave no answer in" "$out"
 if [ $(($(date +%s) - start)) -lt 20 ]; then assert_pass "26c: hung codex is bounded"; else assert_fail "26c: hung codex was not bounded"; fi
+
+cb="$TMP/corebare"
+mkdir -p "$cb/scripts/hooks"
+cp "$HOOK" "$cb/scripts/hooks/"
+git -C "$cb" init -q .
+git -C "$cb" add scripts
+git -C "$cb" -c user.email=t@t -c user.name=t commit -q -m x
+git -C "$cb" worktree add -q "$cb-wt" -b wt 2>/dev/null
+: > "$TMP/cb-file"
+cb_run() { # <VAR=value>...   prints the hook's output and its exit code
+    local out rc=0
+    out=$(env UPDATE_CHECK_STATE_DIR="$TMP/cb-state" CLAUDE_PROJECT_DIR="$cb-wt" "$@" bash "${CB_HOOK:-$cb-wt/scripts/hooks/check-update-available.sh}" 2>/dev/null) || rc=$?
+    printf '%s' "${out:+$out
+}rc=$rc"
+}
+git -C "$cb" config --unset core.bare
+assert_eq_hook "27a: core.bare unset is silent" "rc=0" "$(cb_run)"
+git -C "$cb" config core.bare false
+assert_eq_hook "27b: core.bare=false is silent" "rc=0" "$(cb_run)"
+assert_eq_hook "27c: a folder that is no repository is silent" "rc=0" "$(cb_run CLAUDE_PROJECT_DIR="$TMP/not-a-repo")"
+git -C "$cb" config core.bare true
+sum_before="$(cksum < "$cb/.git/config")"
+out=$(cb_run)
+assert_contains "27d: core.bare=true is named with the shared config file" "core.bare=true is set on the shared git config ($cb/.git/config)" "$out"
+assert_contains "27d: the one-command fix" "git config --local --unset core.bare" "$out"
+assert_contains "27d: plain reset, never the hard form" "a plain git reset and NEVER the hard form" "$out"
+assert_contains "27d: extensions.worktreeConfig stays set" "leave extensions.worktreeConfig SET" "$out"
+assert_contains "27d: exit 0" "rc=0" "$out"
+assert_eq_hook "27d: the config is not touched" "$sum_before" "$(cksum < "$cb/.git/config")"
+for how in UPDATE_CHECK_DISABLE=1 HIMMEL_LEAN_WORKER_SESSION=1 "UPDATE_CHECK_STATE_DIR=$TMP/cb-file/no" UPDATE_CHECK_INTERVAL=0; do
+    out=$(cb_run "$how")
+    assert_eq_hook "27e: ${how%%=*}: one warning" 1 "$(grep -c 'core.bare=true is set' <<< "$out" || true)"
+    assert_contains "27e: ${how%%=*}: exit 0" "rc=0" "$out"
+done
+assert_contains "27f: the main folder's own script speaks for a worktree" "core.bare=true is set" "$(CB_HOOK="$cb/scripts/hooks/check-update-available.sh" cb_run)"
+assert_eq_hook "27g: another project's bare clone is its own choice" "rc=0" "$(CB_HOOK="$HOOK" cb_run)"
+git clone -q --bare "$cb" "$TMP/other.git"
+assert_contains "27i: an inherited GIT_DIR of another repository does not silence it" "core.bare=true is set on the shared git config ($cb/.git/config)" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/no-such.git")"
+assert_contains "27i: an inherited GIT_CONFIG does not silence it" "core.bare=true is set" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_CONFIG=/dev/null)"
+git -C "$cb" config core.bare false
+assert_eq_hook "27i: an inherited GIT_DIR of a bare repository does not raise it" "rc=0" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/other.git")"
+assert_eq_hook "27h: the old map notice is a silent stub" "rc=0" "$(CB_HOOK="$(dirname "$HOOK")/graphify-freshness-advisory.sh" cb_run)"
 
 HOOK="$LIBLESS/scripts/hooks/check-update-available.sh"
 out=$(alarm_run)

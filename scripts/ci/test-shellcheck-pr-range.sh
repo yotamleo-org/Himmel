@@ -1160,10 +1160,6 @@ c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH
   && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
 export SHELLCHECK_RANGE_JOBS=2
 
-step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
-printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \
-  && ok "ci_closure_gate: the PR-range lint step pins the closure scope and never passes --touched" || bad "ci_closure_gate: step is: $(printf '%s' "$step" | head -8 | tr '\n' '|')"
-
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1
