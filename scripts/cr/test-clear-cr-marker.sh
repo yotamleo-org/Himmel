@@ -997,6 +997,10 @@ cm_finish() {
 }
 CM_ANCHOR_SELF=1
 
+cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh" "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
+run_clear "$tmp" 0 "the comment counter is absent, no row → exit 0 (the gate no longer reads it)"
+rm -rf "$tmp"
+
 cm_run_abs() {
     local rc=0 out _e=(HIMMEL_REPO="$2")
     [ "$2" = UNSET ] && _e=(-u HIMMEL_REPO)

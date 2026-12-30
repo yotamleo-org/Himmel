@@ -627,9 +627,9 @@ rm -f "$VAPI_CALLS"
 bank 10
 i6_run cli claude-subscription; cli_calls="$(grep -c . "$REC/calls" 2>/dev/null)"
 i6_run api claude-api
-check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset, on claude-cli and on claude-api, the stand-in is called, no version is asked for and no file is written" \
-    "yes:yes:1:no:" \
-    "$([ -s "$W/i6.cli.argv" ] && echo yes || echo no):$([ -s "$W/i6.api.argv" ] && echo yes || echo no):$cli_calls:$([ -e "$VAPI_CALLS" ] && echo yes || echo no):$(lsd "$W/i6-tmp" | tr '\n' ' ')"
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset, on claude-cli and on claude-api, the stand-in gets the same arguments as with it set, no version is asked for and no file is written" \
+    "same:same:1:no:" \
+    "$([ -s "$W/i6.cli.argv" ] && cmp -s "$W/i6.cli.argv" "$W/rec.rcli/argv" && echo same || echo differs):$([ -s "$W/i6.api.argv" ] && cmp -s "$W/i6.api.argv" "$W/rec.rapi/argv" && echo same || echo differs):$cli_calls:$([ -e "$VAPI_CALLS" ] && echo yes || echo no):$(lsd "$W/i6-tmp" | tr '\n' ' ')"
 
 sed 's/off-by-one in loop bound/CANARY-RESULT-4e1f off-by-one/' "$W/review.txt" > "$W/review-canary.txt"
 node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));e.result=fs.readFileSync(process.argv[2],"utf8");fs.writeFileSync(process.argv[3],JSON.stringify(e))' \

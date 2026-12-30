@@ -166,6 +166,12 @@ if carried; then fail "3: a review row at the tip must not take the clean-merge-
 rm -rf "$tmp"
 
 merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"sug","file":"c.txt","line":1,"verdict":"agreed"}' "$B")"
+run_clear "$tmp" 14 "3b a finding row at the tip with no avail row of its own refuses -> exit 14"
+if carried; then fail "3b: a finding row at the tip must not take the clean-merge-forward carry"; else pass; fi
+rm -rf "$tmp"
+
+merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
 stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
 run_clear "$tmp" 0 "4 an open PR's clean merge-forward clears in one run, no carry row when check-ci reads -> exit 0"
