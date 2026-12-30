@@ -880,7 +880,7 @@ remove_git_exclude() {
   if ! command -v git >/dev/null 2>&1; then
     f="$HOOKS_REPO_ROOT/.git/info/exclude"
     grep -qxF '# BEGIN HIMMEL:exclude' "$f" 2>/dev/null || grep_rc=$?
-    if [ ! -f "$HOOKS_REPO_ROOT/.git" ] && { [ ! -e "$f" ] || [ "$grep_rc" -eq 1 ]; }; then return 0; fi
+    if [ ! -e "$HOOKS_REPO_ROOT/.git" ] || [ "$grep_rc" -eq 1 ]; then return 0; fi
     echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
     return 1
   fi
