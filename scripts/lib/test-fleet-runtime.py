@@ -3279,6 +3279,13 @@ class KeyHeld(unittest.TestCase):
     def test_dead_owner_exits_1(self):
         self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
 
+    def test_a_relative_or_symlinked_bucket_reads_the_same_owner(self):
+        link = self.bucket.parent / (self.bucket.name + '-link')
+        link.symlink_to(self.bucket)
+        self.addCleanup(link.unlink)
+        for bucket in (link, os.path.relpath(self.bucket)):
+            self.assertEqual(self.held('live', self.KEY, '--bucket', bucket)[0], 0, bucket)
+
     def test_unknown_owner_refuses(self):
         self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 10)
 
@@ -3412,6 +3419,11 @@ class KeyHeld(unittest.TestCase):
     def test_bad_key_and_missing_bucket_refuse(self):
         self.assertEqual(self.cli('not-a-key', '--bucket', self.bucket).returncode, 10)
         self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
+        loop = self.bucket / 'loop'
+        loop.symlink_to(loop)
+        p = self.cli(self.KEY, '--bucket', loop)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('no bucket directory', p.stderr)
         self.assertEqual(self.cli(self.KEY).returncode, 10)
 
     def test_a_malformed_manifest_exits_10_never_1(self):
