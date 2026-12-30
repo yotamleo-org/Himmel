@@ -8,6 +8,7 @@ set -uo pipefail
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
+[ "${BASH_SOURCE[0]}" = "$0" ] && RR_PART=a
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -785,6 +786,7 @@ rr_end
 B=$(( 2 * T + 3 ))
 [ "$B" -ge 3 ] || B=3
 
+if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
 RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
@@ -1076,7 +1078,9 @@ row=start-bounded-no-temp-left
 # shellcheck disable=SC2012
 left="$(ls -d "$RRTMP"/review-round-start.* 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "$left" "0" "$row: no review-round-start directory is left after the success, refusal and signal rows"
+fi
 
+if [ "${RR_PART:-a}" = b ]; then
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
@@ -2457,7 +2461,7 @@ sf_gd="$sf_repo/.git"
 mkdir -p "$sf_gd/cr-floor" "$sf_gd/cr-review-rounds"
 sf_env=(HOME="$sf_home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$tmp/sf-keys" CR_LEDGER="$sf_gd/cr-critic-scores.jsonl")
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || fail "R.floor-reviewed-head: init-key"
-sf_hash="$(git -C "$sf_repo" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
+sf_hash="$(git -C "$sf_repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$sf_head" "$sf_base" "$sf_hash" > "$tmp/sf-art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$tmp/sf-row.json"
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
@@ -2636,6 +2640,8 @@ assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cau
 jn_go
 assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
 assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
+
+fi
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

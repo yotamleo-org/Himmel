@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -239,19 +239,54 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
+function cmdSlice([, op, key, slice, spec, ...extra]) {
+  if (op !== 'add' || !/^[A-Z][A-Z0-9]*-[0-9]+$/i.test(key ?? '') || key.length > 1024 ||
+      !SLICE_RE.test(slice ?? '') || !spec?.trim() || spec.length > 1024 || extra.length) usage('slice add <ticket> <slice> <spec>');
+  const ticket = key.toUpperCase();
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  D.transact(db, (tx) => {
+    const blocked = tx.get('SELECT why FROM v_dispatch_blocked WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (blocked) throw new StateDbError('row-conflict', blocked.why);
+    const current = tx.get('SELECT spec FROM slices WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (current && current.spec !== spec) throw new StateDbError('row-conflict', 'slice already has a different spec');
+    if (current) return;
+    const { id } = tx.append({ ...OPR, kind: 'slice.added', subject: ticket, body: { ticket, slice, spec } });
+    L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
+  }, { rows: true });
+  out(`slice ${ticket} ${slice} is open`);
+  return 0;
+}
+
+function cmdImport([, op, file, flag, ...extra]) {
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run]');
+  const { events, incomplete } = mergeHistory(file);
+  if (flag) out(`would consider ${events.length} merges`);
+  else {
+    const { db } = open(false);
+    if (!db) throw new StateDbError('missing', 'no database');
+    const { ids } = D.transact(db, (tx) => {
+      for (const e of events) tx.append(e);
+    }, { rows: true });
+    out(`imported ${ids.length} merge events`);
+  }
+  return incomplete ? 1 : 0;
+}
+
 const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
   if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
+  if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
   if (op === 'list' || op === 'log') {
     const { db } = openRead();
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    out(JSON.stringify((op === 'log' ? D.rowLog : D.listRows)(db, { type: a.type, id: a.id })));
+    process.stdout.write(JSON.stringify(op === 'log' ? D.rowLog(db, { type: a.type, id: a.id }) : D.listRows(db, a)) + '\n');
     return 0;
   }
   for (const data of op === 'line' && Array.isArray(a.data) ? a.data : [a.data]) {
@@ -265,7 +300,7 @@ function cmdRow([, op, json, ...rest]) {
   try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
-    if (e.code === 'disabled') throw notReady();
+    if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
     throw e;
   }
   return 0;
@@ -452,6 +487,8 @@ export function main(argv) {
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
     case 'row': return cmdRow(pos);
+    case 'slice': return cmdSlice(pos);
+    case 'import': return cmdImport(pos);
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
@@ -471,7 +508,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 
@@ -480,5 +517,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try { code = main(process.argv.slice(2)); } catch (e) {
     if (e instanceof StateDbError) { err(e.message); code = e.code === 'usage' ? 2 : e.exitCode; } else { err(e?.message ?? String(e)); code = 1; }
   }
-  process.exit(code);
+  process.exitCode = code;
 }
