@@ -5559,7 +5559,7 @@ fi
 
 chain_rc=0
 hermes_rc=0
-UPD_STEPS=29
+UPD_STEPS=28
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
