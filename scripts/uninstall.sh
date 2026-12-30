@@ -1570,9 +1570,15 @@ ledger_job_outcome() {
 ledger_teardown_bridge_agent() {
   local plist entry="" verdict target status=0 service_not_found=113
   plist=$(m_path "$_ix_bagent")
-  [ -e "$plist" ] || [ -L "$plist" ] || return 0
+  target="gui/$UID/com.himmel.telegram-bridge"
   if [ "$LEDGER_OK" -eq 1 ]; then
     entry=$(prov_read_units --row bridge-launchagent --kind file --path "$plist")
+  fi
+  if [ ! -e "$plist" ] && [ ! -L "$plist" ]; then
+    if [ -n "$entry" ] && launchctl print "$target" >/dev/null 2>&1 && ! run launchctl bootout "$target"; then
+      fail_step "[1/8] could not unload $target"
+    fi
+    return 0
   fi
   if [ -z "$entry" ]; then
     echo "  kept $plist (no install record)"
