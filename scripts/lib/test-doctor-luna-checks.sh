@@ -113,6 +113,7 @@ printf '00 03 * * 0 x # HIMMEL-ClipRelevance\n' > "$CRON_OUT"
 contains "3 a clip-relevance job armed only in the crontab is judged" "$(doctor C135)" "FAIL C135-luna-clip-relevance"
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"
 : > "$CLIP_RELEVANCE_RUNNER_DIR/clip-relevance-cadence.sh"
+installed
 contains "3 no clip-relevance file is INFO" "$(doctor C135)" "INFO C135-luna-clip-relevance"
 job clip-relevance "$(hours 24)" "$(hours 24)" 0 ok
 contains "3 a run a day ago is OK" "$(doctor C135)" "OK   C135-luna-clip-relevance"
