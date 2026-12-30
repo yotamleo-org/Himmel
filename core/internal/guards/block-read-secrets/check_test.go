@@ -324,26 +324,3 @@ func TestSameAnswerAsScript(t *testing.T) {
 		t.Errorf("files in the made-up tree after the runs: %d, %v, %v", len(made), made, err)
 	}
 }
-
-func BenchmarkAnswer(b *testing.B) {
-	w := build(b)
-	for i, c := range costLines {
-		p := bash(c)
-		for _, way := range []string{"script", "go"} {
-			b.Run(string(rune('1'+i))+"/"+way, func(b *testing.B) {
-				if _, err := Check(w.input(p)); err != nil && way == "go" {
-					b.Skip("no answer in Go")
-				}
-				before := used()
-				for b.Loop() {
-					if way == "go" {
-						_, _ = Check(w.input(p))
-					} else {
-						w.script(b, p)
-					}
-				}
-				b.ReportMetric(float64((used()-before).Microseconds())/float64(b.N), "cpu-us/command")
-			})
-		}
-	}
-}

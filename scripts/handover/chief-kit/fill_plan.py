@@ -640,9 +640,9 @@ def do_run(args):
             out.append('WARN cap-below-target target=%d cap=%d' % (m['target'], m['cap']))
         if headroom < slack:
             out.append('WARN worktree-ceiling headroom=%d' % headroom)
-        if build['room'] < slack:
-            out.append('WARN build-wip-cap build=%d/%d source=%s %s' % (
-                build['used'], build['cap'], build['source'], 'not-enforced' if build['source'] == 'default' else 'room=%d' % build['room']))
+        if build['cap'] is not None and build['room'] < slack:
+            out.append('WARN build-wip-cap build=%d/%d source=%s room=%d' % (
+                build['used'], build['cap'], build['source'], build['room']))
         if parked['room'] == 0:
             out.append('WARN parked-pr-cap parked=%d/%d source=%s' % (parked['used'], parked['cap'], parked['source']))
         plan(args, m, info, doc_text, lines, asked, registry, runs, done, reserved, refilled_before, bound, census, pool, ranks, batch, out, res, headroom, rows)
