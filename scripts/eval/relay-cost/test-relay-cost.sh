@@ -137,6 +137,16 @@ mkdir -p "$WORK/o9/sonnet"; for n in 1 2 3 4; do : >"$WORK/o9/sonnet/f$n.stream.
 : >"$STUB_LOG"
 bash "$RUN" --out "$WORK/o9" --fixtures "$FX" --arms sonnet --max-calls 4 >/dev/null 2>&1; rc9=$?
 check "four stream files from an earlier run (no log) use the cap: exit 3, no call" "3 0" "$rc9 $(wc -l <"$STUB_LOG" | tr -d ' ')"
+mkdir -p "$WORK/o10"
+# shellcheck disable=SC2016  # the substitution is the planted file content, not to be expanded here
+printf 'a[$(touch %s)]\n' "$WORK/o10.ran" >"$WORK/o10/.legacy-calls"
+: >"$STUB_LOG"
+bash "$RUN" --out "$WORK/o10" --fixtures "$FX" --arms sonnet >/dev/null 2>&1; rc10=$?
+check "a .legacy-calls that is not a count is refused: exit 2, no call, nothing in it runs" "2 0 no" "$rc10 $(wc -l <"$STUB_LOG" | tr -d ' ') $([ -e "$WORK/o10.ran" ] && echo yes || echo no)"
+mkdir -p "$WORK/o11"; : >"$WORK/o11/.legacy-calls"
+: >"$STUB_LOG"
+bash "$RUN" --out "$WORK/o11" --fixtures "$FX" --arms sonnet >/dev/null 2>&1; rc11=$?
+check "an empty .legacy-calls is refused, not counted as zero: exit 2, no call" "2 0" "$rc11 $(wc -l <"$STUB_LOG" | tr -d ' ')"
 
 mkdir -p "$WORK/o10" "$WORK/o11"; : >"$WORK/o10/script"; : >"$WORK/o11/path"
 bash "$RUN" --out "$WORK/o10" --fixtures "$FX" --arms script >/dev/null 2>&1

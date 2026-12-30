@@ -51,7 +51,8 @@ SUCCESSION relay from S: your chief is now C. Your current token `T`. This is an
 calls=0
 legacy_calls=0
 if [ -f "$out/.legacy-calls" ]; then
-    legacy_calls="$(cat "$out/.legacy-calls" 2>/dev/null || echo 0)"
+    legacy_calls="$(cat "$out/.legacy-calls" 2>/dev/null)" && [[ "$legacy_calls" =~ ^(0|[1-9][0-9]{0,8})$ ]] \
+        || die "unreadable or non-numeric $out/.legacy-calls"
 elif [ ! -f "$out/calls.log" ]; then
     legacy_calls="$(find "$out" -name '*.stream.jsonl' 2>/dev/null | wc -l | tr -d ' ')"
     if [ "$legacy_calls" -gt 0 ]; then
