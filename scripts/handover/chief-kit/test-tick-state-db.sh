@@ -623,32 +623,6 @@ LOCK
     cat > "$SCR/tk8-pool21.old" <<'LOCK'
     if [ "$owed_stale_n" -gt 0 ]; then
 LOCK
-    cat > "$SCR/tk8-pool22.new" <<'LOCK'
-    local -a session=(setsid -w)
-    shift 2
-LOCK
-    cat > "$SCR/tk8-pool22.old" <<'LOCK'
-    shift 2
-LOCK
-    cat > "$SCR/tk8-pool23.new" <<'LOCK'
-    # shellcheck source=../../lib/portable-time.sh
-    . "$HERE/../../lib/portable-time.sh"
-    # shellcheck source=../../lib/flock.sh
-    . "$HERE/../../lib/flock.sh"
-    tried="$(portable_mtime "$base.tried")"
-LOCK
-    cat > "$SCR/tk8-pool23.old" <<'LOCK'
-    tried="$(stat -c %Y "$base.tried" 2>/dev/null)" || tried=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never tried reads old
-LOCK
-    cat > "$SCR/tk8-pool24.new" <<'LOCK'
-    if ! command -v setsid >/dev/null 2>&1; then
-        session=(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
-    fi
-    pid="$(tick_detach "${session[@]}" "${HIMMEL_FLOCK_BIN:-flock}" -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache
-LOCK
-    cat > "$SCR/tk8-pool24.old" <<'LOCK'
-    pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
-LOCK
 }
 tk8_parked_blocks() {
     cat > "$SCR/tk8-pool14.new" <<'POOL'
@@ -677,7 +651,7 @@ text = open(sys.argv[1], encoding="utf-8").read()
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 25)):
+for n in map(str, range(14, 22)):
     new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
@@ -702,7 +676,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -783,6 +757,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
+        sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
+        same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi
@@ -835,8 +811,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi

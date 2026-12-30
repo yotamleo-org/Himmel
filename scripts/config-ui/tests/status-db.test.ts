@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
 import { createStatusReader } from "../status-reader";
 // @ts-ignore the fixture is plain ESM
-import { HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -45,9 +45,18 @@ test("the chief can end a wait and change owner without moving a ranked line", (
   const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
   const [bind, print] = work();
   expect(print).toMatchObject({ state: "waiting", owner: "desk", body: { text: "Print", waits: "paper", place: 2 } });
-  lines("state", print.id, "Print it", "--runs", "now", "--owner", "printer");
-  expect(work()[1]).toMatchObject({ id: print.id, state: "running", owner: "printer", body: { next: "Print it", waits: "", place: 2 } });
+  lines("state", print.id, "Print it", "--runs", "now", "--owner", "mcp:printer");
+  expect(work()[1]).toMatchObject({ id: print.id, state: "running", owner: "mcp:printer", body: { next: "Print it", waits: "", place: 2 } });
   expect(bind.body.waits).toBe("forever");
+});
+
+test("a line set to a typed wait shows as waiting for it", () => {
+  const { env, lines } = takeOrder("### In front\n| What |\n|---|\n| Bind |\n| Print |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
+  const [bind, print] = work();
+  lines("state", bind.id, "Bind it", "--runs", "merged:PROJ-1");
+  lines("state", print.id, "Print it", "--runs", "word:operator");
+  expect(work().slice(0, 2).map((r) => [r.state, r.body.waits])).toEqual([["waiting", "merged:PROJ-1"], ["waiting", "word:operator"]]);
 });
 
 test("an order in the database keeps the word a chief wrote before the state sentence", () => {
@@ -63,7 +72,7 @@ test("a broken file after rollback hides only the order until the file is repair
   const text = readFileSync(file, "utf8");
   const before = readDbFacts(env);
   expect(before.rows.filter((r) => r.type === "line")).toHaveLength(2);
-  writeFileSync(file, text.replace("| 1 | Print", "| 3 | Print"));
+  writeFileSync(file, text.replace("| 1 | Print", "| 0 | Print"));
   const broken = readDbFacts(env);
   expect(broken.rows).toEqual([]);
   expect(broken.tickets).toEqual(before.tickets);
@@ -115,6 +124,17 @@ test("the open work rows come with their owner, and a database without the rows 
   expect(log.some((s) => s.includes("FROM rows"))).toBe(false);
 });
 
+test("a go counts only while it is the last word on a head, a held number only while its list is active", () => {
+  const dir = scratch(), s = seedStatusDb(dir, {}), step = (number: number, head_sha: string, name: string) => ["pr.go_step", "PROJ-2", { number, head_sha, step: name }];
+  addEvents(dir, ({ pr }: any) => [
+    ...["ready", "go-signed"].map((name) => step(12, HEAD, name)), step(13, HEAD, "go-signed"), step(13, HEAD, "judge"),
+    ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "active" }], ["queue.held", "old.md", { doc: "old.md", name: "13" }], ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "retired" }],
+    ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
+  ]);
+  const f = readDbFacts(s.env);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done" }]]);
+});
+
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
@@ -136,7 +156,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
+const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [], events: [], queue_holds: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },

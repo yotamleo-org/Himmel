@@ -162,6 +162,8 @@ url="https://secret.example/ex/jira/x"
 
 green='{"numTotalTests":1,"numPassedTests":1,"testResults":[{"message":"","assertionResults":[{"status":"passed","title":"create","failureMessages":[]}]}]}'
 red='{"numTotalTests":1,"numPassedTests":0,"testResults":[{"message":"","assertionResults":[{"status":"failed","title":"create","failureMessages":["jira: HTTP 401: fake-person@example.invalid FAKE-jira-token-0123456789 https://secret.example"]}]}]}'
+slow='{"numTotalTests":1,"numPassedTests":0,"testResults":[{"message":"","assertionResults":[{"status":"failed","title":"create","duration":30012.7,"failureMessages":["TestTimeoutError: Test timed out in 30000ms.\nSee https://secret.example"]}]}]}'
+wrong='{"numTotalTests":1,"numPassedTests":0,"testResults":[{"message":"","assertionResults":[{"status":"failed","title":"create","duration":812,"failureMessages":["AssertionError: expected FAKE-jira-token-0123456789 to be Test timed out in 5ms"]}]}]}'
 skipped='{"numTotalTests":1,"numPassedTests":0,"testResults":[{"message":"","assertionResults":[{"status":"skipped","title":"create","failureMessages":[]}]}]}'
 teardown='{"numTotalTests":1,"numPassedTests":1,"testResults":[{"message":"left behind HTEST-7 at https://secret.example HTTP 403","assertionResults":[{"status":"passed","title":"create","failureMessages":[]}]}]}'
 
@@ -173,9 +175,14 @@ row "one secret missing: red, names it, nothing ran" '[ "$rc" -eq 1 ] && grep -q
 trial "$url" "$MAIL" "$TOKEN" 0 "$green"
 row "all passed: green" '[ "$rc" -eq 0 ] && grep -qx "jira-live: passed create" "$WORK/out" && grep -qx "jira-live: PASS" "$WORK/out" && silent'
 row "the live suite alone runs, switched on, against the test project" 'grep -q "^live=1 project=HTEST conf=JIRA_TEST_PROJECT=HTEST" "$WORK/seen" && grep -q " args=run live/jira-live.test.ts " "$WORK/seen"'
+row "each case gets 30 seconds" 'grep -q " --testTimeout=30000 " "$WORK/seen"'
 row "the suite's write guard finds the address in the job's own config file" 'grep -q "^JIRA_BASE_URL=$url args=" "$WORK/seen"'
 trial "$url" "$MAIL" "$TOKEN" 1 "$red"
 row "a failed test: red, with the HTTP code and nothing else of the error" '[ "$rc" -eq 1 ] && grep -qx "jira-live: failed create (HTTP 401)" "$WORK/out" && silent'
+trial "$url" "$MAIL" "$TOKEN" 1 "$slow"
+row "a case past its time: red, says so, with its time" '[ "$rc" -eq 1 ] && grep -qxF "jira-live: failed create (ran out of time) [30012 ms]" "$WORK/out" && silent'
+trial "$url" "$MAIL" "$TOKEN" 1 "$wrong"
+row "a wrong value: red, says so, and not that time ran out" '[ "$rc" -eq 1 ] && grep -qxF "jira-live: failed create (wrong value) [812 ms]" "$WORK/out" && silent'
 trial "$url" "$MAIL" "$TOKEN" 0 "$skipped"
 row "a skipped suite is red" '[ "$rc" -eq 1 ] && ! grep -q "jira-live: PASS" "$WORK/out"'
 trial "$url" "$MAIL" "$TOKEN" 1 "$teardown"

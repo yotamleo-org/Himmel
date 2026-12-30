@@ -39,6 +39,9 @@
 # Policy read by CI helpers: the contexts check-ci.sh may drop and the check classes of the ci:go release.
 ^scripts/ci/fixtures/(maintainer-except-contexts\.txt|cr-first-check-classes\.tsv)$
 
+# The record of tests: a change to the tool decides which test needs a feature.
+^scripts/qa/(qa-test-record\.mjs|run-sources\.tsv)$
+
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
 ^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard)$
@@ -51,6 +54,7 @@
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
+^scripts/handover/take-back\.sh$
 ^scripts/handover/merge-fork-pr\.sh$
 ^scripts/handover/(console|chief)-kit/go\.sh$
 ^scripts/handover/chief-kit/go-deliver\.sh$
@@ -98,6 +102,7 @@
 
 # Hook denials and allow-list logic.
 ^scripts/hooks/(block|guard|cadence-deny)-
+^scripts/hooks/t3-maintainer-lib\.sh$
 # The AFK approval hooks: they send a refused command toward the operator's code request.
 ^scripts/hooks/(afk-|approval-grant-)
 ^scripts/hooks/(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|require-quiet-run|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs)
@@ -109,7 +114,7 @@
 ^marketplace/plugins/himmel-guard/hooks/(translate-tool-call\.sh$|lib/)
 ^scripts/hooks/test-harness-tool-translation\.sh$
 # Commit/push gates and CR triggers.
-^scripts/hooks/(check-(cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy))
+^scripts/hooks/(check-(cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy|worktree-owner-hook))
 # RED suites for the trust-path hook denials, allow logic and commit/push gates.
 ^scripts/hooks/test-(block|guard|cadence-deny)-.*\.sh$
 ^scripts/hooks/fixtures/block-write-into-main-checkout-forms\.sh$

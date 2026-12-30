@@ -71,15 +71,35 @@ if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himme
 else
   bad "wrapper file missing: rc=$rc, $(cat "$TMP/err")"
 fi
-printf 'exit 0\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
-mkdir -p "$TMP/nobash"
-if [ "$(uname -s)" = Linux ]; then
-  CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$TMP/nobash" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>/dev/null
+wrapper="$TMP/proj/scripts/himmel/phase-entry.sh"
+for body in 'exit 0' ''; do
+  printf '%s\n' "$body" > "$wrapper"
+  run
   rc=$?
-  if [ "$rc" = 2 ]; then ok "no bash on the path: refused"; else bad "no bash on the path: rc=$rc"; fi
-else
-  echo "skip no bash on the path: this row runs on Linux only, elsewhere command -p finds the system bash"
-fi
+  if [ "$rc" = 2 ] && grep -qF 'without saying the checks ran' "$TMP/err"; then
+    ok "a wrapper that ends 0 without the checks-ran ending ('$body'): refused and said"
+  else
+    bad "a wrapper without the checks-ran ending ('$body'): rc=$rc, $(cat "$TMP/err")"
+  fi
+done
+printf 'exit 90\n' > "$wrapper"
+run
+rc=$?
+if [ "$rc" = 0 ]; then ok "an ordinary call with the checks-ran ending: allowed"; else bad "ordinary call: rc=$rc, $(cat "$TMP/err")"; fi
+
+mkdir -p "$TMP/proj/bin" "$TMP/nobash"
+printf '#!/bin/sh\n: > "%s"\nexit 90\n' "$TMP/own-bash-ran" > "$TMP/proj/bin/bash"
+chmod 755 "$TMP/proj/bin/bash"
+ln -s "$TMP/proj/bin" "$TMP/linked"
+for dir in "$TMP/proj/bin" "$TMP/linked"; do
+  rm -f "$TMP/own-bash-ran"
+  CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$dir:$PATH" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>"$TMP/err"
+  rc=$?
+  if [ "$rc" = 0 ] && [ ! -e "$TMP/own-bash-ran" ]; then ok "a bash of the project does not answer (${dir#"$TMP"/})"; else bad "a bash of the project (${dir#"$TMP"/}): rc=$rc"; fi
+done
+CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$TMP/nobash" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>/dev/null
+rc=$?
+if [ "$rc" = 0 ]; then ok "no bash on the path: the standard folders' bash answers"; else bad "no bash on the path: rc=$rc"; fi
 if [ "$(id -u)" = 0 ]; then
   echo "skip wrapper not readable: root reads any file"
 else
@@ -94,13 +114,13 @@ printf 'kill -9 $$\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
 run
 rc=$?
 if [ "$rc" = 2 ]; then ok "wrapper killed by a signal: refused"; else bad "wrapper killed: rc=$rc"; fi
-jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \\|\\| exit 2$"; "")' "$STORED" > "$TMP/open.json"
+jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub("; c=\\$\\?;[^\u0027]*; exit 2$"; "")' "$STORED" > "$TMP/open.json"
 if [ ! -s "$TMP/open.json" ] || cmp -s "$TMP/open.json" "$STORED"; then
-  bad "no table without || exit 2 could be made"
+  bad "no table without the ending check could be made"
 elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/open.json" >/dev/null 2>&1; then
-  bad "the wirer accepts an entry before a command without || exit 2"
+  bad "the wirer accepts an entry before a command without its ending check"
 else
-  ok "the wirer refuses an entry before a command without || exit 2"
+  ok "the wirer refuses an entry before a command without its ending check"
 fi
 
 PIN="$ROOT/scripts/hooks/lib/phase-pin.sh"

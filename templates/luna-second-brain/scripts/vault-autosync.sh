@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
-# Commits THROUGH pre-commit, never --no-verify, so the gitleaks and secret hooks block a key before it is committed or pushed.
+# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit, alarmed on every run and ends the run with 1 (a rename rewritten so far that git no longer sees one is committed as a deletion: the new file stays out and is named, the old text stays in history).
 # Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
@@ -8,9 +8,26 @@ log() { echo "[vault-autosync] $*"; }
 
 _stall_file=""
 _reason_file=""
+_held_names=""
+_held_first=""
 _stall_clear() {
   [ -z "$_stall_file" ] || rm -f "$_stall_file"
   [ -z "$_reason_file" ] || rm -f "$_reason_file"
+}
+_settle() {
+  _stall_clear
+  [ -n "$_held_names" ] || return 0
+  [ -z "$_reason_file" ] || printf 'gitleaks:%s\n' "$_held_first" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
+  _held_alarm
+}
+_end() {
+  [ -z "$_held_names" ] || exit 1
+  exit "$1"
+}
+_held_alarm() {
+  [ -n "$_held_names" ] || return 0
+  _send_alert "vault-autosync STALL: the secret scan refused these files in $REPO_ROOT, so they are left out of the commit and not backed up: $_held_names"
+  return 0
 }
 
 _refused_files() {
@@ -101,6 +118,58 @@ _unstage_pr_lane() {
   fi
   rm -f "$list"
   return "$rc"
+}
+_scan_staged() {
+  gitleaks git --pre-commit --staged --redact --no-banner --log-level error --exit-code 77 \
+    --report-format template --report-template "$1/template" --report-path "$1/report" >/dev/null 2>&1
+}
+_listed() {
+  local want="$1" item
+  shift
+  for item in "$@"; do [ "$item" != "$want" ] || return 0; done
+  return 1
+}
+_hold_refused() {
+  local dir
+  command -v gitleaks >/dev/null 2>&1 || return 1
+  dir="$(git rev-parse --absolute-git-dir)/vault-autosync-scan" || return 1
+  rm -rf "$dir" && mkdir "$dir" || return 1
+  if _unstage_refused "$dir"; then
+    rm -rf "$dir"
+    return 0
+  fi
+  rm -rf "$dir"
+  return 1
+}
+_unstage_refused() {
+  local dir="$1" rc=0 f="" st p q names="" first=""
+  local -a refused=() matched=() held=()
+  printf '%s' '{{range .}}{{.File}}{{"\x00"}}{{end}}' >"$dir/template" || return 1
+  _scan_staged "$dir" || rc=$?
+  [ "$rc" -eq 77 ] || return 1
+  while IFS= read -r -d '' f; do refused+=("$f"); done <"$dir/report"
+  [ -z "$f" ] && [ "${#refused[@]}" -gt 0 ] || return 1
+  git diff --cached --name-status -M -z >"$dir/staged" || return 1
+  while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+    q=""
+    case "$st" in R*) IFS= read -r -d '' q ;; esac
+    f="${q:-$p}"
+    _listed "$f" "${refused[@]}" || continue
+    matched+=("$f")
+    [ -n "$first" ] || first="$f"
+    for f in "$p" ${q:+"$q"}; do
+      held+=("$f")
+      case "$f" in *[[:cntrl:]]*) f="$(printf '%q' "$f")" ;; esac
+      names="${names:+$names, }$f"
+    done
+  done <"$dir/staged"
+  for f in "${refused[@]}"; do
+    _listed "$f" ${matched[@]+"${matched[@]}"} || return 1
+  done
+  printf '%s\0' "${held[@]}" >"$dir/held" &&
+    git --literal-pathspecs reset -q --pathspec-from-file="$dir/held" --pathspec-file-nul || return 1
+  _held_first="$first" _held_names="$names"
+  _scan_staged "$dir"
 }
 _stage_all() { git add -A && _unstage_pr_lane; }
 _nothing_staged() { git diff --cached --quiet; }
@@ -251,11 +320,19 @@ _push() {
 }
 
 _done_nothing_to_commit() {
-  _stall_clear
+  _settle
   log "$1"
-  [ -f "$_push_file" ] || exit 0
-  local branch rc=0
+  local branch rc=0 ahead=0 pushed=""
+  if [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ]; then
+    ahead="$(git rev-list --count '@{upstream}..HEAD' 2>/dev/null)" || ahead=0
+  fi
+  if [ "$ahead" -gt 0 ]; then
+    pushed=main
+    _push main || rc=1
+  fi
+  [ -f "$_push_file" ] || _end "$rc"
   while read -r branch <&3; do
+    [ "$branch" != "$pushed" ] || continue
     if _branch_live "$branch"; then
       _push "$branch" || rc=1
     else
@@ -264,7 +341,7 @@ _done_nothing_to_commit() {
   done 3<<EOF
 $(awk '{ print $1 }' "$_push_file")
 EOF
-  exit "$rc"
+  _end "$rc"
 }
 
 _flag="$(printf '%s' "${LUNA_VAULT_AUTOSYNC:-}" | tr '[:upper:]' '[:lower:]')"
@@ -286,7 +363,7 @@ _reason_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-reason"
 _push_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-push-stall"
 
 if [ -f "$REPO_ROOT/.obsidian/community-plugins.json" ] && grep -q '"github-sync"' "$REPO_ROOT/.obsidian/community-plugins.json"; then
-  log "github-sync is enabled in this vault — refusing to run (both commit the same tree, so they are mutually exclusive). Disable one of the two sync mechanisms."
+  log "Another sync tool is enabled for this vault. Automatic commits are off."
   exit 0
 fi
 
@@ -347,15 +424,23 @@ if ! _commit; then
       fi
       ! _commit || _blocked=0
     fi
+    if [ "$_blocked" = 1 ] && _hold_refused; then
+      if _nothing_staged; then
+        _done_nothing_to_commit "nothing to commit beside the files the secret scan refused."
+      fi
+      ! _commit || _blocked=0
+    fi
     if [ "$_blocked" = 1 ]; then
       log "commit BLOCKED by pre-commit (secret detected, or a hook keeps modifying files) — NOT pushing." >&2
       _stall_reason "$_commit_out"
       _stall_note "$_commit_out"
+      _held_alarm
       exit 1
     fi
   fi
 fi
-_stall_clear
+_settle
 log "committed."
 
 _push
+_end "$?"
