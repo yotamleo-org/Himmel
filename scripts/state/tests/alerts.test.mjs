@@ -268,5 +268,5 @@ test('AL17 every failed backup job is told, and the one that is good again is ov
   assert.equal(s.telegram().length, 2);
   fs.writeFileSync(out, 'FAIL two: the backup job two failed\n');
   s.sink('findings', 'backup-failed', out);
-  assert.deepEqual([s.telegram().length, ...s.rows().map((r) => r.state)], [2, 'done', 'open']);
+  assert.deepEqual([s.telegram().length, ...s.rows().sort((x, y) => x.body.cause.localeCompare(y.body.cause)).map((r) => r.state)], [2, 'done', 'open']);
 });
