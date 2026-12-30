@@ -464,5 +464,6 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   await expect(numbers).toContainText("Made-up example reading");
   expect(await wide()).toBe(0);
   expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 1800 });
   if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-numbers-390.png"), fullPage: true });
 });
