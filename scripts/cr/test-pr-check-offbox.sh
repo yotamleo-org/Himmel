@@ -1370,32 +1370,32 @@ case_key_jobs() {
     local daily="$T/test-daily.sh" why
     stand_in_pools
     printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
-    ask boat
-    check "key-jobs: the other jobs keep their place" ran_at boat
+    ask google
+    check "key-jobs: the other jobs keep their place" ran_at google
     check "key-jobs: both have their answer" says ok pass 0
     check "key-jobs: the key suite passes" says daily pass 0
-    check "key-jobs: a start of its own" asked 0 2
-    check "key-jobs: only the second start asks for the model key" test "$(grep -n -- ' --model-key ' "$STUB/boat.calls" | cut -d: -f1)" = 2
+    check "key-jobs: a start of its own" asked 1 1
+    check "key-jobs: only that start asks for the model key" grep -q -- ' --model-key ' "$STUB/boat.calls"
     check "key-jobs: it sends the list of key suites" test "$(cat "$STUB/sent/list")" = "$daily"
     check "key-jobs: its log is kept" test -s "$OUT/logs/scripts_t_test-daily.sh.log"
     printf 'key\t%s\n' "$daily" >"$CASE/jobs"
-    : >"$STUB/boat.calls"
-    ask boat
+    : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+    ask google
     check "key-jobs: key suites alone run at InstaBox" ran_at instabox
     check "key-jobs: with one start" asked 0 1
     check "key-jobs: and pass" says daily pass 0
     for why in 'code() { echo 1; }|red 1' 'tree=0000000000000000000000000000000000000000|red 125' 'nonce=0|cut -'; do
         echo "${why%|*}" >"$STUB/boat.edit"
-        ask boat
+        ask google
         # shellcheck disable=SC2086
         check "key-jobs: ${why%|*}: ${why#*|}" says daily ${why#*|}
     done
     rm "$STUB/boat.edit" && : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
-    ask boat
+    ask google
     check "key-jobs: no machine: cut, not a pass" says daily cut -
     check "key-jobs: no machine: it is said" grep -qxF "OFFBOX not run at instabox: no machine is left" "$CASE/err"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && git -C "$WT" branch -q -m "fix/himmel-$LISTED-made-up"
-    ask boat
+    ask google
     check "key-jobs: a ticket that may not go to Boat: cut" says daily cut -
     check "key-jobs: a ticket that may not go to Boat: nothing is sent" asked 0 0
 }
@@ -2447,7 +2447,7 @@ case_key_guest() {
     publish "$CASE_NAME"
     write "$T/test-keyed.sh" '[ "$OPENROUTER_TEST_API_KEY" = ibsec_made ] && [ -z "${HIMMEL_TMP_ROOT:-}" ] && echo seen'
     printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" >"$CASE/jobs"
-    ask boat
+    ask google
     check "key-guest: the key suites run at InstaBox's turn" ran_at instabox
     check "key-guest: the suite gets the placeholder and passes" says keyed pass 0
     check "key-guest: a red suite is red" says red red 7
