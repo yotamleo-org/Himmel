@@ -48,7 +48,7 @@ function pointsOf(body, verdict) {
 const stampOf = (st) => `${st.size}:${st.mtimeNs}:${st.ctimeNs}:${st.ino}`;
 const statOf = (file) => fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
 const unchangedSince = (row) => { const st = statOf(row.path); return Boolean(st) && stampOf(st) === row.stamp; };
-const stillThere = (file) => Boolean(statOf(file)?.isFile()) && fs.realpathSync(path.dirname(file)) === path.dirname(file);
+const stillThere = (file) => Boolean(statOf(path.dirname(file))?.isDirectory() && statOf(file)?.isFile());
 
 function rowOf(file) {
   const st = statOf(file);
@@ -108,9 +108,12 @@ export function importPapers(db, dir) {
 }
 
 export function addPaper(db, file) {
-  const row = rowOf(path.join(fs.realpathSync(path.dirname(file)), path.basename(file)));
-  if (!row) throw new StateDbError('bad-call', `${file} is no regular file`);
-  D.cacheWrite(db, () => { if (ready(db) && unchangedSince(row)) upsert(db).run(...valuesOf(row)); });
+  const at = path.join(fs.realpathSync(path.dirname(file)), path.basename(file));
+  D.cacheWrite(db, () => {
+    const row = rowOf(at);
+    if (!row) throw new StateDbError('bad-call', `${file} is no regular file`);
+    if (ready(db)) upsert(db).run(...valuesOf(row));
+  });
 }
 
 export function papersOfHead(db, head) {
