@@ -228,14 +228,15 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$drv/te
 unwired_proof_case "$without_record" "$drv/test/1.sh" "z2 a driver without the DRIVERS line is UNWIRED"
 unwired_proof_case HEAD "$drv/x.sh" "z3 a driver not at project/number is UNWIRED"
 
-echo "== C a dead island and the standalone-cli line (which caller counts: test-check-live-caller.sh) =="
+echo "== C a .py file, a dead island and the standalone-cli line (which caller counts: test-check-live-caller.sh) =="
 R="$T/live"
-mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/tools"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/cr" "$R/scripts/tools" "$R/scripts/observability"
 cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
 cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
 printf 'bash scripts/handover/wired.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
 printf '#!/usr/bin/env bash\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\nbash scripts/tools/gate-x.sh\n' > "$R/scripts/handover/wired.sh"
+printf '{"b":"scripts/cr/prefilter-rerank2.py"}\n' > "$R/scripts/observability/ledgers.json"
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
@@ -248,6 +249,7 @@ printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R
 printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand\n:\n' > "$R/scripts/ci/check-foo.sh"
 printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/islandB.sh"
 printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
+printf 'x\n' > "$R/scripts/cr/prefilter-rerank2.py"
 git -C "$R" add -A && git -C "$R" commit -q -m "feat: add tools" || exit 1
 
 added() {
@@ -256,6 +258,7 @@ added() {
   out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$@" 2>&1) || rc=$?
   [ "$rc" -eq "$want" ] && ok "$label" || no "$label (rc=$rc want $want): $out"
 }
+added 1 "C3 RED: the prefilter-rerank2.py shape (named only by ledgers.json) is UNWIRED" scripts/cr/prefilter-rerank2.py
 added 1 "C9 GUARD (passes on main too): a dead island A -> B fails both" scripts/tools/islandA.sh scripts/tools/islandB.sh
 added 0 "C14 GREEN: a standalone-cli: operator declaration on an ordinary name" scripts/tools/opcli.sh
 added 1 "C15 RED: standalone-cli on scripts/ci/check-foo.sh is refused" scripts/ci/check-foo.sh
