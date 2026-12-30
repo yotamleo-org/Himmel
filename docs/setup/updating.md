@@ -247,6 +247,8 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
+- Your search index, always, and the qmd search tool (with `--purge-state` the
+  uninstaller may ask whether to remove the tool).
 - The himmel download, its `.env`, your worktrees and handover notes (the
   state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
@@ -760,7 +762,7 @@ Set it two ways, checked in this order (first one set wins):
 2. **`channel` in your install profile**:
    `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/install-profile.json`, the same
    cache `himmelctl install` writes its answers to. `himmelctl install`
-   defaults a **new** adopter's profile to `channel: stable`; it never
+   defaults a **new** adopter's profile to `channel: pre`; it never
    overwrites a profile that already has a `channel` value.
 
 Neither set → the channel is unset and the pull step is unchanged plain
@@ -820,7 +822,7 @@ To actually update such an install, use the route it came from. A release
 tarball install with the versioned layout keeps each release apart (each one
 in `~/.local/share/himmel/<version>/`, with `current` pointing at the live one;
 `himmelctl update` updates it: it downloads the latest
-release, verifies its sha256 (and its attestation when `gh` is installed and
+release (a pre-release too, as long as no newer full version exists), verifies its sha256 (and its attestation when `gh` is installed and
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`

@@ -495,6 +495,19 @@ printf 'pending\tsecurity/snyk (yotamleo)\npass\tunit-tests\n' > "$CASE_DIR/rows
 run_ci "$CASE_DIR/n4" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n4.rc")" -eq 0 ]; then pass "13d a pending listed context does not block -> rc 0"; else fail "13d listed pending" "rc=$(cat "$CASE_DIR/n4.rc") err=$(cat "$CASE_DIR/n4.err")"; fi
 
+for state in fail pending cancel; do
+    new_case
+    printf '%s\tknockout\npass\tunit-tests\n' "$state" > "$CASE_DIR/rows"
+    run_ci "$CASE_DIR/k1" 42 --max-wait 900
+    if [ "$(cat "$CASE_DIR/k1.rc")" -eq 0 ]; then pass "13k knockout alone at $state -> rc 0"; else fail "13k knockout $state" "rc=$(cat "$CASE_DIR/k1.rc") err=$(cat "$CASE_DIR/k1.err")"; fi
+done
+for row in lint knockout-2; do
+    new_case
+    printf 'fail\tknockout\npass\tunit-tests\nfail\t%s\n' "$row" > "$CASE_DIR/rows"
+    run_ci "$CASE_DIR/k2" 42 --max-wait 900
+    if [ "$(cat "$CASE_DIR/k2.rc")" -eq 1 ]; then pass "13l knockout plus $row -> rc 1"; else fail "13l knockout plus $row" "rc=$(cat "$CASE_DIR/k2.rc") err=$(cat "$CASE_DIR/k2.err")"; fi
+done
+
 new_case
 printf 'fail\tmacos-cadence / shell (macos-latest, 1)\nfail\tmacos-cadence / summary\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n5" 42 --max-wait 900

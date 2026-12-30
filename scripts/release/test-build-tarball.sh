@@ -135,14 +135,17 @@ check_not "RED: a --no-build tarball does NOT contain scripts/jira/dist/index.js
   grep -Fxq 'himmel-1.2.3/scripts/jira/dist/index.js' "$tmp/list-nobuild.txt"
 
 echo "SECRET=1" > "$fx/leak.env"
-echo "tampered" > "$fx/VERSION"
-bash "$BUILD" --version 1.2.4 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
-  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
-check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4/VERSION' "$tmp/list-dirty.txt"
+echo "tampered" > "$fx/scripts/lib/hello.sh"
+bash "$BUILD" --version 1.2.4-pre.2 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
+  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
+check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4-pre.2/VERSION' "$tmp/list-dirty.txt"
 check_not "untracked file is NOT packaged" grep -Fq 'leak.env' "$tmp/list-dirty.txt"
-[ "$(tar -xzOf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" himmel-1.2.4/VERSION)" = "1.2.3" ] \
-  && ok "packages the COMMITTED VERSION, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
-git -C "$fx" checkout -q -- VERSION; rm -f "$fx/leak.env"
+tar -xzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" -C "$tmp/out-dirty"
+grep -Fxq 'echo hello' "$tmp/out-dirty/himmel-1.2.4-pre.2/scripts/lib/hello.sh" \
+  && ok "packages the COMMITTED file, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
+got="$(bash -c '. "$1/scripts/lib/release-check.sh" && release_installed_version "$2"' _ "$ROOT" "$tmp/out-dirty/himmel-1.2.4-pre.2")"
+[ "$got" = "1.2.4-pre.2" ] && ok "the update notice reads the built version from the archive, not the one in git" || bad "the archive's VERSION is not the built version" "got: $got"
+git -C "$fx" checkout -q -- scripts/lib/hello.sh; rm -f "$fx/leak.env"
 
 check_not "path-traversal version is rejected"  bash "$BUILD" --version ../evil --src "$fx" --out "$tmp/o1"
 check_not "empty invocation (no --version) is rejected" bash "$BUILD" --src "$fx" --out "$tmp/o2"
@@ -287,6 +290,12 @@ out="$(run_notes_step "$WORKFLOW" v1.0.0 0 0 "$tags_list")"
 out="$(run_notes_step "$WORKFLOW" v0.9.0 0 0 "$tags_list")"
 [[ "$out" == *"--generate-notes"* && "$out" != *"made with"* && "$out" == *"rc=0"* ]] \
   && ok "step: first tag (no predecessor) -> generated notes, no start tag" || bad "step: first-tag branch" "got: $out"
+for row in 'v1.0.0 true v1.0.0' 'v1.1.0-pre.1 true v1.1.0-pre.1' 'v1.0.0-pre.1 false v1.0.0' 'v1.0.0 false v1.1.0-pre.1'; do
+  read -r row_tag row_latest row_newest <<< "$row"
+  out="$(run_notes_step "$WORKFLOW" "$row_tag" 1 0 "$row_newest"$'\n'"$tags_list")"
+  [[ "$out" == *"--latest=$row_latest"* && "$out" != *"--prerelease"* && "$out" == *"rc=0"* ]] \
+    && ok "step: $row_tag with $row_newest as the newest version -> Latest $row_latest" || bad "step: Latest for $row_tag" "got: $out"
+done
 out="$(run_notes_step "$WORKFLOW" v1.0.0 1 1 "$tags_list")"
 [ "$out" = "rc=0" ] && ok "step: release already exists -> clean exit, no create" || bad "step: exists skip" "got: $out"
 out="$(run_notes_step "$WORKFLOW" 'v1/../x' 1 0 "$tags_list")"

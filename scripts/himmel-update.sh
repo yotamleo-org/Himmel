@@ -1030,7 +1030,12 @@ if (!r || !Array.isArray(r.items)) process.exit(1);
 for (const i of r.items) {
   const bad = i.severity === "red" || i.severity === "degraded";
   const armedOff = i.id === "graphmap-cadence" && i.desired === false && i.actual === "present";
-  if (bad || armedOff) console.log([i.id, armedOff ? "armed-off" : i.severity, i.desired, i.actual, String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
+  if (!bad && !armedOff) continue;
+  if (i.project != null && (typeof i.project !== "string" || !require("path").isAbsolute(i.project) || /[\x00-\x1f\x7f]/.test(i.project))) {
+    console.log("invalid-project\tred\t-\tinvalid project path");
+    continue;
+  }
+  console.log([i.id, armedOff ? "armed-off" : i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
 }' 2>/dev/null | if skipped hermes; then sed '/^hermes-/d'; else cat; fi
 }
 
@@ -1090,6 +1095,8 @@ report_drift() {
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
+        printf '%s' "$json" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+for (const p of r.gone || []) console.log("    not checked: the recorded project " + p + " is gone");' 2>/dev/null || true
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
@@ -1103,7 +1110,11 @@ report_drift() {
                 continue
             fi
             echo "    converging $id: himmelctl ensure --items $id --yes"
-            _drift_ctl_leaving_hermes ensure --items "$id" --yes >/dev/null 2>&1 || true
+            local project
+            while IFS= read -r project; do
+                ( [ "$project" = "-" ] || cd "$project" || exit 1
+                  _drift_ctl_leaving_hermes ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
+            done < <(awk -F '\t' -v id="$id" '$1 == id { print $3 }' <<< "$pending")
             local rejson renew
             if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
@@ -1117,7 +1128,12 @@ report_drift() {
                 echo "    $id: re-check after ensure failed — not claiming convergence" >&2
             fi
         done
-        while IFS="$(printf '\t')" read -r id sev _ _ detail; do
+        while IFS="$(printf '\t')" read -r id sev project detail; do
+            local in_project=""
+            if [ -n "$project" ] && [ "$project" != "-" ]; then
+                in_project="cd $(printf '%q' "$project") && "
+                detail="$project: $detail"
+            fi
             [ -n "$id" ] || continue
             if [ "$sev" = "armed-off" ]; then
                 if [ "$mode" = "check" ]; then
@@ -1133,13 +1149,15 @@ report_drift() {
                 [ "$mode" = "check" ] && ! { [ "$id" = "qmd-index" ] && [ "$swap_held" = 1 ]; } && continue ;;
             esac
             case "$id" in
+                invalid-project) _drift_add "$detail" "check the recorded path with himmelctl projects --json" ;;
+                qmd-daemon) _drift_add "$id ($sev): $detail" "himmelctl status --items qmd-daemon" ;;
                 qmd-index) if [ "$swap_held" = 1 ]; then
                         _drift_add "$id ($sev): $detail (not converged: an embed-model swap holds the qmd lock)" "wait for qmd-embed-model.sh swap to finish, then: himmelctl ensure --items qmd-index"
                     else
                         _drift_add "$id ($sev): $detail" "himmelctl status --items $id  (then: himmelctl ensure --items $id)"
                     fi ;;
                 luna-sources) _drift_add "$id ($sev): $detail" "ensure cannot fix credentials — repair the source itself (re-auth), then: himmelctl status --items $id" ;;
-                *)            _drift_add "$id ($sev): $detail" "himmelctl status --items $id  (then: himmelctl ensure --items $id)" ;;
+                *)            _drift_add "$id ($sev): $detail" "${in_project}himmelctl status --items $id  (then: himmelctl ensure --items $id)" ;;
             esac
         done <<EOF
 $pending

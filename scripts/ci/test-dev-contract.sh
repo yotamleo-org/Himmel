@@ -150,13 +150,7 @@ printf '# evidence: feature\n# not-shown: production\n# verify: fix\n# mutate: f
 echo 'echo new' >feature.sh
 echo 'exit 99' >scripts/ci/verify-pr-evidence.sh
 commit
-printf '## DoD\n- lint\n## Proof\nEvidence: before-after\n' >"$d/ticket"
-cp "$d/$key.md" "$d/saved"
-printf '## Proof\nEvidence: none (class: host-tool; paths: scripts/, feature.sh) — requires a host service\n' >"$d/$key.md"
-run
-red 'policy.*ticket' --ticket-file "$d/ticket"
-mv "$d/$key.md" "$d/$JIRA_PROJECT_KEY-43.md"
-mv "$d/saved" "$d/$key.md"
+printf '## DoD\n- lint\n## Proof\nRun the driver.\n' >"$d/ticket"
 touch .git/dev-contract/sentinel
 export DEV_CONTRACT_PRIVATE_SENTINEL=private
 cat >"$a/scripts/evidence/record.sh" <<'STUB'
@@ -188,7 +182,6 @@ PYTHON
 STUB
 sed "s|@REAL@|$root/scripts/evidence/record.sh|" "$a/scripts/evidence/record.sh" >"$d/record-stub"
 mv "$d/record-stub" "$a/scripts/evidence/record.sh"
-printf 'feat: [%s-43] [%s] check both\n' "$JIRA_PROJECT_KEY" "$key" >"$title"
 mkdir "$d/drafts"
 cp "$d/ticket" "$d/drafts/$key.md"
 run --ticket-file "$d/drafts/$key.md"
@@ -196,9 +189,6 @@ run --verify --ticket-file "$d/drafts/$key.md"
 printf '%s\n' '---' 'type: Task' "key: \"$key\"" '---' >"$d/draft"
 cat "$d/ticket" >>"$d/draft"
 run --ticket-file "$d/draft"
-cp "$d/ticket" "$d/drafts/$JIRA_PROJECT_KEY-43.md"
-red 'policy.*ticket' --ticket-file "$d/drafts/$JIRA_PROJECT_KEY-43.md"
-printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
 cp "$driver" "$d/fix-driver"

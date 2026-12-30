@@ -362,7 +362,7 @@ function groups(model, ui, go, board, tickets, opts) {
   const wholeLong = whole.where ? placeSentence(model, tickets[0], whole.where.text) : "";
   const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step, wholeLong), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
   const longest = Math.min(30, Math.max(...all.map((x) => x.under.length))), digits = fmt(tickets.length).length;
-  const top = lead ? [lead, ...(wholeLong ? [make("span", "w21-sr", wholeLong)] : [])] : [];
+  const top = lead ? [lead, ...(wholeLong ? [make("span", "w21-sr", wholeLong)] : [])] : [], dark = asksUnread(model, ui);
   return { gone, top, list: all.map(({ v, under, said }) => {
     const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
     const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
@@ -380,14 +380,16 @@ function groups(model, ui, go, board, tickets, opts) {
     g.style.setProperty("--name", `${longest}ch`);
     g.style.setProperty("--digits", `${digits}ch`);
     describe(fold, long, place);
-    fold.append(chev(), explain(make("b", "", under), long), make("span", "w21-n", fmt(mine.length)), share, ...(same ? [same] : []));
+    const n = make("span", "w21-n", dark ? "" : fmt(mine.length));
+    if (dark) n.append(unreadMark());
+    fold.append(chev(), explain(make("b", "", under), long), n, ...(dark ? [] : [share]), ...(same ? [same] : []));
     g.setAttribute("role", "group");
-    g.setAttribute("aria-label", `${under} ${fmt(mine.length)} of ${fmt(tickets.length)}${same ? ` · ${same.textContent}` : ""}`);
+    g.setAttribute("aria-label", `${under}${dark ? "" : ` ${fmt(mine.length)} of ${fmt(tickets.length)}`}${same ? ` · ${same.textContent}` : ""}`);
     head.append(fold);
     g.append(head);
     if (state.shut) return g;
     g.append(...mine.slice(0, shown).map((t) => ticketRow(t, { ...opts, said: kept, gone, under }, go)));
-    if (mine.length > shown) g.append(btn("w21-more", `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
+    if (mine.length > shown) g.append(btn("w21-more", dark ? "Show more" : `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
     return g;
   }) };
 }
@@ -410,12 +412,12 @@ export function ticketList(model, ui, go, label, tickets, board) {
   f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
   f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
-  if (!per && rows.length > shown) f.append(btn("w21-more", `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
+  if (!per && rows.length > shown) f.append(btn("w21-more", asksUnread(model, ui) ? "Show more" : `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
     const pager = make("div", "w21-pager"), back = btn("", "Previous", () => go({ page: page - 1 })), next = btn("", "Next", () => go({ page: page + 1 }));
     back.disabled = page === 0;
     next.disabled = page === pages - 1;
-    pager.append(back, make("span", "", `Page ${fmt(page + 1)} of ${fmt(pages)}`), next);
+    pager.append(back, make("span", "", `Page ${fmt(page + 1)}${asksUnread(model, ui) ? "" : ` of ${fmt(pages)}`}`), next);
     f.append(pager);
   }
   return f;
