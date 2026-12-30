@@ -263,6 +263,7 @@ tc_main() {
         esac
         shift
     done
+    pool_require || return 2
     head="$(git -C "$REPO_ROOT" rev-parse "${head:-HEAD}" 2>/dev/null)" || { tc_say "cannot resolve the head"; return 2; }
     tc_run "$head"
 }
