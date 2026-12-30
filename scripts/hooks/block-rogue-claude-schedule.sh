@@ -46,12 +46,19 @@
 # re-enable. Or comment the hook in .claude/settings.json.
 set -euo pipefail
 
+to_ask=0
 if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
     # shellcheck source=../lib/workflow-guards.sh
     . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
-    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_claude_schedule; then exit 0; fi
+    to_ask=1
 fi
+exit_if_switched_off() {
+    [ "$to_ask" = 1 ] || return 0
+    to_ask=0
+    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_claude_schedule; then exit 0; fi
+}
 
+if ! [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] || ! command -v jq >/dev/null 2>&1 || ! command -v tr >/dev/null 2>&1; then exit_if_switched_off; fi
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-rogue-claude-schedule.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-rogue-claude-schedule: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
@@ -74,7 +81,7 @@ esac
 
 cmd_lc=$(printf '%s' "$cmd" | tr '[:upper:]\n\r' '[:lower:]  ')
 
-SANCTIONED_ARM_RE='arm-resume\.sh|pipeline-cadence\.sh|schedule-resume\.sh'
+SANCTIONED_ARM_RE='pipeline-cadence\.sh|schedule-resume\.sh'
 if [[ $cmd_lc =~ $SANCTIONED_ARM_RE ]]; then
     exit 0
 fi
@@ -105,6 +112,7 @@ launches_claude() {
 }
 
 if is_scheduler_create "$cmd_lc" && launches_claude "$cmd_lc"; then
+    exit_if_switched_off
     [ "${ROGUE_SCHEDULE_OK:-0}" = "1" ] && exit 0
     {
         echo "⛔ block-rogue-claude-schedule: refusing a raw scheduler-arm of claude."
@@ -113,11 +121,8 @@ if is_scheduler_create "$cmd_lc" && launches_claude "$cmd_lc"; then
         echo "    OUTSIDE the repo — wasting the run and registering a stray System32"
         echo "    project."
         echo ""
-        echo "    Use the sanctioned tool, which sets cwd, pre-trusts it, dedups and"
-        echo "    self-cleans:"
-        echo "        bash scripts/handover/arm-resume.sh --time <HH:MM|smart|auto> \\"
-        echo "             --handover <path> [--worktree <type/slug>]"
-        echo "    or, for the recurring clip-pipeline cadence:"
+        echo "    For a one-off later run, have the session schedule a T3 Code task."
+        echo "    For the recurring clip-pipeline cadence:"
         echo "        bash scripts/luna/pipeline-cadence.sh arm"
         echo ""
         echo "    To bypass intentionally, set ROGUE_SCHEDULE_OK=1 in the shell that"

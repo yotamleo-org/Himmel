@@ -34,6 +34,18 @@ describe('init-cli --discover project resolution (portability)', () => {
   });
 });
 
+describe('init-cli --discover with a value still missing', () => {
+  it('names the missing value and exits non-zero instead of printing OK', () => {
+    const r = discover([], {
+      HIMMEL_SECRETS_KEYRING: 'off', CREDENTIALS_DIRECTORY: '', HOME: join(emptyEnv, '..'),
+      JIRA_PROJECT_KEY: 'DEMO', JIRA_EMAIL: 'someone@example.invalid', JIRA_BASE_URL: 'http://127.0.0.1:9', JIRA_API_TOKEN: '',
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('JIRA_API_TOKEN');
+    expect(r.stdout).toBe('');
+  });
+});
+
 const KEYRING_STUB = resolve(__dirname, '..', '..', '..', 'scripts', 'lib', 'fixtures', 'keyring-stub.sh');
 function stubbedRun(args, items = {}, locked = false, conf = '', opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'himmel-initcli-kr-'));

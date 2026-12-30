@@ -129,8 +129,8 @@ if [ -n "${QS_SEMANTIC_UPDATE:-}" ]; then
   SCRIPT="$WS/old/scripts/graphify/semantic-update.sh"
 fi
 mkdir -p "$WS/tmp"
-env -u GRAPHIFY_OUT -u OLLAMA_HOST -u OLLAMA_BASE_URL -u OLLAMA_MODEL -u OLLAMA_API_KEY \
-  PATH="$BIN:$PATH" TMPDIR="$WS/tmp" GRAPHIFY_SEMANTIC_LOCK_WAIT=0 \
+env -u CLAUDE_GLM_CONFIG_DIR -u GRAPHIFY_OUT -u OLLAMA_HOST -u OLLAMA_BASE_URL -u OLLAMA_MODEL -u OLLAMA_API_KEY \
+  HOME="$WS/tmp" PATH="$BIN:$PATH" TMPDIR="$WS/tmp" GRAPHIFY_SEMANTIC_LOCK_WAIT=0 \
   bash "$SCRIPT" --name qs --corpus-root "$C" --corpus-class himmel-code --backend ollama >"$WS/s1.out" 2>&1; rc=$?
 [ "$rc" -eq 5 ] && pass "S1 failed chunks exit 5" || fail "S1 failed chunks exited $rc, want 5 (old behaviour: exit 0): $(tail -3 "$WS/s1.out")"
 N4=$(nodes)

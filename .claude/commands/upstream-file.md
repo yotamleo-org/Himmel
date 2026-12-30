@@ -74,6 +74,9 @@ match is recorded with `--action link` and the roster row `dupe of <url>`, never
 we never comment on the existing thread. A no-match item is recorded `new` (the helper does that when
 it finds no hit). The `guard-outside-issue-create.sh` hook refuses the filing in §6 without a fresh
 `new` record whose query shares a keyword with the title.
+A `new` item also needs a reproduction witness before §6: reproduce the failure on the upstream
+default-branch HEAD, then run
+`bash scripts/lib/outside-issue-search.sh --witness --repo <owner>/<repo> --ticket <KEY> --sha <HEAD sha> --command "<command>" --failure "<observed failure>"`.
 
 **Check the target repo/area's merged-author share before drafting a PR.**
 `gh pr list` has no `author_association` JSON field, and `--search "<path>"`

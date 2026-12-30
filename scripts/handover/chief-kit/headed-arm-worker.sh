@@ -3,12 +3,8 @@
 # launch-guard-ok-file: folder checked by launch-guard-check.sh in headed-arm-worker.sh
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
-# pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5 or Opus 5 launch on a profile with sonnetAutocompact or
-# opusAutocompact pins that profile's own ceiling instead) - the window
-# itself measures 1M regardless (docs/internals/lane-calibration.md "What a
-# plain launch reports") - and adds the worker-only env the chief lane does not
-# need.
+# holds every worker arm to the standard context, passes --autocompact auto and
+# adds the worker-only env the chief lane does not need.
 #
 # WHY: workers were
 # ALREADY on the standard window today - the mechanism is the
@@ -16,8 +12,8 @@
 # standard - see docs/internals/lane-calibration.md "Context mode" and
 # headed-arm.sh's own --context handling, which this wrapper reuses rather
 # than forking). What was missing was a fail-closed PIN: the resolved worker argv
-# must carry the cost-driving `--autocompact` (200000, or the profile's Sonnet 5
-# or Opus 5 ceiling), not merely lack a [1m] model suffix. WORKER_SESSION_CONTEXT=1m therefore refuses with an actionable exit 2.
+# must carry the launch value this wrapper resolved, not merely lack a [1m] model
+# suffix. WORKER_SESSION_CONTEXT=1m without a ruling line refuses with exit 2.
 # The raw model string is still headed-arm.sh's concern: a caller handing this
 # wrapper an already-[1m]-suffixed model gets it forwarded unchanged, and
 # headed-arm.sh strips it under standard mode (test-headed-arm-worker.sh asserts
@@ -178,12 +174,9 @@
 #      without it.
 # WHY the worker profiles are thin: the measured floor is schema-shaped, not
 # roster-shaped (~40k of a 74.3k first-turn floor is tool + MCP schemas), so a
-# "profile by skill set" would resolve to the same manifest. worker-eval and
-# worker-docs exist to carry a different context setting, not a different roster
-# (the one difference: worker-docs keeps lean-skills on the native lane, where the
-# others drop it): a profile's sonnetAutocompact / sonnetContextGuard apply to the
-# native lane on a claude-sonnet-5 model only. A profile's opusAutocompact /
-# opusContextGuard apply the same way to the native lane on a claude-opus-5 model only.
+# "profile by skill set" would resolve to the same manifest. worker-docs differs
+# from the other worker profiles in one thing: it keeps lean-skills on the native
+# lane, where the others drop it.
 # See the _comment in plugin-profiles.json.
 # --profile composes with --lane openrouter: the shim prepends
 # profile flags, then execs the lane binary via WORKER_SESSION_CLAUDE_BIN.
@@ -375,10 +368,9 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
-    echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
     echo "  --brake-off: the go-code lift of the hourly spending brake for this one launch, from the bypass queue; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
 }
 
@@ -505,8 +497,6 @@ LANE="${WORKER_SESSION_LANE:-native}"
 : "${WORKER_SESSION_EFFORT:=}"
 PROFILE="${WORKER_SESSION_PROFILE:-}"
 CHIEF_FLAG=""
-CONTEXT_GUARD="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
-[ -z "${HIMMEL_CONSOLE_LEG:-}" ] || CONTEXT_GUARD=""
 FLEET_MANIFEST=""
 BRAKE_OFF=0
 unset HEADED_ARM_BRAKE_OFF
@@ -560,12 +550,9 @@ while :; do
             fi
             RM_RELEASE="$2"; shift 2 ;;
         --context-guard)
-            if [ "$#" -lt 2 ]; then
-                usage
-                echo "headed-arm-worker: --context-guard requires a value (compact, handoff or none)" >&2
-                exit 2
-            fi
-            CONTEXT_GUARD="$2"; shift 2 ;;
+            usage
+            echo "headed-arm-worker: --context-guard was removed: himmel stops no session because of its size" >&2
+            exit 2 ;;
         *) break ;;
     esac
 done
@@ -1343,113 +1330,28 @@ unset -v _lg_dir _lg_phys _lg_reason _lg_rc
 
 PROFILES_MJS="${HEADED_ARM_WORKER_PROFILES:-$HERE/../../lanes/plugin-profiles.mjs}"
 CONTEXT="standard"
-RESOLVED_AUTOCOMPACT="200000"
 DESIGN_CONTEXT_REASON=""
 CONTEXT_SOURCE="operator-ruling"
-SONNET_CEILING=0
-SONNET_SHARE=""
-OPUS_CEILING=0
-_sonnet_field=0
-_opus_field=0
-OPUS_SHARE=""
-GUARD_FROM_PROFILE=0
+CONTEXT_FROM_ENV=0
 if [ -n "$PROFILE" ]; then
     if ! _worker_context_json="$(node "$PROFILES_MJS" "$PROFILE" --context)" \
-        || ! CONTEXT="$(printf '%s' "$_worker_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')" \
-        || ! RESOLVED_AUTOCOMPACT="$(printf '%s' "$_worker_context_json" | jq -er '.autocompact | select(type == "number" and . >= 200000 and . <= 1000000 and floor == .)')"; then
+        || ! CONTEXT="$(printf '%s' "$_worker_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')"; then
         echo "headed-arm-worker: --profile $PROFILE: context resolver failed; refusing launch" >&2
         exit 2
     fi
     if [ "$CONTEXT" = "1m" ]; then
         CONTEXT_SOURCE="profile $PROFILE contextMode 1m"
         DESIGN_CONTEXT_REASON="$CONTEXT_SOURCE"
-    elif [ "$RESOLVED_AUTOCOMPACT" != "200000" ]; then
-        echo "headed-arm-worker: standard profile must resolve autocompact 200000" >&2
-        exit 2
-    fi
-    if [ "$CONTEXT" = "standard" ] && [ "$LANE" = "native" ]; then
-        case "$MODEL" in
-            claude-sonnet-5*)
-                if _sonnet_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_sonnet_ceiling"; _sonnet_field=1
-                    [ "$_sonnet_ceiling" = "200000" ] || SONNET_CEILING=1
-                    SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
-                    if [ -z "$CONTEXT_GUARD" ]; then
-                        CONTEXT_GUARD="$(printf '%s' "$_worker_context_json" | jq -r '.sonnetContextGuard // empty')"
-                        [ -z "$CONTEXT_GUARD" ] || GUARD_FROM_PROFILE=1
-                    fi
-                fi ;;
-            claude-opus-5*)
-                if [ -z "${WORKER_SESSION_AUTOCOMPACT_AB:-}" ] \
-                    && _opus_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                    RESOLVED_AUTOCOMPACT="$_opus_ceiling"; _opus_field=1
-                    [ "$_opus_ceiling" = "200000" ] || OPUS_CEILING=1
-                    OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
-                    if [ -z "$CONTEXT_GUARD" ]; then
-                        CONTEXT_GUARD="$(printf '%s' "$_worker_context_json" | jq -r '.opusContextGuard // empty')"
-                        [ -z "$CONTEXT_GUARD" ] || GUARD_FROM_PROFILE=1
-                    fi
-                fi ;;
-        esac
-    fi
-    if [ "$_sonnet_field" = "1" ] || [ "$_opus_field" = "1" ]; then
-        if [ -r "$HERE/../../lanes/lib/context-defaults.sh" ] && . "$HERE/../../lanes/lib/context-defaults.sh" && ! context_defaults_enabled; then
-            if [ "$_sonnet_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.sonnetAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                RESOLVED_AUTOCOMPACT="$_off_ceiling"; SONNET_CEILING=1
-                SONNET_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.sonnetContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
-            fi
-            if [ "$_opus_field" = "1" ] && _off_ceiling="$(printf '%s' "$_worker_context_json" | jq -er '.defaultsOff.opusAutocompact | select(type == "number" and . >= 200000 and . <= 850000 and floor == .)')"; then
-                RESOLVED_AUTOCOMPACT="$_off_ceiling"; OPUS_CEILING=1
-                OPUS_SHARE="$(printf '%s' "$_worker_context_json" | jq -r '.defaultsOff.opusContextShare | select(type == "number" and . >= 1 and . <= 100 and floor == .)')"
-            fi
-        fi
     fi
 fi
 export HEADED_ARM_CONTEXT_PROFILE="$PROFILE"
 _CONTEXT_BRIEF_REASON="$(grep -m1 -E '^> \*\*Context:\*\* 1m — operator-ruling: ' "$DOC" 2>/dev/null | sed -E 's/^> \*\*Context:\*\* 1m — operator-ruling: //; s/^[[:space:]]+//; s/[[:space:]]+$//')"
 if [ "${WORKER_SESSION_CONTEXT:-}" = "1m" ]; then
     CONTEXT="1m"
-    RESOLVED_AUTOCOMPACT="auto"
-    SONNET_CEILING=0
-    OPUS_CEILING=0
-    [ "$GUARD_FROM_PROFILE" != "1" ] || CONTEXT_GUARD=""
+    CONTEXT_FROM_ENV=1
     CONTEXT_SOURCE="operator-ruling"
     DESIGN_CONTEXT_REASON="$_CONTEXT_BRIEF_REASON"
 fi
-
-AB_ARM=""
-AB_REASON=""
-_ab_in="${WORKER_SESSION_AUTOCOMPACT_AB:-}"
-unset -v WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
-worker_env_drop_token WORKER_SESSION_AUTOCOMPACT_AB
-worker_env_drop_token HEADED_ARM_AB_AUTOCOMPACT
-worker_env_drop_token HEADED_ARM_SONNET_AUTOCOMPACT
-worker_env_drop_token HEADED_ARM_OPUS_AUTOCOMPACT
-case "$_ab_in" in
-    '') ;;
-    200000) AB_ARM="200k" ;;
-    400000) AB_ARM="400k" ;;
-    *)
-        echo "headed-arm-worker: WORKER_SESSION_AUTOCOMPACT_AB must be 200000 or 400000, got: $_ab_in" >&2
-        exit 2 ;;
-esac
-if [ -n "$AB_ARM" ] && { [ "$CONTEXT" != "standard" ] || [ "$RESOLVED_AUTOCOMPACT" != "200000" ]; }; then
-    if [ "$SONNET_CEILING" = "1" ]; then
-        echo "headed-arm-worker: refusing worker launch: WORKER_SESSION_AUTOCOMPACT_AB=$_ab_in needs the standard 200000 context, but profile $PROFILE gives this Sonnet launch the profile's Sonnet ceiling $RESOLVED_AUTOCOMPACT; run the A/B arm on a profile without one (worker-docs)" >&2
-    else
-        echo "headed-arm-worker: refusing worker launch: WORKER_SESSION_AUTOCOMPACT_AB=$_ab_in needs the standard 200000 context (got context=$CONTEXT autocompact=$RESOLVED_AUTOCOMPACT); the A/B arm never combines with a 1m opt-in" >&2
-    fi
-    exit 2
-fi
-if [ "$AB_ARM" = "400k" ]; then
-    AB_REASON="$(grep -m1 -E '^> \*\*Context:\*\* ab-400k — operator-ruling: ' "$DOC" 2>/dev/null | sed -E 's/^> \*\*Context:\*\* ab-400k — operator-ruling: //; s/^[[:space:]]+//; s/[[:space:]]+$//')"
-    if [ -z "$AB_REASON" ]; then
-        echo "headed-arm-worker: refusing worker launch: WORKER_SESSION_AUTOCOMPACT_AB=400000 needs '> **Context:** ab-400k — operator-ruling: <reason>' in $DOC" >&2
-        exit 2
-    fi
-    RESOLVED_AUTOCOMPACT="400000"
-fi
-unset -v _ab_in
 
 WORKER_SESSION_ENV_SCRUB="CHIEF_CONTEXT HIMMEL_CONSOLE_JUDGE_EFFORT HIMMEL_CONSOLE_JUDGE_DOC HIMMEL_CONSOLE_JUDGE_QID HIMMEL_RELEASE_MANAGER HIMMEL_RM_DOC HIMMEL_RM_RELEASE HIMMEL_RM_EFFORT HIMMEL_CONSOLE HIMMEL_JIRA_LIVE_TEST"
 for _worker_env_scrub in $WORKER_SESSION_ENV_SCRUB; do
@@ -1459,7 +1361,6 @@ done
 unset -v _worker_env_scrub
 
 for _worker_env_scrub in \
-    HIMMEL_WORKER_COMPACT_DIR HEADED_ARM_COMPACT_DIR \
     WORKER_SESSION_PROFILE_SETTINGS WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_PROFILE_MCP_CONFIG WORKER_SESSION_PROFILE_NO_SETTING_SOURCES WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_CODE_MODE \
     WORKER_SESSION_PROFILE_READINESS WORKER_SESSION_RENDER_ARGV HIMMEL_READINESS; do
     unset -v "$_worker_env_scrub"
@@ -1476,7 +1377,6 @@ for _worker_env_scrub in $(chief_context_worker_env_unset_names); do
         HIMMEL_CONSOLE_LEG) continue ;;
         WRITE_HOLD_OK) [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && continue ;;
         WORKER_SESSION_API_LANE|WORKER_SESSION_API_ACCOUNT) [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && continue ;;
-        HIMMEL_WORKER_SESSION_CONTEXT_MODE) continue ;;
         HIMMEL_HOOK_INTEGRITY_BYPASS_OK) [ -z "${HIMMEL_MAINTAINER_ACTION:-}" ] && continue ;;
         WORKER_SESSION_PROFILE_SETTINGS|WORKER_SESSION_PROFILE_PREFACE|WORKER_SESSION_PROFILE_MCP_CONFIG) continue ;;
         HEADED_ARM_LAUNCHER_ENV) continue ;;
@@ -1498,18 +1398,14 @@ unset -v HEADED_ARM_WORKER_CLAUDE_BIN
 worker_env_drop_token HEADED_ARM_WORKER_CLAUDE_BIN
 
 CONTEXT_REASON=""
-if [ "$RESOLVED_AUTOCOMPACT" != "200000" ] && [ "$AB_ARM" != "400k" ] && [ "$SONNET_CEILING" != "1" ] && [ "$OPUS_CEILING" != "1" ]; then
-    CONTEXT_REASON="$DESIGN_CONTEXT_REASON"
-    CONTEXT_REASON="$(printf '%s' "$CONTEXT_REASON" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+if [ "$CONTEXT" = "1m" ]; then
+    CONTEXT_REASON="$(printf '%s' "$DESIGN_CONTEXT_REASON" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     if [ -z "$CONTEXT_REASON" ]; then
-        echo "headed-arm-worker: refusing worker launch: resolved argv lacks the required --autocompact 200000 ceiling (got --autocompact $RESOLVED_AUTOCOMPACT). unset WORKER_SESSION_CONTEXT and retry, or add '> **Context:** 1m — operator-ruling: <reason>' to $DOC for a sanctioned opt-in; use a chief arm, not a worker, for unsanctioned 1m context." >&2
+        echo "headed-arm-worker: refusing worker launch: the launch would not be a standard-context one (got context=$CONTEXT). unset WORKER_SESSION_CONTEXT and retry, or add '> **Context:** 1m — operator-ruling: <reason>' to $DOC for a sanctioned opt-in; use a chief arm, not a worker, for unsanctioned 1m context." >&2
         exit 2
     fi
-    [ "$RESOLVED_AUTOCOMPACT" != "auto" ] || export CHIEF_CONTEXT=1m
+    [ "$CONTEXT_FROM_ENV" != "1" ] || export CHIEF_CONTEXT=1m
 fi
-[ "$AB_ARM" != "400k" ] || export HEADED_ARM_AB_AUTOCOMPACT=400000
-[ "$SONNET_CEILING" != "1" ] || export HEADED_ARM_SONNET_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
-[ "$OPUS_CEILING" != "1" ] || export HEADED_ARM_OPUS_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
 
 TIER_GATE=""
 case "$MODEL" in
@@ -1759,32 +1655,9 @@ worker_env_drop_prefix HIMMEL_BUS_
 worker_env_drop_token HEADED_ARM_BUS
 unset -v CHIEF_NAME
 unset -f _chief_name_ok
-case "$CONTEXT_GUARD" in
-    ''|none) CONTEXT_GUARD="" ;;
-    compact|handoff) ;;
-    *)
-        echo "headed-arm-worker: --context-guard / HIMMEL_WORKER_SESSION_CONTEXT_MODE must be compact or handoff, or none for off (got ${CONTEXT_GUARD})" >&2
-        exit 2
-        ;;
-esac
-worker_env_drop_token HIMMEL_WORKER_SESSION_CONTEXT_MODE
-if [ -n "$CONTEXT_GUARD" ]; then
-    worker_propagate_env HIMMEL_WORKER_SESSION_CONTEXT_MODE "$CONTEXT_GUARD"
-else
-    unset -v HIMMEL_WORKER_SESSION_CONTEXT_MODE
-fi
-unset -v CONTEXT_GUARD
-worker_env_drop_token HIMMEL_WORKER_SESSION_AUTOCOMPACT
-worker_propagate_env HIMMEL_WORKER_SESSION_AUTOCOMPACT "$RESOLVED_AUTOCOMPACT"
-if [ "$SONNET_CEILING" = "1" ] && [ -n "$SONNET_SHARE" ]; then
-    worker_propagate_env HIMMEL_WORKER_SESSION_CONTEXT_SHARE "$SONNET_SHARE"
-fi
-if [ "$OPUS_CEILING" = "1" ] && [ -n "$OPUS_SHARE" ]; then
-    worker_propagate_env HIMMEL_WORKER_SESSION_CONTEXT_SHARE "$OPUS_SHARE"
-fi
 [ "$READONLY_ROLE" -eq 1 ] && worker_propagate_env HIMMEL_READ_CLAMP_LINES 4000
 [ "$RELAY" -eq 1 ] && worker_propagate_env HIMMEL_CONSOLE_RELAY 1
-export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
+export HEADED_ARM_REQUIRED_AUTOCOMPACT=auto
 
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
@@ -2451,11 +2324,10 @@ if [ "$DRY_RUN" -eq 1 ]; then
     done
     set +f
     [ "$_worker_dry_mask" -eq 0 ] || _worker_dry_env="$_worker_dry_masked"
-    printf 'headed-arm-worker: env IMPL_GUARD_OK=%s INLINE_IMPL_OK=%s HIMMEL_CONSOLE_LEG=%s HEADED_ARM_REPO=%s scrub=%s CHIEF_CONTEXT=%s CR_TRIGGER_SUPPRESS=%s HANDOVER_DIR=%s HIMMEL_CONSOLE_NAME=%s HIMMEL_API_LANE=%s HIMMEL_API_ACCOUNT=%s HIMMEL_WORKER_SESSION_CONTEXT_MODE=%s HIMMEL_WORKER_SESSION_AUTOCOMPACT=%s HIMMEL_WORKER_SESSION_CONTEXT_SHARE=%s HIMMEL_HOLD_KEY=%s HIMMEL_HOLD_DOC=%s HIMMEL_HOLD_LABEL=%s WRITE_HOLD_OK=%s\n' \
+    printf 'headed-arm-worker: env IMPL_GUARD_OK=%s INLINE_IMPL_OK=%s HIMMEL_CONSOLE_LEG=%s HEADED_ARM_REPO=%s scrub=%s CHIEF_CONTEXT=%s CR_TRIGGER_SUPPRESS=%s HANDOVER_DIR=%s HIMMEL_CONSOLE_NAME=%s HIMMEL_API_LANE=%s HIMMEL_API_ACCOUNT=%s HIMMEL_HOLD_KEY=%s HIMMEL_HOLD_DOC=%s HIMMEL_HOLD_LABEL=%s WRITE_HOLD_OK=%s\n' \
         "${IMPL_GUARD_OK:-<unset>}" "${INLINE_IMPL_OK:-<unset>}" "$HIMMEL_CONSOLE_LEG" "${HEADED_ARM_REPO:-<derived by headed-arm.sh>}" \
         "$WORKER_SESSION_ENV_SCRUB" "${CHIEF_CONTEXT:-<unset>}" "${CR_TRIGGER_SUPPRESS:-<unset>}" "$_worker_dry_hd" "${HIMMEL_CONSOLE_NAME:-<unset>}" \
         "${HIMMEL_API_LANE:-<unset>}" "${HIMMEL_API_ACCOUNT:-<unset>}" \
-        "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-<unset>}" "$HIMMEL_WORKER_SESSION_AUTOCOMPACT" "${HIMMEL_WORKER_SESSION_CONTEXT_SHARE:-<unset>}" \
         "${HIMMEL_HOLD_KEY:-<unset>}" "${HIMMEL_HOLD_DOC:-<unset>}" "${HIMMEL_HOLD_LABEL:-<unset>}" "${WRITE_HOLD_OK:-<unset>}"
     if [ "$RELAY" -eq 1 ]; then
         printf 'headed-arm-worker: relay=%s HIMMEL_CONSOLE_RELAY=%s WORKER_SESSION_EFFORT=%s\n' \
@@ -2495,7 +2367,7 @@ EOF_WORKER_DRY_LINES
     if [ -n "$PROFILE" ]; then
         printf 'headed-arm-worker: profile=%s settings=%s preface=%s contract=%s lean=%s mcp=%s mcp-config=%s autocompact=%s prompt=%s%s%s\n' \
             "$PROFILE" "$PROFILE_SETTINGS" "$WORKER_SESSION_PROFILE_PREFACE" "$PROFILE_CONTRACT" "$HIMMEL_LEAN_WORKER_SESSION" \
-            "$MCP_NAMES_JSON" "${WORKER_SESSION_PROFILE_MCP_CONFIG:-<none>}" "$RESOLVED_AUTOCOMPACT" "$WORKER_LAUNCH_IDENTITY" \
+            "$MCP_NAMES_JSON" "${WORKER_SESSION_PROFILE_MCP_CONFIG:-<none>}" auto "$WORKER_LAUNCH_IDENTITY" \
             "${WORKER_SESSION_REMOTE_CONTROL:+ remote-control=$WORKER_SESSION_REMOTE_CONTROL}" \
             "${WORKER_SESSION_CODE_MODE:+ code-mode=$WORKER_SESSION_CODE_MODE}"
     fi
@@ -2510,9 +2382,6 @@ EOF_WORKER_DRY_LINES
     fi
     if [ -n "$CONTEXT_REASON" ]; then
         printf 'headed-arm-worker: context=1m (%s) context-reason=%s\n' "$CONTEXT_SOURCE" "$CONTEXT_REASON"
-    fi
-    if [ -n "$AB_ARM" ]; then
-        printf 'headed-arm-worker: ab-arm=%s autocompact=%s ab-reason=%s\n' "$AB_ARM" "$RESOLVED_AUTOCOMPACT" "${AB_REASON:-<control>}"
     fi
     if [ "$HEADLESS" -eq 1 ]; then
         printf 'headed-arm-worker: headless=1 launch=%s --bg --permission-mode auto (env merged into %s at launch)\n' \
@@ -2543,7 +2412,6 @@ if [ -n "$_stamp_wt" ]; then
 fi
 unset -v _stamp_wt
 
-_checkpoint_gate=0
 if [ -n "$PROFILE" ]; then
     if [ "$READINESS" -eq 0 ]; then
         if ! printf '%s\n' "$PROFILE_JSON" > "$PROFILE_SETTINGS"; then
@@ -2602,7 +2470,6 @@ if [ -n "$PROFILE" ]; then
             _rg_prefix="$(git_clean -C "$_rg_repo" rev-parse --show-prefix 2>/dev/null)" || _rg_prefix="." # swallow-ok: an unreadable prefix counts as below the root
             if [ -n "$_rg_common" ] && [ "$_rg_common" = "$_rg_self" ] && [ -z "$_rg_prefix" ]; then
                 worker_propagate_env HIMMEL_WORKER_RESTORE_GATE 1
-                _checkpoint_gate=1
             fi
             unset -v _rg_repo _rg_common _rg_self _rg_prefix
         fi
@@ -2752,33 +2619,6 @@ if [ "$LANE" = "native" ] && [ -n "$PROFILE" ] && [ "$HEADLESS" -eq 0 ] && [ "$C
     fi
 fi
 
-arm_checkpoint_compact() {
-    local compact_command compact_doc_dir compact_settings compact_dir
-    [ "$_checkpoint_gate" -eq 1 ] && [ "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}" = compact ] &&
-        [ "$HEADED_ARM_UNAME" = Linux ] && [ -n "$_worker_sid" ] || return 0
-    case ",$PROFILE," in *,worker-impl,*) ;; *) return 0 ;; esac
-    . "$HERE/../../lanes/lib/context-defaults.sh" || return 1
-    context_defaults_enabled || return 0
-    . "$HERE/../../lib/prim.sh" || return 1
-    compact_doc_dir="$(cd -P -- "$(dirname -- "$DOC")" && pwd -P)" || return 1
-    compact_dir="$WORKER_RESTORE_DIR/compact.$_worker_sid"
-    compact_command="$(printf 'bash %q' "$HERE/../../hooks/guard-worker-context-handoff.sh")"
-    compact_settings="$(jq --arg cmd "$compact_command" '
-        .hooks.PostToolUse = ((.hooks.PostToolUse // []) + [
-            {matcher:"Bash", hooks:[{type:"command", command:$cmd, timeout:10}]}
-        ])' <<< "$PROFILE_JSON")" || return 1
-    mkdir -m 700 -- "$compact_dir" || return 1
-    if ! atomic_write "$PROFILE_SETTINGS" <<< "$compact_settings"; then
-        rmdir -- "$compact_dir"
-        return 1
-    fi
-    DOC="$compact_doc_dir/${DOC##*/}"
-    worker_propagate_env HIMMEL_WORKER_COMPACT_DIR "$compact_dir"
-    export HEADED_ARM_COMPACT_DIR="$compact_dir"
-}
-arm_checkpoint_compact ||
-    echo "headed-arm-worker: cannot arm checkpoint compaction for $NAME; keeping the current ceiling" >&2
-
 if [ "$NO_PROFILE" -eq 1 ]; then
     echo "$(date +%F_%T) headed-arm-worker: WARN --no-profile: docs/handover/worker-preface.md NOT injected and no plugin profile applied (the brief must carry the preface)" >> "$LOG"
 fi
@@ -2793,10 +2633,6 @@ fi
 if [ -n "$CONTEXT_REASON" ]; then
     echo "$(date +%F_%T) headed-arm-worker: context=1m ($CONTEXT_SOURCE) context-reason=$CONTEXT_REASON" >> "$LOG"
 fi
-if [ -n "$AB_ARM" ]; then
-    echo "$(date +%F_%T) headed-arm-worker: ab-arm=$AB_ARM autocompact=$RESOLVED_AUTOCOMPACT ab-reason=${AB_REASON:-<control>}" >> "$LOG"
-fi
-
 _ll_cache="${HIMMELCTL_CACHE_DIR:-}"
 [ -z "$_ll_cache" ] && [ -n "${HOME:-}" ] && _ll_cache="$HOME/.claude/himmel"
 if [ -n "$_ll_cache" ]; then
@@ -2806,7 +2642,6 @@ if [ -n "$_ll_cache" ]; then
     [ "$CONSULT" -eq 1 ] && _ll_role=consult
     _ll_asker=""
     [ "$CONSULT" -eq 1 ] && _ll_asker=" chief=${CHIEF_FLAG:-unknown}"
-    [ -z "$AB_ARM" ] || _ll_asker="$_ll_asker ab_arm=$AB_ARM"
     _ll_sid=""
     [ -z "$_worker_sid" ] || _ll_sid=" session_id=$_worker_sid"
     _ll_where="" _ll_br="" _ll_rp="" _ll_why=""
@@ -3033,7 +2868,7 @@ if [ "$READINESS" -eq 1 ]; then
     ( umask 077 && set -C && printf '%s\n' "$MCP_CONFIG_JSON" > "$PROFILE_MCP_CONFIG" ) 2>/dev/null \
         || _readiness_refuse "cannot write the private MCP config"
     unset -v _ready_startup
-    WORKER_SESSION_RENDER_ARGV=1 bash "$WORKER_SESSION_SHIM" --model "$MODEL" --autocompact "$RESOLVED_AUTOCOMPACT" -n "$NAME" "load $DOC and continue" >/dev/null \
+    WORKER_SESSION_RENDER_ARGV=1 bash "$WORKER_SESSION_SHIM" --model "$MODEL" --autocompact auto -n "$NAME" "load $DOC and continue" >/dev/null \
         || _readiness_refuse "the launcher refused the generated argv (see above)"
     _ready_cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"
     _ready_proj="${HEADED_ARM_REPO:-$HERE/../../..}"
@@ -3122,9 +2957,7 @@ esac
 unset -v _ha_word
 if [ -n "$FLEET_MANIFEST" ]; then
     [ "$launch_rc" -eq 0 ] || exit "$launch_rc"
-    _fm_arm=()
-    [ -z "$AB_ARM" ] || _fm_arm=(--arm "$AB_ARM")
-    if ! bash "$HERE/fleet-manifest.sh" add "$FLEET_MANIFEST" --lane "$LANE" ${_fm_arm[@]+"${_fm_arm[@]}"} "$DOC"; then
+    if ! bash "$HERE/fleet-manifest.sh" add "$FLEET_MANIFEST" --lane "$LANE" "$DOC"; then
         echo "headed-arm-worker: launch handed off but fleet manifest update failed: $FLEET_MANIFEST" >&2
         _LAUNCH_OUTCOME=postlaunch-error; _launch_refusal_note manifest
         exit 1

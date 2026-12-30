@@ -1,0 +1,4 @@
+{
+  "type":"object","required":["version","modes"],
+  "properties":{"version":{"const":1},"modes":{"type":"object","additionalProperties":{"enum":["off","warn","enforce"]}}}
+}

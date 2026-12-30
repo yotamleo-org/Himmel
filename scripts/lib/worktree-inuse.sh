@@ -222,24 +222,31 @@ ignorable_artifact() {
         node_modules/*|*/node_modules/*)       return 3 ;;
         package-lock.json|*/package-lock.json) return 5 ;;
         *.pyc)                                 return 5 ;;
-        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
-        .red-base/*)                           return 4 ;;
-        .n[0-9]*-tmp/*)
-            local tmpd="${1%%/*}"
-            tmpd="${tmpd#.n}"
-            tmpd="${tmpd%-tmp}"
-            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
-            return 4 ;;
-        */*) return 1 ;;
-        .done|.new)                            return 4 ;;
-        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
-        .commit-msg-*.tmp)                     return 4 ;;
-        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
-        base-suites.sh|base-suites*.log|prepublish*.log) return 7 ;;
-        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
+        .claude/logs|.claude/logs/*)           return 6 ;;
+        .himmel-scratch/gate-e2e/*)            return 4 ;;
     esac
     return 1
+}
+
+empty_marker() {
+    case "$2" in
+        */*) return 1 ;;
+        .done*|.new) [ -f "$1/$2" ] && [ ! -L "$1/$2" ] && [ ! -s "$1/$2" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+seeded_settings_only() {
+    local wt="$1" f="$1/.claude/settings.local.json" primary tmp rc=1
+    [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$wt/.claude" ] || return 1
+    primary=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    local _wi_lib="${BASH_SOURCE[0]%/*}"
+    . "$_wi_lib/prim.sh" || return 1
+    tmp=$(tmpdir 2>/dev/null) || return 1
+    if bash "$_wi_lib/seed-worktree-local.sh" "${primary%/.git}" "$tmp" >/dev/null 2>&1 \
+        && cmp -s "$tmp/.claude/settings.local.json" "$f"; then rc=0; fi
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 is_ignorable_ignored_stray() {
@@ -261,9 +268,14 @@ ignored_entries() {
             for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
                 [ -e "$e" ] || [ -L "$e" ] || continue
                 found=1
+                [ "${e##*/}" = settings.local.json ] && seeded_settings_only "$wt" && continue
                 printf '.claude/%s\n' "${e##*/}"
             done
             [ "$found" -eq 1 ] || printf '%s\n' "$u"
+        elif [ "$u" = ".claude/settings.local.json" ] && seeded_settings_only "$wt"; then
+            continue
+        elif empty_marker "$wt" "$u"; then
+            continue
         else
             printf '%s\n' "$u"
         fi
@@ -291,10 +303,15 @@ _worktree_path_absent() {
 t3_tree() {
     case "$1" in */.t3/worktrees/*) return 0 ;; esac
     [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
-    local path real
+    local path real link links
+    links=("${HOME:-}/.t3/worktrees"/*)
+    [ -z "${T3CODE_HOME:-}" ] || links+=("${T3CODE_HOME%/}/worktrees"/*)
     real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
     for path in "$1" "$real"; do
         while [ "${path%/*}" != "$path" ]; do
+            for link in "${links[@]}"; do
+                [ -L "$link" ] && [ "$path" -ef "$link" ] && return 0
+            done
             path="${path%/*}"
             [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
             [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
