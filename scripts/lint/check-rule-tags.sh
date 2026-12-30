@@ -25,14 +25,22 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 LIST=""
 FILES=()
+STAGED=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --enforced-list) [ $# -ge 2 ] || { echo "check-rule-tags: --enforced-list needs a file" >&2; exit 2; }; LIST="$2"; shift 2 ;;
-        -*) echo "usage: check-rule-tags.sh [--enforced-list <file>] [<file>...]" >&2; exit 2 ;;
+        --staged) STAGED=1; shift ;;
+        -*) echo "usage: check-rule-tags.sh [--staged] [--enforced-list <file>] [<file>...]" >&2; exit 2 ;;
         *) FILES+=("$1"); shift ;;
     esac
 done
+
+if [ "$STAGED" = 1 ] \
+    && _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+    && [ -n "$_staged_names" ] && ! grep -Eq '^"|^(CLAUDE\.md$|docs/handover/(worker-preface(-native)?|chief-template)\.md$|\.claude/settings\.json$|marketplace/plugins/himmel-ops/hooks/hooks\.json$|\.pre-commit-config\.yaml$|scripts/lint/(check-rule-tags|list-enforced-rules)\.sh$)' <<< "$_staged_names"; then
+    exit 0
+fi
 
 if [ "${#FILES[@]}" -eq 0 ]; then
     FILES=("$REPO_ROOT/CLAUDE.md" "$REPO_ROOT/docs/handover/worker-preface.md" "$REPO_ROOT/docs/handover/worker-preface-native.md" "$REPO_ROOT/docs/handover/chief-template.md")

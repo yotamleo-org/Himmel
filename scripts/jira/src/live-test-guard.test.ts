@@ -236,6 +236,12 @@ describe('liveTestContext', () => {
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: false, ownKeys: [], configDir: null });
   });
 
+  it('an ancestor whose status cannot be read is marked', () => {
+    const root = fakeProc([init, self(30, 20)]);
+    mkdirSync(join(root, '20', 'status'), { recursive: true });
+    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: [], configDir: null });
+  });
+
   it('a malformed status is marked', () => {
     const root = fakeProc([init, { ...bash(20, 1), status: 'Name:\tbash\n' }, self(30, 20)]);
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: [], configDir: null });

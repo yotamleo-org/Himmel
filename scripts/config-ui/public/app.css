@@ -386,6 +386,8 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .rp-tl .cseg{font-weight:600}
 @media (max-width:520px){.rp-tlr{grid-template-columns:minmax(0,1fr)}.rp-tlr>.rp-tll:empty{display:none}}
 .tw{overflow-x:auto;max-width:100%}
+[data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
+[data-credit-card] .tbl td:nth-child(2){white-space:normal}
 table.wide{min-width:760px}
 #reports fieldset{border:0;padding:0;margin:0 0 var(--s2)}#reports label{display:block;margin:var(--s1) 0}
 /* Tool health (v9 slice A): KPI tiles, the two daily charts, the tool map, drill-in stats; stacks at about 400px */
@@ -807,6 +809,7 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
 .big .mk.unpriced,.tbl.ph .mk.unpriced{border:1px dashed var(--muted);color:var(--muted);font-style:italic}
 .big .mk.nocount,.tbl.ph .mk.nocount{border:1px dotted var(--muted);color:var(--muted)}
 .big .mk.inphase,.tbl.ph .mk.inphase{border:1px solid var(--muted);color:var(--muted)}
+.tbl[aria-label="Asked against effective, by rule"] :is(th,td){overflow-wrap:normal}
 .dr{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;display:inline-flex;align-items:center}
 .dr:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .dr .chev{width:12px;height:12px;flex:none;margin-right:6px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}

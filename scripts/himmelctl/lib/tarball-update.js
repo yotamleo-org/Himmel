@@ -5,8 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const RELEASE_DOWNLOAD_BASE = 'https://github.com/yotamleo/Himmel/releases/download';
-const RELEASE_REPO = 'yotamleo/Himmel';
+const RELEASE_DOWNLOAD_BASE = 'https://github.com/yotamleo-org/Himmel/releases/download'; // env-literal-ok: updates come only from the official Himmel releases
+const RELEASE_REPO = 'yotamleo-org/Himmel'; // env-literal-ok: attestation is verified only against the official repo
 const VERSION_RE = /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-pre\.[0-9]{1,9})?$/;
 
 function versionedLayout(root) {

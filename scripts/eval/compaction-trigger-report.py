@@ -17,9 +17,8 @@ Each compaction gets a shape:
 
 Input: transcript paths, or --launch-logs <dir> --ceiling <n> [--model opus|sonnet|all]: the durable launch
 records (headed-arm-worker.sh, headed-arm.sh), joined to the transcript by session id through the finder of
-profile-openings.py. A launch is at --ceiling when its autocompact= key says so, else its profile's ceiling in
-plugin-profiles.json for the transcript's model (counted as fallback_ceiling); a worker line with no session id is
-counted as no_session_id and skipped. --since skips launches and transcripts older than it.
+profile-openings.py. A launch is at --ceiling when its autocompact= key says so; a worker line with no session id
+is counted as no_session_id and skipped. --since skips launches and transcripts older than it.
 
 Usage:
   compaction-trigger-report.py [--json] <transcript.jsonl>...
@@ -162,19 +161,13 @@ def first_model(path):
     return None
 
 
-def profile_ceiling(profiles, profile, model):
-    p = (profiles.get("profiles") or {}).get(profile) or {}
-    key = "opusAutocompact" if "opus" in model else "sonnetAutocompact" if "sonnet" in model else None
-    return p.get(key) or p.get("autocompact")
-
-
-def cohort(log_dir, projects, ceiling, since, model, profiles):
+def cohort(log_dir, projects, ceiling, since, model):
     po = _finder()
     since_iso = datetime.fromtimestamp(since or 0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     until = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     launches = po.parse_launches(log_dir, since_iso, until, "native")
     _, by_sid = po.index_transcripts(projects, since or 0)
-    counts = {"launches": len(launches), "no_session_id": 0, "no_transcript": 0, "fallback_ceiling": 0}
+    counts = {"launches": len(launches), "no_session_id": 0, "no_transcript": 0}
     paths = []
     for name, rec in sorted(launches.items()):
         if not rec["sids"]:
@@ -188,13 +181,8 @@ def cohort(log_dir, projects, ceiling, since, model, profiles):
             m = first_model(path) or ""
             if model != "all" and model not in m:
                 continue
-            used = rec["ceilings"].get(sid, rec["autocompact"])
-            if used is None:
-                used = profile_ceiling(profiles, rec["profile"], m)
-            if used != ceiling:
+            if rec["ceilings"].get(sid, rec["autocompact"]) != ceiling:
                 continue
-            if sid not in rec["ceilings"] and rec["autocompact"] is None:
-                counts["fallback_ceiling"] += 1
             paths.append(path)
     return paths, counts
 
@@ -238,7 +226,6 @@ def main():
     ap.add_argument("transcripts", nargs="*")
     ap.add_argument("--launch-logs", help="a launch-logs dir: the durable records of headed-arm-worker.sh and headed-arm.sh")
     ap.add_argument("--model", choices=("opus", "sonnet", "all"), default="all", help="the cohort read through --launch-logs")
-    ap.add_argument("--profiles", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lanes", "plugin-profiles.json"))
     ap.add_argument("--projects", default=os.path.expanduser("~/.claude/projects"))
     ap.add_argument("--since", help="ISO time; launches and transcripts older than it are skipped")
     ap.add_argument("--ceiling", type=int, default=800000)
@@ -255,9 +242,7 @@ def main():
     paths = list(args.transcripts)
     counts = None
     if args.launch_logs:
-        with open(args.profiles) as fh:
-            profiles = json.load(fh)
-        found, counts = cohort(args.launch_logs, args.projects, args.ceiling, since, args.model, profiles)
+        found, counts = cohort(args.launch_logs, args.projects, args.ceiling, since, args.model)
         paths += found
     paths = sorted(set(paths))
     if not paths:

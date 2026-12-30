@@ -214,10 +214,10 @@ JSON
 set +e
 outF=$(lint_profile "$bridgeOnMissing"); rcF=$?
 set -e
-[ "$rcF" -eq 2 ] || fail "case f (RED control): bridge.enabled:true with no envPath must still be refused (got rc=$rcF): $outF"
-grepq "$outF" -i "envPath" \
-  || fail "case f: error should name 'envPath' (got: $outF)"
-echo "ok: case f — RED control: bridge.enabled:true still requires envPath (rc=2, unchanged behavior)"
+[ "$rcF" -eq 2 ] || fail "case f (RED control): bridge.enabled:true with no installPersistence must still be refused (got rc=$rcF): $outF"
+grepq "$outF" -i "installPersistence" \
+  || fail "case f: error should name 'installPersistence' (got: $outF)"
+echo "ok: case f — RED control: bridge.enabled:true still requires installPersistence (rc=2)"
 
 lanesBadMeaningful="$work/lanes-bad-meaningful.install-profile.json"
 cat > "$lanesBadMeaningful" <<'JSON'

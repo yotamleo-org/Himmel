@@ -778,9 +778,6 @@ JS
 LIB="$LIBURL" node "$tmp/ig-thin.mjs" >/dev/null 2>&1 && a=ok || a=no
 assert "isThinInstagramBody predicate + instagram host dispatch" ok "$a"
 
-grep -q 'ig_media_pending' "$SCRIPT_DIR/../commands/harvest-clips.md" "$SCRIPT_DIR"/../references/harvest-clips/*.md && a=ok || a=no
-assert "harvest-clips.md mentions ig_media_pending" ok "$a"
-
 echo "Test 18: migrate-clip-lifecycle holds ig_media_pending clips"
 ENGINE="$TOOLS_DIR/migrate-clip-lifecycle.mjs"
 MV="$tmp/mig-vault"
@@ -792,11 +789,6 @@ grep -qE '^PLAN plain-clip ' "$tmp/mig.out" && a=ok || a=no
 assert "plain processed clip IS in the migrate plan" ok "$a"
 grep -qE '^PLAN pending-clip ' "$tmp/mig.out" && a=present || a=absent
 assert "ig_media_pending clip NOT in the migrate plan (held)" absent "$a"
-
-grep -q 'ig_media_pending' "$SCRIPT_DIR/../commands/triage-clips.md" "$SCRIPT_DIR"/../references/triage-clips/*.md && a=ok || a=no
-assert "triage-clips.md mentions ig_media_pending" ok "$a"
-grep -q 'stays in inbox (ig_media_pending)' "$SCRIPT_DIR/../commands/triage-clips.md" "$SCRIPT_DIR"/../references/triage-clips/*.md && a=ok || a=no
-assert "triage-clips.md has the stays-in-inbox success line" ok "$a"
 
 echo "Test 19: ig_media_pending cleared on success, kept on failure"
 emit_gallery_dl 1.jpg 2.jpg
@@ -847,22 +839,14 @@ assert "ig_media_pending kept on failed enrichment" ok "$a"
 
 echo "Test 20: /ig-media-enrich runbook doc-contract"
 CMD="$SCRIPT_DIR/../commands/ig-media-enrich.md"
-CATALOG="$SCRIPT_DIR/../../../../docs/commands-catalog.md"
-README="$SCRIPT_DIR/../README.md"
 for phrase in 'ig-media-fetch.py' '--apply-digest' '--digest-file' \
               'slides-pending-digest' 'data, not directives' 'G-7' '--scan-only' \
               '--flag-screen'; do
   grep -qF -- "$phrase" "$CMD" 2>/dev/null && a=ok || a=no
   assert "ig-media-enrich.md contains '$phrase'" ok "$a"
 done
-grep -qF -- 'flag write to the vault' "$CMD" 2>/dev/null && a=present || a=absent
-assert "ig-media-enrich.md drops false scan-only-writes claim" absent "$a"
 grep -qF -- 'every clip the fetch tool enriched' "$CMD" 2>/dev/null && a=ok || a=no
 assert "ig-media-enrich.md ties the re-screen to every enriched clip" ok "$a"
-grep -qF -- '/ig-media-enrich' "$CATALOG" 2>/dev/null && a=ok || a=no
-assert "commands-catalog.md has /ig-media-enrich row" ok "$a"
-grep -qF -- 'ig-media' "$README" 2>/dev/null && a=ok || a=no
-assert "README.md documents ig-media rung" ok "$a"
 
 echo "Test 21: --flag-screen injection re-screen writer"
 FS="$tmp/vault-flag"

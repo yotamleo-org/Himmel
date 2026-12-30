@@ -26,7 +26,8 @@ unset SUITE_SANDBOX GITHUB_ACTIONS HIMMEL_TEST_FIXTURE SUITE_DIRECT SUITE_NET_HO
 
 _sb_uname() { echo Linux; }
 _sb_probe() { return 0; }
-_sb_net_probe() { return 0; }
+net_probe_rc=0
+_sb_net_probe() { return "$net_probe_rc"; }
 _sb_home_bad() { return 1; }
 _sb_bwrap_bin() { echo /usr/bin/bwrap; }
 _sb_overlay_ok() { return 0; }
@@ -60,7 +61,7 @@ argv_of "$REPO_ROOT/test-overlay.sh" | grep -qx -- '--tmp-overlay' || fail "the 
 if argv_of "$REPO_ROOT/test-nethost.sh" | grep -qx -- '--tmp-overlay'; then fail "the default run got a writable .git overlay"; fi
 
 echo "5. a host that denies only network namespaces is refused, never run direct"
-d=$(_sb_net_probe() { return 1; }; suite_bwrap_decide "$REPO_ROOT/test-nethost.sh" 2>/dev/null); rc=$?
+d=$(net_probe_rc=1 suite_bwrap_decide "$REPO_ROOT/test-nethost.sh" 2>/dev/null); rc=$?
 echo "   decision: [$d] rc=$rc"
 [ "$rc" -eq 2 ] && [ -z "$d" ] || fail "a net-only denial gave [$d] rc=$rc instead of a refusal"
 

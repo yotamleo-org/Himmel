@@ -303,6 +303,17 @@ assert_eq "T9b no commit" "$before" "$(head_sha)"
 assert_eq "T9b config untouched" "" "$(git -C "$V" diff -- .pre-commit-config.yaml)"
 assert_eq "T9b nothing reported to the chief" "" "$(inbox)"
 
+mkdir -p "$TMP/badlock"
+printf '#!/bin/sh\n[ "$2" != "$BAD_FD" ] || exit 65\n' >"$TMP/badlock/flock"; chmod +x "$TMP/badlock/flock"
+out="$(BAD_FD=9 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9c a run lock call that fails exits 2" "2" "$rc"
+assert_eq "T9c and is reported, not read as busy" "ERR vault-stall: cannot take $S/run.lock (lock call exit 65)" "$out"
+out="$(BAD_FD=8 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9d a writer lock call that fails exits 2" "2" "$rc"
+assert_has "T9d and is reported" "/.git/vault-writer.lock (lock call exit 65)" "$out"
+assert_not_has "T9d it is not read as busy" "busy" "$out"
+assert_eq "T9d no commit" "$before" "$(head_sha)"
+
 out="$(run_sut --dry-run)"; rc=$?
 assert_eq "T10 exits 0" "0" "$rc"
 assert_has "T10 prints the classification" "benign shellcheck shellcheck handovers/x.sh:2" "$out"
@@ -332,7 +343,10 @@ cadence() {
 }
 out="$(cadence arm --vault "$TMP/v1")"; rc=$?
 assert_eq "T12 arm exits 0" "0" "$rc"
-assert_has "T12 crontab row every 15 min, tagged" "*/15 * * * *" "$(cat "$TMP/cron.tab")"
+assert_has "T12 crontab row four times an hour" "7,22,37,52 * * * *" "$(cat "$TMP/cron.tab")"
+save_step="$(sed -n 's/.*entry="\*\/\([0-9]*\) \* \* \* \*.*/\1/p' "$(dirname "$SUT")/vault-sweep-cadence.sh")"
+shared="$(grep 'vault-stall' "$TMP/cron.tab" | awk -v s="${save_step:-1}" '{ n = split($1, m, ","); for (i = 1; i <= n; i++) if (m[i] % s == 0) printf "%s ", m[i] }')"
+assert_eq "T12 no minute of the check is a minute of the save" "10:" "$save_step:$shared"
 assert_has "T12 crontab row tag" "# HIMMEL-VaultStall" "$(cat "$TMP/cron.tab")"
 assert_has "T12 runner bakes the vault path" "$TMP/v1" "$(cat "$TMP/runner/vault-stall-cadence.sh")"
 assert_has "T12 registered for doctor C24" "HIMMEL-VaultStall" "$(cat "$TMP/obs.json" 2>/dev/null)"
@@ -587,7 +601,7 @@ out="$(HOME="$TMP/home" VAULT_STALL_CRONTAB="$TMP/crontab" VAULT_STALL_RUNNER_DI
     HIMMEL_OBSERVABILITY_CONFIG="$TMP/obs.json" bash "$SUT" arm --vault "$TMP/v1" 2>&1)"; rc=$?
 assert_eq "T27 arm exits 0" "0" "$rc"
 row="$(grep 'vault-stall' "$TMP/cron.tab")"
-cmd="${row#\*/15 \* \* \* \* }"
+cmd="${row#7,22,37,52 \* \* \* \* }"
 cmd="${cmd//\\%/%}"
 assert_eq "T27 cron's shell sees the literal runner path" "$odd/vault-stall-cadence.sh" "$(sh -c "printf '%s' $cmd")"
 HOME="$TMP/home" VAULT_STALL_CRONTAB="$TMP/crontab" VAULT_STALL_RUNNER_DIR="$odd" \
