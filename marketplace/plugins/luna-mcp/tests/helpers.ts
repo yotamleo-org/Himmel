@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
@@ -9,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { createAudit, type AuditEntry } from "../src/audit.js";
 import { hashKey, KeyStore, type KeyRecord, type Provider } from "../src/auth.js";
 import { mintKey, type MintParams } from "../src/cli/keys.js";
+import { WRITES_PER_MINUTE } from "../src/core/write-ops.js";
 import { createEgress } from "../src/egress.js";
+import { createOutbox } from "../src/outbox.js";
+import { createSecretScan } from "../src/write-policy.js";
 import { createQmdProxy, RateLimiter, type QmdProxy } from "../src/qmd-proxy.js";
 import { createApp, type App, type AppDeps } from "../src/server.js";
 
@@ -21,6 +25,14 @@ export const LEAK = "LEAK-MARKER-b41c07";
 export const QMD_TOKEN = "fake-qmd-token-5d2e";
 export const GMAIL_QMD_TOKEN = "fake-gmail-qmd-token-91c4";
 export const SALUS_QMD_TOKEN = "fake-salus-qmd-token-3e07";
+
+export function quickly(label: string, work: () => void): void {
+  const before = process.cpuUsage();
+  work();
+  const used = process.cpuUsage(before);
+  const ms = (used.user + used.system) / 1000;
+  assert.ok(ms < 1000, `${label} took ${ms} ms of processor time`);
+}
 
 export interface Clock {
   now(): number;
@@ -162,6 +174,39 @@ export async function buildRepo(t: TestContext, opts: RepoOptions = {}): Promise
     else await copyFile(join(REPO_ROOT, "scripts/qmd/qmd-collection-corpus.json"), join(repo, "scripts/qmd/qmd-collection-corpus.json"));
   }
   return repo;
+}
+
+export const WRITE_REFUSED: readonly string[] = [
+  ".git/x.md",
+  ".obsidian/x.md",
+  "scripts/x.md",
+  "marketplace/x.md",
+  "graphify-out/x.md",
+  "to_be_deleted/x.md",
+  "handovers/x.md",
+  "sessions/x.md",
+  "chats/x.md",
+  "_Templates/x.md",
+  "docs/x.md",
+  "CLAUDE.md",
+  "_CLAUDE.md",
+  "AGENTS.md",
+  "README.md",
+  "a.txt",
+  "../x.md",
+  "linkdir/x.md",
+  "link-out.md",
+  "30-Resources/plain.md/x.md",
+  "NewTop/x.md",
+];
+
+export const WRITE_ACCEPTED: readonly string[] = ["30-Resources/new/x.md", "Clippings/x.md", "x.md"];
+
+export const withScanConfig = (root: string): Promise<void> => put(root, ".gitleaks.toml", "[extend]\nuseDefault = true\n");
+
+export function plantedToken(): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  return `ghp_${Array.from({ length: 36 }, (_, i) => alphabet.charAt((i * 7 + 3) % alphabet.length)).join("")}`;
 }
 
 export function literalRule(corpus: string, provider: string, verdict = "allow+log"): Record<string, string> {
@@ -306,6 +351,8 @@ export interface World {
   gmailRoot: string | null;
   salusQmd: FakeQmd | null;
   salusRoot: string | null;
+  outboxDir: string;
+  landDir: string;
   app: App;
   deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> };
   mint(over?: Partial<MintParams> & { ttlMs?: number }): Promise<{ token: string; keyId: string }>;
@@ -346,6 +393,8 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     await writeFile(salusTokenFile, SALUS_QMD_TOKEN, { mode: 0o600 });
     isolated.set("salus", createQmdProxy({ url: salusQmd.url, tokenFile: salusTokenFile, timeoutMs: 5000 }));
   }
+  const outboxDir = join(fx.base, "state", "luna-mcp-outbox");
+  const landDir = join(fx.base, "land");
   const deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> } = {
     publicUrl: new URL(PUBLIC_URL),
     keys: new KeyStore(keysFile, clock.now),
@@ -360,6 +409,10 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     roots,
     isolated,
     limiter: new RateLimiter(opts.searchPerMinute ?? 100, 60_000, clock.now),
+    outbox: createOutbox(outboxDir, join(landDir, "states.json"), clock.now),
+    scan: createSecretScan(join(roots.get("luna") ?? fx.base, ".gitleaks.toml")),
+    writeLimiter: new RateLimiter(WRITES_PER_MINUTE, 60_000, clock.now),
+    now: clock.now,
     newReqId: (() => {
       let n = 0;
       return () => `req-${++n}`;
@@ -401,6 +454,8 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     gmailRoot,
     salusQmd,
     salusRoot,
+    outboxDir,
+    landDir,
     app,
     deps,
     mint: async (over = {}) => {
