@@ -95,7 +95,7 @@ SVC
     mkdir -p "$CHECKOUT_DIR/scripts/guardrails" "$CHECKOUT_DIR/scripts/lib"
     cp "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"
     cp "$SRC_SCRIPTS/guardrails/lib.sh" "$CHECKOUT_DIR/scripts/guardrails/lib.sh"
-    for lib in prim cadence-format resolve-hermes-py load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
+    for lib in cadence-format resolve-hermes-py load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
         cp "$SRC_SCRIPTS/lib/$lib.sh" "$CHECKOUT_DIR/scripts/lib/$lib.sh"
     done
     mkdir -p "$CHECKOUT_DIR/scripts/config-ui/agui-web/dist" "$CHECKOUT_DIR/scripts/jira/dist"
@@ -180,20 +180,7 @@ printf '%s tok\n' "$dead_pid" > "$RS_HOME/.himmel/state/config-ui/write.lock"
 run_rs
 assert_contains "dead owner's lock: proceeds and builds" "bun|.*agui-web|run build" "$rs_log"
 
-if command -v flock >/dev/null 2>&1; then
-    echo "Test 5b: a second rebuild waits for the one that runs"
-    make_rs_repo
-    mkdir -p "$RS_HOME/.himmel/state"
-    flock "$RS_HOME/.himmel/state/rebuild-stale.flock" sh -c "sleep 8; : > '$RS_BASE/released'" &
-    holder=$!
-    sleep 1
-    run_rs
-    assert_eq "second rebuild: waited for the first" "yes" "$([ -f "$RS_BASE/released" ] && echo yes || echo no)"
-    assert_eq "second rebuild: rc 0" "0" "$rs_rc"
-    wait "$holder"
-fi
-
-echo "Test 5c: a running rebuild holds the Config UI write lock and frees it afterwards"
+echo "Test 5b: a running rebuild holds the Config UI write lock and frees it afterwards"
 make_rs_repo
 run_rs RS_SEE_LOCK="$RS_BASE/seen-lock"
 assert_eq "rebuild: write lock held during the build" "yes" "$([ -s "$RS_BASE/seen-lock" ] && echo yes || echo no)"

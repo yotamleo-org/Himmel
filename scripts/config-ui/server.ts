@@ -1,7 +1,7 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -921,13 +921,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
         const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
-        if (scope.length && spawnSync(scope[0], [...scope.slice(1), "true"], { env: withoutGitEnv(env), stdio: "ignore", timeout: 5000 }).status !== 0) {
-          lock.release();
-          return json({ error: "Could not start updater: systemd-run failed" }, 500);
-        }
         const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath];
         try {
-          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: "ignore" });
+          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: ["ignore", "pipe", "ignore"] });
+          const started = new Promise<boolean>((done) => {
+            const late = setTimeout(() => done(false), 10_000);
+            const settled = (ok: boolean) => { clearTimeout(late); done(ok); };
+            child.stdout?.once("data", () => settled(true));
+            child.once("close", () => settled(false));
+            child.once("error", () => settled(false));
+          });
           child.once("error", lock.release);
           child.once("exit", () => {
             const settle = () => { if (groupAlive(child.pid ?? 0)) setTimeout(settle, 200).unref(); else lock.release(); };
@@ -935,10 +938,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           });
           if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
           lock.setGroup(child.pid);
-          try {
-            appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv: ["bash", script, "--rebuild-stale"], rc: null, before: null, after: null });
-          } catch { console.error("Could not record the rebuild start"); }
+          const ran = await started;
+          child.stdout?.destroy();
           child.unref();
+          if (!ran) return json({ error: "Could not start updater" }, 500);
           return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
         } catch {
           lock.release();

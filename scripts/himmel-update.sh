@@ -4279,6 +4279,28 @@ _rs_busy() {
     return 1
 }
 
+_rs_hold_write_lock() {
+    local lock mine seen pid="" pgid="" rc=1
+    lock="$(_rs_state_dir)/config-ui/write.lock"
+    mine="$lock.$$.tmp"
+    mkdir -p "${lock%/*}" || return 1
+    printf '%s rebuild-stale-%s\n' "$$" "$$" > "$mine" || return 1
+    if ln "$mine" "$lock" 2>/dev/null; then
+        rc=0
+    elif seen=$(cat "$lock" 2>/dev/null); then
+        read -r pid _ pgid <<< "$seen" || true
+        if ! _rs_pid_alive "$pid" && ! _rs_group_alive "$pgid" && ln "$mine" "$lock.break" 2>/dev/null; then
+            if [ "$(cat "$lock" 2>/dev/null)" = "$seen" ]; then
+                rm -f "$lock"
+                ! ln "$mine" "$lock" 2>/dev/null || rc=0
+            fi
+            rm -f "$lock.break"
+        fi
+    fi
+    rm -f "$mine"
+    return "$rc"
+}
+
 _rs_row() { printf '    %-14s %-10s %s\n' "$1" "$2" "$3"; }
 
 _rs_step() {
@@ -4316,25 +4338,6 @@ rebuild_stale() {
         echo "    skip: run from a linked worktree — the services serve the primary checkout; run it there."
         return 0
     fi
-    . "$ROOT/scripts/lib/prim.sh" || return 1
-    mkdir -p "$(_rs_state_dir)" || return 1
-    local kind=pid
-    command -v flock >/dev/null 2>&1 && kind=flock
-    with_lock "$(_rs_state_dir)/rebuild-stale.$kind" _rs_run
-}
-
-_rs_hold_write_lock() {
-    local lock pid=""
-    lock="$(_rs_state_dir)/config-ui/write.lock"
-    mkdir -p "${lock%/*}" || return 1
-    if [ -r "$lock" ]; then
-        read -r pid _ < "$lock" || true
-        _rs_pid_alive "$pid" || rm -f "$lock"
-    fi
-    (set -C; printf '%s rebuild-stale-%s\n' "$$" "$$" > "$lock") 2>/dev/null
-}
-
-_rs_run() {
     if _rs_busy; then
         echo "    deferred: $RS_BUSY — nothing was rebuilt or restarted; the next run retries."
         return 0
