@@ -52,7 +52,7 @@ repos:
       - {id: template-version-push, name: template-version-push, language: system, entry: bash scripts/hooks/check-template-version.sh --pre-push, pass_filenames: false, always_run: true, stages: [pre-push]}
       - {id: security-reviewed, name: security-reviewed, language: system, entry: bash scripts/hooks/check-security-reviewed.sh, pass_filenames: false, always_run: true, stages: [pre-push]}
 YAML
-hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/.pre-commit-config.yaml"; }
+hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml"; }
 for id in no-tmp-literal comment-gates-push test-ratchet-push host-file-read-sinks-push; do
     block="$(hook_block "$id")"
     [ -n "$block" ] || { echo "FAIL: no $id entry in .pre-commit-config.yaml"; exit 1; }

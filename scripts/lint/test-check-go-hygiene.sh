@@ -319,12 +319,6 @@ g checkout -q main && g merge -q --no-ff -m merge weaken || exit 1
 ci_step
 expect "ci: the base copy judges a change that weakens the gate" 1 "new.go:4: stray comment"
 
-pc="$SELF_DIR/../../.pre-commit-config.yaml"
-# shellcheck disable=SC2016
-for want in 'check-go-hygiene.sh --staged' 'check-go-hygiene.sh --range "$base" --tip "$tip"'; do
-    if grep -qF -- "$want" "$pc"; then pass "pre-commit runs $want"; else fail "pre-commit lacks $want"; fi
-done
-
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"
 else

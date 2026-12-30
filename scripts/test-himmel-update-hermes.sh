@@ -702,6 +702,16 @@ out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" STEERING_CULL_RUNNER_DIR="$tmp/cad-steer
 check "stale steering-cull cadence nudged (message)" "steering-cull-cadence runners are STALE" "$out"
 check "stale steering-cull cadence nudged (rearm hint)" "bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir" "$out"
 
+mkdir -p "$tmp/cad-clip-stale" "$tmp/clip-rearm/scripts/luna"
+printf '#!/usr/bin/env bash\necho old\n' > "$tmp/cad-clip-stale/clip-relevance-cadence.sh"
+printf '#!/usr/bin/env bash\ntouch %q\n' "$tmp/clip-arm-called" > "$tmp/clip-rearm/scripts/luna/clip-relevance-cadence.sh"
+out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" CLIP_RELEVANCE_RUNNER_DIR="$tmp/cad-clip-stale" \
+  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" \
+  HIMMEL_REARM_ROOT="$tmp/clip-rearm" report_cadence_stale apply 2>&1)
+check "stale clip-relevance cadence nudged (message)" "clip-relevance-cadence runners are STALE" "$out"
+check "stale clip-relevance cadence nudged (rearm hint)" "bash scripts/luna/clip-relevance-cadence.sh arm --force" "$out"
+if [ -e "$tmp/clip-arm-called" ]; then echo "FAIL: update ran clip-relevance arm"; fail=1; fi
+
 mkdir -p "$tmp/cad-malformed"
 printf '#!/bin/sh\n# himmel-cadence-runner-format:\necho bad\n' > "$tmp/cad-malformed/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-malformed" \

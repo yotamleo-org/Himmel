@@ -2537,10 +2537,31 @@ _c45_boot_unit() {
     emit WARN C45-qmd-boot-unit "qmd is running but $unit is not enabled for every boot (state: ${out:-unknown}) -- it will not start after a reboot or login" "$fix"
 }
 
+_c45_refresh() {
+    [ "$_C45_LIVE" = 1 ] || return 0
+    local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
+    [ -f "$idx" ] || return 0
+    local ref="${QMD_REFRESH_STAMP:-$(dirname "$idx")/refresh-stamp}" mt status
+    if [ ! -f "$ref" ] || [ "$idx" -nt "$ref" ]; then ref="$idx"; fi
+    if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$ref" ]; then ref="$idx-wal"; fi
+    mt="$(stat -L -c %Y "$ref" 2>/dev/null || stat -L -f %m "$ref" 2>/dev/null)" || return 0
+    [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
+    status="$(bash "$SELF_DIR/luna/qmd-cadence.sh" status 2>/dev/null)" || status=""
+    if grep -Eq '^not armed[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit WARN C45-qmd-refresh "the local qmd index is over two days old and no refresh is scheduled on this computer" \
+            "bash scripts/luna/qmd-cadence.sh arm"
+    elif grep -Eq '^ARMED[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit OK C45-qmd-refresh "qmd refresh is scheduled on this computer"
+    else
+        emit INFO C45-qmd-refresh "could not read the qmd refresh schedule" "bash scripts/luna/qmd-cadence.sh status"
+    fi
+}
+
 check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-enabled only, starts nothing
     _C45_LIVE=0
     _c45_rss_row
     _c45_boot_unit
+    _c45_refresh
 }
 
 check_c49_qmd_embed_model() {
@@ -4729,36 +4750,6 @@ check_c133_user_residue() {
     done <<<"$rows"
 }
 
-check_c85_self_heartbeat() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C85-self-heartbeat "jq not on PATH -- self-heartbeat hook scan skipped"; return 0; }
-    local f layers="" found="" off="" v=""
-    for f in "$REPO_ROOT/.claude/settings.local.json" "$REPO_ROOT/.claude/settings.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        v="$(jq -r 'if has("disableAllHooks") then (.disableAllHooks | tostring) else "unset" end' "$f" 2>/dev/null)" || continue
-        [ "$v" = unset ] && continue
-        [ "$v" = true ] && off="$f"
-        break
-    done
-    for f in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/.claude/settings.local.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        layers="$layers $f"
-        if [ -z "$found" ] && jq -e '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | (.command // "") | select(contains("queue-lock.sh") and contains("self-heartbeat"))] | length > 0' "$f" >/dev/null 2>&1; then
-            found="$f"
-        fi
-    done
-    if [ -n "$off" ]; then
-        emit FAIL C85-self-heartbeat "disableAllHooks is true in $off, so the queue lock self-heartbeat hook does not run and a long worker's lock goes stale after one TTL" \
-            "remove disableAllHooks from $off"
-        return 0
-    fi
-    if [ -n "$found" ]; then
-        emit OK C85-self-heartbeat "the queue lock self-heartbeat PostToolUse hook is wired for every tool ($found)"
-        return 0
-    fi
-    emit FAIL C85-self-heartbeat "no matcher-less PostToolUse hook runs queue-lock.sh self-heartbeat (looked in:${layers:- no readable settings file}), so a long worker's queue lock goes stale after one TTL" \
-        "run bash scripts/himmel-update.sh (it wires the entry), or node \"$REPO_ROOT/scripts/observability/wire-session-telemetry-hooks.mjs\" \"$REPO_ROOT/.claude/settings.json\" (restore a missing .claude/settings.json first with git checkout -- .claude/settings.json); on an operator station wire it VM-first"
-}
-
 check_c86_morning_report() {
     local root newest="" m now age cron runner rm_
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -6148,7 +6139,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C85 check_c85_self_heartbeat
 run_check C86 check_c86_morning_report
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank

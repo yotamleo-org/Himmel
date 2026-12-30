@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: A message with mode "steer" starts no t3 command, a wait on an Agent id is still refused, and the check is wired for the wait alone.
+# evidence: A message with mode "steer" starts no t3 command, and a wait on an Agent id is still refused.
 # verify: fix
 # not-shown: What T3 Code does with a steer on a thread that is not running (https://github.com/pingdotgg/t3code/pull/64639).
-# mutate: marketplace/plugins/himmel-ops/hooks/hooks.json::"matcher": "mcp__t3-code__t3_background_wait",
+# mutate: marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh::deny "t3_background_wait takes the id
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -28,7 +28,4 @@ echo '{"tool_name":"mcp__t3-code__t3_background_wait","tool_input":{"taskIds":["
 rc=$?
 echo "wait on an Agent id: exit $rc"
 [ "$rc" = 2 ] || fail "a wait on an Agent id passed"
-wired=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("steer-t3-tool-calls.sh"))) | .matcher' "${hook%/*}/hooks.json")
-[ "$wired" = mcp__t3-code__t3_background_wait ] || fail "the check is not wired for the wait alone"
-echo "wired for: the wait alone"
 echo 'EVIDENCE-CLAIM holds'

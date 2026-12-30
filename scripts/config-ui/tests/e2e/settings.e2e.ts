@@ -83,7 +83,7 @@ test("J3. the Project scope categories fold, and expand on a click (proof shots 
     await page.setViewportSize({ width, height: width === 1280 ? 900 : 800 });
     await open(page, "jira", "scope");
     const cats = page.locator("#tile-scope details.cat");
-    await expect(cats).toHaveCount(5, SETUP_WAIT);
+    await expect(cats).toHaveCount(6, SETUP_WAIT);
     await expect.poll(() => page.evaluate(() => {
       const scope = document.querySelector("#tile-scope");
       const secrets = document.querySelector('button.tile[data-tile="secrets"] .tval')?.textContent ?? "";

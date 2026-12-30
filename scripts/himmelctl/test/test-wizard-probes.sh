@@ -974,7 +974,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_present")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (3/3): (got: $outSHp)"
+echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (2/2): (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | contains("permissions.allow: 0 entries") and contains("intentional") and contains("auto-approve-safe-bash")' >/dev/null \
   || fail "settings-hooks present detail must state the empty permissions.allow is intentional (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | (contains("ships none") | not) and contains("install writes none") and contains("reference content")' >/dev/null \
@@ -986,8 +986,8 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_degraded")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/3): (got: $outSHd)"
-echo "$outSHd" | jq -e '.detail | contains("block-edit-on-main")' >/dev/null \
+echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/2): (got: $outSHd)"
+echo "$outSHd" | jq -e '.detail | contains("block-read-secrets")' >/dev/null \
   || fail "settings-hooks degraded detail should name a missing marker (got: $outSHd)"
 outSHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -996,7 +996,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_absent")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/3): (got: $outSHa)"
+echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/2): (got: $outSHa)"
 echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"

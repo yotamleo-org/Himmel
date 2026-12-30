@@ -224,14 +224,5 @@ if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  empty stdin"; else e
 OUT="$(printf 'not json' | bash "$HOOK" 2>/dev/null)"; RC=$?
 if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  unparseable stdin"; else echo "FAIL none:  unparseable stdin (rc=$RC out=$OUT)"; FAILED=1; fi
 
-REPO="$(cd "$REAL_HOOK_DIR/../.." && pwd)"
-if grep -q "'allow-thread-resolve.sh'" "$REPO/scripts/hooks/wire-hook-bash.mjs" \
-    && [ "$(grep -c 'run-hook-with-bash.js\\" --chain .*scripts/hooks/allow-thread-resolve.sh' "$REPO/.claude/settings.json")" -ge 1 ] \
-    && (cd "$REPO" && node scripts/hooks/wire-hook-bash.mjs --check >/dev/null 2>&1); then
-    echo "PASS wired: inventory + settings Bash chain"
-else
-    echo "FAIL wired: inventory + settings Bash chain"; FAILED=1
-fi
-
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

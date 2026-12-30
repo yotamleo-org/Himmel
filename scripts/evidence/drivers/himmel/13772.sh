@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: A push to main starts ci.yml in one queue that is not cancelled and its red run is reported; a red main then orders one new worker for the whole episode, sends later reds to that worker, starts none without an active chief and closes only with a lesson on a green main.
+# evidence: A push to main starts ci.yml in one queue that is not cancelled and its red run is reported; a pass of the feed then sends the chief one message per red episode, nothing for a further red run with the same failures and one message for a new failure, keeps a message while no chief is active, and an episode closes only with a lesson on a green main.
 # verify: feature
-# mutate: scripts/handover/chief-kit/red-main.sh:: echo "no active chief: nothing starts"
-# not-shown: a real push run, the queue GitHub keeps for the group, a real webhook delivery and a real worker (https://docs.github.com/actions); workflows are read here and GitHub and the thread list are stand-ins
+# mutate: scripts/handover/chief-kit/red-main.sh::.told = true
+# not-shown: a real push run, the queue GitHub keeps for the group, a real message to a chief (https://docs.github.com/actions); workflows are read here and GitHub and the message sender are stand-ins
 set -uo pipefail
 
 fail(){ echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -38,5 +38,5 @@ check('a pull request run is not', reports('pull_request') === false);
 process.exit(bad ? 1 : 0);
 JS
 bash scripts/ci/test-main-sweep-red-issue.sh 2>&1 | grep -Fx "ok - a newer green push run supersedes an older red run" || fail "a newer green push run does not supersede an older red run"
-bash scripts/handover/chief-kit/test-red-main.sh || fail "the red-main worker orders are not as claimed"
+bash scripts/handover/chief-kit/test-red-main.sh || fail "the red-main messages are not as claimed"
 echo "EVIDENCE-CLAIM holds"

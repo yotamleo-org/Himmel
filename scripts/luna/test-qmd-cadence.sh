@@ -233,6 +233,17 @@ assert_not_contains "installed entry is not the daily shape" "00 05 * * *" "$tab
 assert_contains "installed entry still marker-tagged" "# HIMMEL-Qmd-Reindex" "$tab"
 run_cron disarm >/dev/null
 
+echo "TEST: a commented-out entry is not armed: arm goes through and arm and disarm keep the line"
+paused='#0 5 * * * /paused # HIMMEL-Qmd-Reindex'
+printf '%s\n' "$paused" >"$CSTATE/crontab"
+rc=0; out=$(run_cron arm 2>&1) || rc=$?
+assert_rc "arm over a commented-out entry -> rc 0" 0 "$rc"
+assert_contains "arm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+run_cron disarm >/dev/null
+assert_contains "disarm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+assert_not_contains "disarm removes the active entry" "00 05 * * *" "$(cat "$CSTATE/crontab")"
+rm -f "$CSTATE/crontab"
+
 echo "TEST: --every-hours 2 emits a 2-hourly entry whose hour list contains the anchor hour"
 out=$(run_cron arm --every-hours 2 --dry-run)
 assert_contains "2-hourly entry: odd hours from the anchor parity, anchor 05 included" "00 1-23/2 * * *" "$out"

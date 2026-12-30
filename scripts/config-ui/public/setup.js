@@ -117,7 +117,7 @@ function setupChoices(c, plans) {
     <p class="sub">Plugin set, Models and tools for handed-out work and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
 }
 
-function telegramGroups(t, msg) {
+function telegramGroups(t, msg, fold = false) {
   if (!t) return "";
   const rows = t.groups.map((g) => `<div class="srow"><span class="id">${esc(g.label)}</span>
       <span class="det">${g.id ? `${esc(g.id)}${g.valid ? "" : " · not a valid group id"}${g.from && g.from !== "config.json" ? ` · from ${esc(g.from)}` : ""}` : "not set · its lines go to your DM"}</span>
@@ -125,9 +125,11 @@ function telegramGroups(t, msg) {
       <form class="sform" data-tg-form data-group="${esc(g.group)}" autocomplete="off">
         <input type="text" data-tg="${esc(g.group)}" value="${esc(g.id)}" spellcheck="false" placeholder="-1001234567890" aria-label="${esc(g.label)} group id">
         <button class="btn" type="submit">save</button></form></div>`).join("");
+  const feedback = `${t.problem ? `<div class="nodata" role="alert">${esc(t.problem)}</div>` : ""}${msg ? `<p class="sub" role="status">${esc(msg)}</p>` : ""}`;
+  if (fold) return category("telegram", "Telegram groups", `<p class="sub">Log in to save a group chat id for each kind of message. Leave it empty to receive those messages by DM. Restart the bridge after a change. See Routing lines to their own chats in <code>docs/telegram-bridge.md</code>.</p>${feedback}${rows}`);
   return `<h3>Telegram groups</h3>
     <p class="sub">The chat id of each group the bridge bot sends a kind of line to; empty sends it to your DM. Saved to <code>telegram.chats</code> in <code>~/.himmel/config.json</code>; restart the bridge after a change. Steps: <code>docs/telegram-bridge.md</code>, Routing lines to their own chats.</p>
-    ${t.problem ? `<div class="nodata" role="alert">${esc(t.problem)}</div>` : ""}${msg ? `<p class="sub" role="status">${esc(msg)}</p>` : ""}${rows}`;
+    ${feedback}${rows}`;
 }
 
 function account(a, msg, cfg) {
@@ -224,7 +226,6 @@ export const SETUP_CHECKS = [
   { id: "C75", reason: "The OS keyring answers and himmel-secrets reads it, secrets are not served from .env, and every served credential has its setting." },
   { id: "C78", reason: "shfmt is on PATH; without it the Bash guards deny commands that name a stash, ref-plumbing or graphify verb." },
   { id: "C81", reason: "No hook script is wired from more than one settings layer, so none runs twice per call." },
-  { id: "C85", reason: "The queue lock self-heartbeat hook is wired for every tool and hooks are not disabled; without it a long worker's lock goes stale after one TTL." },
   { id: "C96", reason: "A Jira test project is configured, so a live-test brief can be generated and its writes land there." },
 ];
 const SETUP_IDS = new Set(SETUP_CHECKS.map((c) => c.id));
@@ -382,7 +383,8 @@ function crFold(c) {
 function reviewPanel({ setup, feed, state }) {
   const lanes = feed ? renderSettingsGroups(feed, state, ["review"], 3) : loading("the station report");
   return `${renderReviewGate(state.reviewGate, crFold(setup && setup.coderabbit))}${lanes}
-    <p class="foot"><b>Saved to</b> <code>~/.claude/himmel/critics.local.json</code> and <code>lanes.local.json</code> · takes effect at the next review, or the next time work is handed out</p>`;
+    <p class="foot"><b>Review gate</b> · <code>critics.local.json</code> · Reviewer changes apply at the next review.
+      <br><b>Models and tools for handed-out work</b> · <code>scripts/lanes/lanes.local.json</code> · Lane changes apply the next time work is handed to a lane.</p>`;
 }
 
 function trackerPanel({ setup, state, msgs }) {
@@ -403,7 +405,7 @@ function trackerPanel({ setup, state, msgs }) {
     <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next Board read and doctor run</p>`;
 }
 
-function scopePanel({ setup, feed, state }) {
+function scopePanel({ setup, feed, state, msgs }) {
   const plans = state.plans || {};
   const group = (ids, fold) => (feed ? renderSettingsGroups(feed, state, ids, fold, true) : loading("the station report"));
   const choices = setup && setup.choices;
@@ -414,6 +416,7 @@ function scopePanel({ setup, feed, state }) {
   return `<p class="sub">What himmel does on its own in this install, which plugins and jobs it runs, and where its state lives. Each switch shows a dry run before it writes.</p>
     ${category("automation", "Automation: auto-ship, plugins and scheduled jobs", `${group(["auto-ship"])}${group(["plugins"], 3)}${group(["scheduled-jobs"])}`, true)}
     ${category("source-host", "Source code host", host)}
+    ${telegramGroups(setup?.telegram, msgs.telegram, true)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
     ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
     ${category("answers", "Saved answers", group(["install-answers"]))}
