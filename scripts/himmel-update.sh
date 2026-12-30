@@ -932,6 +932,7 @@ _cadence_rearm_args() {
     local label="$1" bat_dir="$2" flags="$3" f
     case "$label" in
         steering-cull-cadence) _steering_cull_rearm_args "$bat_dir" ;;
+        clip-relevance-cadence) return 1 ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
         drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
         qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
@@ -949,6 +950,7 @@ _cadence_paused() {
         upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
         steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        clip-relevance-cadence) bin="${CLIP_RELEVANCE_CRONTAB:-crontab}"; tag=HIMMEL-ClipRelevance ;;
         *) return 1 ;;
     esac
     "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null
@@ -994,6 +996,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cad
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|scripts/graphify/graph-choices-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
+clip-relevance-cadence|${CLIP_RELEVANCE_RUNNER_DIR:-$uh/.claude/clip-relevance-cadence}|scripts/luna/clip-relevance-cadence.sh|--force [--day <0-6>] [--time <HH:MM>] [--note-dir <dir>]
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|scripts/upstreams/drift-fix-cadence.sh|--force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     return 0
