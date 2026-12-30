@@ -1145,6 +1145,7 @@ check() {
     [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
     [ "$trial" = 1 ] || [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey goes only with --trial"
     [ "$trial" = 0 ] || [ -z "$tests" ] || die "--trial and --tests do not go together"
+    [ "$trial" = 0 ] || [ "$files_only" = 0 ] || die "--trial and --files-only do not go together"
     case "$tests" in github) tests_github=1 ;; boat) order=boat ;; esac
     if [ "$order" = boat ]; then
         [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey does not go with Boat"
@@ -1223,10 +1224,8 @@ check() {
         start_phase secret-scan
         scan_range
     fi
-    if [ "$trial" = 0 ]; then
-        start_phase review-first
-        review first
-    fi
+    start_phase review-first
+    [ "$trial" = 1 ] || review first
     if [ "$tests_github" = 1 ] && [ "$gh_refused" = 0 ]; then
         start_phase suite-rows
         suites_rows || fail suites "$suites_why" "$suites_fix"

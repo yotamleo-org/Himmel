@@ -1735,6 +1735,8 @@ git update-ref refs/remotes/origin/topic HEAD
 REVIEW=14 check 1 --files-only
 has 'FAIL review:'
 git update-ref -d refs/remotes/origin/topic
+check 2 --files-only --trial google
+has 'do not go together'
 rm "$cert"
 check 0 --files-only
 [ ! -e "$cert" ] || fail "a files-only run wrote a certificate"
