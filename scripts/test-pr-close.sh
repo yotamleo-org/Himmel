@@ -53,7 +53,7 @@ g update-ref refs/remotes/origin/main "$base"
 
 pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","comments":{"nodes":[%s]}}' "$1" "$1" "$1" "$2"; }
 say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s","login":"%s"}}' "$1" "$2" "$3" "${4:-made}"; }
-printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(pr 11 '')" \
     "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
     "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
@@ -63,7 +63,8 @@ printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,
     "$(pr 17 "$(say 'a word much later' 2026-03-09T12:00:00Z User)")" \
     "$(pr 18 "$(say 'Closed without a merge: of an earlier close' 2026-02-20T12:00:00Z Bot)")" \
     "$(pr 19 "$(say 'This is up to date now' 2026-03-02T11:59:00Z Bot dependabot)")" \
-    "$(pr 20 "$(say 'Superseded by #9' 2026-03-02T10:30:00Z User)")" > "$tmp/closed.json"
+    "$(pr 20 "$(say 'Superseded by #9' 2026-03-02T10:30:00Z User)")" \
+    "$(pr 21 "$(say 'OK, I will not notify you again' 2026-03-02T12:00:04Z Bot dependabot)")" > "$tmp/closed.json"
 ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"open":{"totalCount":%s},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "${4:-0}" "$3"; }
 printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(ref main "$base" '')" \
@@ -83,6 +84,7 @@ has "a comment from long before the close is no reason" "$out" "| #14 |"
 lacks "a word at the close counts" "$out" "| #15 |"
 has "squashed work reads as on main" "$out" "| squashed | merged #3 | Made | 2026-03-01 ${squashed:0:10} | yes, merging changes nothing |"
 lacks "dependabot's closing words are a reason" "$out" "| #19 |"
+has "dependabot's reply after the close is no reason" "$out" "| #21 |"
 lacks "a named successor counts whenever it was said" "$out" "| #20 |"
 has "a conflict does not say the work is missing" "$out" "| moved | never opened | Made | 2026-03-01 ${moved:0:10} | unknown, conflicts with main |"
 has "work that is not on main" "$out" "| lost | never opened | Made | 2026-03-01 ${lost:0:10} | no, 1 file(s) differ |"
