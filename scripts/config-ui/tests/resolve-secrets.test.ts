@@ -490,11 +490,18 @@ storing("a slow older read does not undo what a newer read said about the key st
   const b = boot(() => t);
   const { previewId } = await (await b.preview()).json() as { previewId: string };
   t += 6_000;
-  b.h.slow("6");
+  const left = `${b.k.store}.left`;
+  for (const tool of ["secret-tool", "security"].filter((n) => existsSync(join(dir, "kbin", n)))) {
+    const bin = join(dir, "kbin", tool);
+    renameSync(bin, `${bin}.now`);
+    writeFileSync(bin, `#!/usr/bin/env bash\ncase "$1" in lookup|find-generic-password) n="$(cat "$KSTUB_STORE.left" 2>/dev/null)"; if [ "\${n:-0}" -gt 0 ]; then echo "$((n - 1))" >"$KSTUB_STORE.left"; sleep 2; fi ;; esac\nexec "$(dirname "$0")/${tool}.now" "$@"\n`);
+    chmodSync(bin, 0o755);
+  }
+  writeFileSync(left, "3");
   expect((await b.get("/api/projects")).status).toBe(200);
-  await until(() => !existsSync(`${b.k.store}.slow`));
+  await until(() => readFileSync(left, "utf8").trim() !== "3");
   writeFileSync(`${b.k.store}.locked`, "");
   expect((await b.run(previewId)).status).toBe(200);
-  await sleep(7_000);
+  await sleep(8_000);
   expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
 });
