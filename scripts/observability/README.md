@@ -581,7 +581,7 @@ units and the data dir.
 `dashboards/himmel-health.json` (uid `himmel-health`) is the operator-facing
 dashboard. It answers, in this order: is himmel healthy, what is failing and
 what to do, are the scheduled jobs on time, sessions and the usage bank,
-search and graph freshness, the Luna vault, and 7-day trends. `war-room-system.json`
+the Luna vault, and 7-day trends. `war-room-system.json`
 stays the engineer's view.
 
 It reads only series that exist: the `flow-exporter.ts` families, plus the

@@ -16,6 +16,12 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 - The paths come from `scripts/lanes/profile-settings.sh`: content-addressed, so a
   path stays valid after the registry changes. Re-run the script after a registry
   change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
+- A T3 thread gets no message bus server. Where a profile's server list names `himmel-bus`, the script writes
+  its own list without it, at `mcp-<sha256-12 of that file>/<profile>.mcp.json` beside the resolver's
+  (folder 700, file 600); a list that becomes empty stays strict. The resolver's file, which terminal
+  launches use, is unchanged. `claudeAgent_t3-relay` keeps the bus. The generated Antigravity profiles name
+  no bus server either (`scripts/lanes/profile-matrix.mjs`). The Antigravity `chief` profile keeps the bus:
+  it is the one T3 thread that can register itself (`bus agy-chief`, `t3-antigravity-profiles.md`).
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
 - `operator` resolves to no settings file, and the script writes no instance for it. The built-in
   default instance, `providerInstances.claudeAgent` (created when absent, its other
@@ -248,8 +254,9 @@ beside `.t3.instance_narrow`:
 ```
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
-  same run (same driver and `config`), `enabled: true`, named `<base displayName> + chief relay`.
+  same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
   A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
+- A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
   `antigravity` id still does.
