@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # test-boat-pool.sh — offline self-test for boat-pool.sh against a fake boat CLI.
 # Promise: a warm sandbox is reused without a start, no secret path and no recorded session is pushed, the file list of a copy is kept, an idle sandbox is deleted, and a refused start or a malformed state stops the pool.
-# Three suites run it: this file alone has every row but the paid100 groups; its -paid100-a and -paid100-b files ask for those.
+# The two paid100 suites and the compatibility suite each request their own rows.
 # shellcheck disable=SC2012,SC2015,SC2016
 set -uo pipefail
 umask 022
 case "${1:-}" in
     "") groups="" ;;
+    compat) groups=compat ;;
     paid100-a) groups="yeses answers" ;;
     paid100-b) groups="limits day waits" ;;
     *) echo "unknown part: $1" >&2; exit 2 ;;
@@ -3060,6 +3061,7 @@ SH
 
 if [ -z "$groups" ]; then
     paid20_rows
+elif [ "$groups" = compat ]; then
     second_service
 elif command -v flock >/dev/null 2>&1; then
     for group in $groups; do
@@ -3076,7 +3078,7 @@ else
     echo "  [SKIP] paid100 rows: no flock here"
 fi
 
-if [ -z "$groups" ] && [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
+if [ "$groups" = compat ] && [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash
     core bash3
     differences bash3

@@ -46,7 +46,7 @@ export function vaultForChat(access: Access | null | undefined, chatId: number |
   return g?.vault ?? access?.defaultVault ?? null;
 }
 
-const ABSOLUTE_CWD = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+const ABSOLUTE_CWD = /^\//;
 export function cwdForChat(access: Access | null | undefined, chatId: number | string): string | null {
   const cwd = access?.groups?.[String(chatId)]?.cwd;
   if (typeof cwd !== "string" || !ABSOLUTE_CWD.test(cwd)) return null;

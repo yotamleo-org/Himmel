@@ -57,7 +57,7 @@ staged backlog.
 <!-- mem:a14314bc96a3 -->
 `scripts/upgrade.sh` (the `/luna-upgrade` skill) owns `scripts/`, `docs/`,
 `.pre-commit-config.yaml`, `.gitleaks.toml`, `.gitignore`, `.gitattributes`,
-`.env.example`, `README.md` and the core `.obsidian/*.json` files, and
+`.env.example` and `README.md`, and
 replaces them with the template's copy. A vault-local edit to one of them is
 detected and withheld: the run prints `local edits withheld (not
 overwritten)` and exits 3 (`NEEDS-RECONCILE`). Either upstream the edit to the

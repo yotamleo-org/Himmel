@@ -164,7 +164,8 @@ assert_rc "no usable temp root refuses rather than using the caller's TMPDIR" 2 
 assert_contains "the refusal names the temp root" "no usable disk temp root" "$OUT"
 assert_eq "the refused run left nothing in the caller's TMPDIR" "" "$(ls -A "$SCRATCH/systmp")"
 
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash scripts/hooks/test-require-quiet-run.sh 2>&1)
+git -C "$NEWREPO" add -f sub/test-new.sh || exit 1
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash sub/test-new.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh" 0 "$RC"
 
@@ -275,16 +276,16 @@ RC=$?
 assert_rc "directory named like a tracked test-*.sh refused" 2 "$RC"
 assert_contains "directory refusal message" "requires a tracked test-*.sh" "$OUT"
 
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash ./scripts/hooks/test-require-quiet-run.sh 2>&1)
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash ./sub/test-new.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via ./-prefixed path" 0 "$RC"
 
-ABS_TRACKED="$REPO_ROOT/scripts/hooks/test-require-quiet-run.sh"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+ABS_TRACKED="$NEWREPO/sub/test-new.sh"
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path" 0 "$RC"
 
-OUT=$(cd "$REPO_ROOT/scripts/lanes" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+OUT=$(cd "$NEWREPO/glob" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path from a subdirectory cwd" 0 "$RC"
 
@@ -320,10 +321,10 @@ CYGSTUB
         chmod +x "$WINSTUB/git" "$WINSTUB/cygpath"
         mkdir -p "$SCRATCH/winstub-nocyg"
         cp "$WINSTUB/git" "$SCRATCH/winstub-nocyg/git"
-        OUT=$(cd "$REPO_ROOT" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+        OUT=$(cd "$NEWREPO" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
         RC=$?
         assert_rc "RED: D:/-form toplevel without a cygpath conversion is refused" 2 "$RC"
-        OUT=$(cd "$REPO_ROOT" && PATH="$WINSTUB:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+        OUT=$(cd "$NEWREPO" && PATH="$WINSTUB:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
         RC=$?
         assert_rc "suite with tracked test-*.sh via POSIX path under a D:/-form toplevel" 0 "$RC"
         ;;
