@@ -27,7 +27,6 @@
 # front-matter-refusals.jsonl is no refusal (brief-lint creates it on the first one); a missing denial log or
 # launch record is unread. Exit 2 usage.
 #
-# Defaults: --projects ~/.claude/projects and ~/.claude-codex/projects (at least one must exist),
 # --denials ~/.himmel/state/classifier-denials.jsonl (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals
 # ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket (handover_root, user_slug and the primary checkout name), --friction the
 # scripts/eval/friction/friction.py beside this repo's chief kit.
@@ -80,7 +79,7 @@ while [ "$#" -gt 0 ]; do
         *) usage ;;
     esac
 done
-[ "${#projects[@]}" -gt 0 ] || projects=("$HOME/.claude/projects" "$HOME/.claude-codex/projects")
+[ "${#projects[@]}" -gt 0 ] || projects=("$HOME/.claude/projects")
 [ -n "$bucket" ] || bucket="$(default_bucket)" || bucket=""
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
 
@@ -141,7 +140,10 @@ spec = importlib.util.spec_from_file_location('friction', os.environ['TR_FRICTIO
 fr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fr)
 unread = []
-tx = fr.scan_all([p for p in os.environ['TR_PROJECTS'].split('\n') if p], since, now, unread)
+try:
+    tx = fr.scan_all([p for p in os.environ['TR_PROJECTS'].split('\n') if p], since, now, unread)
+except fr.session_pick.Stop:
+    unread.append('no session may be read')
 if unread:
     print('UNKNOWN transcripts')
     sys.exit(3)
