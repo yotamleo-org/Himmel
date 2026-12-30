@@ -195,12 +195,11 @@ test("Status retries after two seconds across a remount", async () => {
 
 test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
   const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
-  await onPage("#/status?view=workflow&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
+  await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
     const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
     const through = world.fetch;
     let chains = 0;
     world.fetch = (url, init) => {
-      if (url === "/api/step-times") return Promise.resolve(new Response("", { status: 500 }));
       return url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init);
     };
     const status = statusPage({ token: "t", onNeeds: () => {} });
