@@ -477,4 +477,29 @@ test('T27 a subject on main that names an open pull request does not make its he
   s.git('commit', '-q', '--allow-empty', '-m', 'docs: a note (#9)');
   s.pass();
   assert.equal(s.branch('still-open').state, 'pr');
+  s.git('branch', '-q', '-D', 'still-open');
+  s.pass();
+  assert.equal(s.branch('still-open').state, 'pr');
+  const after = D.openWriter(s.dbPath);
+  D.acquireLease(after, 'r2');
+  D.write(after, [{ kind: 'pr.gone', subject: 'o/r#9', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { repo: 'o/r', number: 9 } }], { fence: { generation: 1, run: 'r2' } });
+  after.close();
+  s.pass();
+  assert.equal(s.branch('still-open', '--state', 'gone').body.end, 'merged');
+});
+
+test('T28 a name deleted before main here has the squash commit stays open until main is fetched', () => {
+  const s = sandbox();
+  s.pull(5, s.work('squashed'));
+  s.pass();
+  s.git('commit', '-q', '--allow-empty', '-m', 'feat: a (#5)');
+  const theirs = s.git('rev-parse', 'HEAD');
+  s.git('push', '-q', s.hub, 'main');
+  s.git('reset', '-q', '--hard', 'HEAD~1');
+  s.git('branch', '-q', '-D', 'squashed');
+  s.pass();
+  assert.equal(s.branch('squashed').state, 'underway');
+  s.git('merge', '-q', '--ff-only', theirs);
+  s.pass();
+  assert.equal(s.branch('squashed', '--state', 'gone').body.end, 'merged');
 });

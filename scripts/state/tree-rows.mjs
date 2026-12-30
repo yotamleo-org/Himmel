@@ -84,19 +84,27 @@ export function readGit(repo, ssh = null) {
 const GIT_REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
 
 // A squash merge leaves no ancestry: the head of pull request N counts as merged when a subject on main ends with (#N).
+// `wait` holds the heads that cannot be told yet (the database still says open, or main here is behind origin): their rows are not closed.
 export function readSquashed(repo, open = new Set()) {
   const env = Object.assign({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }, process.env, { GIT_TERMINAL_PROMPT: '0' });
   for (const k of GIT_REDIRECTS) delete env[k];
   const git = (...args) => spawnSync('git', ['-C', repo, ...args], { env, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 60000 });
   const tip = git('rev-parse', '-q', '--verify', 'refs/remotes/origin/main');
-  const log = git('log', '--format=%s', tip.status === 0 ? tip.stdout.trim() : 'refs/heads/main');
-  const pulls = git('ls-remote', 'origin', 'refs/pull/*/head');
-  if (log.status !== 0 || pulls.status !== 0) return null;
+  const base = tip.status === 0 ? tip.stdout.trim() : 'refs/heads/main';
+  const log = git('log', '--format=%s', base);
+  const remote = git('ls-remote', 'origin', 'refs/heads/main', 'refs/pull/*/head');
+  if (log.status !== 0 || remote.status !== 0) return null;
   const numbers = new Set(log.stdout.split('\n').map((l) => l.match(/ \(#([0-9]+)\)$/)?.[1]).filter(Boolean));
-  return new Set(pulls.stdout.split('\n').flatMap((l) => {
+  const theirs = remote.stdout.match(/^([0-9a-f]+)\trefs\/heads\/main$/m)?.[1];
+  const behind = theirs !== undefined && git('merge-base', '--is-ancestor', theirs, base).status !== 0;
+  const landed = new Set(), wait = new Set();
+  for (const l of remote.stdout.split('\n')) {
     const m = l.match(/^([0-9a-f]+)\trefs\/pull\/([0-9]+)\/head$/);
-    return m && numbers.has(m[2]) && !open.has(m[2]) ? [m[1]] : [];
-  }));
+    if (!m) continue;
+    if (numbers.has(m[2]) && !open.has(m[2])) landed.add(m[1]);
+    else if (numbers.has(m[2]) || behind) wait.add(m[1]);
+  }
+  return { landed, wait };
 }
 
 const ticketOf = (name, key) => {
@@ -115,7 +123,7 @@ export function readSeed(file) {
   }));
 }
 
-export function diff({ host, git, rows, main, prs, seed, key, blind = false }) {
+export function diff({ host, git, rows, main, prs, seed, key, blind = false, wait = new Set() }) {
   const changes = [];
   const repo = git.common;
   const ofRepo = (list) => (list ?? []).filter((p) => p.repo.toLowerCase() === git.slug);
@@ -165,7 +173,7 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false }) {
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
     const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
-    if (blind && !landed) continue; // without the pull request heads a squash merge would close as lost, for good
+    if (!landed && (blind || wait.has(cur.body.head))) continue; // closed as lost is for good, so an untold squash merge stays open
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -243,7 +251,7 @@ export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = proc
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
-  let main = new Set(), blind = true;
+  let main = new Set(), blind = true, wait = new Set();
   for (const s of sources) {
     let git;
     try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
@@ -254,13 +262,14 @@ export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = proc
     }
     if (!s.ssh) {
       const open = new Set([...state.prs.open.values()].flat().filter((p) => p.repo.toLowerCase() === git.slug).map((p) => String(p.number)));
-      const squashed = git.slug ? readSquashed(s.repo, open) : [];
+      const squashed = git.slug ? readSquashed(s.repo, open) : { landed: [], wait: new Set() };
       blind = !squashed;
       if (!squashed) process.stderr.write('tree-rows: the pull request heads were not read; a squash merge without a record stays open this pass\n');
-      for (const head of squashed ?? []) git.merged.add(head);
+      else wait = squashed.wait;
+      for (const head of squashed?.landed ?? []) git.merged.add(head);
       main = git.merged;
     }
-    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key, blind }));
+    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key, blind, wait }));
   }
   const skipped = leftOut(R, changes, scan);
   const events = write(R, changes.filter((c) => !skipped.includes(c)), newest(state.rows), scan);
