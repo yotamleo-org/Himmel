@@ -3,8 +3,8 @@
 1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
    Commit with the ticket key and the required first-commit attestations.
 2. First use the change for real, on a rented or separate test machine, and write the review note
-   `~/himmel_tmp/review-packets/<branch>.md` (your branch name with `-` for `/`), outside your worktree,
-   because the clean-up keeps a merged worktree that holds a handwritten file. No review round and no judge brief starts without it:
+   `~/himmel_tmp/review-packets/<branch>.md`, outside your worktree, because the clean-up keeps a merged worktree that holds a handwritten file.
+   No review round and no judge brief starts without it:
 
    ```text
    ## test runs

@@ -7,9 +7,9 @@ is noted and never changes the verdict. At 1000000 bytes the ledger is renamed t
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
-The packet is ~/himmel_tmp/review-packets/<branch>.md, the branch name with - for /, outside the worktree, because
-the clean-up keeps a merged worktree that holds a handwritten file. review-packet.md in the root of the branch's worktree still counts while that file is
-missing. --packet names another one.
+The packet is ~/himmel_tmp/review-packets/<branch>.md, outside the worktree, because the clean-up keeps a merged
+worktree that holds a handwritten file. review-packet.md in the root of the branch's worktree still counts while that
+file is missing. --packet names another one.
 Exit: 0 go on; 1 refused; 2 usage.
 """
 import argparse
@@ -89,12 +89,12 @@ def packet_paths(head, branch):
     for block in out.split('\n\n') if rc == 0 else []:
         trees.append(dict(line.partition(' ')[::2] for line in block.split('\n')))
     own = [t for t in trees if branch and t.get('branch') == 'refs/heads/' + branch] \
-        or [t for t in trees if t.get('HEAD') == head]
+        or sorted((t for t in trees if t.get('HEAD') == head), key=lambda t: 'branch' not in t)
     old = os.path.join(own[0]['worktree'] if own else git('rev-parse', '--show-toplevel')[1], PACKET)
     name = branch or (own[0].get('branch', '') if own else '').replace('refs/heads/', '', 1)
     if not name:
         return old, old
-    new = os.path.join(os.path.expanduser(PACKETS), name.replace('/', '-') + '.md')
+    new = os.path.join(os.path.expanduser(PACKETS), name + '.md')
     return (old if os.path.exists(old) and not os.path.exists(new) else new), new
 
 
