@@ -133,6 +133,16 @@ for sessions with no router. Both deviation rows of this change are checked by
 `hooks/test-note-superpowers-prefix.sh`. A re-vendor copies upstream over them:
 redo all of it.
 
+deviation=skills/brainstorming/builder-check-prompt.md marker=unavailable
+
+The builder check uses a field of work for `[DOMAIN]` and keeps the
+constraint that the author is unavailable. Leave out the expert persona.
+
+deviation=skills/requesting-code-review/code-reviewer.md marker=Compare
+
+The review opens with the comparison to make. Omit the senior reviewer
+persona and the instruction to lead with praise. Keep the Strengths section.
+
 deviation=skills/brainstorming/SKILL.md marker=approval-gate>
 
 Deviation, for the Claude 5.6 models, which follow emphasis literally and
