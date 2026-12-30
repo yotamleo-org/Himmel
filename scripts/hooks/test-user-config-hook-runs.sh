@@ -5,7 +5,9 @@
 set -u
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 1
 node="$(command -v node)" || { echo "FAIL: node is required"; exit 1; }
-work="$(mktemp -d "${TMPDIR:-/tmp}/user-config-hook-runs.XXXXXX")" || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$root/scripts/lib/himmel-tmp.sh" || exit 1
+work="$(himmel_tmp_mkdir user-config-hook-runs)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/bin" "$work/home" "$work/state" "$work/session" || exit 1
