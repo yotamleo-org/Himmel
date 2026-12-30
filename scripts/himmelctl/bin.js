@@ -337,7 +337,7 @@ options:
                           --with-codex/--with-hermes or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
-  --without-search       install: a starter install leaves local search (qmd) out
+  --without-search       install: leave local search (qmd) out of starter or custom profiles
   --with-codex           install: additionally select the codex lane (opt-in)
   --with-hermes          install: additionally select the hermes lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
@@ -3586,8 +3586,8 @@ async function cmdInstall(args) {
     return 1;
   }
   if (args.withoutSearch) {
-    if (answers.profile !== 'starter') {
-      console.error('himmelctl: --without-search applies only to the starter profile');
+    if (answers.profile === 'operator' || answers.profile === 'luna') {
+      console.error('himmelctl: --without-search conflicts with a profile that requires local search');
       return 2;
     }
     answers.qmd = false;

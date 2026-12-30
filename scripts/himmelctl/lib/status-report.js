@@ -116,7 +116,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   const selected = optInFlags(answers, { repoRoot: repoRoot(), scope });
   const fork = process.env.QMD_FORK_DIR || path.join(process.env.HOME || os.homedir(), '.himmel', 'qmd-fork');
   const triedSearch = selected.includes('--with-qmd') || fs.existsSync(fork);
-  const searchOff = answers.profile === 'starter' && answers.qmd === false;
+  const searchOff = answers.qmd === false && !selected.includes('--with-qmd');
   const results = [];
   for (const item of items) {
     if (configLoadError && CONFIG_OVERRIDE_ITEM_IDS.has(item.id)) {
