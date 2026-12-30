@@ -1,0 +1,141 @@
+// The tool server rows of GET /api/tool-inventory: Claude Code, Codex and Antigravity from made-up files only.
+// No value, argument, address, key or environment entry of those files reaches the answer or the page.
+import { test, expect, afterEach } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { startServer } from "../server";
+
+const dirs: string[] = [], servers: { stop: (force?: boolean) => void }[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const s of servers.splice(0)) s.stop(true);
+});
+const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+const json = (file: string, v: unknown) => put(file, JSON.stringify(v));
+const serve = (status: number) => {
+  const seen: Request[] = [];
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { seen.push(req); return new Response("SECRET-BODY", { status }); } });
+  servers.push(s);
+  return { url: `http://127.0.0.1:${s.port}/SECRET-PATH?key=SECRET-QUERY`, seen };
+};
+
+function station() {
+  const dir = mkdtempSync(join(tmpdir(), "tool-servers-")); dirs.push(dir);
+  const home = join(dir, "home"), repo = join(dir, "repo"), bin = join(home, "bin");
+  put(join(bin, "there"), "#!/bin/sh\n"); chmodSync(join(bin, "there"), 0o755);
+  symlinkSync("/bin/bash", join(bin, "bash"));
+  const up = serve(200), locked = serve(401), broken = serve(503);
+  json(join(home, ".claude.json"), { mcpServers: {
+    web: { type: "http", url: up.url, headers: { Authorization: "Bearer SECRET-BEARER" } },
+    locked: { url: locked.url },
+    local: { command: "there", args: ["SECRET-ARG"], env: { SECRET_NAME: "SECRET-ENV" } },
+    gone: { command: "/nonexistent/SECRET-CMD" },
+    quiet: { url: "http://127.0.0.1:1/SECRET-QUIET" },
+  }, projects: { [repo]: { disabledMcpServers: ["quiet"] } } });
+  json(join(repo, ".mcp.json"), { mcpServers: { shared: { command: "there" }, declined: { url: up.url } } });
+  json(join(repo, ".claude", "settings.json"), { disabledMcpjsonServers: ["declined"] });
+  put(join(home, ".codex", "config.toml"), [
+    `[mcp_servers.web]`, `url = "${broken.url}"`, `bearer_token = "SECRET-CODEX"`,
+    `[mcp_servers.parked]`, `command = "there"`, `enabled = false`,
+    `[mcp_servers."codex-only"]`, `command = "there"`, `args = ["SECRET-CODEX-ARG"]`,
+    `[mcp_servers."codex-only".env]`, `K = "SECRET-CODEX-ENV"`,
+    `[plugins."kit@mk"]`, `enabled = true`,
+    `[plugins."old@mk"]`, `enabled = false`,
+  ].join("\n"));
+  const cache = join(home, ".codex", "plugins", "cache", "mk");
+  json(join(cache, "kit", "1.9.0", ".mcp.json"), { mcpServers: { stale: { command: "there" } } });
+  json(join(cache, "kit", "1.10.0", ".mcp.json"), { "kit-srv": { command: "there", env: { K: "SECRET-PLUGIN" } } });
+  json(join(cache, "old", "1.0.0", ".mcp.json"), { mcpServers: { "old-srv": { command: "there" } } });
+  json(join(home, ".claude", "settings.json"), { enabledPlugins: { "bare@mk": true } });
+  json(join(home, ".claude", "plugins", "installed_plugins.json"), { version: 2, plugins: { "bare@mk": [{ installPath: join(dir, "bare") }] } });
+  json(join(dir, "bare", ".mcp.json"), { "bare-srv": { command: "there" } });
+  put(join(repo, ".codex", "config.toml"), `[mcp_servers.repo-srv]\ncommand = "there"\n`);
+  put(join(home, ".gemini", "config", "mcp_config.json"), "");
+  const env: Record<string, string | undefined> = { HOME: home, HIMMEL_REPO: repo, PATH: bin };
+  return { dir, home, repo, env, up, locked };
+}
+
+const rows = async (env: Record<string, string | undefined>) => {
+  const { answeredInventory } = await import("../tool-inventory");
+  const inv = await answeredInventory(env, 0, true);
+  return { inv, row: Object.fromEntries(inv.servers.map((s) => [s.name, s])), src: Object.fromEntries(inv.sources.map((s) => [s.id, s])) };
+};
+
+test("one row per server with its agents, origin and on or off", async () => {
+  const { env } = station();
+  const { row, src } = await rows(env);
+  expect(row.web.agents).toEqual([{ agent: "Claude Code", from: ["own settings"], on: true }, { agent: "Codex", from: ["own settings"], on: true }]);
+  expect(row.shared.agents).toEqual([{ agent: "Claude Code", from: ["project"], on: true }]);
+  expect(row["repo-srv"].agents).toEqual([{ agent: "Codex", from: ["project"], on: true }]);
+  expect(row["kit-srv"]).toMatchObject({ agents: [{ agent: "Codex", from: ["plugin"], on: true }], call_names: ["kit-srv", "plugin_kit_kit-srv"] });
+  expect(row["old-srv"].agents[0].on).toBe(false);
+  expect(row.parked.agents[0].on).toBe(false);
+  expect(row.declined.agents[0].on).toBe(false);
+  expect(row.stale).toBeUndefined();
+  expect(row["bare-srv"]).toMatchObject({ agents: [{ agent: "Claude Code", from: ["plugin"], on: true }], call_names: ["bare-srv", "plugin_bare_bare-srv"] });
+  expect(src["mcp-plugins"]).toMatchObject({ state: "ok", found: { on: 1, off: 0 } });
+  expect(src["mcp-codex"]).toMatchObject({ state: "ok", found: { servers: 3 } });
+  expect(src["mcp-codex-plugins"]).toMatchObject({ state: "ok", found: { on: 1, off: 1 } });
+  expect(src["mcp-antigravity"]).toMatchObject({ state: "ok", reason: "none", found: { servers: 0 } });
+});
+
+test("each on server says whether it answers, and why not; a switched off one is no fault", async () => {
+  const { env, up, locked } = station();
+  const { row } = await rows(env);
+  expect(row.web.answers).toEqual({ state: "no", reason: "Codex: server error (HTTP 503)" });
+  expect(row.locked.answers).toMatchObject({ state: "yes", reason: expect.stringContaining("sign-in") });
+  expect(row.local.answers).toEqual({ state: "unchecked", reason: "starts with each session; its program is installed" });
+  expect(row.gone.answers).toEqual({ state: "no", reason: "its program is not found" });
+  for (const name of ["quiet", "parked", "old-srv", "declined"]) expect(row[name].answers).toEqual({ state: "off", reason: "switched off" });
+  expect([...up.seen, ...locked.seen].length).toBeGreaterThan(0);
+  expect([...up.seen, ...locked.seen].every((r) => r.headers.get("authorization") === null)).toBe(true);
+});
+
+test("an address nothing listens on reads cannot connect", async () => {
+  const { env, home } = station();
+  json(join(home, ".gemini", "antigravity", "mcp_config.json"), { mcpServers: { dead: { serverUrl: "http://127.0.0.1:1/SECRET-DEAD" }, shut: { command: "there", disabled: true } } });
+  const { row, src } = await rows(env);
+  expect(row.dead).toMatchObject({ agents: [{ agent: "Antigravity", from: ["own settings"], on: true }], answers: { state: "no", reason: "cannot connect" } });
+  expect(row.shut.answers.state).toBe("off");
+  expect(src["mcp-antigravity"]).toMatchObject({ state: "ok", found: { servers: 2 } });
+  expect(src["mcp-antigravity"].reason).toBeUndefined();
+});
+
+test("the notes search switched off or in maintenance is no fault", async () => {
+  const { env, home } = station();
+  json(join(home, ".gemini", "antigravity", "mcp_config.json"), { mcpServers: { qmd: { url: "http://127.0.0.1:1/mcp" } } });
+  expect((await rows(env)).row.qmd.answers).toEqual({ state: "no", reason: "cannot connect" });
+  put(join(home, ".cache", "qmd", ".maintenance.lock.marker"), "");
+  expect((await rows(env)).row.qmd.answers).toEqual({ state: "off", reason: "maintenance is running" });
+  put(join(home, ".himmel", "state", "qmd-daemon.off"), "");
+  expect((await rows(env)).row.qmd.answers).toEqual({ state: "off", reason: "switched off for maintenance" });
+});
+
+test("a broken Codex or Antigravity file reads error, never none", async () => {
+  const { env, home } = station();
+  put(join(home, ".codex", "config.toml"), "[mcp_servers.x\nSECRET-BROKEN");
+  put(join(home, ".gemini", "config", "mcp_config.json"), "{ SECRET-BROKEN");
+  const { inv, src } = await rows(env);
+  for (const id of ["mcp-codex", "mcp-antigravity"]) expect(src[id]).toMatchObject({ state: "error", found: null });
+  expect(JSON.stringify(inv)).not.toMatch(/SECRET/);
+});
+
+test("no value from any of the files reaches the route's answer or the page", async () => {
+  const { env } = station();
+  const token = "c".repeat(64);
+  const s = startServer({ onIdle: () => {}, port: 0, token, env: { ...env, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js") } });
+  try {
+    const get = () => fetch(`http://127.0.0.1:${s.port}/api/tool-inventory`, { headers: { "X-Himmel-Token": token } });
+    let res = await get();
+    for (let i = 0; i < 100 && res.status === 503; i++) { await Bun.sleep(50); res = await get(); }
+    expect(res.status).toBe(200);
+    const inventory = await res.json();
+    expect(inventory.servers.length).toBeGreaterThan(8);
+    const answer = JSON.stringify(inventory);
+    const { renderToolHealth } = await import("../public/tool-health.js");
+    const html = renderToolHealth({ data: null, inventory }, "t", { tab: "station" }) as string;
+    for (const text of [answer, html]) expect(text).not.toMatch(/SECRET|127\.0\.0\.1/);
+    for (const word of ["Tool servers", "Claude Code: own settings", "Codex: plugin", "answers", "no answer", "off, no fault", "not checked", "its program is not found"]) expect(html).toContain(word);
+  } finally { s.stop(); }
+});
