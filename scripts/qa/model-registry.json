@@ -879,141 +879,6 @@
       ]
     },
     {
-      "id": "state-db-ingest",
-      "spec": "scripts/qa/models/DbStateIngest.tla",
-      "config": "scripts/qa/models/DbStateIngest.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/DbStateIngest.tla",
-          "sha256": "3686d7d394287ce405cb3f6bb027bdcd9456cb492574f27929f91152316b2c1d"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest.cfg",
-          "sha256": "09cf70836a3fb03fdf8d260dd6ad691da4698bd4e920368bf19d75da38e98c98"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-noguard.cfg",
-          "sha256": "0be491aa1795d168923be438c08fab66caddfba9cb530a39c838308a8f3cda1e"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-lo.cfg",
-          "sha256": "d050865f1e9ff67b758620ceaa761407a1cc414dd2f87d53133e44d1dfbf19af"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-ge.cfg",
-          "sha256": "ef0e7a50a9bd21997602693f2f2f02ad882559b15198fa39a6849fcf843dc9a5"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-noguard.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-lo.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-ge.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b43ce62ad16f48c6597e95ab744b058dec5c22ce",
-        "blobs": [
-          {
-            "path": "scripts/state/observe.sh",
-            "blob": "a02f9bbc6df45bca83986c64e22dcd42ae79f6c1"
-          },
-          {
-            "path": "scripts/state/ingest.mjs",
-            "blob": "d6ec4099a534a5309e31d4d9cf8963b16242a1bb"
-          },
-          {
-            "path": "scripts/state/db.mjs",
-            "blob": "00544ab2b454bb252a4616d1f9af750afa029453"
-          },
-          {
-            "path": "scripts/state/reducers.mjs",
-            "blob": "ee48a411040c87ee769d42253abde0c246f18b55"
-          }
-        ],
-        "note": "branch re-read on main 96b4d22092: db.mjs adds a read-only query and step reads; reducers.mjs adds step names allowed without a pull request number; pr.seen, pr.gone and the ingest path are unchanged"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/state/test-state-ingest.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "state-db-ownership",
-      "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-      "config": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A4-noraise-db.cfg",
-      "sha256": [
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-          "sha256": "4d9a6847adcf8d2fd48dd065457fc6a274a0a6000085cf9d2437a01c891cf152"
-        },
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A4-noraise-db.cfg",
-          "sha256": "8f032ff3f5ebc4d3d38053970191b128fccf1b6e8d5ce8e5921ababd085768e7"
-        },
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A3-shipped.cfg",
-          "sha256": "41b718cb72b68159cac9d6582133ab31e670406f1c58adaf2abd3ba01944635e"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-          "config": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A3-shipped.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "c24be77d7352ae3b9e550fbc9ab463e3e2696b97",
-        "blobs": [
-          {
-            "path": "scripts/state/reducers.mjs",
-            "blob": null
-          },
-          {
-            "path": "scripts/state/db.mjs",
-            "blob": null
-          },
-          {
-            "path": "scripts/lib/ticket-status.sh",
-            "blob": "c13f7c5b8a47da845b903eb1b0e5c63729386edb"
-          },
-          {
-            "path": "scripts/handover/chief-kit/worker-jira-status.sh",
-            "blob": "54b8e688645c89df109646594abd25dee847eb60"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/state/test-state-core.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-ticket-status.sh"
-          ]
-        }
-      ]
-    },
-    {
       "id": "merge-and-go-gates",
       "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
       "config": "specs/models/merge-and-go-gates/design.cfg",
@@ -1708,7 +1573,7 @@
   "not_registered": [
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-      "reason": "design-time model, superseded by scripts/qa/models/DbStateIngest.tla"
+      "reason": "design-time model, superseded by scripts/state/model/DbStateIngest.tla"
     },
     {
       "spec": "model-check/pr-4144-*.d7hw6U/inputs/*.tla",
@@ -1748,7 +1613,7 @@
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateOwnership.tla",
-      "reason": "does not evaluate under TLC 1.7.4; state-db-ownership is the fixed model"
+      "reason": "does not evaluate under TLC 1.7.4"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model-tlc/*.tla",
@@ -1756,11 +1621,15 @@
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateIngest.tla",
-      "reason": "copy of state-db-ingest"
+      "reason": "copy of the design-time model"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnership.tla",
       "reason": "copy of the unfixed ownership model"
+    },
+    {
+      "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
+      "reason": "describes a plan of 1 November; scripts/state/model/WorkList.tla describes the code"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/HarnessAdapter.tla",
