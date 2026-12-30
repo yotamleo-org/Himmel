@@ -161,11 +161,12 @@ ui_pr() { proof "$KP-100" "$OPT_UI" "E2E: browser j1"; pr scripts/config-ui/a.ts
 
 case_25e_optout_ui() {
     ui_pr
+    proof "$KP-100" "$OPT_UI"
     pass "25e-optout-ui control"
     verified "25e-optout-ui control" "scripts/config-ui/a.ts "
-    proof "$KP-100" "$OPT_UI"
+    att 5 1 '.tests[0].statuses = ["failed"]'
     go
-    check "25e-optout-ui" "$rc|$line" "1|[FAIL] 25e. required journey j1 not named"
+    check "25e-optout-ui" "$rc|${line%% on run*}" "1|[FAIL] 25e. journey j1 did not pass once"
 }
 
 case_25e_browser() {
@@ -462,18 +463,16 @@ case_25e_keyless() {
     printf 'x\n' >> "$tmp/mirror/$KP-100.md"
     pr scripts/config-ui/a.ts; green
     go
-    contains "25e-keyless keyed PR with an empty proof" "$line" "[FAIL] 25e. required journey j1 not named"
+    contains "25e-keyless keyed PR with an empty proof" "$line" "[PASS] 25e. required journeys passed at the head: j1"
 
     proof "$KP-100" "$OPT_UI" "$OPT_ORD"
     g checkout -q --detach "$BASE"; mkdir -p "$REPO/docs"; g mv scripts/config-ui/a.ts docs/old.md; g rm -q scripts/config-ui/b.ts
     commit "fix(x): [$KP-100] move"; seal; green
-    go
-    contains "25e-keyless a rename source is owed" "$line" "[FAIL] 25e. required journey j1 not named"
-    proof "$KP-100" "$OPT_UI" "$OPT_ORD" "E2E: browser j1"
-    go
-    contains "25e-keyless a deletion is owed" "$line" "[FAIL] 25e. required journey j2 not named"
-    proof "$KP-100" "$OPT_UI" "$OPT_ORD" "E2E: browser j1, j2"
-    pass "25e-keyless both named"
+    pass "25e-keyless a rename and a deletion, nobody named"
+    att 5 1 '.tests[0].statuses = ["failed"]'
+    deny "25e-keyless a rename source is owed" "journey j1 did not pass once"
+    att 5 1 '.tests[1].statuses = ["failed"]'
+    deny "25e-keyless a deletion is owed" "journey j2 did not pass once"
 
     pr README.md
     g checkout -q --orphan lonely; g commit -q -m "fix(x): [$KP-100] unrelated history"; seal
