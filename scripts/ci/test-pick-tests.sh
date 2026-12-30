@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+pick="$here/pick-tests.sh"
+fx=$(mktemp -d "${TMPDIR:-/tmp}/pick-tests.XXXXXX") || exit 1
+trap 'rm -rf "$fx"' EXIT
+failures=0
+pass() { printf '  PASS  %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
+mk() { mkdir -p "$fx/$(dirname "$1")"; : > "$fx/$1"; }
+
+git -C "$fx" init -q
+for f in scripts/a/run.sh scripts/a/test-run.sh scripts/a/tests/test-run-extra.sh scripts/a/test-runner.sh \
+    scripts/b/test-run.sh scripts/pkg/package.json scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts \
+    core/go.mod core/main.go scripts/lib/shared.sh scripts/h/test-shared-user.sh docs/note.md; do mk "$f"; done
+printf '^scripts/lib/shared\\.sh$\tscripts/h/test-shared*.sh\n' > "$fx/table.tsv"
+git -C "$fx" add -A
+
+run() { ( cd "$fx" && PICK_TABLE="$fx/table.tsv" bash "$pick" "$@" 2>"$fx/err" | cut -f 1 | LC_ALL=C sort | tr '\n' ' ' ); }
+is() {
+    local label="$1" want="$2" got
+    shift 2
+    got=$(run "$@")
+    if [ "$got" = "$want" ]; then pass "$label"; else fail "$label: want '$want' got '$got'"; fi
+}
+
+is "a script picks the tests that hold its name, in its folder and tests/" \
+    "scripts/a/test-run.sh scripts/a/tests/test-run-extra.sh " scripts/a/run.sh
+is "a changed test picks itself" "scripts/a/test-runner.sh " scripts/a/test-runner.sh
+is "a deleted test picks nothing" "" scripts/a/test-gone.sh
+is "a package file picks the package once, its JS test not apart" \
+    "package:scripts/pkg " scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts
+is "go code picks go test for its module" "go:core " core/main.go
+is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
+is "a file no rule reaches picks nothing" "" docs/note.md
+if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
+
+missing=""
+tree=$'\n'$(git -C "$repo" ls-files)$'\n'
+while IFS=$'\t' read -r pattern targets; do
+    case "$pattern" in '' | '#'*) continue ;; esac
+    read -r -a want <<< "$targets"
+    for t in "${want[@]}"; do
+        case "$t" in package:* | go:* | *'*'*) continue ;; esac
+        case "$tree" in *$'\n'"$t"$'\n'*) ;; *) missing="$missing $t" ;; esac
+    done
+done < "$here/pick-tests.tsv"
+if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
+
+[ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

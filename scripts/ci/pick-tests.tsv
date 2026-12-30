@@ -1,0 +1,12 @@
+# changed path (regex)<TAB>suites it needs, space apart (* stays in one folder; package:<dir> and go:<dir> too)
+^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
+^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
+^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
+^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
+^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh
+^scripts/.*\.sh$|^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
+^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
+^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
+^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
+^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
+^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/lib/test-driver-key-store.sh
