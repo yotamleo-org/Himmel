@@ -160,7 +160,7 @@ test('VC3g a copy without its versions file gives no point', () => {
 });
 
 test('VC3h a versions list with no version in it gives no point', () => {
-  for (const text of ['', 'not a versions list\n']) {
+  for (const text of ['', 'not a versions list\n', 'v1.0.0\ttrue\t\n', 'v2.0.0\tfalse\t\n']) {
     const s = sandbox();
     s.synced('2026-12-01T09:30:00.000Z');
     fs.writeFileSync(`${s.mirror}.versions.tsv`, text);
