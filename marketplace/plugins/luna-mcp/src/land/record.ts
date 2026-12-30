@@ -168,7 +168,9 @@ export async function openRecord(dir: string, now: () => number): Promise<LandRe
     if (state === "rejected") kept.rejected[nameOf(row)] = now();
   }
 
+  const done = new Set(kept.history.map((w) => w.requestId));
   for (const row of rows.values()) {
+    if (isLive(row.state) && done.has(row.id)) setState(row.id, "landed", null);
     if (!isLive(row.state)) continue;
     const text = await textOrNull(join(store, nameOf(row)));
     const request = text === null ? undefined : WriteRequestSchema.safeParse(JSON.parse(text)).data;
@@ -302,12 +304,12 @@ export async function openRecord(dir: string, now: () => number): Promise<LandRe
         }
       }
       for (const [name, at] of Object.entries(kept.rejected)) if (at < now() - REJECTED_MS) delete kept.rejected[name];
-      const texts = new Set([...live().map(requestFileName), ...Object.keys(kept.rejected)]);
-      for (const name of await namesIn(store)) if (!texts.has(name)) await rm(join(store, name), { force: true });
       kept.history = kept.history.filter((w) => w.at > now() - HISTORY_MS);
       kept.alerts = kept.alerts.filter((a) => rows.has(a.slice(a.indexOf(":") + 1)));
       await replaceFile(recordFile, JSON.stringify(kept));
       await replaceFile(stateFile, JSON.stringify({ v: 1, rows: [...rows.values()].sort((a, b) => a.seq - b.seq) }));
+      const texts = new Set([...live().map(requestFileName), ...Object.keys(kept.rejected)]);
+      for (const name of await namesIn(store)) if (!texts.has(name)) await rm(join(store, name), { force: true });
     },
   };
 }

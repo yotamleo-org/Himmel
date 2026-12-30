@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
-import { createOutbox, REQUEST_FILE, requestFileName, WriteRequestSchema, type Outbox, type StateRow, type WriteRequest, type WriteState } from "../src/outbox.js";
+import { createOutbox, MAX_OUTBOX_BYTES, REQUEST_FILE, requestFileName, WriteRequestSchema, type Outbox, type StateRow, type WriteRequest, type WriteState } from "../src/outbox.js";
 import { makeClock, scratch, type Clock } from "./helpers.js";
 
 interface Rig {
@@ -142,5 +142,11 @@ describe("outbox", () => {
     assert.deepEqual(await r.outbox.states("key-two"), []);
     assert.equal(await r.outbox.current("key-two", "a.md"), null);
     assert.equal(await r.outbox.current("key-two", "d.md"), null);
+  });
+});
+
+describe("the size limit", () => {
+  it("holds the held writes of one key with old and new text at the note limit, and no more", () => {
+    assert.equal(MAX_OUTBOX_BYTES, 50 * 2 * 512 * 1024);
   });
 });

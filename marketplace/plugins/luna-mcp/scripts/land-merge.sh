@@ -56,5 +56,5 @@ case $? in
     *) exit 2 ;;
 esac
 
-git merge -q --ff-only --no-overwrite-ignore "$commit" || exit 3
+git merge -q --ff-only --no-overwrite-ignore "$commit" 9>&- || exit 3
 [ "$(git rev-parse refs/heads/main)" = "$commit" ] || exit 4

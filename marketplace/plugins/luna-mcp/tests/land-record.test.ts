@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { openRecord, withLandLock, yesHash, LockBusy, MAX_REQUEST_BYTES, type Landed } from "../src/land/record.js";
@@ -178,5 +178,38 @@ describe("history and saving", () => {
       await assert.rejects(withLandLock(r.dir, async () => undefined, 1), LockBusy);
     });
     assert.equal(await withLandLock(r.dir, async () => 7), 7);
+  });
+});
+
+describe("a save that stops half way", () => {
+  it("takes a write in the history as landed when its state was not saved", async (t) => {
+    const r = await rig(t);
+    const q = await drop(r, request(r));
+    const first = await open(r);
+    first.setPlaced([landed(q)]);
+    await first.save();
+    const second = await open(r);
+    second.recordLanded(new Set([q.id]));
+    await mkdir(join(r.dir, "states.json.tmp"));
+    await assert.rejects(second.save());
+    await rm(join(r.dir, "states.json.tmp"), { recursive: true });
+    const third = await open(r);
+    assert.equal(third.row(q.id)?.state, "landed");
+    assert.deepEqual(third.live(), []);
+    assert.equal(third.history().length, 1);
+  });
+
+  it("keeps the stored request until both files are written", async (t) => {
+    const r = await rig(t);
+    const q = await drop(r, request(r));
+    await (await open(r)).save();
+    const second = await open(r);
+    second.setState(q.id, "conflict", "why");
+    await mkdir(join(r.dir, "record.json.tmp"));
+    await assert.rejects(second.save());
+    await rm(join(r.dir, "record.json.tmp"), { recursive: true });
+    const third = await open(r);
+    assert.equal(third.row(q.id)?.state, "waiting");
+    assert.deepEqual(third.live(), [q]);
   });
 });

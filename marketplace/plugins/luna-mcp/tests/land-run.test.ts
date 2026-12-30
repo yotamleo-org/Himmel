@@ -311,6 +311,15 @@ describe("stopped runs", () => {
 });
 
 describe("limits and alerts", () => {
+  it("has saved the run before it calls the alert program", async (t) => {
+    const r = await rig(t);
+    const q = await create(r, "hot.md");
+    const seen: (WriteState | undefined)[] = [];
+    r.deps.alert = async () => void seen.push(await r.state(q));
+    await r.run();
+    assert.deepEqual(seen, ["held"]);
+  });
+
   it("sends one text without paths for several holds, and another only for a new group", async (t) => {
     const r = await rig(t, { "a.md": FULL, "secretname.md": FULL });
     const one = await change(r, FULL, big(FULL));

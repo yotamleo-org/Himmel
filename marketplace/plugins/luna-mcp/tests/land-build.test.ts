@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { buildLanding, checkLanding, gitEnv, LandFault, openLandRepo, type Item, type Judge, type Landing, type LandRepo } from "../src/land/build.js";
@@ -212,5 +212,35 @@ describe("what reaches the tree", () => {
     const landing = await build(r, [edit, { ...moved, result: NOTE }]);
     assert.equal(landing.placed.length, 2);
     assert.equal(landing.blobs["a.md"], FIRST);
+  });
+});
+
+describe("the vault as it is found", () => {
+  it("does not merge into a note that is no longer valid text", async (t) => {
+    const r = await rig(t);
+    await writeFile(join(r.v.root, "a.md"), Buffer.concat([Buffer.from(FIRST), Buffer.from([0xff, 0x0a])]));
+    r.v.git("commit", "-q", "-am", "bytes");
+    const q = change(NOTE, NOTE.replace("seven", "SEVEN"));
+    const landing = await build(r, [q]);
+    assert.equal(landing.commit, null);
+    assert.deepEqual(landing.ended.get(q.id), { state: "conflict", reason: "the note in the vault is not valid text" });
+  });
+
+  it("merges into a note that holds a written replacement character", async (t) => {
+    const r = await rig(t);
+    const marked = NOTE.replace("four", "four \ufffd");
+    await r.v.commit("a.md", marked);
+    const landing = await build(r, [change(NOTE, NOTE.replace("seven", "SEVEN"))]);
+    assert.ok(landing.commit);
+    assert.equal(inRepo(r, "show", `${landing.commit}:a.md`), marked.replace("seven", "SEVEN"));
+  });
+
+  it("finishes a setup of its repository that stopped half way", async (t) => {
+    const v = await makeVault(t, { "a.md": NOTE });
+    await mkdir(v.land, { recursive: true });
+    execFileSync("git", ["init", "-q", "--bare", "--initial-branch=main", join(v.land, "repo.git")]);
+    await writeFile(join(v.land, "repo.git", "config.lock"), "");
+    const repo = await openLandRepo(v.land, v.root);
+    assert.ok((await build({ v, repo }, [change(NOTE, FIRST)])).commit);
   });
 });

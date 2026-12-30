@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as z from "zod";
 import { KEY_ID } from "./auth.js";
 
-export const MAX_OUTBOX_BYTES = 200 * 2 * 512 * 1024;
+export const MAX_OUTBOX_BYTES = 50 * 2 * 512 * 1024;
 export const AGENT = /^[A-Za-z0-9 _-]{1,32}$/;
 export const REQUEST_FILE = /^\d{20}-[0-9a-f-]{36}\.json$/;
 
@@ -147,7 +147,7 @@ export function createOutbox(dir: string, stateFile: string, now: () => number, 
       const at = now();
       const seq = Math.max(at * 1000, seen + 1);
       last = seq;
-      const request = WriteRequestSchema.parse({ v: 2, seq,...input, at: new Date(at).toISOString() });
+      const request = WriteRequestSchema.parse({ v: 2, seq, ...input, at: new Date(at).toISOString() });
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const temp = join(dir, `.tmp-${request.id}`);
       try {

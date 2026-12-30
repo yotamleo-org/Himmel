@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { toLf } from "../note-edit.js";
+import { decodeUtf8, toLf } from "../note-edit.js";
 import type { WriteRequest, WriteState } from "../outbox.js";
 import { foldName } from "../write-policy.js";
 import type { Blobs, Landed } from "./record.js";
@@ -47,6 +47,15 @@ async function must(args: readonly string[], options: RunOptions = {}): Promise<
   return result.out;
 }
 
+function blobBytes(repo: string, sha: string): Promise<Buffer> {
+  return new Promise((done, fail) => {
+    execFile("git", ["-C", repo, "cat-file", "blob", sha], { env: gitEnv(), maxBuffer: GIT_BUFFER_BYTES, encoding: "buffer" }, (error, stdout) => {
+      if (error === null) done(stdout);
+      else fail(new LandFault("git cat-file failed"));
+    });
+  });
+}
+
 export interface LandRepo {
   dir: string;
   path: string;
@@ -57,14 +66,12 @@ export interface LandRepo {
 export async function openLandRepo(dir: string, vault: string): Promise<LandRepo> {
   const path = join(dir, "repo.git");
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const exists = await stat(join(path, "HEAD")).then(() => true, () => false);
-  if (!exists) {
-    await must(["init", "-q", "--bare", "--initial-branch=main", path]);
-    await must(["-C", path, "config", "core.hooksPath", "/dev/null"]);
-    await must(["-C", path, "config", "commit.gpgsign", "false"]);
-    const common = resolve(vault, (await must(["-C", vault, "rev-parse", "--git-common-dir"])).trim());
-    await writeFile(join(path, "objects", "info", "alternates"), `${await realpath(join(common, "objects"))}\n`);
-  }
+  await rm(join(path, "config.lock"), { force: true });
+  await must(["init", "-q", "--bare", "--initial-branch=main", path]);
+  await must(["-C", path, "config", "core.hooksPath", "/dev/null"]);
+  await must(["-C", path, "config", "commit.gpgsign", "false"]);
+  const common = resolve(vault, (await must(["-C", vault, "rev-parse", "--git-common-dir"])).trim());
+  await writeFile(join(path, "objects", "info", "alternates"), `${await realpath(join(common, "objects"))}\n`);
   return {
     dir,
     path,
@@ -128,11 +135,16 @@ class Tree {
     return found;
   }
 
-  async text(segments: readonly string[]): Promise<string> {
+  async text(segments: readonly string[]): Promise<string | null> {
     const over = this.overlay.get(segments.join("/"));
     if (typeof over === "string") return over;
     const entry = (await this.#entries(segments.slice(0, -1).join("/"))).get(segments[segments.length - 1] as string) as Entry;
-    return must(["-C", this.#repo.path, "cat-file", "blob", entry.sha]);
+    const bytes = await blobBytes(this.#repo.path, entry.sha);
+    try {
+      return decodeUtf8(bytes);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -167,7 +179,8 @@ async function fileAt(tree: Tree, path: string): Promise<{ ok: true; text: strin
   const kind = await tree.kind(segments);
   if (kind === "other") return { ok: false, state: "refused", reason: "the path is not a plain note" };
   if (kind !== "file") return conflict("the note is gone from the vault");
-  return { ok: true, text: await tree.text(segments) };
+  const text = await tree.text(segments);
+  return text === null ? conflict("the note in the vault is not valid text") : { ok: true, text };
 }
 
 async function blocked(tree: Tree, path: string): Promise<Applied | null> {

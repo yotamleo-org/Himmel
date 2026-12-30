@@ -27,8 +27,9 @@ input schema, limits and caps. The write tools are a second table, `src/core/wri
 
 A write never touches the vault. The service checks it and drops one file into an outbox. **A write
 reaches the vault only through the landing job** (see The landing job); while it is not installed,
-writes stay `waiting`. While more than 200 MiB of requests wait, a new write is refused with
-`outbox_full`: that is a day of 200 writes, each with its old and new text at the 512 KiB note limit.
+writes stay `waiting`. While more than 50 MiB of requests wait, a new write is refused with
+`outbox_full`: that is the 50 held writes of one key, each with its old and new text at the 512 KiB
+note limit.
 
 Permission is one field on the key, `writeCollections`, and only `luna` is accepted:
 

@@ -64,7 +64,7 @@ for d in src tests systemd; do
   if [ -n "$(find "$HERE/$d" -type f -print -quit 2>/dev/null)" ]; then pass "$d/ has files to scan"; else fail "$d/ is empty"; fi
 done
 
-SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts land-build.test.ts land-hold.test.ts land-record.test.ts land-run.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
+SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts land-build.test.ts land-hold.test.ts land-record.test.ts land-run.test.ts land-scripts.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
 
 if [ "$(uname -s)" = Linux ]; then
   if command -v gitleaks >/dev/null 2>&1; then pass "gitleaks is available for the secret scan"; else fail "gitleaks is not on PATH"; fi
@@ -180,7 +180,7 @@ failed_job
 if [ "$(sent)" = 3 ]; then pass "after a good run the next failure alerts again"; else fail "land-failed.sh did not alert after the marker was removed"; fi
 if grep -qE '^luna-land [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z: ' "$tmp/sent"; then pass "the failure alert carries its time"; else fail "the failure alert lacks a time"; fi
 
-for doc in 'LUNA_LAND_ALERT_CMD' 'LUNA_LAND_CLIPPINGS_OPEN' 'luna-land run' 'luna-land list' 'luna-land show' 'luna-land approve' 'luna-land reject' 'luna-land.timer' 'git revert' '200 MiB'; do
+for doc in 'LUNA_LAND_ALERT_CMD' 'LUNA_LAND_CLIPPINGS_OPEN' 'luna-land run' 'luna-land list' 'luna-land show' 'luna-land approve' 'luna-land reject' 'luna-land.timer' 'git revert' '50 MiB'; do
   if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
 done
 

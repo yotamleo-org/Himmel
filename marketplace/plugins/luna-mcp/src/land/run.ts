@@ -279,6 +279,7 @@ async function pass(deps: LandDeps, repoDir: string, dryRun: boolean): Promise<R
     await step(8);
     await recordFinished(record, repo);
   }
+  await record.save();
   await sendAlerts(deps, record);
   const done = record.ended();
   await record.save();
