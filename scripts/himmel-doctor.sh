@@ -459,7 +459,7 @@ forge_keychain_locked() {
 
 check_c9() {
     if [ "$(install_answer 'has("alwaysOn") and .alwaysOn == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
-        emit INFO C9-scheduler "auto-arm scheduler not needed: the install profile chose no always-on machine and no armed jobs"
+        emit INFO C9-scheduler "scheduler not needed: the install profile chose no always-on machine and no armed jobs"
         return
     fi
     # shellcheck source=scripts/lib/scheduler-backend.sh
@@ -468,10 +468,10 @@ check_c9() {
     local os status remedy; os="$(scheduler_backend_os)"; status="$(scheduler_backend_status)"
     remedy="$(scheduler_backend_remediation)"
     case "$status" in
-        ok)       emit OK   C9-scheduler "auto-arm scheduler backend present ($os)" ;;
-        ok-cron)  emit WARN C9-scheduler "auto-arm: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
-        disabled) emit WARN C9-scheduler "auto-arm: 'at' present but atd not running — armed resumes silently won't fire" "$remedy" ;;
-        *)        emit WARN C9-scheduler "auto-arm: no scheduler backend — can't schedule a resume" "$remedy" ;;
+        ok)       emit OK   C9-scheduler "scheduler backend present ($os)" ;;
+        ok-cron)  emit WARN C9-scheduler "scheduler: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
+        disabled) emit WARN C9-scheduler "scheduler: 'at' present but atd not running — jobs scheduled with at silently won't fire" "$remedy" ;;
+        *)        emit WARN C9-scheduler "scheduler: no backend — scheduled jobs can't run" "$remedy" ;;
     esac
 }
 
@@ -2469,7 +2469,7 @@ check_c40_qmd_vec() {
     local qd_tok qd_auth=()
     qd_tok="$(bash "$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" --token-for "$url" 2>/dev/null)" || qd_tok=""
     [ -n "$qd_tok" ] && qd_auth=(-q --noproxy '*' -g -K -)
-    init="$(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" | "$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$init_timeout" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$init_payload" "$url" 2>/dev/null)"; init_rc=$?
+    init="$("$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$init_timeout" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$init_payload" "$url" 2>/dev/null < <(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" 2>/dev/null))"; init_rc=$?
     case "${init: -3}" in [0-9][0-9][0-9]) init_code="${init: -3}"; init="${init%???}" ;; esac
     if _c40_server_answered "$init" "$init_code"; then _c40_outage_clear; fi
     if [ -z "$init" ] && [ "$init_rc" -eq 28 ]; then
@@ -2543,7 +2543,7 @@ check_c40_qmd_vec() {
     fi
     local body rc start elapsed
     start=$SECONDS
-    body="$(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" | "$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$vec_timeout" -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$vec_payload" "$url" 2>/dev/null)"; rc=$?
+    body="$("$curl_bin" ${qd_auth[@]+"${qd_auth[@]}"} -s -m "$vec_timeout" -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$vec_payload" "$url" 2>/dev/null < <(printf 'header = "Authorization: Bearer %s"\n' "$qd_tok" 2>/dev/null))"; rc=$?
     elapsed=$((SECONDS - start))
     if [ "$rc" -eq 28 ]; then
         emit WARN C40-qmd-vec "qmd server is up but a vector query timed out after ${vec_timeout}s -- vec search is silently down (keyword search may still work); the embedding backend is hung or cannot load its model" \
@@ -3178,6 +3178,50 @@ EOF
         fi
     else
         emit INFO C74-config-keys "config-audit check failed (rc=$rc), so the key snapshot was not compared" "bash $ca check"
+    fi
+    c74_config_events "$ca" "$envfile"
+}
+
+c74_config_events() {
+    local ca="$1" out row a b c d e db="" age="-" missing=0 drift=0
+    if ! out="$(HIMMEL_CONFIG_AUDIT_ENV_FILE="$2" bash "$ca" drift 2>/dev/null)"; then
+        emit INFO C74-config-drift "config-audit drift failed, so changes without a himmel write on record were not checked" "bash $ca drift"
+        return 0
+    fi
+    while IFS=$'\t' read -r row a b c d e; do
+        case "$row" in
+            DB) db="$a" ;;
+            PASS) age="$a" ;;
+            MISSING)
+                missing=$((missing+1))
+                emit FAIL C74-config-missing "$a is missing: $b" \
+                    "bash $ca list, then the operator restores at their own prompt (or /config restore from Telegram); a deliberate removal: bash $ca accept" ;;
+            DRIFT)
+                drift=$((drift+1))
+                case "$b" in
+                    write-not-applied) b="a himmel write of $d was recorded and never arrived: event $a, $b, at $c ($e)" ;;
+                    *) b="$d changed, no himmel write of it is on record, and nobody acknowledged it: event $a, $b, at $c ($e)" ;;
+                esac
+                emit WARN C74-config-drift "$b" \
+                    "the operator restores it, or takes it as it is at their own prompt: bash $ca accept" ;;
+        esac
+    done <<EOF
+$out
+EOF
+    [ "$missing" -gt 0 ] || emit OK C74-config-missing "no watched config file is missing"
+    case "$db" in
+        ok) [ "$drift" -gt 0 ] || emit OK C74-config-drift "every recorded change of a config file is a himmel write or acknowledged" ;;
+        absent|disabled) ;;
+        *) emit INFO C74-config-drift "the state database is ${db:-silent}, so changes without a himmel write on record were not checked" "see C131-state-db" ;;
+    esac
+    if [ "$age" = - ]; then
+        [ "$db" != ok ] || emit WARN C74-config-watch "the config watcher has never completed a pass, so a change made by hand leaves no event" \
+            "start the Telegram bridge, which runs it every 60 s, or run it once: bash $ca watch"
+    elif [ "$age" -gt 300 ]; then
+        [ "$db" != ok ] || emit WARN C74-config-watch "the last complete pass of the config watcher was $((age / 60)) minutes ago (limit 5), so a newer change left no event" \
+            "check that the Telegram bridge runs; it runs the watcher every 60 s"
+    else
+        emit OK C74-config-watch "the config watcher ran $age s ago"
     fi
 }
 
@@ -4450,6 +4494,22 @@ c65_native_hook() {
     done
 }
 
+c65_pack_version_advisory() {
+    local deployed="" current="" payload="$1/himmel-payload" common
+    if [ ! -f "$payload/VERSION" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -n "$common" ] || return 0
+        payload="$common/himmel-payload"
+    fi
+    [ -f "$payload/VERSION" ] || return 0
+    [ -f "$SELF_DIR/precommit-packs/VERSION" ] || return 0
+    deployed="$(sed -n 's/^packs=//p' "$payload/VERSION" | head -n 1 | tr -d ' \r')"
+    current="$(tr -d ' \r\n' < "$SELF_DIR/precommit-packs/VERSION")"
+    [ -n "$deployed" ] && [ "$deployed" != "$current" ] || return 0
+    emit WARN C65-pack-version "adopted pre-commit packs are v$deployed, this himmel ships v$current ($payload)" \
+        "bash \"$SELF_DIR/adopt.sh\" --only-hooks --target \"$REPO_ROOT\""
+}
+
 check_c65_git_gates() {
     local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" native="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
@@ -4479,6 +4539,7 @@ check_c65_git_gates() {
     fi
     hooks_dir="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null)" || hooks_dir=""
     case "$hooks_dir" in /*) ;; *) hooks_dir="$(git -C "$REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; hooks_dir="$REPO_ROOT/$hooks_dir" ;; esac
+    c65_pack_version_advisory "$hooks_dir"
     for h in pre-commit commit-msg pre-push; do
         if [ ! -f "$hooks_dir/$h" ] || [ ! -x "$hooks_dir/$h" ]; then missing="$missing${missing:+, }$h"
         elif grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null && grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then :
@@ -4491,8 +4552,11 @@ check_c65_git_gates() {
     elif [ -n "$missing" ]; then
         emit FAIL C65-git-hooks "git gate hook(s) not installed or not executable in $hooks_dir: $missing — every commit/push skips those gates" \
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
-    elif [ -n "$native" ]; then
+    elif [ -n "$native" ] && [[ ", $native, " == *", pre-commit, "* ]] && ! grep -qF 'himmel-payload/packs/run.sh' "$hooks_dir/pre-commit"; then
         emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
+            "bash $SELF_DIR/adopt.sh --only-hooks --target $REPO_ROOT   # adds the staged secret scan, needs gitleaks"
+    elif [ -n "$native" ]; then
+        emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint hooks do not run" \
             "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"

@@ -50,9 +50,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv > ledger-renew-report.txt 2>&1 && rc=0 || rc=$?
+          bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv > ledger-renew-report.txt 2>&1 && renew_rc=0 || renew_rc=$?
           cat ledger-renew-report.txt
-          exit "$rc"
+          exit "$renew_rc"
 
       - name: Offer the renewed list and its report
         if: ${{ !cancelled() }}

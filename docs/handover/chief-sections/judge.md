@@ -31,16 +31,20 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 - **A judge says whether GitHub may test a change to protected files**: with
   `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
   record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
-  exactly that head, before the full suite list has run elsewhere. "Protected" is a changed
-  path, old or new name, on `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or
-  `core-paths.txt` of `origin/main`. The chief puts the question into the brief, and the
-  judge passes the option only when both hold:
+  exactly that head. "Protected" is a changed path, old or new name, on
+  `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt` of
+  `origin/main`. The chief puts the question into the brief, and the judge passes the option
+  only when both hold:
   - the change is no INTERNAL repair, whether or not its ticket carries that mark;
   - it changes nothing that chooses, runs or counts GitHub's tests: `.github/workflows/`,
     `scripts/ci/`, `scripts/cr/impacted-suites.sh`, `scripts/handover/suite-coverage.sh`,
     `scripts/check-ci.sh`.
 
-  In doubt the judge leaves it out: the change then runs its whole list first, as before.
+  In doubt the judge leaves the option out and names the tests with the highest risk for this
+  change, each with its reason; they run first on a rented machine, how many depends on the
+  case; GitHub runs the other affected tests before the merge.
+  A change to what chooses, runs or counts GitHub's tests gets no option either, and its
+  affected tests all run first on a rented machine, as before.
   The option needs `--route-id`; a new head needs a new GO.
   Run the jobs due here on Boat alone with
   `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
@@ -55,13 +59,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
+
+  For a change under `scripts/jira/`, the skip of `scripts/jira/live/jira-live.test.ts`
+  counts only when the evidence also has one line of its own, `live-run: <full head> passed
+  <rows> red 0 sha256 <sum of the log>`, written after the judge read that log and saw it
+  is a run of that head.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -123,7 +130,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent). A closure check goes to `closure-critic` (minerva, Closure round recipe).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
   hunted as findings. A spelling that still does the very operation the ticket
@@ -154,8 +161,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
   design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
   of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
-  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
-  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  hooks file, and for a finding re-judge of such a change; everything else, and a lane verdict that names a
+  provider or comes from a T3 thread, needs high. A helper judge's record, and any other lane verdict, count at
+  medium when the change can be read and touches none of those files. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier
@@ -262,6 +270,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   head, or left out to judge the live head; `--letter <L>` prefixes the qid; a re-judge takes
   `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
   `--rejudge-reason <text>`, which the generator judges)
+  first runs `ready-check.sh --observe` on a pushed head and refuses while anything needing no
+  judgment is open (checks red, cancelled or missing, paperwork), naming every gap at once; a
+  check that still runs or has not registered is printed as open and does not stop it; then it
   reads the worker's request bullet from the worker documents your fleet manifests name (with no
   bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
   stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
@@ -314,6 +325,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
+- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
+  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

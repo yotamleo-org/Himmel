@@ -90,7 +90,7 @@ function rowOf(r, now) {
   const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
   li.dataset.work = r.id;
   words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...more(r));
-  const state = r.why === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.state === "open" ? "not started" : r.state;
+  const state = r.why === "nobody" || r.stage === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.stage || (r.state === "open" ? "not started" : r.state);
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);
   return li;

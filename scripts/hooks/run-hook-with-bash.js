@@ -201,13 +201,21 @@ function isUsable(candidate) {
   }
 }
 
+function outsideProject(dir, env) {
+  if (!path.posix.isAbsolute(dir)) return false;
+  const under = (child, parent) => `${path.posix.resolve(child)}/`.startsWith(`${path.posix.resolve(parent)}/`);
+  const project = env.CLAUDE_PROJECT_DIR;
+  if (!project || path.posix.resolve(project) === '/' || (env.HOME && under(env.HOME, project))) return true;
+  return !under(dir, project);
+}
+
 function posixCandidates(env) {
-  const candidates = [];
+  const first = [];
+  const last = [];
   for (const dir of String(env.PATH || '').split(path.posix.delimiter).filter(Boolean)) {
-    candidates.push(path.posix.join(dir, 'bash'));
+    (outsideProject(dir, env) ? first : last).push(path.posix.join(dir, 'bash'));
   }
-  candidates.push('/bin/bash', '/usr/bin/bash');
-  return candidates;
+  return [...first, '/bin/bash', '/usr/bin/bash', ...last];
 }
 
 function resolveBash(options = {}) {
@@ -725,7 +733,7 @@ function mergeHookOutputs(items, onDrop = () => {}) {
 
 function readAllStdin() {
   try {
-    return fs.readFileSync(0, 'utf8');
+    return fs.readFileSync(0).toString('utf8');
   } catch (_e) {
     return '';
   }

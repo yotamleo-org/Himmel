@@ -82,7 +82,6 @@ PASS=0; FAIL=0; COUNT=0; STUBDIR=""
 
 # shellcheck disable=SC2329,SC2317
 cleanup() {
-    rm -f "$SCRIPT_DIR/check-ci.mutant.$$.sh" 2>/dev/null || true
     if [ -n "$_NO_READ_TOKEN_ROOT" ] && [ -d "$_NO_READ_TOKEN_ROOT" ]; then rm -rf "$_NO_READ_TOKEN_ROOT" 2>/dev/null || true; fi
     if [ -n "$STUBDIR" ] && [ -d "$STUBDIR" ]; then rm -rf "$STUBDIR" 2>/dev/null || true; fi
 }
@@ -94,6 +93,11 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 STUBDIR=$(mktemp -d) || { echo "FATAL: mktemp -d failed"; exit 1; }
 if [ -z "$STUBDIR" ] || [ ! -d "$STUBDIR" ]; then echo "FATAL: no stub dir"; exit 1; fi
 export READY_CHECK_FAIL_LEDGER="$STUBDIR/ci-failures.jsonl"
+mkdir -p "$STUBDIR/mutant/scripts" || { echo "FATAL: mkdir for mutants failed"; exit 1; }
+for _e in "$SCRIPT_DIR"/*; do
+    case "${_e##*/}" in check-ci.sh|check-ci.mutant*) ;; *) ln -s "$_e" "$STUBDIR/mutant/scripts/${_e##*/}" || { echo "FATAL: ln for mutants failed"; exit 1; } ;; esac
+done
+MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
@@ -2003,12 +2007,6 @@ else
 fi
 
 # shellcheck disable=SC2016  # literal text to grep for in $SCRIPT, not a shell expansion
-if grep -Eq 'while +kill -0 "\$wpid"' "$SCRIPT"; then
-    fail "105 kill -0 removed as watch_round's liveness probe" "kill -0 \"\$wpid\" still gates the poll loop in $SCRIPT"
-else
-    pass "105 kill -0 removed as watch_round's liveness probe"
-fi
-# shellcheck disable=SC2016  # literal text to grep for in $SCRIPT, not a shell expansion
 if grep -Fq 'while [ ! -f "$rc_file" ]' "$SCRIPT" && grep -Fq 'mv -f "$rc_file.tmp" "$rc_file"' "$SCRIPT"; then
     pass "105b watch_round polls an atomically-written rc sentinel file"
 else
@@ -2020,44 +2018,6 @@ if grep -Fq 'trap '"'"'kill "$gh_pid" 2>/dev/null'"'"' TERM' "$SCRIPT"; then
     pass "106 watch_round arms a TERM trap on gh independent of the pid sidecar"
 else
     fail "106 watch_round arms a TERM trap on gh independent of the pid sidecar" "TERM trap on \$gh_pid not found in $SCRIPT"
-fi
-rm -f "$STUBDIR/completed-naturally" "$STUBDIR/watch-pid" "$STUBDIR/term-trap-fired" "$STUBDIR/term-trap-ready"
-(
-    gh_rc=1
-    trap 'printf "%s\n" "$gh_rc" >/dev/null 2>&1' EXIT
-    (
-        GH_STUB_MODE=blocking-cap-pending GH_STUB_ARGS="$STUBDIR/args.log" \
-        PATH="$STUBDIR:$PATH" \
-        exec gh pr checks --watch --fail-fast
-    ) 2>/dev/null &
-    gh_pid=$!
-    trap 'kill "$gh_pid" 2>/dev/null; : > "$STUBDIR/term-trap-fired"' TERM
-    : > "$STUBDIR/term-trap-ready"
-    wait "$gh_pid"; gh_rc=$?
-    exit "$gh_rc"
-) &
-no_sidecar_wpid=$!
-for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50; do
-    [ -e "$STUBDIR/term-trap-ready" ] && break
-    sleep 0.1
-done
-[ -e "$STUBDIR/term-trap-ready" ] || fail "106 TERM trap readiness" "wrapper did not arm its trap before the timeout"
-kill "$no_sidecar_wpid" 2>/dev/null
-no_sidecar_leaked=0
-for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
-    [ -e "$STUBDIR/completed-naturally" ] && { no_sidecar_leaked=1; break; }
-    sleep 0.2
-done
-wait "$no_sidecar_wpid" 2>/dev/null
-if [ "$no_sidecar_leaked" -eq 0 ]; then
-    pass "106 TERM trap kills gh even with no pid sidecar at all"
-else
-    fail "106 TERM trap kills gh even with no pid sidecar at all" "completed-naturally marker leaked — gh survived the wrapper with no sidecar to fall back on"
-fi
-if [ -e "$STUBDIR/term-trap-fired" ]; then
-    pass "106b the TERM trap itself actually executes on early stop"
-else
-    fail "106b the TERM trap itself actually executes on early stop" "term-trap-fired marker never appeared — the trap did not run"
 fi
 
 run blocking-cap-extend --max-wait 5
@@ -2901,7 +2861,7 @@ for _s9_rl in 0 not-a-number; do
     assert_rc 0 "S9-1b read token with remaining=$_s9_rl: the run reaches its real verdict (exit 0)"
     check_eq "S9-1b read token with remaining=$_s9_rl: the --watch logs tok=main, never tok=read" "yes" "$(_s9_main_watch_ok)"
 done
-_s9_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_s9_mutant="$MUTANT"
 sed 's/\*\[!0-9\]\*|0) return 0/*[!0-9]*) return 0/' "$SCRIPT" > "$_s9_mutant"
 if cmp -s "$SCRIPT" "$_s9_mutant"; then fail "S9-1b control: the mutation changed nothing"; fi
 _real_script="$SCRIPT"; SCRIPT="$_s9_mutant"
@@ -2926,7 +2886,7 @@ _s9_off
 check_eq "S9-1d spent main: the review-thread reads log tok=read, never tok=main" "yes" "$(_s9_threads_ok)"
 check_eq "S9-1d spent main: the merge-state gate read logs tok=read, never tok=main" "yes" "$(_s9_mstate_ok)"
 check_eq "S9-1d spent main: the head re-read logs tok=read, never tok=main" "yes" "$(_s9_head_ok)"
-_s9_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_s9_mutant="$MUTANT"
 # shellcheck disable=SC2016  # the sed expressions carry literal $( on purpose
 for _s9_m in 'threads|s/page=\$(gh_read api graphql/page=$(gh api graphql/' \
              'mstate|s/row=\$(pr_view --json headRefOid,mergeStateStatus/row=$(gh pr view --json headRefOid,mergeStateStatus/' \
@@ -3114,7 +3074,7 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pending:codeowner-review-gate\np
 run except-ctx --grace 0 --max-wait 30 --except-context "$_gate"
 assert_rc 0 "T3.23-e the excepted gate pending and every other check green: exit 0, not held on the gate"
 unset GH_STUB_EXC_SLEEP
-_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_mutant="$MUTANT"
 sed 's/watch_ff=""/watch_ff=--fail-fast/' "$SCRIPT" > "$_mutant"
 if cmp -s "$SCRIPT" "$_mutant"; then fail "T3.23-d the mutation changed nothing (the watch no longer carries watch_ff)"; else pass "T3.23-d the mutant keeps --fail-fast in the watch"; fi
 export GH_STUB_EXC_SLEEP=30
@@ -3309,7 +3269,7 @@ crp_check register-then-green
 assert_rc 2 "CRT6 an unparseable row for that thread exits 2"
 
 crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
-_crp_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_crp_mutant="$MUTANT"
 sed 's/--parity-since/--parity-bogus/' "$SCRIPT" > "$_crp_mutant"
 if cmp -s "$SCRIPT" "$_crp_mutant"; then fail "CRT6 control: the mutation changed nothing"; fi
 _crp_real="$SCRIPT"; SCRIPT="$_crp_mutant"

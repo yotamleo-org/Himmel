@@ -5,15 +5,23 @@ Helpers for the public-CI workflow (`.github/workflows/ci.yml`).
 Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
 `<base> <head>`) selects impacted suites on the real PR diff, then restores
 all non-test changes to the merge-base in a disposable worktree at the head.
-Every selected suite must first pass on the unchanged head; the scratch tree
+A suite is judged only if it first passes on the unchanged head; the scratch tree
 is recreated before knockout so baseline side effects cannot contaminate it.
-It exits 0 only when at least one suite then fails; baseline-red, all-green
-or zero selected suites exits 1, and usage errors exit 2. Test-only diffs are not applicable
+It exits 0 only when at least one suite then fails; all-green or zero selected
+suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
+unchanged head, is named `not-judged` and set aside; if nothing else fails, the
+gate exits 4 (no verdict). The last line reads `verdict can-fail`,
+`cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
 overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
 or interrupt. Suite runtimes must be installed. CI runs it on every PR through
 `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
 a failed gate is a warning annotation, not a red check.
+
+`bash scripts/measurements/knockout-share.sh [--days <n>]` prints the share of changes that
+changed a test and got a verdict, over the last 7 days and over the newest 50 of
+those; widen `--days` until it lists 50. A change that only touches tests is not
+applicable and is not counted; a run that left no record counts as no verdict.
 
 ---
 
@@ -32,13 +40,13 @@ jobs into one result.
 
 | Job | What it runs |
 |-----|-------------|
-| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the three lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
+| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
 | `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run,ci-orchestrator}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
 | `bun-suites` / `bun-suites-result` | Two Bun parts: telegram; config-ui + luna-vitals, vault, luna-correlate, telegram-himmel and observability. Each part first runs the sandbox witness. The aggregate preserves the required `bun-suites (ubuntu-latest)` check. |
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |
-| `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME`/`USERPROFILE` point at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
+| `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME` points at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `unchecked-mktemp-range` (test ratchet) | The same group runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
@@ -49,13 +57,13 @@ jobs into one result.
 
 The jobs run with **zero `${{ secrets.* }}` interpolation** in `ci.yml`.
 No credentials, no `.env`, no API keys. The `secret-scan` check enforces this
-over `.github/workflows/` (three named lines in `snyk-weekly.yml`,
-`socket-scan.yml` and `model-nightly.yml` are allowed) — its step group runs inside `ci-quick`, and the
+over `.github/workflows/` (six named lines in `snyk-weekly.yml`,
+`socket-scan.yml`, `model-nightly.yml` and `jira-live.yml` are allowed) — its step group runs inside `ci-quick`, and the
 `secret-scan` job reports that result and fails the run if any
-interpolation beyond those three appears.
+interpolation beyond those six appears.
 
-The `shell-unit` job reflects this constraint: suites that need a live agent,
-hermes runtime, or network credentials are excluded via the SKIP_LIST.
+The `shell-unit` job reflects this constraint: suites that need a live agent
+or network credentials are excluded via the SKIP_LIST.
 
 ---
 
@@ -80,7 +88,7 @@ That file also holds the `tier` and `tool` rows for the `SUITE_TIER` and
 `SUITE_REQUIRE_TOOL` tables.
 
 **Write entries repo-root-relative, and they are scan-root invariant.** An entry is spelled from the repo root —
-`scripts/handover/test-arm-resume.sh`, the same convention `SUITE_TIER`
+`scripts/hermes/test-invoke.sh`, the same convention `SUITE_TIER`
 already used — and is matched on a `/` boundary against each suite's full
 path under the *resolved* scan root. Two properties follow:
 
@@ -176,12 +184,10 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries four `extended` entries
-(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+The production table currently carries one `extended` entry
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reason in `suite-reasons.tsv`),
 assigned from measured per-suite cost under the >300s rule:
-`scripts/test-check-ci.sh` (559s), `scripts/handover/test-arm-resume-identity.sh`
-(814s), `scripts/handover/test-arm-resume-1879.sh` (843s) and its second half
-`scripts/handover/test-arm-resume-1879-b.sh`. Env-overridable
+`scripts/test-check-ci.sh` (559s). Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.

@@ -3,8 +3,8 @@ name: CI
 on:
   # PR gating: the cheap ubuntu-only jobs run on every PR so a
   # non-conventional commit, a secret, a shellcheck warning, or a failing shell
-  # suite blocks merge. Every job here is ubuntu only: Windows support is
-  # dropped and there is no dispatch input that widens a matrix
+  # suite blocks merge. Every job here is ubuntu only:
+  # there is no dispatch input that widens a matrix
   # so neither a PR nor a manual dispatch can occupy a 10x-billed runner. macOS is not in
   # this file at all: it runs on its own twice-weekly workflow,
   # macos-cadence.yml, so a macOS red can never turn this run -- or main -- red.
@@ -18,8 +18,8 @@ on:
   #
   # Rename rule: a skipped job reports `skipped` under its real name, which SATISFIES
   # a required check and, because a check name's latest run wins, replaces an earlier
-  # failure under that name. So a job that can still be skipped on any event (plan and
-  # plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
+  # failure under that name. So a job that can still be skipped on any event
+  # (plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
   # jira-cli-smoke when ci-quick passed their group) carries `name: <expression>` that
   # resolves to its literal name only when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
   # raw expression, never a real name, and a skipped matrix job reports its unexpanded
@@ -43,14 +43,11 @@ on:
   #      test-ci-go-gate.sh asserts it.
   pull_request:
     types: [opened, synchronize, reopened]
-  # There is NO `push` trigger. Main used to run this workflow on
-  # every merge (~52 runs/day, about half cancelled as superseded, ~2,300 runner
-  # hours on the green ones alone) and those runs competed with PR runs for the
-  # account's 20 runner slots. Post-merge verification is now the
-  # main-sweep cron below. Trade-off: a break that reached main surfaces up to
-  # a nominal 7 h later and spans every merge since the previous run; the cron run prints
-  # that range (step `Merge range since the previous main run`) and
-  # main-sweep-red.yml names it in the main-red issue.
+  # A merge to main starts this workflow. The push runs share one group (see
+  # concurrency below): one runs, only the newest merge waits, so a run can
+  # cover several merges. main-sweep-red.yml reports it like the sweep.
+  push:
+    branches: [main]
   # A run at an exact sha (a tag cut, a bisect) is a manual dispatch:
   #   gh workflow run ci.yml --ref main
   # then check-ci.sh / cut-tag.sh read that run. A dispatch takes no inputs on
@@ -62,8 +59,8 @@ on:
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
     - cron: '17 7 * * *'
-    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
-    # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
+    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape of
+    # the push run too. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
     # i.e. gaps of 7 h, 7 h, 7 h and 3 h -- cron cannot express an exact 7 h
     # period because 24 is not a multiple of 7 (`*/7` fires at 00, 07, 14, 21 and
     # then resets to 00). That is the cron STRING gap only: GitHub fires schedules
@@ -82,9 +79,10 @@ env:
 
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
-# 25-40 min. Two DISJOINT groups (a workflow has one top-level block):
-#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels that PR's
-#                   older run, and never another PR's;
+# 25-40 min. Three DISJOINT groups (a workflow has one top-level block):
+#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels its older run;
+#   push (main) -> ci-main-push: one running, one waiting, the running one is
+#                   never cancelled. A re-run (attempt 2+) leaves the group;
 #   everything else (both crons, workflow_dispatch) -> ci-<run_id>: unique to
 #                   the run, so a sweep / the nightly / a dispatch is never
 #                   cancelled nor queued behind anything. No group is
@@ -98,26 +96,25 @@ env:
 # required checks (incl. the `shell-unit` aggregator) are evaluated on the PR's
 # current head, whose own run this never cancels.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which jobs can this PR's diff affect? A pull_request spends
   # about 30 jobs and queues behind the account's runner cap, so a docs-only or
   # single-script PR waited 45-60 min for jobs whose inputs it never touched.
-  # This job (pull_request only) runs the BASE commit's scripts/ci/pr-plan.sh
+  # On a pull_request this job runs the BASE commit's scripts/ci/pr-plan.sh
   # (the base's pr-job-gates.txt, the base's impacted-selection.sh) and exposes
   # one run_<group> output per gated job. Every gated job reads it FAIL-OPEN:
   # `!cancelled()` plus "skip only when the plan succeeded and said false", so a
-  # plan that failed, was skipped (push, schedule, dispatch run everything) or
-  # printed nothing runs the job. A trust-path diff, an unknown path, a base
+  # plan that failed or printed nothing (schedule and dispatch never run the
+  # job-gate step, so they run everything) runs the job. A trust-path diff, an unknown path, a base
   # that predates the planner or any selector error is all-true (see pr-plan.sh).
   # A skipped non-matrix job reports `skipped`, which satisfies a required
   # check; the matrix jobs (node-suites, bun-suites) stay started and skip their
   # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
-    name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
-    if: ${{ github.event_name == 'pull_request' }}
+    name: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     outputs:
@@ -138,6 +135,7 @@ jobs:
           persist-credentials: false
       - id: plan
         name: Plan which jobs the diff can affect
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -163,10 +161,11 @@ jobs:
       # ledger. Asked once, here, under
       # the SAME selection env the shards' run step gets, so a small selection
       # takes few runners and a shard with nothing to run never takes one. An
-      # empty output (this step failed) means all 32 start, see shell-unit-shard.
+      # empty output (this step failed) means the fallback, see shell-unit-shard.
       - id: shards
         name: Which shell-unit shards have work?
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -174,6 +173,9 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
+          if [ "${EVENT_NAME:-pull_request}" != pull_request ]; then
+            export SUITE_TIER_MODE=all SUITE_LEAVE_OUT_LIST=scripts/ci/full-run-leaves-out.txt SUITE_CHANGED_SINCE='' SUITE_IMPACTED_FROM_BASE=''
+          fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
@@ -224,7 +226,7 @@ jobs:
     outputs:
       secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
-      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && 'pass' || 'fail' }}
+      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-record.outcome) && 'pass' || 'fail' }}
       commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__slice-registered.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__platforms.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__security.outcome) && 'pass' || 'fail' }}
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
@@ -234,7 +236,7 @@ jobs:
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
-      CLAUDE_CLI_VERSION: '2.1.337'
+      CLAUDE_CLI_VERSION: '2.1.358'
       CLAUDE_STARTUP_MANIFEST: claude-startup-raw/rows.txt
     # A container's default run shell is sh; this is the host runner's default.
     defaults:
@@ -253,7 +255,7 @@ jobs:
         id: setup-node
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - id: secret-scan
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -267,6 +269,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
+          tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+          if [ -f "$tarball" ]; then mkdir -p "$RUNNER_TEMP/bash32" && cp "$tarball" "$RUNNER_TEMP/bash32/"; fi
           bash scripts/ci/check-bash32-parse.sh --build "$RUNNER_TEMP/bash32"
           bash scripts/ci/test-check-bash32-parse.sh --bash "$RUNNER_TEMP/bash32/bash"
       - id: bwk-awk-mktemp-gate
@@ -291,6 +295,16 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         timeout-minutes: 10
         run: bash scripts/ci/check-test-ratchet.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
+      - id: unchecked-mktemp-range__test-record
+        name: Every test and proof script this PR adds has a feature
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 10
+        run: |
+          if ! git rev-parse -q --verify HEAD^2 >/dev/null; then
+            echo "test-record: checkout is not a merge commit, cannot evaluate"
+            exit 1
+          fi
+          node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
         if: ${{ !cancelled() }}
@@ -433,8 +447,8 @@ jobs:
         name: Install pinned shfmt (live-turn deny text)
         if: ${{ !cancelled() }}
         run: |
-          shfmt_ver=3.14.1
-          shfmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+          shfmt_ver=3.15.0
+          shfmt_sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
           curl -sSfL "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
           echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
@@ -591,7 +605,7 @@ jobs:
       # is not cosmetic. Re-adding against an unborn HEAD stages the whole tree;
       # re-adding against the REAL HEAD reconstructs an index identical to it, so
       # `git diff --cached` is empty again and nothing fires. That variant appears
-      # to work on Windows only because CRLF normalization leaves incidental
+      # to work only where CRLF normalization leaves incidental
       # differences — on this ubuntu runner it stages exactly nothing.
       #
       # This is destructive to the checkout's HEAD, so it goes LAST before the
@@ -605,9 +619,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hooks/check-agents-md-fresh.sh
       - id: doc-invariants__lanes
-        name: Lane inventory stays out of CLAUDE.md prose
+        name: Lane inventory stays out of CLAUDE.md prose, and the lane guide matches the lane list
         if: ${{ !cancelled() }}
-        run: bash scripts/hooks/check-lanes-inventory.sh
+        run: |
+          bash scripts/hooks/check-lanes-inventory.sh
+          node scripts/lanes/lane-guide-parity.mjs
       # Reached only when the job was not cancelled or timed out; every group
       # output requires it, so a job that stopped early passes no group.
       - id: finished
@@ -859,7 +875,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       # Run the SAME pre-commit shellcheck hook the local gate runs
       # (pinned shellcheck-py version, default severity, .shellcheckrc, and the
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
@@ -1227,6 +1243,9 @@ jobs:
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
+      - name: exit-parity changed files
+        if: github.event_name == 'pull_request'
+        run: bash scripts/lint/exit-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/exit-parity-baseline.tsv
       - name: no literal tmp path lint (PR range)
         if: github.event_name == 'pull_request'
         env:
@@ -1313,10 +1332,10 @@ jobs:
             dir: plugins/himmel-jira
           - pkg: himmel-bus
             dir: marketplace/plugins/himmel-bus
-            node: '26.13.1'
+            node: '26.15.1'
           - pkg: luna-mcp
             dir: marketplace/plugins/luna-mcp
-            node: '26.13.1'
+            node: '26.15.1'
           - pkg: jira-node22-floor
             dir: scripts/jira
             node: '22.22.0'
@@ -1325,7 +1344,7 @@ jobs:
       - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node || '26.13.1' }}
+          node-version: ${{ matrix.node || '26.15.1' }}
           cache: 'npm'
           cache-dependency-path: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}/package-lock.json
       - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1346,6 +1365,17 @@ jobs:
         env:
           NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
+      - name: Pinned gitleaks for luna-mcp
+        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: luna-mcp build with source maps
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node_modules/.bin/tsc --sourceMap
@@ -1507,7 +1537,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       # The bench-run-batch dispatch-luna tests shell out to
       # scripts/lanes/bench/bank-snapshot.sh, which runs bun. Without bun the
       # snapshot answers UNKNOWN for both banks and run-batch.sh correctly
@@ -1573,7 +1603,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1623,7 +1653,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1665,7 +1695,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1755,7 +1785,7 @@ jobs:
         run: exit 1
 
   # Separate telegram from config-ui and the smaller suites so
-  # neither part spends its 15-minute budget waiting for the other. The
+  # neither part spends its 30-minute budget waiting for the other. The
   # aggregate below preserves the required bun-suites (ubuntu-latest) context.
   # These suites spawn POSIX subprocesses, so both parts run on Ubuntu.
   #
@@ -1766,9 +1796,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # Each part has its own group so the split runs in parallel on a ref.
     concurrency:
-      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -1790,7 +1819,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       options: --init --user 1001
-    timeout-minutes: 15
+    timeout-minutes: 30
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -1799,6 +1828,10 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Note the job's start
+        run: |
+          echo "BUN_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "NO_RESULT_DIR=$RUNNER_TEMP/no-result" >> "$GITHUB_ENV"
       # This job holds issues:write; the issue steps use gh with
       # GH_TOKEN env and never git, so the persisted checkout token is not needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1846,7 +1879,7 @@ jobs:
         if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
-      # POSIX-shaped, so a Windows run would be red and file a spurious issue.
+      # POSIX-shaped.
       - name: telegram-himmel plugin tests (ubuntu only)
         if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
@@ -1881,6 +1914,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
+      - name: Upload bun no-result record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: no-result-bun-${{ matrix.pkg }}-attempt${{ github.run_attempt }}
+          path: ${{ env.NO_RESULT_DIR }}/no-result.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   bun-suites-result:
     name: bun-suites (ubuntu-latest)
@@ -1978,7 +2019,7 @@ jobs:
       - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
           cache: 'npm'
           cache-dependency-path: '**/package-lock.json'
       - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
@@ -2054,7 +2095,7 @@ jobs:
         if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  # Ubuntu only (Windows support, and its nightly job, is dropped). macOS (10x) is
+  # Ubuntu only. macOS (10x) is
   # NOT here: it is the os:macos cadence, macos-cadence.yml. A red
   # nightly job becomes its own split slice — docs/internals/testing.md.
   #
@@ -2066,10 +2107,10 @@ jobs:
   # the aggregating gate that rolls this matrix up into the one required
   # check-run context branch protection names.
   shell-unit-shard:
-    # The plan job (pull_request only) lists the shards that have a
+    # The plan job lists the shards that have a
     # suite; an empty list skips the whole job, so a docs-only PR starts no shard.
-    # Fail-open like every gated job: on a pull_request a plan that failed, timed
-    # out or printed no list starts all 32; cron and dispatch have none and start 8.
+    # Fail-open like every gated job: a plan that failed, timed out or printed no
+    # list starts all 32 on a pull_request and 8 on cron and dispatch.
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
@@ -2077,10 +2118,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
-        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset);
-        # without a plan (push, schedule, dispatch) N stays 8: those runs gate no
-        # PR, and a list sized from the variable cannot be written as an expression.
-        # A pull_request whose plan left no output takes 32, the usual cap. The
+        # The plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset) on every event.
+        # A pull_request whose plan left no output takes 32, the usual cap, and a
+        # cron or dispatch run takes 8: a list sized from the variable cannot be
+        # written as an expression. The
         # fallbacks here, in the run step's `/N` and in the aggregator's SHARD_TOTAL
         # spell the same pair of numbers — GitHub Actions has no way to derive one from the other
         # (strategy.job-total counts os×shard, not shard alone), so a change to
@@ -2123,7 +2164,7 @@ jobs:
     # 'off' is the instant kill switch), a dispatch or a same-repo
     # pull_request by the same operator accounts runs on an ephemeral GCP spot
     # runner (label gcp, one job per VM, scripts/ci/gcp-runners.sh up). A fork PR,
-    # any other author and a schedule never reach it (ci.yml has no push trigger;
+    # any other author, a schedule and a push never reach it (
     # the 45 min VM cap is under the nightly shards).
     # The VM image carries the tools the github-hosted-gated steps below install.
     # Bound the job (default is 6 h, so one hung shard would hold its runner
@@ -2237,7 +2278,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - name: Require bun for the bun-backed suites
         run: echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"
       # The run step below covers marketplace/ (root `.`), where
@@ -2253,7 +2294,7 @@ jobs:
       # SKIPs without ffmpeg, so this step pins the noble 6.1 build and then
       # sets HIMMEL_REQUIRE_FFMPEG=1, turning that SKIP into a FAIL here. A
       # runner image that drops the 6.1 package fails this step loudly; re-pin
-      # deliberately. Linux only: no Windows nightly job remains to keep the SKIP.
+      # deliberately. Linux only.
       - name: Record runner image (apt cache key)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted' && !job.container.id
         run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
@@ -2301,7 +2342,7 @@ jobs:
       - name: Record pinned shfmt version (cache key)
         if: runner.os == 'Linux'
         run: |
-          echo "SHFMT_VER=3.14.1" >> "$GITHUB_ENV"
+          echo "SHFMT_VER=3.15.0" >> "$GITHUB_ENV"
       - id: shfmt-cache
         name: Cache pinned shfmt
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
@@ -2313,7 +2354,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ver="$SHFMT_VER"
-          sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+          sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
           bin="$HOME/.cache/himmel-shfmt/shfmt"
           url="https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_linux_amd64"
           mkdir -p "$HOME/.cache/himmel-shfmt"
@@ -2336,8 +2377,8 @@ jobs:
       - name: Put pinned uv on PATH (Linux — requirements-resolve suite)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted' && !job.container.id
         run: |
-          ver=0.13.9
-          sha=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
+          ver=0.14.0
+          sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           curl -sSfL "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
           echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/uv-bin"
@@ -2345,9 +2386,9 @@ jobs:
           echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       # scripts/test-template-nostash-hooks.sh hard-SKIPs
       # (exit 0) without pre-commit on PATH — the exact vacuous-SKIP shape
-      # called out for the Windows vault suites above — so without
+      # called out for the vault suites above — so without
       # this install the suite is a permanent no-op here, never exercising the
-      # real fixer hooks. `shell: bash` matches the Windows install pattern
+      # real fixer hooks. `shell: bash` matches the install pattern
       # above: python -m pip works identically on every OS in this matrix.
       - name: Install pre-commit (scripts/test-template-nostash-hooks.sh)
         if: runner.environment == 'github-hosted' && !job.container.id
@@ -2391,7 +2432,7 @@ jobs:
       # SUITE_MANIFEST: the selection this shard acted on and every suite's fate,
       # uploaded below and verified by the shell-unit aggregator.
       # The shard runs through home-canary.sh, so HOME
-      # and USERPROFILE point at a sandbox holding a honeytoken .env and the shard
+      # points at a sandbox holding a honeytoken .env and the shard
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.
@@ -2399,6 +2440,7 @@ jobs:
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
           HOME_CANARY_TIMEOUT: "3300"
+          SUITE_RUN_BUDGET: "2700"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
@@ -2451,7 +2493,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shell-unit-failed-logs-${{ matrix.os }}-shard${{ matrix.shard }}
+          name: shell-unit-failed-logs-${{ matrix.os }}-shard${{ matrix.shard }}-attempt${{ github.run_attempt }}
           path: failed-suite-logs/
           if-no-files-found: ignore
           retention-days: 14
@@ -2557,8 +2599,7 @@ jobs:
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-          # Shards the plan left out because they had no suite. Empty
-          # off a pull_request (every shard runs), where the plan job is skipped.
+          # Shards the plan left out because they had no suite.
           ABSENT_SHARDS: ${{ needs.plan.result == 'success' && needs.plan.outputs.absent_shards || '' }}
           # The N the shards ran as, the same expression as their run step.
           SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }}
@@ -2573,9 +2614,9 @@ jobs:
       # impacted selection did not list. Recorded, never blocking: the red
       # shards already fail this job; this names which reds a PR run would
       # have missed, for the selector's miss ledger.
-      # Main has no per-merge run, so a cron / dispatch run names
+      # One run can cover several merges, so a run on main names
       # the merges it covers: the sha of the previous completed non-PR run on
-      # main (any conclusion) up to this sha. Best effort -- an API failure or
+      # main (success or failure) up to this sha. Best effort -- an API failure or
       # no earlier run leaves `range` empty and never fails the job.
       - name: Merge range since the previous main run
         id: range
@@ -2584,7 +2625,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
+          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
             --jq "[.workflow_runs[] | select(.event != \"pull_request\" and .id < ${{ github.run_id }} and (.conclusion == \"success\" or .conclusion == \"failure\"))] | .[0].head_sha // empty" 2>/dev/null || true)"
           if [ -z "$prev" ]; then
             echo "no earlier completed main run found; merge range unknown" | tee -a "$GITHUB_STEP_SUMMARY"

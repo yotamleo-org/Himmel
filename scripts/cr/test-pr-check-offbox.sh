@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
+# Usage: test-pr-check-offbox.sh [case... | guest-cases [1|2|3]]; the three parts run as test-pr-check-offbox-b.sh, -c.sh and -d.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -37,7 +37,10 @@ js_file() { printf '%s\n' "${@:2}" >"$WORK/tree/$T/$1"; }
 build_tree() {
     mkdir -p "$WORK/tree/$T" && cp -R "$REPO/scripts/ci" "$REPO/scripts/lib" "$WORK/tree/scripts/" || return 1
     find "$WORK/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + || return 1
-    suite ok 'exit 0'
+    printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
+        '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
+        >"$WORK/tree/scripts/test-tarball-install-vm.sh"
+    suite ok '[ -z "${SUITE_ROTATE:-}" ]'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'
@@ -126,14 +129,25 @@ stand_in() {
     esac && chmod +x "$2"
 }
 build_tools() {
-    local d="$WORK/make"
+    local d="$WORK/make" name
     mkdir -p "$WORK/tools" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
-        printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq"
+        printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
+        mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/pre_commit/__init__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
+        (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/) &&
+        for name in distlib virtualenv nodeenv filelock platformdirs python_discovery packaging; do : >"$d/$name.py" && (cd "$d" && python3 -m zipfile -c "$WORK/tools/${name//_/}" "$name.py") || return 1; done
+}
+pin_python() {
+    local name sum
+    mkdir -p "$ANCHOR/.github/ci-image" || return 1
+    for name in pre-commit cfgv identify distlib virtualenv nodeenv filelock platformdirs python-discovery packaging; do
+        sum="$({ sha256sum "$WORK/tools/${name//-/}" 2>/dev/null || shasum -a 256 "$WORK/tools/${name//-/}"; } | cut -d ' ' -f 1)" && [ "${#sum}" = 64 ] &&
+            printf '%s==1.0.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%064d\n' "$name" "$sum" 0 || return 1
+    done >"$ANCHOR/.github/ci-image/requirements-ci.txt"
 }
 repin() {
     local sum
@@ -177,6 +191,7 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
+    [ "$1" != unshare ] || exec "$@"
     case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
@@ -198,6 +213,8 @@ case "$*" in
     "test -w /var/run/docker.sock") [ -e "$machine/has-docker" ]; exit ;;
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
+    program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
@@ -206,6 +223,7 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
+[ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -213,7 +231,8 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; '"$(command -v pkill)"' "$@" && rm -f "$2"; exit; fi
+while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
@@ -241,12 +260,19 @@ case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
+[ "${2:-} ${3:-}" != "-maxdepth 0" ] || exit 0
+if [ "${2:-} ${3:-}" = "-maxdepth 1" ]; then
+    [ ! -e "$HOME/.machine/unreadable" ] || [ "$1" != "$(cat "$HOME/.machine/unreadable")" ] || exit 1
+    exit 0
+fi
 case " $* " in *" -uid "*" -quit "*)
+    for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
-    program "$login/apt-get" '[ "$1" = download ] || exit 0
+    program "$login/apt-get" '[ "$1" != install ] || { echo install >>"$HOME/.machine/ssh-calls" && cp "'"$login"'/sshd" "$HOME/.machine/sshd-bin"; }
+[ "$1" = download ] || exit 0
 want=${!#}
 [ ! -e "$HOME/.machine/gone-${want%%=*}" ] || exit 1
 cp "'"$WORK"'/debs/${want%%=*}" "./${want%%=*}.deb"
@@ -256,6 +282,13 @@ for deb in "$@"; do
     name=${deb##*/}
     [ -s "$deb" ] && cat "'"$WORK"'/debs/${name%.deb}" || exit 1
 done >>"$HOME/.machine/packages"'
+    program "$login/usermod" ':'
+    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
+[ ! -e "$HOME/.machine/sshd-mute" ] || exit 0
+nohup sleep 120 >/dev/null 2>&1 &
+echo "$!" | tee "$(sed -n "s/^PidFile //p" "$2")" >"$HOME/.machine/sshd-pid"'
+    program "$login/systemctl" '[ "$1" != mask ] || echo mask >>"$HOME/.machine/ssh-calls"
+[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -266,6 +299,9 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
     https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
+    https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
+    https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -346,7 +382,7 @@ case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;
 extend_anchor() {
     local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
     mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
-        cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" || return 1
+        cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" && pin_python || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
         sed "s/^\(ARG JQ_SHA256=\).*/\1$sum/" "$ANCHOR/.github/ci-image/Dockerfile" >"$ANCHOR/Dockerfile.new" && mv "$ANCHOR/Dockerfile.new" "$ANCHOR/.github/ci-image/Dockerfile" || return 1
     program "$ANCHOR/scripts/cr/impacted-suites.sh" 'case "$1:${2:-}" in
@@ -371,6 +407,10 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
+    swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
+    swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -1210,7 +1250,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat gets its own pool, 120 starts and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1386,7 +1426,7 @@ case_all_busy() {
     echo "0 125 two sandboxes could not be prepared" >"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: another failure with the same code is broken" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared)"
-    for reason in active-cap remote-window-minute remote-window-hour; do
+    for reason in active-cap remote-window-minute remote-window-hour local-day-budget remote-window-day included-starts-used; do
         echo "0 125 admission refused: $reason" >"$STUB/boat.does" && echo answer >>"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
         ask google
         check "all-busy: $reason: Boat is asked again" ran_at boat
@@ -1396,9 +1436,17 @@ case_all_busy() {
     : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: active-cap until the end is only busy" nothing 76 "no result from a test machine (google: no machine of Google is left; boat: only busy)"
-    echo "0 125 admission refused: remote-window-day" >"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
-    ask google
-    check "all-busy: the day's starts used up is broken" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: remote-window-day)"
+    local limit
+    while IFS='|' read -r reason limit; do
+        for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: $reason until the end names the limit" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: $reason, the limit is $limit)"
+    done <<'ROWS'
+local-day-budget|startsPerDay of the Boat entry in vm.places
+remote-window-day|the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)
+included-starts-used|the included starts of the Boat plan
+ROWS
 }
 case_boat_not_measured() {
     stand_in_pools
@@ -1539,7 +1587,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1562,7 +1610,7 @@ case_left_out_no_start() {
     stand_in_pools
     left_out_on
     jobs_are ok
-    for reason in extra-starts-not-fail next-start-paid remote-window-day local-day-budget; do
+    for reason in extra-starts-not-fail next-start-paid; do
         echo "0 125 admission refused: $reason" >"$STUB/boat.does" && : >"$STUB/boat.calls"
         ask boat
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
@@ -1664,9 +1712,13 @@ case_deny_list() {
     check "deny-list: a broken list sends nothing" asked 0 0
 }
 
+mounts_of() {
+    local row
+    for row in "/ ext4 rw" "$@"; do echo "none $row 0 0"; done
+}
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : && mounts_of >"$home/.machine/table" || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1679,7 +1731,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
+    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2036,6 +2088,12 @@ case_setup_git() {
     check "setup-git: control: a machine without settings counts" ran_at google
     check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
     mv "$M1/installed" "$CASE/installed"
+    check "setup-git: the run's programs are put over the system's folder for the jobs" grep -q "front:$M1/system-bin $M1/system-bin\$" "$M1/mounts"
+    check "setup-git: the run's node is among them" grep -qx node "$M1/front"
+    check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
+    check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
+    check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"
+    check "setup-git: the tool list names python and python3 by themselves" grep -q ' python python3 rsync ' "$HERE/pr-check-offbox-keeper.sh"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do
         rm -rf "$M1/git-settings" "$M1/new-home" "$M1/ran" && mkdir -p "$M1/new-home/.config/git" && : >"$M1/git-settings" && : >"$M1/new-home/more" || exit 1
@@ -2048,6 +2106,12 @@ case_setup_git() {
         check "setup-git: $which: no hook and no filter ran" test ! -e "$M1/ran"
         check "setup-git: $which: the same files as without it" cmp -s "$M1/installed" "$CASE/installed"
     done
+    for which in venv sysconfig; do echo "open('$M1/python-from-checkout', 'a').close()" >"$WT/$which.py" || exit 1; done
+    git -C "$WT" add venv.py sysconfig.py && git_as -C "$WT" commit -qm planted || exit 1
+    rm -f "$M1/git-settings"
+    ask google
+    check "setup-git: Python files at the checkout's root: it counts" ran_at google
+    check "setup-git: Python files at the checkout's root are not run by the set-up" test ! -e "$M1/python-from-checkout"
 }
 case_timed_jobs() {
     own_anchor
@@ -2245,6 +2309,47 @@ case_unclean_machine() {
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
 }
+case_mounted_places() {
+    local label row left
+    real_places
+    no_boat
+    jobs_are ok
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label: the run counts" ran_at google
+        check "mounted-places: $label: it is marked" test -e "${M1%/*}/.offbox-unclean"
+        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
+    done <<'MARKED'
+a file left on another disk|/srv/disk ext4 rw,relatime|/srv/disk
+a file left in a place with a space in its name|/mnt/a\040disk ext4 rw|/mnt/a disk
+MARKED
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label is not looked at" ran_at google
+        check "mounted-places: $label: the machine is clean" clean_machine "$M1"
+    done <<'PASSED'
+a read-only mount|/srv/image squashfs ro,nodev|/srv/image
+a view of the kernel|/srv/view proc rw|/srv/view
+PASSED
+    rm "$M1/left-on"
+    mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
+    echo /srv/closed >"$M1/unreadable"
+    refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
+    rm "$M1/unreadable"
+    mounts_of >"$M1/table"
+    echo /srv/late >"$M1/left-on"
+    : >"$M1/late-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place mounted during the run: the run counts" ran_at google
+    check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
+}
 case_next_machine() {
     real_places
     machine g2 203.0.113.2
@@ -2359,6 +2464,40 @@ case_boat_run() {
     for name in ok good.test.mjs commands; do check "boat-run: $name passes" says "$name" pass 0; done
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
+}
+case_install_guest() {
+    local suite=scripts/test-tarball-install-vm.sh
+    install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    echo 215 >"$CASE/money"
+    jobs_are ok
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
+    printf 'js\t%s\n' "$suite" >"$CASE/jobs"
+    ask google
+    check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
+    check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
+    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a -e /proc/self/cwd -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
+    check "install-guest: nothing is left" clean_machine "$MB"
+    : >"$MB/sshd-fails"
+    ask google
+    check "install-guest: without a guest the suite is red" test "$(install_row)" = "red 3"
+    check "install-guest: nothing is left of a half-made guest" clean_machine "$MB"
+    rm "$MB/sshd-fails" && : >"$MB/sshd-stays"
+    ask google
+    check "install-guest: a server that will not stop leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    kill "$(cat "$MB/sshd-pid")"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-stays" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    : >"$MB/sshd-mute" && cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: a server that leaves no pid file leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-mute" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    printf 'active\ninactive\n' >"$MB/ssh-state"
+    ask google
+    check "install-guest: the system ssh service is masked before it is installed" test "$(tr '\n' ' ' <"$MB/ssh-calls")" = "mask install "
+    check "install-guest: a system ssh service that does not stop gives no guest" test ! -e "$MB/sshd-config" -a "$(install_row)" = "red 3"
+    check "install-guest: and leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
 }
 case_install_fails() {
     local name="${1:-}"
@@ -2528,7 +2667,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
@@ -2560,6 +2699,15 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_part() {
+    local part=$1 n=0 c cases=()
+    shift
+    for c in "$@"; do
+        if [ "$part" = all ] || [ $((n % 3 + 1)) = "$part" ]; then cases+=("$c"); fi
+        n=$((n + 1))
+    done
+    run_lanes "${cases[@]}"
+}
 guest_only() {
     if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
         SKIPPED=$((SKIPPED + 1))
@@ -2576,9 +2724,14 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$*" = guest-cases ]; then
+if [ "${1:-}" = guest-cases ]; then
+    part=${2:-all}
+    case "$#:$part" in
+        [12]:all|2:[123]) ;;
+        *) echo "test-pr-check-offbox.sh: guest-cases takes 1, 2 or 3" >&2; exit 2 ;;
+    esac
     # shellcheck disable=SC2086
-    guest_only run_lanes $GUEST_CASES
+    guest_only guest_part "$part" $GUEST_CASES
 elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else

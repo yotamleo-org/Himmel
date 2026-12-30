@@ -72,8 +72,13 @@ mkdir -p "$work/bin"
 cat > "$work/bin/claude" <<STUB
 #!/usr/bin/env bash
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
-  jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
+if [ "\$1" = "plugin" ]; then
+  if [ "\$2" = "list" ]; then
+    jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
+    cat "$work/plugins-installed" 2>/dev/null
+  elif [ "\$2" = "install" ]; then
+    printf '%s\\n' "\$3" >> "$work/plugins-installed"
+  fi
 fi
 exit 0
 STUB
@@ -86,9 +91,10 @@ chmod +x "$work/bin/claude"
 for _tool in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail basename dirname mktemp dd sort cut xargs; do
   link_hermetic_tool "$_tool"
 done
-for _tool in date stat uname id awk cmp find tar; do
+for _tool in date stat uname id awk cmp find tar ls rmdir; do
   link_hermetic_tool "$_tool"
 done
+if command -v gitleaks >/dev/null 2>&1; then link_hermetic_tool gitleaks; fi
 if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum; else link_hermetic_tool shasum; fi
 
 [ -f "$work/bin/bash" ] || fail "link_hermetic_tool self-test: bash stub was not created"

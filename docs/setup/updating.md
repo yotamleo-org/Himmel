@@ -321,16 +321,7 @@ sweeps them all in **one best-effort, dry-run-first pass** instead of running
    the upgrade reports "NOT writing the version stamp" every time). If the new
    template's semantic content already reached your `_CLAUDE.md` another way,
    resolve ours-wins (change nothing) and hand-stamp `.vault-template.json` to the
-   new version so the next sweep reports current. Note the upgrade refreshing
-   template-owned `.obsidian` files on a live vault is designed behavior, with
-   one consequence to check before committing the result: bundled plugin files
-   (`.obsidian/plugins/*/{main.js,manifest.json,styles.css}`) are
-   overwrite-class, so the upgrade can clobber a plugin you've since updated
-   with the template's OLDER bundled copy. If your installed plugin versions
-   are newer, restore the affected plugin paths from the timestamped pre-apply
-   backup (`~/.claude/luna-upgrade-backups/<vault-slug>/<timestamp>/`) before
-   committing, or abandon the whole upgrade with
-   `luna-upgrade-all.sh restore --vault <path>`.
+   new version so the next sweep reports current.
 
 It is **best-effort**: a vault with uncommitted git changes under a path the
 upgrade would touch (any path in its dry-run plan, the version stamp) still
@@ -846,7 +837,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
+  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
   update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned

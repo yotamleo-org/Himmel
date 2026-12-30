@@ -282,6 +282,18 @@ parent) and fails closed if no gate is found there. **The shim is a file under
 Spec: `scripts/hooks/test-install-cr-pre-push-legacy.sh`,
 `scripts/hooks/test-check-cr-before-push.sh`.
 
+### Worktree ownership
+
+Both `scripts/setup.sh` and `scripts/setup-hooks.sh` call
+`scripts/hooks/install-worktree-owner-hook.sh`. A different post-checkout
+hook or a custom hooks directory stays untouched. Setup warns and continues.
+The hook writes once, on the initial checkout. A tree created without checkout
+can therefore have no record. Run `bash scripts/lib/worktree-owner.sh list`
+to see the recorded thread, session, branch and commit. If both session IDs
+were inherited, the record names Claude even if Codex created the tree.
+A record is a lead for finding the owner. Its presence or absence never
+authorizes removal.
+
 ### `check-main-ref-transaction.sh` — main-branch reference-transaction guard
 
 This is a **git** `reference-transaction` hook, not a Claude PreToolUse hook —
@@ -618,7 +630,7 @@ returns — measured 176–234 ms — so they belong in the fast tier; bounding 
 at 60 s would protect nothing.
 
 60 s members: `block-edit-on-main.sh` (2 `py_armor` calls), `auto-arm-on-cap.sh` /
-`auto-arm-on-subagent-cap.sh` (`py_armor` + `arm-resume.sh` → `at`/`crontab`),
+`auto-arm-on-subagent-cap.sh` (`py_armor`),
 `trigger-cr-on-pr-create.sh` / `trigger-cr-on-push.sh` (`gh api --paginate` +
 `gh pr comment`), `block-merged-pr-commit.sh` / `block-unresolved-cr-merge.sh`
 (gh-backed `branch-shipped.sh` / `review-merge-gate.sh` / `ci-green-gate.sh`).
@@ -1496,6 +1508,36 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 `chief-kit/test-cr-disposition.sh`.
 
 ### Cross-family review and signed lineage
+
+By default (`CR_IMPL_FAMILY_SINCE` unset) both the review gate
+(`clear-review-marker.sh`) and the merge gate (`review-merge-gate.sh`) read the
+recorded writer: the verified signed lineage rows and the older
+`cr-impl-family/<branch>` record. They do so on a branch with a signed writer
+row, where that record only adds a writer; on a branch with the record alone the
+review gate keeps its earlier check and the merge gate asks nothing. Where Claude wrote anything, alone or beside
+another family, there must be one answered review at the reviewed head from a
+family that is not Claude (on a mixed branch the judge's reading is the Claude
+one; the gates do not look for its paper). Where Claude did not write, every
+writer family needs a reader of another family (`writerReview` in
+`scripts/lib/model-family.cjs`). The reviewer's family is its
+`responding_model`, else its slug; CodeRabbit names no model and does not count,
+nor do `codex-floor`, `gemini-floor` and `codex-adv` rows; a `claude-floor` row
+counts only with its verified artifact at that head; a review withdrawn by
+`record-failed` does not count. Three things excuse an unread writer family: a declared single
+family; a Claude-only install (`CR_REQUIRE_CROSS_MODEL` off, only Claude wrote,
+no other family answered or failed at the head); and the accepted Claude floor
+(`CR_FLOOR_FALLBACK=claude-only`, a verified floor artifact, and every
+non-Claude lane at the head out of quota or rate limited, or an empty panel),
+which the gates log as
+`via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`.
+With the date unset, `claude-floor-review.sh` also runs with
+`CR_REQUIRE_CROSS_MODEL` off when a writer record still lacks its reading. At the merge the accepted floor stands in
+for a `hard` row that is out of quota or rate limited: with the date unset only
+on a branch with a writer record, in family mode only for an all-Claude writer
+set. A branch with no record behaves as before, except that a CodeRabbit `ok`
+row no longer keeps the floor back. A row that does not verify, or names no
+known family, holds both gates,
+and the gate names it.
 
 `CR_IMPL_FAMILY_SINCE` is an operator policy date in `YYYY-MM-DD` format,
 interpreted at midnight UTC. The gate uses legacy mode while the key is unset.
@@ -3360,7 +3402,7 @@ canonical fence is always available and is the remedy. Spec:
 
 Fires on Bash/PowerShell. Refuses a tool call that registers an OS scheduler
 job which launches claude **without** routing through the sanctioned scheduled-launch
-tools (`arm-resume.sh`, `pipeline-cadence.sh`, `schedule-resume.sh`). Blocks
+tools (`pipeline-cadence.sh`, `schedule-resume.sh`). Blocks
 when the command BOTH (a) registers a job — `schtasks /create`,
 `Register-ScheduledTask`/`Register-ScheduledJob`, a `crontab` write, or
 `at <timespec>` — AND (b)
@@ -3373,10 +3415,8 @@ Why: a hand-rolled `schtasks /create … /tr <bat>` whose `.bat` is just
 scheduler's default cwd `C:\Windows\System32`, so the relaunch runs OUTSIDE the
 repo — a stray `~/.claude/projects/C--Windows-System32` project gets registered,
 `block-edit-on-main` can't find `.git`, relative handover paths break, and the
-autonomous run is wasted. `arm-resume.sh` already emits the
-`cd /d "$RESUME_CWD" || exit /b 1` guard, pre-trusts the cwd,
-dedups and self-cleans; this guard forces scheduled claude relaunches back
-through it.
+autonomous run is wasted. For a one-off later run, have the session schedule a
+T3 Code task instead.
 
 **Known limitation (accepted):** only catches a rogue scheduled launch that writes the
 launcher AND registers it in ONE tool call (the System32-cwd incident shape). A
@@ -3671,7 +3711,7 @@ and narrowing parts), messages to old threads, chief titles,
   present epoch, such as `E18 Docs`; of two with the same words before the colon the
   later one holds it. The sender's own helpers and the threads above it are never old.
   The deny names the thread to write to instead. A line `REASON: <why>` with at least
-  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  ten characters, not quoted and before any code block, lets the message through. Each deny
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
@@ -4502,8 +4542,16 @@ round's base; a `--pr` round, a carried head, a declared single-family review an
 to 600 s from the start and ends the adapter's process group. It prints one line,
 `coderabbit-local: reviewed at <head>: <n> findings` or `not reviewed at <head>:
 <reason>`, and lists critical and major points under `## CodeRabbit (advice)`.
-The list holds no marker and adds no ledger row. A held lock reads `busy`; the
-round does not try again.
+The list holds no marker and adds nothing to the critic ledger. A held lock is
+waited for, up to 9 minutes; then the review reads `busy`.
+
+**The count.** The adapter writes its own file,
+`<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
+ends, with the head and either the findings by rank and line or the reason it did
+not run. A head with only the start row counts as `interrupted`. No gate reads the
+file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
+under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
 surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
@@ -4605,25 +4653,23 @@ REMOVE by the operator on 2026-09-29. Gate 3b no longer accepts a `codex-adv`
 availability row: a legacy row of that name is not cross-model evidence, so
 the panel's own non-Claude rows are the only source.
 
-### Main CI cadence — cron, not per merge
+### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` has no `push: branches: [main]` trigger: a merge starts no run (it was
-~52 runs/day, half cancelled as superseded). Main is swept by `schedule` cron
-`43 1,8,15,22 * * *` (UTC; nominal gaps 7/7/7/3 h — cron cannot express an
-exact 7 h period, so the worst cron-string gap is 7 h; GitHub schedule delays
-of 4–9 h are observed on this repo, so the real gap can reach ~11–12 h) on the
-ubuntu-only fast tier, by the nightly
-cron `17 7 * * *` (`SUITE_TIER_MODE=all`, guard-corpus-full;
-nightly-only gates key on `github.event.schedule`, not `event_name`), and by
+`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
+time and only the newest merge waits behind it; a running one is not cancelled.
+Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
+ubuntu-only fast tier, by the nightly cron `17 7 * * *`
+(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
+`github.event.schedule`, not `event_name`), and by
 `gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
 
-- **A break surfaces up to a nominal 7 h later (more when GitHub delays the
-  schedule) and spans several merges.** The cron run's
-  "Merge range since the previous main run" step summary lists
-  `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green.** The red
-  signal is the newest completed cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `schedule`/`workflow_dispatch`; the
+- **A break surfaces within about two run lengths and can span several
+  merges.** The run's "Merge range since the previous main run" step summary
+  lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
+- **A merge with no run at its sha is unknown, neither red nor green**; a merge
+  superseded while waiting has none. The red signal is the newest completed
+  push, cron or dispatch run on main
+  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
   nightly — recognised by a non-skipped guard-corpus-full (the script also
   still matches a `windows-latest` job, which no longer runs) —
   is skipped entirely, because its tier=all `shell-unit` has the same job name as
@@ -4632,7 +4678,7 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** therefore need a dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate
@@ -4869,8 +4915,8 @@ Spec: `scripts/hooks/test-guard-implementor-dispatch.sh`.
 
 <!-- mem:c8ba25c12e69 -->
 Fires on `Agent`. Structural enforcement of standing operator ruling 20:
-PR/ticket-shaped work dispatched FROM A CHIEF must go to an armed
-DETACHED session with a mission doc (`bash scripts/handover/arm-resume.sh`),
+PR/ticket-shaped work dispatched FROM A CHIEF must go to a
+DETACHED T3 Code thread with a mission doc (`t3_thread_launch` or `delegate_task`),
 never an in-process Agent-tool subagent — those die with the parent, are not
 relaunchable, and dump their reports into parent context. This is the
 CLAUDE.md "second drift" escalation: the ruling stood verbatim in its own
@@ -5653,25 +5699,20 @@ its own matcher and still denies by design. Test seams:
 Fires on every tool call (matcher `*`), throttled to one real check per
 `AUTO_ARM_CHECK_INTERVAL` (default 60s; the fast path costs one
 `stat()`). Reads the claude-statusline usage cache
-(`/tmp/claude/statusline-usage-cache.json`, the same source
-`resume-slot.sh` / `cap-reset-time.sh` consume). When any window's
+(`/tmp/claude/statusline-usage-cache.json`). When any window's
 utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
-   dir when the root is unresolvable OR unwritable — the scheduled launch matters
-   more than the snapshot's address). The snapshot name is stable per
-   cap-window+session, so retries overwrite in place (no file spam),
-2. schedules a resume via `arm-resume.sh --time smart --handover <snapshot>`
-   (rc=3 "already armed" counts as success — dedup with any
-   operator-scheduled or chief-scheduled job),
-3. blocks the in-flight tool call ONCE (exit 2) so the model is told to
-   write a full handover and wind down. The fired marker is keyed per
-   cap window AND per session (from the PreToolUse `session_id`), so
-   every concurrent session gets its own one-shot notice while the
-   scheduler still holds exactly one job.
+   dir when the root is unresolvable OR unwritable). The snapshot name is
+   stable per cap-window+session, so it is overwritten in place,
+2. blocks the in-flight tool call ONCE (exit 2) so the model is told to
+   write a full handover and wind down. Nothing is scheduled: someone resumes
+   the work by hand after the reset. The fired marker is keyed per cap window
+   AND per session (from the PreToolUse `session_id`), so every concurrent
+   session gets its own one-shot notice.
 
-In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+In a T3 Code thread no snapshot is written and nothing is scheduled: the hook
 blocks once with one line saying that T3 Code resumes the thread when its
 **Resume after usage limits** setting is on.
 
@@ -5691,16 +5732,11 @@ fail-closed convention, with a two-grade failure policy:
   observed across `AUTO_ARM_STALE_MIN_CHECKS` (default 3) consecutive
   real checks of a live session, escalates — a one-shot exit-2 block
   keyed per wedge-mtime AND per session (each concurrent/subsequent
-  session gets its own wind-down notice) plus a safety scheduled launch at the stale
-  cache's `five_hour` `resets_at` when 2min–24h out, else now+5h. That
-  launch uses an explicit HH:MM, never `--time smart` (smart re-reads the
-  same wedged cache and fail-closes — detect and recover would die
-  together). That launch stays globally deduped via arm-resume rc=3; if
-  the one-shot marker itself cannot be persisted, the block downgrades
-  to a repeating visible exit-1 warn rather than block-looping.
+  session gets its own wind-down notice); if the one-shot marker itself
+  cannot be persisted, the block downgrades to a repeating visible exit-1
+  warn rather than block-looping.
 - **Watchdog malfunction** (python3 missing/crashed/hung, unwritable
-  state dir, snapshot unwritable everywhere, arm-resume missing or
-  failing) → exit 1: non-blocking, but stderr SURFACES to the user. A
+  state dir) → exit 1: non-blocking, but stderr SURFACES to the user. A
   broken watchdog must be seen, not whisper into a discarded stream.
   The hang armor (the Windows Store python stub was observed wedging
   live, and a hung PreToolUse hook hangs the whole session) is
@@ -5711,16 +5747,8 @@ fail-closed convention, with a two-grade failure policy:
   even after the kill), and a bounded `read -t 5` for the stdin
   payload.
 
-Failures to schedule leave no fired marker (next interval retries) and after
-`AUTO_ARM_MAX_ARM_FAILURES` (default 3) consecutive failures the hook
-escalates to the one-shot exit-2 block anyway — "the safety net is
-TORN, arm manually" — because a watchdog that sees the cliff must bark
-even when its own parts are broken.
-
-This is the *detect* half of auto-resume on a usage cap (the scheduling half is
-`arm-resume.sh`). Boundary vs the Telegram bridge supervisor: the supervisor
-parks the OWNER relaunch; this hook schedules a WORK-session resume — both
-funnel through the `HIMMEL-Resume-*` scheduler dedup.
+Boundary vs the Telegram bridge supervisor: the supervisor parks the OWNER
+relaunch; this hook only tells a WORK session to hand over.
 Kill switch: `AUTO_ARM_DISABLE=1` in the launching shell.
 Operational dependency: the usage cache is only fresh while the
 statusline is rendering. Under claude-hud the hud
@@ -5738,7 +5766,7 @@ under claude-hud: cache mtime tracks live renders, utilization signal
 current, no spurious "STATUSLINE WEDGED" escalations). The stale-cache
 escalation path stays wired as a SAFETY NET: if the producer ever stops
 feeding the cache during a live session (hud unwired, composer failing),
-past the escalation bound the hook safety-arms and blocks once per
+past the escalation bound the hook blocks once per
 session rather than quietly standing down on a stale cache.
 Spec: `scripts/hooks/test-auto-arm-on-cap.sh` (paired smoke suite).
 
@@ -5751,7 +5779,7 @@ Spec: `scripts/hooks/test-auto-arm-on-cap.sh` (paired smoke suite).
    registers the hook in `~/.claude/settings.json` with an
    absolute himmel path (idempotent, prompt-gated, mirrors the
    end-session-wiki registration). The hook resolves its lib +
-   arm-resume relative to its own location, so it works from any
+   the handover-path resolver relative to its own location, so it works from any
    project's session — luna and <state-repo> sessions get cap protection
    too. NOTE: with both layers active, himmel sessions run the hook
    twice per tool call — harmless (the throttle marker is shared, so
@@ -6326,7 +6354,7 @@ records what the state WAS at compaction time, so the restoration can be audited
 rather than trusted.
 
 It reads the chief doc named by `HIMMEL_CONSOLE_DOC` (exported by
-`headed-arm.sh` / `arm-resume.sh`) and writes an immutable
+`headed-arm.sh`) and writes an immutable
 `<HIMMEL_CONSOLE_WORKDIR>/precompact-<n>.snap`, `n` = highest existing + 1
 (written to a temp name and hard-linked into place, so a snap is never
 overwritten and a torn write is never visible). The snap is `sha256=<hex of the
@@ -6580,13 +6608,13 @@ PreToolUse hook never fires) while subagents return
 `"You have hit your session limit"` as their tool RESULT text. The usage
 cache (frozen at session start on this setup) also reads low, so both
 existing detection paths miss the cap entirely — the session wakes up with
-no scheduled resume and no handover.
+no handover.
 
-**On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
-writes a mechanical status snapshot (via the handover-path resolver), calls
-`arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now; in a T3
-Code thread nothing is scheduled and it gets the one line described above). The
+**On detection:** same snapshot + one-shot-block contract as `auto-arm-on-cap.sh`:
+writes a mechanical status snapshot (via the handover-path resolver) and exits 2
+(one-shot block per session — the model is told: nothing is scheduled, write a
+handover now; in a T3 Code thread it writes no snapshot and gets the one line
+described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

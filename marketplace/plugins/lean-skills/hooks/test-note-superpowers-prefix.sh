@@ -87,7 +87,7 @@ while IFS= read -r row; do
   [ -n "$marker" ] || { bad "deviation row names no marker=: $row"; continue; }
   files=${row#deviation=}; files=${files%% *}
   for f in $(printf '%s' "$files" | tr ',' ' '); do
-    grep -qF "$marker" "$PLUGIN_ROOT/$f" 2>/dev/null || bad "VENDORED.md lists a deviation in $f but the file lacks '$marker'"
+    grep -qF -- "$marker" "$PLUGIN_ROOT/$f" 2>/dev/null || bad "VENDORED.md lists a deviation in $f but the file lacks '$marker'"
   done
 done <<EOF
 $devs

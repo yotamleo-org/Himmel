@@ -384,7 +384,7 @@ go_origin_slug() (
 )
 
 go_branch_records() {
-    local files f hdr rc=0
+    local files f hdr rc=0 hits="" nul
     [ ! -L "$1" ] || return 2
     [ -e "$1" ] || return 0
     [ -d "$1" ] || return 2
@@ -393,11 +393,50 @@ go_branch_records() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         case "${f#"$1"/}" in */*/*) continue ;; */*) ;; *) continue ;; esac
-        hdr=$(go_header_lines "$f") || return 2
-        grep -q '^branch: ' <<< "$hdr" || continue
-        grep -q '^pr: ' <<< "$hdr" && continue
-        printf '%s\n' "$f"
+        hits+=$f$'\n'
     done <<< "$files"
+    [ -n "$hits" ] || return 0
+    nul=$(set -o pipefail; printf '%s' "$hits" | tr '\n' '\0' | xargs -0 cat | LC_ALL=C tr -cd '\000' | wc -c) || return 2
+    if [ "$nul" -ne 0 ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            hdr=$(go_header_lines "$f") || return 2
+            grep -q '^branch: ' <<< "$hdr" || continue
+            grep -q '^pr: ' <<< "$hdr" && continue
+            printf '%s\n' "$f"
+        done <<< "$hits"
+        return 0
+    fi
+    printf '%s' "$hits" | awk '{
+        f = $0; p = 0; d = 0; b = 0; pr = 0
+        while (!d && (r = (getline < f)) > 0) {
+            gsub(/\r/, "")
+            if ($0 ~ /^## Verdict[[:space:]]*$/ && !p) { p = 1; continue }
+            if (p == 1 && NF) { p = 2; continue }
+            if (p == 2) { if (NF) d = 1; p = 3; continue }
+            if (p == 3) {
+                if (!NF) { d = 1; continue }
+                if ($0 ~ /^branch: /) b = 1
+                if ($0 ~ /^pr: /) pr = 1
+            }
+        }
+        if (r < 0) exit 2
+        close(f)
+        if (b && !pr) print f
+    }' 2>/dev/null || return 2
+}
+
+_go_branch_candidates() {
+    local f text want sealed LC_ALL=C
+    want=$'\n'"branch: $2"$'\n'
+    sealed=$'\n''mac: [0-9a-f]{64}'$'\n''$'
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        text=""
+        if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
+        text=${text//$'\r'/}
+        if [[ ! ${text: -71} =~ $sealed || $'\n'$text == *"$want"* ]]; then printf '%s\n' "$f"; fi
+    done <<< "$1"
 }
 
 go_import_branch_nogos() (
@@ -405,6 +444,7 @@ go_import_branch_nogos() (
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
+    files=$(_go_branch_candidates "$files" "$3") || exit 2
     trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -817,6 +857,8 @@ go_covering_go() (
     local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
     qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    local protected_word
+    protected_word=$(go_protected_word "$4" "$7" "$6")
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -826,7 +868,7 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$protected_word" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
             if [ "$8" = real ]; then
                 rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
@@ -1009,6 +1051,14 @@ go_protected_word() {
     printf protected
 }
 
+go_effort_counts() {
+    case "$1" in
+        high|xhigh) return 0 ;;
+        medium) [ -z "$(go_protected_word "$2" "$3" "$4" "${5:-}")" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 go_check_verdict_route() {
     local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
@@ -1045,7 +1095,9 @@ go_check_verdict_route() {
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
-        return 0
+        ! go_effort_counts "$veffort" "${6:-}" "$2" "$3" "${8:-}" || return 0
+        printf 'judge route refused: review effort %s is below the effort this change requires.\n' "${veffort:-absent}"
+        return 2
     fi
     vargs=("$route" "$3" "$session")
     [ -z "$vbranch" ] || vargs+=(--branch "$vbranch")
@@ -1595,12 +1647,18 @@ go_stop_file() {
     return 1
 }
 
-go_pr_hold() (
-    nwo=$1 pr=$2 anchor=$3 doc=$4
+go_pr_hold() {
+    _go_pr_hold "$1" "$2" "$3" "${4-}"
+}
+
+_go_pr_hold() (
+    keyless=0
+    [ "${1:-}" != --keyless-ok ] || { keyless=1; shift; }
+    nwo=$1 pr=$2 anchor=$3 doc=${4-}
     held() { printf '%s\n' "$1"; exit 0; }
-    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || title=""
+    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || held "cannot read PR $pr's title from GitHub"
     keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-    [ -n "$keys" ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
+    [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
             out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
@@ -1617,6 +1675,7 @@ go_pr_hold() (
             esac
         done
     done
+    [ "$#" -ge 4 ] || exit 1
     [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
     [ -r "$doc" ] || held "cannot read the chief doc $doc"
     holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
@@ -1659,8 +1718,9 @@ pr_files() (
     printf '%s\n' "$files"
 )
 
-# shellcheck disable=SC2034
 MERGE_CLASSES="tests"
+# shellcheck disable=SC2034
+MERGE_CLASSES+=" code"
 
 pr_class() (
     LC_ALL=C
