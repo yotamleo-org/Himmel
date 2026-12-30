@@ -92,7 +92,8 @@ Newer(e) == CASE Guard = "window" -> e.lo > winHi
               [] Guard = "ge" -> e.lo >= winHi
               [] Guard = "none" -> TRUE
 
-Ingest(e) ==
+(* The choice of the entry stands here so that TLC names the step.         *)
+Ingest == \E e \in spool :
   /\ spool' = spool \ {e}
   /\ IF Newer(e)
      THEN /\ dbOpen' = e.snap /\ winLo' = e.lo /\ winHi' = e.hi
@@ -106,7 +107,7 @@ Next ==
   \/ \E p \in WPRs : GhMoves(p)
   \/ Handover
   \/ \E c \in Chiefs : Start(c) \/ Snap(c) \/ End(c) \/ Dies(c)
-  \/ \E e \in spool : Ingest(e)
+  \/ Ingest
 
 Spec == Init /\ [][Next]_vars
 
