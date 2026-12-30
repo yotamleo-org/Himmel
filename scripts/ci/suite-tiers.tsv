@@ -175,7 +175,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-timing.sh	pr	trust-path
 scripts/ci/test-run-shell-tests.sh	pr	trust-path
 scripts/ci/test-shard-manifest-verify.sh	pr	static-gate
-scripts/ci/test-shell-unit-dispatch-name.sh	pr	trust-path
 scripts/ci/test-shellcheck-pr-range.sh	pr	trust-path
 scripts/ci/test-site-sidebar-slugs.sh	pr	trust-path
 scripts/ci/test-suite-concurrency.sh	pr	trust-path
