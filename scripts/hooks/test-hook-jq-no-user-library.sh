@@ -214,9 +214,11 @@ scripts/lib/update-channel.sh	pending	-	-
 scripts/lib/usage-cache-identity.sh	pending	-	-
 scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
+scripts/lib/vm-places.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
 scripts/vm/boat/boat-pool.sh	pending	-	-
+scripts/vm/google/google-pool.sh	pending	-	-
 scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
@@ -224,9 +226,6 @@ SITES_END
 IFS= read -r -d '' CHILDREN_TABLE <<'CHILDREN_END' || true
 scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
-scripts/handover/arm-resume.sh	text	scripts/hooks/block-rogue-claude-schedule.sh:157
-scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
-scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
@@ -239,6 +238,8 @@ scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
 scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
+scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:144
+scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:1029
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

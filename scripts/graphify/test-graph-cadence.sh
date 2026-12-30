@@ -176,6 +176,16 @@ chmod +x "$FAKE_MERGE"
 FAKE_MERGE_LOG="$TMP_ROOT/merge.log"
 
 seed_repo() {
+    local seed="$TMP_ROOT/seed-$3"
+    if [ ! -d "$seed" ]; then
+        build_seed "$seed" "$seed.git" "$3"
+    fi
+    cp -R "$seed" "$1"
+    cp -R "$seed.git" "$2"
+    git -C "$1" remote set-url origin "$2"
+}
+
+build_seed() {
     local repo="$1" bare="$2" n="$3" first_sha
     git init -q --bare "$bare" >/dev/null 2>&1
     git init -q --initial-branch=main "$repo" 2>/dev/null || git init -q "$repo"

@@ -63,6 +63,7 @@ case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*)
         [ "${READY_STUB_PRED_KEYLESS:-}" != 1 ] || { printf '{"headRefOid":"%s","state":"OPEN","title":"chore: keyless"}\n' "${READY_STUB_HEAD:-}"; exit 0; } ;;
+    "pr view "*"--json headRefName,isCrossRepository") printf '{"headRefName":"%s","isCrossRepository":false}\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     "pr view "*"--json title,body"*)
         [ "${READY_STUB_TEXT_FAIL:-0}" != 1 ] || { echo "boom" >&2; exit 1; }
         jq -nc --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" --arg b "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_TEXT-${READY_STUB_BODY-$DEFAULT_BODY}}")" '{title: $t, body: $b}'; exit $? ;;
