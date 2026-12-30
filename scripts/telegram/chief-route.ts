@@ -691,7 +691,9 @@ async function sendNow(w: Waiting): Promise<void> {
   if (!attempt) return refuseLocked(w);
   if (attempt.sent.halted) {
     if (lockdownEnabled(c.root) || lastLockdown(c.root) >= w.since) return refuseLocked(w);
-    return mayStillSend(await loadAccess(), held.msg) ? park(w, "the access list or the lockdown record changed during the send") : refuseRevoked(w);
+    const access = await loadAccess();
+    if (operatorChatId(access) === null) return park(w, "the access list is empty or unreadable");
+    return mayStillSend(access, held.msg) ? park(w, "the access list or the lockdown record changed during the send") : refuseRevoked(w);
   }
   const { sent, bound } = attempt;
   if (sent.ok) return arrived(w, sent.retired === true, bound);
