@@ -1549,13 +1549,20 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     expect(existsSync(join(dir, "sent"))).toBe(false);
   });
 
-  test("a send that is under way does not arrive when the access list is removed while T3 answers", async () => {
-    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `rm -f "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
-    await withEnv({ ...env, TELEGRAM_ACCESS_PATH: accessList(["7"]) }, async () => {
+  test("a send that is under way waits when the access list is removed while T3 answers, and arrives once it is back", async () => {
+    const r = root(); const dir = root(); const { env } = stubT3(dir, { records: true, onShow: `[ -e '${join(dir, "removed")}' ] || { rm -f "$TELEGRAM_ACCESS_PATH"; : > '${join(dir, "removed")}'; }` }); const { cli } = fakeT3([thread(OLD)]);
+    const list = accessList(["7"]);
+    await withEnv({ ...env, TELEGRAM_ACCESS_PATH: list }, async () => {
       await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, spawnT3Send, { t3: cli });
       await chiefDeliveriesIdle();
+      expect(existsSync(join(dir, "sent"))).toBe(false);
+      expect(readdirSync(join(r, "consoles", "held")).filter((f) => f.endsWith(".json"))).toHaveLength(1);
+      writeFileSync(list, JSON.stringify({ allowFrom: ["7"] }));
+      sendWaiting(r, Date.now() + 60_000);
+      await chiefDeliveriesIdle();
     });
-    expect(existsSync(join(dir, "sent"))).toBe(false);
+    expect(readFileSync(join(dir, "sent"), "utf8").split("go ahead")).toHaveLength(2);
+    expect(readdirSync(join(r, "consoles", "held")).filter((f) => f.endsWith(".json"))).toEqual([]);
   });
 
   test("after a hand-over the old thread takes no plain line, although it stays pinned", async () => {
