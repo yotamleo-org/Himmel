@@ -18,7 +18,13 @@ fi
 
 run_one() {
     log="$LOGS/$(printf '%s' "$1" | tr / _).log"
-    case "$1" in *.mjs) node --test "$1" ;; *) bash "$1" ;; esac > "$log" 2>&1 && return 0
+    case "$1" in
+        *.sh) bash "$1" ;;
+        *.mjs) node --test "$1" ;;
+        scripts/ci-orchestrator/*.test.ts) (cd scripts/ci-orchestrator && node_modules/.bin/vitest run "${1#scripts/ci-orchestrator/}") ;;
+        scripts/jira/*.test.ts) (cd scripts/jira && node_modules/.bin/vitest run "${1#scripts/jira/}") ;;
+        *) echo "run-tree-invariant-suites: unknown file type, not run: $1"; false ;;
+    esac > "$log" 2>&1 && return 0
     echo "FAILED $1"
     cat "$log"
     return 1

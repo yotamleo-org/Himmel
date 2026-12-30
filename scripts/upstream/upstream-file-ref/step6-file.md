@@ -11,7 +11,8 @@
 - File issue-form items: `gh issue create --repo <upstream> --title "<title>"
   --body-file <path>` (same body-via-file rule as PRs). Give a literal `--repo`
   and a literal `--title` with real keywords: the create is refused without a
-  fresh `new` record from the §1 helper that shares a keyword with that title.
+  fresh `new` record from the §1 helper that shares a keyword with that title, and without a fresh reproduction
+  witness (`--witness`) for the same repo and ticket.
   Advisory-form items are
   NOT filed here — step 3 only drafts the advisory and hands the operator the
   submit command.

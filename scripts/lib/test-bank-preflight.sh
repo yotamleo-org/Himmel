@@ -12,6 +12,7 @@ unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAU
   CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR CADENCE_USAGE_BURST_CAP
 export HIMMEL_FLEET_SLOTS="$W/fleet-slots" HIMMEL_FLEET_CAP=4 CADENCE_USAGE_LANE=native
 export CADENCE_USAGE_MAX_PCT=85 CADENCE_USAGE_MAX_AGE=600
+export GEMINI_QUOTA_AGY="$W/no-agy" GEMINI_QUOTA_STATE_FILE="$W/gq-state-default"
 
 NO_FLEET="$W/no-fleet-ps.sh"; printf '%s\n' '#!/usr/bin/env bash' 'true' > "$NO_FLEET"; chmod +x "$NO_FLEET"
 export CADENCE_USAGE_STATUS_CMD="$NO_FLEET"
@@ -989,7 +990,7 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
 _agy_pay() {
   printf '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"}]}]}}}' "$1" "$1" > "$W/agy-usage.json"
   # shellcheck disable=SC2016  # the stub body is written literally
-  printf '#!/bin/sh\n[ "$1" = -p ] && [ "$2" = /usage ] && [ "$3" = --output-format ] && [ "$4" = json ] || exit 64\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
+  printf '#!/bin/sh\n[ "$1" = usage ] && [ "$2" = --json ] || exit 64\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
 }
 for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
   _agy_pay "${_agy_pair%%:*}"
@@ -1226,7 +1227,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
+    if [[ "$*" == *extra_usage.utilization* ]]; then cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
     return "$rc"
   }
   export -f jq
@@ -1241,7 +1242,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
+    if [[ "$*" == *'then .account else empty'* ]]; then cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
     return "$rc"
   }
   export -f jq

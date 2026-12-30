@@ -33,6 +33,8 @@ deny() {
 BYPASS='Bypass: SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1 in the shell that launched Claude Code.'
 P1='block-subagent-release-operator: a subagent may not run a Bash command that names both release and operator; jira release operator writes an operator-chain row, and only the main session (the chief) records one. A command that names both is allowed only when the whole command is a plain read (cd, grep, sed -n, cat, head, tail, wc, ls, cut, uniq, echo, or git grep, diff, log and show with their usual options; no variables, command substitution or unquoted glob at the start of a word) or a quoted-heredoc write (cat > PATH with a quoted delimiter) followed only by echo or by wc, ls, head, tail or cat of PATH. A session that has the Write tool should use it to write a file.'
 P2='block-subagent-release-operator-word-free: a subagent may not run a Bash command that carries both --decision and --words; jira create, move and release request write an operator-chain row from those two options, and only the main session (the chief) records one.'
+P4='block-subagent-release-operator-pass-on: a subagent may not run chief-target.sh pass-on; only the main session of the primary chief hands its registration to the next chief. Hand the exact command line back to the chief.'
+P5='block-subagent-release-operator-words: the words after chief-target.sh cannot be read, so the call is refused. Type every word out, for example: bash scripts/handover/chief-kit/chief-target.sh confirm --inbox <path>. A pass-on belongs to the main session of the primary chief.'
 P2ROUTE='To file a ticket, give it an explicit placement and no --words (a jira release request needs none), or hand the exact command line back to the chief to run.'
 
 [ "${SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE:-0}" = "1" ] && exit 0
@@ -212,10 +214,18 @@ else
   | (($t | contains("{")) and (($lower | contains("decision") and contains("words")) or ($flat | contains("decision") and contains("words")))) as $braced
   | ((any($pairwords[]; startswith("--decision")) and any($pairwords[]; startswith("--words"))) or $braced) as $p2
   | (any($w[]; . == "release") and any($w[]; . == "operator")) as $both
+  | (any($w[]; . == "chief-target.sh" or endswith("/chief-target.sh")) and any($w[]; . == "pass-on")) as $p4
+  | "(?:[0-9]*(?:>>|<>|>\\||[<>])&?[ \\t]*[^ \\t\\n;&|]+[ \\t]+)*" as $redir
+  | "(?:^|[;&|(\\n`{!])[ \\t]*(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ \\t\\n;&|]*|(?:/[^ \\t\\n;&|]*/)?(?:env|exec|command|nohup|time|sudo|builtin|if|then|do|else|while|until|bash|sh|zsh|dash|ksh)|-[^ \\t\\n;&|]+)[ \\t]+)*(?:[^ \\t\\n;&|()<>]*/)?chief-target\\.sh[ \\t]+" as $call
+  | (($t | test("(?:^|[^A-Za-z0-9_.-])chief-target\\.sh[ \\t]+" + $redir + "[^ \\t\\n;&|()<>/{]*\\{[^ \\t\\n;&|/]*(?:,|\\.\\.)"))
+     or ($t | contains("chief-target.sh") and test("[{,]pass-on[,}]"))
+     or ($t | test($call + $redir + "[^ \\t\\n;&|()<>]*[$`*?\\[]"))) as $p5
   | if $p2 then (if $both then "deny-p1p2" else "deny-p2" end)
-    elif ($both | not) then "allow"
+    elif (($both or $p4 or $p5) | not) then "allow"
     elif ($cmd | (rok(null) or hok)) then "allow"
-    else "deny-p1" end
+    elif $both then "deny-p1"
+    elif $p4 then "deny-p4"
+    else "deny-p5" end
 end' <<<"$input" 2>/dev/null) || verdict=parse
 
 case "$verdict" in
@@ -223,6 +233,8 @@ case "$verdict" in
     deny-p1) deny "$P1 $BYPASS" ;;
     deny-p1p2) deny "$P1 $P2ROUTE $BYPASS" ;;
     deny-p2) deny "$P2 $P2ROUTE $BYPASS" ;;
+    deny-p4) deny "$P4 $BYPASS" ;;
+    deny-p5) deny "$P5 $BYPASS" ;;
     *)
         deny "block-subagent-release-operator: cannot parse the hook input as a JSON object; the call is denied. $BYPASS" ;;
 esac

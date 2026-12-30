@@ -9,18 +9,21 @@
 # tree   prints `path<TAB>count` for every input file whose count is above zero.
 # path   names the file when the content arrives on stdin or under another name.
 #
-# A comment line is a whole-line `#` or `//` comment, a line of a `/* */` block, or a
-# trailing comment after code. Kept, so never counted (docs/internals/code-comments.md):
-#   the first three leading comment lines of a file, before its first code line
-#   a license or copyright line
-#   a lint suppression directive
-#   a comment carrying an http(s) link
-#   a `/** */` doc block
-#   in YAML, a `# vN` tag after a 40-hex `@sha` action pin
+# A comment line is a whole-line `#` or `//` comment, a `/* */` line, or a trailing
+# comment. The keep list is in docs/internals/code-comments.md.
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
 function is_yaml(p) { return p ~ /\.(yml|yaml)$/ }
 function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }
+function lang(p, first) {
+    if (p !~ /(^|\/)[^.\/]+$/) return p
+    if (first !~ /^#!/) return ""
+    if (first ~ /python/) return p ".py"
+    if (first ~ /[\/ ](node|bun)([ \t]|$)/) return p ".mjs"
+    if (first ~ /[\/ ](ba|z|da)?sh([ \t]|$)/) return p ".sh"
+    if (first ~ /awk/) return p ".awk"
+    return p ".other"
+}
 
 function push(c) { stk = stk c }
 function pop() { stk = substr(stk, 1, length(stk) - 1) }
@@ -106,8 +109,18 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
             continue
         }
         if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
-        if (c == sq || c == "\"" || (c == "`" && js)) { q = c; continue }
+        if ((c == sq && kind != "awk") || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
+        if (kind == "css") {
+            if (substr(s, i, 2) == "/*") return i
+            if (tolower(substr(s, i, 4)) == "url(") { j = index(substr(s, i + 4), ")"); if (j && substr(s, i + 4) !~ /^[ \t]*["']/) i += 3 + j }
+            continue
+        }
+        if (kind == "awk") {
+            if (c == "#") return i
+            if (c == "/") { j = regex_end(s, i, n); if (j) i = j }
+            continue
+        }
         if (js) {
             if (c != "/") continue
             if (substr(s, i + 1, 1) == "/" || substr(s, i + 1, 1) == "*") return i
@@ -122,11 +135,12 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
 }
 
 function kept(c,   l) {
+    sub(/^(#+|\/\/+|\/\*+!?|\*+)[ \t]*/, "", c)
     l = tolower(c)
-    if (l ~ /https?:\/\//) return 1
-    if (l ~ /copyright|spdx-license-identifier|licensed under|license:/) return 1
-    if (l ~ /shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|oxlint-(disable|enable)|leak-allow|leak-pattern-allow|gitleaks:allow|old-term-ok|billed-(exempt|opt-in|daemon)|promoted-ok|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover/) return 1 # t13b-ok: marker names in a regex, not a background service
-    if (l ~ /(^|[^a-z0-9-])(swallow|prim|gnu|fail-open|read-sink|git-env|tail-pipe|old-term|env-literal|install-scripts|launch-guard|launch-profile|headless-gemini|t13b|vacuous-path|mktemp-unchecked|cr-best-effort|gh-main|pipefail|jq-alt|non-ascii|octal|kill-after|hf)-ok:/) return 1
+    if (l ~ /^((see|ref|per|from|source):? +)?<?https?:\/\//) return 1
+    if (l ~ /^(copyright|spdx-license-identifier|licensed under|license:)/) return 1
+    if (l ~ /^(shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|stylelint-(disable|enable)|oxlint-(disable|enable)|leak-allow|leak-pattern-allow|gitleaks:allow|old-term-ok|billed-(exempt|opt-in|daemon)|promoted-ok|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover)/) return 1 # t13b-ok: marker names in a regex, not a background service
+    if (l ~ /^(swallow|prim|gnu|fail-open|read-sink|git-env|tail-pipe|old-term|env-literal|install-scripts|launch-guard|launch-profile|headless-gemini|t13b|vacuous-path|mktemp-unchecked|cr-best-effort|gh-main|pipefail|jq-alt|non-ascii|octal|kill-after|hf)-ok:/) return 1
     return 0
 }
 
@@ -153,6 +167,7 @@ function triple_open(s,   i, c, n, d, e) {
 function yaml_open(code, ind,   d) {
     if (code !~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) return
     match(code, /^[ \t]*(-[ \t]+)?/)
+    yrun = (code ~ /^[ \t]*(-[ \t]+)?["']?run["']?[ \t]*:/)
     yblk = (code ~ /^[ \t]*-[ \t]+[|>]/) ? ind : RLENGTH
     ycont = -1
     match(code, /[|>][1-9+-]*[ \t]*$/)
@@ -169,31 +184,36 @@ function yaml_pin(pre, c,   h) {
     return length(h) == 40
 }
 
-function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
+function driver_field(p) {
+    return p ~ /^(\.\/)?scripts\/evidence\/drivers\/.*\.sh$/
+}
+
+function counted(p, t,   s, i, j, js, kind, c, code, e, rest, instr, shell) {
     s = ltrim(t)
     js = is_js(p)
+    kind = js ? "js" : p ~ /\.css$/ ? "css" : ""
     if (lineno == 1 && s ~ /^#!/) return ""
-    if (js) {
+    if (kind != "") {
         if (blk) {
             e = index(t, "*/")
             if (e) { blk = 0; if (ltrim(substr(t, e + 2)) != "") header = 0 }
             c = s
             if (blkdoc) return ""
-        } else if (s ~ /^\/\//) {
+        } else if (js && s ~ /^\/\//) {
             c = s
         } else {
-            i = comment_start(t, "js")
+            i = comment_start(t, kind)
             if (i == 0) { if (s != "") header = 0; return "" }
             c = substr(t, i)
             if (substr(c, 1, 2) == "/*") {
-                blkdoc = (substr(c, 1, 3) == "/**")
+                blkdoc = (js && substr(c, 1, 3) == "/**")
                 e = index(substr(c, 3), "*/")
                 rest = e ? substr(c, e + 4) : ""
                 if (!e) blk = 1
                 else if (ltrim(rest) != "") header = 0
                 if (blkdoc) {
                     if (i > 1 && ltrim(substr(t, 1, i - 1)) != "") header = 0
-                    j = comment_start(rest, "js")
+                    j = comment_start(rest, kind)
                     if (!j) return ""
                     c = substr(rest, j)
                     i = 0
@@ -206,8 +226,13 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             if (s == "") return ""
             ind = length(t) - length(s)
             if (ycont < 0 && ind > yblk) ycont = ind
-            if (ycont >= 0 && ind >= ycont) return ""
-            yblk = -1
+            if (ycont >= 0 && ind >= ycont) {
+                if (!yrun) return ""
+                shell = 1
+            } else {
+                if (stk != "") unbalanced = 1
+                yblk = -1; yrun = 0; heredoc = ""; stk = ""
+            }
         }
         if (heredoc != "") {
             if (s == heredoc || t == heredoc) heredoc = ""
@@ -226,7 +251,8 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             pydoc = triple_open(code)
             if (pydoc != "") { header = 0; return "" }
         }
-        if (is_sh(p)) {
+        if (is_sh(p) || shell) {
+            if (shell && s ~ /^#!/) return ""
             if (!trk) stk = ""
             instr = string_open()
             pending = ""
@@ -243,7 +269,7 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             c = s
         } else {
             if (s != "") header = 0
-            i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
+            i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : (p ~ /\.awk$/) ? "awk" : "sh")
             if (is_yaml(p)) yaml_open(i ? substr(t, 1, i - 1) : t, length(t) - length(s))
             if (i == 0) return ""
             c = substr(t, i)
@@ -251,6 +277,7 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
         }
     }
     if (kept(c)) return ""
+    if (driver_field(p) && s ~ /^# (evidence|verify|mutate|not-shown|size|tools|capture):/) return ""
     if (header && ++lead <= 3) return ""
     return c
 }
@@ -261,13 +288,15 @@ function in_ranges(n,   i) {
     return 0
 }
 
-function run_file(track,   k, c) {
-    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1; ycont = -1
+function run_file(track,   k, c, p) {
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1; ycont = -1; yrun = 0
     trk = track
     nres = 0
+    p = lang(cur, buf[1])
+    if (p == "") return
     for (k = 1; k <= nbuf; k++) {
         lineno = k
-        c = counted(cur, buf[k])
+        c = counted(p, buf[k])
         if (c == "") continue
         nres++
         resn[nres] = k; rest_[nres] = c
@@ -276,8 +305,9 @@ function run_file(track,   k, c) {
 
 function finish_file(   k) {
     if (cur == "") return
+    unbalanced = 0
     run_file(1)
-    if (stk != "") run_file(0)
+    if (stk != "" || unbalanced) run_file(0)
     cnt = nres
     if (mode == "tree" && cnt > 0) printf "%s\t%d\n", cur, cnt
     if (mode == "list")

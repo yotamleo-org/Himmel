@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: internal Himmel PRs get no App trigger, and a local adapter parses CLI findings but refuses a private corpus
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:399
+# mutate: scripts/cr/coderabbit-local.mjs::if (verdict !== 'allow') return result('unavailable', 'egress-refused', { corpus });
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a real App comment on a GitHub PR
 
@@ -56,7 +56,6 @@ repo() {
     local dir=$1
     git init -q -b main "$dir" || return 1
     git -C "$dir" config user.name t && git -C "$dir" config user.email t@localhost || return 1
-    git -C "$dir" config core.hooksPath /dev/null || return 1
     git -C "$dir" add -A && git -C "$dir" commit -qm base --allow-empty || return 1
     git -C "$dir" checkout -qb feat || return 1
     echo change > "$dir/a.txt"

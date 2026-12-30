@@ -50,6 +50,18 @@ check 'former ask reports a new READY' 'N1 READY 3' "$(events transition)"
 
 for marker in MERGED WRAPPED; do
     printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
+    fleet ',"t3_kind":"ask"'
+    out="$(events "transition-$marker")"
+    check "ask ending in $marker suppresses cleanup before transition" '' "$out"
+    fleet ',"t3_kind":"task"'
+    out="$(events "transition-$marker")"
+    check "former ask does not report its old $marker cleanup marker" '' "$out"
+    printf '%s\n' "- $marker #2" >> "$tmp/doc.md"
+    check "former ask reports a new $marker cleanup marker" "N1 $marker 3" "$(events "transition-$marker")"
+done
+
+for marker in MERGED WRAPPED; do
+    printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
     printf 'OTHER MERGED 999\n' > "$tmp/ask-to-task-$marker.wait.r0"
     ino_before="$(stat -c %i "$tmp/ask-to-task-$marker.wait.r0" 2>/dev/null || stat -f %i "$tmp/ask-to-task-$marker.wait.r0")"
     fleet ',"t3_kind":"ask"'

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the model replay step of the prepublish check fails a change that breaks a modelled script on real code, also when no model checker is there, passes a harmless edit of it, says "not a pass" when the model cannot run, and starts no Java for a change that no model covers
+# evidence: five models of the registry are matched to the code they stand for, so the audit no longer calls them stale; the audit and the health check still report a model whose code moved, and the replay step of the prepublish check still fails a broken modelled script, passes a harmless edit and starts no Java for a change that no model covers
 # verify: feature
-# mutate: scripts/cr/pr-check-prepublish.sh::            CONFIRMED) fail model-replay
-# not-shown: the rest of the prepublish check, a real TLC run (https://github.com/tlaplus/tlaplus; a stand-in java answers here), and macOS
+# mutate: scripts/qa/model-registry.json::"path": "scripts/state/observe.sh",
+# not-shown: that the five models hold (a real TLC run, https://github.com/tlaplus/tlaplus; a stand-in java answers here), the other models, the rest of the prepublish check and of the health check, and macOS
 set -u
 
 ROOT="${EVIDENCE_REPO:-$PWD}"
@@ -12,12 +12,12 @@ command -v node >/dev/null 2>&1 || setup "no node"
 command -v jq >/dev/null 2>&1 || setup "no jq"
 work="$(mktemp -d "${TMPDIR:?}/ev-13215.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
-for f in ns_note ns_traps replay_run model_replay; do sed -n "/^$f() {\$/,/^}\$/p" "$ROOT/scripts/cr/pr-check-prepublish.sh"; done > "$work/step.sh"
+for f in ns_note ns_traps replay_run model_replay replay_report; do sed -n "/^$f() {\$/,/^}\$/p" "$ROOT/scripts/cr/pr-check-prepublish.sh"; done > "$work/step.sh"
 sed -n '/^note() /p' "$ROOT/scripts/cr/pr-check-prepublish.sh" >> "$work/step.sh"
 grep -q '^model_replay() {$' "$work/step.sh" || no "the prepublish check has no model replay step"
 
 cat > "$work/world.mjs" <<'JS'
-import { chmodSync, cpSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const [root, dir] = process.argv.slice(2);
 const { put, repoWith, station } = await import(join(root, 'scripts/qa/qa-fixtures.mjs'));
@@ -29,6 +29,11 @@ const s = station(dir, { blob: blobOf(repo, shas[2], 'thing.sh') });
 for (const d of ['scripts/qa', 'scripts/lib', 'scripts/state']) cpSync(join(root, d), join(dir, 'anchor', d), { recursive: true });
 rmSync(join(dir, 'anchor/scripts/qa/model-registry.json'));
 cpSync(s.registry, join(dir, 'anchor/scripts/qa/model-registry.json'));
+// one model file the audit finds, so that the health check sees a state folder that keeps models
+put(dir, 'bucket/specs/Old.tla', '---- MODULE Old ----\n====\n');
+const listed = JSON.parse(readFileSync(join(dir, 'anchor/scripts/qa/model-registry.json'), 'utf8'));
+listed.not_registered.push({ spec: 'specs/Old.tla', reason: 'an old copy' });
+writeFileSync(join(dir, 'anchor/scripts/qa/model-registry.json'), JSON.stringify(listed));
 put(dir, 'bin/java-seen', `#!/bin/sh\necho java >> '${dir}/java.log'\nexec '${dir}/bin/java' "$@"\n`);
 chmodSync(join(dir, 'bin/java-seen'), 0o755);
 put(dir, 'shas', `${shas.join('\n')}\n`);
@@ -57,8 +62,8 @@ step() (
     # shellcheck disable=SC1091
     . "$work/step.sh"
     model_replay
-)
-show() { printf '%s: %s\n' "$1" "${out%% -> *}"; }
+) 2>> "$work/step.err"
+show() { printf '%s: %s\n' "$1" "${out%% *}"; }
 : > "$work/java.log"
 out=$(step "$base" "$docs" 1); show "a change no model covers"
 [ "$out" = 'SKIP model-replay no-registered-model' ] || no "an uncovered change was not skipped"
@@ -75,4 +80,43 @@ out=$(step "$docs" "$same" 4); out=${out%%; run *}; show "no model checker, harm
 case "$out" in 'NOTE model-replay: not a pass, not a product failure: INCONCLUSIVE thing: '*) ;; *) no "a missing model checker was not reported as open" ;; esac
 out=$(step "$same" "$broken" 5); show "no model checker, broken script"
 case "$out" in 'FAIL model-replay: thing: '*) ;; *) no "a broken script passed because the model checker is missing" ;; esac
+mkdir "$work/repo/scripts" || setup "no folder for the scripts"
+cp -R "$work/anchor/scripts/." "$work/repo/scripts/" || setup "no copy of the scripts"
+seen=$(node "$work/repo/scripts/qa/qa-model-replay.mjs" audit 2>> "$work/step.err")
+printf '%s\n' "$seen" | grep -qx 'stale thing: thing.sh' || no "the audit does not name the model whose code moved"
+echo "a model whose code moved: the audit names it"
+said=$(
+    # shellcheck disable=SC2034 # the row under test reads it
+    REPO_ROOT=$work/repo
+    # shellcheck disable=SC2329 # the row under test calls this
+    emit() { printf '%s|%s' "$1" "$3"; }
+    lib=$work/repo/scripts/lib
+    # shellcheck disable=SC1091
+    . "$lib/doctor-statechart-checks.sh" && statechart_check_models
+) 2>> "$work/step.err"
+case "$said" in 'INFO|TLA+ models: 1 stale '*) ;; *) no "the health check does not count the model" ;; esac
+echo "the health check counts it: INFO"
+
+five='state-db-ingest api-credit-ledger queue-lock-release ci-lease succession-relay'
+mkdir -p "$work/tree" "$work/empty" || setup "no folder for the sources"
+qa=$ROOT/scripts/qa
+# shellcheck disable=SC2086 # the ids are one word each
+jq -r '.models[] | select(.id as $id | $ARGS.positional | index($id)) | .synced.blobs[].path | strings' \
+    "$qa/model-registry.json" --args $five > "$work/sources" || setup "the registry cannot be read"
+while read -r path; do
+    [ -f "$ROOT/$path" ] || continue
+    mkdir -p "$work/tree/$(dirname "$path")" || setup "no folder for a source"
+    cp "$ROOT/$path" "$work/tree/$path" || setup "a source was not copied"
+done < "$work/sources"
+git -C "$work/tree" init -q || setup "no repository for the sources"
+git -C "$work/tree" add -A -f || setup "the sources were not added"
+git -C "$work/tree" -c user.name=ev -c user.email=ev -c core.hooksPath=/dev/null commit -qm sources \
+    || setup "the sources were not committed"
+seen=$(node "$qa/qa-model-replay.mjs" audit --repo "$work/tree" --bucket "$work/empty" 2>> "$work/step.err")
+grep -q '^qa-model-replay: ' <<< "$seen" || setup "the audit of the real registry did not run"
+for id in $five; do
+    jq -e --arg id "$id" 'any(.models[]; .id == $id)' "$qa/model-registry.json" >/dev/null || no "$id has no row"
+    ! grep -q "^stale $id: " <<< "$seen" || no "$id is not matched to its code"
+    echo "$id: matched to its code"
+done
 echo "EVIDENCE-CLAIM holds"

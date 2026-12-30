@@ -284,6 +284,45 @@ check "11 b a number, and further down an inner commit: listed" "$(row feat/demo
 check "11 b a revert that was reverted on the PR page: not listed" "$(row feat/demo-101-r35)" ""
 check "11 b a commit that only speaks of a revert takes nothing back" "$(row feat/demo-101-r36)$(row feat/demo-101-r37)" ""
 
+mk "$tmp/w2"
+s remote add origin https://github.com/acme/app.git
+sb feat/demo-101-m50; s merge -q --no-ff -m 'Merge pull request #50' feat/demo-101-m50
+sb feat/demo-101-ff51; s merge -q --ff-only feat/demo-101-ff51; ff51="$(sha main)"
+sb feat/demo-101-keep52; s merge -q --squash feat/demo-101-keep52 >/dev/null; s commit -qm 'keep52 (#52)'; keep52="$(sha main)"
+echo later >> "$S/demo-101-keep52.txt"; s commit -qam 'edit keep52'
+sb feat/demo-101-conv53; s merge -q --squash feat/demo-101-conv53 >/dev/null; s commit -qm 'conv53 (#53)'; conv53="$(sha main)"
+sb feat/demo-101-moved59; s merge -q --squash feat/demo-101-moved59 >/dev/null; s commit -qm 'moved59 (#59)'; moved59="$(sha main)"
+sb feat/demo-101-lower63; s merge -q --squash feat/demo-101-lower63 >/dev/null; s commit -qm 'lower63 (#63)'; lower63="$(sha main)"
+inpr "$(sha feat/demo-101-ff51) merged 51 $ff51 main
+$(sha feat/demo-101-keep52) merged 52 $keep52 main
+$(sha feat/demo-101-conv53) merged 53 $conv53 main
+$(sha feat/demo-101-moved59) merged 59 $moved59 main
+$(sha feat/demo-101-lower63) merged 63 $lower63 main"
+taken demo-101-moved59.txt 'chore: undo moved (#60)' 'Reverts oldacme/app#59'
+taken demo-101-lower63.txt 'chore: undo lower (#64)' 'Reverts #63'
+s commit -q --allow-empty -m 'chore: prose (#65)' -m 'reverts #64 only in part'
+taken demo-101-m50.txt 'chore: undo merge (#54)' 'Reverts #50'
+taken demo-101-ff51.txt 'chore: undo ff (#55)' 'Reverts #51'
+s commit -q --allow-empty -m 'chore: upstream note (#56)' -m 'Reverts other/lib#52'
+taken demo-101-conv53.txt 'Revert "conv53 (#53)" (#57)' 'Reverts acme/app#53'
+printf 'reapplied\n' > "$S/demo-101-conv53.txt"; s add demo-101-conv53.txt
+s commit -qm 'revert(app): take back #57 (#58)' -m 'Reverts acme/app#57'
+sb feat/demo-101-m66; s merge -q --no-ff -m 'Merge pull request #66' feat/demo-101-m66
+sb feat/demo-101-undo67; s merge -q --no-ff -m 'Merge pull request #67' -m 'Reverts #66' feat/demo-101-undo67
+s commit -q --allow-empty -m 'chore: restore (#68)' -m 'Reverts #67'
+sb feat/demo-101-talk71; s merge -q --no-ff -m 'chore: notes on Merge pull request #71' feat/demo-101-talk71
+s commit -q --allow-empty -m 'chore: drop (#72)' -m 'Reverts #71'
+publish; scan
+check "11 c a merge-commit revert that was itself taken back: not listed" "$(row feat/demo-101-m66)" ""
+check "11 c a merge subject that only mentions a merged PR takes no branch with it" "$(row feat/demo-101-talk71)" ""
+check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-m50)" "NO-OWNER no"
+check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ff51)" "NO-OWNER no"
+check "11 c foreign owner/repo#n revert does not list our PR" "$(row feat/demo-101-keep52)" ""
+check "11 c conventional revert with own repo prefix voids earlier revert" "$(row feat/demo-101-conv53)" ""
+check "11 c a revert under the repository's former owner still counts" "$(row feat/demo-101-moved59)" "NO-OWNER no"
+check "11 c prose that starts with a lowercase 'reverts' takes no revert back" "$(row feat/demo-101-lower63)" "NO-OWNER no"
+prs ''; : > "$FAKE_GH/commits"
+
 mk "$tmp/p13"
 sb feat/demo-101-mergerev; s merge -q --no-ff -m 'Merge pull request #61' feat/demo-101-mergerev
 sb feat/demo-101-ffrev; s merge -q --ff-only feat/demo-101-ffrev
@@ -293,9 +332,9 @@ s rm -q demo-101-mergerev.txt demo-101-ffrev.txt
 s commit -qm 'Revert "Merge pull request #61" (#64)' -m 'Reverts #61'
 s commit -q --allow-empty -m 'chore: take back ff (#65)' -m 'Reverts #62'
 publish; scan
-check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-mergerev)" "NO-OWNER no"
-check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ffrev)" "NO-OWNER no"
-check "11 c un-reverted merge commit: not listed" "$(row feat/demo-101-keep)" ""
+check "11 d merge commit reverted by PR number only: listed" "$(row feat/demo-101-mergerev)" "NO-OWNER no"
+check "11 d fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ffrev)" "NO-OWNER no"
+check "11 d un-reverted merge commit: not listed" "$(row feat/demo-101-keep)" ""
 
 mk "$tmp/p13b"
 s remote add origin https://github.com/acme/app.git
@@ -310,12 +349,12 @@ s commit -q --allow-empty -m 'chore: upstream note (#73)' -m 'Reverts other/repo
 s rm -q demo-101-unrev.txt; s commit -qm 'revert: drop unrev (#74)' -m 'Reverts acme/app#72'
 s rm -q demo-101-moved.txt; s commit -qm 'chore: take back moved (#77)' -m 'Reverts old-owner/app#76'
 publish; scan
-check "11 d foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
-check "11 d prefixed Reverts own-repo#n marks the branch reverted" "$(row feat/demo-101-unrev)" "NO-OWNER no"
-check "11 d Reverts old-owner/same-repo#n marks the branch reverted" "$(row feat/demo-101-moved)" "NO-OWNER no"
+check "11 e foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
+check "11 e prefixed Reverts own-repo#n marks the branch reverted" "$(row feat/demo-101-unrev)" "NO-OWNER no"
+check "11 e Reverts old-owner/same-repo#n marks the branch reverted" "$(row feat/demo-101-moved)" "NO-OWNER no"
 printf 'restored\n' > "$S/demo-101-unrev.txt"; s add demo-101-unrev.txt; s commit -qm 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
 publish; scan
-check "11 d prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""
+check "11 e prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""
 inpr ''
 
 mk "$tmp/b"

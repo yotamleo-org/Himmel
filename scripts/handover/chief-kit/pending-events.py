@@ -199,8 +199,7 @@ def candidates(fleet, inbox, last):
             if len(fields) == 3 and fields[1].isdigit():
                 acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
-    handled_lines = handled_path.read_text().splitlines() if handled_path.exists() else []
-    handled = set(handled_lines)
+    handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
     new_handled = []
     observed_path = Path(inbox + '.wait.ready-docs')
     observed = json.loads(observed_path.read_text()) if observed_path.exists() else {}
