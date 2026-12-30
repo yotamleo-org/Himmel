@@ -276,7 +276,7 @@ fi
 fi
 
 over_a_half_record() {
-    local pid rc=0 limit=$(( 600 + $$ % 1000 )) tries=0
+    local pid rc=0 limit=$(( 600 + $$ % 1000 )) tries=0 seen=0
     git -C "$REPO" worktree add -q --detach "$TMPBASE/half" || return 1
     exec 8>"$REPO/.git/himmel-worktree-create.lock"
     flock 8
@@ -286,9 +286,11 @@ over_a_half_record() {
         sleep 0.1
         tries=$(( tries + 1 ))
     done
+    pgrep -f -- "-w $limit 9" >/dev/null || seen=1
     printf '../..\n' >"$REPO/.git/worktrees/half/commondir"
     exec 8>&-
     wait "$pid" || rc=$?
+    [ "$seen" -eq 0 ] || [ "$rc" -ne 0 ] || rc=99
     git -C "$REPO" worktree remove --force "$TMPBASE/half"
     return "$rc"
 }
