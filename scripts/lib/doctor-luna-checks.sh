@@ -19,7 +19,7 @@ _luna_uncommented() {
 }
 
 _luna_pipeline_installed() {
-    local tab rc f tag=''
+    local f tag=''
     case "${1:-}" in pipeline-harvest) tag=Harvest ;; pipeline-synthesize) tag=Synthesize ;; esac
     case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
     if [ -n "${1:-}" ]; then
@@ -27,12 +27,23 @@ _luna_pipeline_installed() {
     else
         for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
     fi
-    tab=$(LC_ALL=C "${PIPELINE_CRONTAB:-crontab}" -l 2>&1); rc=$?
+    _luna_cron_entry "${PIPELINE_CRONTAB:-crontab}" "HIMMEL-Pipeline-$tag"
+}
+
+_luna_cron_entry() {
+    local tab rc
+    tab=$(LC_ALL=C "$1" -l 2>&1); rc=$?
     case "$rc:$tab" in
-        0:*) printf '%s\n' "$tab" | _luna_uncommented "HIMMEL-Pipeline-$tag"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
+        0:*) printf '%s\n' "$tab" | _luna_uncommented "$2"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
         1:*[Nn]o\ crontab*) return 1 ;;
         *) return 2 ;;
     esac
+}
+
+_luna_clip_installed() {
+    case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
+    [ ! -f "${CLIP_RELEVANCE_RUNNER_DIR:-${HOME:-}/.claude/clip-relevance-cadence}/clip-relevance-cadence.sh" ] || return 0
+    _luna_cron_entry "${CLIP_RELEVANCE_CRONTAB:-crontab}" HIMMEL-ClipRelevance
 }
 
 luna_check_heartbeats() {
@@ -83,7 +94,9 @@ luna_check_heartbeats() {
 
 luna_check_clip_relevance() {
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-clip-relevance "jq missing — job status file not read"; return; }
-    local f now rc status err run_ts age fix
+    local f now rc status err run_ts age fix here=0
+    _luna_clip_installed || here=$?
+    [ "$here" != 1 ] || { emit INFO C135-luna-clip-relevance "not switched on here: no runner and no crontab entry for clip-relevance, so there is no real run on record" "bash $REPO_ROOT/scripts/luna/clip-relevance-cadence.sh status"; return; }
     f="$(_luna_jobs_dir)/clip-relevance.json"
     fix="bash $REPO_ROOT/scripts/statusline/usage-cache-producer.sh && bash $REPO_ROOT/scripts/lib/usage-preflight.sh   # refresh the usage bank cache, expect PROCEED; then run ~/.claude/clip-relevance-cadence/clip-relevance-cadence.sh"
     if [ ! -f "$f" ]; then
