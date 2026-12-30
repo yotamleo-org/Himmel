@@ -444,7 +444,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
     write note.txt changed
@@ -703,7 +704,7 @@ case_cold_guest() {
     check "cold-guest: raw row of the suite that skips" grep -qx "ran 0 $T/test-skip.sh" "$OUT/manifest"
     check "cold-guest: the skip list names it" test "$(cat "$OUT/fail-logs/skip-passes.txt")" = "$T/test-skip.sh"
     check "cold-guest: verdicts" rows "tree=pass	0" "ok=pass	0"
-    check "cold-guest: four pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 4
+    check "cold-guest: seven pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 7
     check "cold-guest: audit" audit_is '[.start, .outcome, (.passed | length), .none[0], .head] | join(" ")' \
         "new finished 2 $T/test-skip.sh $(git -C "$WT" rev-parse HEAD)"
 }
@@ -748,7 +749,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 5"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
 }
 case_guest_locks_apart() {
     local held="$CASE/held" holder control
@@ -2416,7 +2417,7 @@ case_boat_run() {
 machine_tool_case() {
     local label=$1 var=$2 value=$3 said=$4
     sed "s/^$var=.*/$var=\"$value\"/" "$CASE/pins.kept" >"$ANCHOR/scripts/machine-setup/installer-pins.sh" || exit 1
-    publish "$CASE_NAME-$label"
+    publish "$CASE_NAME-${label// /-}"
     ask google
     check "machine-tools: $label: no result" test "$rc" = 75 -a -z "$(ls -A "$OUT")"
     check "machine-tools: $label: the reason is named" grep -qF -- "$said" "$CASE/err"
