@@ -36,7 +36,8 @@ run() {
     mkdir -p "$d/u/.claude" "$d/project" || fail "cannot build fixtures"
     git init -q "$d/project" || fail "cannot make the target project"
     state "$d" > "$w/$label.before" || fail "$label: the files cannot be listed"
-    (cd "$d/project" && env HOME="$d/u" CLAUDE_CONFIG_DIR="$d/u/.claude" HIMMELCTL_CACHE_DIR="$d/u/.claude/himmel" \
+    (cd "$d/project" && env -u HIMMEL_REPO -u HANDOVER_DIR -u HIMMELCTL_REPO_ROOT -u CLAUDE_USER_SETTINGS -u HIMMEL_CONFIG_DIR \
+        HIMMEL_USER_SCOPE_INSTALL=1 HOME="$d/u" CLAUDE_CONFIG_DIR="$d/u/.claude" HIMMELCTL_CACHE_DIR="$d/u/.claude/himmel" \
         HIMMEL_PROVENANCE_DIR="$d/u/prov" HIMMEL_LUNA_CONFIG_PATH="$d/u/config.json" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 \
         GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$d/u/.gitconfig" STAND_IN_VERSION="$version" \
         node "$src/scripts/himmelctl/bin.js" install --scope "$scope" > "$w/$label.out" 2>&1 </dev/null)
@@ -44,8 +45,8 @@ run() {
     state "$d" > "$w/$label.after" || fail "$label: the files cannot be listed"
     cmp -s "$w/$label.before" "$w/$label.after" && changed=no
     echo "$label: himmelctl install exit $rc, any file changed: $changed"
-    [ "$rc" != 0 ] || why="$label: the install did not stop"
-    [ "$changed" = no ] || why="$label: files changed before the install stopped"
+    [ "$rc" != 0 ] || why="${why:-$label: the install did not stop}"
+    [ "$changed" = no ] || why="${why:-$label: files changed before the install stopped}"
     last="$(tail -n 1 "$w/$label.out")"
     if grep -q "himmelctl install changed nothing.*$says.*run the same install command again" <<<"$last" && ! grep -q 'himmelctl ensure' "$w/$label.out"; then
         echo "$label: the last line says: $(grep -o "$says" <<<"$last"), run the same install command again"

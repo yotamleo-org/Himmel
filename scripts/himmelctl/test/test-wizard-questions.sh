@@ -94,7 +94,7 @@ disclosure_before_prompt=$(printf '%s' "$out" | awk '
 echo "ok: case1 starter profile -> 7 questions + summary profile=starter/devOverlay=false, no fabricated luna/bridge; CR-floor disclosure prints before lanes"
 
 stub1n="$work/case1n"; mkdir -p "$stub1n"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$stub1n/claude"; chmod +x "$stub1n/claude"
+printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$stub1n/claude"; chmod +x "$stub1n/claude"
 c1npath=$(build_path "$stub1n" bash jq python3 npm -- )
 h1n="$work/h1n"; mkdir -p "$h1n"
 set +e

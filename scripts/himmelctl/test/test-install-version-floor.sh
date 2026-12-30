@@ -106,15 +106,22 @@ snapshot > "$work/before" || die "snapshot"
 rc=0; ( cd "$X/proj" && STUB_VERSION=2.1.294 "${noclaude[@]}" node "$wizard" install --from-profile "$X/home/old-profile.json" </dev/null ) > "$work/install.log" 2>&1 || rc=$?
 snapshot > "$work/after" || die "snapshot"
 check "a saved profile with a retired cadence: refused" "rc 0" [ "$rc" -ne 0 ]
+check "a saved profile with a retired cadence: refused by the version check" "$(tail -n 3 "$work/install.log")" \
+  grep -q 'is too old for himmel-ops' "$work/install.log"
 check "a saved profile with a retired cadence: no file changed" "$(diff "$work/before" "$work/after" | head -4 | tr '\n' ' ')" cmp -s "$work/before" "$work/after"
 rc=0; ( cd "$X/proj" && HIMMELCTL_INTERACTIVE=1 STUB_VERSION=2.1.294 "${noclaude[@]}" node "$wizard" install </dev/null ) > "$work/install.log" 2>&1 || rc=$?
 check "with questions: refused" "rc 0" [ "$rc" -ne 0 ]
+check "with questions: refused by the version check" "$(tail -n 3 "$work/install.log")" \
+  grep -q 'is too old for himmel-ops' "$work/install.log"
 check "with questions: refused before the first one" "$(head -n 3 "$work/install.log")" lacks 'preflight OK'
 
 fixture no-claude
 rm -f "$core_bin/claude"
-rc=0; install user "" || rc=$?
+PATH="$(scrub_path "$PATH" codex)"
+rc=0; HIMMEL_USER_SCOPE_INSTALL=0 install project "" || rc=$?
 check "without Claude Code the version check refuses nothing" "rc=$rc $(tail -n 3 "$work/install.log")" lacks 'changed nothing'
+check "without Claude Code the install stops at its own missing-tool message" "rc=$rc $(tail -n 3 "$work/install.log")" \
+  grep -q 'is not on your PATH: install it' "$work/install.log"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-install-version-floor"
