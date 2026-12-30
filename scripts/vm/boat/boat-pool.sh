@@ -1163,13 +1163,49 @@ exit 1
 POLICY
 }
 
-instabox_scan_tree() (
-    mkdir "$SCRATCH/tree" || return 1
-    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false read-tree --reset -u "$head" || return 1
+instabox_scan_key() {
+    local program
+    program=$(command -v gitleaks) && [ -r "$program" ] || return 1
+    (
+        set -o pipefail
+        { printf '%s\n' "${@#"$SCRATCH"}" && git hash-object --no-filters "$SCRATCH/rules.toml" "$program" && gitleaks version; } | git hash-object --stdin
+    )
+}
+
+instabox_scan_tree() {
+    local args=(dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .) scans="$POOL_ROOT/scans"
+    (umask 077 && mkdir -p "$scans") && with_lock "$scans/$head.lock" instabox_scan_once "$scans" "${args[@]}"
+}
+
+instabox_scan_once() (
+    local scans="$1" key mark base="" file from=(-a) want list
+    shift
+    unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+    export GIT_NO_REPLACE_OBJECTS=1
+    key=$(instabox_scan_key "$@") && [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 1
+    mark="$scans/$head-$key"
+    mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
     [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
+    [ ! -f "$mark" ] || return 0
+    for file in "$scans"/*-"$key"; do
+        [ ! -f "$file" ] || [ "$base" -nt "$file" ] || base="$file"
+    done
+    base="${base##*/}" base="${base%-"$key"}"
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] &&
+        git -C "$repo" diff-tree -r --quiet "$base" "$head" -- ':(top,glob)**/.gitleaksignore' ':(top,glob)**/.gitattributes' &&
+        list=$(git -C "$repo" ls-tree -r "$head") && ! grep -q '^160000 ' <<<"$list" &&
+        git -C "$repo" diff-tree -r -z --name-only --no-renames --diff-filter=d "$base" "$head" >"$SCRATCH/differ"; then
+        from=(-z --stdin)
+    else
+        as_committed "$repo" "$SCRATCH/scan.git" ls-files -z >"$SCRATCH/differ" || return 1
+    fi
+    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false checkout-index -f "${from[@]}" <"$SCRATCH/differ" || return 1
+    want=$(tr -cd '\0' <"$SCRATCH/differ" | wc -c)
+    [ "$(find "$SCRATCH/tree" -type f -print0 | tr -cd '\0' | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+    cd "$SCRATCH/tree" && gitleaks "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
+    [ -z "$mark" ] || : >"$mark"
 )
 
 instabox_fenced_change() {

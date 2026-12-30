@@ -3156,7 +3156,7 @@ POLICY
             barred) echo "$ticket" >"$CASE/policy/stay-on-boat" ;;
             missing) rm "$CASE/policy/stay-on-boat" ;;
             guard) echo 98765 >"$CASE/policy/stay-on-boat"; touch "$CASE/policy/deny" ;;
-            scan) rm "$CASE/policy/deny"; touch "$CASE/home/hit" ;;
+            scan) rm "$CASE/policy/deny"; rm -r "$CASE/pool/scans"; touch "$CASE/home/hit" ;;
             internal) rm "$CASE/home/hit"; git -C "$WT" branch INTERNAL-work ;;
         esac
         (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
@@ -3482,7 +3482,7 @@ SH
     git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
     git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
     git config -f "$CASE/home/.gitconfig" filter.swap.clean cat
-    rm -f "$CASE/home/scanned"
+    rm -rf "$CASE/home/scanned" "$CASE/pool/scans"
     run --pool alone -- true
     check "InstaBox, a checkout filter: the run succeeds" rc_is 0
     check "InstaBox, a checkout filter: the scan reads the commit" grep -qx new "$CASE/home/scanned"
@@ -3562,6 +3562,7 @@ SH
     run --pool alone -- true
     check "branch ignore file, no finding: sent" rc_is 0
     check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    rm -r "$CASE/pool/scans"
     echo dir >"$CASE/home/finding"
     run --pool alone -- true
     check "branch ignore file, finding in the tree: refused" rc_is 125
@@ -3578,6 +3579,123 @@ SH
     check "branch ignore file, finding in the history: refused" rc_is 125
     check "branch ignore file, finding in the history: reason" said "payload verification or gitleaks failed"
     rm "$CASE/home/finding"
+    scans_once
+}
+
+scans_once() {
+    local pid name mark tree base commit
+    cat >"$CASE/bin/gitleaks" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+    stdin) cat >/dev/null ;;
+    version) cat "$HOME/scan-version" 2>/dev/null || true ;;
+    git) [ -d "${!#}" ] ;;
+    dir)
+        [ "${!#}" = . ] || exit 0
+        find . -type f | LC_ALL=C sort >"$HOME/listed"
+        echo scan >>"$HOME/scan-count"
+        [ ! -e "$HOME/scan-slow" ] || sleep 3
+        [ ! -e "$HOME/scan-swap" ] || echo '# swapped' >>"$0"
+        [ ! -e "$HOME/scan-error" ] || exit 126
+        ! grep -rq planted-finding . ;;
+esac
+FAKE
+    listed() { rm -f "$CASE/home/listed"; run --pool alone -- true; }
+    commit() { git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm "$1" || exit 1; }
+    only() { [ "$(tr '\n' ' ' <"$CASE/home/listed")" = "$1 " ]; }
+    whole() { [ "$(wc -l <"$CASE/home/listed")" -eq "$(git -C "$WT" ls-files | wc -l)" ]; }
+    rm -rf "$CASE/pool/scans"
+    jq '.machines = 0' "$F/free" >"$F/usage"
+    listed
+    check "scan once: the first commit is scanned whole" whole
+    listed
+    check "scan once: the same commit runs" rc_is 0
+    check "scan once: the same commit is not scanned again" test ! -e "$CASE/home/listed"
+    echo changed >"$WT/a.txt"; commit changed
+    listed
+    check "scan once: changed content is scanned again, and only that" only ./a.txt
+    mv "$WT/a.txt" "$WT/moved.txt"; commit moved
+    listed
+    check "scan once: an old file at a new path is scanned" only ./moved.txt
+    echo planted-finding >"$WT/b.txt"; commit bad
+    listed
+    check "scan once: a finding is refused" said "gitleaks hit"
+    echo more >"$WT/c.txt"; commit "on top of a finding"
+    listed
+    check "scan once: a commit with a finding is no base" only "./b.txt ./c.txt"
+    check "scan once: the finding is refused again" said "gitleaks hit"
+    rm "$WT/b.txt"; commit clean
+    listed
+    check "scan once: clean again runs" rc_is 0
+    echo again >"$WT/c.txt"; commit "scanner error"
+    touch "$CASE/home/scan-error"
+    listed
+    check "scan once: a scan that ends in an error is refused" said "gitleaks hit"
+    rm "$CASE/home/scan-error"
+    listed
+    check "scan once: a commit whose scan ended in an error is scanned again" only ./c.txt
+    echo swap >"$WT/c.txt"; commit swap
+    cp "$CASE/bin/gitleaks" "$CASE/gitleaks.kept"
+    touch "$CASE/home/scan-swap"
+    listed
+    check "scan once: a scan during which the program changed is refused" said "gitleaks hit"
+    rm "$CASE/home/scan-swap"
+    cp "$CASE/gitleaks.kept" "$CASE/bin/gitleaks"
+    listed
+    check "scan once: a scan during which the program changed is no base" only ./c.txt
+    echo 2 >"$CASE/home/scan-version"
+    listed
+    check "scan once: another version of the scan program scans whole" whole
+    echo '# another program' >>"$CASE/bin/gitleaks"
+    listed
+    check "scan once: another scan program scans whole" whole
+    echo '# another rule' >>"$WT/.gitleaks.toml"; commit rules
+    listed
+    check "scan once: rules that are not on main yet are only content" only ./.gitleaks.toml
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >"$CASE/public.main"
+    grep -v "$(printf '\tHEAD')\$" "$CASE/public" >>"$CASE/public.main"
+    mv "$CASE/public.main" "$CASE/public"
+    listed
+    check "scan once: changed rules scan whole" whole
+    for name in .gitleaksignore .gitattributes; do
+        echo '# changed' >>"$WT/$name"; commit "$name"
+        listed
+        check "scan once: a changed $name scans whole" whole
+    done
+    echo lost >"$WT/a.txt"; commit lost
+    for mark in "$CASE/pool/scans"/*; do case "$mark" in *.lock) ;; *) touch "${mark%/*}/$(printf '%040d' 1)-${mark##*-}" ;; esac; done
+    listed
+    check "scan once: a base this repository does not have scans whole" whole
+    echo both >"$WT/a.txt"; commit both
+    : >"$CASE/home/scan-count"
+    touch "$CASE/home/scan-slow"
+    (LOG=held- run --pool alone -- true; exit "$rc") &
+    pid=$!
+    run --pool other -- true
+    check "scan once: the second start of a commit runs" rc_is 0
+    wait "$pid"; rc=$?
+    check "scan once: the first start of a commit runs" rc_is 0
+    check "scan once: two starts of one commit scan once" test "$(grep -c scan "$CASE/home/scan-count")" = 1
+    rm "$CASE/home/scan-slow"
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    base=$(git -C "$WT" rev-parse HEAD~1)
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    for name in first second; do
+        (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "scan once: the $name upload of a commit that was scanned runs" rc_is 0
+    done
+    mkdir "$WT/sub"
+    git -C "$WT" update-index --add --cacheinfo "160000,$base,sub" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm submodule || exit 1
+    listed
+    check "scan once: a commit that adds a submodule to a scanned one runs" rc_is 0
+    listed
+    check "scan once: a commit with a name that was not read gets no mark" test -e "$CASE/home/listed"
 }
 
 if [ -z "$groups" ]; then
