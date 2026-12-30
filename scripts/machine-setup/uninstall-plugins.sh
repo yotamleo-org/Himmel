@@ -510,7 +510,8 @@ EOF_TRANSIENT
         echo "  keep: marketplace $M — $REMAINING plugin(s) not managed by himmel are still installed from it; leaving the registration in place"
         while IFS=$'\t' read -r _lm _lscope; do
           [[ "$_lm" == "$M" && -n "$_lscope" ]] || continue
-          printf '    after removing its plugins: claude plugin marketplace remove %q --scope %q\n' "$M" "$_lscope"
+          _where=""; [[ "$_lscope" == user ]] || _where=", in the project that added it"
+          printf '    after removing its plugins%s: claude plugin marketplace remove %q --scope %q\n' "$_where" "$M" "$_lscope"
         done <<< "$LEDGER_MKT_SCOPES"
         continue
       fi
