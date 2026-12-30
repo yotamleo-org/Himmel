@@ -2,7 +2,7 @@
 
 A persistent GCP VM that runs Himmel proofing next to the station, so the 30-day
 GCP credits buy extra parallel build and proofing capacity. It is not a CI
-runner (those are `scripts/ci/gcp-runners.sh`): it keeps running until its
+runner: it keeps running until its
 idle or maximum-lifetime guard stops it, and an interactive SSH disconnect or
 Ctrl-C never touches it.
 

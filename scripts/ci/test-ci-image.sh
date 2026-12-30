@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-image.sh -- the prebuilt CI image carries every
-# tool ci.yml and gcp-runner-startup.sh install today, at the SAME pins, and its
+# tool ci.yml installs today, at the SAME pins, and its
 # build workflow pushes to GHCR only when the Dockerfile changes.
 #
-# The expected package list and pins are read live from ci.yml, .bun-version and
-# gcp-runner-startup.sh (the real environment), never retyped here, so a bump in
+# The expected package list and pins are read live from ci.yml and .bun-version
+# (the real environment), never retyped here, so a bump in
 # one place that skips the Dockerfile fails this suite. Pure text assertions; no
 # docker, no network.
 #
@@ -14,7 +14,6 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI_YML="${CI_YML:-$ROOT/.github/workflows/ci.yml}"
-STARTUP="${STARTUP:-$ROOT/scripts/ci/gcp-runner-startup.sh}"
 DOCKERFILE="${DOCKERFILE:-$ROOT/.github/ci-image/Dockerfile}"
 WORKFLOW="${WORKFLOW:-$ROOT/.github/workflows/ci-image.yml}"
 fails=0
@@ -45,13 +44,6 @@ ci_pkgs="$(apt_install_pkgs < "$CI_YML")"
 for p in $ci_pkgs; do
   if has "$p" "$apt_text"; then ok "Dockerfile installs ci.yml apt package $p"
   else bad "Dockerfile lacks ci.yml apt package $p"; fi
-done
-
-gcp_pkgs="$(grep -E '^apt-get install ' "$STARTUP" | sed -E 's/^apt-get install -y -qq //; s/ \|\|.*//' | tr ' ' '\n' | grep -vxE 'iptables|nodejs|npm' | sort -u)"
-[ -n "$gcp_pkgs" ] || bad "no apt-get install list found in gcp-runner-startup.sh (parse failure)"
-for p in $gcp_pkgs; do
-  if has "$p" "$apt_text"; then ok "Dockerfile installs gcp-runner apt package $p"
-  else bad "Dockerfile lacks gcp-runner apt package $p"; fi
 done
 
 ff_pin="$(grep -oE "ffmpeg=[^' ]+" "$CI_YML")"
@@ -165,7 +157,7 @@ else
   else ok "workflow does not trigger on pull_request"; fi
 fi
 
-for p in bison gcc libc6-dev cron zsh python-is-python3 python3-yaml; do
+for p in git jq curl unzip shellcheck python3-pip fish bison gcc libc6-dev cron zsh python-is-python3 python3-yaml; do
   if has "$p" "$apt_text"; then ok "Dockerfile installs suite tool package $p"
   else bad "Dockerfile lacks suite tool package $p"; fi
 done

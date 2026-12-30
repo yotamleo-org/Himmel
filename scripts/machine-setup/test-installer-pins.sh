@@ -85,7 +85,7 @@ PINS
   check "bun sha table covers .bun-version" test -n "$(bun_sha256 "$(tr -d '[:space:]' < "$repo_root/.bun-version")" 2>/dev/null)"
   bv=$(tr -d '[:space:]' < "$repo_root/.bun-version")
   bs=$(bun_sha256 "$bv" 2>/dev/null)
-  for f in .github/ci-image/Dockerfile scripts/ci/gcp-runner-startup.sh scripts/vm/ci-runner/check25-tools.sh scripts/station-ops/gcp-worker.sh; do
+  for f in .github/ci-image/Dockerfile scripts/vm/ci-runner/check25-tools.sh scripts/station-ops/gcp-worker.sh; do
     check "$f pins .bun-version" grep -Fqx -e "BUN_VERSION=$bv" -e "ARG BUN_VERSION=$bv" "$repo_root/$f"
     check "$f pins that version's sha256" grep -Fqx -e "BUN_SHA256=$bs" -e "ARG BUN_SHA256=$bs" "$repo_root/$f"
   done

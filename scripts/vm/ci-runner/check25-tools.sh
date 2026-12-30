@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check25-tools.sh -- install what Check 25 verify mode needs on a Linux CI runner image, as root.
-# Shared by guest-provision.sh, gcp-image.sh and gcp-runner-startup.sh. Flags: --dry-run prints every command and runs none; --verify exits 1 unless every tool and the runner's linger are present.
+# Used by guest-provision.sh. Flags: --dry-run prints every command and runs none; --verify exits 1 unless every tool and the runner's linger are present.
 set -uo pipefail
 
 NODE_VERSION=26.15.1

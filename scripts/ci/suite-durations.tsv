@@ -220,7 +220,6 @@ scripts/ci/test-check-run-timelines.sh	123
 scripts/ci/test-check-taught-search-forms.sh	3
 scripts/ci/test-check-vacuous-path-assert.sh	1
 scripts/ci/test-ci-container-jobs.sh	2
-scripts/ci/test-ci-gcp-routing.sh	1
 scripts/ci/test-ci-image.sh	0
 scripts/ci/test-ci-job-timeouts.sh	0
 scripts/ci/test-ci-lint-tree-gates.sh	37
@@ -234,10 +233,6 @@ scripts/ci/test-corpus-sandbox.sh	6
 scripts/ci/test-cr-first-measure.sh	0
 scripts/ci/test-escape-report.sh	5
 scripts/ci/test-fork-drift-issue.sh	1
-scripts/ci/test-gcp-image.sh	3
-scripts/ci/test-gcp-net.sh	1
-scripts/ci/test-gcp-runner-autoscale.sh	0
-scripts/ci/test-gcp-runners.sh	8
 scripts/ci/test-home-canary.sh	34
 scripts/ci/test-impacted-selection.sh	27
 scripts/ci/test-jira-cli-smoke.sh	0
@@ -1312,7 +1307,6 @@ scripts/eval/test-handover-cost.sh	2
 scripts/graphify/test-quality-sample.sh	0
 scripts/graphify/test-semantic-seeds.sh	3
 scripts/guardrails/test-himmel-adapters.sh	0
-scripts/guardrails/test-settings-dispatch-allow.sh	0
 scripts/handover/chief-kit/test-cancel-runs.sh	22
 scripts/handover/chief-kit/test-cr-disposition.sh	214
 scripts/handover/chief-kit/test-denied-launch-alert.sh	2

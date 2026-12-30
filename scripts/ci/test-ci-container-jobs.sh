@@ -36,7 +36,7 @@ JOBS="ci-quick lint lanes-and-trust-suites hook-lib-suites observability-and-him
 PRIVILEGED="ci-quick shell-unit-shard"
 SELF_HOSTED="shell-unit-shard"
 FORK="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'"
-ROUTES=" || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on'"
+ROUTES=" || vars.HIMMEL_VM_RUNNER == 'on'"
 REF_RE='^ghcr\.io/yotamleo-org/himmel-ci@sha256:[0-9a-f]{64}$'
 
 job_block() { awk -v job="$1" '$0 == "  " job ":" { j = 1; print; next } j && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { exit } j { print }' "$CI_YML" | sed 's/ # env-literal-ok: .*$//'; }
@@ -62,14 +62,14 @@ k6_locale_ok() {
 evaluate() {
   python3 -I - "$@" <<'PY'
 import re, sys
-expr, event, head, actor, ci_image, vm, gcp = sys.argv[1:8]
+expr, event, head, actor, ci_image, vm = sys.argv[1:7]
 class C(dict):
     def __getattr__(self, k): return self.get(k, "")
 def wrap(d): return C({k: wrap(v) if isinstance(v, dict) else v for k, v in d.items()})
 ctx = wrap({
     "github": {"event_name": event, "repository": "yotamleo-org/Himmel", "actor": actor,
                "event": {"pull_request": {"head": {"repo": {"full_name": head}}}}},
-    "vars": {"CI_IMAGE": ci_image, "HIMMEL_VM_RUNNER": vm, "CI_GCP": gcp},
+    "vars": {"CI_IMAGE": ci_image, "HIMMEL_VM_RUNNER": vm},
 })
 body = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", expr).group(1)
 body = body.replace("&&", " and ").replace("||", " or ")
@@ -132,24 +132,23 @@ for j in $JOBS; do
   refs="$refs$ref"$'\n'
   [ -n "$img" ] || continue
   chk() {
-    local got; got="$(evaluate "$img" "$3" "$4" "$5" "$6" "$7" "$8" 2>&1)"
+    local got; got="$(evaluate "$img" "$3" "$4" "$5" "$6" "$7" 2>&1)"
     if [ "$got" = "$2" ]; then ok "K3 $j: $1"; else bad "K3 $j: $1: want '$2' got '$got'"; fi
   }
   O='ghcr.io/yotamleo-org/himmel-ci@sha256:1111111111111111111111111111111111111111111111111111111111111111'
-  chk "push to main gets the image"              "$ref" push              ""                  yotamleo "" "" ""
-  chk "schedule gets the image"                  "$ref" schedule          ""                  yotamleo "" "" ""
-  chk "dispatch gets the image"                  "$ref" workflow_dispatch ""                  yotamleo "" "" ""
-  chk "same-repo PR gets the image"              "$ref" pull_request      yotamleo-org/Himmel yotamleo "" "" ""
-  chk "vars.CI_IMAGE overrides the default"      "$O"   pull_request      yotamleo-org/Himmel yotamleo "$O" "" ""
-  chk "fork PR runs on the host"                 ""     pull_request      someone/Himmel      someone  "" "" ""
-  chk "fork PR ignores vars.CI_IMAGE"            ""     pull_request      someone/Himmel      someone  "$O" "" ""
-  chk "dependabot[bot] PR runs on the host"      ""     pull_request      yotamleo-org/Himmel 'dependabot[bot]' "" "" ""
-  chk "dependabot[bot] push runs on the host"    ""     push              ""                  'dependabot[bot]' "" "" ""
+  chk "push to main gets the image"              "$ref" push              ""                  yotamleo "" ""
+  chk "schedule gets the image"                  "$ref" schedule          ""                  yotamleo "" ""
+  chk "dispatch gets the image"                  "$ref" workflow_dispatch ""                  yotamleo "" ""
+  chk "same-repo PR gets the image"              "$ref" pull_request      yotamleo-org/Himmel yotamleo "" ""
+  chk "vars.CI_IMAGE overrides the default"      "$O"   pull_request      yotamleo-org/Himmel yotamleo "$O" ""
+  chk "fork PR runs on the host"                 ""     pull_request      someone/Himmel      someone  "" ""
+  chk "fork PR ignores vars.CI_IMAGE"            ""     pull_request      someone/Himmel      someone  "$O" ""
+  chk "dependabot[bot] PR runs on the host"      ""     pull_request      yotamleo-org/Himmel 'dependabot[bot]' "" ""
+  chk "dependabot[bot] push runs on the host"    ""     push              ""                  'dependabot[bot]' "" ""
   if in_list "$j" "$SELF_HOSTED"; then
-    chk "HIMMEL_VM_RUNNER on runs on the host"   ""     pull_request      yotamleo-org/Himmel yotamleo "" on ""
-    chk "CI_GCP on runs on the host"             ""     workflow_dispatch ""                  yotamleo "" "" on
+    chk "HIMMEL_VM_RUNNER on runs on the host"   ""     pull_request      yotamleo-org/Himmel yotamleo "" on
   else
-    chk "the self-hosted switches leave it in the image" "$ref" pull_request yotamleo-org/Himmel yotamleo "" on on
+    chk "the self-hosted switch leaves it in the image" "$ref" pull_request yotamleo-org/Himmel yotamleo "" on
   fi
 done
 mut=$'  lint:\n    defaults:\n      run:\n        working-directory: .\n    steps:\n      - run: set -o pipefail\n        shell: bash -e {0}'
@@ -160,7 +159,7 @@ if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:
 
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'
 old="\${{ ($FORK) && '' || (vars.CI_IMAGE || '$D') }}"
-if [ "$(evaluate "$old" pull_request someone/Himmel someone "" "" "")" = "$D" ]; then ok "K4 the old <fork> && '' || <image> form lets a fork through"
+if [ "$(evaluate "$old" pull_request someone/Himmel someone "" "")" = "$D" ]; then ok "K4 the old <fork> && '' || <image> form lets a fork through"
 else bad "K4 the evaluator no longer sees the old form leak a fork"; fi
 
 for j in $JOBS; do

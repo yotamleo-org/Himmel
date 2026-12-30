@@ -461,7 +461,6 @@ scripts/handover/chief-kit/test-chief-wait-pool.sh
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh
 scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
-scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chain-graph.sh  # prim-ok: skip-list reason text, no file is written here
 scripts/handover/chief-kit/test-station-sync.sh
 scripts/handover/chief-kit/test-chief-wait-intake.sh  # prim-ok: skip-list reason text, no path is canonicalised here

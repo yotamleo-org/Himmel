@@ -17,8 +17,8 @@ today, so a job starts from a ready environment that only changes when we change
 - **Drift check:** `scripts/ci/test-ci-image.sh` reads the apt packages, ffmpeg, bun,
   pre-commit, node, gitleaks and shellcheck-py pins live from `ci.yml`, `.bun-version`,
   `.pre-commit-config.yaml`, the hashed `requirements-ci.txt` (the pre-commit pin; it also
-  checks that `ci.yml` and the Dockerfile both install that file with `--require-hashes`)
-  and `gcp-runner-startup.sh`, and fails when the Dockerfile lacks one.
+  checks that `ci.yml` and the Dockerfile both install that file with `--require-hashes`),
+  and fails when the Dockerfile lacks one.
 - **Who can publish:** the job runs only for `refs/heads/main` of `yotamleo-org/Himmel`, so a
   dispatch from another branch builds nothing. That `if:` is the only branch gate: GHCR
   access is granted per repository, so any workflow run of this repo whose `GITHUB_TOKEN`
@@ -80,8 +80,8 @@ image's `runner` user) and `--privileged` where bwrap needs user namespaces (`ci
   ([automatic token authentication](https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token),
   [Dependabot on Actions](https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions)),
   so they are not counted on to pull a private package; they run the host path instead of
-  a red job. `shell-unit-shard` also falls back on its self-hosted routes
-  (`vars.HIMMEL_VM_RUNNER`, `vars.CI_GCP`), which run on the VM itself.
+  a red job. `shell-unit-shard` also falls back on its self-hosted route
+  (`vars.HIMMEL_VM_RUNNER`), which runs on the VM itself.
 - **Override:** `vars.CI_IMAGE` replaces the default ref for owner runs (never for a fork).
   Only a repo admin can set it, and it may name a tag: an accepted risk, since the same
   admin can edit the workflow.
@@ -89,15 +89,6 @@ image's `runner` user) and `--privileged` where bwrap needs user namespaces (`ci
   refuses a tag-pinned `container:` or `services:` image, and
   `scripts/ci/test-ci-container-jobs.sh` checks the shape, evaluates the expression for each
   event, and checks the host-step gating.
-
-## GCP runners
-
-`gcp-runner-startup.sh` could drop its apt line (`at bubblewrap socat ffmpeg git jq curl
-unzip shellcheck python3-pip nodejs npm`, keeping `iptables`), the `pip install pre-commit`
-and the bun download + sha check, if the job ran in the image: the VM then needs only
-docker, the runner tarball and the proxy, and pulls the image through the squid proxy
-(`ghcr.io` is already in the `gcp-net.sh` allowlist). The apt install behind the proxy is
-the slow, flaky part of VM boot today.
 
 ## Measured trial
 
@@ -108,6 +99,5 @@ on pre-commit; `claude-startup` 5 s on bubblewrap/socat.
 
 Not measured: the container side. The station has no docker daemon, so no image pull time
 is recorded here. A multi-hundred-MB pull on a hosted runner is likely the same order as the
-20-35 s it replaces, so on hosted runners the gain is immunity to apt-mirror outages, not
-speed; the speed gain is on the GCP VMs. A containerized job's "Initialize containers" step
+20-35 s it replaces, so the gain is immunity to apt-mirror outages, not speed. A containerized job's "Initialize containers" step
 gives the pull time to compare against the figures above.

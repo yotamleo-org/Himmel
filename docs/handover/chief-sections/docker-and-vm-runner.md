@@ -44,7 +44,7 @@ bash scripts/handover/chief-kit/vm-runner.sh status
   `STUCK` or `DISAGREE`; answer with `status`, then `off` and a note to the operator.
 - With the variable `on`, `ci.yml` runs the `shell-unit-shard` matrix on the VM
   runner for a same-repo `pull_request` whose author and actor are the operator
-  accounts. If neither the VM nor the GCP route applies, the shell unit shard
+  accounts. If that route does not apply, the shell unit shard
   runs on `ubuntu-24.04`, with the required check names unchanged. `scripts/ci/test-ci-vm-routing.sh` pins that
   expression. The routed shard's apt, sudo and pip steps run on GitHub-hosted
   runners only (`runner.environment == 'github-hosted'`); the guest must carry

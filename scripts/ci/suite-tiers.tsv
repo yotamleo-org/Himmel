@@ -119,7 +119,6 @@ scripts/ci/test-check-run-timelines.sh	pr	trust-path
 scripts/ci/test-check-taught-search-forms.sh	pr	trust-path
 scripts/ci/test-check-vacuous-path-assert.sh	pr	trust-path
 scripts/ci/test-ci-container-jobs.sh	pr	trust-path
-scripts/ci/test-ci-gcp-routing.sh	pr	trust-path
 scripts/ci/test-ci-image.sh	pr	trust-path
 scripts/ci/test-ci-job-timeouts.sh	pr	trust-path
 scripts/ci/test-ci-lint-tree-gates.sh	pr	trust-path
@@ -134,11 +133,7 @@ scripts/ci/test-corpus-sandbox.sh	pr	guard
 scripts/ci/test-cr-first-measure.sh	pr	trust-path
 scripts/ci/test-escape-report.sh	pr	trust-path
 scripts/ci/test-fork-drift-issue.sh	pr	static-gate
-scripts/ci/test-gcp-image.sh	pr	trust-path
 scripts/evidence/test-parity.sh	pr	trust-path
-scripts/ci/test-gcp-net.sh	pr	trust-path
-scripts/ci/test-gcp-runner-autoscale.sh	pr	trust-path
-scripts/ci/test-gcp-runners.sh	pr	trust-path
 scripts/ci/test-home-canary.sh	pr	trust-path
 scripts/ci/test-impacted-selection.sh	pr	trust-path
 scripts/ci/test-jira-cli-smoke.sh	pr	trust-path
@@ -386,7 +381,6 @@ scripts/guardrails/test-lesson-write-fence.sh	pr	guard
 scripts/guardrails/test-lib.sh	pr	guard
 scripts/guardrails/test-lint-fail-open.sh	pr	guard
 scripts/guardrails/test-phi-egress-lib.sh	pr	guard
-scripts/guardrails/test-settings-dispatch-allow.sh	pr	guard
 scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window

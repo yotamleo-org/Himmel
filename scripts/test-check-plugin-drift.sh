@@ -1274,9 +1274,7 @@ for lit in 'scripts/machine-setup/installer-pins.sh NVM_TAG gh:nvm-sh/nvm' \
            'scripts/machine-setup/installer-pins.sh NODE_VERSION node:node' \
            'scripts/machine-setup/installer-pins.sh UV_VERSION gh:astral-sh/uv' \
            'scripts/machine-setup/installer-pins.sh RTK_VERSION gh:rtk-ai/rtk' \
-           'scripts/ci/gcp-runner-startup.sh RUNNER_VERSION gh:actions/runner' \
            'scripts/vm/ci-runner/guest-provision.sh RUNNER_VERSION gh:actions/runner' \
-           'scripts/ci/gcp-runner-startup.sh BUN_VERSION gh:oven-sh/bun' \
            'scripts/cloud/setup-env.sh GL_VER gh:gitleaks/gitleaks' \
            'scripts/observability/install-grafana.sh PROM_VER gh:prometheus/prometheus' \
            'scripts/observability/install-grafana.sh GRAF_VER gh:grafana/grafana'; do

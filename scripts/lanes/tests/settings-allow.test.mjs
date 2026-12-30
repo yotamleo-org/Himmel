@@ -168,8 +168,6 @@ const PROJECT_EXACT_LITERALS = [
   'bash scripts/handover/chief-kit/vm-runner.sh on --vms 2',
   'bash scripts/handover/chief-kit/vm-runner.sh off',
   'bash scripts/handover/chief-kit/vm-runner.sh status',
-  'bash scripts/ci/gcp-runners.sh down',
-  'bash scripts/ci/gcp-runners.sh status',
   'bash scripts/handover/chief-kit/restart-telegram-bridge.sh',
 ];
 

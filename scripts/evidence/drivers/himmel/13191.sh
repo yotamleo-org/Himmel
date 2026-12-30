@@ -14,7 +14,7 @@ sum=$(bun_sha256 "$v" 2>/dev/null) || fail "installer pins have no checksum for 
 
 grep -Fqx "ARG BUN_VERSION=$v" .github/ci-image/Dockerfile || fail "CI image pins another bun"
 grep -Fqx "ARG BUN_SHA256=$sum" .github/ci-image/Dockerfile || fail "CI image bun checksum differs"
-for f in scripts/ci/gcp-runner-startup.sh scripts/vm/ci-runner/check25-tools.sh scripts/station-ops/gcp-worker.sh; do
+for f in scripts/vm/ci-runner/check25-tools.sh scripts/station-ops/gcp-worker.sh; do
     grep -Fqx "BUN_VERSION=$v" "$f" || fail "$f pins another bun"
     grep -Fqx "BUN_SHA256=$sum" "$f" || fail "$f bun checksum differs"
     echo "$f: bun $v"
