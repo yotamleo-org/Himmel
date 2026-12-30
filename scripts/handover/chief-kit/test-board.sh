@@ -748,7 +748,6 @@ printf '%s' '{"oauthAccount":{"accountUuid":"uuid-board-opt-out"}}' > "$W/home-w
 # shellcheck disable=SC1091
 wk_me="$(. "$HERE/../../lib/usage-cache-identity.sh" && CLAUDE_ACCOUNT_CONFIG="$W/home-wk/.claude.json" current_account_hash)"
 wk_lift="$W/home-wk/.himmel/state/usage-lift.json"
-# five hours and week shown by the tick | account of the reading | its week | opt-out | does the board hold
 while IFS='|' read -r five wk account used opted held; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h%s/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$five" "$wk" > "$W/bin/tick-stub-wk"
     rm -f "$wk_lift"
