@@ -206,7 +206,7 @@ export const withScanConfig = (root: string): Promise<void> => put(root, ".gitle
 
 export function plantedToken(): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  return ["gh", "p_", ...Array.from(randomBytes(36), (b) => alphabet.charAt(b % alphabet.length))].join("");
+  return `ghp_${Array.from({ length: 36 }, (_, i) => alphabet.charAt((i * 7 + 3) % alphabet.length)).join("")}`;
 }
 
 export function literalRule(corpus: string, provider: string, verdict = "allow+log"): Record<string, string> {

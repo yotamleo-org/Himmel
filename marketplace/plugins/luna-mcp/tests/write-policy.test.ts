@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { Denied, parseRelPath, type PolicyScope } from "../src/paths.js";
 import { checkWritePath, createSecretScan, findCaseVariant, newControlCharacters, ScanUnavailable } from "../src/write-policy.js";
 import { buildFixture, plantedToken, put, REPO_ROOT, scratch, WRITE_ACCEPTED, WRITE_REFUSED, withScanConfig } from "./helpers.js";
@@ -41,7 +42,8 @@ describe("write paths", () => {
     const notes = (await readdir(TEMPLATE, { recursive: true })).filter((p) => p.endsWith(".md"));
     assert.ok(notes.length > 10);
     const script = `${classify}\nlane=$1\nshift\nfor p; do if [[ "$p" =~ $lane ]] || [ "$(classify "$p")" != skip ]; then printf '%s\\n' "$p"; fi; done`;
-    const claimed = execFileSync("bash", ["-c", script, "_", lane, ...notes], { encoding: "utf8" }).split("\n").filter(Boolean);
+    const { BASH_BIN } = (await import(pathToFileURL(join(REPO_ROOT, "scripts/lanes/tests/lib/resolve-bash.mjs")).href)) as { BASH_BIN: string };
+    const claimed = execFileSync(BASH_BIN, ["-c", script, "_", lane, ...notes], { encoding: "utf8" }).split("\n").filter(Boolean);
     assert.ok(claimed.includes("CLAUDE.md") && claimed.some((p) => p.startsWith("_Templates/")), claimed.join(","));
     const root = await scratch(t);
     for (const path of claimed) await put(root, path, "x\n");
