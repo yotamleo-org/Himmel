@@ -2,7 +2,7 @@
 # evidence: With the hold file present and empty, the first video with sound is let through and named in it, every other one is held, and without the file nothing is held.
 # not-shown: the generated runner with 40 clips and the 1200 s budget (the two edited suites show it), and a live night, which needs the merge and a re-armed station
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::    return bool(named) and named != relpath
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::    return bool(names) and names[0] != clip
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -22,17 +22,17 @@ xm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(xm)
 hold = xm._sound_hold_file()
 assert not xm._sound_held("a.md"), "held without the file"
+assert not hold.exists(), "the check created the file"
 hold.parent.mkdir(parents=True)
 hold.write_text("")
 assert not xm._sound_held("a.md"), "the first clip was held"
-xm._note_first_sound("a.md")
 print("   named:", hold.read_text().strip())
 assert not xm._sound_held("a.md"), "the named clip was held"
 assert xm._sound_held("b.md"), "a second clip was let through"
 print("   b.md held")
-xm._note_first_sound("b.md")
 assert hold.read_text().strip() == "a.md", "the name was overwritten"
 hold.unlink()
 assert not xm._sound_held("b.md"), "held after the file was removed"
+assert not hold.exists(), "the removed file came back"
 PY
 echo "EVIDENCE-CLAIM holds"

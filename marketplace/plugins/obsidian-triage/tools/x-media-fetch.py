@@ -1854,23 +1854,26 @@ def parse_args(argv):
 
 def _sound_hold_file() -> Path:
     """A computer that wants videos with sound checked by eye creates this file,
-    empty. The first such clip written is named in it, and every other one stays
-    pending until the file is removed."""
+    empty. The first such clip to be tried is named in it by its full path, and
+    every other one stays pending until the file is removed."""
     return _home() / ".himmel" / "state" / "x-media-sound-hold"
 
 
-def _sound_held(relpath: str) -> bool:
+def _sound_held(clip: str) -> bool:
+    """Claims the empty hold for this clip. Appends, so of two runs at once the
+    first line wins; never creates the file, so a removed hold stays removed."""
     hold = _sound_hold_file()
-    if not hold.is_file():
+    try:
+        if not hold.read_text(encoding="utf-8").strip():
+            fd = os.open(hold, os.O_WRONLY | os.O_APPEND)
+            try:
+                os.write(fd, (clip + "\n").encode("utf-8"))
+            finally:
+                os.close(fd)
+        names = [n for n in hold.read_text(encoding="utf-8").split("\n") if n.strip()]
+    except FileNotFoundError:
         return False
-    named = hold.read_text(encoding="utf-8").strip()
-    return bool(named) and named != relpath
-
-
-def _note_first_sound(relpath: str):
-    hold = _sound_hold_file()
-    if hold.is_file() and not hold.read_text(encoding="utf-8").strip():
-        hold.write_text(relpath + "\n", encoding="utf-8")
+    return bool(names) and names[0] != clip
 
 
 def enrich_batch(args, selected, matched_total, remaining, run):
@@ -1942,8 +1945,8 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             videos = [(i, f) for i, f in enumerate(files, start=1)
                       if f.suffix.lower() in VIDEO_EXTS]
             expected_videos = len(videos)
-            if _sound_held(relpath) and (
-                    subs or any(_has_audio_stream(f) for _, f in videos)):
+            if (subs or any(_has_audio_stream(f) for _, f in videos)) \
+                    and _sound_held(str(p.resolve())):
                 text, has_crlf = read_clip(p)
                 fm, fm_raw, body, present = parse_frontmatter(text)
                 if not write_markers(p, text, fm_raw, body, has_crlf,
@@ -2057,8 +2060,6 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                                    last_error="partial_media:" + descriptor,
                                    enriched=False, extra=extra)
                 if ok:
-                    if transcripts:
-                        _note_first_sound(relpath)
                     print(f"~ {relpath}: partial "
                           f"({len(slide_embeds)}/{expected_images} slides"
                           f"{qual_suffix}, "
@@ -2077,8 +2078,6 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 print(f"v {relpath}: {len(slide_embeds)} slides{qual_suffix} + "
                       f"{len(transcripts)} transcript{src_note}"
                       f"{'' if backend == 'subs' else f' [{backend}]'}")
-                if transcripts:
-                    _note_first_sound(relpath)
                 finish_enrichment(args, p, slug, videos, transcripts)
                 enriched += 1
             else:

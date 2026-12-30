@@ -392,17 +392,16 @@ assert "hold: the first video with sound is written" ok "$a"
 grep -qF "Clippings/clip.md" "$hold" && a=ok || a=no
 assert "hold: the first clip is named in the file" ok "$a"
 VH2="$tmp/vault-hold2"; make_x_vault "$VH2" 6602 "$VIDEO_MEDIA"
-mv "$VH2/Clippings/clip.md" "$VH2/Clippings/second.md"
 run_tool "$VH2" >"$tmp/hold2.out" 2>&1
 grep -qF "1 held (video with sound" "$tmp/hold2.out" && a=ok || a=no
-assert "hold: the next video with sound is held" ok "$a"
-grep -q '^### Transcript$' "$VH2/Clippings/second.md" && a=no || a=ok
+assert "hold: a clip at the same path in another vault is held" ok "$a"
+grep -q '^### Transcript$' "$VH2/Clippings/clip.md" && a=no || a=ok
 assert "hold: the held clip gains no transcript" ok "$a"
-grep -q '^x_media_pending: true' "$VH2/Clippings/second.md" && a=ok || a=no
+grep -q '^x_media_pending: true' "$VH2/Clippings/clip.md" && a=ok || a=no
 assert "hold: the held clip stays pending" ok "$a"
 rm -f "$hold"
 run_tool "$VH2" >"$tmp/hold3.out" 2>&1
-grep -q '^### Transcript$' "$VH2/Clippings/second.md" && a=ok || a=no
+grep -q '^### Transcript$' "$VH2/Clippings/clip.md" && a=ok || a=no
 assert "hold: without the file the held clip is written" ok "$a"
 
 echo "Test 7: download error taxonomy (removed / permanent)"
