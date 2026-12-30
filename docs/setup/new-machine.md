@@ -10,7 +10,7 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites run on macOS twice a week, not on every PR: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
+| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
@@ -25,7 +25,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
 
@@ -735,6 +735,33 @@ Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
+
+### CodeRabbit App gates (optional, per clone)
+
+The gates are off by default. If your repository does not use CodeRabbit and
+tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
+one (a fork, or a removed App), opt out with
+`git config --local himmel.coderabbit false`, or delete the file. If it uses the
+CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
+not an env var, and a value in `~/.gitconfig` is ignored:
+
+```bash
+git config --local himmel.coderabbit true
+```
+
+Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
+`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+
+| State | How you get there | Effect |
+|---|---|---|
+| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
+| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
+| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
+| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+
+`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
+`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
+audit log.
 
 ---
 

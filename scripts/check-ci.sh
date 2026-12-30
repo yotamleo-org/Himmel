@@ -1202,18 +1202,18 @@ EOF
         return 0
     fi
     row=$(gh_read api "repos/$CHECK_CI_CACHE_REPO/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
-        --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
+        --jq '[.workflow_runs[] | select((.path | test("/(ci|pr)[.]yml$")))] | sort_by(.created_at) | last // empty | [.id, .head_sha, .status, (.conclusion // "")] | @tsv' 2>/dev/null) || return 0
     if [ -z "$row" ]; then
-        echo "check-ci: no ci.yml run exists for PR $pr on branch $branch — the pull_request event fired none. Re-trigger it: $fix (closes and reopens the PR)" >&2
+        echo "check-ci: no run of the checks exists for PR $pr on branch $branch — the pull_request event fired none. Re-trigger it: $fix (closes and reopens the PR)" >&2
         return 0
     fi
     IFS=$'\t' read -r rid rhead rstatus rconc <<EOF
 $row
 EOF
     if [ "$rhead" != "$initial_head" ]; then
-        echo "check-ci: the newest ci.yml run (id $rid) is on an older head ${rhead:0:8}, not the pushed head ${initial_head:0:8} — the push fired no run. Re-trigger it: $fix (closes and reopens the PR)" >&2
+        echo "check-ci: the newest run of the checks (id $rid) is on an older head ${rhead:0:8}, not the pushed head ${initial_head:0:8} — the push fired no run. Re-trigger it: $fix (closes and reopens the PR)" >&2
     else
-        echo "check-ci: the newest ci.yml run (id $rid) is on this head but is ${rconc:-$rstatus} and registered no checks. If it was cancelled, re-trigger it: $fix (closes and reopens the PR)" >&2
+        echo "check-ci: the newest run of the checks (id $rid) is on this head but is ${rconc:-$rstatus} and registered no checks. If it was cancelled, re-trigger it: $fix (closes and reopens the PR)" >&2
     fi
 }
 
