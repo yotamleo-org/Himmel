@@ -1,7 +1,7 @@
 // Promise: the page is told the UI bundle or the Jira CLI is stale exactly when HEAD moved past what they were built from.
 // Tests: scripts/config-ui/freshness.ts
 import { test, expect, afterEach } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -65,40 +65,135 @@ test("stamps equal HEAD: current; HEAD moves under scripts/config-ui: only the U
   expect(readFreshness(f.root, f.env).stale).toBe(false);
 });
 
-test("a dirty unrelated tracked file does not make anything stale", () => {
+test("a committed change to the Jira sources makes the Jira CLI stale", () => {
+  const f = fixture(); f.stampFor();
+  writeFileSync(join(f.root, "scripts/jira/src/a.ts"), "2");
+  sh(f.root, "add", "-A"); sh(f.root, "commit", "-q", "-m", "y");
+  expect(readFreshness(f.root, f.env).components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", true]]);
+});
+
+test("an uncommitted edit does not make anything stale", () => {
   const f = fixture(); f.stampFor();
   writeFileSync(join(f.root, "scripts/jira/src/a.ts"), "dirty");
   expect(readFreshness(f.root, f.env).stale).toBe(false);
 });
 
 test("not a git checkout: absent", () => {
-  expect(readFreshness(tmpdir(), { HOME: tmpdir() }).state).toBe("absent");
+  expect(readFreshness(fixture().d, { HOME: tmpdir() }).state).toBe("absent");
+});
+
+const script = (path: string, body: string) => { writeFileSync(path, "#!/usr/bin/env bash\n" + body + "\n"); chmodSync(path, 0o755); };
+const stubBin = (f: ReturnType<typeof fixture>, name: string, body: string) => {
+  const bin = join(f.d, "bin");
+  mkdirSync(bin, { recursive: true });
+  script(join(bin, name), body);
+  return bin + ":" + process.env.PATH;
+};
+
+test("a git query that fails: nothing is called stale or built from HEAD, and a pending marker still counts", () => {
+  const f = fixture(); f.stampFor();
+  const real = Bun.which("git");
+  const env = { ...f.env, PATH: stubBin(f, "git", 'case "$3" in rev-parse|hash-object) exit 1 ;; esac; exec "' + real + '" "$@"') };
+  const r = readFreshness(f.root, env);
+  expect(r.components.map((c) => [c.id, c.stale, c.reason])).toEqual([["config_ui", false, "HEAD could not be read"], ["jira_cli", false, "HEAD could not be read"]]);
+  writeFileSync(join(f.home, ".himmel/state/config-ui-rebuild-pending"), "");
+  expect(readFreshness(f.root, env).components[0].stale).toBe(true);
+});
+
+test("an inherited GIT_DIR does not redirect the reading to another repository", () => {
+  const f = fixture(); f.stampFor();
+  const r = readFreshness(f.root, { ...f.env, GIT_DIR: join(f.d, "elsewhere") });
+  expect(r.components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", false]]);
 });
 
 const TOKEN = "t".repeat(64);
-function boot(f: ReturnType<typeof fixture>) {
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
-    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: f.home, HANDOVER_DIR: join(f.d, "h"), HIMMEL_REPO: f.root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1" } });
-  return { ...s, h: { "X-Himmel-Token": TOKEN } };
+function boot(f: ReturnType<typeof fixture>, extra: { noIdle?: boolean; path?: string } = {}) {
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, ...(extra.noIdle ? { noIdle: true } : {}),
+    env: { PATH: extra.path ?? process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: f.home, HANDOVER_DIR: join(f.d, "h"), HIMMEL_REPO: f.root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1" } });
+  const base = "http://127.0.0.1:" + s.port;
+  const h = { "X-Himmel-Token": TOKEN };
+  const post = (path: string) => fetch(base + path, { method: "POST", headers: { ...h, Origin: base, "Content-Type": "application/json" }, body: "{}" });
+  return { ...s, base, h, post };
 }
+const audit = (f: ReturnType<typeof fixture>) => {
+  const p = join(f.home, ".himmel/state/config-ui/actions.jsonl");
+  return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+};
+async function until(ok: () => boolean | Promise<boolean>) {
+  for (const end = Date.now() + 4000; !(await ok());) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(20);
+  }
+}
+const lockFile = (f: ReturnType<typeof fixture>, name: string) => join(f.home, ".himmel/state/config-ui", name);
+const holdLock = (f: ReturnType<typeof fixture>, name: string) => {
+  mkdirSync(join(f.home, ".himmel/state/config-ui"), { recursive: true });
+  writeFileSync(lockFile(f, name), process.pid + " held");
+};
 
-test("/api/health serves freshness; POST /api/rebuild-stale runs the updater with --rebuild-stale", async () => {
+test("/api/health serves freshness; POST /api/rebuild-stale runs the updater and records start and end", async () => {
   const f = fixture();
   const log = join(f.d, "ran");
-  writeFileSync(join(f.root, "scripts/himmel-update.sh"), `#!/usr/bin/env bash\necho "$*" > ${log}\n`);
+  script(join(f.root, "scripts/himmel-update.sh"), 'echo "$*" > "' + log + '"; exit 3');
   const s = boot(f);
-  const ran = new Promise<void>((resolve) => { const w = watch(f.d, () => { if (existsSync(log) && readFileSync(log, "utf8").endsWith("\n")) { w.close(); resolve(); } }); });
   try {
-    const j = await (await fetch(`http://127.0.0.1:${s.port}/api/health`, { headers: s.h })).json();
+    const j = await (await fetch(s.base + "/api/health", { headers: s.h })).json();
     expect(j.freshness).toMatchObject({ state: "ok", stale: true });
-    expect((await fetch(`http://127.0.0.1:${s.port}/api/rebuild-stale`, { headers: s.h })).status).toBe(405);
-    const url = `http://127.0.0.1:${s.port}/api/rebuild-stale`;
+    const url = s.base + "/api/rebuild-stale";
+    expect((await fetch(url, { headers: s.h })).status).toBe(405);
     expect((await fetch(url, { method: "POST", headers: s.h })).status).toBe(403);
-    const r = await fetch(url, { method: "POST", headers: { ...s.h, Origin: `http://127.0.0.1:${s.port}`, "Content-Type": "application/json" }, body: "{}" });
+    const r = await s.post("/api/rebuild-stale");
     expect(r.status).toBe(202);
-    await ran;
-    expect((await Bun.file(log).text()).trim()).toBe("--rebuild-stale");
+    expect((await r.json()).note).toContain("can put a rebuild off");
+    await until(() => audit(f).length === 2);
+    expect(readFileSync(log, "utf8").trim()).toBe("--rebuild-stale");
+    expect(audit(f).map((a) => [a.action, a.rc, a.outcome])).toEqual([["rebuild-stale", null, undefined], ["rebuild-stale", 3, "error"]]);
   } finally { s.stop(); }
+});
+
+test("in service mode the updater runs in its own systemd scope, so restarting the UI service does not kill it", async () => {
+  const f = fixture();
+  const seen = join(f.d, "scope");
+  const path = stubBin(f, "systemd-run", 'echo "$*" > "' + seen + '"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"');
+  script(join(f.root, "scripts/himmel-update.sh"), "true");
+  const s = boot(f, { noIdle: true, path });
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(202);
+    await until(() => audit(f).length === 2);
+    expect(readFileSync(seen, "utf8")).toStartWith("--user --scope ");
+  } finally { s.stop(); }
+});
+
+test("a rebuild and a UI write refuse each other", async () => {
+  const f = fixture();
+  script(join(f.root, "scripts/himmel-update.sh"), "true");
+  const s = boot(f);
+  try {
+    holdLock(f, "write.lock");
+    expect((await s.post("/api/rebuild-stale")).status).toBe(409);
+    rmSync(lockFile(f, "write.lock"));
+    holdLock(f, "rebuild.lock");
+    const w = await s.post("/api/fleet-cap");
+    expect(w.status).toBe(409);
+    expect((await w.json()).error).toContain("rebuild");
+  } finally { s.stop(); }
+});
+
+test("a process the updater leaves behind does not keep the rebuild lock for good", async () => {
+  const f = fixture();
+  script(join(f.root, "scripts/himmel-update.sh"), "sleep 0.3 &");
+  const s = boot(f);
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(202);
+    await until(() => audit(f).length === 2);
+    await until(async () => (await s.post("/api/rebuild-stale")).status === 202);
+    await until(() => audit(f).length === 4);
+  } finally { s.stop(); }
+});
+
+test("the rebuild button is locked in read-only mode", () => {
+  const js = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+  expect(js.match(/const WRITE_CONTROLS = \[[\s\S]*?\n\]/)![0]).toContain('[data-act="rebuild-stale"]');
 });
 
 test("renderHealth shows the update banner only while a component is stale", async () => {
@@ -108,5 +203,7 @@ test("renderHealth shows the update banner only while a component is stale", asy
   const on = renderHealth(null, { freshness: fr(true) });
   expect(on).toContain('data-act="rebuild-stale"');
   expect(on).toContain("Rebuild needed for Config UI.");
+  expect(on).toContain("bypass daemon");
+  expect(on).toContain("update plugins");
   expect(renderHealth(null, { freshness: fr(false) })).not.toContain("rebuild-stale");
 });
