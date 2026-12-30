@@ -9,7 +9,7 @@ WG="$PWD/scripts/graphify/worker-graph.sh"
 MI="$PWD/scripts/graphify/map-index.py"
 [ -f "$WG" ] || { echo "setup: missing $WG"; exit 2; }
 
-w="$(mktemp -d "${TMPDIR:?}/ev-6212.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: standalone evidence driver
+w="$(mktemp -d "${TMPDIR:-/tmp}/ev-6212.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: standalone evidence driver
 trap 'rm -rf "$w"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export HOME="$w/home" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
@@ -18,7 +18,11 @@ mkdir -p "$HOME/.himmel" "$w/idx" "$w/bin" "$w/wt"
 git init -q "$w/wt" || { echo "setup: git init failed"; exit 2; }
 git -C "$w/wt" commit -q --allow-empty -m seed || { echo "setup: repo commit failed"; exit 2; }
 printf '{"nodes":[],"built_at_commit":"%s"}\n' "$(git -C "$w/wt" rev-parse HEAD)" > "$w/idx/graph.json"
-printf '#!/bin/sh\necho "FROM-GRAPHIFY $*"\n' > "$w/bin/graphify"
+cat > "$w/bin/graphify" <<'SH'
+#!/bin/sh
+echo "$*" >> "${0%/*}/calls"
+echo "FROM-GRAPHIFY $*"
+SH
 chmod +x "$w/bin/graphify"
 
 if [ -f "$MI" ]; then
@@ -39,13 +43,14 @@ db.commit()
 PY
 fi
 
-ask() { (cd "$w/wt" && HIMMEL_CONFIG_DIR="$HOME/.himmel" XDG_DATA_HOME="$w/xdg" WORKER_GRAPH_OUT="$w/idx" PATH="$w/bin:$PATH" bash "$WG" explain "$1" 2>"$w/err"); }
+ask() { (cd "$w/wt" && HIMMEL_CONFIG_DIR="$HOME/.himmel" XDG_DATA_HOME="$w/xdg" WORKER_GRAPH_OUT="$w/idx" PATH="$w/bin:$PATH" bash "$WG" explain "$1" 2>"$w/err-$1"); }
 
 bad=""
 check() { echo "   $1: $3"; [ "$2" = "$3" ] || bad="$bad $1"; }
 
 known="$(ask one.sh)"; rc_known=$?
-other="$(ask not-in-the-map)"
+known_calls="$(cat "$w/bin/calls" 2>/dev/null)"
+other="$(ask not-in-the-map)"; rc_other=$?
 printf '%s\n' "$known" "$other"
 check known-name-rc 0 "$rc_known"
 known_by=graphify
@@ -54,10 +59,16 @@ other_by=other
 [[ "$other" == "FROM-GRAPHIFY "* ]] && other_by=graphify
 check known-name-answered-by index "$known_by"
 check unknown-name-answered-by graphify "$other_by"
+check known-name-graphify-calls "" "$known_calls"
+check unknown-name-rc 0 "$rc_other"
+asked=no
+grep -q '^explain not-in-the-map' "$w/bin/calls" 2>/dev/null && asked=yes
+check unknown-name-asked-of-graphify yes "$asked"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
+cat "$w"/err-*
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
