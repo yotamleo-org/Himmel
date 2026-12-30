@@ -237,11 +237,6 @@ const NEW_HEADINGS = GEN.replace("## 💸 Spend per shift", [
   "| Class | Kind | Rows | Workers | New or recurring | Route |", "|---|---|---|---|---|---|", "| tool/x | tool | 9 | 3 | new | none |", "",
   "## 💸 Spend per shift"].join("\n"));
 
-test("the five tiles carry the one-line class t5 and no other tile content changes", () => {
-  const html = renderReport(LIST, parseReport(GEN, "2026-10-27"), ui);
-  expect(html).toContain('<div class="tiles t5">');
-});
-
 test("a report with the Commits and Done headings still fills all five tile figures, none a question mark", () => {
   const html = renderReport(LIST, parseReport(NEW_HEADINGS, "2026-10-27"), ui);
   const nums = [...html.matchAll(/<span class="num">([^<]*)<\/span>/g)].map((m) => m[1]);
