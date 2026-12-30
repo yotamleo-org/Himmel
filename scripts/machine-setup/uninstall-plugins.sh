@@ -96,6 +96,11 @@ run() {
 persist_scope_map() {
   if [[ -n "$SCOPE_MAP" && -n "$REMOVED_SCOPES" ]]; then
     _scope_records="$REMOVED_SCOPES"
+    if [[ -n "${INDEX_PATH:-}" && "$SCOPE_MAP" -ef "$INDEX_PATH" ]]; then
+      echo "WARN: kept $SCOPE_MAP, it is your search index; these rows were not written:" >&2
+      printf '%s\n' "$_scope_records" >&2
+      return 0
+    fi
     if [[ -f "$SCOPE_MAP" ]]; then
       _prior_scopes=""
       if [[ -r "$SCOPE_MAP" ]] && _prior_scopes="$(cat -- "$SCOPE_MAP" 2>/dev/null)"; then

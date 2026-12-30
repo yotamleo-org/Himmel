@@ -298,6 +298,16 @@ retained_backup15=$([ -n "$RETAINED15" ] && find "$RETAINED15/provenance-backups
 check "RED15 codex-6 (S2a): --purge-state --keep-backups retain-moves ledger+backups, no orphan at the old paths" \
   "$ledger_gone15|$backup_gone15|$retained_ledger15|$retained_backup15" "gone|gone|yes|yes"
 
+new_case red43-retain
+mkdir -p "$(prov_dir)/provenance-backups"
+printf 'the user index\n' > "$(prov_dir)/provenance-backups/index.sqlite"
+( prov_begin --writer adopt.sh -- seed-red43 >/dev/null; prov_end ok >/dev/null )
+_index43="$(prov_dir)/provenance-backups/index.sqlite"
+INDEX_PATH="$_index43" run_uninstall --yes --purge-state --keep-backups --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED43 index in the provenance backups: not moved away" \
+  "$([ -f "$_index43" ] && echo there || echo gone)" "there"
+unset _index43
+
 echo "==== RED16 (R2-codex8): DRY preview never announces removing a unit the ledger pass already kept ===="
 new_case red16
 printf '{"env":{"HIMMEL_REPO":"/opt/red16-operator-value"}}\n' > "$CASE_SETTINGS"

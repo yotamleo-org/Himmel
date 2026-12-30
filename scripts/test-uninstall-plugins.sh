@@ -350,6 +350,12 @@ assert_rc "P8 deduplicates repeated scope record" 1 "$(grep -xcF $'m2\tuser' "$P
 printf 'm1\tproject\nm2\tuser\nb@m2\tuser\n' > "$TMP/p8-expected-scope-map"
 cmp -s "$TMP/p8-expected-scope-map" "$P8_SCOPE_MAP"; p8_map_rc=$?
 assert_rc "P8 keeps prior records before current records" 0 "$p8_map_rc"
+printf 'the user index\n' > "$TMP/p43-index"
+printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
+INDEX_PATH="$TMP/p43-index" run_case --plugins-only --scope-map "$TMP/p43-index"
+assert_rc "RED43 scope map is the search index: the index is untouched" 1 "$(grep -cxF 'the user index' "$TMP/p43-index")"
+assert_rc "RED43 scope map is the search index: nothing is appended" 1 "$(wc -l < "$TMP/p43-index" | tr -d ' ')"
+unset INDEX_PATH
 
 TEMPLATE="$TMP/template.json"
 reset_case
