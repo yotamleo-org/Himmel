@@ -2729,6 +2729,12 @@ c22_verdict() (
     [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
+c22_thread_go() {
+    local hdr
+    ! grep -q '^delta: no-op' "$1" && hdr=$(go_header_lines "$1") && grep -qx "pr: $2" <<< "$hdr" || return 1
+    if grep -q '^bound-from: ' <<< "$hdr"; then grep -q '^route-session: t3:' <<< "$hdr"; return; fi
+    awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: t3:/ { found = 1 } END { exit !found }' "$1"
+}
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 c22_judge() (
     # shellcheck source=/dev/null
@@ -2741,8 +2747,9 @@ c22_judge() (
         rc=0; grep -rqF '**NO-GO** for head `'"$4"'`' "$lane" 2>/dev/null || rc=$?  # swallow-ok: any answer but "none found" keeps the refusal
         [ "$rc" -eq 1 ] || exit 1
     fi
+    go_nogo_pair "$root" "$scope" "$3" "$PWD" "$4" "$2" "" >/dev/null || exit 1
     for q in $(go_pr_qids "$root/$scope/verdicts" "$3" "$4"); do
-        own=$(grep -lF '**GO** for head `'"$4"'`' "$root/$scope/verdicts/$q"/*.md 2>/dev/null | while IFS= read -r f; do grep -q '^delta: no-op' "$f" || echo "$f"; done)  # swallow-ok: no record means no judge
+        own=$(grep -lF '**GO** for head `'"$4"'`' "$root/$scope/verdicts/$q"/*.md 2>/dev/null | while IFS= read -r f; do ! c22_thread_go "$f" "$3" || echo "$f"; done)  # swallow-ok: no record means no judge
         if [ -n "$own" ] && go_trust_verdict "$root" "$q" "$4" "$2" "$3" "" "$2" >/dev/null; then
             printf '%s\n' "$q"
             exit 0
@@ -2918,7 +2925,7 @@ EOF
                 return 0
             fi
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$c22_note$rnote"
-            echo "       it needs a judge's GO for $SHA from a session that wrote none of it"
+            echo "       it needs a judge's GO for $SHA from a T3 thread that wrote none of it, and no judge's NO-GO"
             mark_fail ;;
         *)
             echo "[FAIL] 22. lane gate: Codex-built ($marker) and the go root cannot be resolved (handover-path.sh or go-gate.sh does not load from $lib)"

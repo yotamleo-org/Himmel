@@ -197,7 +197,7 @@ the trust or docs judge on that head then, in parallel with CI, rather than at
 `READY`; `READY <pr> <head> GREEN` follows CI green. Work that Codex built or
 helped to build (a `codex/*` branch, a `lane=codex` worker launch record naming the PR's head
 branch in this repo, or a Codex author in the signed lineage) always needs a judge's GO at the exact
-head, from a session that wrote none of it: ready-check item 22 holds the GO until it exists.
+head, from a T3 thread that wrote none of it, and no judge's NO-GO: ready-check item 22 holds the GO until then.
 A separate lane verdict (`write-verdict.sh … --lane`) is not asked for. Any push after the judge
 needs a fresh judge and a fresh GO: the trust-reviewed GO is still checked at
 the exact head, so nothing is weakened. A READY whose head has no judge

@@ -69,7 +69,7 @@ non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker sto
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
 **PASS/FAIL semantics:** fail-closed on the verdict-presence axis. A judge's GO at
-the exact head, from a session that wrote none of the change, is enough; a separate lane
+the exact head, from a T3 thread that wrote none of the change, is enough while no judge's NO-GO stands; a separate lane
 verdict is optional. With neither ⇒ not GO-eligible (the PR exists before the verdict).
 A worker self-report ("done") is
 never a PASS input (a worker never grades its own work;

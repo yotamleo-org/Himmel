@@ -44,7 +44,7 @@ l_reset; l_line "$L_LOG" "$L_CODEX"
 l_run
 check "B-R1 a claudex launch line for the branch, no lane verdict: exit 1" "$rc" "1"
 contains "B-R1 ...item 22 names the marker" "$out" "$L_FAIL"
-contains "B-R1 ...and says that a judge's GO is needed" "$out" "it needs a judge's GO for $SHA from a session that wrote none of it"
+contains "B-R1 ...and says that a judge's GO is needed" "$out" "it needs a judge's GO for $SHA from a T3 thread that wrote none of it"
 
 l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
 l_run
@@ -339,35 +339,44 @@ j_verdict() {
 }
 mixed() {
     l_reset; rm -rf "$j_dir"
+    j_launch lane-claude-22 claude-opus-5-5 "$c22_crid"
+    j_launch lane-mix-22 "$j_model" "$j_rid"
     git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
     HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:${1:-codex-w22}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
     [ -n "${1:-}" ] || HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:claude-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
-j_hdr=$'model: claude-opus-5-5\neffort: high'
+j_ask=$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase re-judge --delta-class trust --head "$SHA" --no-lanes --exclude-family anthropic --record) || exit 1
+j_rid=$(jq -er .route_id <<< "$j_ask") && j_model=$(jq -er .model <<< "$j_ask") || exit 1
+printf '{"thread":{"threadId":"lane-mix-22","providerInstanceId":"claudeAgent","model":"%s","options":[{"id":"effort","value":"high"}]}}\n' "$j_model" > "$c22_t3dir/lane-mix-22.json" || exit 1
+j_launch() { HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" "$1" bare claude-t3 judge "t3:$1" "$2" "$3" high --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1; }
+j_run() { HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run; }
+j_mix=$'effort: high\nprovider: claudeAgent\nmodel: '"$j_model"$'\nroute_id: '"$j_rid"
+j_one=$'model: claude-opus-5-5\neffort: high\nprovider: claudeAgent\nroute_id: '"$c22_crid"
 j_fail="[FAIL] 22. lane gate: Codex-built (lineage=openai)"
-mixed; l_run
+ln -s "$REPO_ROOT/scripts/lib/verify-judge-route.mjs" "$TP_ANCHOR/scripts/lib/" || exit 1
+mixed; j_run
 check "B-J1 built by Codex and Claude, no judge's GO: exit 1" "$rc" "1"
 contains "B-J1 ...item 22 refuses" "$out" "$j_fail"
-j_verdict jmix GO "$SHA" s "$j_hdr"; l_run
+j_verdict jmix GO "$SHA" t3:lane-mix-22 "$j_mix"; j_run
 check "B-J2 the same with a judge's GO at the head: exit 0" "$rc" "0"
 contains "B-J2 ...item 22 names the judge" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); judge jmix ruled GO for $SHA"
-l_verdict lane NO-GO "$SHA" "$L_HDR"; l_run
+j_verdict jno NO-GO "$SHA" t3:lane-claude-22 "$j_one"; j_run
+contains "B-J10 another judge's NO-GO at the head outweighs the GO" "$out" "$j_fail"
+rm -rf "$j_dir/jno"; l_verdict lane NO-GO "$SHA" "$L_HDR"; j_run
 contains "B-J3 a lane NO-GO at the head outweighs the judge's GO" "$out" "$j_fail"
-mixed; j_verdict jmix GO "$REVHEAD" s "$j_hdr"; l_run
+mixed; j_verdict jmix GO "$REVHEAD" t3:lane-mix-22 "$j_mix"; j_run
 contains "B-J4 a judge's GO at another head does not count" "$out" "$j_fail"
-j_verdict jmix NO-GO "$SHA" s "$j_hdr"; l_run
+j_verdict jmix NO-GO "$SHA" t3:lane-mix-22 "$j_mix"; j_run
 contains "B-J5 a judge's NO-GO does not count" "$out" "$j_fail"
-j_verdict jmix GO "$SHA" s "$j_hdr"; printf 'x\n' >> "$j_dir/jmix/judge.md"; l_run
+j_verdict jmix GO "$SHA" t3:lane-mix-22 "$j_mix"; printf 'x\n' >> "$j_dir/jmix/judge.md"; j_run
 contains "B-J6 a GO whose signature does not fit does not count" "$out" "$j_fail"
-mixed; j_verdict jmix GO "$SHA" s "$j_hdr"$'\ndelta: no-op'; l_run
+j_verdict jmix GO "$SHA" t3:lane-mix-22 "$j_mix"$'\ndelta: no-op'; j_run
 contains "B-J7 a carried GO does not count" "$out" "$j_fail"
-j_t3="$j_hdr"$'\nprovider: claudeAgent\nroute_id: '"$c22_crid"
-j_launch() { HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-c22 bare claude-t3 judge "t3:lane-claude-22" claude-opus-5-5 "$c22_crid" high --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1; }
-j_run() { HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run; }
-ln -s "$REPO_ROOT/scripts/lib/verify-judge-route.mjs" "$TP_ANCHOR/scripts/lib/" || exit 1
-mixed codex-w22; j_launch; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_t3"; j_run
-contains "B-J8 a GO from a judge's thread passes" "$out" "judge jt3 ruled GO for $SHA"
-mixed lane-claude-22; j_launch; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_t3"; j_run
+j_verdict jmix GO "$SHA" 44444444-4444-4444-8444-444444444444 $'model: claude-opus-5-5\neffort: high'; j_run
+contains "B-J11 a GO from a session that is no thread does not count: it may be an author" "$out" "$j_fail"
+mixed codex-w22; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_one"; j_run
+contains "B-J8 built by Codex alone, a GO from a judge's thread passes" "$out" "judge jt3 ruled GO for $SHA"
+mixed lane-claude-22; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_one"; j_run
 contains "B-J9 the same thread as author: refused" "$out" "$j_fail"
 rm -rf "$j_dir" "$TP_ANCHOR/scripts/lib/verify-judge-route.mjs"
 l_reset
