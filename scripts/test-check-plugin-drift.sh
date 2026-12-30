@@ -1662,6 +1662,10 @@ cov="$(one_fork ',"upstream-pr":"upstream/current#32","role":"dormant"')"
 if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: an open upstream pull request named by the row is a use"; else bad "coverage: open upstream-pr read as unused; $cov"; fi
 cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
 if grepq "$cov" 'RETIRE .*#33 is closed unmerged.*keep every pin'; then ok "coverage: a closed unmerged pull request keeps the pins"; else bad "coverage: closed pull request advice; $cov"; fi
+cov="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/current one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a found open pull request is a use"; else bad "coverage: found pull request not counted; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: a closed unmerged pull request keeps the branch compared"; else bad "coverage: branch check stopped; $cov"; fi
 cov="$(SEARCH_FAIL=1 one_fork ',"role":"dormant"')"
 if grepq "$cov" 'yotamleo/current@main: .*UNCHECKED' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a failed pull request search never claims a fork unused"; else bad "coverage: failed search read as unused; $cov"; fi
 cov="$(one_fork ',"hold-reason":"undated"')"

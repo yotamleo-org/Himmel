@@ -1183,9 +1183,10 @@ try:
         repo = repo_name(config['fork_repo'])
         registered.add(repo)
         fact = facts.setdefault(repo, {})
-        for field in ('role', 'upstream-pr'):
-            if config.get(field):
-                fact.setdefault(field, config[field])
+        if config.get('role'):
+            fact.setdefault('role', config['role'])
+        if config.get('upstream-pr'):
+            fact.setdefault('upstream-prs', set()).add(config['upstream-pr'])
         if repo in excluded:
             continue
         branch = config.get('branch') or info(repo)['default_branch']
@@ -1208,11 +1209,8 @@ try:
                 if until < today:
                     expiry[key] = until
                     reason = ''
-        meta = hold_meta.setdefault(key, {})
         if reason.strip():
-            for field in ('hold-owner', 'hold-since'):
-                if config.get(field):
-                    meta[field] = config[field]
+            hold_meta[key] = {field: config[field] for field in ('hold-owner', 'hold-since') if config.get(field)}
         # A duplicate registry declaration must not erase an explicit hold.
         targets[key] = reason.strip() or targets.get(key, '')
 except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
@@ -1281,24 +1279,28 @@ def used_by_pr(repo, parent):
     return False
 
 def verdict(repo, held_now):
-    # The finding that ends a fork's checks, or None.
+    # (finding, whether it ends the fork's branch checks)
     fact = facts.get(repo, {})
-    ref = fact.get('upstream-pr')
-    if ref:
+    closed = []
+    for ref in sorted(fact.get('upstream-prs', ())):
         match = re.fullmatch(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)', ref)
         if not match:
             raise ValueError('invalid upstream-pr')
         pull = gh('api', f'repos/{match.group(1)}/pulls/{match.group(2)}')
         if pull['state'] == 'open':
-            return None
-        if pull.get('merged_at'):
-            return f'RETIRE   (upstream pull request {ref} is merged; point every pin at upstream, drop the rows, then the operator archives the fork)'
-        return f'RETIRE   (upstream pull request {ref} is closed unmerged; upstream has not taken our change, so keep every pin until it is dropped on purpose or offered again)'
+            return None, False
+        closed.append((ref, bool(pull.get('merged_at'))))
+    unmerged = [ref for ref, merged in closed if not merged]
+    if unmerged:
+        return f'RETIRE   (upstream pull request {unmerged[0]} is closed unmerged; upstream has not taken our change, so keep every pin until it is dropped on purpose or offered again)', False
+    if closed:
+        return f'RETIRE   (upstream pull request {closed[0][0]} is merged; point every pin at upstream, drop the rows, then the operator archives the fork)', True
     if not held_now and fact.get('role') in ('dormant', 'upstream-contribution'):
-        parent = repo_name(info(repo)['parent']['full_name'])
-        if not used_by_pr(repo, parent):
-            return f'ARCHIVE IT (role {fact["role"]}, no open pull request of ours at {parent}; archiving stays with the operator)'
-    return None
+        parents = {repo_name(info(repo)[kind]['full_name']) for kind in ('parent', 'source') if info(repo).get(kind)}
+        if not any(used_by_pr(repo, parent) for parent in sorted(parents)):
+            at = repo_name(info(repo)['parent']['full_name'])
+            return f'ARCHIVE IT (role {fact["role"]}, no open pull request of ours at {at}; archiving stays with the operator)', True
+    return None, False
 
 for repo in sorted(discovered & set(excluded)):
     print(f'  {repo}: EXCLUDED ({excluded[repo]})')
@@ -1313,7 +1315,17 @@ for repo in sorted(discovered - registered - set(excluded)):
     status |= 1
 
 held_repos = {repo for (repo, _), reason in targets.items() if reason}
-judged, held = {}, []
+judged, held, reported = {}, [], set()
+
+def expired(repo, branch):
+    global status
+    if (repo, branch) not in expiry:
+        return False
+    print(f'  {repo}@{branch}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
+    status |= 1
+    reported.add((repo, branch))
+    return True
+
 for (repo, branch), reason in sorted(targets.items()):
     name = f'{repo}@{branch}'
     try:
@@ -1323,18 +1335,19 @@ for (repo, branch), reason in sorted(targets.items()):
         if repo not in judged:
             # One finding per fork, whatever its number of branches.
             try:
-                judged[repo] = verdict(repo, repo in held_repos)
+                finding, ends = verdict(repo, repo in held_repos)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 unchecked(name, 'pull request check unavailable')
+                expired(repo, branch)
                 continue
-            if judged[repo]:
-                print(f'  {name}: {judged[repo]}')
+            judged[repo] = ends
+            if finding:
+                print(f'  {name}: {finding}')
                 status |= 1
         if judged[repo]:
             continue
-        if (repo, branch) in expiry:
-            print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
-            status |= 1
+        if expired(repo, branch):
+            pass
         elif reason:
             fact = hold_meta.get((repo, branch), {})
             owner, since = str(fact.get('hold-owner', '')).strip(), str(fact.get('hold-since', ''))
@@ -1382,6 +1395,8 @@ for (repo, branch), reason in sorted(targets.items()):
                 status |= 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         unchecked(name, 'upstream default-branch comparison unavailable')
+        if (repo, branch) not in reported:
+            expired(repo, branch)
 # Oldest hold first; an undated one leads.
 for _, name, text in sorted(held):
     print(f'  {name}: HELD ({text})')

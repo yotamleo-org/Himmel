@@ -314,7 +314,7 @@ After it, one table of every public repository of ours, from `gh repo list
 
 The state is `current`, `retired` (archived, or the guard says `RETIRE` / `ARCHIVE
 IT`) or `held` (reason, owner, day; oldest first). A repository that is not a fork
-is `current`; an `EXCLUDED` fork is `held`, with the exclusion's reason. "What happens next" names who does what, with the command where there
+is `current`; an `EXCLUDED` fork is `held`, with the exclusion's reason; an archived repository is `retired`, fork or not. "What happens next" names who does what, with the command where there
 is one; "by hand" alone is never an entry. Archiving a repository and moving a
 fork's default branch stay with the operator. A `forks` row of
 `scripts/upstreams.json` for the personal account names the repository alone,
