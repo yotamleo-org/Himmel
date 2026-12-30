@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
+# evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project and the linked-worktree entry. Codex refreshes its cache and removes a retired config-only plugin.
 # verify: feature
-# mutate: scripts/himmel-update.sh::set -- --prune-worktrees --marketplace himmel
+# mutate: scripts/himmel-update.sh::[ "$mode" = "check" ] || set -- "$@" --apply
 # not-shown: live CLI behavior, test-VM provisioning and macOS
 set -uo pipefail
 
@@ -22,9 +22,15 @@ printf '%s\n' '{"name":"sample","version":"2.0.0"}' > "$repo/marketplace/plugins
 
 mkdir -p "${CLAUDE_CONFIG_DIR}/plugins" "$w/live" "${CODEX_HOME}/plugins/cache/himmel/sample/1.0.0" || exit 2
 registry="${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
-jq -n --arg live "$w/live" --arg dead "$w/gone" '{version:2,plugins:{"sample@himmel":[
+gitdir="$w/primary/.git/worktrees/t3"
+mkdir -p "$gitdir" "$w/wt" || exit 2
+printf '%s\n' "$w/wt/.git" > "$gitdir/gitdir" || exit 2
+printf '../..\n' > "$gitdir/commondir" || exit 2
+printf 'gitdir: %s\n' "$gitdir" > "$w/wt/.git" || exit 2
+jq -n --arg live "$w/live" --arg wt "$w/wt" --arg dead "$w/gone" '{version:2,plugins:{"sample@himmel":[
   {scope:"user",version:"1.0.0"},
   {scope:"project",projectPath:$live,version:"1.0.0"},
+  {scope:"project",projectPath:$wt,version:"1.0.0"},
   {scope:"project",projectPath:$dead,version:"1.0.0"}]}}' > "$registry" || exit 2
 printf '[plugins."retired@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml" || exit 2
 cat > "$HIMMEL_UPDATE_CLAUDE_BIN" <<'STUB'
