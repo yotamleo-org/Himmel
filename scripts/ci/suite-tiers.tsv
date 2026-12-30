@@ -755,7 +755,6 @@ scripts/hooks/test-codex-sessionstart-hooks.sh	local	behaviour suite, 0 catches 
 scripts/hooks/test-codex-stop-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-chief-compact-reinject.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-chief-precompact-snapshot.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-core-bare-notice.sh	pr	guard
 scripts/hooks/test-crlf-boundary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-detect-dirty-primary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-detect-token-in-output.sh	pr	trust-path
