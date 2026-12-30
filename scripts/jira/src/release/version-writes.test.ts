@@ -108,6 +108,25 @@ describe('writer table', () => {
     expect(unclassified({ ...repoSources(), [file]: 'await put(p, { fields: { fixVersions: [{ name: v }] } });' })).toEqual([file]);
   });
 
+  it('a proof script with a made-up ticket file is no writer; one with a real write, or the same file elsewhere, still fails', () => {
+    const file = 'scripts/evidence/drivers/himmel/1.sh';
+    const ticket = String.raw`printf 'key: %s\nfixVersions: ["v1"]\n' "$1" > "$w/mirror/$1.md"`;
+    expect(versionWriteSites(ticket)).toHaveLength(1);
+    expect(unclassified({ [file]: ticket })).toEqual([]);
+    for (const other of ['scripts/evidence/drivers/live/himmel/1.sh', 'scripts/evidence/new-writer.sh']) expect(unclassified({ [other]: ticket })).toEqual([other]);
+    for (const write of [
+      'node "$JIRA" edit "$k" --add-fix-version "$v"',
+      'jira fix-version "$k" --add "$v"',
+      "await setFixVersion(key, 'add', v);",
+      "import { setFixVersion as stamp } from './versions.js';\nawait stamp(key, 'add', v);",
+      `curl -X PUT -d '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
+      'await put(p, { fields: { fixVersions: wanted } });',
+      `curl --json '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
+      "await request('POST', '/issue', { fields: { fixVersions: wanted } });",
+      `wget --post-data '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
+    ]) expect(unclassified({ [file]: `${ticket}; ${write}` }), write).toEqual([file]);
+  });
+
   it('j7042a F1: a bare-variable body in a new file fails the inventory', () => {
     const file = 'scripts/jira/src/commands/zz-writer.ts';
     expect(unclassified({ [file]: 'await put(`/issue/${key}`, { fields: { fixVersions: wanted } });' })).toEqual([file]);

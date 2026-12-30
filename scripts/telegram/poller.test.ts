@@ -3925,6 +3925,42 @@ test("kind groups K11: a delivered fallback row and an ordinary failing row add 
   expect(kgRows(r, "__chat__")).toEqual([]);
 });
 
+test("one chat: of a warning the private chat does not take, the monitoring chat hears the kind and never the words", async () => {
+  const dir = mk("kg-refused-"), access = join(dir, "access.json"), saved = process.env.TELEGRAM_ACCESS_PATH;
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  process.env.TELEGRAM_ACCESS_PATH = access;
+  try {
+    const r = root(), quiet = async () => {};
+    const spooled = () => { const f = join(r, "monitor", "outbox.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+    await appendOutboxLine(r, 7, { text: "taken", kind: "merge-blocked" });
+    await flushOutboxes(r, async () => 11, undefined, quiet);
+    for (const [kind, text] of [["chief-reply", "an answer"], ["cadence:rollup", "routine"]]) await appendOutboxLine(r, 7, { text, kind });
+    await appendOutboxLine(r, 7, { text: "no kind" });
+    await flushOutboxes(r, async () => undefined, undefined, quiet);
+    expect(spooled()).toEqual([]);
+    for (const kind of ["bypass-ask", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
+    await appendOutboxLine(r, KG_ALERTS, { text: "a merge stands still", kind: "merge-blocked", fallback_chat: 7, fallback_group: "needs-you" });
+    for (let i = 0; i < 2; i++) await flushOutboxes(r, async () => undefined, undefined, quiet, react(true, []));
+    expect(spooled().map((x) => x.kind).sort()).toEqual(["bypass-ask", "chief-ask", "merge-blocked"]);
+    expect(JSON.stringify(spooled())).not.toMatch(/4821|stands still/);
+    expect(readFileSync(join(r, "unconfirmed.jsonl"), "utf8")).toMatch(/a merge stands still/);
+  } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
+});
+
+test("one chat: a warning that neither chat can take is sent again at the next pass", async () => {
+  const dir = mk("kg-neither-"), access = join(dir, "access.json"), saved = process.env.TELEGRAM_ACCESS_PATH;
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  process.env.TELEGRAM_ACCESS_PATH = access;
+  try {
+    const r = root(), sent: string[] = [];
+    writeFileSync(join(r, "monitor"), "a file where the folder belongs");
+    await appendOutboxLine(r, 7, { text: "a merge stands still", kind: "merge-blocked" });
+    await flushOutboxes(r, async () => undefined, undefined, async () => {});
+    await flushOutboxes(r, async (_c: number, text: string) => { sent.push(text); return 11; }, undefined, async () => {});
+    expect(sent).toEqual(["a merge stands still"]);
+  } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
+});
+
 const retryRow = async (r: string, extra: Record<string, unknown> = {}) =>
   appendOutboxLine(r, KG_ALERTS, { text: "go C47JMT", kind: "bypass-ask", fallback_chat: 7, fallback_group: "go-grants", ...extra });
 
@@ -3957,7 +3993,7 @@ test("negative control: a group send that always fails is tried three times, the
   await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
-  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true, kind: "bypass-ask" }]);
   const second: number[] = [];
   await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
   expect(second).not.toContain(KG_ALERTS);
@@ -4011,7 +4047,7 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
       await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
       await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
       const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
-      expect(spooled(), String(set)).toEqual(["chief-heartbeat-stale", "bridge-dispatch-failed"]);
+      expect(existsSync(join(r, "monitor", "outbox.jsonl")), String(set)).toBe(false);
       mkdirSync(join(r, "monitor"), { recursive: true });
       writeFileSync(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "m", at: "2020-01-01T00:00:00Z" }) + "\n");
       await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });

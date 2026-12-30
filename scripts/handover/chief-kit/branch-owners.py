@@ -16,6 +16,8 @@ result and, in the handover root:
   branch-teams.tsv            owner<TAB>thread id           an owner runs while one of these threads
                                                             is in the T3 thread list and not settled
   branch-owners-proposed.tsv  branch<TAB>owner
+It also reads the state database's branch rows: a branch whose row names a running thread is owned without a line
+in the two files above. A row changes nothing else, and with the database off, empty or unreadable nothing at all.
 With no list, or one over 26 hours old, it starts a collect in the background.
 Names file: status, ticket, branch, head, age in days, owner, uncommitted (yes|no|unread). Status is
 OWNED, PROPOSED, NO-OWNER, UNCHECKED (it has an owner, the threads were never read) or CLOSED (ticket).
@@ -24,7 +26,7 @@ A pull request counts as taken back when a trunk commit reverts it by its commit
 that begins with "Reverts" or "This reverts", or anywhere in a commit titled "revert: ..." or "revert(...): ...".
 Exit: 0 ok or another run holds the lock; 3 collect could not read a source; else a failure.
 """
-import argparse, collections, hashlib, json, os, re, shlex, subprocess as sp, sys, tempfile, time
+import argparse, collections, hashlib, json, os, re, shlex, socket, subprocess as sp, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -494,7 +496,19 @@ def running_threads(base, missing, show):
     return seen.get('live')
 
 
-def with_owners(rows, base, missing, show):
+def row_holders(repo):
+    """{branch: holder} of this checkout's branch rows; {} when the database is off, empty or unreadable"""
+    try:
+        tool = os.path.join(HERE, '..', '..', 'state', 'tree-rows.mjs')
+        here = socket.gethostname(), common_dir(repo)
+        found = json.loads(run(['node', tool, 'list', '--type', 'branch', '--json'], HERE, limit=60))
+        return {r['body']['name']: r['body']['holder'] for r in found
+                if (r['body']['host'], r['body']['repo']) == here and r['body'].get('holder')}
+    except (Unread, ValueError, KeyError, TypeError):
+        return {}
+
+
+def with_owners(repo, rows, base, missing, show):
     """(handover root, the rows of the names file)"""
     owners, teams, proposed, root = {}, collections.defaultdict(set), {}, ''
     try:
@@ -506,16 +520,21 @@ def with_owners(rows, base, missing, show):
             teams[owner].add(thread)
     except Unread as e:
         missing.append(('the owner files', str(e), None, show))
-    live = running_threads(base, missing, show) if any(owners.get(r[1]) in teams for r in rows) else []
+    held = row_holders(repo)
+    live = running_threads(base, missing, show) if any(owners.get(r[1]) in teams or r[1] in held for r in rows) else []
     out = []
     for ticket, branch, head, when, flag, closed in rows:
-        who = owners.get(branch, '')
+        who, holder = owners.get(branch, ''), held.get(branch, '')
         if closed:
             status = 'CLOSED'
         elif who in teams and live is None:
             status = 'UNCHECKED'
         elif who in teams and teams[who] & set(live):
             status = 'OWNED'
+        elif live and holder in live:
+            status, who = 'OWNED', holder
+        elif live is None and holder:
+            status, who = 'UNCHECKED', who or holder
         else:
             who = who or proposed.get(branch, '')
             status = 'PROPOSED' if who else 'NO-OWNER'
@@ -557,7 +576,7 @@ def report(repo, names):
                       f' If the file is not there after 10 minutes, run `{again}` and read what it says.')
         print(f'branch-owners: warning: {"there is no list yet" if rows is None else text[0]}; a new one is being made', file=sys.stderr)
     if rows is not None:
-        root, out = with_owners(rows, base, missing, show)
+        root, out = with_owners(repo, rows, base, missing, show)
         header = ['# status', 'ticket', 'branch', 'head', 'days', 'owner', 'uncommitted']
         listing = ''.join('\t'.join(r) + '\n' for r in [header, *out])
         if not write(names, listing):

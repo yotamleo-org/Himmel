@@ -84,7 +84,9 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
-    mkdir "$clone/scripts/cleanup"
+    mkdir -p "$clone/scripts/cleanup"
+    # shellcheck disable=SC2016  # the stub's own variables
+    printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\nexit "${RETIRE_STUB_RC:-0}"\n' > "$clone/scripts/cleanup/retire-map-jobs.sh"
     cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
     cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
@@ -173,6 +175,13 @@ done
 assert_contains "clean run: pull is up-to-date (mock clone starts current)" "pull  *up-to-date" "$out"
 assert_contains "clean run: marketplace updated via stub" "marketplace  *updated" "$out"
 assert_contains "clean run: jira_cli skipped (no scripts/jira in mock clone)" "jira_cli  *skipped" "$out"
+assert_eq "clean run: the code map's jobs are cleaned up once" "1" "$(grep -c '^retire-map-jobs ran \[\]$' <<< "$out")"
+rc=0
+out_r=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" RETIRE_STUB_RC=1 \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
+assert_contains "and the steps after it still run" "\\[28/28\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_not_contains "clean run: no hermes step or row" "hermes" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"

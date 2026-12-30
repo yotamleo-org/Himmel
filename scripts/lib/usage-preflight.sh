@@ -218,8 +218,37 @@ emit() {
   printf '%s\n' "$1"
   exit 0
 }
+_opt_out_used_up() {
+  local account
+  account=$(current_account_hash)
+  [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" '
+      def num: if type == "number" then . elif type == "string" then (try tonumber catch 0) else 0 end;
+      def epoch: if type == "number" then (if . > 0 then . else null end) elif type != "string" then null
+        elif test("\\A[0-9]+\\z") then tonumber
+        else [try (capture("\\A(?<day>[0-9-]{10})[T ](?<time>[0-9:]{8})([.](?<part>[0-9]+))?(?<sign>Z|[+-])(?<h>[0-9]{2})?:?(?<m>[0-9]{2})?\\z")
+          | (.day + "T" + .time + "Z" | fromdateiso8601) + (if (.part // "0" | tonumber) > 0 then 1 else 0 end)
+            - ((.h // "0" | tonumber) * 60 + (.m // "0" | tonumber)) * (if .sign == "-" then -60 else 60 end)) catch null][0] end;
+      .account == $account and any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
+        and ((.resets_at | epoch) as $at | $at == null or $at > $now))' "$CACHE" >/dev/null 2>&1
+}
+emit_unusable() {
+  [ "$opt_out" = true ] || emit "$1"
+  lift=true
+  if _opt_out_used_up; then
+    echo "bank-preflight: the last reading of this account is 100% and its reset is not known to have passed — skipping worker=$WORKER" >&2
+    _third_party_fallback_hint
+    emit SKIPPED-BANK
+  fi
+  echo "bank-preflight: warning: no usable reading ($1) — proceeding because the user has opted out of the usage limits, worker=$WORKER" >&2
+  emit PROCEED
+}
 fh=""; sd=""; age=""; usable=0
 _row_account="?"; _row_sd_reset=""; _row_fable_used=""; _row_fable_reset=""
+
+opt_out=false
+# shellcheck source=usage-lift.sh
+# shellcheck disable=SC1091
+if { . "$REPO/scripts/lib/usage-lift.sh"; } 2>/dev/null && usage_opt_out; then opt_out=true; fi
 
 _managed_scope=''
 _fleet_plain=''
@@ -284,7 +313,7 @@ fi
 is_int "$FLEET_CAP" || FLEET_CAP=4
 if [ -n "$_managed_scope" ] && [ "$(printf '%s\n' "$_managed_scope" | jq -r .managed)" = true ]; then
   _managed_target=$(printf '%s\n' "$_managed_scope" | jq -r .target)
-  if [ "$FLEET_CAP" -gt "$_managed_target" ]; then
+  if [ "$FLEET_CAP" -gt "$_managed_target" ] || { [ "$opt_out" = true ] && [ "$((10#$FLEET_CAP))" -gt 0 ]; }; then
     _fleet_cap_source="bank-preflight: cap-source=family-target target=$_managed_target policy-cap=$FLEET_CAP"
     FLEET_CAP="$_managed_target"
   fi
@@ -826,7 +855,8 @@ if [ "$_fleet_admitted" -eq 0 ]; then
   else
     echo "bank-preflight: not a declared launch (CADENCE_USAGE_LAUNCH unset) — reporting only, not refusing" >&2
   fi
-elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -ge "$FLEET_CAP" ]; then
+elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -ge "$FLEET_CAP" ] &&
+     { [ "$opt_out" != true ] || [ -n "${_managed_target:-}" ] || [ "$((10#$FLEET_CAP))" -eq 0 ]; }; then
   if [ "${FLEET_CAP_OK:-}" = "1" ]; then
     echo "bank-preflight: fleet at/over cap ($fleet_n/$FLEET_CAP) — FLEET_CAP_OK bypass in effect (launching shell only), proceeding" >&2
   elif [ "$LAUNCH_INTENT" = "1" ]; then
@@ -1018,8 +1048,12 @@ if [ "$LANE" = claudex ]; then
   esac
 fi
 
+if [ "$opt_out" = true ] && [ "$MAX_PCT" != 100 ]; then
+  printf "bank-preflight: the user's usage opt-out wins over CADENCE_USAGE_MAX_PCT=%q — only 100%% of the current account refuses\n" "$MAX_PCT" >&2
+  MAX_PCT=100
+fi
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
-is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
+is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; [ "$opt_out" = true ] || emit BANK-UNKNOWN; }
 
 _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
@@ -1040,7 +1074,7 @@ if [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ]; then
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit BANK-UNKNOWN; }
-[ -f "$CACHE" ] || { echo "bank-preflight: no cache at $CACHE" >&2; emit BANK-UNKNOWN; }
+[ -f "$CACHE" ] || { echo "bank-preflight: no cache at $CACHE" >&2; emit_unusable BANK-UNKNOWN; }
 
 {
   IFS= read -r fh
@@ -1073,24 +1107,25 @@ fh=${fh%$'\r'}; sd=${sd%$'\r'}; xu=${xu%$'\r'}; stamp=${stamp%$'\r'}
 usable=0
 is_num "$fh" && usable=$((usable+1))
 is_num "$sd" && usable=$((usable+1))
-[ "$usable" -gt 0 ] || { echo "bank-preflight: no usable primary" >&2; emit BANK-UNKNOWN; }
+[ "$usable" -gt 0 ] || { echo "bank-preflight: no usable primary" >&2; emit_unusable BANK-UNKNOWN; }
 if { [ -n "$fh" ] && ! is_num "$fh"; } || { [ -n "$sd" ] && ! is_num "$sd"; }; then
-  echo "bank-preflight: malformed primary" >&2; emit BANK-UNKNOWN
+  echo "bank-preflight: malformed primary" >&2; emit_unusable BANK-UNKNOWN
 fi
 
 if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
-  echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
+  echo "bank-preflight: usage cache account does not match the current session" >&2; emit_unusable BANK-UNKNOWN
 fi
 _row_account="${_read_account:-?}"; _row_sd_reset="${_read_sd_reset:-}"
 _row_fable_used="${_read_fable_used:-}"; _row_fable_reset="${_read_fable_reset:-}"
 
-is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit BANK-STALE; }
-[ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit BANK-STALE; }
+is_int "$MAX_AGE" || emit_unusable BANK-UNKNOWN
+is_int "$stamp" || { echo "bank-preflight: no usable primaries_refreshed_at" >&2; emit_unusable BANK-STALE; }
+[ "${#stamp}" -le 15 ] || { echo "bank-preflight: oversized primaries_refreshed_at" >&2; emit_unusable BANK-STALE; }
 stamp=$((10#$stamp))
 age=$(( $(date +%s) - stamp ))
 if [ "$age" -lt 0 ] || [ "$age" -gt "$MAX_AGE" ]; then
   echo "bank-preflight: primaries ${age}s old (max ${MAX_AGE})" >&2
-  emit BANK-STALE
+  emit_unusable BANK-STALE
 fi
 
 [ "$usable" -eq 2 ] || echo "bank-preflight: degraded — one primary unusable" >&2
@@ -1135,6 +1170,10 @@ if [ "$lift" = true ]; then
   is_num "$sd" && awk -v a="$sd" 'BEGIN{exit !(a>=100)}' && over_sd=true
 else
   over "$sd" && over_sd=true
+fi
+if [ "$opt_out" = true ]; then
+  over_sd=false
+  if _opt_out_used_up; then over_fh=true; else over_fh=false; fi
 fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2

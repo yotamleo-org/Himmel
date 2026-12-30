@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Promise: a code graph that lost a large part of its nodes is refused at promote (also after a
-# graphify version change) and reported by the freshness check and doctor until it is accepted.
+# graphify version change) and reported by the freshness check until it is accepted.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK="$HERE/check-graph-freshness.sh"
 FAILS=0
@@ -301,30 +302,9 @@ out=$(bash "$CHECK" --out "$O" 2>&1); rc=$?
 out=$(GRAPHIFY_PROMOTE_MIN_RETAIN_PCT=5 bash "$CHECK" --out "$O" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && pass "C5 the existing retain setting is the floor" || fail "C5 rc=$rc: $out"
 
-echo "== doctor C33 =="
-doctor() {
-  HANDOVER_DIR="$WS/handover" CLAUDE_DIR="$HOME/.claude" HIMMEL_DOCTOR_GRAPH_OUT="$O" \
-    bash "$HERE/../himmel-doctor.sh" --only C33 --no-color 2>&1
-}
-mkdir -p "$WS/handover"
-out=$(doctor)
-{ grep -q 'WARN C33-graph-size' <<< "$out" && grep -q ' 7 nodes.* 100' <<< "$out" && grep -qF -- '--accept-size' <<< "$out"; } \
-  && pass "D1 doctor warns with both numbers and what to do" || fail "D1: $out"
-mkdir -p "$WS/nocheck"
-printf '#!/usr/bin/env bash\ncase "$*" in *"graph-size.py check"*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$WS/nocheck/python3"
-chmod +x "$WS/nocheck/python3"
-out=$(PATH="$WS/nocheck:$PATH" doctor)
-grep -q 'WARN C33-graph-size.*graph-size.py failed' <<< "$out" && pass "D5 doctor warns when the size helper fails" || fail "D5: $out"
 rm -f "$O/graph.json"
-out=$(doctor)
-grep -q 'WARN C33-graph-size.* 0 nodes' <<< "$out" && pass "D2 a wiped graph is warned as 0 nodes" || fail "D2: $out"
 out=$(bash "$CHECK" --out "$O" --accept-size 2>&1); rc=$?
-{ [ "$rc" -ne 0 ] && [ "$(last_good "$O")" = 100 ]; } && pass "D3 a missing graph cannot be accepted" || fail "D3 rc=$rc: $out"
-write_graph "$O/graph.json" 7
-bash "$CHECK" --out "$O" --accept-size >/dev/null 2>&1
-out=$(doctor)
-{ grep -q 'C33-graph-stale' <<< "$out" && ! grep -q 'C33-graph-size' <<< "$out"; } \
-  && pass "D4 after the accept command the warning is gone" || fail "D4: $out"
+{ [ "$rc" -ne 0 ] && [ "$(last_good "$O")" = 100 ]; } && pass "C6 a missing graph cannot be accepted" || fail "C6 rc=$rc: $out"
 
 [ ! -e "$WS/claude-called" ] && pass "S1 no claude was started" || fail "S1 the stand-in claude was called"
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
