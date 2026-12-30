@@ -263,6 +263,7 @@ assert_rc "cat cuts the input at an inner brace: refused"    2 "$(broken_rc cat-
 mkdir "$BROKEN/cat-jq"
 cp "$BROKEN/cat/cat" "$BROKEN/jq/jq" "$BROKEN/cat-jq/"
 assert_rc "cat and jq cannot run: privileged run refused"    2 "$(broken_rc cat-jq "$priv")"
+if grep -q 'jq ended with status 126' "$BROKEN/err"; then echo "PASS with both broken the refusal is the one about jq"; else echo "FAIL with both broken the refusal is not the one about jq"; FAILED=$((FAILED + 1)); fi
 assert_rc "cat and jq cannot run: harmless command allowed"  0 "$(broken_rc cat-jq "$(j_bash 'ls -l')")"
 assert_rc "lower-case --cap-add=cap_sys_admin refused"       2 "$(run_case "$(j_bash 'docker run --cap-add=cap_sys_admin img sh')")"
 
