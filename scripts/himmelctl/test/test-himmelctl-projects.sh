@@ -130,6 +130,41 @@ if [ "$n" -ne 1 ] || ! jq -e --arg s1 "$s1" '.given | has($s1)' "$state_file" >/
 fi
 ok "d: add-target on a worktree leaves one entry, $s1"
 
+(
+  cd "$wt" || exit 1
+  HIMMELCTL_CACHE_DIR="$work/profile-cache" node "$statejs" add-target "$wt" --items graphify-mcp || exit 1
+  HIMMELCTL_CACHE_DIR="$work/profile-cache" node - "$statejs" "$repo_root/scripts/install/manifest.json" "$s1" <<'NODE'
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const state = require(process.argv[2]);
+const { statusReport, installedProjectsReport } = require(path.join(path.dirname(process.argv[2]), 'status-report.js'));
+const manifest = require(process.argv[3]);
+const primary = process.argv[4];
+const projects = state.listTargets();
+const answers = { scope: 'project', profile: 'starter', qmd: false };
+const station = ['qmd-binary', 'qmd-index'];
+for (const profile of ['core', 'all', 'luna']) {
+  const data = state.load();
+  const target = state.reconcileTarget(data, manifest, answers, { profile, scope: 'project' });
+  if (profile === 'core') {
+    assert.equal(target.items['graphify-mcp'].enabled, false);
+    assert.equal(target.items['wiring-statusline'].enabled, true);
+  }
+  state.save(data);
+  assert.deepEqual(Object.keys(data.targets), [primary]);
+  const report = installedProjectsReport({ manifest, answers, projects });
+  assert.deepEqual(report.items.filter(i => i.project).map(i => [i.project, i.id, i.desired]), [[primary, 'graphify-mcp', true]]);
+  const preview = statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers, state: data, itemIds: station });
+  for (const result of [report, preview]) {
+    assert.deepEqual(result.items.filter(i => station.includes(i.id)).map(i => i.desired), [profile !== 'core', profile !== 'core']);
+  }
+}
+NODE
+) || fail "linked checkout lost its profile or included ungiven items"
+out=$(cd "$repo_root" && HIMMEL_USER_SCOPE_INSTALL=1 node "$wizard" status --items wiring-statusline --json) || fail "legacy status failed"
+jq -e '[.items[] | [.project, .id]] == [[null,"wiring-statusline"]]' <<< "$out" >/dev/null || fail "given projects displaced user settings: $out"
+ok "d2: the explicit target profile controls shared search and only given project items are judged"
+
 station_state="$HOME/.claude/himmel/state.json"
 ( unset HIMMELCTL_CACHE_DIR; node "$statejs" add-target "$s1" --items wiring-pretooluse >/dev/null ) || fail "e: station add-target failed"
 [ -f "$station_state" ] || fail "e: add-target without HIMMELCTL_CACHE_DIR did not write $station_state"
