@@ -122,7 +122,11 @@ const FLOOR = 'judge_threads_floor';
 const CURSOR = 'judge_threads_read';
 const SAID_NONE = /^\W*none\b(?!\s+of\b)|^\W*no findings\.|findings:\W*none\b|verdict:[^\n]{0,20}\bnone\b/i;
 
-const saidNone = (text) => SAID_NONE.test(text.replace(/^\[harness:[^\]]*\]\s*/, '').slice(0, 400));
+const SAID_YES = /^\W*(?:GO|SOUND)\b|^[^\n]{0,60}\):\W*[Nn]one\b[.* \t]*(?:\n|$)/;
+const saidNone = (text) => {
+  const start = text.replace(/^\[harness:[^\]]*\]\s*/, '').slice(0, 400);
+  return SAID_NONE.test(start) || SAID_YES.test(start);
+};
 
 function answersOf(items, settled) {
   const out = [];

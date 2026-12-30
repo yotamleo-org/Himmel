@@ -212,6 +212,19 @@ test('each answer of a judge session is one row without its text, and only new s
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD)).map((p) => p.path.startsWith('t3:')), [false]);
 });
 
+test('a judge says yes in more than one way', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const file = path.join(f.scratch, 't3.sqlite');
+  const s = sessions(file);
+  const answers = ['**GO** for exactly abc.', 'SOUND\n\nNothing blocks.', '**1) #12 (`abc`): none**\n\nThe lines are in.',
+    '**NO-GO**\n\nOne finding.', '**#12 (`abc`): none in the change; its green run is missing.**', 'None of the two is repaired.'];
+  s.session('one', 'judge made-up', answers.flatMap((text, n) => [['user', 2 * n, 'HIMMEL-77'], ['assistant', 2 * n + 1, text]]));
+  s.close();
+  f.ok('verdicts.mjs', 'threads', file);
+  assert.deepEqual(f.q('SELECT verdict FROM verdicts ORDER BY written_at').map((r) => r.verdict), ['GO', 'GO', 'GO', 'NO-GO', 'NO-GO', 'NO-GO']);
+});
+
 test('with no session store there is nothing to read', (t) => {
   const f = fixture(t);
   f.ok('himmel-state.mjs', 'enable');
