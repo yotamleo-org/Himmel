@@ -701,7 +701,7 @@ classify() {
         if [ "$rc" = hit ]; then echo salus; return; fi
     done
     if [ -n "$luna" ] && _under_root "$ap" "$luna"; then
-        if _under_root "$ap" "$(_view_root "$LUNA_ROOT/Clippings")"; then
+        if _under_root "$ap" "$luna/Clippings"; then
             echo luna-clippings
         else
             echo luna-personal

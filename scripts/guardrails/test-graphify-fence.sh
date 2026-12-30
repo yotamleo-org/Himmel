@@ -1986,6 +1986,8 @@ run_fence deny no "$RW/himmelco" "L17 a private folder listed through a link is 
     "graphify update $RW/luna/private/x.md --backend claude-cli" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phi-linked"
 run_fence deny no "$RW/himmelco" "L18 a vault set through a link is the vault by its real name" \
     "graphify update $RW/himmelco/inner-vault/n.md" "${REAL_ROOTS[@]}" CLAUDE_GLM_CONFIG_DIR="$RW/phicfg" LUNA_VAULT_PATH="$RW/inner-link"
+mkdir -p "$RW/vault2/private"; : > "$RW/vault2/private/x.md"; ln -s "$RW/vault2/private" "$RW/vault2/Clippings"
+ar_classify "$RW/vault2/Clippings" LUNA_VAULT_PATH="$RW/vault2"; ar_row "L20 a clippings folder that leads to a private one is private" luna-personal 0
 L19_WORDS="$(printf 'why %.0s' {1..3000})"
 L19_T0="$(timer_start)"
 run_fence deny no "$HIMMEL" "L19 a long question before a refused folder is still refused" \
