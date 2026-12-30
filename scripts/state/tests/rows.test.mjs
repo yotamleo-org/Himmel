@@ -88,7 +88,7 @@ test('Q3 of two claims at one moment one wins and the other exits 4 naming the h
     const p = spawn(process.execPath, [CLI, 'row', 'claim', JSON.stringify({ id, actor, role: 'worker' })], { env: s.env });
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
-    p.on('exit', (code) => res({ code, err, actor }));
+    p.on('close', (code) => res({ code, err, actor }));
   });
   const both = await Promise.all([claim('thread-a'), claim('thread-b')]);
   assert.deepEqual(both.map((r) => r.code).sort(), [0, 4], both.map((r) => r.err).join());
