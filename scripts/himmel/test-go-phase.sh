@@ -29,7 +29,7 @@ unwrap() {
   # shellcheck disable=SC2016
   node -e '
 const fs = require("fs");
-const head = /^(?:\[ -f [^;]*phase-entry\.sh" \] \|\| \{ [\s\S]*?exit 2; \}; )?command -p sh -c \x27exec bash -p "\$0" "\$@"\x27 "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ ([\w.-]+) (\d+) \x27([\s\S]*)\x27(?: \|\| exit 2)?$/;
+const head = /^(?:\[ -f [^;]*phase-entry\.sh" \] \|\| \{ [\s\S]*?exit 2; \}; )?(?:HIMMEL_ENTRY_VERDICT=1 )?command -p sh -c \x27[^\x27]*\x27 "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ ([\w.-]+) (\d+) \x27([\s\S]*)\x27(?:; c=\$\?;[^\x27]*; exit 2| \|\| exit 2)?$/;
 process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, t) => {
   const m = JSON.parse(s).match(head);
   if (!m) return all;
@@ -80,7 +80,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
              else
                (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
                (($x.h.command | if $before then (split("exit 2; }; ") | last) else . end) as $call
-                | if ($call | startswith("command -p sh -c \u0027exec bash -p \"$0\" \"$@\"\u0027 \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($file) \($w.h.timeout) \u0027") | not) or ($before and ($x.h.command | endswith(" || exit 2") | not)) then "\($key): the wrapper is called with other arguments" else empty end),
+                | if ($call | startswith(if $before then "HIMMEL_ENTRY_VERDICT=1 command -p sh -c \u0027b=$(" else "command -p sh -c \u0027exec bash -p " end) | not) or ($call | contains((if $before then "; exec \"$b\"" else "\u0027exec bash" end) + " -p \"$0\" \"$@\"\u0027 \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($file) \($w.h.timeout) \u0027") | not) or ($before and (($x.h.command | endswith("esac; exit 2") and contains("; c=$?; case $c in 90) exit 0 ;; 2) ;; ")) | not)) then "\($key): the wrapper is called with other arguments" else empty end),
                (if $before and $x.h.timeout != $w.h.timeout + $share + 2 then "\($key): the declared time differs" else empty end),
                (if ($x.h | del(.command) | if $before then del(.timeout) else . end) != ($w.h | del(.command) | if $before then del(.timeout) else . end) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
              end)

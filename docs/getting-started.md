@@ -6,12 +6,11 @@ worktree, then undo it all. If you want to run or develop himmel itself
 instead, that contributor path is in
 [setup/new-machine.md](setup/new-machine.md#4-himmel-repo).
 
-The same ten steps are the practice climb on the
-[adoption trail](adoption-trail-levels.html#trial). The steps work on Linux and
-on a Mac with Apple Silicon. Intel Macs are not supported.
-
-Each step says which folder to run it from and what you should see. Step 10
-undoes the install. If you see something different, stop and read
+The ten steps below are the same sequence as the
+[adoption trail's practice climb](adoption-trail-levels.html#trial), and that
+sequence is the canonical one. The steps work on a Mac with Apple Silicon too;
+Intel Macs are not supported. Each step says which folder to run it from and what you should see, and
+step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md) explains every hook. It is optional.
 
@@ -38,20 +37,34 @@ the download.
 ### 1. Install the tools
 
 You need git, node with npm, jq, python3 and Claude Code. The installer
-checks for them and stops with install hints if one is missing. You also need
-gitleaks before your first commit: the commit hook refuses without it.
+checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
+and installs nothing, if Claude Code is missing and Codex is not there. A `--dry-run` does not make that last check.
+You also need gitleaks before your first commit: the commit hook refuses without it.
+
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
+
+Two more tools are used later, not by the install: [bun](https://bun.sh) runs the local UI
+(`himmelctl ui`), and [gh](https://cli.github.com) opens the pull request in "Your first loop"
+(run `gh auth login` once, in a terminal on this computer).
+
+On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
 ```bash
-# Debian or Ubuntu (needs sudo); Ubuntu's nodejs package ships without npm
 sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 curl -fsSL https://claude.ai/install.sh | bash
+```
 
-# macOS with Homebrew; the bash macOS ships works, but its python3 is too old for some scripts
+On macOS, with [Homebrew](https://brew.sh) installed first. The bash and python3 that macOS
+ships are too old for some scripts. The last line puts `~/.local/bin`, where `claude` and
+`pre-commit` land, on your `PATH`.
+
+```bash
+eval "$(/opt/homebrew/bin/brew shellenv)" && echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
 brew install node git jq python bash uv gitleaks
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
-# claude and pre-commit land in ~/.local/bin. Put that folder on your PATH.
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
@@ -94,7 +107,7 @@ opening a browser. For himmel's own OpenRouter launcher, see
 
 ### 3. Make a spare project and name the folder you are in
 
-On a Mac that has never run git, set your name and email first. You do this once per user account.
+If you have never used git on this computer, set your name and email first. You do this once per user account.
 Without them, the commit below stops with `Author identity unknown` or uses a made-up
 `user@host.local` address.
 
@@ -121,7 +134,8 @@ commit and a clean `git status`. No remote is needed.
 ### 4. Download himmel next to your projects
 
 ```bash
-git clone https://github.com/yotamleo-org/Himmel ~/himmel   # once; the installer lives here
+# the installer lives here, clone it once
+git clone https://github.com/yotamleo-org/Himmel ~/himmel
 ```
 
 You should see: git ends without an error. This folder is the download; you
@@ -140,8 +154,8 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. No Node on the machine? Run
-`bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
+still clean. No Node on the
+machine? Install it with the commands in step 1.
 
 ### 6. Install
 
@@ -152,9 +166,10 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git status --short
 ```
 
-These steps were run with project scope only. A `--scope user` install wires
-himmel for every project on the machine instead (see
-[setup/install.md](setup/install.md)); steps 8 to 10 are not written for it.
+In a terminal the installer may ask `Commit the install on main now (the one allowed commit
+there)? [y/N]`: press Enter for no, because step 8 commits it. It may also offer to take
+secrets in the terminal; this trial needs none, so skip them.
+
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
@@ -168,22 +183,10 @@ of the uninstaller in `~/.himmel/`.
 [What changes on your machine](setup/footprint.md) lists every path and what
 uninstall does with it.
 
-A starter install does not set up qmd, the local search tool. To add it later,
-install `bun` from https://bun.sh, then run this from your project's root. It
-repeats the project install and adds qmd:
-
-```bash
-bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd
-```
-
-You should see `Wiring qmd search`. It downloads up to about 3 GB. The download and
-a `himmel` search collection in `~/.config/qmd` live in your home folder. To let
-Claude use it, also run `claude plugin install qmd@himmel --scope project`. The
-command does not start the qmd search server: with that plugin, a Claude Code
-session starts it, and on Linux so does your next login. Once started, it keeps
-running on port 8181 and serves every project on the machine.
-[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
-lists each path and how to remove it.
+A starter install does not set up qmd search. Add it later, from your project,
+with `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd`.
+It needs `bun` and downloads about 3 GB into your home folder
+([paths](setup/footprint.md#only-with-qmd-search)).
 
 You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
 `.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
@@ -200,10 +203,10 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 
 ### 8. Commit and merge the install
 
-Run from `~/try-himmel`. The installer places plain git hooks, and the commit hook
-refuses a commit made directly on `main`. (If your repository already has a
-`.pre-commit-config.yaml`, the hooks run what it lists instead.) Commit on a branch
-and fast-forward either way. The commit hook also needs gitleaks (step 1):
+Run from `~/try-himmel`. The installer placed plain git hooks, because this
+project has no `.pre-commit-config.yaml`. The commit hook refuses a commit made
+directly on `main`. Commit on a branch and
+fast-forward. The commit hook also needs gitleaks (step 1):
 
 ```bash
 git switch -c chore/install-himmel
@@ -226,9 +229,10 @@ install is in `main`'s history before step 9.)
 You should see: `git log --oneline -1` on `main` shows
 `chore: install himmel #1`, and `git status` is clean.
 
-The path of your himmel download is in `.claude/settings.local.json`, which git
-ignores, so the commit above does not carry it. A teammate who wants the status
-line runs the install once on their own machine.
+The path of your himmel download (the status line and `HIMMEL_REPO`) is written
+to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+committed `.claude/settings.json` holds no path of this machine, so a teammate
+needs no edit: they run the install once in their clone.
 
 ### 9. Create the worktree, then relaunch inside it
 
@@ -259,24 +263,25 @@ the worktree: the uninstaller acts on the folder you run it from.
 
 ```bash
 cd ~/try-himmel
-node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run   # lists what stays and what goes
-node ~/himmel/scripts/himmelctl/bin.js uninstall --yes       # --yes is required without a terminal
+# lists what stays and what goes
+node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
+# --yes is required without a terminal
+node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
 You should see: it removes the files the install recorded (git shows them
 as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
+bridge state stay unless you add `--purge-state`. If you committed the install, commit the
+removal too, on a branch as in step 8. To keep the committed himmel files instead, run
+`git status` first, then `git restore <file> …` naming only the himmel files it lists; anything you
+name loses its uncommitted edits. The worktree from step 9 keeps its
 own copy of the install. To remove it, run `git worktree remove --force
 .claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
 
-On a Mac, the undo also prints `himmelctl: WARN: 1 himmel-owned item(s) still present after
-uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json` holds no himmel
-hook, ignore it. The project files are removed all the same.
-
 That is the whole install for the common case. **The full guide is
-[setup/install.md](setup/install.md)**: prerequisites, what each scope and
-install profile lands, the platform support note, and the adaptation checklist for a
+[setup/install.md](setup/install.md)**: prerequisites, what each
+install profile lands, the Windows caveat, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
@@ -310,39 +315,54 @@ already has the install commit. Once `origin` exists, every new worktree is cut 
 `origin/main`, which lacks the install commit until you push
 `chore/install-himmel` and merge it there through a PR. The day-to-day loop is:
 
+Cut the worktree:
+
 ```bash
 bash scripts/worktree.sh feat/my-thing
-                             # isolated branch + worktree. Branch must be type/slug —
-                             #   type in feat|fix|chore|docs|refactor|test. Never edit main.
-                             #   Then cd into the printed path and relaunch `claude` there.
-                             #   (A full himmel checkout also has the `/worktree` slash
-                             #   command; a starter install copies only `scripts/worktree.sh`.)
-#   … make a small change with Claude …
-git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
-                             # conventional-commit gate fires at commit (the #2 is the ticket
-                             #   reference it wants, see step 8); the pre-push
-                             #   hook lets this branch push through; it refuses a default-branch push
-/himmel-ops:pr-check         # multi-agent review of the branch against origin/<base>
-#   gh pr create / gh pr merge --squash
-bash scripts/clean.sh        # prune merged-PR worktrees
-                             #   (`/pr-check` and `/clean` are the himmel-checkout spellings)
-/handover                    # on an item you already track, shown running in a himmel checkout:
-                             #   save notes on what you did + where you left off, so the next
-                             #   session (or a teammate) resumes with full context; see below
 ```
 
-> **Handover in your own project.** The install copies `/handover-resume`.
-> `/handover` and `/handover-setup` come with the `handover` plugin, which a
-> starter project does not enable; add it from the project's root with
-> `claude plugin install handover@himmel --scope project`, commit the changed
-> settings and restart Claude Code. `/handover-setup` asks where notes live. Choose
-> a vault folder or a separate git repo: an inline `handovers/` folder is not found
-> from a worktree. `/handover`
-> writes into an existing tracked item, and a fresh project has none. Only a
-> himmel checkout has been shown running the commands that create an item or write
-> a note (`new-*`, end-session). The scripts that open, merge and flush a handover
-> branch's PR (`pr-open.sh`, `pr-merge.sh`, `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> this repo's folder, in the place you chose. Where a note lands and how
+The branch must be `type/slug`, with type one of `feat`, `fix`, `chore`, `docs`, `refactor` or
+`test`. Never edit `main`. `cd` into the printed path and relaunch `claude` there, then make a
+small change with it. A full himmel checkout also has the `/worktree` slash command; a starter
+install copies only `scripts/worktree.sh`.
+
+Commit and push:
+
+```bash
+git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
+```
+
+The conventional-commit gate fires at commit (the `#2` is the ticket reference it wants, see
+step 8). The pre-push gates run and record that a review is owed.
+
+In Claude Code, review the branch against `origin/<base>`:
+
+```
+/himmel-ops:pr-check
+```
+
+Open and merge the pull request (`gh pr create`, then `gh pr merge --squash`), then prune
+merged worktrees:
+
+```bash
+bash scripts/clean.sh
+```
+
+In a himmel checkout, `/himmel-ops:pr-check` is also spelled `/pr-check`, and
+`scripts/clean.sh` is also `/clean`. On an item you
+already track, `/handover` saves notes on what you did and where you left off, so the next
+session (or a teammate) resumes with full context; see below.
+
+> **Handover in your own project.** The install copies `/handover-resume` and
+> `scripts/handover/set-handover-dir.sh`. Run
+> `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
+> to choose where notes live: the folder you name, in your vault or a separate
+> git repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
+> and a fresh project has none. Only a himmel checkout has been shown running the
+> commands that create an item or write a note (`new-*`, end-session). The scripts
+> that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
+> `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
+> this repo's bucket of the store you chose. Where a note lands and how
 > `/handover-resume` reads it are in
 > [the daily-loop handover step](daily-loop.md#10-handover).
 
@@ -399,8 +419,10 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 **Enable it in the launching shell** (it's read at session start):
 
 ```bash
-HIMMEL_INITIATIVE=all claude        # the four interactive steps
-HIMMEL_INITIATIVE=prcheck,pr claude # just review and open the PR
+# the four interactive steps
+HIMMEL_INITIATIVE=all claude
+# just CR + open the PR
+HIMMEL_INITIATIVE=prcheck,pr claude
 ```
 
 An unset, falsy or typo value is **OFF** (the default). The full grammar (a
