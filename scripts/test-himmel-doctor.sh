@@ -105,6 +105,7 @@ c45_refresh() {
         QMD_CADENCE_CRONTAB="$t/crontab" bash "$DOC" --only C45 --no-color 2>&1
 }
 touch -t 202001010000 "$t/index.sqlite"
+touch "$t/index.sqlite-wal"
 out="$(c45_refresh)"
 if grepq "$out" 'WARN C45-qmd-refresh' && grepq "$out" -F 'bash scripts/luna/qmd-cadence.sh arm'; then
     pass "C45 warns about the old index and gives the local arm command"
@@ -120,6 +121,18 @@ out="$(c45_refresh)"
 if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
     pass "C45 accepts a recent refresh even when the database did not change"
 else fail "C45 recent refresh -> $out"; fi
+touch -r "$t/index.sqlite" "$t/refresh-stamp"
+touch "$t/index.sqlite"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh index despite an old refresh stamp"
+else fail "C45 fresh index with an old stamp -> $out"; fi
+touch -r "$t/refresh-stamp" "$t/index.sqlite"
+printf 'write\n' > "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh nonempty WAL despite an old index and stamp"
+else fail "C45 fresh WAL with an old index and stamp -> $out"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
