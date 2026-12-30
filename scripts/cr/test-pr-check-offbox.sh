@@ -2429,7 +2429,6 @@ case_machine_tools() {
     cp "$pins" "$CASE/pins.kept" || exit 1
     real_places
     no_boat
-    publish "$CASE_NAME"
     jobs_are ok
     ask google
     check "machine-tools: control: the pinned versions count" ran_at google
