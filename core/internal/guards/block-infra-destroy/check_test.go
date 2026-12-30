@@ -73,3 +73,30 @@ func TestSameAnswerAsScript(t *testing.T) {
 		t.Error("no case was refused")
 	}
 }
+
+// The script reads more than Go does here, so Go must give no answer.
+func TestNoAnswerWhereTheScriptReadsMore(t *testing.T) {
+	script, err := filepath.Abs("../../../../scripts/hooks/block-infra-destroy.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got error
+	s := scripttest.Suite{Script: script, Data: "testdata", Check: func(in guards.Input) (guards.Decision, error) {
+		d, err := Check(in)
+		got = err
+		return d, err
+	}}
+	w := scripttest.NewWorld(t, s)
+	wrapped := "bash -c 'cat <'\\''<EOF\n$(dropdb x)\nEOF'"
+	plain, read := "ls", "Read"
+	for name, c := range map[string]scripttest.Case{
+		"a substitution in a wrapped heredoc": {Tool: "Bash", Command: &wrapped},
+		"no jq":                               {Tool: "Bash", Command: &plain, Env: map[string]string{"PATH": "/nowhere"}},
+		"no jq, another tool":                 {Tool: read, Command: &plain, Env: map[string]string{"PATH": "/nowhere"}},
+	} {
+		got = nil
+		if answer := w.Go(c); !errors.Is(got, guards.ErrNoAnswer) {
+			t.Errorf("%s: Go answered %+v, err %v", name, answer, got)
+		}
+	}
+}

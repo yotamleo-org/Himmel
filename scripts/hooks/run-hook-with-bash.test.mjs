@@ -557,12 +557,10 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-bare-qmd-query.sh',
       'block-chokepoint-env-prefix.sh',
       'block-destructive-commands.sh',
-      'block-docker-privesc.sh',
       'block-edit-live-settings.sh',
       'block-edit-on-main.sh',
       'block-git-stash.sh',
       'block-himmel-config-writes.sh',
-      'block-infra-destroy.sh',
       'block-jira-compound-write.sh',
       'block-read-secrets.sh',
       'block-rogue-claude-schedule.sh',
@@ -3106,7 +3104,7 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
 ]);
 
 for (const name of [
-  'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
+  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
   'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
   'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
 ]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
@@ -5593,37 +5591,6 @@ test('S3: a present project guard in a foreign repo is never run when the chief 
     assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
     assert.equal(run.status, 0, run.stderr);
     assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
-  } finally {
-    rmSync(fx.root, { recursive: true, force: true });
-  }
-});
-
-test('a member the project table runs is skipped only for himmel\'s own Bash line before a call', () => {
-  const fx = scopeFixture();
-  try {
-    const name = 'block-infra-destroy.sh';
-    const line = `bash "$CLAUDE_PROJECT_DIR/scripts/hooks/${name}"`;
-    const entry = (matcher) => JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command: line }] }] } });
-    const mention = JSON.stringify({ note: line });
-    const run = (dir, table) => {
-      mkdirSync(join(dir, '.claude'), { recursive: true });
-      mkdirSync(join(dir, 'scripts', 'hooks'), { recursive: true });
-      writeFileSync(join(dir, '.claude', 'settings.json'), table);
-      const script = join(dir, 'scripts', 'hooks', name);
-      writeFileSync(script, '#!/usr/bin/env bash\nexit 2\n');
-      return spawnSync(process.execPath, [LAUNCHER, '--chain', '--entry-timeout-s=120', '--each', '--unless-project-runs', script], {
-        encoding: 'utf8',
-        cwd: dir,
-        env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: dir },
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: dir }),
-      }).status;
-    };
-    assert.equal(run(fx.himmel, entry('Bash')), 0, 'himmel\'s own Bash line: the project runs it');
-    assert.equal(run(fx.foreign, mention), 2, 'a foreign project that only mentions the name: the check runs');
-    assert.equal(run(fx.foreign, entry('Bash')), 2, 'a foreign project\'s line is not believed');
-    assert.equal(run(fx.himmel, mention), 2, 'a mention is not a line');
-    assert.equal(run(fx.himmel, entry('Read')), 2, 'a line for another tool');
-    assert.equal(run(fx.himmel, '{'), 2, 'an unreadable table');
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }

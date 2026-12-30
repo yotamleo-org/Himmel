@@ -36,7 +36,8 @@ if (!ports.size) red.set(LIST, 'lists no check');
 // The names the live list and the pin file switch on, with the members of a
 // list they name. A chain the pin file holds is asked of the program too.
 const live = new Set();
-const pinned = /^export PHASE_PIN_ENTRY='([^']*)'/m.exec(read('scripts/hooks/lib/phase-pin.sh').toString())?.[1] ?? '';
+// The value is one quoted string with one entry per line.
+const pinned = [...read('scripts/hooks/lib/phase-pin.sh').toString().matchAll(/^export PHASE_PIN_ENTRY='([^']*)'/gm)].map((m) => m[1]).join('\n');
 const asked = `${read('scripts/himmel/phase/live')}\n${pinned.split('\n').map((l) => `pin ${l}`).join('\n')}`;
 for (const line of asked.split('\n')) {
   const [event, name] = line.trim().split(/\s+/);

@@ -11,6 +11,9 @@ import (
 
 func Check(input guards.Input) (d guards.Decision, err error) {
 	defer guards.Recover("block-docker-privesc: ", &d, &err)
+	if _, err := guards.LookPath(input, "jq"); err != nil {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
 	call, ok := input.Call()
 	if !ok {
 		return guards.Decision{}, guards.ErrNoAnswer
@@ -23,7 +26,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if cmd == "" {
 		return guards.Decision{}, nil
 	}
-	if _, err := guards.LookPath(input, "jq"); err != nil || shell.LocaleFrom(input.Env).Unsure(cmd) {
+	if shell.LocaleFrom(input.Env).Unsure(cmd) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	// As the script reads it: continuations, quotes and backslashes removed.

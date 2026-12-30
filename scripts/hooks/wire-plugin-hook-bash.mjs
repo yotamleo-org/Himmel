@@ -21,8 +21,8 @@ export const EXPECTED_HOOKS = Object.freeze([
     event: 'PreToolUse',
     entryTimeoutS: 400,
     each: [
-      { script: 'block-docker-privesc.sh', himmelScope: true, unlessProjectRuns: true },
-      { script: 'block-infra-destroy.sh', himmelScope: true, unlessProjectRuns: true },
+      { script: 'block-docker-privesc.sh', himmelScope: true },
+      { script: 'block-infra-destroy.sh', himmelScope: true },
       { script: 'block-graphify-egress.sh', himmelScope: true },
       { script: 'block-agent-native-egress.sh', source: 'plugin', himmelScope: false },
       { script: 'peer-taint-gate.sh', source: 'plugin', himmelScope: false, windowS: 10 },
@@ -194,7 +194,7 @@ function ungatedWiredCommand(expected) {
 
 function eachMemberWords(member) {
   const window = member.windowS ? `--window-s=${member.windowS} ` : '';
-  return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${member.unlessProjectRuns ? '--unless-project-runs ' : ''}${launchWords(member)}`;
+  return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${launchWords(member)}`;
 }
 
 export function wiredCommand(expected) {

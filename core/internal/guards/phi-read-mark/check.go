@@ -38,6 +38,9 @@ type call struct {
 // word with a wildcard, which the script expands.
 func Check(input guards.Input) (d guards.Decision, err error) {
 	defer guards.Recover(name, &d, &err)
+	if _, err := guards.LookPath(input, "jq"); err != nil {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
 	parsed, ok := input.Call()
 	if !ok {
 		return guards.Decision{}, guards.ErrNoAnswer
@@ -58,9 +61,6 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	c.sid = text(parsed.Doc.Fields["session_id"])
 	if !session.MatchString(c.sid) {
 		return guards.Refuse(name + "invalid session_id\n"), nil
-	}
-	if _, err := guards.LookPath(input, "jq"); err != nil {
-		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	if c.cwd = text(parsed.Doc.Fields["cwd"]); !strings.HasPrefix(c.cwd, "/") {
 		c.cwd = input.Dir
@@ -294,6 +294,10 @@ func (c *call) provable(d string) bool {
 			if up = d[:i]; up == "" {
 				up = "/"
 			}
+		}
+		if d == "." {
+			// The script asks whether the working folder can be entered.
+			break
 		}
 		if d == "/" || up == d {
 			return true

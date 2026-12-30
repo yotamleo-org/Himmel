@@ -83,6 +83,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var e Entry
 	var said held
 	var fault error
+	var faulted *string
 	var command parsed
 	sure := false
 	if slices.ContainsFunc(members, func(m member) bool { return m.index.When != nil }) {
@@ -112,7 +113,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			return Entry{}, err
 		case err != nil:
 			if fault == nil {
-				fault = err
+				fault, faulted = err, &m.base
 			}
 		case out.Kind == chain.Deny:
 			e.Deny = true
@@ -125,6 +126,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		}
 	}
 	if fault != nil {
+		Running.Store(faulted)
 		return Entry{}, fault
 	}
 	e.Stdout, e.Stderr = said.give()

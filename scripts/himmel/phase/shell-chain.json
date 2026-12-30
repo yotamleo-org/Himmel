@@ -26,18 +26,6 @@
           "guard": "block-destructive-commands",
           "order": 2,
           "timeout_ms": 9500
-        },
-        {
-          "script": "scripts/hooks/block-docker-privesc.sh",
-          "guard": "block-docker-privesc",
-          "order": 3,
-          "timeout_ms": 9500
-        },
-        {
-          "script": "scripts/hooks/block-infra-destroy.sh",
-          "guard": "block-infra-destroy",
-          "order": 4,
-          "timeout_ms": 9500
         }
       ]
     }

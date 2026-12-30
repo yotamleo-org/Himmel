@@ -38,6 +38,7 @@ type check struct {
 	loc        shell.Locale
 	lower      string
 	powerShell bool
+	handBack   bool
 }
 
 // Check refuses one-step destruction of infrastructure, databases and docker
@@ -46,6 +47,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	defer guards.Recover(name, &d, &err)
 	if v, _ := shell.Lookup(input.Env, "INFRADESTROYOK"); v == "1" {
 		return guards.Decision{}, nil
+	}
+	if _, err := guards.LookPath(input, "jq"); err != nil {
+		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	call, ok := input.Call()
 	if !ok {
@@ -61,17 +65,6 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		return guards.Decision{}, nil
 	}
 	loc := shell.LocaleFrom(input.Env)
-	if loc.Unsure(cmd) {
-		return guards.Decision{}, guards.ErrNoAnswer
-	}
-	// The script reads the substitutions of such a heredoc with a shell parser.
-	if _, after, found := strings.Cut(cmd, "<<"); found && call.Tool == "Bash" &&
-		(strings.Contains(after, "$(") || strings.Contains(after, "`")) {
-		return guards.Decision{}, guards.ErrNoAnswer
-	}
-	if _, err := guards.LookPath(input, "jq"); err != nil {
-		return guards.Decision{}, guards.ErrNoAnswer
-	}
 	script := input.Script
 	if script == "" {
 		script = input.Root + "/scripts/hooks/block-infra-destroy.sh"
@@ -83,16 +76,28 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if err != nil || json.Unmarshal(raw, &c.table) != nil || len(c.Rules) == 0 {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	return c.inspect(cmd, unwrap.SettingsFrom(input.Env)), nil
+	d = c.inspect(cmd, unwrap.SettingsFrom(input.Env))
+	if c.handBack {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	return d, nil
 }
 
 func (c *check) inspect(cmd string, set unwrap.Settings) (d guards.Decision) {
 	defer guards.Caught(&d)
+	// The script reads the substitutions of such a heredoc with a shell parser,
+	// in a wrapped body as much as in the command itself.
+	_, after, heredoc := strings.Cut(cmd, "<<")
+	if c.loc.Unsure(cmd) || heredoc && !c.powerShell && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
+		c.handBack = true
+		return guards.Decision{}
+	}
 	var res unwrap.Result
 	if !c.powerShell {
 		res = unwrap.Run(c.loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
 			inner := *c
 			r := inner.inspect(strings.TrimRight(strings.ReplaceAll(hookjson.Repair(child), "\r", ""), "\n"), next)
+			c.handBack = c.handBack || inner.handBack
 			return r.Refuse, r.Message
 		})
 		if res.Refused {
