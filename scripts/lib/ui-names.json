@@ -7,7 +7,6 @@
     { "internal": "Agent says ready", "ui": "Agent ready to merge" },
     { "internal": "Cleared to push", "ui": "Ready to open pull request" },
     { "internal": "Behind another change", "ui": "Waiting for another change to merge" },
-    { "internal": "Review not settled after three rounds", "ui": "Waiting for a review decision (limit reached)" },
     { "internal": "Launch refused, chief must answer", "ui": "Start blocked, awaiting chief" },
     { "internal": "Waiting for a test slot", "ui": "Waiting for test capacity" },
     { "internal": "Closed out", "ui": "Agent finished, workspace cleared" },
