@@ -457,6 +457,16 @@ contains "21 bare: ...named" "$out" "[FAIL] 21. $KP-100 has comment 10001"
 reset_stubs; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; bare_run "$TS_LATE"
 check "21 bare: the same comment confirmed in the PR body: exit 0" "$rc" "0"
 contains "21 bare: ...and check 21 passes" "$out" "[PASS] 21."
+reset_stubs; STUB_BODY="$GREEN_BODY"'\nStill need to add TICKET-SEEN 10001\n'; bare_run "$TS_LATE"
+check "21 bare: a mention inside a sentence confirms nothing: exit 1" "$rc" "1"
+reset_stubs; STUB_BODY="$GREEN_BODY"'\n- TICKET-SEEN 10001 widened Writes\n'; bare_run "$TS_LATE"
+check "21 bare: the line as a list item confirms: exit 0" "$rc" "0"
+reset_stubs; STUB_BODY='no coverage list'; RUN_MODE=only7 bare_run "$TS_LATE"
+contains "21 bare: --only 7 without a coverage list still names the comment" "$out" "[FAIL] 21. $KP-100 has comment 10001"
+unset RUN_MODE
+OWN_AUTHORED=$(GIT_AUTHOR_DATE=2026-11-24T10:00:00Z GIT_COMMITTER_DATE=2026-11-24T12:00:00Z git -C "$REPO" commit-tree "$SHA^{tree}" -p "$OWN_FIRST" -m "feat(x): [$KP-100] own" </dev/null)
+reset_stubs; SHA="$OWN_AUTHORED" bare_run '[{"id":"10010","created":"2026-11-24T11:00:00.000+0000","author":"Yotam","body":"between author and committer date"}]'
+check "21 bare: the author date orders the commits, not the committer date: exit 1" "$rc" "1"
 reset_stubs; bare_run "$BARE_BEFORE"
 check "21 bare: a comment older than the first commit: exit 0" "$rc" "0"
 contains "21 bare: ...one PASS line" "$out" "[PASS] 21."

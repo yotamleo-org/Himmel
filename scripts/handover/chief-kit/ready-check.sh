@@ -4477,11 +4477,15 @@ for c in comments:
     if cid not in seen:
         print("\t".join([cid, c["created"], str(c.get("author") or "unknown"), " ".join(body.split())[:80]]))
 print("checked\t%d" % total)'
+c21_body_lines() {
+    grep -E '^[[:space:]]*([-*][[:space:]]+)?`?TICKET-SEEN[[:space:]]+[0-9]' <<<"${cov_body:-}"
+}
 check_ticket_comments_commits() {
     local key="$1" tip dates="" first last why="" cj rc=0 late="" mid="" cid created who snippet lines="" where n_fail=0 n_warn=0
     shift
     tip="${SHA:-}"
     [ "$ONLY7" -eq 0 ] || tip="${cov_head:-}"
+    [ -n "$tip" ] || tip=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid' 2>/dev/null | tr -d '\r') || tip=""  # swallow-ok: an empty head WARNs just below
     if [ -z "$tip" ]; then
         why="the PR head is unreadable"
     elif [ "$ONLY7" -eq 0 ]; then
@@ -4503,8 +4507,8 @@ check_ticket_comments_commits() {
     first=$(head -n 1 <<<"$dates")
     last=$(tail -n 1 <<<"$dates")
     cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
-    late=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$last" <(printf '%s' "${cov_body:-}") "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
-    mid=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$first" <(printf '%s' "${cov_body:-}") "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    late=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$last" <(c21_body_lines) "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    mid=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$first" <(c21_body_lines) "$@" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
         return 0
@@ -4568,7 +4572,7 @@ EOF
     [ -n "$launched" ] || { check_ticket_comments_commits "$key" ${args[@]+"${args[@]}"}; return 0; }
     cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
     rc=0
-    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$launched" <(printf '%s' "${cov_body:-}") "${args[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$launched" <(c21_body_lines) "${args[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
     if [ "$rc" -ne 0 ]; then
         echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
         return 0
