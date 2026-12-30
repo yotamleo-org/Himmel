@@ -130,6 +130,11 @@ assert_contains "behind=0: up to date message" "up to date" "$out"
 assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
 assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
 assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
+cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"
+out=$(bash "$CHECKOUT_DIR-wt/scripts/himmel-update.sh" --check -v 2>&1) || true
+assert_contains "a linked worktree leaves the code map's jobs alone and says why" "scheduled jobs of the code map: skipped (run from a linked worktree" "$out"
+assert_eq "a linked worktree does not start the clean-up" "0" "$(grep -c 'retire-map-jobs ran' <<< "$out")"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0

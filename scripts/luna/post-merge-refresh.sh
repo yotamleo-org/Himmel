@@ -41,7 +41,7 @@ case "${1:-}" in
             printf 'post-merge-refresh: ERR refused: parent process %s is not the armed runner\n' "$PPID" >&2
             exit 2
         fi
-        # A runner armed before the code map left passes both or graph until the next update.
+        # A runner armed before the code map left passes both or graph until the update after the one that brought this file.
         [ "$2" != graph ] || exit 0
         ;;
     *) pmr_usage ;;
@@ -68,7 +68,7 @@ PMR_ALERT="${PMR_ALERT:-$HERE/cadence-alert.sh}"
 PMR_LAG="${PMR_LAG:-$HERE/keyword-lag.py}"
 PMR_REINDEX_LOCK="${PMR_REINDEX_LOCK:-$HOME/.claude/qmd-cadence/qmd-reindex.log.lock}"
 PMR_REINDEX="${PMR_REINDEX:-$HERE/qmd-reindex.sh}"
-PMR_LOG="${PMR_LOG:-$HOME/.claude/qmd-cadence/post-merge-refresh.log}"
+PMR_LOG="${PMR_LOG:-$HOME/.claude/qmd-cadence/post-merge/post-merge-refresh.log}"
 if [ -z "${PMR_PRIMARY:-}" ]; then
     _common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _common=""
     PMR_PRIMARY="${_common%/.git}"

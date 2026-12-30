@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: an update takes the code map's scheduled jobs off an install and touches nothing else.
+# Promise: the clean-up himmel-update runs takes the code map's scheduled jobs off an install and touches nothing else.
 # Hermetic: a fake crontab and a throwaway HOME. Bash 3.2 compatible.
 # shellcheck disable=SC2012,SC2015  # plain names only; `A && pass || fail`: pass always succeeds
 set -uo pipefail
@@ -137,6 +137,43 @@ for what in unreadable unwritable; do
     same "$what: changes nothing" "$W/snap" "$W/snap2"
 done
 
+echo "== a write of the new table that fails for one row"
+old_install fullwrite both
+snapshot > "$W/snap"
+# shellcheck disable=SC2329  # the program under test calls it
+printf() {
+    # shellcheck disable=SC2059  # the caller's own format
+    case "$*" in *"/usr/bin/true # mine"*) return 1 ;; *) builtin printf "$@" ;; esac
+}
+export -f printf
+retire
+unset -f printf
+eq "fullwrite: exits 0, so the update goes on" 0 "$RC"
+has "fullwrite: says so" "WARNING: the crontab cannot be written" "$OUT"
+snapshot > "$W/snap2"
+same "fullwrite: the crontab and the runners stay as they were" "$W/snap" "$W/snap2"
+gone "fullwrite: no crontab was written" "$TAB.writes"
+
+echo "== rows of the user's own that call a runner"
+old_install callers both
+cat >> "$TAB" <<TAB_EOF
+3 3 * * * sh "$M/graphmap-luna.sh"
+4 4 * * * $M/graphmap-himmel.sh; echo done
+5 5 * * * cd / && ~/.claude/graphmap-cadence/graphmap-ast-luna.sh
+6 6 * * * sh '$M/post-merge-refresh.sh' >/dev/null
+#7 7 * * * sh "$M/graphmap-semantic-luna.sh"
+TAB_EOF
+tail -n 5 "$TAB" > "$C/want"
+retire
+tail -n 5 "$TAB" > "$C/got"
+same "callers: the rows stay" "$C/want" "$C/got"
+for n in graphmap-luna graphmap-himmel graphmap-ast-luna post-merge-refresh; do
+    kept "callers: $n.sh is not taken from under its row" "$M/$n.sh"
+done
+for n in graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna; do
+    gone "callers: $n.sh, which no live row calls, goes" "$M/$n.sh"
+done
+
 echo "== a refresh whose mode cannot be read"
 old_install nomode bogus
 expected_tab both | sed "s#$Q/post-merge#$M/post-merge#" > "$C/want"
@@ -152,17 +189,17 @@ printf '*/9 * * * * %s # HIMMEL-PostMergeRefresh\n' "$M/post-merge-refresh.sh" >
 retire
 eq "sched: is kept" "*/9 * * * * $Q/post-merge-refresh.sh # HIMMEL-PostMergeRefresh" "$(cat "$TAB")"
 
-OLD_ALARMS="graph-publish-repo graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published post-merge-stale-search"
+OLD_ALARMS="graph-channel-publish graph-choices-notes graph-config-unreadable graph-data-repo graph-publish-repo graph-semantic-repo graph-semantic-repo-backoff graph-semantic-repo-held graph-semantic-repo-over-cap graph-subscription-notes graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published post-merge-stale-search"
 TICK_ALARMS="post-merge-fetch post-merge-keyword post-merge-stale-jira post-merge-tick"
 words() { tr ' ' '\n' <<<"$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
 for mode in both graph; do
     echo "== open alarms, the refresh in mode $mode"
     old_install "alarms-$mode" "$mode"
     # shellcheck disable=SC2086  # lists of names
-    raise_alarms $OLD_ALARMS $TICK_ALARMS qmd-reindex
+    raise_alarms $OLD_ALARMS $TICK_ALARMS qmd-reindex graph-key-A
     : > "$H/.himmel/state/cadence-alert-sent/post-merge-graph.fedcba9876543210"
-    want_cleared="$OLD_ALARMS"; want_open="$TICK_ALARMS qmd-reindex"
-    if [ "$mode" = graph ]; then want_cleared="$OLD_ALARMS $TICK_ALARMS"; want_open="qmd-reindex"; fi
+    want_cleared="$OLD_ALARMS"; want_open="$TICK_ALARMS qmd-reindex graph-key-A"
+    if [ "$mode" = graph ]; then want_cleared="$OLD_ALARMS $TICK_ALARMS"; want_open="qmd-reindex graph-key-A"; fi
     before="$(alarms)"
     retire --check
     line="$(grep 'the alarms: ' <<<"$OUT")"

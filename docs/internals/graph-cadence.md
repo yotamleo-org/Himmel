@@ -251,7 +251,7 @@ warns on stderr and still publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and
   footprint, a missing file or a `semantic_api_ok` that is no longer `true`) or
   `adopter` (everything else). The footprint is config-audit's last healthy
   read, which held the key `true`, or a `graphmap-publish-himmel.sh` runner
-  with `HIMMEL_API_LANE=on` that the next update has yet to remove. Only the
+  with `HIMMEL_API_LANE=on` that an update has yet to remove. Only the
   publisher runs a semantic pass on himmel.
 - `route --state` prints the graph choice state: `default` (no
   `graphify.choices.primary`), `none`, `set`, `invalid` or `unreadable`.

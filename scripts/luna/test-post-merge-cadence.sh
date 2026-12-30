@@ -22,7 +22,7 @@ export QMD_CADENCE_CRONTAB="$W/bin/crontab" QMD_CADENCE_BAT_DIR="$W/runners dir"
 mkdir -p "$HOME/.himmel" "$W/bin"
 TAB="$W/tab"; export TAB
 RUNNER="$QMD_CADENCE_BAT_DIR/post-merge-refresh.sh"
-LOG="$QMD_CADENCE_BAT_DIR/post-merge-refresh.log"
+LOG="$QMD_CADENCE_BAT_DIR/post-merge/post-merge-refresh.log"
 cat > "$W/bin/crontab" <<'SH'
 #!/bin/sh
 case "$1" in

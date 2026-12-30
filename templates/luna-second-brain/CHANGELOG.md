@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.177] — 2026-12-30
+
+### Changed
+- The comment on `graphify-out/` in `.gitignore` no longer names a scheduled graph job; the ignore rule is unchanged.
+
 ## [0.4.176] — 2026-12-30
 
 ### Changed

@@ -21,7 +21,7 @@ LOG_MAX_BYTES=1048576
 CRONTAB_BIN="${QMD_CADENCE_CRONTAB:-crontab}"
 BAT_DIR="${QMD_CADENCE_BAT_DIR:-$(cadence_user_home)/.claude/qmd-cadence}"
 RUNNER="$BAT_DIR/post-merge-refresh.sh"
-LOG="$BAT_DIR/post-merge-refresh.log"
+LOG="$BAT_DIR/post-merge/post-merge-refresh.log"
 TICK="$HERE/post-merge-refresh.sh"
 ACTIVE_RE="^[[:space:]]*[^#[:space:]].*# ${TASK}[[:space:]]*\$"
 
@@ -88,7 +88,7 @@ cmd_on() {
     case "$RUNNER" in *[[:cntrl:]]*) die 2 "the runner's path holds a control character: $RUNNER" ;; esac
     q_runner=$(printf '%q' "$RUNNER")
     ROW_CMD="${q_runner//%/\\%} # $TASK"
-    mkdir -p "$BAT_DIR" || exit 4
+    mkdir -p "$(dirname "$LOG")" || exit 4
     tmp="$RUNNER.tmp.$$"
     if ! { emit_runner "$bash_bin" "$(tool_dirs)" >"$tmp" && chmod +x "$tmp"; }; then
         rm -f "$tmp"

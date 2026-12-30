@@ -185,6 +185,25 @@ run_report --items rollup-cadence > "$work/nolog.json" 2> "$work/nolog.err" || {
 jq -e '.rows[]|select(.id=="rollup-cadence")|.fires.state=="no-run"' "$work/nolog.json" >/dev/null || fail "c rollup (no log dir) fires: $(fires_of rollup-cadence "$work/nolog.json")"
 pass "c fires: doctor yes from last.tsv, pipeline and qmd yes from their run logs, rollup no-run"
 
+qmdDir="$homeDir/.claude/qmd-cadence"
+cp "$qmdDir/qmd-reindex.log" "$work/qmd-reindex.keep"
+printf '[fired 2026-11-04 05:00:00]\nboom\n[exit rc=1]\n' > "$qmdDir/qmd-reindex.log"
+mkdir -p "$work/cron-bin"
+# shellcheck disable=SC2016  # the stub's own argument
+printf '#!/bin/sh\n[ "$1" != -l ] || { echo "no crontab for tester" >&2; exit 1; }\ncat >/dev/null\n' > "$work/cron-bin/crontab"
+chmod +x "$work/cron-bin/crontab"
+HOME="$homeDir" USERPROFILE="$homeDir" QMD_CADENCE_CRONTAB="$work/cron-bin/crontab" HIMMEL_CRONTAB_LOCK="$work/crontab.lock" \
+  HIMMEL_OBSERVABILITY_CONFIG="$work/observability.json" HIMMEL_PROVENANCE_DIR="$work/prov" \
+  bash "$repo_root/scripts/luna/post-merge-cadence.sh" on >/dev/null || fail "c the search refresh after a merge cannot be switched on"
+mergeLog=$(sed -n 's/^log=//p' "$qmdDir/post-merge-refresh.sh")
+[ -n "$mergeLog" ] || fail "c the runner of the search refresh names no log"
+printf '[fired 2026-11-04 06:00:00]\n[exit rc=0]\n' > "$mergeLog"
+run_report --items qmd-cadence > "$work/merge.json"
+[ "$(jq -r '.rows[]|select(.id=="qmd-cadence")|.fires.evidence' "$work/merge.json")" = 'qmd-reindex.log run log, exit rc=1' ] \
+  || fail "c a clean run after a merge hides the failed daily search run: $(fires_of qmd-cadence "$work/merge.json")"
+rm -f "$mergeLog" "$qmdDir/post-merge-refresh.sh"; mv "$work/qmd-reindex.keep" "$qmdDir/qmd-reindex.log"
+pass "c a failed daily search run still shows after a clean run of the search refresh"
+
 if grep -q "$CANARY" "$out"; then fail "canary leaked into report output"; fi
 jq -e '.rows[]|select(.id=="doctor:C9-leak")|(.installed.detail//"")+(.fix.remedy//"")+(.title//"")|contains("‹redacted›")' "$out" >/dev/null || fail "canary row not marked ‹redacted›"
 pass "d canary absent, row shows ‹redacted›"

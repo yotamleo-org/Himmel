@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# retire-map-jobs.sh [--check]: himmel-update runs this to take the code map's scheduled jobs off an install that still has them.
+# retire-map-jobs.sh [--check]: himmel-update runs this to take the code map's scheduled jobs off an install that still has them. The update that brings this file still runs the updater from before it, so the jobs go with the next update after that one.
 # It removes the crontab rows and runners the map's cadences wrote and their observability entries, clears the alarms only those jobs raised, and turns a post-merge refresh row that kept the search index fresh into the row of post-merge-cadence.sh.
 # A commented-out row, a row that does not call one of those runners, logs and every map folder stay. --check only says what it would do. A crontab that cannot be read or written: a warning, nothing changed, exit 0.
 set -uo pipefail
@@ -50,10 +50,19 @@ active_rows() {
     done <<<"$CRON_TAB"
 }
 
+runner_in_use() {
+    local line tail="${1#"${1%/*/*}/"}"
+    while IFS= read -r line; do
+        [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+        case "$line" in *"$tail"* | *"$(cron_path "$1")"*) return 0 ;; esac
+    done <<<"$CRON_TAB"
+    return 1
+}
+
 drop_rows() {
     local line
     while IFS= read -r line; do
-        grep -qxF -- "$line" <<<"$DROP" || printf '%s\n' "$line"
+        grep -qxF -- "$line" <<<"$DROP" || printf '%s\n' "$line" || return 1
     done <<<"$CRON_TAB"
 }
 
@@ -115,6 +124,7 @@ clear_alarms() {
         case "$worker" in
             graphmap-* | graph-publish-* | post-merge-graph | post-merge-publish | post-merge-peer | post-merge-pages | post-merge-after) ;;
             post-merge-stale-graph | post-merge-stale-published | post-merge-stale-peer | post-merge-stale-search) ;;
+            graph-semantic-* | graph-data-* | graph-choices-* | graph-subscription-* | graph-config-unreadable | graph-channel-publish) ;;
             post-merge-*) [ "$TICK_ACTION" = graph ] || continue ;;
             *) continue ;;
         esac
@@ -128,7 +138,7 @@ clear_alarms() {
 
 remove_runner() {
     [ -e "$1" ] || return 0
-    if [ -n "$(active_rows "$1")" ]; then
+    if runner_in_use "$1"; then
         say "kept $1: a crontab row that is not himmel's calls it"
     elif [ "$CHECK" -eq 1 ]; then
         say "would remove the runner $1"
