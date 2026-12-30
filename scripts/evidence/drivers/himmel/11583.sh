@@ -30,7 +30,7 @@ cat > "$d/workers.json" <<'EOF'
 EOF
 
 out="$(python3 scripts/handover/chief-kit/gen-briefs.py "$d/workers.json" --base 0123456789abcdef --chief demo-chief --bucket "$d/bucket" \
-    --date 2026-01-01 --repo "$d/repo" --handover-root "$d/handovers" --work-dir "$d/work" --deadline 1791475000 --no-worktree 2>&1)" \
+    --date 2026-01-01 --repo "$d/repo" --handover-root "$d/handovers" --no-worktree 2>&1)" \
     || { grep -oE '^[A-Za-z]+Error' <<< "$out" | sed 's/.*/gen-briefs raised & here/'; fail "gen-briefs did not write the wave"; }
 top="$(find "$d/bucket" -mindepth 1 -maxdepth 1 -name 'launch-*.sh')" || fail "the bucket could not be listed"
 n="$(printf '%s' "$top" | grep -c .)" || [ "$?" = 1 ] || fail "the launchers could not be counted"
