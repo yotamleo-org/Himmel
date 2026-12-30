@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a session over the usage cap is stopped once, also when the same reset is written another way, and nothing is scheduled; hop prints the command to run and the schedule guard no longer exempts the removed resume script; the chief restart and the recovery after a computer restart still send the registered T3 chief thread one message, refusing a settled one.
-# verify: feature
-# mutate: scripts/hooks/auto-arm-on-cap.sh::display, key = resets, reset_key(resets)
+# evidence: a session over the usage cap is stopped once, also when the same reset is written another way, and nothing is scheduled; hop prints the command to run and the schedule guard no longer exempts the removed resume script; the chief restart and the recovery after a computer restart still send the registered T3 chief thread one message, refusing a settled one; the model wording check passes on the real tree, with no row left for the removed command page.
+# verify: fix
+# mutate: scripts/models/wording-sites.json::"why": "a lane setting"
 # not-shown: a live Claude session and a real scheduler daemon (https://man7.org/linux/man-pages/man1/at.1p.html); claude, at and crontab are stubs here
 # not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the approval through the root helper, and a real computer restart
 set -u
@@ -117,6 +117,10 @@ env CP_STATE_DIR="$w/cp" PATH="$w/bin:$PATH" HIMMEL_RECOVER_ROOT="$w/root" HIMME
     HIMMEL_RECOVER_T3_PROBE=true HIMMEL_RECOVER_T3_WAIT=1 TELEGRAM_ENV="$w/none" \
     bash scripts/station-ops/recover.sh >/dev/null 2>&1
 if one_message; then echo "   one message, nothing started"; else bad="$bad recovery-not-sent"; fi
+
+echo "9. the model wording check on the real tree"
+out=$(bash scripts/models/check-wording-sites.sh 2>&1)
+expect wording-check 0 $? "check-wording-sites: OK" "$out"
 
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
