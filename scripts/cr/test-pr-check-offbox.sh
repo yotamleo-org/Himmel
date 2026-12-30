@@ -1398,21 +1398,25 @@ case_key_jobs() {
     check "key-jobs: key suites alone run at InstaBox" ran_at instabox
     check "key-jobs: with one start" asked 0 1
     check "key-jobs: and pass" says daily pass 0
-    for why in 'code() { echo 1; }|red 1' 'tree=0000000000000000000000000000000000000000|red 125' 'nonce=0|cut -'; do
+    for why in 'code() { echo 1; }|red 1' 'tree=0000000000000000000000000000000000000000|red 125'; do
         echo "${why%|*}" >"$STUB/boat.edit"
         ask google
         # shellcheck disable=SC2086
         check "key-jobs: ${why%|*}: ${why#*|}" says daily ${why#*|}
     done
+    echo 'nonce=0' >"$STUB/boat.edit"
+    ask google
+    check "key-jobs: another run's answer: the run does not count" nothing 75 "no result from a test machine (instabox: the result is malformed or of another run)"
     rm "$STUB/boat.edit" && : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
     ask google
     check "key-jobs: no machine, key suites alone: the run does not count" nothing 75 "no result from a test machine (instabox: no machine is left)"
     check "key-jobs: no machine: it is said" grep -qxF "OFFBOX not run at instabox: no machine is left" "$CASE/err"
     printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
+    echo "0 125 no machine is left" >"$STUB/boat.does"
     ask google
     check "key-jobs: no machine beside other jobs: cut, not a pass" says daily cut -
     printf 'key\t%s\n' "$daily" >"$CASE/jobs"
-    rm "$STUB/boat.does" && : >"$STUB/boat.calls" && git -C "$WT" branch -q -m "fix/himmel-$LISTED-made-up"
+    rm "$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls" && git -C "$WT" branch -q -m "fix/himmel-$LISTED-made-up"
     ask google
     check "key-jobs: a ticket that may not go to Boat: the run does not count" test "$rc" = 75
     check "key-jobs: a ticket that may not go to Boat: nothing is sent" asked 0 0
