@@ -70,11 +70,17 @@ refused() { [ "$rc" = 2 ] && [ ! -e "$logs/new-judge.log" ] && [[ $out == *"$2"*
 
 fresh; ask "no log"; wrote "no log"
 fresh
-for i in {1..900}; do printf 'role=worker\n' > "$logs/f$i-$pad.log"; done
+for i in {1..900}; do printf 'role=worker\n' > "$logs/f$i-$pad.log" || fail "cannot write log $i"; done
 ask "900 long names, no match"; wrote "900 long names"
 rm "$logs/new-judge.log"
 taken z-second; taken y-first
 ask "two matches after 900 names"; refused "two matches" "record: W/cache/launch-logs/y-first.log (session_id=t3:mcp:launch:y-first)"
+fresh; taken k-first
+mkdir -p "$work/bin" || fail "no stub folder"
+printf '#!/bin/sh\nkill -9 $$\n' > "$work/bin/grep" || fail "cannot write the stub"
+chmod +x "$work/bin/grep" || fail "cannot mark the stub"
+PATH="$work/bin:$PATH" ask "killed search"
+refused "killed search" "cannot be read"
 if [ "$(id -u)" != 0 ]; then
     fresh; taken j-first; chmod 000 "$logs/j-first.log"
     ask "unreadable log"; refused "unreadable" "j-first.log cannot be read"
