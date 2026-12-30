@@ -36,50 +36,50 @@ function fixture() {
   return { d, root, home, env, stampFor };
 }
 
-test("config_ui follows himmel-update.sh: a missing dist is not stale, a pending marker is, no jira package.json drops jira", () => {
+test("config_ui follows himmel-update.sh: a missing dist is not stale, a pending marker is, no jira package.json drops jira", async () => {
   const f = fixture();
   rmSync(join(f.root, "scripts/config-ui/agui-web/dist"), { recursive: true });
-  expect(readFreshness(f.root, f.env).components.find((c) => c.id === "config_ui")!.stale).toBe(false);
+  expect((await readFreshness(f.root, f.env)).components.find((c) => c.id === "config_ui")!.stale).toBe(false);
   f.stampFor();
   writeFileSync(join(f.home, ".himmel/state/config-ui-rebuild-pending"), "");
-  expect(readFreshness(f.root, f.env).components.find((c) => c.id === "config_ui")!.stale).toBe(true);
+  expect((await readFreshness(f.root, f.env)).components.find((c) => c.id === "config_ui")!.stale).toBe(true);
   rmSync(join(f.root, "scripts/jira/package.json"));
-  expect(readFreshness(f.root, f.env).components.map((c) => c.id)).toEqual(["config_ui"]);
+  expect((await readFreshness(f.root, f.env)).components.map((c) => c.id)).toEqual(["config_ui"]);
 });
 
-test("no stamp: both components are stale", () => {
+test("no stamp: both components are stale", async () => {
   const f = fixture();
-  const r = readFreshness(f.root, f.env);
+  const r = await readFreshness(f.root, f.env);
   expect(r.stale).toBe(true);
   expect(r.components.map((c) => [c.id, c.stale])).toEqual([["config_ui", true], ["jira_cli", true]]);
 });
 
-test("stamps equal HEAD: current; HEAD moves under scripts/config-ui: only the UI is stale, and clears after a rebuild stamp", () => {
+test("stamps equal HEAD: current; HEAD moves under scripts/config-ui: only the UI is stale, and clears after a rebuild stamp", async () => {
   const f = fixture(); f.stampFor();
-  expect(readFreshness(f.root, f.env).stale).toBe(false);
+  expect((await readFreshness(f.root, f.env)).stale).toBe(false);
   writeFileSync(join(f.root, "scripts/config-ui/a.ts"), "2");
   sh(f.root, "add", "-A"); sh(f.root, "commit", "-q", "-m", "y");
-  const r = readFreshness(f.root, f.env);
+  const r = await readFreshness(f.root, f.env);
   expect(r.components.map((c) => [c.id, c.stale])).toEqual([["config_ui", true], ["jira_cli", false]]);
   f.stampFor();
-  expect(readFreshness(f.root, f.env).stale).toBe(false);
+  expect((await readFreshness(f.root, f.env)).stale).toBe(false);
 });
 
-test("a committed change to the Jira sources makes the Jira CLI stale", () => {
+test("a committed change to the Jira sources makes the Jira CLI stale", async () => {
   const f = fixture(); f.stampFor();
   writeFileSync(join(f.root, "scripts/jira/src/a.ts"), "2");
   sh(f.root, "add", "-A"); sh(f.root, "commit", "-q", "-m", "y");
-  expect(readFreshness(f.root, f.env).components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", true]]);
+  expect((await readFreshness(f.root, f.env)).components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", true]]);
 });
 
-test("an uncommitted edit does not make anything stale", () => {
+test("an uncommitted edit does not make anything stale", async () => {
   const f = fixture(); f.stampFor();
   writeFileSync(join(f.root, "scripts/jira/src/a.ts"), "dirty");
-  expect(readFreshness(f.root, f.env).stale).toBe(false);
+  expect((await readFreshness(f.root, f.env)).stale).toBe(false);
 });
 
-test("not a git checkout: absent", () => {
-  expect(readFreshness(fixture().d, { HOME: tmpdir() }).state).toBe("absent");
+test("not a git checkout: absent", async () => {
+  expect((await readFreshness(fixture().d, { HOME: tmpdir() })).state).toBe("absent");
 });
 
 const script = (path: string, body: string) => { writeFileSync(path, "#!/usr/bin/env bash\n" + body + "\n"); chmodSync(path, 0o755); };
@@ -90,22 +90,22 @@ const stubBin = (f: ReturnType<typeof fixture>, name: string, body: string) => {
   return bin + ":" + process.env.PATH;
 };
 
-test("a git query that fails: nothing is called stale or built from HEAD, and a pending marker still counts", () => {
+test("a git query that fails: nothing is called stale or built from HEAD, and a pending marker still counts", async () => {
   const f = fixture(); f.stampFor();
   const real = Bun.which("git");
   const env = { ...f.env, PATH: stubBin(f, "git", 'case "$3" in rev-parse|hash-object) exit 1 ;; esac; exec "' + real + '" "$@"') };
-  const r = readFreshness(f.root, env);
+  const r = await readFreshness(f.root, env);
   expect(r.components.map((c) => [c.id, c.stale, c.reason])).toEqual([["config_ui", false, "HEAD could not be read"], ["jira_cli", false, "HEAD could not be read"]]);
   writeFileSync(join(f.home, ".himmel/state/config-ui-rebuild-pending"), "");
-  expect(readFreshness(f.root, env).components[0].stale).toBe(true);
+  expect((await readFreshness(f.root, env)).components[0].stale).toBe(true);
 });
 
-test("an inherited GIT_DIR does not redirect the reading to another repository", () => {
+test("an inherited GIT_DIR does not redirect the reading to another repository", async () => {
   const f = fixture(); f.stampFor();
   const before = process.env.GIT_DIR;
   process.env.GIT_DIR = join(f.d, "elsewhere");
   try {
-    const r = readFreshness(f.root, f.env);
+    const r = await readFreshness(f.root, f.env);
     expect(r.components.map((c) => [c.id, c.stale, c.reason])).toEqual([["config_ui", false, "built from HEAD"], ["jira_cli", false, "built from HEAD"]]);
   } finally {
     if (before === undefined) delete process.env.GIT_DIR;
@@ -198,7 +198,27 @@ test("a process the updater leaves behind does not keep the rebuild lock for goo
   } finally { s.stop(); }
 });
 
-test("the rebuild button is locked in read-only mode", () => {
+test("the reading does not block the server while git runs", async () => {
+  const f = fixture(); f.stampFor();
+  const env = { ...f.env, PATH: stubBin(f, "git", 'sleep 0.1; exec "' + Bun.which("git") + '" "$@"') };
+  let ticked = false;
+  setTimeout(() => { ticked = true; }, 10);
+  await readFreshness(f.root, env);
+  expect(ticked).toBe(true);
+});
+
+test("POST /api/rebuild-stale refuses no token, a non-JSON body and a checkout without the updater", async () => {
+  const f = fixture();
+  const s = boot(f);
+  try {
+    const url = s.base + "/api/rebuild-stale";
+    expect((await fetch(url, { method: "POST", headers: { Origin: s.base, "Content-Type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await fetch(url, { method: "POST", headers: { ...s.h, Origin: s.base }, body: "{}" })).status).toBe(415);
+    expect((await s.post("/api/rebuild-stale")).status).toBe(404);
+  } finally { s.stop(); }
+});
+
+test("the rebuild button is locked in read-only mode", async () => {
   const js = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
   expect(js.match(/const WRITE_CONTROLS = \[[\s\S]*?\n\]/)![0]).toContain('[data-act="rebuild-stale"]');
 });
