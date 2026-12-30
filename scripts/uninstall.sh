@@ -1447,7 +1447,7 @@ save_live_copy() {
     return
   fi
   tmp=$(mktemp "$side.tmp.XXXXXX") || return 1
-  cp -p -- "$live" "$tmp" 2>/dev/null && mv -- "$tmp" "$side" && return 0
+  cp -p -- "$live" "$tmp" 2>/dev/null && guarded run mv -- "$tmp" "$side" && return 0
   guarded run rm -f -- "$tmp"
   return 1
 }
