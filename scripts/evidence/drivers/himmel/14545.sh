@@ -12,14 +12,18 @@ src="$PWD"
 w="$(mktemp -d "${HOME:?}/ev-14545.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 
-cat > "$w/check.ts" <<'TS'
+cat > "$w/check.ts" <<'TS' || fail "the check was not written"
 const { fetchDataPoints } = await import(`${process.argv[2]}/scripts/luna-vitals/connectors/fetch/dataType.ts`);
 
 let calls = 0;
-const served = (token: (n: number) => string | undefined) => async () => {
+let sent: string | undefined;
+const served = (token: (n: number) => string | undefined) => async (url: string) => {
   calls++;
   if (calls > 400) throw new Error('the fake service gave up');
+  const asked = new URL(url).searchParams.get('pageToken') ?? undefined;
+  if (calls > 1 && asked !== sent) throw new Error(`request ${calls} did not carry the last page token`);
   const nextPageToken = token(calls);
+  sent = nextPageToken;
   return { ok: true, status: 200, json: async () => ({ dataPoints: [{ n: calls }], nextPageToken }) };
 };
 const args = { dataTypeId: 'steps', accessToken: 'made-up', baseUrl: 'https://fake.invalid/v4' };

@@ -113,6 +113,26 @@ describe('fetchDataPoints', () => {
     expect(msg).toMatch(/repeated page token/);
   });
 
+  test('new page tokens without a last page: throws at 10000 pages', async () => {
+    let calls = 0;
+    const endless = async () => {
+      calls++;
+      return {
+        ok: true as const,
+        status: 200,
+        json: async () => ({ dataPoints: [], nextPageToken: `t${calls}` }),
+      };
+    };
+
+    await expect(
+      fetchDataPoints(
+        { dataTypeId: 'steps', accessToken: 'tok', baseUrl: 'https://fake.api/v4' },
+        endless,
+      ),
+    ).rejects.toThrow(/no last page after 10000 pages for dataTypeId "steps"/);
+    expect(calls).toBe(10_000);
+  });
+
   test('non-ok HTTP 401: throws with status and dataTypeId, NOT the access token', async () => {
     const SECRET_TOKEN = 'super-secret-access-token';
 

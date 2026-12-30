@@ -1,5 +1,6 @@
 const BASE_URL = 'https://health.googleapis.com/v4';
 const PAGE_SIZE = 1000;
+const RUNAWAY_PAGES = 10_000;
 
 /** Extract the civil date (YYYY-MM-DD) of one raw dataPoint; undefined if unparseable. */
 export type PointDate = (point: unknown) => string | undefined;
@@ -166,6 +167,11 @@ async function fetchList(
       );
     }
     seenTokens.add(pageToken);
+    if (seenTokens.size >= RUNAWAY_PAGES) {
+      throw new Error(
+        `fetchDataPoints: no last page after ${RUNAWAY_PAGES} pages for dataTypeId "${dataTypeId}"`,
+      );
+    }
   }
 
   return allPoints;
