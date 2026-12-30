@@ -2,7 +2,7 @@
 # evidence: A chief still open at the close is marked as such on its shift row and drawn hatched on the Morning report chart, while a chief with an end mark draws as before (run with https://bun.sh).
 # verify: fix
 # tools: bun
-# mutate: scripts/config-ui/public/report.js::fut: r[1].includes(
+# mutate: scripts/config-ui/public/report.js::fut: /
 # not-shown: The served page in a browser (https://developer.mozilla.org/), and the report generator's own line, which its suite covers.
 set -uo pipefail
 
