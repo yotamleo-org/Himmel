@@ -113,6 +113,15 @@ else
     pass "A9 template shipped outside the himmel tree: nothing to compare"
 fi
 
+echo "TEST: A10 check-no-force-push, relative call with CDPATH exported, forced update of main -> refused"
+mkdir -p "$REPO/rel/hooks" "$REPO/rel/guardrails"
+cp "$NOFORCE" "$REPO/rel/hooks/"
+cp "$TEMPLATE_ROOT/scripts/guardrails/lib.sh" "$REPO/rel/guardrails/"
+rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_DIV refs/heads/main $SHA_C3" \
+    | CDPATH=. bash rel/hooks/check-no-force-push.sh 2>&1) || rc=$?
+assert_eq "A10 relative call, CDPATH exported, force-main rc=1" "1" "$rc"
+assert_has "A10 explains" "Force-push to 'main' is not allowed" "$out"
+
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"
