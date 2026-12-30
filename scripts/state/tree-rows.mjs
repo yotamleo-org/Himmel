@@ -115,13 +115,13 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     }
     let state = cur.state;
     const want = { head, at };
-    if (pr) want.pr = pr;
+    if (pr || cur.body.head !== head) want.pr = pr;
     if (cur.body.head !== head) {
       if (HELD.includes(state)) want.moved = 'yes';
       else state = fresh ?? 'underway';
     } else if (main.has(head) && !HELD.includes(state)) state = 'merged';
     else if (pr && (state === 'underway' || state === 'built')) state = 'pr';
-    else if (state === 'pr' && cur.body.pr && prs.ended.has(cur.body.pr)) state = 'underway';
+    else if (!pr && state === 'pr' && cur.body.pr && prs.ended.has(cur.body.pr)) state = 'underway';
     set(cur, state, differing(cur.body, want));
   }
   for (const [name, cur] of branchRows) {

@@ -164,3 +164,22 @@ test('T9 the row commands cannot write branch or worktree rows', () => {
   for (const r of [open, claim]) assert.match(r.stderr, /only scripts\/state\/tree-rows\.mjs/);
   assert.equal(s.events(), before);
 });
+
+test('T10 an open pull request at the head shows as pr with its number, and falls back when it ends without a merge', () => {
+  const s = sandbox();
+  const head = s.work('p');
+  s.pass();
+  Object.assign(process.env, s.env);
+  const feed = (run, kind, body) => {
+    const db = D.openWriter(s.dbPath);
+    D.acquireLease(db, run);
+    D.write(db, [{ kind, subject: 'o/r#3', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { repo: 'o/r', number: 3, ...body } }], { fence: { generation: 1, run } });
+    db.close();
+  };
+  feed('r1', 'pr.seen', { branch: 'p', author: 'a', is_draft: false, is_fork: false, created_at: '2026-01-01T00:00:00Z', head });
+  s.pass();
+  assert.deepEqual([s.branch('p').state, s.branch('p').body.pr], ['pr', '3']);
+  feed('r2', 'pr.gone', {});
+  s.pass();
+  assert.equal(s.branch('p').state, 'underway');
+});
