@@ -151,10 +151,8 @@ cmd_bot() {
         rs_pair
         lbl=$(printf '%s' "$RS_PAIR_LABEL" | LC_ALL=C tr -d '\000-\037\177')
         rs_step "paired with ${lbl:0:40} (Telegram id $RS_PAIR_ID)"
-        if [ -z "$access_id" ]; then
-            access_id=$(rs_access_id "$access") \
-                || rs_fix "access.json appeared during pairing and must be a regular file listing one Telegram account. Check it and run the same command again"
-        fi
+        access_id=$(rs_access_id "$access") \
+            || rs_fix "access.json changed during pairing and must be a regular file listing one Telegram account. Check it and run the same command again"
         if [ -z "$access_id" ]; then
             rs_create_allowlist "$access" "$RS_PAIR_ID" 2> /dev/null \
                 || rs_fix "the allowlist could not be written to $(rs_tilde "$access"): check that the folder is writable (an allowlist that appeared meanwhile is left unchanged), then run the same command again"
