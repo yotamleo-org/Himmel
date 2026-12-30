@@ -20,7 +20,7 @@ EOF
 printf '#!/usr/bin/env bash\ncase "$3" in rev-parse) echo aaa ;; esac\n' >"$w/git-stub"
 chmod +x "$w/stub" "$w/git-stub"
 for n in sync owed usage load branches board alert; do cp "$w/stub" "$w/$n"; done
-export HOME="$w/home" HANDOVER_DIR="$w/bucket" JIRA_PROJECT_KEY=ACME HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
+export HOME="$w/home" HANDOVER_DIR="$w/bucket" JIRA_PROJECT_KEY="ACME" HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
 export PULSE_STATE_DIR="$w/state" PULSE_REPO="$w/repo" PULSE_GIT="$w/git-stub" PULSE_SYNC="$w/sync" PULSE_OWED="$w/owed" PULSE_USAGE="$w/usage"
 export PULSE_CHIEF_LOAD="$w/load" PULSE_BRANCHES="$w/branches" PULSE_BOARD="$w/board" PULSE_ALERT="$w/alert" CALLS="$w/calls"
 echo aaa >"$w/state/state-pulse-head"
