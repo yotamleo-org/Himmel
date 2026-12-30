@@ -1762,7 +1762,7 @@ _sel_list=""
 mf_rel=""
 _mf_seen=""
 if [ -z "$impacted_range" ] && { [ -n "$impacted_from_base" ] || [ -n "$manifest_path" ]; }; then
-  if [ -n "$selection_file" ] && [ -r "$selection_file" ] \
+  if [ -n "$impacted_from_base" ] && [ -n "$selection_file" ] && [ -r "$selection_file" ] \
      && head -n 1 "$selection_file" | grep -qxE 'mode (full|impacted)' \
      && grep -qx "head $(git rev-parse --verify --quiet 'HEAD^{commit}')" "$selection_file"; then
     manifest_hdr=$(cat "$selection_file")
