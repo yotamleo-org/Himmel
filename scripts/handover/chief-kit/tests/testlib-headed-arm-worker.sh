@@ -50,6 +50,14 @@ REAL_HOME="$HOME"
 export HOME="$tmp/pinned-home"
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
+given_scopes() {
+  mkdir -p "$HOME/.claude/himmel" || return 1
+  node -e '
+    const fs = require("fs"); const [out, ...dirs] = process.argv.slice(1); const given = {};
+    for (const d of dirs) given[fs.realpathSync(d)] = { items: [] };
+    fs.writeFileSync(out, JSON.stringify({ schemaVersion: 1, harness: "claude", targets: {}, given }));' \
+    "$HOME/.claude/himmel/state.json" "$@"
+}
 export HIMMEL_DENIAL_ACK_DIR="$tmp/pinned-denial-acks"
 export WORKER_SESSION_PRETRUST_HOME="$tmp/pinned-pretrust-home"
 mkdir -p "$HANDOVER_DIR" "$HIMMEL_FLEET_SLOTS" "$XDG_RUNTIME_DIR" "$WORKER_SESSION_PRETRUST_HOME"

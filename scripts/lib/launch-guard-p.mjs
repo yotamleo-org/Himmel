@@ -110,7 +110,8 @@ async function adoptedCheck(dir) {
   chain.forEach((spec, i) => checkCoverage(spec, sharedEntries[i], matcherMatches));
   for (const e of wireLib(['--print-hook-set'])) {
     try {
-      if (!statSync(join(dir, e.script)).isFile()) throw new Error('not a file');
+      const s = statSync(join(dir, e.script));
+      if (!s.isFile() || s.size === 0) throw new Error('not a script');
       accessSync(join(dir, e.script), constants.R_OK);
     } catch {
       throw new Refuse('guard script missing: re-run adopt');

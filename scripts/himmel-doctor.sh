@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
-# consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+# consolidated GitHub issue. Read-only except `--fix`.
 #
 #   bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
 #                         [--only C<n>[,C<n>...]]
@@ -176,18 +176,10 @@ check_c1_guardrail() {
     if [ -n "$stale" ]; then
         local stale_node
         stale_node="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .nodePath] | .[0] // empty')"
-        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel-doctor --fix (re-bakes via setup-hooks --guardrail-mode global)"
-        return 1
+        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel no longer installs these hooks: correct that node path in $SETTINGS, or remove the hooks"
+        return 0
     fi
     emit OK C1-guardrail "user-level guardrail block node path resolves"
-    return 0
-}
-
-fix_c1_guardrail() {
-    if check_c1_guardrail; then return 0; fi
-    CLAUDE_USER_SETTINGS="$SETTINGS" bash "$REPO_ROOT/scripts/setup-hooks.sh" --guardrail-mode global --yes
-    echo "  re-checking C1-guardrail after --fix:"
-    check_c1_guardrail
 }
 
 check_c3() {
@@ -6405,7 +6397,7 @@ check_c152_tmp_reap_cadence() {
 
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
-if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
+run_check C1 check_c1_guardrail
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5

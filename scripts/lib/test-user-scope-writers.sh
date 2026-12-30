@@ -10,7 +10,6 @@ ok() { echo "ok: $1"; }
 SHAPES='--scope[ =]user|settings_path user|-s +user|scope:-user|~/\.claude/settings\.json|\$HOME/\.claude/settings\.json|claude_config_dir[^|]*settings\.json'
 
 NAMED_WRITERS='scripts/lib/graphify-bin.sh
-scripts/hooks/guardrail-block.mjs
 scripts/lib/wire-himmel-repo.sh
 scripts/lib/wire-luna-vault.sh
 scripts/lib/wire-handover-dir.sh
@@ -23,7 +22,7 @@ classes_of() {
     scripts/lib/user-claude-md.sh|scripts/machine-setup/ubuntu.sh|scripts/lib/reconcile-rtk-hook.sh) echo user-kept ;;
   esac
   case "$f" in
-    scripts/lib/self-heartbeat-settings.mjs|scripts/lib/launch-guard-p.mjs|scripts/lib/launch-guard-check.sh|scripts/config-ui/tool-inventory.ts|scripts/statusline/bin/statusline.sh|scripts/install/scan-duplicates.sh|scripts/claude-codex|scripts/t3/provider-instances.sh) echo read-only ;;
+    scripts/lib/self-heartbeat-settings.mjs|scripts/lib/launch-guard-p.mjs|scripts/lib/launch-guard-check.sh|scripts/config-ui/tool-inventory.ts|scripts/statusline/bin/statusline.sh|scripts/hooks/guardrail-block.mjs|scripts/himmel-doctor.sh|scripts/install/scan-duplicates.sh|scripts/claude-codex|scripts/t3/provider-instances.sh) echo read-only ;;
   esac
   case "$f" in
     scripts/vm/*|scripts/lib/vmsdk.py|scripts/eval/lane-quality/pilot-4869/sandbox.sh|scripts/hermes/parity-measure.py|scripts/release/tarball-vs-clone.sh|scripts/eval/mcp-tasks-probe/probe.sh|scripts/verify/t3-lifecycle-vm.sh|scripts/evidence/drivers/*) echo harness ;;
@@ -36,9 +35,6 @@ classes_of() {
   esac
   case "$f" in
     scripts/himmel-update.sh|scripts/machine-setup/plugin-profile.sh|scripts/machine-setup/reconcile-enabled-plugins.sh|scripts/machine-setup/install-plugins.sh|scripts/lib/graphify-bin.sh) echo a29-retargeted ;;
-  esac
-  case "$f" in
-    scripts/hooks/guardrail-block.mjs|scripts/himmel-doctor.sh) echo retired-in-s6 ;;
   esac
   case "$f" in
     scripts/setup.sh|scripts/adopt.sh|scripts/lib/wire-statusline.sh|scripts/lib/wire-himmel-repo.sh|scripts/lib/wire-luna-vault.sh|scripts/lib/wire-handover-dir.sh|scripts/lib/wire-pretooluse-hooks.sh|scripts/himmelctl/bin.js) echo transitional ;;
