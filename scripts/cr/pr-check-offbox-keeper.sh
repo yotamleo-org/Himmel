@@ -46,6 +46,7 @@ case "$place:$status" in
 esac
 
 os_release=/etc/os-release
+grep -qx 'ID=ubuntu' "$os_release" || unfit "the machine is not Ubuntu"
 release_id=$(sed -n 's/^VERSION_ID="\{0,1\}\([0-9.]*\)"\{0,1\}$/\1/p' "$os_release")
 packages="packages-$release_id"
 [ -n "$release_id" ] && [ -f "$packages" ] || unfit "the machine is Ubuntu '$release_id', and the check has packages only for 24.04 and 26.04"

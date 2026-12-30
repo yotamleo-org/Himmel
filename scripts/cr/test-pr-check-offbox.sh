@@ -1711,7 +1711,7 @@ case_deny_list() {
 
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && echo 'VERSION_ID="24.04"' >"$home/.machine/os-release" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$home/.machine/os-release" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1724,7 +1724,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo 'VERSION_ID="24.04"' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
+    : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2281,17 +2281,19 @@ MARKS
     grep -v '^fish ' "$CASE/packages" >"$M1/packages"
     refusal "a tool of the list that is missing" "the machine has no fish"
     cp "$CASE/packages" "$M1/packages"
-    echo 'VERSION_ID="22.04"' >"$M1/os-release"
+    printf 'ID=pop\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    refusal "another system with an Ubuntu release number" "the machine is not Ubuntu"
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$M1/os-release"
     refusal "another Ubuntu release" "the machine is Ubuntu '22.04', and the check has packages only for 24.04 and 26.04"
-    echo 'VERSION_ID="26.04"' >"$M1/os-release"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
     refusal "the older packages on the newer release" "the machine has fish 3.7.0, not 4.2.1"
-    echo 'VERSION_ID="24.04"' >"$M1/os-release"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
     check "machine-refused: no suite started" test ! -e "$M1/sessions.used" -a -z "$(ls -A "$M1/users" 2>/dev/null)"
-    echo 'VERSION_ID="26.04"' >"$M1/os-release"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
     packages 26.04 | awk '{ print $1, $2 }' >"$M1/packages"
     ask google
     check "machine-refused: a 26.04 machine with its own packages takes the run" ran_at google
-    echo 'VERSION_ID="24.04"' >"$M1/os-release"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
     cp "$CASE/packages" "$M1/packages"
     ask google
     check "machine-refused: control: the same machine without a mark" ran_at google
