@@ -41,6 +41,15 @@ is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scr
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
 
+mk scripts/a/fixtures/test-made-up.mjs; mkdir -p "$fx/scripts/ci"; git -C "$fx" add -A
+is "a file named like a test is picked" "scripts/a/fixtures/test-made-up.mjs " scripts/a/fixtures/test-made-up.mjs
+printf 'scripts/a/fixtures/test-made-up.mjs\tfixture\nscripts/a/test-run.sh\thelper\n' > "$fx/scripts/ci/non-test-files.txt"
+git -C "$fx" add -A
+is "a name on the list of non-tests is never picked" "" scripts/a/fixtures/test-made-up.mjs
+is "not beside a changed script either" "scripts/a/tests/test-run-extra.sh " scripts/a/run.sh
+tree=$(git -C "$fx" write-tree)
+if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" scripts/a/fixtures/test-made-up.mjs 2>/dev/null) && [ -z "$got" ]; then pass "nor in a named tree"; else fail "a named tree picked '$got'"; fi
+
 printf '^scripts/.*\\.sh$\tscripts/h/test-shared-user.sh\twide\n^scripts/pkg$\tno-test-command\n' > "$fx/table.tsv"
 is "a wide row still adds its suite" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
 if grep -qxF 'no test of its own: scripts/lib/shared.sh' "$fx/err"; then pass "and does not count as a test of the file"; else fail "a wide row hid an unreached file"; fi

@@ -9,9 +9,12 @@ else
     tree=$(git -c core.quotePath=false ls-files --full-name -- :/) || exit 2
 fi
 [ -n "$tree" ] || { echo "pick-tests: the tree listing is empty" >&2; exit 2; }
+no_tests="" listed=scripts/ci/non-test-files.txt
+case $'\n'"$tree"$'\n' in *$'\n'"$listed"$'\n'*) no_tests=$(git show "${PICK_TREE:-}:$listed") || exit 2 ;; esac
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
 
-awk '
+NO_TESTS=$no_tests awk '
+    BEGIN { many = split(ENVIRON["NO_TESTS"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); no_test[f[1]] = 1 } }
     function dir(p) { return (p ~ /\//) ? substr(p, 1, length(p) - length(base(p)) - 1) : "." }
     function base(p) { sub(/.*\//, "", p); return p }
     function is_test(p,    b) {
@@ -38,6 +41,7 @@ awk '
         next
     }
     FILENAME == ARGV[2] {
+        if ($0 in no_test) next
         in_tree[$0] = 1
         if (is_test($0)) { d = dir($0); tests[d] = tests[d] $0 "\n" }
         next
