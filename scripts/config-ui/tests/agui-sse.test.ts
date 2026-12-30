@@ -466,7 +466,7 @@ test("a key changed while the list is being read again is masked in an open stre
 });
 
 test("a new live view waits for a slow later read before it sends", async () => {
-  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 3; fi');
+  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
   let t = Date.now();
   const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t });
   await (await get(port, RUN)).text();
