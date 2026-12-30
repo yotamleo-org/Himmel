@@ -185,7 +185,7 @@ _mba_t3_once() (
     local mark="$1"
     [ "${_mba_operator_only:-}" != 1 ] || return 3
     [ -e "$mark.t3-lock" ] || _mba_has_t3_pointer || return 3
-    mkdir -p "${mark%/*}" 2>/dev/null || return 3
+    mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 3
     # shellcheck source=./prim.sh
     # shellcheck disable=SC1091
     . "$_MBA_LIB_DIR/prim.sh" || return 3
@@ -494,7 +494,7 @@ merge_watch_alert() {
         fi
         L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=""
         [ -n "$L" ] || local _mba_operator_only=1
-        if [ -n "$L" ] && [ -n "$key" ] && mkdir -p "${key%/*}" 2>/dev/null; then
+        if [ -n "$L" ] && [ -n "$key" ] && mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null; then
             if ( set -o noclobber; : > "$key" ) 2>/dev/null; then
                 if _mba_route_chief "$repo" "$pr" "$L" "$text"; then
                     echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
