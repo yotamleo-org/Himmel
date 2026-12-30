@@ -16,6 +16,7 @@ export const READ_ONLY = [
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/evidence/drivers/' + 'himmel/13286.sh',
   'scripts/evidence/drivers/' + 'himmel/13910.sh',
+  'scripts/evidence/drivers/' + 'himmel/5214.sh',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
   'scripts/handover/chief-kit/chain-add.sh',
@@ -86,11 +87,11 @@ const namedExempt = (path: string, text: string): boolean => {
   return named !== undefined && tokenLines(text).every((l) => named.includes(l)) && versionWriteSites(text).length === 0;
 };
 
-const madeUpTickets = (path: string, text: string): boolean =>
-  /^scripts\/evidence\/drivers\/himmel\//.test(path) && !/fix-version|[a-z]FixVersion|\bP(?:U|OS)T\b|\bp(?:u|os)t\(|\bcurl\b|\bfetch\(|rest\/api/.test(text);
+const madeUpTicket = (path: string, text: string): boolean =>
+  /^scripts\/evidence\/drivers\/himmel\//.test(path) && !scrutinised(text.replace(/\\nfixVersions: \[\\*"[^"\\]*\\*"\]\\n/g, ''));
 
 export const unclassified = (files: Record<string, string>): string[] => Object.entries(files)
-  .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text) && !madeUpTickets(f, text))
+  .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text) && !madeUpTicket(f, text))
   .map(([f]) => f).sort();
 
 if (process.argv[2] === '--list-new-files' && process.argv[1] === fileURLToPath(import.meta.url)) {

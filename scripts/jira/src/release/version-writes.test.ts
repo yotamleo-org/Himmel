@@ -123,7 +123,8 @@ describe('writer table', () => {
       'await put(p, { fields: { fixVersions: wanted } });',
       `curl --json '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
       "await request('POST', '/issue', { fields: { fixVersions: wanted } });",
-    ]) expect(unclassified({ [file]: `${ticket}\n${write}` }), write).toEqual([file]);
+      `wget --post-data '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
+    ]) expect(unclassified({ [file]: `${ticket}; ${write}` }), write).toEqual([file]);
   });
 
   it('j7042a F1: a bare-variable body in a new file fails the inventory', () => {
