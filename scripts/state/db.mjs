@@ -607,6 +607,25 @@ function readGoSteps(db, ticket, number) {
   }).sort((a, b) => a.ticket < b.ticket ? -1 : a.ticket > b.ticket ? 1 : a.pr - b.pr);
 }
 
+export function whereIs(db, ticket) {
+  checkProofTicket(ticket, 'bad-call');
+  const ownSnapshot = !db.isTransaction;
+  if (ownSnapshot) db.exec('BEGIN');
+  try { return readWhere(db, ticket); } finally { if (ownSnapshot) rollback(db); }
+}
+
+function readWhere(db, ticket) {
+  const prs = db.prepare('SELECT repo, number, branch, head, gh_state FROM prs WHERE ticket=? ORDER BY number').all(ticket).map((r) => ({ ...r }));
+  const merged = db.prepare('SELECT repo, number, sha, contract, remaining FROM merges WHERE ticket=? ORDER BY event_id').all(ticket).map((r) => ({ ...r }));
+  const steps = db.prepare("SELECT ts, actor, body FROM events WHERE kind='pr.go_step' AND subject=? ORDER BY id").all(ticket)
+    .map((e) => { const b = JSON.parse(e.body); return { step: b.step, pr: b.number, head_sha: b.head_sha, note: b.note ?? null, actor: e.actor, at: e.ts }; });
+  const open = prs.filter((p) => p.head && !merged.some((m) => m.number === p.number));
+  const head = open.at(-1)?.head ?? steps.at(-1)?.head_sha ?? null;
+  const runs = db.prepare("SELECT state, body FROM rows WHERE type='run' AND json_extract(body,'$.ticket')=? AND json_extract(body,'$.commit')=? ORDER BY event_id").all(ticket, head)
+    .map((r) => { const b = JSON.parse(r.body); return { run_id: b.run_id, state: r.state, place: b.place ?? null, suites: b.suites ?? [], results: b.results ?? {} }; });
+  return { ticket, head, prs, merged, steps: steps.filter((s) => s.head_sha === head), older_steps: steps.filter((s) => s.head_sha !== head), runs };
+}
+
 export const rowKey = (b) => `row-${b.id}-${b.prev}-${b.state}`;
 
 export function listRows(db, { type = null, id = null, ticket = null, commit = null, asker = null, states = null } = {}) {

@@ -20,7 +20,8 @@ const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data', 'log']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred', 'late']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
-export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
+export const PRE_PR_STEPS = ['reviewed', 'checks-passed', 'checks-refused', 'judge-yes', 'judge-no'];
+export const GO_STEPS = [...PRE_PR_STEPS, 'recorded', 'ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 export const DRIFT_REASONS = ['unrecorded', 'write-not-applied', 'first-seen'];
 const SHA_FIELDS = ['sha', 'sha_before', 'sha_after', 'sha_recorded'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024, added: 8192, removed: 8192, changed: 8192 };
@@ -139,7 +140,7 @@ export function validateBody(kind, body) {
   }
   if (kind === 'pr.go_step') {
     if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
-    if (!(out.number > 0)) throw new StateDbError('bad-body', 'invalid pr number');
+    if (!(out.number > 0 || (out.number === 0 && PRE_PR_STEPS.includes(body.step)))) throw new StateDbError('bad-body', 'invalid pr number');
     if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
   }
   if (kind.startsWith('config.')) {

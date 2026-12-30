@@ -218,6 +218,14 @@ function cmdProof([, op, ...args]) {
   return 0;
 }
 
+function cmdWhere([, ticket, ...extra]) {
+  if (!ticket || extra.length) usage('where <ticket>');
+  const { db } = openRead();
+  if (!db) return noDb();
+  out(JSON.stringify(D.whereIs(db, ticket)));
+  return 0;
+}
+
 const GO_USAGE = 'go-step list [ticket [pr]] | go-step get <ticket> <pr> | go-step set <ticket> <pr> <head_sha> <step> [note] [--source-key <key>]';
 function cmdGoStep([, op, ...args], flags) {
   if (op === 'list' || op === 'get') {
@@ -494,6 +502,7 @@ export function main(argv) {
     case 'status': return cmdStatus(flags);
     case 'proof': return cmdProof(pos);
     case 'go-step': return cmdGoStep(pos, flags);
+    case 'where': return cmdWhere(pos);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
