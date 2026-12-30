@@ -138,7 +138,7 @@ ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\",\"OLD_TOKEN\":\"$OURKEY\""
 gen
 W="$R/.generator-written.json"
 wmode="$(stat -c %a "$W" 2>/dev/null || stat -f %Lp "$W" 2>/dev/null)" # gnu-ok: BSD stat -f fallback
-if [ "$wmode" = "600" ] && grep -q OLD_TOKEN "$W" && lacks "$OURKEY" "$W"; then ok "written list is 0600 and holds names only"; else bad "written list missing, not 0600 or holds a value (mode '$wmode')"; fi
+if [ "$wmode" = "600" ] && grep -q OLD_TOKEN "$W" && lacks "$OURKEY" "$W"; then ok "written list is 0600 and holds no value"; else bad "written list missing, not 0600 or holds a value (mode '$wmode')"; fi
 ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$USERKEY\""
 gen
 if [ ! -e "$D/OLD_TOKEN" ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "generator-written file is removed when unneeded and updated when changed"; else bad "generator-written files not removed or updated"; fi
@@ -227,6 +227,35 @@ ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
 gen; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'OP_SERVICE_ACCOUNT_TOKEN.*chmod 600' "$L"; then ok "an open mode is reported for a kept key with another value too"; else bad "a kept key with another value and an open mode is not reported (rc=$rc)"; fi
 
+quiet() { lacks "$USERKEY" "$L" && lacks "$OURKEY" "$L" && ! grep -qE '[0-9a-f]{64}' "$L"; }
+named() { [ "$(grep -c 'kept.*onepassword.*OP_SERVICE_ACCOUNT_TOKEN' "$L")" = "1" ]; }
+for edit in changed dropped; do
+  fresh "hand$edit"
+  ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+  gen
+  userkey OP_SERVICE_ACCOUNT_TOKEN
+  if [ "$edit" = changed ]; then ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"changed-$OURKEY\""; else ours '"OP_HOST":"127.0.0.1"'; fi
+  gen; rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "your own value in a listed file survives a $edit entry"; else bad "your own value in a listed file is lost on a $edit entry (rc=$rc)"; fi
+  if named && quiet; then ok "one line names the listed file of a $edit entry, no value"; else bad "the kept listed file of a $edit entry is not named in one value-free line"; fi
+done
+
+oldlist() {
+  fresh "$1"
+  ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
+  gen
+  printf '{"onepassword":["OP_SERVICE_ACCOUNT_TOKEN"]}' >"$R/.generator-written.json"
+}
+oldlist oldours
+gen; rc=$?
+ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"changed-$OURKEY\""
+gen; rc2=$?
+if [ "$rc$rc2" = 00 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "changed-$OURKEY" ] && grep -qE '"OP_SERVICE_ACCOUNT_TOKEN": "[0-9a-f]{64}"' "$R/.generator-written.json"; then ok "a names-only list takes over a file that equals the entry"; else bad "a names-only list is not taken over (rc=$rc,$rc2)"; fi
+oldlist oldtheirs
+userkey OP_SERVICE_ACCOUNT_TOKEN
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ] && named && quiet; then ok "a names-only list keeps and names a file that differs from the entry"; else bad "a names-only list lets your own value be replaced (rc=$rc)"; fi
+
 fresh cut
 ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
 cat >"$T/cut.cjs" <<'EOF'
@@ -250,7 +279,7 @@ gen
 if [ "$(cat "$D/OP_SERVICE_ACCOUNT_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a hand-made key file after a run cut off before the write is kept"; else bad "a hand-made key file after a run cut off before the write is overwritten"; fi
 
 n=0
-for damaged in '{' 'null' '[]' '5' '{"onepassword":"OP_SERVICE_ACCOUNT_TOKEN"}' '{"onepassword":["../OTHER_TOKEN"]}' '{"onepassword":[["OLD_TOKEN"]]}'; do
+for damaged in '{' 'null' '[]' '5' '{"onepassword":"OP_SERVICE_ACCOUNT_TOKEN"}' '{"onepassword":["../OTHER_TOKEN"]}' '{"onepassword":[["OLD_TOKEN"]]}' '{"onepassword":{"OP_SERVICE_ACCOUNT_TOKEN":"x"}}' '{"onepassword":{"../OTHER_TOKEN":"0000000000000000000000000000000000000000000000000000000000000000"}}'; do
   n=$((n+1)); fresh "damaged$n"
   ours "\"OP_SERVICE_ACCOUNT_TOKEN\":\"$OURKEY\""
   gen
