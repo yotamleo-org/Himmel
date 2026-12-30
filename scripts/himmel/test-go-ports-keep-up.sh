@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a ported check that the live list switches on never falls behind its bash file, a file that one reads, or the pinned shfmt; for the other ports the difference is reported.
+# Promise: a ported check that the live list or the pin file switches on never falls behind its bash file, a file that one reads, or the pinned shfmt; for the other ports the difference is reported.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
 node - "$root" <<'EOF'
@@ -31,9 +31,12 @@ for (const line of read(LIST).toString().split('\n')) {
 }
 if (!ports.size) red.set(LIST, 'lists no check');
 
-// The names the live list switches on, with the members of a list it names.
+// The names the live list and the pin file switch on, with the members of a
+// list they name. A chain the pin file holds is asked of the program too.
 const live = new Set();
-for (const line of read('scripts/himmel/phase/live').toString().split('\n')) {
+const pinned = /^export PHASE_PIN_ENTRY='([^']*)'/m.exec(read('scripts/hooks/lib/phase-pin.sh').toString())?.[1] ?? '';
+const asked = `${read('scripts/himmel/phase/live')}\n${pinned.split('\n').map((l) => `pin ${l}`).join('\n')}`;
+for (const line of asked.split('\n')) {
   const [event, name] = line.trim().split(/\s+/);
   if (!name || event.startsWith('#')) continue;
   live.add(`${name}.sh`);
