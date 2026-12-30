@@ -231,6 +231,19 @@ check "a failed adopter seed is a setup failure, not a verdict" inlib '
 check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
 check "mac leftovers scan runs under bash, not the guest zsh" inlib 'vmux() { case "$1" in "bash -c "*) return 0;; *) return 1;; esac; }; mac_leftovers'
 if command -v jq >/dev/null 2>&1; then
+    adopter() { HOME="$TMP/adopter" inlib '
+        vexec() { bash -c "$1"; }
+        BE=linux-arch
+        inventory() { :; }
+        inv_offenders() { :; }
+    '"$1"; }
+    check "the adopter starts with a Claude config" adopter 'seed_adopter && [ -f "$HOME/.claude.json" ]'
+    echo '{"projects":{}}' >"$TMP/adopter/.claude.json"
+    check "seeding keeps an existing Claude config" adopter 'seed_adopter && grep -q projects "$HOME/.claude.json"'
+    echo '{"projects":{},"tipsHistory":{}}' >"$TMP/adopter/.claude.json"
+    check "the uninstall verdict allows Claude to update its config" adopter 'o="$(verdict unused)" && [ -z "$o" ]'
+    rm "$TMP/adopter/.claude.json"
+    check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
     mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
     echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
@@ -357,6 +370,33 @@ check "inventory verdict: an unparseable invdiff line is a setup failure, not a 
 mk_inv3
 printf 'extra-tool 1.0\nrtk 0.43.0\n' >>"$INV3/inv-uninstalled/pkgs.txt"
 check "inventory verdict: an extra package is named as a package, the updater's own is not" inlib 'o="$(inv_offenders "$1")"; grep -q -x "package added: extra-tool 1.0" <<<"$o" && ! grep -q rtk <<<"$o"' "$INV3"
+
+mk_inv3
+for p in .cache/pre-commit .codex .codex/.tmp .codex/skills .codex/skills/.system .local/state/gh .npm .npm/_logs; do
+    printf 'd\t755\t0\t/home/h/%s\t\n' "$p" >>"$INV3/inv-uninstalled/home.meta"
+done
+for p in .cache/pre-commit/db.db .codex/installation_id .codex/logs_2.sqlite-wal .codex/.tmp/plugins.sync.lock .codex/skills/.system/imagegen/SKILL.md .codex/tmp/arg0-x .local/state/gh/device-id; do
+    printf 'f\t644\t1\t/home/h/%s\t\n' "$p" >>"$INV3/inv-uninstalled/home.meta"
+done
+for p in claude-host-1001 claude-host-1001/command-ca-0a1b.d claude-host-1001/command-ca-0a1b.d/002c0b4f.0 claude-host-1001/command-ca-0a1b.pem claude-host-1001/command-git-0a1b.gitconfig; do
+    printf 'f\t644\t1\t/t''mp/%s\t\n' "$p" >>"$INV3/inv-uninstalled/tmp.meta"
+done
+printf 'abc  /etc/cups/subscriptions.conf\n' >"$INV3/inv-vanilla/etc.sha"
+printf 'def  /etc/cups/subscriptions.conf\nabc  /etc/cups/subscriptions.conf.O\n' >"$INV3/inv-uninstalled/etc.sha"
+check "inventory verdict: what other programs write during the run is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+planted=(.codex/config.toml .codex/hooks.json .codex/skills/himmel-planted .cache/pre-commit/himmel-planted .local/state/gh/himmel-planted .npm/himmel-planted)
+for p in "${planted[@]}"; do printf 'f\t644\t1\t/home/h/%s\t\n' "$p" >>"$INV3/inv-uninstalled/home.meta"; done
+printf 'f\t644\t1\t/t''mp/claude-host-1001/himmel-planted\t\n' >>"$INV3/inv-uninstalled/tmp.meta"
+printf 'abc  /etc/himmel-planted\n' >>"$INV3/inv-uninstalled/etc.sha"
+for p in "${planted[@]/#//home/h/}" "$TP/claude-host-1001/himmel-planted" /etc/himmel-planted; do
+    check "inventory verdict: a planted $p is reported beside the allowed paths" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "$p"
+done
+check "inventory verdict: an emptied /etc allow list allows no /etc path" inlib 'INV_ALLOW_ETC=(); INV_ALLOW="$(inv_allow_default)"; o="$(inv_offenders "$1")"; grep -q -F /etc/himmel-planted <<<"$o" && grep -q -F /etc/cups/subscriptions.conf <<<"$o"' "$INV3"
+
+mk_inv3
+printf 'abc  /etc/cups/subscriptions.conf\n' >"$INV3/inv-vanilla/etc.sha"
+check "inventory verdict: a removed /etc path is reported even when its name is allowed" inlib 'grep -q -F /etc/cups/subscriptions.conf <<<"$(inv_offenders "$1")"' "$INV3"
+check "inventory verdict: an /etc name with a final newline is not the allowed name" bash -c '. "$1"; o="$(printf "%s\n" "$3" | python3 -I "$2/t3-inv-offenders.py" "$4" "$INV_ALLOW" "")" && grep -q -F subscriptions.conf <<<"$o"' _ "$LIFE" "$HERE" "== /etc: added=['/etc/cups/subscriptions.conf\\n'] removed=[] changed=[]" "$INV3"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"

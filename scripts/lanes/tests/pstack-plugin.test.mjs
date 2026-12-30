@@ -18,7 +18,7 @@ const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'pstack');
 const ID = 'pstack@himmel';
 const PIN = '0b46ec399d55f2829e88822998f53b84944837d3';
 const REFRAME_PIN = 'ee0b0d82edfc0b352f78943a4703b7866d0f98e6';
-const SKILLS = ['correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
+const SKILLS = ['arena', 'correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
   'benchmark-checklist', 'principle-explain-the-number', 'in-your-own-words',
   'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'reframe', 'sharpen'];
 
@@ -77,7 +77,7 @@ test('the plugin carries upstream LICENSE and a README documenting one-step remo
 });
 
 test('no SKILL.md names a backticked skill the plugin does not ship', () => {
-  const unshipped = ['how', 'why', 'arena', 'unslop', 'poteto-mode'];
+  const unshipped = ['how', 'why', 'unslop', 'poteto-mode'];
   for (const s of SKILLS) {
     const text = readFileSync(join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8');
     for (const name of unshipped) assert.ok(!text.includes(`\`${name}\``), `${s}: names unshipped \`${name}\``);
