@@ -68,6 +68,8 @@ esac
 EOF
 printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-0}"\n' "$TMP" >"$STUB/line-pass"
 export STATE_FEED_LINE_PASS="$STUB/line-pass"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/red.calls"\nexit "${STUB_RED_RC:-0}"\n' "$TMP" >"$STUB/red-main"
+export STATE_FEED_RED_MAIN="$STUB/red-main"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -123,6 +125,9 @@ check "work lists that were not imported whole fail the run, and the hold releas
 : >"$TMP/pass.calls"
 STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
 check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
+: >"$TMP/red.calls"
+STUB_RED_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run4.out" 2>&1; rc=$?
+check "run looks once for a red main; a failed look only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/red.calls")" = look ] && grep -q "WARN state-feed: the look for a red main failed" "$TMP/run4.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
