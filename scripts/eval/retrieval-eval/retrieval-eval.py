@@ -106,6 +106,7 @@ import datetime
 import functools
 import glob
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -753,17 +754,21 @@ def refuse_repo_path(path, repo, what):
             raise Refuse("%s %s is inside the checkout %s: luna content stays outside every checkout" % (what, path, root))
 
 
-def refuse_live_copy(copy):
-    """The grep arm reads every file under copy, so a copy inside a vault or checkout is refused."""
-    real = os.path.realpath(copy)
-    d = real
-    while True:
-        for mark in (".git", ".obsidian"):
-            if os.path.exists(os.path.join(d, mark)):
-                raise Refuse("--copy %s is inside %s, a vault or checkout: give a small fixed copy outside it" % (copy, d))
-        if d == os.path.dirname(d):
-            break
-        d = os.path.dirname(d)
+def refuse_live_copy(copy, collections):
+    """The grep arm reads every file under copy/<collection>, so each such folder is refused when it leaves the copy or meets a vault or checkout."""
+    root = os.path.realpath(copy)
+    for c in sorted(collections):
+        real = os.path.realpath(os.path.join(root, c))
+        if os.path.dirname(real) != root:
+            raise Refuse("collection %r is no folder of its own in --copy %s" % (c, copy))
+        if not os.path.isdir(real):
+            raise Usage("--copy %s has no folder for the collection %r" % (copy, c))
+        above = [real]
+        while above[-1] != os.path.dirname(above[-1]):
+            above.append(os.path.dirname(above[-1]))
+        for d in itertools.chain(above, (d for d, _, _ in os.walk(real))):
+            if any(os.path.exists(os.path.join(d, mark)) for mark in (".git", ".obsidian")):
+                raise Refuse("--copy %s, collection %r: %s is a vault or checkout: give a small fixed copy outside it" % (copy, c, d))
 
 
 def luna_setup(a, arms):
@@ -775,7 +780,7 @@ def luna_setup(a, arms):
     if "grep" in arms:
         if not a.copy or not os.path.isdir(a.copy):
             raise Usage("grep needs --copy <directory with one folder per collection>")
-        refuse_live_copy(a.copy)
+        refuse_live_copy(a.copy, {q.get("collection", a.collection or "luna") for q in load_questions(a.questions)})
     need = set(arms) | (set(FUSED_LUNA) if "fused-no-grep" in arms else set())
     if "qmd-hybrid" in need and os.environ.get("HIMMEL_BILLED_OK") != "1":
         raise Refuse("a luna run of qmd-hybrid is paid (embedding and rerank): it needs HIMMEL_BILLED_OK=1 after a sized OK; "

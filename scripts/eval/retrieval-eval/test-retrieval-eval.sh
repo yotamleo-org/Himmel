@@ -925,11 +925,19 @@ r = [json.loads(x) for x in open(sys.argv[1])]; l = json.loads(open(sys.argv[2])
 print(",".join(r[0]["files"]), ",".join(r[1]["files"]), l["metrics"]["grep.hit@5"], l["config"]["collection"])' "$W/lout-copy/results.jsonl" "$W/ledger-copy.jsonl")"
 lr "copy-none" -- --arms grep
 eq "luna_grep_on_copy: without --copy it is a usage error" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
-mkdir -p "$W/vault/.obsidian" "$W/vault/sub/luna"; ln -s "$W/vault/sub" "$W/copylink"
+mkdir -p "$W/vault/.obsidian" "$W/vault/luna" "$W/vault/sub/luna" "$R/luna"; ln -s "$W/vault/sub" "$W/copylink"
 for c in "$W/vault" "$W/vault/sub" "$W/copylink" "$R"; do
     lr "copy-live" -- --arms grep --copy "$c"
     eq "luna_grep_refuses_live: --copy ${c#"$W"/} is a vault or checkout, refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
 done
+mkdir -p "$W/parent/luna/live/.obsidian" "$W/linked"; ln -s "$W/vault/sub/luna" "$W/linked/luna"
+for c in "$W/parent" "$W/linked"; do
+    lr "copy-live" -- --arms grep --copy "$c"
+    eq "luna_grep_refuses_live: a vault below --copy ${c#"$W"/}, or a linked collection folder, is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
+done
+printf '%s\n' '{"id":"p1","q":"halt rule","gold":["a.md"],"reason":[],"collection":"../vault/sub/luna"}' > "$W/lbank-path.jsonl"
+LBANK="$W/lbank-path.jsonl" lr "copy-live" -- --arms grep --copy "$W/copy"
+eq "luna_grep_refuses_live: a path as a question's collection is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
 rm -f "$W/git-grep.log"
 PATH="$W/nogrep:$PATH" lr "fng" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 -- --arms fused-no-grep
 eq "fused_no_grep_excludes_grep: no grep runs, and the list is the rank fusion of the hybrid and AST lists alone" "0 absent notes/alpha.md,notes/gamma.md" "$? $(absent "$W/git-grep.log") $(py -c 'import json,sys

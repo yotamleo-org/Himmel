@@ -119,7 +119,7 @@ this page against its skill's frontmatter and `qmd --help`.
 
 `scripts/luna/luna-index-hygiene.sh --ignores-only` adds search-ignore
 lines for `sessions/**`, `handovers/**/archive/**`,
-`handovers/**/verdicts/**` and `handovers/**/*critic*-r*.md` (the
+`handovers/**/verdicts/**` and `handovers/**/*critic*-r{1,2,3,4,5,6,7,8,9}*.md` (the
 review rounds of a design) to the luna
 collection's ignore list. It is a station choice, not the install
 default. It adds only the lines that are missing, leaves the ones you
