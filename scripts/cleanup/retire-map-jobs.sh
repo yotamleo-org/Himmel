@@ -114,7 +114,7 @@ clear_alarms() {
         worker="${file##*/}"; worker="${worker%.*}"
         case "$worker" in
             graphmap-* | graph-publish-* | post-merge-graph | post-merge-publish | post-merge-peer | post-merge-pages | post-merge-after) ;;
-            post-merge-stale-graph | post-merge-stale-published | post-merge-stale-peer) ;;
+            post-merge-stale-graph | post-merge-stale-published | post-merge-stale-peer | post-merge-stale-search) ;;
             post-merge-*) [ "$TICK_ACTION" = graph ] || continue ;;
             *) continue ;;
         esac

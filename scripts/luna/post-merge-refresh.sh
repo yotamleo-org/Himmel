@@ -435,36 +435,17 @@ pmr_armed() {
     grep -qE "^[[:space:]]*[^#[:space:]].*# $1([[:space:]]|\$)" <<<"$PMR_CRON_ROWS"
 }
 
-pmr_page_dirs() {
+pmr_jira_dirs() {
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     [ -r "$cfg" ] || return 1
-    awk -v only="${1:-}" '
+    awk '
         function bare(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2); return s }
         /^  [^ #].*:[ \t]*$/ { n = $0; sub(/:[ \t]*$/, "", n); n = bare(n) }
         /^    path:/ {
             p = $0; sub(/^    path:/, "", p); p = bare(p)
-            if (p == "") next
-            any = 1
-            if (n ~ /^jira-/ || (only != "jira" && n == "luna")) { found = 1; print p }
+            if (p != "" && n ~ /^jira-/) { found = 1; print p }
         }
-        END { if (!any || (only == "jira" && !found)) exit 1 }' "$cfg"
-}
-
-pmr_pages_newer() {
-    local dirs d hit found=1
-    dirs=$(pmr_page_dirs) || return 2
-    while IFS= read -r d; do
-        [ -n "$d" ] || continue
-        hit=$(find "$d" -name '.?*' -prune -o \( -type d -o -name '*.md' \) -newer "$1" -print 2>/dev/null) || return 2
-        [ -z "$hit" ] || found=0
-    done <<<"$dirs"
-    return "$found"
-}
-
-pmr_stamp_sync() {
-    local marker="$PMR_STATE/pages.ok" stamp
-    stamp="$(dirname "$(pmr_index)")/refresh-stamp"
-    if [ -e "$stamp" ] && { [ ! -e "$marker" ] || [ "$stamp" -nt "$marker" ]; }; then touch -r "$stamp" "$marker"; fi
+        END { exit !found }' "$cfg"
 }
 
 pmr_fetch_due() { local last; last=$(st_get watch.fetch); [ $(($(pmr_now) - ${last:-0})) -ge "$FETCH_SECS" ]; }
@@ -513,27 +494,15 @@ pmr_stale() {
 }
 
 pmr_watch() {
-    local marker="$PMR_STATE/pages.ok" d dirs rc unread
+    local d dirs unread
     if ! pmr_crontab; then
         TICK_FAILED=1
         log "ERR cannot read the crontab; no fetch and no age alarm"
         return 0
     fi
     pmr_fetch
-    if pmr_armed HIMMEL-Qmd-Reindex; then
-        pmr_stamp_sync
-        rc=2
-        if dirs=$(pmr_page_dirs) && [ -z "$dirs" ]; then rc=1
-        elif [ -e "$marker" ]; then pmr_pages_newer "$marker"; rc=$?; fi
-        case "$rc" in
-            0) st_rm watch.search.since; VERDICT=0; ! pmr_aged "$marker" || VERDICT=1 ;;
-            1) st_rm watch.search.since; VERDICT=0 ;;
-            *) pmr_unknown search ;;
-        esac
-        pmr_stale search "Luna or Jira pages changed, or cannot be read, and the search index is more than 2 hours old"
-    fi
     if pmr_armed HIMMEL-JiraMirror; then
-        if dirs=$(pmr_page_dirs jira); then
+        if dirs=$(pmr_jira_dirs); then
             VERDICT=0; unread=0
             while IFS= read -r d; do
                 [ -n "$d" ] || continue

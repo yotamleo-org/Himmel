@@ -610,36 +610,42 @@ row_lost_origin_is_a_failed_fetch() {
     assert_eq "lost_origin: a fetch that works clears it" 1 "$(nalerts 'clear post-merge-fetch')"
 }
 
-row_stale_pages_alarm() {
-    mkcase stalepages; seed
+row_stale_jira_alarm() {
+    mkcase stalejira; seed
+    mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    NOW=$((BASE+7300)); tick search
+    assert_eq "stale_jira_alarm: no alarm about a job that is not scheduled" 0 "$(nalerts 'post-merge-stale')"
+    arm 'HIMMEL-JiraMirror (note)'
+    NOW=$((BASE+7000)); tick search
+    assert_eq "stale_jira_alarm: nothing is stale under two hours" 0 "$(nalerts 'fail post-merge-stale')"
+    NOW=$((BASE+7300)); tick search
+    assert_eq "stale_jira_alarm: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+    mt "$C/jira/.cursor.json" $((BASE+7300))
+    NOW=$((BASE+7400)); tick search
+    assert_contains "stale_jira_alarm: cleared once synced" "clear post-merge-stale-jira" "$(tail -n 2 "$C/alerts.log")"
+}
+
+row_waiting_page_is_no_alarm() {
+    mkcase waiting; seed; arm HIMMEL-Qmd-Reindex; arm HIMMEL-JiraMirror
     mkdir -p "$C/jira"
     printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
     : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    : > "$C/cache/refresh-stamp"; mt "$C/cache/refresh-stamp" "$BASE"
     : > "$C/jira/T-1.md"; mt "$C/jira/T-1.md" $((BASE+10))
-    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
-    NOW=$((BASE+7300)); tick search
-    assert_eq "stale_pages_alarm: no alarm about a job that is not scheduled" 0 "$(nalerts 'post-merge-stale')"
-    arm HIMMEL-Qmd-Reindex; arm 'HIMMEL-JiraMirror (note)'
-    NOW=$((BASE+7000)); tick search
-    assert_eq "stale_pages_alarm: nothing is stale under two hours" 0 "$(nalerts 'fail post-merge-stale')"
-    NOW=$((BASE+7300)); tick search
-    assert_eq "stale_pages_alarm: the search index" 1 "$(nalerts 'fail post-merge-stale-search ')"
-    assert_eq "stale_pages_alarm: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
-    assert_eq "stale_pages_alarm: no other age alarm" 2 "$(nalerts 'fail post-merge-stale')"
-    : > "$C/cache/refresh-stamp"; mt "$C/cache/refresh-stamp" 2000000000; mt "$C/jira/.cursor.json" $((BASE+7300))
-    : > "$C/alerts.log"
-    NOW=$((BASE+7400)); tick search
-    assert_eq "stale_pages_alarm: both are cleared once refreshed" 2 "$(nalerts 'clear post-merge-stale')"
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" $((BASE+8000))
+    NOW=$((BASE+8000)); tick search
+    assert_eq "waiting_page_is_no_alarm: the ages were checked" 1 "$(nalerts 'clear post-merge-stale-jira')"
+    assert_eq "waiting_page_is_no_alarm: a page that waits for the scheduled search job raises none" 0 "$(nalerts '^fail ')"
 }
 
 row_cut_off_collection_list_is_unreadable() {
-    mkcase cutlist; seed; arm HIMMEL-Qmd-Reindex; arm HIMMEL-JiraMirror
+    mkcase cutlist; seed; arm HIMMEL-JiraMirror
     printf 'collections:\n  him' > "$C/cfg/index.yml"
-    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
     NOW=$((BASE+1000)); tick search
-    assert_eq "cut_off_list: no alarm is cleared" 0 "$(( $(nalerts 'clear post-merge-stale-search') + $(nalerts 'clear post-merge-stale-jira') ))"
+    assert_eq "cut_off_list: no alarm is cleared" 0 "$(nalerts 'clear post-merge-stale-jira')"
     NOW=$((BASE+8300)); tick search
-    assert_eq "cut_off_list: the search alarm" 1 "$(nalerts 'fail post-merge-stale-search ')"
     assert_eq "cut_off_list: the Jira alarm" 1 "$(nalerts 'fail post-merge-stale-jira ')"
 }
 
@@ -1013,7 +1019,7 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     failed_embed_is_handled no_paid_call stamp_untouched no_merge_path_caller third_failure_alerts success_clears \
     hold_neither_alerts_nor_clears twelve_skips_alert alert_once_per_streak unwritable_state_dies \
     clean_exit_clears_tick_alert old_runner_modes fetches_origin_every_30_minutes lost_origin_is_a_failed_fetch \
-    stale_pages_alarm cut_off_collection_list_is_unreadable crontab_not_read_fails_the_tick sampler_runs_with_nothing_due no_index_no_sample sampler_after_keyword \
+    stale_jira_alarm waiting_page_is_no_alarm cut_off_collection_list_is_unreadable crontab_not_read_fails_the_tick sampler_runs_with_nothing_due no_index_no_sample sampler_after_keyword \
     missing_lag_script_is_error sampler_real_call_line only_real_run_writes_row db_busy_is_skip \
     deadline_without_signature_is_fail busy_timeout_and_deadline_passed backoff_after_failure backoff_caps_at_an_hour \
     watermark_moved_before_lock_skips load_defers_then_runs primary_off_main_skips runs_at_low_priority \

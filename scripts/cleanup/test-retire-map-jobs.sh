@@ -152,8 +152,8 @@ printf '*/9 * * * * %s # HIMMEL-PostMergeRefresh\n' "$M/post-merge-refresh.sh" >
 retire
 eq "sched: is kept" "*/9 * * * * $Q/post-merge-refresh.sh # HIMMEL-PostMergeRefresh" "$(cat "$TAB")"
 
-OLD_ALARMS="graph-publish-repo graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published"
-TICK_ALARMS="post-merge-fetch post-merge-keyword post-merge-stale-jira post-merge-stale-search post-merge-tick"
+OLD_ALARMS="graph-publish-repo graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published post-merge-stale-search"
+TICK_ALARMS="post-merge-fetch post-merge-keyword post-merge-stale-jira post-merge-tick"
 words() { tr ' ' '\n' <<<"$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
 for mode in both graph; do
     echo "== open alarms, the refresh in mode $mode"
