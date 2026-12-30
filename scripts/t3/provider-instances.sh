@@ -685,7 +685,6 @@ DROP_JQ='def config_written($h; $p):
       and (if .name == "HIMMEL_CONSOLE_LEG" then .value == (if $h == "antigravity" then "1" else "t3" end)
         elif .name == "TMPDIR" then any(($root, $past[]); . as $r | $r != "" and any(($id, $base); $e.value == ($r + "/session.t3-" + .)))
         elif $h != "claudeAgent" then false
-        elif .name == "CLAUDE_CODE_TMPDIR" then .value == "/tmp"
         else any($caps[]; .name == $e.name and .value == $e.value) end)));
   def name_written($h; $p; $id; $base):
     (if $h == "claudeAgent" then "Claude" elif $h == "codex" then "Codex" else "Antigravity" end) as $H
@@ -700,7 +699,10 @@ DROP_JQ='def config_written($h; $p):
     | {id: $id, own: (.value | type == "object" and .driver == $k.h
         and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
         and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
-FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$BACKSTOPS" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
+    '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
+    || die 2 "cannot list the environment a Claude entry gets"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
 KEPT=0
