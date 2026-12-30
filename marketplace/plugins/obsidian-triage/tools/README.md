@@ -287,11 +287,8 @@ Clips enriched *before* the quote-tweet chooser fix whose tweet carried a quote 
 the quoted author's words; the `enriched_at` idempotence gate then skips them
 forever. `--reenrich-quote-only` re-processes exactly those — `enrichment_source:
 fxtwitter` + `tweet_has_quote: true` + **no** `## The Idea` + a **thin** body
-(`isThinTweetBody`) — and skips every other clip. The thinness requirement is
-load-bearing, not belt-and-braces: a clip that has no `## The Idea` but already
-carries the author's own prose elsewhere (a different heading, or plain prose
-before the first `## `) was never a casualty of the old chooser, and
-body-filling it would duplicate text it already has.
+(`isThinTweetBody`) — and skips every other clip. The thinness test is
+load-bearing; the comment on `isQuoteOnlyClip` in `fxtwitter-enrich.mjs` says why.
 
 ```bash
 node fxtwitter-enrich.mjs --vault ~/Documents/luna --reenrich-quote-only --dry-run   # inspect selection
@@ -587,14 +584,9 @@ bun component-scan.mjs --repo owner/repo --vault ~/Documents/luna --dry-run --em
 bun component-scan.mjs --repo owner/repo --vault ~/Documents/luna
 ```
 
-CLI: `--repo <owner/repo>` (required) `[--vault <path>] [--components-dir <rel>]
-[--trust-tier <t>] [--safety-flag <term>] [--max-components <N>] [--emit json|none] [--dry-run]`.
-
-On existing notes it appends to the `seen_in:` frontmatter block AND the
-`## Seen in` body list (every other section byte-identical); js-yaml-validates
-and reverts on failure; dedups cross-repo via the `seen_in:` block; and enforces
-a resolve()-based vault-containment check (rejects `..` traversal in
---components-dir; does not resolve symlinks). Idempotent.
+Flags, exit codes and the note-merge rules (append to `seen_in:` and `## Seen in`,
+revert on a YAML failure, vault containment) are in the header of
+`component-scan.mjs`.
 
 ## Follow-list scorer
 
@@ -733,7 +725,6 @@ bash ../tests/test-playwright-crawl.sh
 bash ../tests/test-dedup-sweep.sh
 bash ../tests/test-component-scan.sh
 for t in ../tests/test-follow-*.sh; do bash "$t" || exit 1; done
-bash ../tests/test-ensure-deps.sh
 ```
 
 Verifies: scripts pass `node --check`, package.json declares the right

@@ -196,7 +196,18 @@ boat_restore() {
     [ "$seq" -eq "$head_seq" ] || boat_set_head "$seq" "$prev" || return 2
     find "$marker" -delete || return 2
     if [ -e "$BOAT_STATE" ]; then
-        mv -T --exchange "$staging" "$BOAT_STATE" && mv -T "$staging" "$kept" || return 2
+        python3 -I - "$staging" "$BOAT_STATE" <<'PY' || return 2
+import ctypes
+import os
+import sys
+
+AT_FDCWD, RENAME_EXCHANGE = -100, 2
+libc = ctypes.CDLL(None, use_errno=True)
+staging, state = map(os.fsencode, sys.argv[1:])
+if libc.renameat2(AT_FDCWD, staging, AT_FDCWD, state, RENAME_EXCHANGE) != 0:
+    raise SystemExit("restore: " + os.strerror(ctypes.get_errno()))
+PY
+        mv -T "$staging" "$kept" || return 2
     else
         mv -T "$staging" "$BOAT_STATE" || return 2
     fi

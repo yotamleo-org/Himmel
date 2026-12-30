@@ -20,8 +20,16 @@ const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = async (...args) => {
   const r = await plainFetch(...args);
   if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  showKeyStore(r && r.headers && r.headers.get("x-himmel-key-store"));
   return r;
 };
+function showKeyStore(state) {
+  if (state !== "unread" || $("#key-store-unread")) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store or another secret source could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 function showNotReady(text) {
   if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
   const el = document.createElement("div");
@@ -107,7 +115,7 @@ let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 let judgesModel = null, judgesGen = 0;
-const judgesView = { err: false, open: new Set(), texts: new Map() };
+const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
@@ -781,6 +789,7 @@ async function loadPaper(id) {
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("toggle", (e) => {
+  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
   const id = e.target.dataset && e.target.dataset.paper;
   if (!id) return;
   if (!e.target.open) { judgesView.open.delete(id); return; }

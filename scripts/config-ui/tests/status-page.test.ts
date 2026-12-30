@@ -158,6 +158,98 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   }
 }
 
+test("Status retries after two seconds across a remount", async () => {
+  let reads = 0;
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=needs&v=v0.9.1", async () => {
+    reads++;
+    return Response.json(reads < 3 ? pending : fixture.model);
+  }, async () => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout;
+    const retries: (() => void)[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => {
+        if (ms === 2_000) retries.push(fn);
+        else return original(fn, ms);
+      }) as typeof setTimeout;
+      unmount = status.mount();
+      await status.load();
+      expect(reads).toBe(1);
+      unmount();
+      retries.length = 0;
+      unmount = status.mount();
+      expect(reads).toBe(2);
+      await status.load();
+      expect(retries).toHaveLength(1);
+      retries.pop()!();
+      expect(reads).toBe(3);
+      await status.load();
+      expect(retries).toHaveLength(0);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+    }
+  });
+});
+
+test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=workflow&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
+    const through = world.fetch;
+    let chains = 0;
+    world.fetch = (url, init) => {
+      if (url === "/api/step-times") return Promise.resolve(new Response("", { status: 500 }));
+      return url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init);
+    };
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
+    const retry = {} as ReturnType<typeof setTimeout>, cleared: unknown[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => (ms === 2_000 ? retry : original(fn, ms))) as typeof setTimeout;
+      globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => { cleared.push(t); if (t !== retry) clear(t); }) as typeof clearTimeout;
+      unmount = status.mount();
+      await status.load();
+      await new Promise((done) => original(done, 0));
+      const before = chains;
+      cleared.length = 0;
+      unmount();
+      expect(cleared).toContain(retry);
+      serve(async () => new Response(null, { status: 304 }));
+      unmount = status.mount();
+      await status.load();
+      expect(chains).toBe(before + 1);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+      globalThis.clearTimeout = clear;
+    }
+  });
+});
+
+test("13711: in Live the header bar and the column heads count the same tickets, also with a filter on", async () => {
+  const seen: number[] = [];
+  for (const hash of ["#/status?view=live&v=v0.9.1", "#/status?view=live&v=v0.9.1&q=PROJ-4"]) {
+    await onPage(hash, async () => Response.json(fixture.model), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.s, Number(h.tags("b")[0].textContent) || 0] as const);
+        const bar = new Map(host.tags("button").filter((b) => b.dataset.stage).map((b) => [b.dataset.stage, Number(b.attrs["aria-label"].split(": ")[1])]));
+        expect(heads.length).toBeGreaterThan(0);
+        for (const [stage, n] of heads) expect([stage, bar.get(stage!) ?? 0]).toEqual([stage, n]);
+        seen.push([...bar.values()].reduce((a, b) => a + b, 0));
+      } finally { unmount(); }
+    });
+  }
+  expect(seen[1]).toBeGreaterThan(0);
+  expect(seen[1]).toBeLessThan(seen[0]);
+});
+
 test("the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
   const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
   await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, ...good }), async (host, serve) => {
@@ -564,6 +656,62 @@ test("the page opens on Now where there is work to show, and on Breakdown where 
       }
     });
   }
+});
+
+test("a view cleared from the address while a read lands is not put back, and view=now without work is corrected", async () => {
+  const at = () => (globalThis as any).location;
+  const writes = () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    return written;
+  };
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs", async () => { await held; return Response.json({ ...fixture.model, work: WORK }); }, async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      at().hash = "#/status";
+      release();
+      await loading;
+      expect(host.textContent).toContain("Where things stand");
+      expect(written.at(-1)).toContain("view=now");
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status", async () => Response.json({ ...fixture.model, work: null }), async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      at().hash = "#/status?view=now";
+      written.length = 0;
+      await status.load();
+      expect(host.textContent).toContain("Outside the promises");
+      expect(written.at(-1)).toContain("view=breakdown");
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("a version cleared from the address while a read lands is not written back", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs&v=v1.9.2", async () => { await held; return Response.json(fixture.model); }, async () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      (globalThis as any).location.hash = "#/status?view=needs";
+      release();
+      await loading;
+      expect(written).toEqual([]);
+    } finally {
+      unmount();
+    }
+  });
 });
 
 test("the browser test drives every view the page offers", () => {

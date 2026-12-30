@@ -76,14 +76,19 @@ function undone(text) {
     return !level;
   });
 }
-/** Everything is done: outside Done there are only headings, and under the first one words that are no point. */
+const NOTHING = /^[\s*_(-]*(?:none|nothing)(?: (?:now|right now|for now|at the moment|yet|today|open|new))?[\s.!)*_]*$/i;
+/** Everything is done, by a Done section or by a word for nothing: outside Done there are only headings, under the first one words that are no point, and under a later one a word for nothing. A section that says nothing and more is no end. Gives the count of those words, or null. */
 function allDone(text) {
-  let heads = 0;
-  return /^#+\s+done\b/im.test(text) && undone(text).every((line) => {
-    if (/^#+\s/.test(line)) heads += 1;
-    else if (line.trim()) return heads === 1 && !/^\s*(?:\d|[-*+•])/.test(line);
-    return true;
-  });
+  let heads = 0, words = 0, none = false, more = false;
+  for (const line of undone(text)) {
+    if (/^#+\s/.test(line)) { heads += 1; none = more = false; }
+    else if (!line.trim()) continue;
+    else if (heads > 0 && NOTHING.test(line)) { words += 1; none = true; }
+    else if (heads !== 1 || /^\s*(?:\d|[-*+•])/.test(line)) return null;
+    else more = true;
+    if (none && more) return null;
+  }
+  return words || /^#+\s+done\b/im.test(text) ? words : null;
 }
 
 /** Every point of every section but Done, in its order: "1. **Title** rest", "8a. ..." or "**A. Title** rest". A line break of the text is kept as one BREAK. */
@@ -143,19 +148,21 @@ export function auditRows(text, audit) {
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
 export function wanted(dir, orderSource) {
-  const rows = [], read = [], failed = [], partial = [];
+  const rows = [], read = [], failed = [], partial = [], skipped = [];
   let files;
   try {
     files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8'));
     if (!files || typeof files !== 'object') throw new Error('it holds no lists');
-  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, unlisted: false, damaged: true }; }
+  } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, skipped, unlisted: false, damaged: true }; }
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
       const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
       const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
       if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
-      if (!got.length && !ranked && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
+      const words = !got.length && name === 'needs' ? allDone(text) : null;
+      if (!got.length && !ranked && words === null) throw new Error('no row was found in it');
+      if (words) skipped.push(`${name}: ${words} ${words === 1 ? 'line that says' : 'lines that say'} there is nothing`);
       for (const r of got) {
         while (seen.has(r.src)) r.src += '+';
         seen.add(r.src);
@@ -178,7 +185,7 @@ export function wanted(dir, orderSource) {
     } catch (e) { failed.push(`${audit ? `audit:${audit}: ` : ''}${name}: ${e.message}`); whole = false; }
   }
   if (whole && files.audits) read.push('piece:', 'list:audit:');
-  return { rows, read, failed, partial, unlisted: !files.audits };
+  return { rows, read, failed, partial, skipped, unlisted: !files.audits };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -261,7 +268,7 @@ export function main(dir, repo, cache) {
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
     let want;
     if (repo) {
-      try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [] }; }
+      try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [], skipped: [] }; }
       catch (e) {
         const reason = e instanceof InventoryError ? e.message : e.code || 'command failed (exit ' + e.status + ')';
         console.error('import-work: worktree inventory unavailable, previous rows preserved:', reason);
@@ -280,6 +287,7 @@ export function main(dir, repo, cache) {
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f.replace(/^audit:[^:]*: /, '')}`);
+    for (const f of want.skipped) console.log(`import-work: skipped in ${f}`);
     for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
     const kept = want.unlisted && have.some((r) => r.actor === ACTOR && r.state !== 'done' && /^(piece:|list:audit:)/.test(r.body.src));
     if (kept) console.error('import-work: work-import.json has no "audits" list, so no row of an audit is closed; "audits": [] closes them all');
