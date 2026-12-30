@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
-# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where the tests of this computer go elsewhere.
+# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where no test may start on this computer or its tests go elsewhere.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -59,6 +59,9 @@ touches_source() {
     grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
+    open_way='GitHub runs the suites of the change on its pull request'
+    here="$(bash "$HERE/../../cr/pr-check-offbox.sh" tests-here)" || error "not run; cannot tell whether a test may start on this computer: repair the settings named above, or $open_way"
+    [ -z "$here" ] || { echo "model-check-report: not run; a model id runs the suites of the change, and no test may start on this computer (PREPUBLISH_TESTS_HERE is $here): $open_way" >&2; exit 3; }
     place="$(bash "$HERE/../../cr/pr-check-offbox.sh" place)" || error 'cannot read where the tests of this computer run'
     case "$place" in
         ''|boat) ;;
@@ -95,7 +98,7 @@ runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinn
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2 ;;
+        approved_tree=aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'

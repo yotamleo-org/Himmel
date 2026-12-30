@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a ready check refuses a config UI change whose required browser journey nobody named, even under an evidence opt-out
+# evidence: a ready check refuses a config UI change whose required browser journey did not pass at the head, even under an evidence opt-out
 # verify: feature
-# mutate: scripts/handover/chief-kit/ready-check.sh::jq -e '.schema == 3 and (.tests
+# mutate: scripts/handover/chief-kit/ready-check.sh::echo "[FAIL] 25e. $c25e_why"
 set -u
 # not-shown: the real Actions API (https://docs.github.com/en/rest/actions/workflow-runs), a real browser run and the VM receipts; a stub gh and fixture repositories stand in
 
@@ -21,6 +21,6 @@ git -C "$fx/copy" -c user.name=e -c user.email=e@e commit -q -m copy || fail "ca
 
 out="$(cd "$fx/copy" && CASES=25e-optout-ui TMPDIR="$fx" bash "$suite" 2>&1)"
 printf '%s\n' "$out" | grep -F '25e-optout-ui'
-printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui control: 25e PASS' || fail "the named journey control did not pass"
-printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui' || fail "the unnamed journey was not refused"
+printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui control: 25e PASS' || fail "the passing journey control did not pass"
+printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui' || fail "the failed journey was not refused"
 echo "EVIDENCE-CLAIM holds"

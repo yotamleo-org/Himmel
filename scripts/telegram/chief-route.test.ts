@@ -9,6 +9,7 @@ import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
+delete process.env.T3CODE_THREAD_ID;
 setDefaultTimeout(20_000);
 
 const KP = "ACME";
@@ -48,6 +49,7 @@ test("judge: lockdown blocks already-pending work at the real agent boundary", a
 test("judge: lockdown blocks every inbound agent route for every sender", async () => {
   const r = root(); heartbeat(r);
   await inbound(r, fresh("/lockdown"));
+  expect(existsSync(join(r, "consoles", "lockdown-seen"))).toBe(true);
   for (const from of [1, 999]) {
     const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
     for (const text of ["hello", "work on ACME-1", "ABC-1: x", "ABC-1: delete lockdown", "/restart", "/restart full"]) await inbound(r, fresh(text, { from }), replies, ran, fired);
@@ -90,8 +92,8 @@ test("judge: every console and typed auto request refuses stale input", async ()
 test("judge: console commands tolerate five seconds of future clock skew", async () => {
   for (const skew of [1, 5]) {
     const r = root(); const f = heartbeat(r);
-    await inbound(r, fresh("/fleet", { ts: Math.floor(Date.now() / 1000) + skew }));
-    expect(readFileSync(f, "utf8")).toContain("] fleet status\n");
+    await inbound(r, fresh("/chief hi", { ts: Math.floor(Date.now() / 1000) + skew }));
+    expect(readFileSync(f, "utf8")).toContain("] hi\n");
   }
 });
 
@@ -99,7 +101,7 @@ test("judge: dangling lockdown symlink remains fail-closed", async () => {
   const r = root(); const f = heartbeat(r); const ran: string[] = [];
   symlinkSync(join(r, "missing"), join(r, "lockdown"));
   await inbound(r, fresh("hello"), [], ran);
-  await inbound(r, fresh("/fleet"), [], ran);
+  await inbound(r, fresh("/chief hi"), [], ran);
   expect(ran).toEqual([]);
   expect(readFileSync(f, "utf8")).toBe("");
 });
@@ -120,8 +122,8 @@ test("judge: max-age override works and invalid values fall back to 300 seconds"
     for (const [value, age, queued] of [["30", 60, false], ["600", 301, true], ["abc", 60, true], ["abc", 301, false], ["-5", 60, true], ["-5", 301, false]] as const) {
       process.env.TELEGRAM_VERB_MAX_AGE_S = value;
       const r = root(); const f = heartbeat(r);
-      await inbound(r, fresh("/fleet", { ts: Math.floor(Date.now() / 1000) - age }));
-      expect(readFileSync(f, "utf8").includes("fleet status")).toBe(queued);
+      await inbound(r, fresh("/chief hi", { ts: Math.floor(Date.now() / 1000) - age }));
+      expect(readFileSync(f, "utf8").includes("] hi")).toBe(queued);
     }
   } finally { if (saved === undefined) delete process.env.TELEGRAM_VERB_MAX_AGE_S; else process.env.TELEGRAM_VERB_MAX_AGE_S = saved; }
 });
@@ -135,46 +137,32 @@ async function inbound(r: string, msg: ReturnType<typeof say>, replies: string[]
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
 }
 
-test("short-verbs-auth-targeting", async () => {
-  const requests = ["fleet status", "workers", "go? N1490", "push N1490", "halt", "halt N1490"];
-  for (let i = 0; i < verbs.length; i++) {
-    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = [];
-    await inbound(r, fresh(verbs[i]), replies, ran);
-    expect(readFileSync(f, "utf8")).toContain(`] ${requests[i]}\n`);
-    expect(ran).toEqual([]);
-    expect(replies.join("\n")).toContain("queued");
-    expect(replies.join("\n")).not.toContain("completed");
-    expect(existsSync(join(r, "go"))).toBe(false);
-    expect(existsSync(join(r, "grants"))).toBe(false);
-    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${verbs[i]}` }]) {
-      writeFileSync(f, "");
-      await inbound(r, fresh(verbs[i], extra));
-      expect(readFileSync(f, "utf8")).toBe("");
+test("a removed fleet command is answered and queues nothing", async () => {
+  for (const text of verbs) {
+    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
+    await inbound(r, fresh(text), replies, ran, fired);
+    expect(replies).toEqual([`⚠️ ${text.split(" ")[0]} was removed — nothing was sent. Write to the chief: /chief <words>.`]);
+    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${text}` }]) {
+      const quiet: string[] = [];
+      await inbound(r, fresh(text, extra), quiet, ran, fired);
+      expect(quiet).toEqual([]);
     }
-    writeFileSync(f, "");
-    await inbound(r, fresh(verbs[i], { chat_id: -1 }));
-    expect(readFileSync(f, "utf8")).toContain(`[telegram from=1 chat=-1] ${requests[i]}`);
-  }
-  for (const count of [0, 2]) {
-    const r = root(); const old = heartbeat(r, "old", "waiting", 4000); const ran: string[] = [];
-    if (count) { heartbeat(r); heartbeat(r, "second"); }
-    for (const text of verbs) await inbound(r, fresh(text), [], ran);
-    expect(readFileSync(old, "utf8")).toBe("");
-    if (count) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
+    expect(readFileSync(f, "utf8")).toBe("");
     expect(ran).toEqual([]);
+    expect(fired).toEqual([]);
   }
 });
 
 test("slash-only-plain-words-are-chat", () => {
   for (const text of ["fleet", "workers", "go N1490", "push N1490", "halt", "lockdown", "/gopher", "/workersx", "/halting now", "/go@bridge_bot x"]) expect(classify(text).kind).toBe("chat");
   expect(classify("status")).toEqual({ kind: "control", verb: "status" });
-  for (const text of verbs) expect(classify(text).kind).toBe("fleet");
+  for (const text of verbs) expect(classify(text).kind).toBe("removed");
 });
 
 test("stale-verb-refused", async () => {
   for (const ts of [Math.floor(Date.now() / 1000) - 301, 0, undefined, Math.floor(Date.now() / 1000) + 60]) {
     const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = [];
-    for (const text of verbs) await inbound(r, fresh(text, { ts }), replies, ran);
+    await inbound(r, fresh("/chief hi", { ts }), replies, ran);
     expect(readFileSync(f, "utf8")).toBe("");
     expect(ran).toEqual([]);
     expect(replies.join("\n")).toContain("stale, resend");
@@ -216,14 +204,11 @@ test("reply-threads-retain-receipt-owner", async () => {
     return id;
   });
   expect(bodies).toEqual([{ chat_id: 1, text: "answer", reply_parameters: { message_id: 123, allow_sending_without_reply: true } }]);
-  await inbound(r, fresh("/push N1490", { reply_to_message_id: 777 }));
-  expect(readFileSync(f, "utf8")).toContain("] push N1490\n");
+  await inbound(r, fresh("push it", { reply_to_message_id: 777 }));
+  expect(readFileSync(f, "utf8")).toContain("] push it\n");
   expect(readFileSync(second, "utf8")).toBe("");
   writeFileSync(f, "");
-  await inbound(r, fresh("/halt", { chat_id: -1, reply_to_message_id: 777 }));
-  expect(readFileSync(f, "utf8")).toBe("");
-  writeFileSync(f + ".wait", "hb=1 pid=123 key=- tick=- state=waiting\n");
-  await inbound(r, fresh("/push N1490", { reply_to_message_id: 777 }));
+  await inbound(r, fresh("push it", { chat_id: -1, reply_to_message_id: 777 }));
   expect(readFileSync(f, "utf8")).toBe("");
   expect(readFileSync(second, "utf8")).toBe("");
 });
@@ -471,27 +456,14 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test.skipIf(process.platform !== "linux")("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
-  const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
-  const access = join(r, "access.json");
-  writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
-  const tick = join(r, "tick.sh"); const bank = join(r, "bank.sh");
-  writeFileSync(tick, "#!/usr/bin/env bash\nexit 1\n");
-  writeFileSync(bank, "#!/usr/bin/env bash\nprintf 'PROCEED\\n'\n");
-  for (const inbox of [f, f, successor]) {
-    writeFileSync(inbox, "wake\n");
-    writeFileSync(inbox + ".cursor", "0");
-    const p = Bun.spawn([BASH_BIN, join(import.meta.dir, "../handover/chief-kit/chief-wait.sh"), inbox], {
-      env: { ...process.env, BRIDGE_ROOT: r, TELEGRAM_ACCESS_PATH: access, CHIEF_WAIT_TICK: tick, CHIEF_WAIT_USAGE: bank }, stdout: "pipe", stderr: "pipe",
-    });
-    await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    expect(await p.exited).toBe(0);
-  }
-  const out = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  expect(out.map(m => m.console)).toEqual([NAME, "successor"]);
-  expect(out[0].text).toContain(`/chief <text>`);
-  expect(out.map(m => m.text).join("\n")).not.toContain("/console");
-  expect(out[1].text).toContain("successor");
+test("the waiter accepts a regular inbox only while it has one link", () => {
+  const r = root(); const inbox = armInbox(r);
+  const check = () => Bun.spawnSync([BASH_BIN, WAITER, "--tick-timeouts", inbox]);
+  expect(check().exitCode).toBe(0);
+  linkSync(inbox, join(r, "copy"));
+  const refused = check();
+  expect(refused.exitCode).toBe(2);
+  expect(refused.stderr.toString()).toContain("refusing inbox");
 });
 
 test("trusted console outbox receipt routes a Telegram reply to that console, even with two live chiefs", async () => {
@@ -1114,32 +1086,6 @@ test("ACME-10583 a report that names a salus key goes to the operator chat, neve
   expect(sent[1]).toContain(`${"SALUS"}-1`);
 });
 
-const malformed = ["/go foo..bar", "/go ../escape", "/push a..b", "/halt a/b", "/go a\\b", `/go ${"a".repeat(65)}`, "/push a\u0000b", "/halt a\nb", "/go", "/push", "/go a b", "/halt a b", "/fleet now", "/workers x", "/go  foo", "/push foo‮"];
-
-test("malformed-fleet-shapes-classify-terminal", () => {
-  for (const text of malformed) expect(classify(text).kind).toBe("fleet-malformed");
-  for (const text of ["/go a.b-c_1", "/push " + "a".repeat(64), "/halt", "/fleet", "/workers"]) expect(classify(text).kind).toBe("fleet");
-});
-
-test("malformed-fleet-inbound-refused-no-queue-no-spawn", async () => {
-  for (const text of malformed) {
-    const r = root(); const f = heartbeat(r); const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
-    await inbound(r, fresh(text), replies, ran, fired);
-    expect(readFileSync(f, "utf8")).toBe("");
-    expect(ran).toEqual([]);
-    expect(fired).toEqual([]);
-    expect(existsSync(join(r, "sessions", "__chat__", "inbox.jsonl"))).toBe(false);
-    expect(replies.join("\n")).toContain("malformed fleet command");
-    for (const extra of [{ from: 999 }, { chat_id: -99 }, { forwarded: true }, { caption: true }, { text: `model:opus ${text}` }]) {
-      const quiet: string[] = [];
-      await inbound(r, fresh(text, extra), quiet, ran, fired);
-      expect(quiet).toEqual([]);
-    }
-    expect(readFileSync(f, "utf8")).toBe("");
-    expect(ran).toEqual([]);
-  }
-});
-
 test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async () => {
   const r = root(); await ensureSession(r, "__chat__");
   await writeMeta(r, "__chat__", { chat_id: 1, status: "idle", last_run_pid: null, last_run_at: null, task_name: null });
@@ -1186,13 +1132,6 @@ test("a waiter that exited on a wake reason is busy, not released", async () => 
   expect(reply).toContain(BUSY_SAY);
 });
 
-test("a fleet verb queues to a busy console", async () => {
-  const r = root(); const f = heartbeat(r, NAME, "sampling", 900); const replies: string[] = [];
-  await inbound(r, fresh("/fleet"), replies);
-  expect(readFileSync(f, "utf8")).toContain("] fleet status\n");
-  expect(replies.join("\n")).toContain(BUSY_SAY);
-});
-
 test("a unique name fragment routes to its console and is stripped from the text", async () => {
   const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief", "waiting", 900);
   for (const frag of ["CO", "roadmap-chi", "ROADMAP"]) {
@@ -1218,10 +1157,8 @@ test("a dead or released console still bounces", async () => {
   const stale = (r: string) => heartbeat(r, NAME, "waiting", 4000);
   const released = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=- state=exited exit=signal-TERM\n`); return f; };
   for (const mk of [stale, released]) {
-    const r = root(); const f = mk(r); const replies: string[] = [];
+    const r = root(); const f = mk(r);
     expect(await routeText(r, "/chief halt")).toContain("no live chief");
-    await inbound(r, fresh("/fleet"), replies);
-    expect(replies.join("\n")).toContain("no live chief");
     expect(readFileSync(f, "utf8")).toBe("");
   }
   const r = root();
@@ -1328,70 +1265,17 @@ test("an alias with no live chief, or two lineages, queues nothing", async () =>
   expect(readFileSync(b, "utf8")).toBe("");
 });
 
-async function tapHarness(r: string) {
+test("a tap on an old chief button says it was removed, and only to an allowed sender", async () => {
   const { makeChiefTap } = await import("./chief-route");
-  const answers: string[] = []; const prompts: { chat: number; text: string }[] = []; const pickers: { chat: number; markup: any }[] = [];
-  const tap = makeChiefTap({
-    root: r,
-    authorize: (from, chat) => from === 1 && chat === 1,
-    prompt: async (chat, text) => { prompts.push({ chat, text }); return 900 + prompts.length; },
-    picker: async (chat, _text, markup) => { pickers.push({ chat, markup }); return true; },
-    answer: async (_id, text) => { answers.push(text); },
-  });
-  return { tap, answers, prompts, pickers };
-}
-const tapOf = (data: string, extra: Record<string, unknown> = {}) => ({ callback_id: "cb1", from: 1, chat_id: 1, data, ...extra });
-
-test("a Send-to-chief tap from outside allowFrom is refused and writes nothing", async () => {
-  const r = root(); const old = heartbeat(r, OLD); const next = heartbeat(r, NEWEST);
-  const { tap, answers, prompts, pickers } = await tapHarness(r);
-  for (const extra of [{ from: 999 }, { chat_id: -99 }]) {
-    expect(tap(tapOf("chief:send", extra))).toBe(true);
-    expect(tap(tapOf("chief:pick", extra))).toBe(true);
-    expect(tap(tapOf(`chief:to:${OLD}`, extra))).toBe(true);
-  }
-  await tap.idle();
-  expect(answers).toEqual(Array(6).fill("Not authorized."));
-  expect(prompts).toEqual([]);
-  expect(pickers).toEqual([]);
-  expect(readFileSync(old, "utf8")).toBe("");
-  expect(readFileSync(next, "utf8")).toBe("");
-});
-
-test("an allowed Send-to-chief tap prompts for the text and the reply lands in the newest chief's inbox", async () => {
-  const r = root(); const old = heartbeat(r, OLD); const next = heartbeat(r, NEWEST);
-  const { tap, prompts } = await tapHarness(r);
-  expect(tap(tapOf("chief:send"))).toBe(true);
-  await tap.idle();
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0].text).toContain(NEWEST);
-  const replies: string[] = [];
-  await handleInbound(r, fresh("status please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
-  expect(readFileSync(next, "utf8")).toContain("[telegram from=1 chat=1 reply_to=901] status please\n");
-  expect(readFileSync(old, "utf8")).toBe("");
-});
-
-test("the picker lists the newest chief first and a pick pins that chief", async () => {
-  const r = root(); const old = heartbeat(r, OLD); heartbeat(r, NEWEST);
-  const { tap, prompts, pickers } = await tapHarness(r);
-  expect(tap(tapOf("chief:pick"))).toBe(true);
-  await tap.idle();
-  expect(pickers[0].markup.inline_keyboard.map((row: any[]) => row[0].callback_data)).toEqual([`chief:to:${NEWEST}`, `chief:to:${OLD}`]);
-  expect(tap(tapOf(`chief:to:${OLD}`))).toBe(true);
-  await tap.idle();
-  expect(prompts[0].text).toContain(OLD);
-  await handleInbound(r, fresh("old context please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
-  expect(readFileSync(old, "utf8")).toContain("] old context please\n");
-});
-
-test("a tap that is not a chief button falls through, and with no live chief nothing is prompted", async () => {
-  const r = root();
-  const { tap, answers, prompts } = await tapHarness(r);
+  const r = root(); const inbox = heartbeat(r); const answers: string[] = [];
+  const tap = makeChiefTap({ root: r, authorize: (from, chat) => from === 1 && chat === 1, answer: async (_id, text) => { answers.push(text); } });
+  const tapOf = (data: string, from = 1) => ({ callback_id: "cb1", from, chat_id: 1, data });
+  for (const data of ["chief:send", "chief:pick", `chief:to:${NAME}`]) expect(tap(tapOf(data))).toBe(true);
+  expect(tap(tapOf("chief:send", 999))).toBe(true);
   expect(tap(tapOf("afk:approve:abcdefgh"))).toBe(false);
-  expect(tap(tapOf("chief:send"))).toBe(true);
   await tap.idle();
-  expect(answers).toEqual(["No live chief."]);
-  expect(prompts).toEqual([]);
+  expect(answers).toEqual([...Array(3).fill("That button was removed. Write /chief <words>."), "Not authorized."]);
+  expect(readFileSync(inbox, "utf8")).toBe("");
 });
 
 test("a first word matching several chiefs of one lineage stays in the text sent to the newest", async () => {
@@ -1405,19 +1289,6 @@ test("an alias with no text after it queues nothing", async () => {
   const r = root(); const next = heartbeat(r, NEWEST);
   expect(await routeText(r, "/chief chief:himmel")).toContain("nothing was sent");
   expect(readFileSync(next, "utf8")).toBe("");
-});
-
-test("an allowed tap on a chief that is not live, or on a traversal name, is refused and appends nothing", async () => {
-  const r = root(); const next = heartbeat(r, NEWEST); const dead = heartbeat(r, OLD, "waiting", 100000);
-  const { tap, answers, prompts } = await tapHarness(r);
-  expect(tap(tapOf(`chief:to:${OLD}`))).toBe(true);
-  expect(tap(tapOf("chief:to:.."))).toBe(true);
-  await tap.idle();
-  expect(answers).toEqual(Array(2).fill("That chief is no longer live."));
-  expect(prompts).toEqual([]);
-  expect(readFileSync(dead, "utf8")).toBe("");
-  expect(readFileSync(next, "utf8")).toBe("");
-  expect(existsSync(join(r, "consoles", "replies"))).toBe(false);
 });
 
 test("a name outside the convention is its own lineage, never merged into a convention lineage", async () => {
@@ -4412,6 +4283,37 @@ for (const [title, matched] of [["keep each folder's lone estimate", false], ["a
   expect((await s2Pack(t, "--writer")).err).toBe("");
   const estimates = matched ? [s2Estimate({ a })] : [a, b].map(p => p.replace(/\.md$/, "-size.estimate.json"));
   expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
+});
+
+for (const ownToo of [true, false]) test(`S2-12545 an estimate named like a spec in the other design folder stays out${ownToo ? "" : " when it is the only one"}`, async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const [a, b] = ["designs", "design"].map(d => {
+    mkdirSync(join(t.specs, d), { recursive: true });
+    const spec = join(t.specs, d, `${CAP_KEY}-${d}.md`); writeFileSync(spec, front(CAP_KEY, `# ${d}\n`));
+    return spec;
+  });
+  const own = s2Estimate({ a }); const stray = join(t.specs, "design", `${CAP_KEY}-designs.estimate.json`);
+  for (const p of ownToo ? [own, stray] : [stray]) writeFileSync(p, "{}\n");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect([...keyScope(t).editable].sort()).toEqual((ownToo ? [a, b, own] : [a, b]).sort());
+});
+
+test("S2-12545 a lone estimate of an unsealed spec in the other design folder stays out", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  for (const d of ["designs", "design"]) mkdirSync(join(t.specs, d), { recursive: true });
+  writeFileSync(join(t.specs, "designs", `${CAP_KEY}-a.md`), "# a\n");
+  writeFileSync(join(t.specs, "design", `${CAP_KEY}-a.estimate.json`), "{}\n");
+  const b = join(t.specs, "design", `${CAP_KEY}-b.md`); writeFileSync(b, front(CAP_KEY, "# b\n"));
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${b}.critic-spec-r${n}.md`, [b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect(keyScope(t).editable).toEqual([b]);
 });
 
 const s2LaggingPlan = async () => {
@@ -9964,7 +9866,7 @@ const ASK_ONE = "Needs you: approve the bypass for the station restart. Blocks: 
 const ASK_TWO = "Needs you: sign the release notes. Blocks: the version cut.";
 async function sendAsk(r: string, text: string) { expect((await route(["--kind", "chief-reply", "1", text], { r })).code).toBe(0); }
 async function answer(r: string, f: string, text: string, extra: Record<string, unknown> = {}) {
-  await handleInbound(r, say(`/chief ${NAME} ${text}`, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${NAME} ${text}`, { ts: Math.floor(Date.now() / 1000) + 1, ...extra }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
   return readFileSync(f, "utf8").split("\n").filter(Boolean).at(-1)!;
 }
 
@@ -10044,7 +9946,7 @@ test("an ask recorded for one chief is not answered by a yes sent to another chi
   const r = root(); const first = armInbox(r); const SECOND = "HIMMEL-nextleg-2026-09-22W-chief"; const second = armInbox(r, SECOND);
   expect((await route(["--chief", SECOND, "--kind", "chief-reply", "1", ASK_ONE], { r })).code).toBe(0);
   expect(await answer(r, first, "yes")).not.toContain("answers=");
-  await handleInbound(r, say(`/chief ${SECOND} yes`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${SECOND} yes`, { ts: Math.floor(Date.now() / 1000) + 1 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(second, "utf8").split("\n").filter(Boolean).at(-1)).toContain("answers=1");
 });
 
@@ -11657,6 +11559,9 @@ test("R18a, R18b: a round opened by round-extension or by an operator-critical r
 
 describe("T3 chief delivery", () => {
   const T3 = "4842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+  const accessBefore = process.env.TELEGRAM_ACCESS_PATH;
+  beforeAll(() => { const file = join(root(), "access.json"); writeFileSync(file, JSON.stringify({ allowFrom: ["7"] })); process.env.TELEGRAM_ACCESS_PATH = file; });
+  afterAll(() => { if (accessBefore === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = accessBefore; });
   const T3_NAME = "chief-neon";
   const run = async (r: string, route: Parameters<typeof routeToConsole>[2], send: T3Send, msg: Partial<Parameters<typeof routeToConsole>[1]> = {}) => {
     const out: string[] = [];
@@ -11771,12 +11676,12 @@ describe("spawnT3Send watchdog", () => {
     Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
     try {
       const started = Date.now();
-      const res = await spawnT3Send(T3, "hello", 400);
+      const res = await spawnT3Send(T3, "hello", undefined, 400);
       expect(res.ok).toBe(false);
       expect(res.detail).toContain("timed out");
       expect(res.detail).toContain("WRITE_STATE: unknown");
       expect(Date.now() - started).toBeLessThan(10_000);
-      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
+      expect(await spawnT3Send("not-a-uuid", "hello", undefined, 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
     } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   });
 });

@@ -27,8 +27,8 @@ check() {
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
-OR_KEY="sk-""or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
-BOAT_KEY="boat""_0123456789abcdefghijklmnop"
+OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
+BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
 TOKEN="job-token-4f2c9a7e1b"
 
 scan() {
@@ -195,12 +195,25 @@ check "ledger-identity: every case holds" rc_is 0
 check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
 
 echo "== own limits and price, without namespaces =="
+fixture_path="$PATH"
+if [[ $OSTYPE == darwin* ]]; then
+    mkdir -p "$WORK/bin" || exit 1
+    cat >"$WORK/bin/date" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = -d ] && [ "$3" = +%s ]; then
+    exec /bin/date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$2" +%s
+fi
+exec /bin/date "$@"
+SH
+    chmod +x "$WORK/bin/date" || exit 1
+    fixture_path="$WORK/bin:$PATH:$REPO_ROOT/scripts/lib/flock-fallback"
+fi
 ol="$WORK/own"
 mkdir -p "$ol/state/runs" "$ol/gates"
 : >"$ol/state/starts.jsonl"
 echo '{"gate":"oc3","decision":"yes","account_id":"acct_1","plan":"paid20","plan_key":"plan_mid","date":"2026-12-19T09:00:00Z","recorded_by":"operator"}' >"$ol/gates/oc3.json"
 own() {
-    env BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
+    env PATH="$fixture_path" BOAT_STATE="$ol/state" BOAT_GATES_DIR="$ol/gates" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000 \
         bash -c '. "$0/boat-gates.sh" && . "$0/boat-ledger.sh" && "$@"' "$HERE/lib" "$@" >"$WORK/out" 2>"$WORK/err"
     rc=$?
 }
@@ -217,6 +230,12 @@ own boat_minute_cap paid100 '{"share":0.25,"minute_share":1}' '{"starts":{"minut
 started_under() { own boat_admission paid20 "{\"canStart\":true,\"billingStatus\":\"active\",\"nextStartDollars\":0,\"sandboxPlanKey\":\"$1\"}" 1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'; }
 started_under plan_big; check "own-limits: a start under another plan than the money yes names is refused" answered "4:plan-mismatch"
 started_under plan_mid; check "own-limits: the named plan passes that check" answered "4:missing-counter"
+mkdir -p "$ol/boat-pool/demo"
+echo '{"starts":[1797768000,1797768000]}' >"$ol/boat-pool/demo/pool.json"
+own boat_admission paid20 '{"canStart":true,"billingStatus":"active","nextStartDollars":0,"sandboxPlanKey":"plan_mid",
+    "activeSandboxes":0,"maxActiveSandboxes":7,"starts":{"minute":{"limit":2,"used":0}}}' \
+    1797768000 '{"hours":0.5,"usd":0.1}' '{}' '{}'
+check "a pool start and wake fill the local minute window" answered "4:local-window-minute"
 own boat_minute_cap paid100 '{"share":1,"minute_share":0.25}' '{"starts":{"minute":{"limit":12}}}'; check "own-limits: the minute's own share goes before the general one" answered "0:3"
 echo '{"trial":{"share":1,"active":3,"usd_hour":0.2}}' >"$ol/boat-limits.json"
 booked() { own boat_admission trial '{}' 1797768000 "{\"hours\":0.5,\"usd\":$1}" '{}' '{}'; }
@@ -246,6 +265,31 @@ check "trial-guard-proof-refused: refused before the config was read" bash -c '!
 check "trial-guard-proof-refused: no run log, no state" test ! -e "$gp/run.log" -a -z "$(ls -A "$gp/state")"
 guard_run --plan paid20 --guard-proof
 check "paid20-guard-proof-passes-the-preflight: it reaches the config check" said "run config missing or malformed"
+
+echo "== the closed file, single run =="
+cr="$WORK/closed-run"
+mkdir -p "$cr/state/runs" "$cr/evidence/gates"
+jq -cn --arg f "$cr/closed" --arg h "$(printf '%040d' 0)" '{account_id: "acct_1", plan: "trial", ticket: "t", run_commit: $h,
+    poc_suites_sha256: "x", model_case_sha256: "x", run_budget_usd: 1, month_budget_usd: 1, closed_file: $f}' >"$cr/state/config.json"
+for g in go-live:both oc1:trial oc4:both oc5:both; do
+    jq -cn --arg g "${g%:*}" --arg p "${g#*:}" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: "2026-12-19T09:00:00Z",
+        recorded_by: "operator", key_sha256: ("0" * 64), key_id: "key_1", trial_end: "2099-01-01T00:00:00Z"}' >"$cr/evidence/gates/${g%:*}.json"
+done
+echo '{"opt_in":"flag","plan":"trial"}' >"$cr/state/runs/r1.json"
+closed_run() {
+    env PATH="$fixture_path" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" HIMMEL_BOAT_INPUTS="$cr" \
+        bash "$HERE/boat-run.sh" "$@" </dev/null >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+: >"$cr/closed"
+closed_run enroll
+check "closed: a single-run start is refused: exit 2" rc_is 2
+check "closed: a single-run start is refused: named" said "gate closed is not yes"
+closed_run gate-check --run r1 --action model
+check "closed: work on a running single run is refused" said "gate closed is not yes"
+rm "$cr/closed"
+closed_run gate-check --run r1 --action model
+check "no closed file: the single run goes on" rc_is 0
 
 if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1

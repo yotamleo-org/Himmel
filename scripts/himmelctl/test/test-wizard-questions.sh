@@ -93,6 +93,27 @@ disclosure_before_prompt=$(printf '%s' "$out" | awk '
   || fail "case1: the CR-floor disclosure must print BEFORE the lanes prompt, not after (got: $out)"
 echo "ok: case1 starter profile -> 7 questions + summary profile=starter/devOverlay=false, no fabricated luna/bridge; CR-floor disclosure prints before lanes"
 
+stub1n="$work/case1n"; mkdir -p "$stub1n"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$stub1n/claude"; chmod +x "$stub1n/claude"
+c1npath=$(build_path "$stub1n" bash jq python3 npm -- )
+h1n="$work/h1n"; mkdir -p "$h1n"
+set +e
+out=$(PATH="$c1npath" HOME="$h1n" USERPROFILE="$(winpath "$h1n")" HIMMELCTL_CACHE_DIR="$(winpath "$h1n.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h1n.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+      HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$wizard" install 2>&1 <<INPUT
+starter
+none
+inline
+
+no
+INPUT
+)
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || fail "case1n: a new computer's run should succeed (got rc=$rc): $out"
+grepq "$out" '? scope \[' && fail "case1n: a new computer must not be asked the scope: $out"
+grepq "$out" '"scope": "project"' || fail "case1n: a new computer installs at project scope: $out"
+echo "ok: case1n a new computer is not asked the scope"
+
 stub2="$work/case2"; mkdir -p "$stub2"
 c2path=$(build_path "$stub2" bash jq python3 npm -- )
 h2="$work/h2"; mkdir -p "$h2"
@@ -126,8 +147,6 @@ grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,
   || fail "case2(operator): should seed cadences default=pipeline,qmd,graphmap, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
-grepq "$outOp" -F '? whisper model [tiny|base|small|medium|large-v3|large-v3-turbo|custom] (default: large-v3-turbo)' \
-  || fail "case2(operator): should seed whisper model default=large-v3-turbo (got: $outOp)"
 adopter_profile_lib_w="$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")"
 bridge_persist_artifact=$("$node_bin" -e "process.stdout.write(require('$adopter_profile_lib_w').bridgePersistenceArtifact() || '')")
 _needles=('? vault path' '? handover path' '? lanes' \
@@ -135,8 +154,7 @@ _needles=('? vault path' '? handover path' '? lanes' \
           'Protected Health Information' \
           "personal/medical vault this machine's agents must never send" \
           'walk through secrets' \
-          'configure the telegram bridge' '? bridge .env path' \
-          '? whisper CLI path' '? whisper model [')
+          'configure the telegram bridge')
 if [ -n "$bridge_persist_artifact" ]; then
   _needles+=('install bridge persistence now')
 fi
@@ -210,7 +228,7 @@ printf '#!/usr/bin/env bash\necho adopt-started\n' > "$fixture5/scripts/adopt.sh
 chmod +x "$fixture5/scripts/adopt.sh"
 printf '%s\n' '[["[?] lanes ", "none"],["Proceed[?]", "y"]]' > "$work/case5-rules.json"
 env -i PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" TMPDIR="$work" \
-    HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+    HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
     HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
     HIMMELCTL_BIN_DIR="$HIMMELCTL_BIN_DIR" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_SECRETS_KEYRING=off \
     HIMMEL_PROVENANCE_DIR="$work/prov5" HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no-dotenv5" \
@@ -234,8 +252,8 @@ grepq "$cache_body" '"lanes": \[\]' \
   || fail "case5: cache should record the answered empty lane set (got: $cache_body)"
 grepq "$cache_body" '"alwaysOn": false' \
   || fail "case5: cache should record the answered alwaysOn=no (got: $cache_body)"
-grepq "$cache_body" '"channel": "stable"' \
-  || fail "case5: a new adopter's cache should default channel=stable (got: $cache_body)"
+grepq "$cache_body" '"channel": "pre"' \
+  || fail "case5: a new adopter's cache should default channel=pre (got: $cache_body)"
 set +e
 out_b=$(PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" HIMMELCTL_CACHE_DIR="$(winpath "$h5.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h5.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
         HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
@@ -261,7 +279,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture5b/scripts/adopt.sh"
 chmod +x "$fixture5b/scripts/adopt.sh"
 profile5b="$work/case5b-profile.json"
 cat > "$profile5b" <<JSON
-{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"pre"}
+{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable"}
 JSON
 set +e
 out_5b=$(PATH="$c5bpath" HOME="$h5b" USERPROFILE="$(winpath "$h5b")" HIMMELCTL_CACHE_DIR="$(winpath "$h5b.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h5b.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
@@ -273,9 +291,9 @@ set -e
 cachefile5b="$h5b.himmelctl-cache/install-profile.json"
 [ -f "$cachefile5b" ] || fail "case5b: cache file should be written (expected $cachefile5b)"
 cache_body_5b=$(cat "$cachefile5b")
-grepq "$cache_body_5b" '"channel": "pre"' \
-  || fail "case5b: an existing channel:pre must survive the replay unchanged (got: $cache_body_5b)"
-echo "ok: case5b --from-profile with an existing channel value never coerces it to the stable default"
+grepq "$cache_body_5b" '"channel": "stable"' \
+  || fail "case5b: an existing channel:stable must survive the replay unchanged (got: $cache_body_5b)"
+echo "ok: case5b --from-profile with an existing channel value never coerces it to the default"
 
 stub5c="$work/case5c"; mkdir -p "$stub5c"
 c5cpath=$(build_path "$stub5c" bash jq python3 npm -- )
@@ -303,7 +321,7 @@ cache_body_5c=$(cat "$cachefile5c")
 if grepq "$cache_body_5c" '"channel"'; then
   fail "case5c: an existing station's channel-less re-install must not gain a channel key (got: $cache_body_5c)"
 fi
-echo "ok: case5c an existing station's channel-less --from-profile re-install is never coerced to the stable default"
+echo "ok: case5c an existing station's channel-less --from-profile re-install is never coerced to the default"
 
 stub5d="$work/case5d"; mkdir -p "$stub5d"
 c5dpath=$(build_path "$stub5d" bash jq python3 npm -- )
@@ -313,7 +331,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture5d/scripts/adopt.sh"
 chmod +x "$fixture5d/scripts/adopt.sh"
 cachedir5d="$h5d.himmelctl-cache"; mkdir -p "$cachedir5d"
 cat > "$cachedir5d/install-profile.json" <<JSON
-{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"pre"}
+{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable"}
 JSON
 profile5d="$work/case5d-profile.json"
 cat > "$profile5d" <<JSON
@@ -325,10 +343,10 @@ out_5d=$(PATH="$c5dpath" HOME="$h5d" USERPROFILE="$(winpath "$h5d")" HIMMELCTL_C
         "$node_bin" "$wizard" install --from-profile "$(winpath "$profile5d")" \
         </dev/null 2>&1); rc_5d=$?
 set -e
-[ "$rc_5d" -eq 0 ] || fail "case5d: --from-profile on an existing pre-channel station should succeed (got rc=$rc_5d): $out_5d"
+[ "$rc_5d" -eq 0 ] || fail "case5d: --from-profile on an existing stable-channel station should succeed (got rc=$rc_5d): $out_5d"
 cachefile5d="$cachedir5d/install-profile.json"
 cache_body_5d=$(cat "$cachefile5d")
-grepq "$cache_body_5d" '"channel": "pre"' \
+grepq "$cache_body_5d" '"channel": "stable"' \
   || fail "case5d: a channel-less re-install must carry the existing station's channel forward, not drop it (got: $cache_body_5d)"
 echo "ok: case5d an existing station's cached channel survives a channel-less --from-profile re-install"
 
@@ -460,7 +478,7 @@ grepq "$out" -F '? scope [project|user] (default: user)' \
   || fail "case8: scope question should display user as its default (got: $out)"
 grepq "$out" '"scope": "user"' \
   || fail "case8: accepting the scope default should record user (got: $out)"
-grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
+grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user --with-qmd --with-bun$' \
   || fail "case8: accepted hint should derive the normal user-scope plan (got: $out)"
 echo "ok: case8 --default-scope user -> confirmable scope default=user + normal derived plan"
 
@@ -517,53 +535,22 @@ grepq "$ask_enum_body" '\[0-9\]' \
   && fail "case10: askEnum() must NOT accept a bare numeric index — that would let a digit silently satisfy a consent/PHI prompt (got: $ask_enum_body)"
 echo "ok: case10 PHI/consent prompts are untouched by the numbered-menu conversion, and askEnum() itself accepts no bare digit"
 
-whisper_case_input() {
-  printf 'custom\n\ndefault-template\n\n\nnone\n\n\nnone\n\n\n\non\n\n\n%s\n' "$1"
-  if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi
-  printf '\n'
-}
 
 stub12="$work/case12"; mkdir -p "$stub12"
 c12path=$(build_path "$stub12" bash jq python3 npm -- )
 h12="$work/h12"; mkdir -p "$h12"
 set +e
 out12=$(PATH="$c12path" HOME="$h12" USERPROFILE="$(winpath "$h12")" HIMMELCTL_CACHE_DIR="$(winpath "$h12.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h12.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input 6)"); rc12=$?
+      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(printf 'custom\n\ndefault-template\n\n\nnone\n\n\nnone\n\n\n\non\n\n')"); rc12=$?
 set -e
-[ "$rc12" -eq 0 ] || fail "case12: numbered-pick run should succeed (got rc=$rc12): $out12"
-grepq "$out12" -F '"whisperModel": "ggml-large-v3-turbo.bin"' \
-  || fail "case12: picking option 6 (large-v3-turbo) should record the bare filename ggml-large-v3-turbo.bin (got: $out12)"
-grepq "$out12" -F '"whisperModel": "large-v3-turbo"' \
-  && fail "case12: must never record the bare short name instead of the ggml-*.bin filename (got: $out12)"
-echo "ok: case12 selecting a numbered whisper-model option records the bare filename"
-
-stub13="$work/case13"; mkdir -p "$stub13"
-c13path=$(build_path "$stub13" bash jq python3 npm -- )
-h13="$work/h13"; mkdir -p "$h13"
-set +e
-out13=$(PATH="$c13path" HOME="$h13" USERPROFILE="$(winpath "$h13")" HIMMELCTL_CACHE_DIR="$(winpath "$h13.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h13.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input custom my-finetune.bin)"); rc13=$?
-set -e
-[ "$rc13" -eq 0 ] || fail "case13: custom-branch run should succeed (got rc=$rc13): $out13"
-grepq "$out13" -F '? whisper model filename (default: ggml-small.bin)' \
-  || fail "case13: picking 'custom' should fall through to the free-text prompt (got: $out13)"
-grepq "$out13" -F '"whisperModel": "my-finetune.bin"' \
-  || fail "case13: the custom branch should record whatever arbitrary filename was typed (got: $out13)"
-echo "ok: case13 the 'custom' menu entry still accepts an arbitrary filename"
-
-stub14="$work/case14"; mkdir -p "$stub14"
-c14path=$(build_path "$stub14" bash jq python3 npm -- )
-h14="$work/h14"; mkdir -p "$h14"
-set +e
-out14=$(PATH="$c14path" HOME="$h14" USERPROFILE="$(winpath "$h14")" HIMMELCTL_CACHE_DIR="$(winpath "$h14.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h14.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input '')"); rc14=$?
-set -e
-[ "$rc14" -eq 0 ] || fail "case14: default-accept run should succeed (got rc=$rc14): $out14"
-grepq "$out14" -F '? whisper model [tiny|base|small|medium|large-v3|large-v3-turbo|custom] (default: small)' \
-  || fail "case14: profile=custom should show the plain default=small, unlike operator's seeded large-v3-turbo (got: $out14)"
-grepq "$out14" -F '"whisperModel": "ggml-small.bin"' \
-  || fail "case14: pressing Enter should record the default bare filename ggml-small.bin (got: $out14)"
-echo "ok: case14 pressing Enter accepts the whisper-model default; non-operator presets are unchanged"
+[ "$rc12" -eq 0 ] || fail "case12: bridge=on run should succeed (got rc=$rc12): $out12"
+for _gone in '? bridge .env path' '? whisper CLI path' '? whisper model' '"envPath"' '"whisperCli"' '"whisperModel"'; do
+  grepq "$out12" -F "$_gone" \
+    && fail "case12: bridge=on must not ask for or record '$_gone' — the bridge does not use it (got: $out12)"
+done
+grepq "$out12" -F 'DRY: bridge config -> enabled=true' \
+  || fail "case12: the run should have turned the bridge on (got: $out12)"
+echo "ok: case12 bridge=on asks for no .env path, speech program or model"
 
 GW="$work/gw"; mkdir -p "$GW/stubs" "$GW/repos/acme/.git" "$GW/repos/My Project/.git" "$GW/repos/plain"
 printf '#!/bin/sh\nexit 0\n' > "$GW/stubs/graphify"

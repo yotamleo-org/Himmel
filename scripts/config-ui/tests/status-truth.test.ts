@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
 import CASES from "../../handover/chief-kit/operator-ready-cases.json";
+import LINES from "../../handover/chief-kit/ledger-line-cases.json";
 import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
@@ -33,7 +34,7 @@ const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-impor
 const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
 const facts = (x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(TITLES.map((_, i) => [`PROJ-${i + 1}`, issue(i + 1)])), current: "v0.9.1", versions: [{ n: "v0.9.1", rel: false, date: "" }] },
-  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set() },
+  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], signed: [], parked: [], gone: [] },
   git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: GH, sources: SOURCES, slug: "Example/Repo", ...x,
 });
 const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
@@ -190,6 +191,13 @@ test("13230: a damaged line is counted, and a blank one is not", () => {
   expect(openLedger(dir).map((r) => r.id)).toEqual(["o1"]);
 });
 
+for (const { name, line } of LINES.damaged) test(`13270 damaged line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`))).toMatchObject({ damaged: 1, rows: [{ id: "o1" }] });
+});
+for (const { name, line } of LINES.sound) test(`13270 sound line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`)).damaged).toBe(0);
+});
+
 test("13230: every operator item is in exactly one group", () => {
   let seed = 13230;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -282,6 +290,10 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const duplicate = [...full.slice(0, 199), full[0]];
   const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(duplicate)}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
   expect("prs" in over && over.prs.size).toBe(201);
+  expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,headRefName,headRefOid,");
+  const parsed = parsePrs(JSON.stringify([{ number: 7, headRefName: "b", headRefOid: HEAD, title: "t" }, { number: 8, headRefName: "c", title: "u" }]));
+  expect(parsed.get(7)?.head).toBe(HEAD);
+  expect(parsed.get(8)?.head).toBeUndefined();
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
@@ -308,4 +320,15 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   expect(steps(after)).toEqual(steps(m));
   expect(after.openPullRequests).toEqual(m.openPullRequests);
   expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
+});
+
+test("a ticket a row of the list waits for comes with its title, its version and whether it is finished", () => {
+  const issues = new Map(facts().jira!.issues);
+  issues.set("PROJ-90", { ...issue(1), k: 90, fv: ["v0.9.0"], cat: "Done", sn: "Done", res: "Done", title: "Read an old file" });
+  const rows = [
+    { id: "l", type: "list", state: "open", owner: null, changed: "", body: { text: "ledger", written: new Date(NOW).toISOString() } },
+    { id: "w", type: "work", state: "waiting", owner: null, changed: "", body: { text: "Waits", who: "builder-1", kind: "work", wakes: "main:PROJ-90" } },
+  ];
+  const m = build({ jira: { ...facts().jira!, issues }, db: { ...facts().db!, rows } });
+  expect([m.outside["PROJ-90"]?.title, m.outside["PROJ-90"]?.done]).toEqual(["Read an old file", true]);
 });

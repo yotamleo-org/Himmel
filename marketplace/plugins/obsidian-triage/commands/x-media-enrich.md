@@ -243,7 +243,8 @@ them for operator review.
 ### Timeouts and queue order
 
 One run has a wall-clock budget, `X_MEDIA_BUDGET_S` (default 420 s), so a run
-ends inside one 600 s Bash tool call: no clip starts once the budget is spent,
+ends inside one 600 s Bash tool call (the nightly runner sets 1200 s and gives
+the call 1500 s): no clip starts once the budget is spent,
 and each subprocess timeout (download 3 min, each `ffmpeg` transcode/recompress
 5 min, whisper 30 min per video) is capped at the time left. The run then prints
 `x-media-fetch: N not started (budget ...)`; those clips are untouched and stay
@@ -259,13 +260,36 @@ tweet, then up to `X_MEDIA_SETTLE_MS` (default 8000) for its media requests.
 A subprocess that exceeds its cap is a retryable failure for that
 clip (it keeps `x_media_pending` and records `media_last_error`); the batch
 continues. `X_MEDIA_BUDGET_S=0` runs without a budget.
+The nightly harvest runner sets 1200.
+
+To check videos with sound by eye before many of them run, create the empty file
+`~/.himmel/state/x-media-sound-hold`. The next clip whose video has sound is
+written and the file names it (full path); every other one stays pending (`sound_held`) until you
+remove the file. A named clip that ends its run without a transcript is taken
+out of the file again.
 
 Clips are taken in this order: clips with known media that never failed, then
 clips that still need their one fxtwitter probe, then clips that already failed
 (`media_last_error` set), newest `date_clipped` first within each group. A clip
 its probe finds is enriched before the next probe runs. So a clip that fails
 every night (a multi-hour video that never downloads in time) cannot hold the
-queue, and a new clip is reached the night it arrives. A backfill is a series of
+queue. When the `--limit` cap leaves clips out, half of the run goes to the
+waiting clips longest without a turn, failed before or not, alternating with the
+head of that order: clips never attempted first, then by `media_attempted_at`,
+the oldest `date_clipped` first among equals. Every clip a run starts or probes
+gets that stamp, also one the budget cuts off. A post that is confirmed deleted
+gets `enrichment_state: degraded_terminal`.
+
+A failed clip counts `media_tries`. After the third try it gets
+`media_enrichment_status: unavailable`, keeps the cause in `media_last_error`,
+leaves the queue and, unless it still waits for its thread, goes
+`degraded_terminal` with `terminal_reason: media_unavailable`. A page that shows
+no media always counts. A download error, a timeout or a partial result counts
+only when the same run fetched another clip in full, so a network outage counts
+nothing. A download that kept segments for the next run never counts. A clip
+behind a login wall counts no try: it records `media_blocked_rev` and takes no
+place in a limited run until the fetcher's `MEDIA_FETCH_REV` changes;
+`--limit 0` still takes it. A backfill is a series of
 budgeted runs: repeat the Step 2 command, each run one foreground Bash call with
 the tool timeout at 600000, until it prints no `remaining` and no `not started`
 line.

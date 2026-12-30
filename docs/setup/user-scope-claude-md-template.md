@@ -1,8 +1,9 @@
 # Optional user working principles
 
-Run `bash scripts/adopt.sh --profile core --scope user --with-user-rules`
-to install the four principles below for Claude, Codex and any
-configured Gemini harness. The installer prepares the complete file beside its destination before publishing it. Only the marked block is installed. Personal text
+Copy the marked block below into your own rule file. On a computer with
+[an existing machine-wide install](migrating.md#an-existing-machine-wide-install),
+`bash scripts/adopt.sh --profile core --scope user --with-user-rules` installs it
+for Claude, Codex and any configured Gemini harness. The installer prepares the complete file beside its destination before publishing it. Only the marked block is installed. Personal text
 outside it is preserved. Ordinary adoption and updates leave user rule files
 alone.
 

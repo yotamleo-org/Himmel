@@ -462,6 +462,74 @@ ARM_VAULT="$TMP/gone-vault" arm_old_layout 03:20
 rmdir "$TMP/gone-vault"
 cron_failed_case 'an arm that fails (vault gone)'
 
+cat > "$ROOT/scripts/setup/migrate-env.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$ENV_STUB_LOG"
+case "$ENV_STUB_MODE" in
+    owed)
+        echo "scrub only: 2 backup file(s) hold secret lines whose value matches the keyring item; the scrub drops only those."
+        case "$*" in
+            *--dry-run*) echo "dry run: nothing written."
+                echo "migrate-env: WARN config backup X keeps a line for STUB_NAME: the scrub skips that backup." ;;
+            *) exit 3 ;;
+        esac ;;
+    none)
+        echo "env migration for fixture/.env (key names only):"
+        echo "  OTHER_APP  unowned  stays"
+        echo "nothing to move: every key stays in .env." ;;
+    quote)
+        echo "  OTHER_APP  unowned  stays"
+        echo "migrate-env: WARN the quote opened at line 3 of fixture/.env never closes"
+        echo "nothing to move: every key stays in .env." ;;
+    quoteowed)
+        echo "  OTHER_APP  unowned  stays"
+        echo "migrate-env: WARN the quote opened at line 3 of fixture/.env never closes"
+        echo "scrub only: 1 backup file(s) hold secret lines whose value matches the keyring item; the scrub drops only those."
+        echo "dry run: nothing written." ;;
+    move)
+        echo "env migration for fixture/.env (key names only):"
+        echo "  STUB_OWNED_KEY  behaviour  → himmel.conf"
+        case "$*" in
+            *--dry-run*) echo "dry run: nothing written." ;;
+            *) echo "migrate-env: nothing written; rerun with -y"; exit 3 ;;
+        esac ;;
+esac
+STUB
+export ENV_STUB_LOG="$TMP/env-stub.log"
+env_case() {
+    export ENV_STUB_MODE="$1"; shift
+    : > "$ENV_STUB_LOG"
+    rc=0
+    out="$(bash "$ROOT/scripts/himmel-update.sh" "$@" 2>&1)" || rc=$?
+}
+has_out() { if grep -Eq -- "$2" <<< "$out"; then assert_pass "$1"; else assert_fail "$1 — expected '$2' (output: $out)"; fi; }
+lacks_out() { if grep -Eq -- "$2" <<< "$out"; then assert_fail "$1 — must not print '$2' (output: $out)"; else assert_pass "$1"; fi; }
+
+env_case owed --check
+has_out 'env: an owed cleanup alone reads up-to-date' 'env_migration +up-to-date'
+has_out 'env: the owed cleanup is one line naming the command' 'backup cleanup owed: 2 file\(s\).*bash .*/scripts/setup/migrate-env\.sh -y'
+if grep -Fq -- "bash $(printf '%q' "$ROOT/scripts/setup/migrate-env.sh") -y" <<< "$out"; then assert_pass 'env: the command names this checkout in full'; else assert_fail "env: the command names this checkout in full (output: $out)"; fi
+lacks_out 'env: no warnings or plan for an owed cleanup' 'WARN config backup|scrub only|dry run'
+env_case owed --check -v
+has_out 'env: -v prints the full plan' 'WARN config backup X'
+env_case owed
+has_out 'env: apply with an owed cleanup reads up-to-date' 'env_migration +up-to-date'
+assert_eq 'env: the update never runs the scrub' "--dry-run --env $ROOT/.env" "$(cat "$ENV_STUB_LOG")"
+env_case none --check
+has_out 'env: nothing to move reads up-to-date' 'env_migration +up-to-date'
+lacks_out 'env: nothing to move prints no plan' 'OTHER_APP'
+env_case quote --check
+has_out 'env: an unclosed quote is still warned when nothing moves' 'WARN the quote opened at line 3'
+has_out 'env: an unclosed quote alone reads up-to-date' 'env_migration +up-to-date'
+lacks_out 'env: the warning comes without the plan' 'OTHER_APP'
+env_case quoteowed --check
+has_out 'env: an unclosed quote is warned beside an owed cleanup' 'WARN the quote opened at line 3'
+has_out 'env: the owed cleanup still shows beside the warning' 'backup cleanup owed: 1 file\(s\)'
+lacks_out 'env: warning and cleanup come without the plan' 'OTHER_APP'
+env_case move --check
+has_out 'env: an owned key to move reads pending' 'env_migration +pending'
+has_out 'env: an owned key to move prints the plan' 'STUB_OWNED_KEY'
+
 HSTAND="$TMP/hermes stand-in"
 HBARE="$TMP/hbare/NousResearch/hermes-agent.git"
 HSRC="$HSTAND/hermes-agent"

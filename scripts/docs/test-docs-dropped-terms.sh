@@ -25,7 +25,6 @@ docs/evals/review-panel.md	window covers three re-pins of the `codex` slug: gpt-
 docs/evals/review-panel.md	→ gpt-6-sol on 2026-09-23 (#1155), → gpt-6.1-sol on
 docs/evals/review-panel.md	| | gpt-6-sol (09-23 → 09-29) | gpt-6.1-sol (09-29 → 10-06) |
 docs/evals/review-panel.md	by 12 points, with intervals that do not overlap. gpt-6-sol also called one
-docs/getting-started.md	install profile lands, the Windows caveat, and the adaptation checklist for a
 docs/guide/installer-journey.html	<span class="d">  [ ] 2. add the vault's absolute path as a line in ~/.config/claude-glm/phi-roots</span>
 docs/guide/installer-journey.html	<span class="d">  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist</span>
 docs/guide/installer-journey.html	      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
@@ -35,7 +34,7 @@ docs/handover/afk-mode.md	written-deliverable padding (Opus 5 pads documents by 
 docs/handover/afk-mode.md	notification** (observed on Opus 4.8, community-measured, @PawelHuryn).
 docs/handover/afk-mode.md	header contract before invoking it. A wrong repo slug, an MSYS-mangled
 docs/handover/afk-mode.md	- **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
-docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
+docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-5 To Do items in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
@@ -230,8 +229,6 @@ docs/tool-adoption/lane-adoption-playbook.md	*config/code knob* the measurement 
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `glm-5.2[1m]` measured **~205s / 23KB** response on a real
 docs/tool-adoption/lane-adoption-playbook.md	GLM (`CHANGELOG.md`: "raise CRITIC_TIMEOUT_SECS default 150
 docs/tool-adoption/lane-adoption-playbook.md	real and grounded (`scripts/cr/critic-panel.sh`), but the GLM
-docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** without an explicit window, Claude Code assumes its ~200k
-docs/tool-adoption/lane-adoption-playbook.md	`CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` for the `[1m]` GLM variant fixed it.
 docs/tool-adoption/lane-adoption-playbook.md	  Codex (GPT-5.5)"* — and the installer's own profile description literally
 docs/tool-adoption/lane-adoption-playbook.md	  reads *"himmel's main-tier orchestrator (Codex/GPT-5.5)"*
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** a frontier lane dispatched under `himmel-agent.SOUL.md`
@@ -246,8 +243,6 @@ docs/tool-adoption/lane-adoption-playbook.md	`zai-glm` × `extraction` was `allo
 docs/tool-adoption/lane-adoption-playbook.md	the `why` field, and `handover-state` × `zai-glm` × `inference` was
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `lanes.json`'s `$readiness-note` records the live operator
 docs/tool-adoption/lane-adoption-playbook.md	needed. The GLM onboarding (the GLM lane was later removed) is the worked
-docs/tool-adoption/lane-adoption-playbook.md	  from its own env knob. The removed GLM lane
-docs/tool-adoption/lane-adoption-playbook.md	  (`glm-5.2[1m]` + 1000000, or `glm-5.2` + 200000).
 docs/tool-adoption/lane-adoption-playbook.md	ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the
 docs/tooling-catalog.md	leftover of the dropped Windows support and is never read. A cadence copied between stations leaves a dormant,
 docs/tooling-catalog.md	dropped Windows support, never fires on Linux or macOS) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
@@ -278,7 +273,6 @@ docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,56
 docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
 docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
 docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
-docs/handover/chief-sections/dispatching-workers.md	- On the native lane, a standard-context launch of a model in the Sonnet 5.0
 docs/hermes-runbook.md	| **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a generalist that does real
 docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
@@ -341,7 +335,7 @@ docs/internals/lane-calibration.md	| [`gemini-4-carbon`](https://aistudio.google
 docs/internals/lane-calibration.md	| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
 docs/internals/lane-calibration.md	`high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
 docs/internals/lane-calibration.md	Opus 5.5, Anthropic reports 56 % on FrontierCode 2.0 at `medium` against 31 % for Opus 5.5, at a lower cost per rollout.
-docs/internals/lane-calibration.md	| deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api, one-shot | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 docs/internals/lane-calibration.md	or Opus 5.5 (Terminal-Bench 4.0: 39 % Haiku 5.5, 71 % Sonnet 5.5).
 docs/internals/lane-calibration.md	[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort)
 docs/internals/lane-calibration.md	read, $5 for a 5-minute write and $8 for a 1-hour write: the Opus 5.5 rate
@@ -361,7 +355,7 @@ docs/internals/lane-calibration.md	volume classification/extraction/routing is H
 docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
-docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api, one-shot | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 docs/internals/lane-calibration.md	| standard | google-antigravity | antigravity-t3 | claude-sonnet-5-5 (scoped) | impl, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| deep | google-antigravity | antigravity-t3 | claude-opus-5-5 (scoped) | impl, think, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
@@ -369,7 +363,6 @@ docs/internals/lane-calibration.md	`--exclude-family` excludes by the model's ve
 docs/internals/lane-calibration.md	`antigravity-t3` with `claude-opus-5-5`, and work for Sonnet at the same efforts with
 docs/internals/lane-calibration.md	`claude-sonnet-5-5`. Work that needs `xhigh` or `max` effort, a tool that only Claude
 docs/internals/token-economy-bench.md	`BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
-docs/internals/worker-context-guard.md	337180, 346893, 343339; none compacted). The earliest auto compaction seen in a Sonnet 5.5
 EOF
 ALLOW="${ALLOW%$'\n'}"
 
@@ -407,6 +400,57 @@ repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.js
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
 jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
+selectable_ids="$(jq -r '.models[] | select(.status == "selectable") | .id' "$ROOT/scripts/models/supported-models.json")" \
+  || { echo "not ok - cannot read the selectable model ids"; exit 1; }
+model_hits() {
+  local root=$1
+  shift
+  (cd "$root" && current_models_stale "$@") > "$tmp/stale-raw" || return 2
+  : > "$tmp/facts"
+  if [ -f "$root/docs/internals/lane-calibration.md" ]; then
+    awk '{ sub(/\r$/, "") }
+         $0 == "<!-- lane-facts:start -->" { s++; from = NR }
+         $0 == "<!-- lane-facts:end -->" { e++; to = NR }
+         END { if (s == 1 && e == 1 && from < to) print from, to }' \
+      "$root/docs/internals/lane-calibration.md" > "$tmp/facts" || return 2
+  fi
+  SELECTABLE="$selectable_ids" awk -F '\t' -v span="$(cat "$tmp/facts")" '
+    BEGIN { split(span, at, " "); n = split(ENVIRON["SELECTABLE"], id, "\n"); for (i = 1; i <= n; i++) ok[id[i]] = 1 }
+    !($1 == "docs/internals/lane-calibration.md" && $2 > at[1] + 0 && $2 < at[2] + 0 && ($3 in ok))' "$tmp/stale-raw"
+}
+
+pattern_hits() { grep -h -E "$PATTERN" "$1/$2" | awk -v f="$2" '{ print f "\t" $0 }'; }
+
+guide=docs/internals/lane-calibration.md
+sel="$(grep -Ex "$(current_models_family_regex)" <<< "$selectable_ids" | head -n 1)"
+[ -n "$sel" ] || bad "no selectable model id to test the lane facts exemption with"
+facts_case() {
+  local want=$1 name=$2 page=$3 out
+  shift 3
+  rm -rf "$tmp/fx"
+  mkdir -p "$tmp/fx/docs/internals" || exit 1
+  printf '%s\n' "$@" > "$tmp/fx/$page" || exit 1
+  if ! out=$(model_hits "$tmp/fx" "$page"); then bad "$name: the scan failed"; return; fi
+  out+=$(pattern_hits "$tmp/fx" "$page")
+  [ -z "$out" ] || out=refused
+  if [ "${out:-allowed}" = "$want" ]; then ok "$name"; else bad "$name: ${out:-allowed}, expected $want"; fi
+}
+open='<!-- lane-facts:start -->'
+close='<!-- lane-facts:end -->'
+facts_case allowed "a selectable id between the lane facts markers passes" "$guide" "$open" "| $sel |" "$close"
+facts_case allowed "markers with CRLF endings still count" "$guide" "$open"$'\r' "| $sel |"$'\r' "$close"$'\r'
+facts_case refused "a selectable id after CRLF markers is refused" "$guide" "$open"$'\r' "$close"$'\r' "$sel"$'\r'
+facts_case refused "a selectable id in another page is refused" docs/internals/other.md "$open" "| $sel |" "$close"
+facts_case refused "a selectable id before the markers is refused" "$guide" "$sel" "$open" "$close"
+facts_case refused "a selectable id after the markers is refused" "$guide" "$open" "$close" "$sel"
+facts_case refused "an id that is not selectable is refused inside the markers" "$guide" "$open" "claude-haiku-4-5" "$close"
+facts_case refused "a selectable id with no markers is refused" "$guide" "$sel"
+facts_case refused "a doubled start marker allows nothing" "$guide" "$open" "$open" "$sel" "$close"
+facts_case refused "a doubled end marker allows nothing" "$guide" "$open" "$sel" "$close" "$close"
+facts_case refused "an unclosed marker allows nothing" "$guide" "$open" "$sel"
+facts_case refused "reversed markers allow nothing" "$guide" "$close" "$sel" "$open"
+facts_case refused "a dropped platform is refused inside the markers" "$guide" "$open" "| $sel | Windows |" "$close"
+facts_case refused "a dropped lane is refused inside the markers" "$guide" "$open" "| $sel | GLM |" "$close"
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
@@ -423,11 +467,11 @@ while IFS= read -r page; do
   [ -f "$ROOT/$page" ] || continue
   echo "$page" >> "$tmp/pages"
   grep -x -F -q "$page" "$tmp/scope" || continue
-  grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
+  pattern_hits "$ROOT" "$page" >> "$tmp/hits"
 done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
-(cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
+model_hits "$ROOT" "${pages_arr[@]}" > "$tmp/stale-models" \
   || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 

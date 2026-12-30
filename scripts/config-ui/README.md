@@ -234,7 +234,7 @@ route, `#/workflow&w=<id>&s=<n>`.
   its `<KEY>-<n>.md` tickets inside and its `<KEY>.versions.tsv` snapshot beside it.** `JIRA_PROJECT_KEY` no longer narrows
   the Board; `HIMMEL_JIRA_MIRROR`, when set, only relocates the mirror dir of the project `JIRA_PROJECT_KEY` names (else
   HIMMEL). Narrow it with `--project KEY` (repeatable, `bun scripts/config-ui/server.ts --project SALUS --project HIMMEL`) or its
-  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui` does not forward `--project` yet, so there the env twin is the way), and on the page with the Project filter. Each card shows its key
+  env twin `HIMMEL_BOARD_PROJECTS=SALUS,HIMMEL` (`himmelctl ui --project KEY` passes the flag on, except with `--service`, which refuses it), and on the page with the Project filter. Each card shows its key
   (`PROJ-12`); versions, Sectors and the plan stay per project: a version name two projects share is two entries in the
   strip, shown `v1.1.3 (SALUS)` and `v1.1.3 (HIMMEL)` while more than one project is on the Board (the default view is then
   every version, not one project's running version). The plan tables name a ticket by its full key. The chain and drift reads
@@ -411,11 +411,8 @@ whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 out.
 
 **Polling.** The fleet and chief-board routes send a weak `ETag` and answer `304`
-when nothing changed; the fleet is re-read when a session file, journal, T3 store,
-bus directory or worker doc moves, and at least every 30 s. The bus edges (one
-entry per from→to pair, most of the body on a busy station) are not in that
-answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so a new edge
-alone never resends the fleet rows (a change to a row's own bus counts still does). A focused tab polls
+when nothing changed; the fleet is re-read when a session file, journal, T3 store
+or worker doc moves, and at least every 30 s. A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 
@@ -447,6 +444,10 @@ that poll and never holds up the page longer.
   "adopt via relay / close". It also lists the shell-tool wrappers the chief
   tick reports, read from the chief kit's `orphan-loops.sh --list`, with pid,
   owner, age and how to close each. The page never signals a process.
+  A wrapper is an orphan only when no live session is above it. One under a
+  live session is listed under **Long-lived waits** with the session's name
+  (for a T3 Code session, its thread title). A STUCK wait (its own command
+  matches the `pgrep -f` pattern it waits on) is listed under Orphans either way.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
@@ -511,8 +512,14 @@ never the password. The process env never overrides it, and a locked keyring, or
 500, not 404. A login file
 from before the keyring, `~/.himmel/state/ui-login`, is read once with a deprecation notice, moved into the keyring
 and removed; a symlink or a file others can read is refused.
-`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie that lasts one
-hour. Sessions live in memory, so a restart logs you out. After five failed logins in 15 minutes every login
+`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie. A session
+ends after 12 hours without use, and 7 days after the login at the latest. An open page reads the server by itself,
+and that counts as use. The always-on service keeps its sessions in `~/.himmel/state/ui-sessions` (mode 600), so a restart does not
+log you out; the last use is written at most every ten minutes, so after a restart the 12 hours can end that much sooner. One
+always-on service per home folder: two would not hear of each other's log outs. `POST /api/logout` answers 500 when the file can be
+neither written nor removed; the server then tries again with each request. The file holds a hash of each cookie and never a value that logs somebody in; a symlink, a file others can
+read or a damaged file is refused, and everybody logs in again. Other servers hold sessions in memory. Setting the login again ends
+every session. After five failed logins in 15 minutes every login
 gets 429 with `Retry-After`, even one with the right password. The limit is global because every client
 reaches the loopback server from the same address. `POST /api/logout` ends the session. `/api/*` accepts
 either the session or the launch token. The token stays for automation and for the printed URL, but in
@@ -643,12 +650,16 @@ imports, so its suite runs in CI without an install.
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
 - Configure e2e (`settings.e2e.ts`, journey J3, same opt-in suite): Configure is
   the one rail entry (it replaced Settings and Setup; `#/setup` and the install
-  hand-off's `page=setup` land on it with the Secrets tile open) with four tiles
+  hand-off's `page=setup` land on it with the Secrets tile open) with five tiles
   in order, one open at a time, and the Check this install strip under them (hidden while a tile is open).
   Every Project scope row shows its command, when it takes effect and a Learn
   more link to the docs site, the Tracker tile points commit rules at
   `~/.himmel/himmel.conf`, a switch previews its dry-run first, and the Board
   follows the tracker source. Triage and the inventory render on Health.
+  The Remote setup tile is a read: `GET /api/setup/remote` runs `remote-setup.sh
+  status --json` (`remoteSetup` in `setup.ts`), passes on only the named fields of
+  each part, and shows its state, detail, next command and guide. Tests:
+  `tests/setup-remote.test.ts` and the J3 tile journey.
 - Fleet cap and reviewer settings (`fleet-cap.ts`, `review-gate.ts`; `GET` and `POST
   /api/fleet-cap`, `/api/review-gate`): the cap goes to the station `.env`, a reviewer's
   model and effort to the `critics.local.json` overlay only. Tests:

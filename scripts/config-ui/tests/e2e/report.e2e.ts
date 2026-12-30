@@ -117,8 +117,9 @@ test("the five tiles share one line at 1280 px and fold to two columns at 760 px
   expect(new Set(tops).size).toBe(1);
   await shot(page, "report-1280");
   await page.setViewportSize({ width: 760, height: 900 });
-  const cols = await page.locator(".tiles.t5").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
-  expect(cols).toBe(2);
+  await expect.poll(() =>
+    page.locator(".tiles.t5").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length),
+  ).toBe(2);
   await shot(page, "report-760");
 });
 

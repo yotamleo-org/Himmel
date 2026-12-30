@@ -423,9 +423,9 @@ for run in cancelled rolled_back; do
     mkdir -p "$T/t3-$run" && python3 -I - "$T/t3-$run/statev2.sqlite" "$run" <<'PY' || exit 1
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
-c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, deleted_at TEXT, archived_at TEXT, payload_json TEXT)")
+c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, deleted_at TEXT, archived_at TEXT, payload_json TEXT, project_id TEXT)")
 c.execute("CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT)")
-c.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('thr-new', NULL, NULL, ?)",
+c.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('thr-new', NULL, NULL, ?, 'p1')",
           (json.dumps({"settledOverride": None, "launchedFrom": {"threadId": "thr-old"}, "lineage": {"parentThreadId": None}}),))
 c.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('thr-new', 1, ?, ?)", (sys.argv[2], json.dumps({"startedAt": "x"})))
 c.commit()
@@ -435,6 +435,46 @@ PY
         ok "14134 refused: the successor's only turn was $run"
     else bad "14134 refused: the successor's only turn was $run $(why)"; fi
 done
+
+export CHIEF_TARGET_THREAD_LIST="sh $T/rec.sh" CP_STATE_DIR="$T/cp-pass"
+seed; record '.threads[0] += {launchedFrom: null, createdBy: "user", creationSource: "web", projectId: "p1"} | .threads += [{threadId: "thr-old", projectId: "p2"}]'
+if refused "is not shown to be in the project of the primary chief"; then ok "11708 refused: a thread the operator opened in another project"; else bad "11708 refused: a thread the operator opened in another project $(why)"; fi
+seed; record '.threads[0] += {launchedFrom: null, createdBy: "user", creationSource: "web", projectId: "p1"} | .threads += [{threadId: "thr-old", projectId: "p1"}]'; rc=0; pass_on || rc=$?
+if [ "$rc" = 0 ] && [ "$(primaries)" = new ]; then ok "13299 pass-on to a thread the operator opened"; else bad "13299 pass-on to a thread the operator opened (rc=$rc) $(why)"; fi
+for by in '{createdBy: "agent", creationSource: "web"}' '{createdBy: "user", creationSource: "mcp"}' '{}'; do
+    seed; record ".threads[0] += ({launchedFrom: null} + $by)"
+    if refused "T3 does not show that the operator opened it"; then ok "13299 refused: $by"; else bad "13299 refused: $by $(why)"; fi
+done
+
+H="$T/home"; mkdir -p "$H/.himmel/state/cp" "$H/shim" "$H/.t3/userdata"
+printf '#!/bin/sh\ncase "$*" in *pw_dir*) echo "%s" ;; *) exec "%s" "$@" ;; esac\n' "$H" "$(command -v python3)" > "$H/shim/python3"
+printf '#!/bin/sh\necho "$*" >> "%s/bun.calls"\n' "$H" > "$H/shim/bun"
+chmod +x "$H/shim/python3" "$H/shim/bun"
+export CP_STATE_DIR="$H/.himmel/state/cp"; F="$CP_STATE_DIR/chief-target.json"
+seed; record; cp "$F" "$T/before.json"; rc=0
+PATH="$H/shim:$PATH" bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
+if [ "$rc" = 1 ] && cmp -s "$F" "$T/before.json"; then ok "13299 the station's list ignores a stand-in thread list"; else bad "13299 the station's list ignores a stand-in thread list (rc=$rc) $(why)"; fi
+
+cp "$HERE/row.sh" "$(dirname "$PCT")/" || exit 1
+python3 -I - "$H/.t3/userdata/statev2.sqlite" <<'PY' || exit 1
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, deleted_at TEXT, archived_at TEXT, payload_json TEXT, project_id TEXT)")
+c.execute("CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT)")
+c.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('thr-new', NULL, NULL, ?, 'p1')",
+          (json.dumps({"settledOverride": None, "createdBy": "user", "creationSource": "web", "lineage": {"parentThreadId": None}}),))
+c.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('thr-old', NULL, NULL, '{}', 'p1')")
+c.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('thr-new', 1, 'running', ?)", (json.dumps({"startedAt": "x"}),))
+c.commit()
+PY
+seed; rc=0
+PATH="$H/shim:$PATH" HOME="$H" bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
+if [ "$rc" = 0 ] && [ "$(primaries)" = new ] && [ "$(cat "$H/.himmel/state/line/chief-thread" 2>/dev/null)" = thr-new ] \
+    && grep -q 't3-register new thr-new$' "$H/bun.calls" && grep -q 't3-register thr-new thr-new$' "$H/bun.calls" \
+    && grep -q 'live-chief.ts hand-over thr-new thr-old$' "$H/bun.calls" \
+    && grep -q 't3-unregister old$' "$H/bun.calls" && grep -q 't3-unregister thr-old$' "$H/bun.calls"; then
+    ok "13299 a pass-on moves the line wake and the Telegram names"
+else bad "13299 a pass-on moves the line wake and the Telegram names (rc=$rc) $(why)"; fi
 
 echo "pass=$PASS fail=$FAIL skip=$SKIP"
 [ "$FAIL" -eq 0 ]

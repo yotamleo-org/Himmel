@@ -119,6 +119,20 @@ test('non-Windows resolver preserves PATH order before system fallbacks', () => 
   assert.equal(resolved, '/opt/homebrew/bin/bash');
 });
 
+test('a Bash inside the project folder ranks after every other candidate', () => {
+  const env = { PATH: 'bin:/w/proj/bin:/opt/tools', CLAUDE_PROJECT_DIR: '/w/proj', HOME: '/h/me' };
+  const pick = (usable) => resolveBash({ platform: 'linux', env, isUsable: (candidate) => usable.includes(candidate) });
+  assert.equal(pick(['bin/bash', '/w/proj/bin/bash', '/opt/tools/bash']), '/opt/tools/bash');
+  assert.equal(pick(['/w/proj/bin/bash', '/bin/bash']), '/bin/bash');
+  assert.equal(pick(['/w/proj/bin/bash']), '/w/proj/bin/bash');
+  const home = resolveBash({
+    platform: 'linux',
+    env: { PATH: '/h/me/bin', CLAUDE_PROJECT_DIR: '/h', HOME: '/h/me' },
+    isUsable: (candidate) => candidate === '/h/me/bin/bash' || candidate === '/bin/bash',
+  });
+  assert.equal(home, '/h/me/bin/bash');
+});
+
 test('current platform resolves a concrete Bash executable', () => {
   const resolved = resolveBash();
   assert.ok(resolved);
@@ -2236,11 +2250,11 @@ function closureSize(file, root) {
   return found;
 }
 
-const CLOSURE_OK = ['guard-worker-context-handoff.sh', 'auto-arm-on-cap.sh'];
+const CLOSURE_OK = ['auto-arm-on-cap.sh'];
 const lockers = (members, root) =>
   members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
 
-test('report pass: R13 — only the context guard and the watchdog source anything on the report tools', async () => {
+test('report pass: R13 — only the watchdog sources anything on the report tools', async () => {
   const fs = require('node:fs');
   const bench = await import('./bench-hook-stack.mjs');
   const root = join(HERE, '..', '..');
@@ -2253,7 +2267,7 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
     assert.ok(member, `${name} found among ${members.join(', ')}`);
     return closureSize(member, root);
   };
-  assert.ok(sizeOf('guard-worker-context-handoff.sh') > 0);
+  assert.equal(sizeOf('guard-worker-context-handoff.sh'), 0);
   assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
   assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
   assert.deepEqual(lockers(members, root), []);
@@ -3137,7 +3151,7 @@ function collectChainCommandStrings(node, out) {
 function extractNonLifecycleChainMembers(command) {
   const idx = command.indexOf('--chain');
   if (idx === -1) return [];
-  const chainPart = command.slice(idx);
+  const chainPart = command.slice(idx).split("; fi'")[0];
   if (chainPart.startsWith('--chain --lifecycle')) return [];
   const members = [];
   for (const m of chainPart.matchAll(/([A-Za-z0-9_.-]+\.sh)(?![A-Za-z0-9_.-])/g)) {
@@ -3145,6 +3159,11 @@ function extractNonLifecycleChainMembers(command) {
   }
   return members;
 }
+
+test('a wrapped entry names its chain members, and nothing the entry line says after the wrapped command', () => {
+  const wrapped = `sh entry.sh 'if x; then node run --chain "d/a.sh"; else node run --chain "d/b.sh"; fi' || echo "restore entry.sh"`;
+  assert.deepEqual(extractNonLifecycleChainMembers(wrapped), ['a.sh', 'b.sh']);
+});
 
 function enumerateNonLifecycleChainMembers(files) {
   const members = new Set();
@@ -3364,6 +3383,46 @@ function runLogged(dir, names, { input = CALL_PAYLOAD(), env = {} } = {}) {
   });
   return { result, skipRows: jsonlRows(skipLog), runRows: jsonlRows(runLog), skipLog, runLog };
 }
+
+test('daily hook faults distinguish crashes and timeouts from decisions without logging the call', () => {
+  withChain((dir) => {
+    const file = join(dir, 'faults.jsonl');
+    const run = (args, extra = {}, input = CALL_PAYLOAD()) => spawnSync(process.execPath, [LAUNCHER, ...args], {
+      cwd: dir, input, encoding: 'utf8',
+      env: {
+        ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: dir, HIMMEL_AGENT_FAULTS_FILE: file,
+        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: '', RUN_HOOK_CHAIN_RUN_LOG: '', ...extra,
+      },
+    });
+    const crash = join(dir, 'block-jira-compound-write.sh');
+    const late = join(dir, 'block-read-secrets.sh');
+    const signal = join(dir, 'block-git-stash.sh');
+    assert.equal(run(['--chain', join(dir, 'deny-exit2.sh')]).status, 2);
+    assert.equal(run(['--chain', crash], { RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'test.jsonl') }).status, 2);
+    assert.equal(run([crash], {}, CALL_PAYLOAD({ hook_event_name: 'PostToolUse' })).status, 1);
+    assert.deepEqual(jsonlRows(file), []);
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(run(['--chain', late]).status, 2);
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', signal]).status, 2);
+    assert.equal(run([crash]).status, 1);
+    const rows = jsonlRows(file);
+    assert.deepEqual(rows.map((r) => r.kind), ['hook-crash', 'hook-timeout', 'hook-crash', 'hook-crash']);
+    assert.equal(rows[1].surface, 'block-read-secrets.sh');
+    for (const row of rows) {
+      assert.deepEqual(Object.keys(row).sort(), ['host', 'kind', 'source', 'surface', 'ts', 'v']);
+      assert.ok(Number.isInteger(row.ts));
+    }
+    assert.equal(run(['--chain', crash], { HIMMEL_AGENT_FAULTS_FILE: dir }).status, 2);
+    writeFileSync(crash, "echo 'line 1: syntax error in command' >&2; exit 2\n");
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(jsonlRows(file).length, 4);
+    writeFileSync(crash, 'if then\n');
+    assert.equal(run(['--chain', crash]).status, 2);
+    writeFileSync(crash, 'echo "startup warning" >&2\nif then\n');
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
+    assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
+  });
+});
 
 test('a starved member skip row names the exact call, tool, invocation, occurrence and origin', () => {
   withChain((dir) => {
@@ -5972,5 +6031,57 @@ test('S32: guard-rm-writes is global and blocks signing-key and release-authorit
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const VERDICT_WAYS = [['alone', []], ['chain', ['--chain']], ['each', ['--chain', '--entry-timeout-s=120', '--each']]];
+function verdictRun(words, { verdict = '1', env = {}, input = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' } = {}) {
+  return spawnSync(process.execPath, [LAUNCHER, ...words], { encoding: 'utf8', input, env: { ...process.env, RUN_NODE_VERDICT: verdict, ...env } });
+}
+function verdictGuard(dir, name, body) {
+  const hook = join(dir, `${name}.sh`);
+  writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\n${body}\n`);
+  chmodSync(hook, 0o755);
+  return hook;
+}
+
+test('14007 codes 90, 91, 92 in all three ways', () => {
+  const dir = makeTmpDir('hook-bash-verdict-');
+  const guards = [verdictGuard(dir, 'passes', 'exit 0'), verdictGuard(dir, 'fails', 'exit 7'), verdictGuard(dir, 'refuses', 'echo no >&2\nexit 2')];
+  for (const [way, options] of VERDICT_WAYS) {
+    const codes = guards.map((guard) => verdictRun([...options, guard]).status);
+    assert.deepEqual(codes, way === 'each' ? [90, 90, 92] : [90, 91, 92], way);
+    const plain = guards.map((guard) => verdictRun([...options, guard], { verdict: '' }).status);
+    assert.deepEqual(plain, way === 'each' ? [0, 0, 2] : [0, 7, 2], way);
+  }
+});
+
+test('14007 an early refusal ends with 92', () => {
+  const dir = makeTmpDir('hook-bash-early-');
+  const gone = join(dir, 'gone.sh');
+  const passes = verdictGuard(dir, 'passes', 'exit 0');
+  const refusals = [
+    ['--nonsense'],
+    [],
+    ['--chain', gone],
+    ['--chain', passes, passes],
+    ['--optional', '--fail-closed-when', 'VERDICT_ON=1', gone],
+    ['--chain', '--entry-timeout-s=120', '--each'],
+  ];
+  for (const words of refusals) {
+    const result = verdictRun(words, { env: { VERDICT_ON: '1', CLAUDE_PROJECT_DIR: join(HERE, '..', '..') } });
+    assert.equal(result.status, 92, `${words.join(' ')}: ${result.stderr}`);
+  }
+  assert.equal(verdictRun(['--chain', '--entry-timeout-s=120', '--each', passes], { input: '' }).status, 92);
+  assert.equal(verdictRun(['--optional', gone]).status, 90);
+});
+
+test('14007 a check sees no RUN_NODE_VERDICT', () => {
+  const dir = makeTmpDir('hook-bash-verdict-env-');
+  const sees = verdictGuard(dir, 'sees', 'echo "saw=${RUN_NODE_VERDICT-unset}" >&2\nexit 2');
+  for (const [way, options] of VERDICT_WAYS) {
+    const result = verdictRun([...options, sees]);
+    assert.equal(result.status, 92, `${way}: ${result.stderr}`);
+    assert.match(result.stderr, /saw=unset/, way);
   }
 });

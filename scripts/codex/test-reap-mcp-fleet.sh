@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic tests for reap-mcp-fleet.sh's descendant-walk logic and platform
-# refusal. No real process table is touched: this file
-# sources reap-mcp-fleet.sh (the sourcing guard skips production code, only
-# defining functions - same seam shared-branch-lock.sh uses) and feeds
-# _reap_descendants a synthetic proc-table fixture.
+# test-reap-mcp-fleet.sh — hermetic tests for reap-mcp-fleet.sh's descendant walk and platform refusal.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,11 +54,34 @@ if [ -z "$guarded" ]; then
 else
   fail "pid-reuse guard did not exclude: $guarded"
 fi
+unread="$(_reap_descendants "510 1 100
+511 510 -" 510 200 | tr '\n' ',')"
+if [ -z "$unread" ]; then
+  pass "a descendant whose age cannot be read is spared when started-at is given"
+else
+  fail "a descendant of unreadable age was listed: $unread"
+fi
 unguarded="$(_reap_descendants "$TABLE_REUSE" 510 | tr '\n' ',')"
 if [ "$unguarded" = "511," ]; then
   pass "without started-at the same descendant IS found"
 else
   fail "unguarded walk mismatch: got=$unguarded want=511,"
+fi
+
+ps() {
+  case "$*" in
+    "-eo pid,ppid,etime") printf '  PID  PPID     ELAPSED\n  600     1  1-02:03:04\n  601   600       05:06\n  602   600    01:02:03\n  603   600          ??\n' ;;
+    *) return 1 ;;
+  esac
+}
+date() { echo 1000000; }
+got_table="$(_reap_ps_table | tr '\n' ',')"
+unset -f ps date
+want_table="600 1 906216,601 600 999694,602 600 996277,603 600 -,"
+if [ "$got_table" = "$want_table" ]; then
+  pass "where ps has no etimes, the start time comes from etime"
+else
+  fail "etime table mismatch: got=$got_table want=$want_table"
 fi
 
 empty_out="$(_reap_descendants "" 999 || true)"

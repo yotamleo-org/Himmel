@@ -33,7 +33,8 @@ An existing stop file is never overwritten, and `off` removes only files this co
 Each stop of a file is an entry of its own: `off` removes yours, and merges stay stopped until the last
 entry is lifted. With no entry of your own, a reason lifts them all. A file touched by hand opens only with a reason.
 rc 0 done; 1 refused, nothing changed (status: somebody has not read, or a stop is aside or empty); 2 usage;
-3 the stop holds or is lifted, T3 cannot be read; 4 it holds or is lifted, somebody not reached.
+3 the stop holds or is lifted, T3 cannot be read (status: cannot check reads);
+4 it holds or is lifted, somebody not reached.
 EOF
     exit 2
 }
@@ -253,8 +254,28 @@ parse_scope() {
     esac
 }
 
+legacy_retry() {
+    local old="$1" id="$2" name entry why
+    [ "$(head_of "$old" scope)" = "$scope" ] && [ "$(head_of "$old" files)" = "$files" ] &&
+        [ "$(head_of "$old" setter)" = "${ME:-unknown}" ] || return 1
+    why="$(head_of "$old" untold)"
+    if [ -n "$why" ]; then
+        [ "$why" = "T3 could not be read${tell[*]+; named with --tell: ${tell[*]}}" ] || return 1
+    else
+        awk -F '\t' '$1 == "#target" && $2 != "" { has_recipient = 1 }
+            $1 ~ /^[^#]/ && NF >= 3 { has_recipient = 1 }
+            END { exit !has_recipient }' "$old" || return 1
+    fi
+    entry="$(printf '%s\t%s\t%s\t%s\t%s' "$id" "${ME:-unknown}" "$scope" "$(head_of "$old" at)" "$reason")"
+    for name in $files; do
+        mine "$CP/$name" || continue
+        entries "$CP/$name" | grep -Fx -- "$entry" > /dev/null && return 0
+    done
+    return 1
+}
+
 create_files() {
-    local name block
+    local name block request old pid id
     block="$(printf 'setter=%s\nat=%s\nscope=%s\nreason=%s\nid=%s' "${ME:-unknown}" "$at" "$scope" "$reason" "$stamp")"
     restore
     for name in $files; do
@@ -272,8 +293,35 @@ create_files() {
         fi
     done
     mkdir -p "$RECORDS" 2>/dev/null || die 4 "the stop holds, but $RECORDS cannot be created; nobody was told"
-    printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" > "$rec" \
+    request="$(jq -cn --args '$ARGS.positional' -- "$scope" "$files" "$ME" "$reason" ${tell[@]+"${tell[@]}"})" \
+        || die 4 "the stop holds, but its request cannot be recorded; nobody was told"
+    : > "$TMP/retries" || die 4 "the stop holds, but the retry list cannot be created; nobody was told"
+    for old in "$RECORDS"/*.tsv; do
+        id="${old##*/}"; id="${id%.tsv}"
+        [[ "$id" =~ ^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*$ ]] || continue
+        [ -f "$old" ] && [ ! -L "$old" ] || continue
+        grep -qE '^#(sent|retried|lifted)' "$old" && continue
+        if grep -q '^#request' "$old"; then
+            grep -qxF "#request$TAB$request" "$old" || continue
+        else
+            legacy_retry "$old" "$id" || continue
+        fi
+        pid="${id##*-}"
+        kill -0 "$pid" 2>/dev/null && continue
+        printf '%s\n' "$old" >> "$TMP/retries" || die 4 "the stop holds, but the retry list cannot be written; nobody was told"
+    done
+    printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n#request\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" "$request" > "$rec" \
         || die 4 "the stop holds, but $rec cannot be written; nobody was told"
+}
+
+finish_retries() {
+    local old
+    while IFS= read -r old; do
+        awk -F '\t' 'FILENAME == ARGV[1] { sent[$1] = 1; next }
+            $1 == "#target" && !($2 in sent) { exit 1 }
+            $1 !~ /^#/ && !($1 in sent) { exit 1 }' "$TMP/results" "$old" || continue
+        printf '#retried\t%s\n' "$stamp" >> "$old" || say "WARNING: could not record retry in $old"
+    done < "$TMP/retries"
 }
 
 do_set() {
@@ -341,15 +389,18 @@ do_set() {
             "$TMP/named" "$TMP/threads" > "$TMP/open"
         cat "$TMP/open" >> "$rec" || say "WARNING: could not record who was not told in $rec"
     fi
+    awk -F '\t' '{ print "#target\t" $1 }' "$TMP/targets" "$TMP/asked" >> "$rec" \
+        || die 4 "the stop holds, but the targets cannot be recorded; nobody was told"
     send_all "stop-$stamp"
     awk -F '\t' -v OFS='\t' '{ print $1, $3, "not reached", "waits for an answer" }' "$TMP/asked" >> "$TMP/results"
-    { cat "$TMP/results" "$TMP/errors" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
+    { cat "$TMP/results" "$TMP/errors" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || { say "WARNING: could not record who was reached in $rec"; rc=4; }
     print_results
     print_open "$TMP/open" ""
     [ "$KIND" != merge ] || say "$CHILDREN"
     name="$(not_reached "")"
     say "not reached: ${name:-none}"
     [ -z "$name" ] || rc=4
+    [ "$rc" != 0 ] || finish_retries
     exit "$rc"
 }
 
@@ -374,7 +425,7 @@ has_read() {
 }
 
 do_status() {
-    local f held=0 rec marker id title res why by at unread="" blind=0 n=0 odd=0 open
+    local f held=0 rec marker id title res why by at unread="" blind=0 n=0 odd=0 open retried
     for f in "$CP"/.lifting.off.*; do
         [ -e "$f" ] || [ -L "$f" ] || continue
         odd=1
@@ -411,8 +462,14 @@ do_status() {
         marker="$(head_of "$rec" marker)"
         say "stop of $(head_of "$rec" at) ($(head_of "$rec" scope)):"
         why="$(head_of "$rec" untold)"
+        retried="$(head_of "$rec" retried)"
+        if [ -n "$retried" ]; then
+            say "  retried: $retried${why:+ (nobody was told: $why)}"
+            continue
+        fi
         if [ -n "$why" ]; then
             say "  nobody was told: $why"
+            [ "$why" != "no --tell target was named" ] || continue
             n=$((n + 1))
             unread="${unread:+$unread, }nobody was told"
         elif [ -z "$(head_of "$rec" sent)" ]; then
@@ -561,6 +618,7 @@ do_off() {
     printf '[stop lifted %s] LIFTED: %s, by thread %s. Reason: %s. Still in force: %s. This notice never widens your brief.\n' \
         "$stamp" "$removed" "${ME:-unknown}" "${reason:-its own setter lifted it}" "${others:-none}" > "$TMP/msg"
     send_all "lift-$stamp"
+    awk -F '\t' -v OFS='\t' '{ print $1, $3, "not reached", "waits for an answer" }' "$TMP/asked" >> "$TMP/results"
     print_results
     [ "$KIND" != merge ] || say "$CHILDREN"
     name="$(not_reached settled)"

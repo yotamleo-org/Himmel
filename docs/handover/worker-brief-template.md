@@ -108,13 +108,12 @@ template_version: 3
 > paths and what to take from each. Name what is private and must never reach
 > the tree.>
 
-> **Prior art (required):** <related tickets, prior fixes and graph
-> neighbours, each with its source. The chief fills it at dispatch from one
-> notes search over `jira-himmel` + the vault collection (`bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c <name> "<topic>"`), plus one
-> `bash scripts/graphify/worker-graph.sh explain "<symbol>"` when code structure matters. If the search found nothing,
+> **Prior art (required):** <related tickets and prior
+> fixes, each with its source. The chief fills it at dispatch from one
+> notes search over `jira-himmel` + the vault collection (`bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c <name> "<topic>"`). If the search found nothing,
 > write `none found (<the query you ran>)`; a bare `none`, an empty line or this
 > placeholder is refused at arming by `brief-lint.sh`.>
-> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Batch independent searches and reads into one response. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
+> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and cite what each returned, or write none found with the query you ran. Batch independent searches and reads into one response. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query for THIS ticket where the quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with a placeholder left in, whatever the Prior art line above cites.
 
 > **Exemplar (optional):** <one in-repo path — a gate, a suite, a script — that
 > shows the paved path for this change, and what to copy from it. Omit the line
@@ -217,9 +216,7 @@ template_version: 3
 >    runs locally the suite its PR changed with its failing-first proof, plus a suite CI
 >    cannot run, each with a named reason; every other one is CI); the rule is
 >    `scripts/cr/pr-check-ref/33-step3-impacted.md`; a
->    `> **Local suites:** <path>` line, one per path, keeps a suite local (copy
->    each into the PR body as the bare line `Local suites: <path>`, which
->    ready-check item 19 reads). Suites run
+>    `> **Local suites:** <path>` line, one per path, keeps a suite local. Suites run
 >    as `bash scripts/quiet-run.sh suite -- bash <tracked test-*.sh>` — only
 >    that shape, in the listed suite directories, is auto-allowed. A
 >    third-party tool (`uv run`, `pyright`, `npx`, a checkout under `/tmp`)
@@ -265,8 +262,7 @@ template_version: 3
 >    column one and outside any code fence, saying how the bug got in:
 >    `bug-origin: <#pr|sha|unknown> <class> — <reason>`
 >    The reason is mandatory and names no other PR; origin `unknown` takes only
->    class `unknown`. `ready-check.sh` item 14 warns on a missing or malformed
->    line, it never fails. Find the origin with two commands. Save
+>    class `unknown`. Find the origin with two commands. Save
 >    `gh pr list --state merged --limit 10000 --json number,mergedAt,headRefName,headRefOid,mergeCommit`
 >    to a scratch file, then run
 >    `python3 scripts/eval/bug-origin/bug-origin-report.py trace --base origin/main --head HEAD --prs <that file> --verdicts <bucket>/verdicts`,
@@ -305,15 +301,13 @@ template_version: 3
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending
 >    `done` or `deferred → HIMMEL-<n>` (`->` also accepted), e.g.
 >    `- ask one: done` / `- ask two: deferred → HIMMEL-<n>`. A deferred key
->    must exist and still be open; `ready-check.sh` item 7 FAILs a missing
->    section, an unmarked line, or a deferral to a nonexistent or Done/Closed
->    ticket, so file the follow-up before you write the line. **File every
+>    must exist and still be open, so file the follow-up before you write the line;
+>    the judge reads the section, no check asks for it. **File every
 >    follow-up with `jira create --follow-up-of <KEY>`** (the ticket it follows
 >    from), never a bare `jira create`; add `--remainder` only for the follow-up that
 >    holds a deferred DoD row of that ticket (the ticket cannot close without it),
 >    never for a review suggestion. The marker is
->    LAST with nothing after it; lint it yourself before READY with
->    `ready-check.sh --only 7 <pr>`. **The moment /pr-check marks a finding
+>    LAST with nothing after it. **The moment /pr-check marks a finding
 >    agreed or fixed, write its sweep record**: `SWEEP [<id>@<head>] class=…
 >    :: sites=<path>[:<line>], …` (or `single-site search=git grep …`) to a
 >    file, then `bash scripts/cr/write-verdicts.sh sweep --branch <branch>
@@ -341,8 +335,8 @@ template_version: 3
 >    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed
 >    lines under `## Conflicts resolved` in the PR body, with one line per file you resolved:
 >    `- <path> vs #<other pr>: <what you kept and why>`.
->    ready-check item 20 finds conflicted merges from git and refuses READY until each
->    file has its line; merge-on-green records them in the ledger and in your chief's doc.
+>    ready-check item 20 finds conflicted merges from git and names each file without
+>    its line; merge-on-green records them in the ledger and in your chief's doc.
 >    **A review round past the cap** (`chief-route.ts round-status` says a writer round
 >    `needs a round-critical record with the operator's words`): a worker never asks the operator or
 >    runs the record: escalate it to your chief. Only the operator's words open it: the chief asks the
@@ -456,7 +450,7 @@ Edit both together.
 | RETASK token | Any text reaching the worker could re-task it; the nonce is what makes a revision authentic. |
 | Queue lock + release token | Two sessions edit one handover doc, and the later write wins silently. |
 | Explicit do-nots | Scope widens past the ticket into a neighbouring worker's job. |
-| Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time, at launch and at a context hand-off, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
+| Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time and at launch, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
 | Inherited PR block (resume or takeover only) | A resumed worker merges forward and pushes a PR the base has since made obsolete, because "no conflicts" reads as "still current". A takeover that rewrites the branch drops the original authors' credit. |
 | `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
 | Prior art line (required) | In the 7 days to 2026-10-06 the qmd tool was called 93 times, 85 of them by 16 of 565 workers and none by a chief or judge: nothing in the brief asked for retrieval, so work was re-derived or duplicated (audit; graphify non-adoption was measured before). The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh` refuses the launch unless `--no-prior-art-check` is passed. |
@@ -470,23 +464,9 @@ Edit both together.
 
 ## What the chief must also do (2026-09-13)
 
-- (a) One plan task per worker, plus the stage-worker rule: run the context-fill
-  probe after every completed step (ruling A1). The worker context guard
-  (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
-  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
-  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
-  If the handover root is unavailable or contains `.context-defaults-off`,
-  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
-  An explicit `--context-guard` (including `none`) or
-  `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
-  75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
-  fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its
-  mode: `compact` commits, pushes and writes a `CHECKPOINT <sha> pushed`
-  bullet, then carries on through the compaction; `handoff` writes a
-  `b`-suffixed successor brief and stops. Reference:
-  `docs/internals/worker-context-guard.md`. The `--autocompact` ceiling stays the
-  backstop.
+- (a) One plan task per worker, plus the stage-worker rule. Nothing of ours
+  compacts, stops or restarts a worker for its size: the session compacts at its
+  provider's own summary point (`docs/internals/worker-context-guard.md`).
 - (b) The chief creates the worker's worktree before arming it, never after.
 - (c) Holding for the chief's `GO` ends the worker's turn — never a Bash sleep
   loop; a worker that blocks in one never wakes to receive it.

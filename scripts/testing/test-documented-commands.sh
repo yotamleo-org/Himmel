@@ -151,9 +151,7 @@ got=$(chain_verdict "$WT" 'git stash drop')
 [ "$got" = DENY ] || { echo "FAIL the Bash hook did not run: the settings command returned $got for 'git stash drop', expected DENY: $(head -c 500 "$SB/err" | tr '\n' ' ')"; exit 1; }
 
 if [ "$MANIFEST" = "$SRC/scripts/testing/documented-commands.tsv" ]; then
-    for id in PP1 PP2 PP3; do
-        grep -q "^$id"$'\t' "$MANIFEST" || fail "missing prepublish command $id"
-    done
+    grep -q $'^PP1\t' "$MANIFEST" || fail "missing prepublish command PP1"
 fi
 ROWS=0
 RAN=0
@@ -231,6 +229,7 @@ done < "$KEYS_FILE"
 if grep -q '^F08	' "$MANIFEST"; then
     f08_cwd=$(cwd_for wt)
     f08_cmd=$(subst "$(awk -F'\t' '$1 == "F08" { print $6 }' "$MANIFEST")")
+    for _ in 1 2; do f08_cmd="$f08_cmd"$'\n'"$f08_cmd"; done
     all_cmd=$CHAIN_CMD
     # shellcheck disable=SC2016
     CHAIN_CMD=$(sed -E -e 's#(block-write-into-main-checkout)\.sh"#\1.keep"#g' \
@@ -247,7 +246,7 @@ if grep -q '^F08	' "$MANIFEST"; then
     if [ "$got" = DENY ] && grep -qF 'block-write-into-main-checkout.sh (budget=500ms' "$SB/reason"; then
         pass "slow chain: a must-run member over its window still fails closed"
     else
-        fail "slow chain: F08 under a 500 ms window returned $got, expected DENY (budget=500ms): $(tr '\n' ' ' < "$SB/reason")"
+        fail "slow chain: four copies of F08 under a 500 ms window returned $got, expected DENY (budget=500ms): $(tr '\n' ' ' < "$SB/reason")"
     fi
 fi
 

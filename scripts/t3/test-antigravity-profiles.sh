@@ -20,6 +20,7 @@ expect_eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got: $2 want: $3
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
 export HOME="$T/home"
+export HIMMEL_CONFIG_DIR="$T/himmel-conf"
 P="$HOME/.claude/plugins"
 mkdir -p "$P" "$T/mp/.claude-plugin"
 mkskill() { mkdir -p "$1"; printf '# skill\n' > "$1/SKILL.md"; }
@@ -195,6 +196,20 @@ bash "$GEN" --apply --profile design >/dev/null 2>&1
 rm -f "$(home_of)/config/hooks.json"
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "9 check without hooks.json exits 1" "$rc" 1
+
+fresh
+REAL_BS="$HERE/../antigravity/install-antigravity-backstop.sh"
+AGY_ROOT10="$T3CODE_HOME/userdata/providers/antigravity"
+BARE10="$AGY_ROOT10/$(printf '%s' antigravity | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+mkdir -p "$BARE10/config" "$HOME/.gemini/config"
+printf '{"custom-user-hook":{}}\n' > "$BARE10/config/hooks.json"
+env T3_AP_BACKSTOP="$REAL_BS" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "10 apply with the real installer exits 0" "$rc" 0
+expect_ok "10 antigravity_design is wired with the himmel backstop" jq -e 'has("himmel-antigravity-backstop")' "$(home_of)/config/hooks.json"
+expect_fail "10 the bare antigravity home is not wired by default" jq -e 'has("himmel-antigravity-backstop")' "$BARE10/config/hooks.json"
+expect_ok "10 the bare home's own hook is untouched" jq -e 'has("custom-user-hook")' "$BARE10/config/hooks.json"
+expect_fail "10 ~/.gemini/config/hooks.json is not written by default" test -e "$HOME/.gemini/config/hooks.json"
+rm -rf "$HOME/.gemini"
 
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -417,7 +432,7 @@ for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay relea
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity relay source role $role" "$rc" 2
 done
-expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker | .fromProfiles == ["worker-impl"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
+expect_ok "worker is slim and inherits only the roles folded into it" jq -e '.profiles.worker | .fromProfiles == ["worker-impl","lane-impl","lane-content"] and .allowPluginSkills == ["obsidian-triage@himmel"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
 
@@ -966,6 +981,11 @@ jq '{deniedRoles: .deniedRoles, profiles: {chief: .profiles.chief}}' "$REAL_REGI
 chief_env() { env T3_AP_REGISTRY="${CHIEF_REG:-$T/chief-registry.json}" T3_AP_PLUGIN_PROFILES="${CHIEF_PP:-$T/pp-chief.json}" "$@"; }
 chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
 
+chief_h="$T/chief-t3"
+env T3CODE_HOME="$chief_h" T3_AP_BACKSTOP="$REAL_BS" HIMMEL_AGY_SKILL_CACHE="$T/chief-cache" T3_AP_REGISTRY="$T/chief-registry.json" T3_AP_PLUGIN_PROFILES="$T/pp-chief.json" bash "$GEN" --apply --profile chief >/dev/null 2>&1; rc=$?
+expect_eq "11 antigravity_chief applies with the real installer" "$rc" 0
+expect_ok "11 antigravity_chief stays wired with the himmel backstop" jq -e 'has("himmel-antigravity-backstop")' "$chief_h/userdata/providers/antigravity/$chief_hex/config/hooks.json"
+expect_eq "11 only the chief home exists under providers/antigravity" "$(find "$chief_h/userdata/providers/antigravity" -name hooks.json | wc -l | tr -d ' ')" 1
 expect_eq "chief-not-denied: chief is not in the shipped deniedRoles" "$(jq -c '.deniedRoles | index("chief")' "$REAL_REGISTRY")" null
 expect_eq "chief-not-denied: the shipped registry names a chief profile" "$(jq -r '.profiles | has("chief")' "$REAL_REGISTRY")" true
 expect_eq "chief-not-denied: --list on the shipped registry names it" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief design-a11y design-reference design-trial code-ui lane-impl worker-eval worker-docs worker-bus worker-vm worker-e2e worker-gcp lane-content "
@@ -1045,7 +1065,7 @@ jq '.profiles.chief.catalogMcpServers = ["bad name"]' "$T/chief-registry.json" >
 chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"
 
 jq '.deniedRoles += ["chief"] | del(.profiles.chief)' "$REAL_REGISTRY" > "$T/reg-base-equiv.json"
-jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/others-pp.json"
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]},"lane-impl":{enable:[]},"lane-content":{enable:[]}}}' > "$T/others-pp.json"
 for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill "$T/plug/a/skills/$sk"; done
 for variant in shipped base-equiv; do
     fresh

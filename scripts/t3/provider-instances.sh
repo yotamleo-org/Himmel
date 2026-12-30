@@ -13,7 +13,7 @@
 #              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    refresh stale installed Codex homes, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
+#   --apply    refresh installed Codex role skills, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
 #              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A changed profile with a working T3 session keeps its old entry and waits, the others are written (a dry run says which); --close-working-sessions writes all of them.
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 at least one changed profile waits because a T3 session on it works, also when others were written; when T3's state cannot be read, every change waits and nothing is written;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
@@ -189,6 +189,20 @@ else
     PROFILES="$(cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --list)" || die 2 "cannot list profiles"
 fi
 
+NOENTRY='{}'
+RETIRED='{}'
+for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
+    "antigravity:$P/scripts/t3/antigravity-profiles.json" \
+    "codex:$P/scripts/codex/codex-profiles.json"; do
+    [ -f "${pair#*:}" ] || continue
+    NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+    [ "${pair%%:*}" != codex ] || continue
+    RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+done
+no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
+
 TMP_BASE=""
 # shellcheck source=scripts/lib/himmel-tmp.sh
 if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
@@ -234,6 +248,7 @@ for p in $AGY_LIST; do
     fi
     [ -n "$AGY_X" ] || continue
     wanted "antigravity_$p" || continue
+    ! no_entry "antigravity_$p" || continue
     agy_have="$(jq -r --arg i "antigravity_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     agy_out="$(T3CODE_HOME="$AGY_X" bash "$AGY_SCRIPT" --check --profile "$p" 2>"$WORK/agy.err")"; agy_rc=$?
     agy_first="${agy_out%%$'\n'*}"
@@ -276,17 +291,24 @@ codex_home_busy() {
     local homes h
     read_working
     [ -z "$UNREAD" ] || return 0
-    homes="$(printf '%s' "$BUSY" | jq -r --arg id "codex_$1" --slurpfile f "$FILE" '
-        if .unnamed > 0 or (.instances[$id] // 0) > 0 then error("busy") else . end
-        | .instances | to_entries[] | select(.value > 0) | $f[0].providerInstances[.key].config.homePath? // empty' 2>/dev/null)" || return 0
+    homes="$(printf '%s' "$BUSY" | jq -r --slurpfile f "$FILE" '
+        if .unnamed > 0 then error("busy") else . end
+        | .instances | to_entries[] | select(.value > 0)
+        | .key as $id | $f[0].providerInstances[$id] as $entry
+        | select(if ($entry.driver | type == "string" and length > 0) then $entry.driver == "codex"
+                 else ($id | test("^(claudeAgent|antigravity)(_|$)") | not) end)
+        | $entry.config.homePath
+        | if type == "string" and length > 0 then . else error("shared home") end' 2>/dev/null)" || return 0
     while IFS= read -r h; do
-        [ -n "$h" ] && [ "$h" -ef "$2" ] && return 0
+        [ -n "$h" ] && [ "$h" -ef "$1" ] && return 0
     done <<<"$homes"
     return 1
 }
 CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
+codex_refreshed=0
+codex_checked_all=0
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -299,42 +321,64 @@ for p in $CODEX_LIST; do
         echo "provider-instances: skip denied Codex role '$p'" >&2
         continue
     fi
+    ! no_entry "codex_$p" || continue
     CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
     wanted "codex_$p" || continue
-    codex_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
+    if jq -e --arg i "codex_$p" '.providerInstances[$i].config | objects |
+        [.homePath, .shadowHomePath] | any(type == "string" and length > 0)' "$FILE" >/dev/null; then
+        echo "provider-instances: codex_$p uses the old form with its own Codex home" >&2
+        continue
+    fi
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
-    codex_home=""; codex_refreshed=0; why=""
-    if [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
-        codex_home="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/inst.err" | jq -er '.homePath | strings')" \
-            || { cat "$WORK/inst.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
-        [ -d "$codex_home" ] || codex_home=""
+    codex_stale=0
+    if [ "$codex_rc" = 1 ] && [[ "$codex_first" == "NOT OK codex_$p; installed;"* ]]; then
+        codex_stale=1
+    elif [ "$MODE" = apply ] && [ "$codex_checked_all" = 0 ] && [ "$codex_refreshed" = 0 ] \
+        && [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
+        codex_checked_all=1
+        all_roles="$(bash "$CODEX_SCRIPT" --check 2>"$WORK/all-codex.err")"; all_rc=$?
+        if [ "$all_rc" = 1 ] && [[ "$all_roles" == *"; installed; shared skill folder or config block differs"* ]]; then
+            codex_stale=1
+        fi
     fi
-    if [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}" \
-        && [ "$CLOSE" = 0 ] && codex_home_busy "$p" "$codex_home"; then
-        why="a session of it works"
-        [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
-        echo "provider-instances: codex_$p: the home refresh waits, because $why. The next full update tries again" >&2
-    elif [ "$MODE" = apply ] && [ -n "$codex_home" ] && ! codex_thread_home "${codex_home%/*}"; then
-        bash "$CODEX_SCRIPT" --apply --profile "$p" >&2 || echo "provider-instances: codex_$p: the refresh failed" >&2
+    if [ "$MODE" = apply ] && [ "$codex_refreshed" = 0 ] && [ "$codex_stale" = 1 ] \
+        && ! codex_thread_home "$CODEX_PROFILE_ROOT"; then
+        if [ "$CLOSE" = 0 ] && codex_home_busy "$HOME/.codex"; then
+            why="a session uses the shared Codex home"
+            [ -z "$UNREAD" ] || why="it cannot be told whether a session works ($UNREAD)"
+            echo "provider-instances: codex_$p: the role skills refresh waits, because $why. The next full update tries again" >&2
+            codex_refreshed=waiting
+            continue
+        fi
         codex_refreshed=1
+        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
+            echo "provider-instances: refreshed shared Codex role skills" >&2
+        else
+            echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2
+        fi
         codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
         codex_first="${codex_out%%$'\n'*}"
     fi
     if [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
-        [ "$codex_refreshed" = 0 ] || echo "provider-instances: codex_$p: home refreshed" >&2
         codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
+        jq -e 'keys == ["launchArgs"] and (.launchArgs | type == "string")' <<<"$codex_inst" >/dev/null \
+            || die 2 "codex_$p: invalid --instance entry; nothing written"
+        previous="$(jq -r --arg i "codex_$p" '.providerInstances[$i].config.launchArgs // ""' "$FILE")" || die 2 "jq failed"
+        if [ -n "$previous" ]; then
+            generated="$(jq -r '.launchArgs' <<<"$codex_inst")" || die 2 "jq failed"
+            merged="$(python3 -I "$P/scripts/codex/profile-config.py" with-policy "$generated" "$previous")" \
+                || die 2 "codex_$p: cannot preserve launch policy; nothing written"
+            codex_inst="$(jq -nc --arg a "$merged" '{launchArgs:$a}')" || die 2 "jq failed"
+        fi
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
     elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
         ! named "codex_$p" || cat "$WORK/codex.err" >&2
         if [ "$codex_refreshed" = 1 ]; then
-            echo "provider-instances: codex_$p: home is still stale after refresh ($codex_first)" >&2
-        elif [ -n "$why" ]; then :
-        elif [ "$codex_have" = true ] || [ -n "$codex_home" ]; then
-            echo "provider-instances: codex_$p: home is stale, run: bash scripts/codex/codex-profiles.sh --apply --profile $p" >&2
-        else
-            echo "provider-instances: codex_$p skipped, home not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)" >&2
+            echo "provider-instances: codex_$p: role skills are still stale after refresh ($codex_first)" >&2
+        elif [ "$codex_refreshed" != waiting ]; then
+            echo "provider-instances: codex_$p skipped ($codex_first); run: bash scripts/codex/codex-profiles.sh --apply" >&2
         fi
     else
         cat "$WORK/codex.err" >&2
@@ -435,10 +479,41 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
+sum12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12; }
+
+put_list() {
+    local p="$1" src="$2" body="$3" hash dir out
+    hash="$(printf '%s\n' "$body" | sum12)"
+    [ "${#hash}" = 12 ] || return 1
+    dir="${src%/*/*}/mcp-$hash"
+    out="$dir/$p.mcp.json"
+    mkdir -p "$dir" && chmod 700 "$dir" || return 1
+    if ! { printf '%s\n' "$body" > "$out.tmp.$$" && chmod 600 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out"; }; then
+        rm -f "$out.tmp.$$"
+        return 1
+    fi
+    printf '%s' "$out"
+}
+
+bus_free() {
+    local p="$1" src="$2" has=false body
+    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
+    fi
+    if [ "$has" != '"true"' ]; then
+        printf '%s' "$src"
+        return 0
+    fi
+    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+    put_list "$p" "$src" "$body"
+}
+
 SUM_READ="$(cksum < "$FILE")"
+FULL='{}'
 GEN='{}'
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
+    ! no_entry "claudeAgent_$p" || continue
     if ! wanted "claudeAgent_$p" && ! grep -qxF -- "$p.json" <<<"$ONLY_FILES"; then
         continue
     fi
@@ -458,9 +533,15 @@ for p in $PROFILES; do
     fi
     mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || die 2 "profile '$p' mcp-config did not resolve"
     case "$sp$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
+    full="$mp"
+    mp="$(bus_free "$p" "$mp")" || die 2 "profile '$p': cannot write its T3 server list (nothing written)"
     args="--settings $sp"
     [ -n "$mp" ] && args="$args --mcp-config $mp --strict-mcp-config"
     GEN="$(printf '%s' "$GEN" | jq --arg p "$p" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    if [ "$mp" != "$full" ]; then
+        FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$p" --arg lean "$args" --arg full "--settings $sp --mcp-config $full --strict-mcp-config" \
+            '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+    fi
 done
 MAINT_ARGS=""
 if [ "$MAINT" = 1 ]; then
@@ -468,6 +549,7 @@ if [ "$MAINT" = 1 ]; then
     { [ "$msp_rc" = 0 ] && [ -n "$msp" ]; } || die 2 "maintainer-hooks did not resolve to a settings file (nothing written)"
     mmp="$("$RESOLVER" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null)" || die 2 "maintainer-hooks mcp-config did not resolve (nothing written)"
     case "$msp$mmp" in *[[:space:]]*) die 2 "maintainer-hooks resolved to a path with whitespace; launchArgs would split it" ;; esac
+    mmp="$(bus_free maintainer-hooks "$mmp")" || die 2 "maintainer-hooks: cannot write its T3 server list (nothing written)"
     MAINT_ARGS="--settings $msp"
     [ -z "$mmp" ] || MAINT_ARGS="$MAINT_ARGS --mcp-config $mmp --strict-mcp-config"
 fi
@@ -500,7 +582,10 @@ NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$CODEX_ADD" '
-  reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
+  reduce ($add | keys_unsorted[]) as $id (.;
+    if ((.providerInstances // {}) | has($id) | not) then .providerInstances[$id] = $add[$id]
+    elif .providerInstances[$id].driver == "codex" then .providerInstances[$id].config.launchArgs = $add[$id].config.launchArgs
+    else . end)')" \
     || die 2 "codex merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_PURPOSES" --argjson agy "$AGY_PURPOSES" \
     --argjson codex "$CODEX_PURPOSES" --arg denied "$DENIED_ID" '
@@ -536,17 +621,35 @@ while IFS=$'\t' read -r kind rid; do
         copy) COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. + [$i]')" || die 2 "jq failed" ;;
         skip-builtin) echo "provider-instances: skip relay copy of built-in '$rid': T3 is not shown to accept a driver-only entry (T3_PI_BUILTIN_RELAY=1 forces it)" >&2 ;;
         skip-agy) echo "provider-instances: skip relay copy of '$rid': an Antigravity profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
-        skip-codex) echo "provider-instances: skip relay copy of '$rid': a Codex profile instance gets no relay copy (its home is the profile's, not the relay's)" >&2 ;;
+        skip-codex) echo "provider-instances: skip relay copy of '$rid': a registered Codex role gets no relay copy" >&2 ;;
         skip-denied) echo "provider-instances: skip relay copy of denied role '$rid'" >&2 ;;
         unknown) echo "provider-instances: skip relay id '$rid': no such provider instance" >&2 ;;
     esac
 done <<EOF
 $RELAY_PLAN
 EOF
-NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
+for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select($full[.] == null)'); do
+    lean="$(printf '%s' "$NEW" | jq -r --arg i "$rid" '.providerInstances[$i] | objects | .config.launchArgs // ""')" || die 2 "jq failed"
+    slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
+    [ -n "$slim" ] || continue
+    p="${slim##*/}"; p="${p%.mcp.json}"
+    sum="${slim%/*}"; sum="${sum##*/mcp-}"
+    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ] \
+        || [ ! -f "$slim" ] || [ "$(sum12 < "$slim")" != "$sum" ] \
+        || ! body="$(jq -c --slurpfile cur "$mp" '($cur[0].mcpServers // error("no list")) as $c
+            | if $c["himmel-bus"] then .mcpServers["himmel-bus"] = $c["himmel-bus"] else . end' "$slim" 2>/dev/null)" \
+        || ! mp="$(put_list "$p" "$slim" "$body")"; then
+        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no usable list for profile '$p', or its stored list does not match its sum" >&2
+        COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
+        continue
+    fi
+    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean%%"$slim"*}$mp${lean#*"$slim"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+done
+NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
     .providerInstances[$id + "_relay"] =
-      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
+      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")
+       | if $full[$id] != null and .config.launchArgs == $full[$id].lean then .config.launchArgs = $full[$id].full else . end))')" \
     || die 2 "relay merge failed"
 
 NEW="$(printf '%s' "$NEW" | jq --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
@@ -572,7 +675,8 @@ BACKSTOP_JQ='
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
+        else ($caps + (if $id == "claudeAgent_graphify" then [{name:"ENABLE_TOOL_SEARCH",value:"false"}] else [] end)) as $defaults
+          | $env + [$defaults[] | select(.name as $n | $have | index($n) | not)] end))'
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
@@ -614,66 +718,68 @@ else
         || die 2 "maintainer entry restore failed"
 fi
 
-AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
-    || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
-AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
-ac_switch() (
-    claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-    case "$claude" in /*) ;; *) claude="$PWD/$claude" ;; esac
-    cd "$HERE/../.." || return 2
-    if [ -z "${HANDOVER_DIR:-}" ]; then
-        unset HANDOVER_DIR
-        # shellcheck source=scripts/lib/load-dotenv.sh
-        . "$HERE/../lib/load-dotenv.sh" || return 2
-        load_dotenv HANDOVER_DIR 2>/dev/null || return 2
-    fi
-    if [ -z "${HANDOVER_DIR:-}" ]; then
-        [ "${HANDOVER_DIR+set}" = set ] \
-            || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
-            || return 2
-        for settings in "$HOME/.claude/settings.json" "$claude/settings.json"; do
-            found="$settings"
-            while [ ! -e "$found" ] && [ ! -L "$found" ] && [ "$found" != "${found%/*}" ]; do found="${found%/*}"; done
-            if [ "$found" = "$settings" ]; then
-                jq -se 'length == 1 and (.[0] | type == "object" and (.env.HANDOVER_DIR // "") == "")' "$settings" >/dev/null 2>&1 || return 2
-            else
-                [ -d "${found:-/}" ] || return 2
-            fi
-        done
-        [ -d handovers ] || return 2
-    fi
-    [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || return 2
-    # shellcheck source=scripts/lib/context-defaults.sh
-    . "$HERE/../lib/context-defaults.sh" || return 2
-    context_defaults_enabled
-)
-AC_ON=keep
-ac_switch
-case "$?" in 0) AC_ON=1 ;; 1) AC_ON=0 ;; esac
 # shellcheck disable=SC2016
-AC_JQ='
-  def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
-  def covered($list): ((.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json")] | any(. as $n | $list | index($n) != null));
-  def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
-    or (((.value.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) > 0);
-  reduce ((.providerInstances // {}) | to_entries[]
-      | select((.value | type) == "object" and .value.driver == "claudeAgent"
-               and ($maint == 1 or $on == 0 or (ismaint | not))
-               and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
-      | .key) as $id (.;
-    .providerInstances[$id] |= (
-      (if has("environment") and .environment != null then .environment else [] end) as $env
-      | if ($env | type) != "array" then .
-        elif $on == 1 then
-          (if ([$env[] | objects | .name] | index($name)) then . else .environment = $env + [{name: $name, value: ($ac.window | tostring)}] end)
-        elif has("environment") and .environment != null then
-          .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
-        else . end))'
-if [ "$AC_ON" = keep ]; then
-    echo "provider-instances: the handover folder is not known, so the compaction limit stays in every profile as it is" >&2
-else
-    NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
-        || die 2 "autocompact ceiling merge failed"
+RETIRED_JQ='
+  ["chief","worker-impl","worker-eval","worker-docs","worker-bus","worker-vm","worker-e2e","worker-gcp","console-judge","lane-impl","lane-review","maintainer-hooks"] as $ran
+  | reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and .value.driver == "claudeAgent" and (.value.environment | type) == "array")) as $e (.;
+    if [($e.key | select(startswith("claudeAgent_")) | ltrimstr("claudeAgent_") | ., rtrimstr("_relay")),
+        (($e.value.config.launchArgs? | strings) | scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json"))]
+       | any(. as $n | $ran | index($n) != null)
+    then .providerInstances[$e.key].environment |= map(select((type == "object" and .name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+        and .value == "400000") | not))
+    else . end)'
+NEW="$(printf '%s' "$NEW" | jq "$RETIRED_JQ")" || die 2 "removing the old compaction sizes failed"
+
+# shellcheck disable=SC2016
+DROP_JQ='def config_written($h; $p):
+    if $h == "antigravity" then (.config // {}) == {}
+    elif $h == "claudeAgent" then (.config // {}) | ((keys - ["launchArgs", "usageLimits"]) == []) and (.usageLimits != true) and ((.launchArgs // "") as $a
+        | (if $p == "operator" then "artifact-deny" else ($p | gsub("[.]"; "[.]")) end) as $f
+        | $a | test("^--settings [^ ]*/[0-9a-f]{12}/" + $f + "[.]json( --mcp-config [^ ]*/mcp-[0-9a-f]{12}/" + $f + "[.]mcp[.]json --strict-mcp-config)?$"))
+    else (.config | type == "object" and keys == ["launchArgs"] and (.launchArgs | type == "string"
+        and test("^-c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027( -c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027)*$"))) end;
+  def env_written($h; $id; $base):
+    . == null or (type == "array" and all(.[]; . as $e | type == "object" and ((keys - ["name", "sensitive", "value"]) == []) and .sensitive != true
+      and (if .name == "HIMMEL_CONSOLE_LEG" then .value == (if $h == "antigravity" then "1" else "t3" end)
+        elif .name == "TMPDIR" then any(($root, $past[]); . as $r | $r != "" and any(($id, $base); $e.value == ($r + "/session.t3-" + .)))
+        elif $h != "claudeAgent" then false
+        else any($caps[]; .name == $e.name and .value == $e.value) end)));
+  def name_written($h; $p; $id; $base):
+    (if $h == "claudeAgent" then "Claude" elif $h == "codex" then "Codex" else "Antigravity" end) as $H
+    | .displayName as $n
+    | $n == null or (($n | type) == "string"
+      and ((if $id == $base then $n elif ($n | endswith(" + chief relay")) then ($n | rtrimstr(" + chief relay")) else "" end) as $m
+        | $m == $base or $m == "\($H) (\($p))" or (($m | startswith("\($H) (\($p) — ")) and ($m | endswith(")")))));
+  ($only | split(" ") | map(select(. != ""))) as $asked
+  | [(.providerInstances // {}) | to_entries[] | .key as $id | ($id | rtrimstr("_relay")) as $base
+    | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
+    | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
+    | {id: $id, own: (.value | type == "object" and .driver == $k.h
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
+CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
+    '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
+    || die 2 "cannot list the environment a Claude entry gets"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
+DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
+KEPT=0
+if [ "$DROP" != '[]' ]; then
+    drop_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    if OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
+        && printf '%s' "$OPENED" | jq -e '.instances | type == "object"' >/dev/null 2>&1; then
+        printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | $drop[] | select($o[.] != null)
+            | "provider-instances: \(.) is kept, because these threads on it are not settled: \($o[.] | join("; "))"' >&2
+        KEPT="$(printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] != null)] | length')" || die 2 "jq failed"
+        DROP="$(printf '%s' "$OPENED" | jq -c --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] == null)]')" || die 2 "jq failed"
+    else
+        cat "$WORK/open.err" >&2
+        echo "provider-instances: it cannot be told which threads are open, so no entry is removed" >&2
+        KEPT=1
+        DROP='[]'
+    fi
+    NEW="$(printf '%s' "$NEW" | jq --argjson drop "$DROP" 'reduce $drop[] as $id (.; del(.providerInstances[$id]))')" || die 2 "jq failed"
 fi
 
 if [ -n "$ONLY" ]; then
@@ -682,8 +788,9 @@ if [ -n "$ONLY" ]; then
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done
-    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" '
-      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id] else . end)' "$FILE")" \
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" '
+      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
+        elif ($drop | index($id)) then del(.providerInstances[$id]) else . end)' "$FILE")" \
         || die 2 "--only merge failed"
     case " $ONLY " in
         *" claudeAgent_maintainer-hooks "*)
@@ -813,6 +920,9 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
         [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
+        if command -v own_tree_create >/dev/null 2>&1; then
+            (umask 077 && mkdir -p "${tdir%/*}" && own_tree_create "$tdir") || :
+        fi
         { (umask 077 && mkdir -p "$tdir") && chmod 700 "$tdir"; } || die 2 "cannot create $tdir (settings not written)"
     done <<EOF
 $TDIRS
@@ -820,6 +930,11 @@ EOF
 fi
 
 if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
+    if [ "$DROP" != '[]' ]; then
+        { OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
+            && printf '%s' "$OPENED" | jq -e --argjson drop "$DROP" '.instances as $o | ($o | type == "object") and ([$drop[] | select($o[.] != null)] == [])' >/dev/null 2>&1; } \
+            || die 2 "a thread was opened on a retired entry, or the threads cannot be read again; nothing written, re-run"
+    fi
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
@@ -847,4 +962,5 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
 if [ "$MODE" = apply ] && [ -n "$HELD" ]; then say_waiting; exit 5; fi
+if [ "$MODE" = apply ] && [ "$KEPT" != 0 ]; then exit 5; fi
 exit 0

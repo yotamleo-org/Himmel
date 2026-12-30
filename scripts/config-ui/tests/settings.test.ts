@@ -133,7 +133,7 @@ const setupData = {
   account: { status: "set", user: "me", setLogin: "himmelctl ui set-login" },
   secrets: [sec("TELEGRAM_BOT_TOKEN"), sec("BITBUCKET_API_TOKEN"), sec("BITBUCKET_EMAIL"),
     sec("JIRA_BASE_URL"), sec("JIRA_EMAIL"), sec("JIRA_API_TOKEN"), sec("JIRA_PROJECT_KEY"),
-    ...["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY", "PERPLEXITY_API_KEY", "XAI_API_KEY"].map((n) => sec(n, "probe"))],
+    ...["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"].map((n) => sec(n, "probe"))],
   commit: { tracker: "jira", ticketIdRequired: true },
   choices: { paths: [{ target: "handover-root", key: "HANDOVER_DIR", value: "/srv/h", fallback: "d" }, { target: "luna-vault", key: "LUNA_VAULT_PATH", value: null, fallback: "none" }], forge: { value: "github", error: null } },
   coderabbit: { installed: "installed", armed: true, requirement: "optional", what: "reviews PRs", steps: ["step one"], manual: "" },
@@ -146,9 +146,9 @@ const cfg = (tile: string | null, over: Record<string, unknown> = {}): string =>
 };
 const panel = (html: string) => html.slice(html.indexOf('<div class="cpanel"'));
 
-test("Configure draws four group tiles in order, and only the picked one is open", () => {
+test("Configure draws five group tiles in order, and only the picked one is open", () => {
   const html = cfg("review");
-  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope"]);
+  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
   expect(html).toMatch(/data-tile="review"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-tile="review"/);
   expect(cfg(null)).not.toContain('class="cpanel"');
@@ -162,7 +162,7 @@ test("the Check this install strip sits under the tile row, runs the old Verify,
   expect(html).toContain("Check this install");
   expect(html).toContain('data-act="setup-verify"');
   expect(cfg(null, { verify: { state: "done", ok: 2, info: 0, warn: 1, fail: 1, findings: [{ sev: "FAIL", id: "C65-git-hooks", msg: "m", remedy: "r" }] } })).toMatch(/1 fail[\s\S]*0 warn[\s\S]*setup checks/);
-  for (const t of ["secrets", "review", "tracker", "scope"]) {
+  for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     expect(cfg(t)).not.toContain('class="chk"');
     expect(cfg(t)).not.toContain("Check this install");
   }
@@ -202,7 +202,7 @@ test("the Secrets tile has the account, 7 saveable entries (Jira last) and the t
   const html = cfg("secrets"), p = panel(html);
   expect(p).toContain("me");
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["TELEGRAM_BOT_TOKEN", "BITBUCKET_API_TOKEN", "BITBUCKET_EMAIL", "JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
-  for (const n of ["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY", "PERPLEXITY_API_KEY", "XAI_API_KEY"]) expect(p).toContain(n);
+  for (const n of ["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"]) expect(p).toContain(n);
   expect(html).not.toContain("0600");
 });
 

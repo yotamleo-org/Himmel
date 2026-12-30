@@ -150,19 +150,21 @@ else
 fi
 rm -rf "$t"
 
-echo "== branch conflicts with main, ticket key ON main -> LANDED-ELSEWHERE =="
-t="$(mktemp -d)"; make_repo "$t/repo"
+echo "== branch conflicts with main, ticket key ON main -> STALE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "fix/${kp}-9101-thing"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "main version, different content"
 git -C "$t/repo" commit -q --amend -m "fix: [${KP}-9101] landed a different way"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 row="$(tsv_row "$out" "fix/${kp}-9101-thing")"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F ''"${KP}"'-9101 landed on main as'; then
-    pass "conflict + key-on-main -> LANDED-ELSEWHERE"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && grepq "$ev" -F 'look first' && ! grepq "$txt" -F "git branch -D fix/${kp}-9101-thing"; then
+    pass "conflict + key-on-main -> STALE with look first, no delete command"
 else
-    fail "conflict + key-on-main -> $row"
+    fail "conflict + key-on-main -> row=$row"
 fi
 rm -rf "$t"
 
@@ -400,7 +402,7 @@ git -C "$t/repo" worktree add -q "$t/with space/wt-quoted" "glm/${kp}-9116-quote
 actual_wt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1 | awk -F'\t' '$1=="LANDED-ELSEWHERE"{print $7; exit}')"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 expected_q="$(printf '%q' "$actual_wt")"
-if [ -n "$actual_wt" ] && grepq "$out" -F "git worktree remove $expected_q" && grepq "$out" -F '\ '; then
+if [ -n "$actual_wt" ] && grepq "$out" -Fx "    # bash scripts/clean.sh --only $expected_q --only-allow-unmerged" && grepq "$out" -F '\ '; then
     pass "human report: worktree path with a space is shell-safe-quoted (%q) in the printed drop command"
 else
     fail "human report worktree quoting -> actual_wt='$actual_wt'; $(printf '%s' "$out" | grep -A2 'LANDED-ELSEWHERE')"
@@ -796,6 +798,264 @@ done
 echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--health --tsv -> rc2"; else fail "--health --tsv -> rc=$rc"; fi
+
+echo "== squash-merged rebased branch whose file later changed on main -> STALE by patch-id =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7649-rename-bundle"
+commit_dated "$t/repo" 50 rename.md "rename bundle content" "feat: rename bundle"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 other.md "unrelated main move" "chore: unrelated"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7649-rename-bundle-r2"
+commit_dated "$t/repo" 35 rename.md "rename bundle content" "feat: rename bundle (rebased)"
+commit_dated "$t/repo" 34 extra.md "extra file in r2" "chore: extra"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-7649-rename-bundle-r2" >/dev/null
+git -C "$t/repo" commit -q -m "chore: land rename bundle (#3972)"
+git -C "$t/repo" branch -q -D "feat/${kp}-7649-rename-bundle-r2"
+commit_dated "$t/repo" 10 rename.md $'rename bundle content\nupdated later on main' "chore: follow-up edit"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7649-rename-bundle")"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$row" '^LANDED-ELSEWHERE' && grepq "$ev" -F 'patch-id'; then
+    pass "rebased squash-merged branch -> STALE with patch-id"
+else
+    fail "rebased squash-merged branch -> $row"
+fi
+rm -rf "$t"
+
+echo "== rebased branch whose line edit survived an adjacent context edit on main -> STALE by patch-id =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 60 ctx.md $'ctx1\nold\nctx2' "chore: seed ctx.md"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7650-adjacent-survives"
+commit_dated "$t/repo" 50 ctx.md $'ctx1\nnew\nctx2' "feat: update middle line"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 other.md "main move" "chore: move"
+commit_dated "$t/repo" 35 ctx.md $'ctx1\nnew\nctx2' "chore: squash merge middle line"
+commit_dated "$t/repo" 30 ctx.md $'ctx1-edited\nnew\nctx2' "chore: edit adjacent line only"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7650-adjacent-survives")"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$row" '^LANDED-ELSEWHERE' && grepq "$ev" -F 'patch-id'; then
+    pass "rebased branch whose landed line survived adjacent context edit -> STALE with patch-id"
+else
+    fail "adjacent context edit with surviving line -> $row"
+fi
+rm -rf "$t"
+
+echo "== patch-id negative controls: partial, reverted, whitespace, reverted-with-conflict PR, merge resolution, hand-made undo + adjacent-context undo =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 60 adj.md $'ctx1\nold\nctx2' "chore: seed adj.md"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7651-partial"
+commit_dated "$t/repo" 50 p1.md "part one" "feat: part one"
+commit_dated "$t/repo" 49 p2.md "part two never landed" "feat: part two"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 p1.md "part one" "chore: land part one only"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7652-reverted"
+commit_dated "$t/repo" 50 rev.md "reverted work" "feat: reverted work"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 rev.md "reverted work" "chore: land reverted work"
+git -C "$t/repo" revert --no-edit HEAD >/dev/null
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7653-reverted-pr-conflict"
+commit_dated "$t/repo" 50 disc.md "precious work" "feat: precious"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 45 other2.md "move" "chore: move"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7653-reverted-pr-conflict-r2"
+commit_dated "$t/repo" 40 disc.md "precious work" "feat: precious (rebased)"
+head753="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 35 disc.md "precious work" "chore: squash (#753)"
+commit_dated "$t/repo" 34 disc.md "unrelated conflict replacement" "revert: undo #753 with conflict resolution"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7654-ws"
+commit_dated "$t/repo" 50 ws.md "A B" "feat: spaced"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 ws.md "AB" "chore: unspaced"
+commit_dated "$t/repo" 35 ws.md $'AB\nlater' "chore: later ws"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7655-merge"
+commit_dated "$t/repo" 50 m1.md "ordinary" "feat: ordinary"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 45 README.md "main readme" "chore: main readme"
+git -C "$t/repo" checkout -q "feat/${kp}-7655-merge"
+git -C "$t/repo" merge -q --no-commit --no-ff main >/dev/null 2>&1 || fail "fixture merge failed"
+printf 'hand-made conflict resolution\n' > "$t/repo/README.md"
+git -C "$t/repo" add README.md
+git -C "$t/repo" commit -q -m "merge main with custom resolution" || fail "fixture merge commit failed"
+[ "$(git -C "$t/repo" rev-list --merges --count "main..feat/${kp}-7655-merge")" = "1" ] || fail "fixture branch has no merge commit"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 m1.md "ordinary" "chore: land ordinary"
+commit_dated "$t/repo" 35 m1.md $'ordinary\nlater' "chore: edit ordinary"
+commit_dated "$t/repo" 34 README.md "diverged readme" "chore: diverge readme"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7656-hand-undo"
+commit_dated "$t/repo" 50 undo.md "work to undo" "feat: undo target"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 undo.md "work to undo" "chore: land undo target"
+git -C "$t/repo" revert --no-commit HEAD >/dev/null
+git -C "$t/repo" commit -q -m "chore: drop it without revert marker"
+commit_dated "$t/repo" 30 undo.md "unrelated replacement" "chore: reuse undo.md"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7658-adj-undo"
+commit_dated "$t/repo" 50 adj.md $'ctx1\nnew\nctx2' "feat: change middle line"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 adj.md $'ctx1\nnew\nctx2' "chore: land middle line"
+commit_dated "$t/repo" 30 adj.md $'ctx1-edited\nold\nctx2' "chore: undo middle line and edit adjacent context"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7657-utf8"
+commit_dated "$t/repo" 50 "café.md" "utf8 content" "feat: utf8 path"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 "café.md" "utf8 content" "chore: land utf8 path"
+commit_dated "$t/repo" 30 "café.md" $'utf8 content\nlater' "chore: edit utf8 path"
+
+make_gh_stub "$t/stub" "feat/${kp}-7653-reverted-pr-conflict-r2:MERGED:753:$head753"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+r_part="$(tsv_row "$out" "feat/${kp}-7651-partial")"
+r_rev="$(tsv_row "$out" "feat/${kp}-7652-reverted")"
+r_disc="$(tsv_row "$out" "feat/${kp}-7653-reverted-pr-conflict")"
+r_ws="$(tsv_row "$out" "feat/${kp}-7654-ws")"
+r_mrg="$(tsv_row "$out" "feat/${kp}-7655-merge")"
+r_undo="$(tsv_row "$out" "feat/${kp}-7656-hand-undo")"
+r_adj="$(tsv_row "$out" "feat/${kp}-7658-adj-undo")"
+r_utf8="$(tsv_row "$out" "feat/${kp}-7657-utf8")"
+if grepq "$r_part" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_part" '^LANDED-ELSEWHERE'; then pass "control: partial landing stays unlanded/stale (no drop command)"; else fail "partial landing -> $r_part"; fi
+if grepq "$r_rev" '^UNLANDED-LIVE'; then pass "control: reverted squash stays UNLANDED-LIVE"; else fail "reverted squash -> $r_rev"; fi
+if grepq "$r_disc" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_disc" '^LANDED-ELSEWHERE'; then pass "control: reverted PR with conflict replacement stays unlanded/stale"; else fail "reverted PR conflict -> $r_disc"; fi
+if grepq "$r_ws" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_ws" '^LANDED-ELSEWHERE'; then pass "control: whitespace difference A B vs AB is not LANDED-ELSEWHERE"; else fail "whitespace diff -> $r_ws"; fi
+if grepq "$r_mrg" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_mrg" '^LANDED-ELSEWHERE'; then pass "control: branch with unlanded merge-conflict resolution stays unlanded/stale"; else fail "merge resolution -> $r_mrg"; fi
+if grepq "$r_undo" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_undo" '^LANDED-ELSEWHERE'; then pass "control: hand-made undo without revert marker stays unlanded/stale"; else fail "hand-made undo -> $r_undo"; fi
+if grepq "$r_adj" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_adj" '^LANDED-ELSEWHERE'; then pass "control: manual undo with adjacent context edit stays unlanded/stale"; else fail "adjacent context undo -> $r_adj"; fi
+ev_utf8="$(printf '%s' "$r_utf8" | cut -f6)"
+if grepq "$r_utf8" -E '^STALE'$'\t' && ! grepq "$r_utf8" '^LANDED-ELSEWHERE' && grepq "$ev_utf8" -F 'patch-id'; then pass "non-ASCII path café.md -> STALE with patch-id"; else fail "utf8 path -> $r_utf8"; fi
+rm -rf "$t"
+
+echo "== two equal commits, one landed -> present and never LANDED-ELSEWHERE =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+base_dup=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+c1_dup=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+c2_dup=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nK\nd\ne\nf'
+commit_dated "$t/repo" 60 dup.txt "$base_dup" "chore: seed dup.txt"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7661-two-equal"
+commit_dated "$t/repo" 50 dup.txt "$c1_dup" "feat: add K to first block"
+commit_dated "$t/repo" 45 dup.txt "$c2_dup" "feat: add K to second block"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 30 dup.txt "$c1_dup" "chore: land first block"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7661-two-equal")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE'; then
+    pass "two equal commits, one landed -> present and not LANDED-ELSEWHERE"
+else
+    fail "two equal commits, one landed -> $row"
+fi
+rm -rf "$t"
+
+echo "== squash without a key -> STALE, AGED 0, patch-id in evidence =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 60 earlier.md "earlier ticket work" "fix: [${KP}-7662] earlier slice"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7662-squash-nokey"
+commit_dated "$t/repo" 50 squash.md "squash without key content" "feat: add squash file"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-7662-squash-nokey" >/dev/null
+ts_sq=$(( $(date +%s) - 30 * 3600 ))
+GIT_AUTHOR_DATE="@$ts_sq +0000" GIT_COMMITTER_DATE="@$ts_sq +0000" git -C "$t/repo" commit -q -m "chore: land change without key"
+commit_dated "$t/repo" 10 squash.md $'squash without key content\nlater edit on main' "chore: later edit"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-7662-squash-nokey")"
+aged="$(printf '%s' "$row" | cut -f5)"
+ev="$(printf '%s' "$row" | cut -f6)"
+if grepq "$row" -E '^STALE'$'\t' && [ "$aged" = "0" ] && grepq "$ev" -F 'patch-id'; then
+    pass "squash without a key -> STALE, AGED 0, patch-id in evidence"
+else
+    fail "squash without a key -> $row"
+fi
+rm -rf "$t"
+
+echo "== branch conflicts with main, key on main landed only top change of file -> STALE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+base_part="$(printf 'line%02d\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)"
+branch_part="$(printf '%s\n' "$base_part" | sed -e 's/^line02$/line02-top/' -e 's/^line19$/line19-branch/')"
+main_top="$(printf '%s\n' "$base_part" | sed -e 's/^line02$/line02-top/')"
+main_both="$(printf '%s\n' "$main_top" | sed -e 's/^line19$/line19-main/')"
+commit_dated "$t/repo" 0 part.txt "$base_part" "chore: seed part.txt"
+git -C "$t/repo" checkout -q -b "fix/${kp}-9121-partial-file"
+commit_dated "$t/repo" 0 part.txt "$branch_part" "fix: update top and bottom"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 part.txt "$main_top" "fix: [${KP}-9121] take top change only"
+commit_dated "$t/repo" 0 part.txt "$main_both" "chore: change bottom line another way"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "fix/${kp}-9121-partial-file")"
+if grepq "$row" -E '^STALE'$'\t' && ! grepq "$txt" -F "git branch -D fix/${kp}-9121-partial-file"; then
+    pass "landed in part on same file with key on main -> STALE, no delete command"
+else
+    fail "landed in part -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== equal blocks: branch changes second block, main changes first -> not LANDED-ELSEWHERE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+base_blk=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+first_blk=$'a\nb\nc\nK\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nd\ne\nf'
+second_blk=$'a\nb\nc\nd\ne\nf\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\na\nb\nc\nK\nd\ne\nf'
+commit_dated "$t/repo" 0 blocks.txt "$base_blk" "chore: seed blocks.txt"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9122-equal-blocks"
+commit_dated "$t/repo" 0 blocks.txt "$second_blk" "feat: add K to second block"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 blocks.txt "$first_blk" "chore: add K to first block"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9122-equal-blocks")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE' && ! grepq "$txt" -F "git branch -D feat/${kp}-9122-equal-blocks"; then
+    pass "equal blocks -> present, not LANDED-ELSEWHERE, no delete command"
+else
+    fail "equal blocks -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== main tree unreadable with delete-only branch -> not LANDED-ELSEWHERE, no delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+commit_dated "$t/repo" 0 dropme.md "still on main" "chore: add dropme.md"
+git -C "$t/repo" checkout -q -b "fix/${kp}-9123-delete-only"
+git -C "$t/repo" rm -q dropme.md
+git -C "$t/repo" commit -q -m "chore: delete dropme.md"
+git -C "$t/repo" checkout -q main
+mkdir -p "$t/repo/sub"
+commit_dated "$t/repo" 0 sub/extra.md "new folder file" "chore: add sub folder"
+sub_oid="$(git -C "$t/repo" rev-parse main:sub)"
+rm -f "$t/repo/.git/objects/${sub_oid:0:2}/${sub_oid:2}"
+if GIT_INDEX_FILE="$t/check-idx" git -C "$t/repo" read-tree main >/dev/null 2>&1; then
+    fail "main unreadable fixture: git read-tree main still succeeded"
+fi
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "fix/${kp}-9123-delete-only")"
+if [ -n "$row" ] && ! grepq "$row" '^LANDED-ELSEWHERE' && ! grepq "$txt" -F "git branch -D fix/${kp}-9123-delete-only"; then
+    pass "main tree unreadable -> present, not LANDED-ELSEWHERE, no delete command"
+else
+    fail "main tree unreadable -> row=$row"
+fi
+rm -rf "$t"
+
+echo "== two-commit branch landed as one squash without key, main edits third file -> LANDED-ELSEWHERE, delete command =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9124-squash-landed"
+commit_dated "$t/repo" 0 sq1.md "first squashed file" "feat: first file"
+commit_dated "$t/repo" 0 sq2.md "second squashed file" "feat: second file"
+git -C "$t/repo" checkout -q main
+git -C "$t/repo" merge -q --squash "feat/${kp}-9124-squash-landed" >/dev/null
+git -C "$t/repo" commit -q -m "chore: land both files"
+commit_dated "$t/repo" 0 README.md "base changed on main" "chore: change third file"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+txt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9124-squash-landed")"
+if grepq "$row" -E '^LANDED-ELSEWHERE'$'\t' && grepq "$txt" -F "git branch -D feat/${kp}-9124-squash-landed"; then
+    pass "landed as squash without key -> LANDED-ELSEWHERE with delete command"
+else
+    fail "landed as squash -> row=$row"
+fi
+rm -rf "$t"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

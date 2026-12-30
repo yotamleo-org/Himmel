@@ -1967,8 +1967,8 @@ assert_deny "9820 control: a lookalike write-verdict.sh matched only by suffix" 
 assert_deny "9820 control: a lookalike write-verdict.sh under the scratch root" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"bash /tmp/claude-1000/j3611/scripts/handover/chief-kit/write-verdict.sh q1 GO --evidence-file $EV")"
 assert_allow "9820 evidence heredoc then the relative write-verdict.sh call" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"bash scripts/handover/chief-kit/write-verdict.sh q1 GO --evidence-file $EV")"
 assert_allow "9820 evidence heredoc then the absolute write-verdict.sh call" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"$WV")"
-assert_allow "9820 evidence heredoc then write-verdict.sh from a .claude worktree" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"${WV/\/srv\/himmel/\/srv\/himmel\/.claude\/worktrees\/w}")"
-assert_deny "9820 control: a dot-dot segment in the write-verdict.sh path" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"${WV/\/srv\/himmel/\/srv\/himmel\/..}")"
+assert_allow "9820 evidence heredoc then write-verdict.sh from a .claude worktree" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"${WV/\/srv\/himmel//srv/himmel/.claude/worktrees/w}")"
+assert_deny "9820 control: a dot-dot segment in the write-verdict.sh path" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh"$'\n'"EOF2"$'\n'"${WV/\/srv\/himmel//srv/himmel/..}")"
 
 assert_allow "7130 git grep: a pattern holding env beside a glob path list" "$(j "git grep -n -e 'env \\\$' -- scripts/hooks/test-*.sh | head; git grep -n -e '_cmd_refs_lift \"' -- scripts/hooks scripts/lib")"
 assert_allow "7130 git grep -i: -i is a grep flag, not an environment drop" "$(j "git grep -h -i \"linux-only\" -- 'scripts/*.sh' | sed 's/^[# ]*//' | sort | uniq -c | sort -rn | head -8; git grep -n \"Linux-only\" -- scripts/lint scripts/cr | head")"
@@ -2134,6 +2134,31 @@ assert_deny "13150 control: the real HIMMEL_CONSOLE_LEG=1 merge-on-green.sh call
 assert_deny "13150 control: a PowerShell call gets no heredoc pass" "$(jp "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
 rm -rf "$JH_T" "$JH_LJ"
 [ "$JH_MADE" = 0 ] || rmdir "$JH_LEGACY" 2>/dev/null
+
+# shellcheck disable=SC2016
+{
+assert_allow "10568 rg reads a glob" "$(j 'rg -n '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin runs a program" "$(j 'rg --pre ./x.sh '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin runs a program, joined" "$(j 'rg --pre=./x.sh '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin names the host by a program" "$(j 'rg --hostname-bin ./x.sh '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin opens archives" "$(j 'rg -nz '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin config by prefix" "$(j 'RIPGREP_CONFIG_PATH=./c rg '\''read -r'\'' scripts/handover/*.sh')"
+assert_deny "10568 rg twin a name as argument" "$(j 'rg '\''read -r'\'' $A scripts/handover/*.sh')"
+assert_deny "10568 rg twin feeds a shell" "$(j 'rg -N '\''read -r'\'' scripts/handover/*.sh | bash')"
+assert_deny "10568 rg twin a bare star after a value" "$(j 'rg -n -e '\''read -r'\'' -e -- * scripts/handover/*.sh')"
+assert_allow "10568 rg with git" "$(j 'git log --oneline -3; rg -n '\''export '\'' scripts/handover/*.sh')"
+assert_allow "10568 sed line range after grep" "$(j 'grep -n '\''read -r'\'' scripts/handover/*.sh | sed -n 1,20p')"
+assert_allow "10568 sed line ranges" "$(j 'grep -n '\''export '\'' scripts/handover/*.sh | sed -n '\''1,20p;40,$p'\''')"
+assert_deny "10568 sed twin runs its input" "$(j 'grep -hn '\''read -r'\'' scripts/handover/*.sh | sed e')"
+assert_deny "10568 sed twin range then runs" "$(j 'grep -hn '\''read -r'\'' scripts/handover/*.sh | sed -n '\''1,20p;1e'\''')"
+assert_deny "10568 sed twin script from a file" "$(j 'grep -hn '\''read -r'\'' scripts/handover/*.sh | sed -n 1,20p -f x.sed')"
+assert_deny "10568 sed twin awk" "$(j 'grep -hn '\''read -r'\'' scripts/handover/*.sh | awk '\''{system($0)}'\''')"
+assert_deny "10568 ctl seam variable beside a glob" "$(j 'HIMMEL_REPO=/x bash scripts/handover/merge-on-green*.sh 1')"
+assert_deny "10568 ctl export then a glob script" "$(j 'export HIMMEL_REPO=/x; bash scripts/handover/merge-on-gree[n].sh 1')"
+run "$(j "rg -n 'read -r' scripts/handover/*.sh")" RIPGREP_CONFIG_PATH=/nonexistent/c
+CASES=$((CASES + 1))
+if [ "$RC" = 2 ]; then echo "PASS 10568 rg twin with a config file in the hook env (denied)"; else echo "FAIL 10568 rg twin with a config file in the hook env -- rc=$RC"; FAILED=$((FAILED + 1)); fi
+}
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"

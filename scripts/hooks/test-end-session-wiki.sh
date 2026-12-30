@@ -39,6 +39,7 @@ SETSIDSHIM
     export PATH="$SETSID_SHIM_DIR:$PATH"
 fi
 
+unset CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR
 FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
@@ -58,10 +59,10 @@ run_hook() {
     local sb="$1"
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
-        "$sb/transcript.jsonl" "$sb/proj" "${2:-SessionEnd}")
+        "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
-            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
+            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="${RUN_PROJECT:-$sb/proj}" \
         bash "$HOOK"
     echo "$?"
 }
@@ -667,9 +668,9 @@ else
 fi
 rm -rf "$SB"
 
-TOK_GQL="PRRT_k""wDOS8W""KNM6UP""mnU"
-TOK_KEY="api-Live_8""JxQ2mN7pR4""vT9yW6cK1h""F5dG0zB3uE"
-TOK_B64="AbCdEfGhIj""KlMnOpQrSt""UvWxYz0123""456789+/=="
+TOK_GQL="PRRT_kwDO$(printf 's8Xn5mB3%.0s' 1 2)"
+TOK_KEY="api-Live_8$(printf 'JxQ2mN7pR4%.0s' 1 2 3)"
+TOK_B64="$(printf 'AbCdEfGhIj01234567%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -728,8 +729,8 @@ else
 fi
 rm -rf "$SB"
 
-TOK_HEX_LOWER="f3a9c81b4e""72d0f6a1c8""9b3e5d7a02""c4f81b6e93"
-TOK_SCREAM_UPPER="API_TOKEN_""9XQ2M7B4RT""6PLW3ZN8H5""JC1FYD"
+TOK_HEX_LOWER="$(printf 'f3a9c81b4e72d065%.0s' 1 2 3 | cut -c1-40)"
+TOK_SCREAM_UPPER="API_TOKEN_$(printf '9XQ2M7B4R6LW3%.0s' 1 2)"
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -749,7 +750,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_B64_STANDALONE="QwErTyUiOp""AsDfGhJkLz""XcVbNm2468""013579+/=="
+TOK_B64_STANDALONE="$(printf 'QwErTyUiOp01357924%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -769,7 +770,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_MIXED_PREFIX="AbCdEfGhIj""KlMnOpQrSt""UvWxYz"
+TOK_MIXED_PREFIX="$(printf 'AbCdEfGhIjKlMnOp%.0s' 1 2)"
 TOK_POC="${TOK_MIXED_PREFIX}=tail"
 SB="$(make_sandbox)"
 printf '%s\n' \
@@ -790,6 +791,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
@@ -882,6 +884,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub24.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
@@ -1139,6 +1142,107 @@ if (
 else
     fail "Codex or Antigravity parser lost the final turn"
 fi
+
+check_mode() {
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" start="${7:-proj}" sb project actual
+    sb="$(make_sandbox)"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at" "$sb/$start"
+    project="$(cd "$sb/proj" && pwd -P)"
+    case "$list" in
+        chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
+        mixed) list="$(jq -cn --arg p "$project" '{opt_in:[$p,42]}')" ;;
+        parent) list="$(jq -cn --arg p "${project%/proj}" '{opt_in:[$p]}')" ;;
+        tilde)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["/elsewhere","~/proj"]}' ;;
+        relative) list="$(jq -cn --arg p "$project" '{opt_in:[$p,"proj"]}')" ;;
+        slash) list="$(jq -cn --arg p "$project/" '{opt_in:[$p]}')" ;;
+        homebare)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["~/"]}' ;;
+        noloader)
+            mkdir -p "$sb/copy"
+            cp -R "$(dirname "$HOOK")" "$sb/copy/hooks"
+            cp -R "$(dirname "$HOOK")/../lib" "$sb/copy/lib"
+            rm "$sb/copy/lib/load-dotenv.sh"
+            list='-' ;;
+        confdir)
+            mkdir -p "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        danglink)
+            mkdir -p "$sb/home/.himmel"
+            ln -s "$sb/nowhere" "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        dangdir)
+            ln -s "$sb/nowhere" "$sb/home/.himmel"
+            list='-' ;;
+        inner)
+            git -C "$sb/proj/sub" init -q
+            list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
+        subrepo)
+            git -C "$sb/proj" init -q
+            list="$(jq -cn --arg p "$project/sub" '{opt_in:[$p]}')" ;;
+        conf)
+            mkdir -p "$sb/home/.himmel"
+            printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' > "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        alias)
+            mv "$sb/proj" "$sb/real"
+            ln -s "$sb/real" "$sb/proj"
+            list="$(jq -cn --arg p "$(cd "$sb/real" && pwd -P)" '{opt_in:[$p]}')" ;;
+    esac
+    if [ "$list" != "-" ]; then printf '%s\n' "$list" > "$sb/home/.claude/luna-vaults.json"; fi
+    if [ "$config" = vault ]; then config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"; fi
+    if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
+    (
+        if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
+        if [ -d "$sb/copy" ]; then HOOK="$sb/copy/hooks/end-session-wiki.sh"; fi
+        RUN_PROJECT="$sb/$start" run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
+    )
+    actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
+    if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
+    rm -rf "$sb"
+}
+check_mode "unset captures by default" - - - vault
+check_mode "0 disables even a chosen project" 0 chosen '{"enabled":true}' ""
+check_mode "false disables even a chosen project" false chosen - ""
+check_mode "opt-in rejects a missing registry" opt-in - - ""
+check_mode "opt-in rejects a checkout choosing itself" opt-in '{"opt_in":["/elsewhere"]}' '{"enabled":true}' ""
+check_mode "opt-in rejects broken JSON" opt-in '{' - ""
+check_mode "opt-in rejects malformed entries even with a match" opt-in mixed - ""
+check_mode "opt-in respects a chosen project's veto" opt-in chosen '{"enabled":false}' ""
+check_mode "opt-in captures in the configured vault" opt-in chosen vault other
+check_mode "OPT-IN uses the physical project path" OPT-IN alias - vault
+for mode in opt_in optin "opt in"; do
+    check_mode "$mode spelling leaves an unlisted project out" "$mode" '{"opt_in":["/elsewhere"]}' - ""
+    check_mode "$mode spelling captures a chosen project" "$mode" chosen - vault
+done
+check_mode "opt-in leaves out a session outside the chosen project" opt-in chosen - "" proj-copy
+check_mode "opt-in captures a session below the chosen project" opt-in chosen - vault proj/sub
+check_mode "opt-in captures a session started in a subfolder of a chosen project" opt-in chosen - vault proj/sub proj/sub
+check_mode "opt-in captures a session started below a listed parent folder" opt-in parent - vault proj proj
+check_mode "a veto in the project holds for a start in a subfolder" opt-in chosen '{"enabled":false}' "" proj/sub proj/sub
+check_mode "a subfolder start uses the project's configured vault" opt-in chosen vault other proj/sub proj/sub
+check_mode "opt-in leaves out a start in a folder with the same beginning" opt-in chosen - "" proj-copy proj-copy
+check_mode "opt-in reads a ~/ line beside other lines" opt-in tilde - vault
+check_mode "opt-in rejects a relative entry even with a match" opt-in relative - ""
+check_mode "opt-in from himmel.conf alone leaves an unlisted project out" - conf - ""
+check_mode "the process env wins over himmel.conf" 1 conf - vault
+check_mode "opt-in captures a listed subfolder of a repository" opt-in subrepo - vault proj/sub proj/sub
+check_mode "a veto at the repository root holds for a listed subfolder" opt-in subrepo '{"enabled":false}' "" proj/sub proj/sub
+check_mode "opt-in reads a line with a closing slash" opt-in slash - vault
+check_mode "opt-in selects nothing from a bare ~/ line" opt-in homebare - ""
+check_mode "a config loader that is missing captures nothing" - noloader - ""
+check_mode "the process env still counts without the config loader" 1 noloader - vault
+check_mode "a settings file that cannot be read captures nothing" - confdir - ""
+check_mode "a settings link without a target captures nothing" - danglink - ""
+check_mode "a settings folder link without a target captures nothing" - dangdir - ""
+check_mode "an inner repository keeps its own vault choice under a listed folder" opt-in inner vault vault proj/sub proj/sub
+check_mode "a veto above an inner repository still holds" opt-in inner '{"enabled":false}' "" proj/sub proj/sub
+check_mode "1 keeps the default capture" 1 - - vault
+check_mode "an unknown value captures nothing" opt-inn - - ""
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"

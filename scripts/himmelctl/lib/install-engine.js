@@ -69,6 +69,9 @@ function buildEntry(item, ctx, diagnosticState) {
       const resolverPath = path.join(scriptsDir, 'lib', 'qmd-bin.sh');
       const himmelPath = ctx.repoRoot;
       const lunaPath = ctx.vaultPath || '';
+      if (item.id === 'qmd-binary' && ctx.profile === 'core') {
+        return { cmd: 'bash', args: ['-c', '. "$1" && { command -v bun >/dev/null || { . "$2/scripts/lib/bun-install.sh" && install_pinned_bun "$2"; }; } && qmd_install && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
+      }
       if (item.id === 'qmd-himmel-collection') {
         return { cmd: 'bash', args: ['-c', '. "$1" && has_qmd && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
       }
@@ -551,6 +554,7 @@ function listWired(spec) {
           if (Object.prototype.hasOwnProperty.call(j.env, k)) add('station-env', 'env', k, f.where, true);
         }
       }
+      if (spec.projectPath && j.extraKnownMarketplaces && Object.prototype.hasOwnProperty.call(j.extraKnownMarketplaces, 'himmel')) add('claude-plugins-pluginSet', 'marketplace', 'himmel', f.where, true);
       if (!spec.userFile) continue;
       const env = j.env && typeof j.env === 'object' ? j.env : {};
       if (stationItem) {
