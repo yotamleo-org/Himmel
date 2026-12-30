@@ -398,11 +398,25 @@ go_branch_records() {
     }' 2>/dev/null || return 2
 }
 
+_go_branch_candidates() {
+    local f text want sealed LC_ALL=C
+    want=$'\n'"branch: $2"$'\n'
+    sealed=$'\n''mac: [0-9a-f]{64}'$'\n''$'
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        text=""
+        if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
+        text=${text//$'\r'/}
+        if [[ ! ${text: -71} =~ $sealed || $'\n'$text == *"$want"* ]]; then printf '%s\n' "$f"; fi
+    done <<< "$1"
+}
+
 go_import_branch_nogos() (
     local files f snap hdr line q name dest target digest import_tmp="" mac
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
+    files=$(_go_branch_candidates "$files" "$3") || exit 2
     trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
     while IFS= read -r f; do
         [ -n "$f" ] || continue
