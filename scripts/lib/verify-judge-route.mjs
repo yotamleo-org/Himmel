@@ -395,6 +395,9 @@ function effectiveModels(session, projectDirs) {
 }
 
 function verifyNative(table, registry, rank, required, asks, route, writer, opts = {}) {
+  if (!(opts['trust-change'] === 'true' ? DEEP_EFFORTS : STANDARD_EFFORTS).has(opts.effort)) {
+    throw new RouteRefusal(`review effort ${opts.effort || 'absent'} is below the effort ${table.classes[required]} judge routes require`);
+  }
   if (opts.provider && opts.provider.toLowerCase() !== 'claude') {
     throw new RouteRefusal(`native judge route refuses non-Claude provider ${opts.provider}`);
   }

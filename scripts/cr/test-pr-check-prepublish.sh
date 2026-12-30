@@ -2658,6 +2658,8 @@ BOAT
     wb_new && printf '%s\trun\t1\n' "$near" > scripts/ci/final-check-scans.txt && echo true >> "$near" && commit scan && : > "$LOG" &&
         wb_anchored check --tests github && wb_certified && mr_sent 1 && grep -Fxq "ran boat $near" "$wcert" && mr_verify && [ "$rc" = 0 ]
     wb_row "WS6 a listed scan the change also selects: certified, and verify accepts it"
+    sed 's/^ran boat /ran instabox /' "$wcert" > "$wb/edited" && cp "$wb/edited" "$wcert" && grep -Fxq "ran instabox $near" "$wcert" && mr_verify && [ "$rc" = 0 ]
+    wb_row "WS8 a suite a key machine ran under --tests github: verify accepts the certificate"
     ws_new && { MR_RED=$scan wb_anchored check --tests github; [ "$rc" = 1 ]; } && mr_sent 1 && [ ! -e "$wcert" ] && [[ "$out" == *"whole-tree scan without a pass: $scan"* ]]
     wb_row "WS2 a red scan refuses the certificate and is named"
     ws_new && MR_LEFT=off wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
