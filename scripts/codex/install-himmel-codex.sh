@@ -135,7 +135,8 @@ plugin_repo_version() {
 
 copy_matches() {
   local out
-  out="$(plugin_cache_drift "$(plugin_repo_dir "$1")" "$CODEX_CACHE/$1/$2")" && [ -z "$out" ]
+  out="$(plugin_cache_drift "$(plugin_repo_dir "$1")" "$CODEX_CACHE/$1/$2")" &&
+    [ -z "$(printf '%s' "$out" | sed '/^X \.codex-plugin\/migrated-command-skills\//d')" ]
 }
 
 equal_copy_differs() {
