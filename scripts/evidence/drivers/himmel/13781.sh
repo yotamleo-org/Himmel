@@ -39,7 +39,7 @@ chmod +x "$w/bin/ast" "$w/bin/alert" || exit 2
 # shellcheck disable=SC2016
 tick() {
     env PMR_AST="$w/bin/ast" PMR_PRIMARY="$w/primary" PMR_STATE="$w/state" PMR_NOW="$1" PMR_LOAD=999 \
-        PMR_ALERT="$w/bin/alert" PMR_REINDEX_LOCK="$w/reindex.lock" HIMMEL_FLOW_RUNS_LEDGER="$w/flow.jsonl" \
+        PMR_ALERT="$w/bin/alert" PMR_REINDEX_LOCK="$w/reindex.lock" HIMMEL_FLOW_RUNS_LEDGER="$w/flow.jsonl" PMR_CRONTAB=true \
         bash -c 'PMR_ARMED_PID=$$; export PMR_ARMED_PID; bash "$@"; rc=$?; exit "$rc"' runner \
         "$repo/scripts/luna/post-merge-refresh.sh" --halves graph > "$w/tick.out" 2>&1 || { tail -n 3 "$w/tick.out"; fail "the tick did not end cleanly"; }
 }

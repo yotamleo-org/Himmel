@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { reportsAround, countedReport } from "./reports-around";
 // @ts-ignore plain browser ES module, no types
 import { renderFleetCap, renderReviewGate, reviewGateDraft } from "../public/render.js";
 
@@ -249,4 +250,10 @@ test("the fleet cap card names a legacy .env source, and shows the loading and e
   expect(html).toContain("set in the legacy <code>/x/.env</code>");
   expect(renderFleetCap(null)).toContain("loading");
   expect(renderFleetCap({ data: null, error: "boom" })).toContain("boom");
+});
+
+test("14316: saving a review gate invalidates the cached health report, a refused one starts none", async () => {
+  const port = boot(countedReport(dir)), save = (body: unknown) => reportsAround(url(port, ""), TOKEN, () => post(port, "/api/review-gate", body));
+  expect(await save({ reviewers: "none" })).toEqual({ status: 400, reports: [1, 1] });
+  expect(await save({ reviewers: [row("codex", { model: "gpt-6.2-test" })] })).toEqual({ status: 200, reports: [1, 2] });
 });

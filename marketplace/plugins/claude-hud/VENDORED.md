@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   48b4f408b3ee5d55977720ec1afca889efea6a40632258c0a99a54b6a30054a9  # sha256 over VENDORED.manifest
+vendored_tree_hash:   126da52de77bb6a3931ad5ccde05ad25c5140ba0b9a02c39dc0c664d33238596  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -64,6 +64,13 @@ protected: editing it without bumping the pin trips the guard.
 
 ## Fork delta
 
+- **Coverage tool removed:** the `c8` dev dependency is
+  dropped and `test:coverage` uses Node's own `--experimental-test-coverage`.
+  `c8` pulled in `glob` and `minimatch` versions with open advisories
+  (GHSA-qxr8-q827-836c, GHSA-c859-jr93-m5j4); the fixed releases would have
+  added a new package to the tree. No shipped file changes. Drop this entry when
+  a re-vendor brings an upstream tree without those versions.
+
 - **Per-worktree `git status` cache:** `getGitStatus` in `src/git.ts` (built
   to `dist/git.js`) keeps the whole parsed status (branch, ahead/behind, file counts, line
   diffs) in `${XDG_CACHE_HOME:-~/.cache}/himmel/claude-hud-git-<hash of worktree path>.json`,
@@ -72,7 +79,8 @@ protected: editing it without bumping the pin trips the guard.
   A hit starts no git program; any unreadable or corrupt file runs git as before. It is
   skipped when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or
   `GIT_CEILING_DIRECTORIES` is set. Tests:
-  `tests/git-cache.test.js`.
+  `tests/git-cache.test.js`. Its test repositories set `maintenance.auto=false`, so git
+  starts no background maintenance that could outlive a test's clean-up.
 
 - **Display config:** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the

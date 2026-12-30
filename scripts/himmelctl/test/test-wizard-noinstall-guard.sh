@@ -27,6 +27,7 @@ cat > "$allow_full" <<'NAMES'
 check-user-slug.sh
 preflight-adopter.sh
 claude-version.sh
+user-scope-install.sh
 setup.sh
 adopt.sh
 wire-luna-vault.sh

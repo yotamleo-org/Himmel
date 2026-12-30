@@ -18,6 +18,8 @@ repo="$work/repo"
 mkdir -p "$HOME" "$work/bin" "$repo/scripts/evidence" "$repo/scripts/vm/boat" "$repo/scripts/vm/google" || setup "no folders"
 src="$ROOT/scripts/evidence"
 cp "$src/record-on-boat.sh" "$src/compose.mjs" "$repo/scripts/evidence/" || setup "no recorder"
+mkdir -p "$repo/scripts/vm/ci-runner" || setup "no folders"
+(cd "$ROOT" && cp scripts/vm/ci-runner/check25-tools.sh "$repo/scripts/vm/ci-runner/") || setup "no tool pins"
 cat > "$repo/scripts/vm/boat/boat-pool.sh" <<'SH' || setup "no stand-in pool"
 echo "$*" >> "$WORK/pool"
 exit 1

@@ -138,6 +138,7 @@ mkdir -p "$TMP/shim"
 cat > "$TMP/shim/npm" <<EOF
 #!/bin/sh
 if [ "\$1" = view ] && [ "\$2" = "@openai/codex" ]; then echo "\${STUB_CODEX_LATEST:-0.163.0}"; exit 0; fi
+if [ "\$1" = view ] && [ "\$2" = "@anthropic-ai/claude-code" ]; then echo "\${STUB_CLAUDE_LATEST:-0.0.1}"; exit 0; fi
 [ -n "$REAL_NPM" ] && exec "$REAL_NPM" "\$@"
 exit 127
 EOF
@@ -302,6 +303,39 @@ assert_contains "plugins: older user install behind a current project pin -> beh
 out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}') || true
 assert_contains "plugins: no user install -> falls back to the first entry" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
 
+dir_row() {
+    mkdir -p "$TMP/mp/.claude-plugin" "$TMP/mp/plugins/alpha/.claude-plugin"
+    printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+    printf '{"name":"alpha","version":"%s"}\n' "$1" > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+    jq -n --arg dir "$TMP/mp" '{himmel:{source:{source:"directory",path:$dir}}}' > "$TMP/known_marketplaces.json"
+    pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}'
+}
+out=$(dir_row "2.0.0") || true
+assert_contains "plugins: folder-loaded plugin, stale install record, current folder -> current" "^ *plugins  *current  *1/1 installed" "$out"
+out=$(dir_row "1.5.0") || true
+assert_contains "plugins: folder-loaded plugin, older folder -> behind" "^ *plugins  *behind .*alpha(1\\.5\\.0->2\\.0\\.0)" "$out"
+printf '{"name":"alpha"}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+rc=0
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || rc=$?
+assert_eq "plugins: folder without a version -> rc 3" "3" "$rc"
+assert_contains "plugins: stale record cannot stand in for a missing folder version" "^ *plugins  *unknown .*alpha" "$out"
+printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha","version":"2.0.0"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}') || true
+assert_contains "plugins: folder-loaded plugin, version only in the folder's marketplace entry -> current" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{"name":"alpha","version":2}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+printf '{"plugins":[{"name":"alpha","source":"./plugins/alpha","version":2}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: non-string folder versions -> unknown" "^ *plugins  *unknown .*alpha" "$out"
+printf '{"plugins":[{"name":"alpha","source":{"source":"github","repo":"example/alpha"}}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: external source in a directory uses installed version" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{ not json\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+rc=0
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || rc=$?
+assert_eq "plugins: unreadable directory marketplace -> rc 3" "3" "$rc"
+assert_contains "plugins: unreadable directory marketplace -> unknown" "^ *plugins  *unknown .*alpha" "$out"
+rm -rf "$TMP/mp" "$TMP/known_marketplaces.json"
+
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"
 rc=0
 out=$(HIMMEL_MARKETPLACE_JSON="$TMP/market.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed-noiv.json" \
@@ -391,6 +425,16 @@ rc=0; out=$(CODEX_BIN="$TMP/no-such-codex" LUNA_VAULT_PATH="$TMP/vault" run_upda
 assert_eq "codex absent: rc 0" "0" "$rc"
 assert_contains "codex absent: row reports not on PATH" "^ *codex  *n/a .*not on PATH" "$out"
 assert_not_contains "codex absent: nothing behind" "  behind " "$out"
+
+echo "Test 9: the claude row follows the reported latest version"
+printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' > "$TMP/shim/claude-999"
+chmod +x "$TMP/shim/claude-999"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.1 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude stale: rc 1" "1" "$rc"
+assert_contains "claude stale: row behind installed vs latest" "^ *claude  *behind  *999\\.0\\.0  *999\\.0\\.1" "$out"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.0 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude current: rc 0" "0" "$rc"
+assert_contains "claude current: row current" "^ *claude  *current  *999\\.0\\.0" "$out"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

@@ -222,22 +222,22 @@
 #       for a trust-path PR, the anchor behind origin and unable to
 #       fast-forward to it (an anchor that can is pulled and the gate re-runs). Checked after the
 #       chief-GO gate, before any mutation, on --dry-run too.
-#   22  main-red gate: the newest COMPLETED, non-cancelled run
-#       of the CI workflow on the default branch cannot be established: its run list
-#       cannot be read, or its full
-#       --limit 50 window holds no completed non-cancelled run (a shorter list
-#       with none is audited `main-red=no-completed-run` and proceeds), or a run
-#       being re-run has an unreadable previous attempt. A RED main no longer
-#       exits 22: the PR's own checks are green by now (exit 14
-#       otherwise), so it merges and the newest completed run, if red, is
-#       audited `MAIN-RED main-red-advisory ... via=advisory run=<id>
-#       suites=<failed suites>` with one `MAIN-RED advisory:` line on stderr.
-#       A PR that declares the fix (`Fixes-main-red: run=<id>`/`suite=<name>`
-#       verified against the run, or a chief fix-GO from go.sh --fix-main-red)
-#       or whose red is cap-only is audited `via=<declaration>`/`via=cap-only`
-#       instead; those labels no longer gate anything. An advisory or declared-fix
-#       merge (not a cap-only pass) queues one `ci.yml` re-check (MAIN-RECHECK). After the trust-path
-#       gate, before any mutation, on --dry-run too.
+#   (22 is retired, decision 2531.) main-red gate: the newest COMPLETED, non-cancelled run
+#       of the CI workflow on the default branch never refuses a merge. A RED
+#       main: the PR's own checks are green by now (exit 14 otherwise), so it
+#       merges and the run is audited `MAIN-RED main-red-advisory ...
+#       via=advisory run=<id> suites=<failed suites>` with one `MAIN-RED
+#       advisory:` line on stderr. A PR that declares the fix
+#       (`Fixes-main-red: run=<id>`/`suite=<name>` verified against the run, or a
+#       chief fix-GO from go.sh --fix-main-red) or whose red is cap-only is
+#       audited `via=<declaration>`/`via=cap-only` instead; those labels gate
+#       nothing. An advisory or declared-fix merge (not a cap-only pass) queues
+#       one `ci.yml` re-check (MAIN-RECHECK). A state that cannot be established
+#       (run list unreadable, a full --limit 50 window with no completed
+#       non-cancelled run, an unreadable previous attempt of a re-run) prints the
+#       same advice line and is audited `main-red=unknown`; a shorter list with no
+#       completed run is audited `main-red=no-completed-run`. Read after the
+#       trust-path gate, on --dry-run too.
 #   23  plugin-bump recheck: the PR changes a file under
 #       marketplace/plugins/ and `check-plugin-drift.sh --bump-required`, run
 #       from the freshly fetched base tip's own copy against the certified PR
@@ -1148,7 +1148,24 @@ CR_STATE=${CR_STATE:-unknown}
 
 CI_DEADLINE_ROUNDS=3
 ci_round=0
-while :; do
+ci_rc=7
+if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
+    ci_rc=0
+    look_start=$SECONDS
+    look_settle=${CHECK_CI_SETTLE:-5}
+    case "$look_settle" in
+        *[!0-9]*) ;;
+        *) look_settle=$((10#$look_settle + 10)); [ "$look_settle" -ge 15 ] || look_settle=15 ;;
+    esac
+    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
+        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle "$look_settle" || ci_rc=$?
+    echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
+    case "$ci_rc" in
+        6|64) ci_rc=7 ;;
+        2) [ "$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')" != "OPEN $sha" ] || ci_rc=7 ;;
+    esac
+fi
+while [ "$ci_rc" -eq 7 ]; do
     ci_round=$((ci_round + 1))
     ci_rc=0
     if [ -n "$selector" ]; then
@@ -1346,6 +1363,19 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     go_trust="$go_reason"
+    if [ -n "$go_trust" ]; then
+        carry_repo=""
+        [ -z "$pr_repo_root" ] || _go_in_harness "$pr_repo_root" "$himmel_repo" || carry_repo="$nwo"
+        carry_base=""
+        if [ -e "$go_root/$nogo_scope/verdicts/$go_trust/delta-noop-$sha.md" ]; then
+            carry_base=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json baseRefOid --jq '.baseRefOid' 2>/dev/null) || carry_base=""  # swallow-ok: an unread base is refused by go_carry_gate
+        fi
+        if ! carry_why=$(go_carry_gate "$go_root" "$nogo_scope" "$go_trust" "$pr_num" "$sha" "$nogo_git" "$himmel_repo" "$carry_repo" "$carry_base"); then
+            echo "merge-on-green: PR #$pr_num at $sha: the GO rests on a carry record that does not hold: $carry_why — ask your chief for a judge at this head and a fresh GO." >&2
+            audit "REFUSED reason=policy-refused phase=chief-go-carry repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+            exit 17
+        fi
+    fi
     if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
         echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
@@ -1419,10 +1449,10 @@ case "$trust_out" in
     *) trust_refuse check "trust_path_check gave an unrecognised answer" ;;
 esac
 
-main_red_refuse() {
-    echo "merge-on-green: main-red gate: $1 — not merging." >&2
-    audit "REFUSED reason=main-red repo=$nwo pr=#$pr_num sha=$sha $2"
-    exit 22
+main_red_unknown() {
+    mr_unknown=1
+    echo "MAIN-RED advisory: $1 — PR #$pr_num's own CI is green, so this does not block it." >&2
+    audit "MAIN-RED main-red=unknown repo=$nwo pr=#$pr_num sha=$sha $2"
 }
 main_red_classify() {
     mr_cls="" mr_list=""
@@ -1505,11 +1535,11 @@ main_red_classify() {
     if [ -n "$mr_over" ]; then mr_cls=cap-overlap mr_list=$mr_over; return 0; fi
     mr_ok=cap-only
 }
-mr_rc=0
+mr_rc=0 mr_unknown=0
 mr_rows=$("$GH_READ_BIN" run list --repo "$nwo" --branch "$default_branch" --workflow CI --limit 50 \
     --json databaseId,conclusion,status,event,headSha,createdAt,attempt \
     --jq '.[] | "\(.databaseId)|\(.status)|\(.conclusion)|\(.event)|\(.headSha)|\(.attempt // 1)"' 2>/dev/null) || mr_rc=$?
-[ "$mr_rc" -eq 0 ] || main_red_refuse "cannot read $nwo's $default_branch CI runs (gh run list exit $mr_rc), so main's state is unverified" "phase=run-list rc=$mr_rc"
+[ "$mr_rc" -eq 0 ] || { mr_rows=""; main_red_unknown "cannot read $nwo's $default_branch CI runs (gh run list exit $mr_rc), so main's state is unverified" "phase=run-list rc=$mr_rc"; }
 mr_run="" mr_conc="" mr_head="" mr_base="" mr_att="" mr_seen=0 mr_limit=50 mr_fix=0
 while IFS='|' read -r mr_id mr_status mr_c mr_ev mr_sha mr_attn; do
     [ -n "$mr_id" ] || continue
@@ -1521,17 +1551,17 @@ while IFS='|' read -r mr_id mr_status mr_c mr_ev mr_sha mr_attn; do
         case "$mr_attn" in "" | *[!0-9]* | 0 | 1) continue ;; esac
         mr_prev=$((mr_attn - 1)) mr_prc=0
         mr_c=$("$GH_READ_BIN" run view "$mr_id" --repo "$nwo" --attempt "$mr_prev" --json conclusion --jq .conclusion) || mr_prc=$?
-        [ "$mr_prc" -eq 0 ] || main_red_refuse "main-pending: CI run $mr_id is being re-run and its previous attempt $mr_prev cannot be read (gh run view exit $mr_prc), so main's state is unverified" "run=$mr_id attempt=$mr_prev phase=attempt rc=$mr_prc"
+        [ "$mr_prc" -eq 0 ] || { main_red_unknown "main-pending: CI run $mr_id is being re-run and its previous attempt $mr_prev cannot be read (gh run view exit $mr_prc), so main's state is unverified" "run=$mr_id attempt=$mr_prev phase=attempt rc=$mr_prc"; break; }
     fi
     case "$mr_c" in cancelled | skipped | null | "") continue ;; esac
     if [ -n "$mr_run" ]; then mr_base=$mr_sha; break; fi
     mr_run=$mr_id mr_conc=$mr_c mr_head=$mr_sha mr_att=$mr_prev
 done <<< "$mr_rows"
-if [ -z "$mr_run" ] && [ "$mr_seen" -ge "$mr_limit" ]; then
-    main_red_refuse "the last $mr_seen $default_branch CI runs hold no completed non-cancelled run, so main's state is unverified" "phase=run-list seen=$mr_seen"
+if [ -z "$mr_run" ] && [ "$mr_unknown" -eq 0 ] && [ "$mr_seen" -ge "$mr_limit" ]; then
+    main_red_unknown "the last $mr_seen $default_branch CI runs hold no completed non-cancelled run, so main's state is unverified" "phase=run-list seen=$mr_seen"
 fi
 if [ -z "$mr_run" ]; then
-    audit "MAIN-RED main-red=no-completed-run repo=$nwo pr=#$pr_num sha=$sha branch=$default_branch"
+    [ "$mr_unknown" -eq 1 ] || audit "MAIN-RED main-red=no-completed-run repo=$nwo pr=#$pr_num sha=$sha branch=$default_branch"
 elif [ "$mr_conc" != success ]; then
     mr_range="${mr_base:0:12}..${mr_head:0:12}"
     [ -n "$mr_base" ] || mr_range="(previous run outside the listed window)..${mr_head:0:12}"
@@ -2653,6 +2683,28 @@ record_conflicts() {
     return 0
 }
 
+name_free_waits() {
+    local reader="$himmel_repo/scripts/state/merge-waits.mjs" root="" ledger
+    local args=(--pr "$pr_num" --title "$fresh_title" --contract "${_MERGE_CONTRACT:-no}" --at "$merge_asked_at")
+    [ -f "$reader" ] || return 0
+    # shellcheck source=scripts/lib/handover-path.sh
+    if . "$himmel_repo/scripts/lib/handover-path.sh" && declare -F go_resolve_root >/dev/null 2>&1; then
+        root=$(go_resolve_root "$himmel_repo") || root=""
+    fi
+    if [ -z "$root" ]; then
+        echo "merge-on-green: WARN no handover root, so the owed rows waiting for this merge were not named" >&2
+    else
+        for ledger in "$root"/*/*/owed.jsonl; do
+            [ -f "$ledger" ] || continue
+            node "$reader" "${args[@]}" --bucket "${ledger%/owed.jsonl}" \
+                || echo "merge-on-green: WARN the waiting rows of $ledger could not be printed" >&2
+        done
+    fi
+    node "$reader" "${args[@]}" --repo "$nwo" --origin "$HIMMEL_PUBLIC_ORIGIN_NWO" \
+        || echo "merge-on-green: WARN the imported waits were not all read" >&2
+    return 0
+}
+
 STATION_RESULT="not-attempted"
 trigger_station_post_merge() {
     local pr="$1" slog="" script="$himmel_repo/scripts/handover/chief-kit/station-sync.sh" station=()
@@ -2960,12 +3012,44 @@ _merge_pre_row() {
     key=$(ticket_key_from_title "$title") || return 0
     [ -n "$key" ] || return 0
     _merge_contract
-    status_event event=merge key="$key" pr="$2" head="$3" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-jira ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
+    status_event event=merge key="$key" pr="$2" head="$3" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-jira \
+        "${@:4}" ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
+}
+
+_done_check() {
+    local script="$himmel_repo/scripts/handover/done-check.sh" log="${HOME:-}/.himmel/state/done-check.out" check=()
+    [ "$nwo" = "$HIMMEL_PUBLIC_ORIGIN_NWO" ] || return 0
+    if [ -n "${MOG_DONE_CHECK:-}" ]; then
+        check=("$MOG_DONE_CHECK")
+    elif [ -f "$script" ]; then
+        check=(bash "$script")
+    else
+        echo "merge-on-green: check not done: the done check of $1 PR #$2 could not be started" >&2
+        return 0
+    fi
+    mkdir -p "${log%/*}" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    if command -v setsid >/dev/null 2>&1; then
+        local scope=()
+        if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
+            scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
+        fi
+        setsid ${scope[@]+"${scope[@]}"} "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    else
+        "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    fi
+    return 0
 }
 
 jira_auto_transition_on_merge() {
-    local result stage="" first
-    _merge_pre_row "$@"
+    local result stage="" first repo remaining_text
+    repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    local post_fields=("repo=$repo")
+    if [ -n "$MERGE_ROW_REMAINDER" ]; then
+        remaining_text=$(printf '%s' "${partial_ans##*$'\t'}" | python3 -I -c \
+            'import sys; sys.stdout.buffer.write(" ".join(sys.stdin.buffer.read().decode("utf-8", "replace").split())[:500].encode("utf-8"))') || remaining_text=""
+        [ -z "$remaining_text" ] || post_fields+=("remaining_text=$remaining_text")
+    fi
+    _merge_pre_row "$@" "${post_fields[@]}"
     _MERGE_KEY=""
     BUCKET_RESULT="not-asked"
     if _truthy "${JIRA_TRANSITION_OPT_IN:-}"; then _MERGE_CONTRACT=yes; else _MERGE_CONTRACT=no; fi
@@ -2987,10 +3071,11 @@ jira_auto_transition_on_merge() {
     esac
     if declare -F status_event >/dev/null; then
         status_event event=merge key="$_MERGE_KEY" pr="$2" head="$3" contract="$_MERGE_CONTRACT" \
-            result="$result" ${stage:+stage="$stage"} \
+            result="$result" ${stage:+stage="$stage"} "${post_fields[@]}" \
             ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
     fi
     exec 8>&-
+    [ "$result" != moved ] || _done_check "$_MERGE_KEY" "$2"
     if [ "${MERGE_ROW_CONTRACT:-}" = no ] && [ -n "${partial_key:-}" ] && [ -n "${partial_body:-}" ]; then
         _merge_owe_spool "$partial_key" "$2" "$1"
     fi
@@ -3179,6 +3264,7 @@ _restart_retry() {
     if [ "$IC_ENTERED" -eq 1 ] && _restart_deadline_reached; then _restart_end_deadline; fi
     merge_attempt_tag=" attempt=2"
     merge_rc=0
+    merge_asked_at=$(date '+%Y-%m-%d %H:%M')
     _ic_cmd_begin
     merge_out=$(_merge_call) || merge_rc=$?
     _ic_cmd_end "$merge_rc" "$merge_out"
@@ -3239,6 +3325,7 @@ merge_rc=0
 merge_out=""
 merge_attempt_tag=""
 RESTART_SKIP_REFUSAL=0
+merge_asked_at=$(date '+%Y-%m-%d %H:%M')
 _ic_final_step 0
 _ic_cmd_begin
 merge_out=$(_merge_call) || merge_rc=$?
@@ -3290,6 +3377,7 @@ if [ "$merge_rc" -ne 0 ]; then
         trigger_station_post_merge "$pr_num"
         audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 gh-exit=$merge_rc prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash); MERGED at the certified sha/base although gh exited $merge_rc: ${merge_out:-<no output>}"
+        name_free_waits
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
         _merge_owe_exit
@@ -3343,6 +3431,7 @@ if [ "$merge_rc" -eq 0 ]; then
         trigger_station_post_merge "$pr_num"
         audit "MERGED repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 prune=$PRUNE_RESULT branch=$PRUNE_BRANCH marker=$MARKER_RESULT after-report=$AFTER_REPORT_RESULT cr=$CR_STATE jira-transition=$JIRA_AUTO_TRANSITION_RESULT cr-threads=$CR_THREADS_RESULT bug-origin=$BUG_ORIGIN_RESULT conflicts=$CONFLICTS_RESULT bucket=$BUCKET_RESULT owe=$OWE_RESULT station=$STATION_RESULT$SOLO_TAG"
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash). ${merge_out:-}"
+        name_free_waits
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
         _merge_owe_exit
