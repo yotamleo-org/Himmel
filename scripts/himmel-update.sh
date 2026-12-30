@@ -4714,6 +4714,30 @@ _rs_busy() {
     return 1
 }
 
+_rs_hold_write_lock() {
+    local lock mine seen own pid="" pgid="" rc=1
+    lock="$(_rs_state_dir)/config-ui/write.lock"
+    mine="$lock.$$.tmp"
+    mkdir -p "${lock%/*}" || return 1
+    own=$(ps -o pgid= -p "$$" 2>/dev/null | tr -cd '0-9')
+    [ "$own" = "$$" ] || [ "$own" = "${HIMMEL_RS_OWN_GROUP:-}" ] || own=""
+    printf '%s rebuild-stale-%s %s\n' "$$" "$$" "$own" > "$mine" || return 1
+    if ln "$mine" "$lock" 2>/dev/null; then
+        rc=0
+    elif seen=$(cat "$lock" 2>/dev/null); then
+        read -r pid _ pgid <<< "$seen" || true
+        if ! _rs_pid_alive "$pid" && ! _rs_group_alive "$pgid" && ln "$mine" "$lock.break" 2>/dev/null; then
+            if [ "$(cat "$lock" 2>/dev/null)" = "$seen" ]; then
+                rm -f "$lock"
+                ! ln "$mine" "$lock" 2>/dev/null || rc=0
+            fi
+            rm -f "$lock.break"
+        fi
+    fi
+    rm -f "$mine"
+    return "$rc"
+}
+
 _rs_row() { printf '    %-14s %-10s %s\n' "$1" "$2" "$3"; }
 
 _rs_step() {
@@ -4755,10 +4779,15 @@ rebuild_stale() {
         echo "    deferred: $RS_BUSY — nothing was rebuilt or restarted; the next run retries."
         return 0
     fi
+    if ! _rs_hold_write_lock; then
+        echo "    deferred: a Config UI action is running — nothing was rebuilt or restarted; the next run retries."
+        return 0
+    fi
     _rs_step config_ui update_config_ui
     _rs_step jira_cli update_jira_cli
     _rs_step bypass_daemon update_bypass_daemon # t13b-ok: calls the existing update_bypass_daemon step, which restarts the unit through the service manager only when its script changed
     _rs_step marketplace update_marketplace
+    rm -f "$(_rs_state_dir)/config-ui/write.lock"
     return "$RS_RC"
 }
 
