@@ -135,14 +135,17 @@ check_not "RED: a --no-build tarball does NOT contain scripts/jira/dist/index.js
   grep -Fxq 'himmel-1.2.3/scripts/jira/dist/index.js' "$tmp/list-nobuild.txt"
 
 echo "SECRET=1" > "$fx/leak.env"
-echo "tampered" > "$fx/VERSION"
-bash "$BUILD" --version 1.2.4 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
-  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
-check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4/VERSION' "$tmp/list-dirty.txt"
+echo "tampered" > "$fx/scripts/lib/hello.sh"
+bash "$BUILD" --version 1.2.4-pre.2 --src "$fx" --out "$tmp/out-dirty" >/dev/null 2>&1 \
+  && tar -tzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" > "$tmp/list-dirty.txt" 2>/dev/null
+check "the dirty-tree build succeeded and lists the tracked tree" grep -Fxq 'himmel-1.2.4-pre.2/VERSION' "$tmp/list-dirty.txt"
 check_not "untracked file is NOT packaged" grep -Fq 'leak.env' "$tmp/list-dirty.txt"
-[ "$(tar -xzOf "$tmp/out-dirty/himmel-1.2.4-linux.tar.gz" himmel-1.2.4/VERSION)" = "1.2.3" ] \
-  && ok "packages the COMMITTED VERSION, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
-git -C "$fx" checkout -q -- VERSION; rm -f "$fx/leak.env"
+tar -xzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" -C "$tmp/out-dirty"
+grep -Fxq 'echo hello' "$tmp/out-dirty/himmel-1.2.4-pre.2/scripts/lib/hello.sh" \
+  && ok "packages the COMMITTED file, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
+got="$( . "$ROOT/scripts/lib/release-check.sh" && release_installed_version "$tmp/out-dirty/himmel-1.2.4-pre.2" )"
+[ "$got" = "1.2.4-pre.2" ] && ok "the update notice reads the built version from the archive, not the one in git" || bad "the archive's VERSION is not the built version" "got: $got"
+git -C "$fx" checkout -q -- scripts/lib/hello.sh; rm -f "$fx/leak.env"
 
 check_not "path-traversal version is rejected"  bash "$BUILD" --version ../evil --src "$fx" --out "$tmp/o1"
 check_not "empty invocation (no --version) is rejected" bash "$BUILD" --src "$fx" --out "$tmp/o2"
