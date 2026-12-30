@@ -1,9 +1,10 @@
 // Journey J3: the Configure page (it replaced Settings and Setup) with its four group tiles, and the Board follows the tracker source.
+import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test, expect, type Page, type Locator } from "@playwright/test";
-import { boot, type Harness, type TrackerKind } from "./fixtures";
+import { boot, buildFeed, stopChild, type Harness, type TrackerKind } from "./fixtures";
 import { openArea } from "./nav-helper";
 import { randomBytes, scryptSync } from "node:crypto";
 import { stubKeyring } from "../keyring-stub";
@@ -17,7 +18,7 @@ function sessionStub(dir: string) {
     const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ user: "operator", password }) });
     return (r.headers.get("set-cookie") ?? "").split(";")[0];
   };
-  return { env: keyring.env, cookie };
+  return { env: keyring.env, cookie, password };
 }
 
 let h: Harness;
@@ -376,4 +377,49 @@ test("J3. saving the VM mode keeps both rented services, and a wrong vm.places e
   await expect(vm).toContainText("vm.places[1].kind: must be one of", SETUP_WAIT);
   await expect(vm.locator('[data-act="vm-save"]')).toHaveCount(0);
   expect(stored()).toEqual({ mode: "local", places: wrong });
+});
+
+const SERVER = resolve(__dirname, "../../server.ts");
+let child: ChildProcess | undefined;
+let childDir = "";
+test.afterEach(async () => { if (child) await stopChild(child, childDir); child = undefined; });
+
+/** `server.ts --service`, the way the installed unit runs it; answers with its origin. */
+async function serve(env: NodeJS.ProcessEnv, port: string): Promise<string> {
+  const c = spawn("bun", [SERVER, "--service", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  child = c;
+  let out = "", err = "";
+  c.stderr!.on("data", (d) => (err += d));
+  c.stdout!.on("data", (d) => (out += d));
+  await expect.poll(() => (c.exitCode === null ? out : `exited ${c.exitCode}: ${err}`), { timeout: 15_000 }).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+  return /http:\/\/127\.0\.0\.1:\d+/.exec(out)![0];
+}
+
+test("a sign-in still holds after the server restarts", async ({ page }) => {
+  const dir = (childDir = mkdtempSync(join(tmpdir(), "cfgui-signin-")));
+  const home = join(dir, "home"), feed = join(dir, "feed.json"), state = join(dir, "state");
+  mkdirSync(home);
+  mkdirSync(state);
+  writeFileSync(feed, JSON.stringify(buildFeed()));
+  const login = sessionStub(dir);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, ...login.env, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"),
+    E2E_FEED: feed, STUB_ARGV: join(dir, "argv.log"), STUB_STATE: state, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1",
+  };
+  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+
+  const base = await serve(env, "0");
+  await page.goto(`${base}/login`);
+  await page.locator('input[name="user"]').fill("operator");
+  await page.locator('input[name="password"]').fill(login.password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  const loggedIn = page.locator('#login-state [data-act="logout"]');
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
+
+  const first = child!, gone = new Promise((r) => first.once("exit", r));
+  first.kill("SIGTERM");
+  await gone;
+  await serve(env, new URL(base).port);
+  await page.reload();
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
 });
