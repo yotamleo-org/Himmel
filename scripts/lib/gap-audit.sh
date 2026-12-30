@@ -142,7 +142,7 @@ gap_audit_offer() {
         if [ -n "$GAP_AUDIT_SKIPPED" ]; then
             echo "    no gap found in the checks that ran; not checked: $GAP_AUDIT_SKIPPED."
         else
-            echo "    all clear: qmd, graphify, in-work tickets and the ceilings ledger show no gap."
+            echo "    all clear: qmd, in-work tickets and the ceilings ledger show no gap."
         fi
         return 0
     fi

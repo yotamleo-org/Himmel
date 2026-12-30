@@ -32,7 +32,6 @@ cat > "$TMP/doctor-green.sh" <<EOF
 cat "$TMP/doctor-green.json"
 EOF
 printf 'Pending:  0 need embedding\n  luna (qmd://luna/)\n    Files:    9 (updated 5m ago)\n' > "$TMP/qmd-green.txt"
-
 printf '%s %s\n' "2025-10-09T11:00:00Z" "$((NOW - 3600))" > "$TMP/stamp-fresh"
 LEDGER="$TMP/no-ledger.tsv"
 mkdir -p "$TMP/home" "$TMP/no-env"
@@ -53,11 +52,11 @@ lacks "green: no audit offer" "$out" "Run the full audit"
 printf '%s\n' \
   '{"sev":"WARN","id":"C50-qmd-fork-stamp","msg":"qmd fork stale build","remedy":"re-run himmel-update"}' \
   '{"sev":"OK","id":"C56-qmd-orphans","msg":"none","remedy":""}' \
-  '{"sev":"WARN","id":"C33-alert-delivery","msg":"a cadence alert was not delivered","remedy":"bash scripts/telegram/send.sh"}' > "$TMP/doctor-red.json"
+  '{"sev":"WARN","id":"C33-alert-delivery","msg":"an alert was not delivered","remedy":"x"}' > "$TMP/doctor-red.json"
 sed "s#doctor-green.json#doctor-red.json#" "$TMP/doctor-green.sh" > "$TMP/doctor-red.sh"
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-red.sh")"
 has "doctor WARN qmd row surfaced" "$out" "C50-qmd-fork-stamp"
-has "doctor WARN alert row surfaced" "$out" "C33-alert-delivery"
+has "doctor WARN undelivered alert surfaced" "$out" "C33-alert-delivery"
 has "doctor remedy printed" "$out" "re-run himmel-update"
 lacks "doctor OK row not listed" "$out" "C56-qmd-orphans"
 has "offer printed" "$out" "Run the full audit"
@@ -185,11 +184,14 @@ rm -rf "$TMP/repo/scripts" "$TMP/repo/b.sh" "$TMP/repo/c.sh"
 git -C "$TMP/repo" rm -q --cached b.sh c.sh
 
 mkdir -p "$TMP/sp ace/scripts"
-printf '#!/usr/bin/env bash\nprintf '"'"'{"sev":"WARN","id":"C40-spaced","msg":"ran from spaced path","remedy":"x"}\\n'"'"'\n' > "$TMP/sp ace/scripts/himmel-doctor.sh"
+cat > "$TMP/sp ace/scripts/himmel-doctor.sh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *C33*) printf '{"sev":"WARN","id":"C33-alert-delivery","msg":"ran from spaced path","remedy":"x"}\n' ;; esac
+EOF
 out="$(env GAP_AUDIT_ROOT="$TMP/sp ace" GAP_AUDIT_NOW="$NOW" GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
     GAP_AUDIT_MIRROR="$TMP/mirror" GAP_AUDIT_RESUME_CMD="" \
     bash -c ". \"$LIB\"; gap_audit_offer" 2>&1)"
-has "default doctor runs from a path with spaces" "$out" "C40-spaced"
+has "the default doctor runs from a path with spaces and is asked for undelivered alerts" "$out" "C33-alert-delivery"
 
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/missing.sh")"
 has "broken doctor never aborts the offer" "$out" "gap audit"

@@ -456,7 +456,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	105
 scripts/graphify/test-refresh-graph-map-resume.sh	24
 scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
