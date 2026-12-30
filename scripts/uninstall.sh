@@ -3086,6 +3086,8 @@ else
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"
   remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap.go"
+  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
   if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
     for _archive in "$_reap.d"/run.????????.gz; do
       [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
