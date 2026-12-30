@@ -56,4 +56,12 @@ if grep -qF 'chooses the machine-hardening checklist' docs/setup/new-machine.md;
   fail "docs/setup/new-machine.md still says Always-on chooses a machine-hardening checklist"
 fi
 
+grep -qF "yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)'," scripts/himmelctl/bin.js \
+  || fail "bin.js ALWAYS_ON_HELP for yes is not the intended text"
+grep -qF "no: 'skip the unattended-run note and print a one-line pointer instead'," scripts/himmelctl/bin.js \
+  || fail "bin.js ALWAYS_ON_HELP for no is not the intended text"
+for text in '**Always-on** prints the unattended-run setup note with doc links' 'No OS hardening checklist is run or published.' '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
+  grep -qF -- "$text" docs/setup/new-machine.md || fail "docs/setup/new-machine.md lost: $text"
+done
+
 echo "EVIDENCE-CLAIM holds"

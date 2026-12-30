@@ -476,7 +476,7 @@ grepq "$out" 'run the checklist printed above' \
   && fail "caseE: HARDENING WAS EXECUTED — powercfg stub ran (sentinel $sentinel exists)"
 grepq "$out" 'powercfg' \
   && fail "caseE: the host's output must not carry Windows-only powercfg commands: $out"
-echo "ok: caseE alwaysOn=true promises no nonexistent checklist, executes nothing, and links real unattended-run docs"
+echo "ok: caseE alwaysOn=true promises no nonexistent checklist, runs no powercfg, and links real unattended-run docs"
 
 sF="$work/f"; mkdir -p "$sF"; hF="$work/f-home"; mkdir -p "$hF"
 fF="$work/f-fix"; make_fixture "$fF"
@@ -507,6 +507,13 @@ grep -q 'Phase-6 steps: power profile' "$repo_root/docs/setup/new-machine.md" \
   && fail "caseF: docs/setup/new-machine.md must not promise the nonexistent Phase-6 power-profile checklist"
 grep -q 'chooses the machine-hardening checklist' "$repo_root/docs/setup/new-machine.md" \
   && fail "caseF: docs/setup/new-machine.md must not say Always-on chooses a machine-hardening checklist"
+grep -qF "yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)'," "$wizard" \
+  || fail "caseF: bin.js ALWAYS_ON_HELP for yes is not the intended text"
+grep -qF "no: 'skip the unattended-run note and print a one-line pointer instead'," "$wizard" \
+  || fail "caseF: bin.js ALWAYS_ON_HELP for no is not the intended text"
+for text in '**Always-on** prints the unattended-run setup note with doc links' 'No OS hardening checklist is run or published.' '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
+  grep -qF -- "$text" "$repo_root/docs/setup/new-machine.md" || fail "caseF: docs/setup/new-machine.md lost: $text"
+done
 echo "ok: caseF alwaysOn=false, not-asked, bin.js help, and new-machine.md promise no nonexistent checklist"
 
 sG="$work/g"; mkdir -p "$sG"; hG="$work/g-home"; mkdir -p "$hG"
