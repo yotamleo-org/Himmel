@@ -215,7 +215,7 @@ expect "16 an unresolvable base is a usage/git error" 2
 OUT="$(bash "$CHECK" 2>&1)"; RC=$?
 expect "17 no mode is a usage error" 2
 
-hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "test-ratchet-push") } NF == 0 { on = 0 } on' "$ROOT/.pre-commit-config.yaml")"
+hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "test-ratchet-push") } NF == 0 { on = 0 } on' "$ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
 case "$hook" in
   *"always_run: true"*"stages: [pre-push]"*) ok "27 the pre-push hook always runs" ;;
