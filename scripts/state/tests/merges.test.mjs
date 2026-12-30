@@ -269,11 +269,11 @@ function github(t) {
 }
 const pr = (number, title) => ({ number, title, mergeCommit: { oid: String(number % 10).repeat(40) }, mergedAt: '2026-12-30T22:00:00Z' });
 
-test('the feed backfills GitHub merges as unknown with one call, and a second run writes nothing', (t) => {
+test('the feed backfills GitHub merges with one call, and a second run writes nothing', (t) => {
   const f = github(t);
   f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-1', pr: '1', result: 'noop', stage: undefined, contract: 'yes' });
   f.ok('ingest', '--json');
-  f.answer([pr(1, 'fix: [ACME-1] older'), pr(2, 'fix(a): [acme-2] newer'), pr(3, 'chore: no ticket')]);
+  f.answer([pr(1, 'fix: [ACME-1] older'), { ...pr(2, 'fix(a): [acme-2] newer'), body: 'completes-ticket: no' }, pr(3, 'chore: no ticket')]);
   assert.equal(f.feed().status, 0);
   assert.equal(f.asked().length, 1);
   assert.match(f.asked()[0], /--state merged --search merged:>=2026-12-30T21:08:00Z/);
@@ -281,7 +281,7 @@ test('the feed backfills GitHub merges as unknown with one call, and a second ru
     { repo: 'acme/primary', number: 1, ticket: 'ACME-1', sha: 'a'.repeat(40), contract: 'yes' },
     { repo: 'acme/primary', number: 2, ticket: 'ACME-2', sha: '2'.repeat(40), contract: 'no' },
   ]);
-  assert.match(f.q('SELECT remaining FROM v_partial_merges')[0].remaining, /^unknown: /);
+  assert.match(f.q('SELECT remaining FROM v_partial_merges')[0].remaining, /PR #2 does not complete/);
   const events = f.q('SELECT count(*) n FROM events');
   assert.equal(f.feed().status, 0);
   assert.deepEqual(f.q('SELECT count(*) n FROM events'), events);
@@ -325,5 +325,93 @@ test('a full page halves the span and moves on only past a whole one', (t) => {
   f.answer([pr(2, 'fix: [ACME-2] newer')]);
   assert.equal(f.feed().status, 0);
   assert.ok(f.asked()[1].includes(`merged:${first.since}..${first.until}`));
-  assert.deepEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')), { 'acme/primary': { since: first.until } });
+  const { since, until } = JSON.parse(fs.readFileSync(f.cursor, 'utf8'))['acme/primary'];
+  assert.deepEqual({ since, until }, { since: first.until, until: undefined });
+});
+
+function tickets(t, issues, project = 'ACME') {
+  const f = github(t);
+  const dir = path.dirname(f.cursor), file = (name) => path.join(dir, name);
+  const read = (name) => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), 'utf8').trim().split('\n') : []);
+  const open = (...titles) => fs.writeFileSync(file('open'), JSON.stringify(titles.map((title) => ({ title }))));
+  const say = (next) => fs.writeFileSync(file('issues'), JSON.stringify(next));
+  fs.writeFileSync(file('gh'), `#!/usr/bin/env bash\ncase "$*" in *'--state open'*) cat '${file('open')}' ;; *) cat '${file('list')}' ;; esac\n`, { mode: 0o755 });
+  fs.writeFileSync(file('jira.mjs'), `import fs from 'node:fs';
+const [op, key, ...rest] = process.argv.slice(2);
+const all = JSON.parse(fs.readFileSync(${JSON.stringify(file('issues'))}, 'utf8')), it = all[key];
+if (op !== 'get') fs.appendFileSync(${JSON.stringify(file('writes'))}, [op, key, ...rest].join(' ') + '\\n');
+if (!it || it.refuse === op) { console.error('refused: ' + key); process.exit(4); }
+if (op === 'get') console.log(JSON.stringify({ fields: { status: { statusCategory: { key: it.done ? 'done' : 'new' } }, issuetype: { name: it.type ?? 'Task' }, labels: it.labels ?? [] } }));
+if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); }
+`);
+  fs.writeFileSync(file('status.sh'), `echo "status $*" >>'${file('writes')}'\n`);
+  Object.assign(f.env, { STATE_FEED_JIRA: file('jira.mjs'), STATE_FEED_TICKET_STATUS: file('status.sh') }, project ? { JIRA_PROJECT_KEY: project } : {});
+  open();
+  say(issues);
+  f.answer([]);
+  assert.equal(f.feed().status, 0);
+  const merge = (...prs) => { f.answer(prs.map((p) => ({ ...p, mergedAt: new Date(Date.now() + 1000 + p.number).toISOString() }))); const r = f.feed(); assert.equal(r.status, 0, r.stderr); return r; };
+  return { ...f, open, say, merge, writes: () => read('writes'), todo: () => Object.keys(JSON.parse(fs.readFileSync(f.cursor, 'utf8'))['acme/primary'].todo) };
+}
+const done = (n, number) => [`transition ACME-${n} Done --no-version`, `comment ACME-${n} Done with PR #${number}.`];
+
+test('a merge without a word moves the tickets at the head of its title to Done, once', (t) => {
+  const f = tickets(t, { 'ACME-1': {}, 'ACME-2': {}, 'ACME-3': {} });
+  f.merge(pr(11, 'fix(a): [ACME-1] [ACME-2] follows [ACME-3]'));
+  assert.deepEqual(f.writes(), [...done(1, 11), ...done(2, 11)]);
+  f.merge(pr(11, 'fix(a): [ACME-1] [ACME-2] follows [ACME-3]'));
+  assert.equal(f.writes().length, 4);
+  assert.deepEqual(f.ok('merges').trim().split('\n'), ['ACME-1\t11\tcloses', 'ACME-2\t11\tcloses', 'ACME-3\t11\t-']);
+  f.replay();
+});
+
+test('a merge that leaves a part, or a revert, only asks for the state of its ticket', (t) => {
+  const f = tickets(t, Object.fromEntries([1, 2, 3, 4, 5, 12].map((n) => [`ACME-${n}`, {}])));
+  f.merge({ ...pr(11, 'fix: [ACME-1] a'), body: 'Text\n\n**completes-ticket:** no. The page is left.' }, { ...pr(12, 'fix: [ACME-2] b'), body: 'This is part of ACME-2.' },
+    pr(13, 'Revert "fix: [ACME-3] c"'), { ...pr(14, 'fix: [ACME-4] d'), body: 'completes-ticket: yes\n\nRemaining: a look at the page.\n\nNo recording. Part of ACME-40, and part of the plan.' },
+    { ...pr(15, 'fix: [ACME-12] e'), body: 'The page shows the line `completes-ticket: no` too.\n\nRemaining: none here.' }, { ...pr(16, 'fix: [ACME-5] f'), body: '- Remaining: the second page.' });
+  const sweep = (n) => `status ACME-${n} --event sweep --repo acme/primary`;
+  assert.deepEqual(f.writes(), [sweep(1), sweep(2), sweep(3), ...done(4, 14), ...done(12, 15), sweep(5)]);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('an operator label, an Epic and a closed ticket are left alone', (t) => {
+  const f = tickets(t, { 'ACME-1': { labels: ['x', 'operator-directed'] }, 'ACME-2': { type: 'Epic' }, 'ACME-3': { done: true }, 'ACME-4': { labels: ['operator-directed'] } });
+  f.merge(pr(11, 'fix: [ACME-1] [ACME-2] [ACME-3] a'), { ...pr(12, 'fix: [ACME-4] b'), body: 'completes-ticket: no' }, pr(13, 'fix: [OTHER-5] c'));
+  assert.deepEqual(f.writes(), []);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('a ticket waits for its other open pull request, and the last merge decides', (t) => {
+  const f = tickets(t, { 'ACME-1': {}, 'ACME-2': {} });
+  f.open('feat: [ACME-1] second half', 'feat: [ACME-9] follows [ACME-2]');
+  f.merge(pr(11, 'fix: [ACME-1] a'), pr(12, 'fix: [ACME-2] b'));
+  assert.deepEqual(f.writes(), done(2, 12));
+  assert.deepEqual(f.todo(), ['ACME-1']);
+  f.open();
+  f.merge({ ...pr(21, 'feat: [ACME-1] second half'), body: 'completes-ticket: no' });
+  assert.deepEqual(f.writes().slice(2), ['status ACME-1 --event sweep --repo acme/primary']);
+});
+
+test('what Jira refuses is tried again, and a comment that failed is not a second close', (t) => {
+  const f = tickets(t, { 'ACME-1': { refuse: 'transition' }, 'ACME-2': { refuse: 'comment' } });
+  const r = f.merge(pr(11, 'fix: [ACME-1] a'), pr(12, 'fix: [ACME-2] b'));
+  assert.match(r.stderr, /ACME-1 is not settled after PR #11, the next run tries again: refused/);
+  assert.deepEqual(f.todo(), ['ACME-1', 'ACME-2']);
+  f.say({ 'ACME-1': {}, 'ACME-2': { done: true } });
+  const before = f.writes().length;
+  f.merge();
+  assert.deepEqual(f.writes().slice(before), [...done(1, 11), done(2, 12)[1]]);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('without a Jira project, or for a merge before the first run, no ticket is touched', (t) => {
+  const f = tickets(t, { 'ACME-1': {} }, null);
+  f.merge(pr(11, 'fix: [ACME-1] a'));
+  assert.deepEqual(f.writes(), []);
+  const g = tickets(t, { 'ACME-1': {} });
+  g.answer([pr(11, 'fix: [ACME-1] a')]);
+  assert.equal(g.feed().status, 0);
+  assert.equal(g.q('SELECT number FROM merges').length, 1);
+  assert.deepEqual(g.writes(), []);
 });

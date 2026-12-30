@@ -761,6 +761,11 @@ elif [ -r "$LOG" ]; then
     # swallow-ok: an unreadable log becomes a HEALTH row below, never a row for every merged PR
     mr=$(ts_merge_rows "$LOG" 2>/dev/null) && mrows=$(jq -R -r 'fromjson? | select(.event == "merge" and has("contract")) | "\(.key)\t\(.pr // "")"' <<<"$mr" 2>/dev/null) || mlog=unreadable
 fi
+# A merge the state database holds needs no row either. One that closes its ticket counts only while another PR of the ticket is open.
+# swallow-ok: without the database the log's rows stand alone, as before
+mrows="$mrows"$'\n'"$(bounded 20 node "$HERE/../../state/himmel-state.mjs" merges 2>/dev/null \
+    | OPEN="$pr_keys" awk -F'\t' 'BEGIN { n = split(ENVIRON["OPEN"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], k, "\t"); open[k[1]] = 1 } }
+        $3 != "closes" || $1 in open { print $1 "\t" $2 }')"
 MNR_BUDGET="${TICKET_STATUS_DRIFT_MNR_BUDGET:-40}"
 case "$MNR_BUDGET" in ''|*[!0-9]*) MNR_BUDGET=40 ;; esac
 mirror_read() {
