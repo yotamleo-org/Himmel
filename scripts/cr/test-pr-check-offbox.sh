@@ -1546,6 +1546,7 @@ real_places() {
     : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    program "$CASE/home/.local/bin/gitleaks" '[ "$1" != stdin ] || cat >/dev/null'
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
 home='"'$CASE'"'/machines/${where#*@}
 echo "$*" >>'"'$CASE'"'/ssh.log

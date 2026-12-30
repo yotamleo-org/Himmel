@@ -440,7 +440,7 @@ done <"$tmp/to-send" || refuse "cannot check the files to send"
 [ -z "$path" ] || refuse "the list of files to send is cut off"
 
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
-for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
+for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C)
 copy_in_use() {
     local changed
     anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
