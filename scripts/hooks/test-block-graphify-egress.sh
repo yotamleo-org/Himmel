@@ -59,8 +59,9 @@ else
     bad "13321 rtk-wrapped invocation: rc=$rc out=$out"
 fi
 
-for w in "rtk bypass graphify update $T/luna/journal.md" "rtk run 'graphify update $T/luna/journal.md'" "timeout 10 rtk proxy graphify update $T/luna/journal.md"; do
-    out="$(run_hook "$w --backend claude" 2>&1)"; rc=$?
+g="graphify update $T/luna/journal.md --backend claude"
+for w in "rtk bypass $g" "rtk run '$g'" "timeout 10 rtk proxy $g"; do
+    out="$(run_hook "$w" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
         ok "13321 reaches the fence: ${w%% "$T"*}"
     else
