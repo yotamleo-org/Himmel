@@ -558,4 +558,15 @@ chmod +x "$CASE_DIR/badmv/mv"
 PATH="$CASE_DIR/badmv:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED86: the live file is untouched" "$(cat "$DEST86")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
 
+echo "==== RED87: a reused save also clears the temporary copy of a killed run ===="
+new_case red87
+DEST87="$CASE_DIR/cwd/scripts/red87.sh"
+seed_modified_unit "$DEST87"
+sleep 0 & DEAD87=$!
+wait "$DEAD87"
+cp -p "$DEST87" "$DEST87.himmel-uninstall-backup"
+printf 'half' > "$DEST87.himmel-uninstall-backup.tmp.$DEAD87"
+RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED87: the dead run's copy is gone" "$([ -e "$DEST87.himmel-uninstall-backup.tmp.$DEAD87" ] && echo yes || echo no)" "no"
+
 uninstall_prov_finish

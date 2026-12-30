@@ -1442,14 +1442,14 @@ EOF
 save_live_copy() {
   local live="$1" side="$2" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
-  if [ -e "$side" ]; then
-    [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
-    return
-  fi
   for tmp in "$side".tmp.*; do
     case "${tmp##*.}" in *[!0-9]*) continue ;; esac
     kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
   done
+  if [ -e "$side" ]; then
+    [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
+    return
+  fi
   tmp="$side.tmp.$$"
   guarded run rm -f -- "$tmp" || return 1
   cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
