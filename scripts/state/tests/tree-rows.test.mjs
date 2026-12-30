@@ -202,3 +202,66 @@ test('T11 a head that moves without a state change is written only once the bran
   s.pass();
   assert.equal(s.branch('busy').body.head, rested);
 });
+
+test('T12 a pass over another checkout closes nothing', () => {
+  const s = sandbox();
+  s.work('mine');
+  s.pass();
+  const other = path.join(s.root, 'other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other], { env: s.env });
+  execFileSync('git', ['-C', other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'], { env: s.env });
+  const r = s.tree('sync', '--repo', other);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /another checkout/);
+  assert.ok(s.branch('mine'));
+});
+
+test('T13 a maker stamped after the row holds the branch, and a removed folder shows as prunable', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'late', dir);
+  s.pass();
+  assert.equal(s.branch('late').body.holder, undefined);
+  fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'thread thread-b\n');
+  s.pass();
+  assert.equal(s.branch('late').body.holder, 'thread-b');
+  fs.rmSync(dir, { recursive: true });
+  s.pass();
+  assert.equal(s.rows('--type', 'worktree').find((r) => r.body.path === dir).body.prunable, 'yes');
+});
+
+test('T14 a broken ref name is not printed', () => {
+  const s = sandbox();
+  s.pass();
+  const name = `broken-${crypto.randomBytes(8).toString('hex')}`;
+  fs.writeFileSync(path.join(s.repo, '.git', 'refs', 'heads', name), '');
+  const r = s.tree('sync', '--repo', s.repo);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /a broken ref/);
+  assert.ok(!`${r.stdout}${r.stderr}`.includes(name));
+});
+
+test('T15 a squash-merged pull request counts as merged, also once the name is gone, and two of one name are both read', () => {
+  const s = sandbox();
+  const head = s.work('p');
+  s.pass();
+  Object.assign(process.env, s.env);
+  const feed = (run, number, kind, body, extra = []) => {
+    const db = D.openWriter(s.dbPath);
+    D.acquireLease(db, run);
+    D.write(db, [{ kind, subject: `o/r#${number}`, actor: 'f', actor_role: 'ingest', trust: 'claim', body: { repo: 'o/r', number, ...body } }, ...extra], { fence: { generation: 1, run } });
+    db.close();
+  };
+  const seen = { branch: 'p', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-01T00:00:00Z' };
+  feed('r1', 3, 'pr.seen', { ...seen, head });
+  feed('r2', 4, 'pr.seen', { ...seen, head: '0'.repeat(40) });
+  s.pass();
+  assert.deepEqual([s.branch('p').state, s.branch('p').body.pr], ['pr', '3']);
+  const db = D.openWriter(s.dbPath);
+  D.transact(db, (tx) => tx.append({ kind: 'merge.recorded', subject: 'PROJ-1', actor: 'f', actor_role: 'system', trust: 'exec', body: { repo: 'o/r', number: 3, ticket: 'PROJ-1', sha: '1'.repeat(40), contract: 'x' } }), { rows: true });
+  db.close();
+  feed('r3', 3, 'pr.gone', {});
+  s.git('branch', '-q', '-D', 'p');
+  s.pass();
+  assert.equal(s.branch('p', '--state', 'gone').body.end, 'merged');
+});

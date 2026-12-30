@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,30 +16,33 @@ const REST_MS = 3600000;
 
 const READ_GIT = `set -euo pipefail
 cd "$1"
+printf '%s' "$2"
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
 git for-each-ref refs/heads --format='%(objectname)%09%(committerdate:iso-strict)%09%(refname:lstrip=2)'
-printf '\\001'
+printf '%s' "$2"
 git worktree list --porcelain -z
-printf '\\001'
+printf '%s' "$2"
 for admin in "$common/worktrees/"*; do
   [ -f "$admin/himmel-owner" ] && [ -f "$admin/gitdir" ] || continue
   IFS= read -r tree <"$admin/gitdir" || [ -n "$tree" ] || continue
   printf 'tree %s\\n' "$tree"
   while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done <"$admin/himmel-owner"
 done
-printf '\\001end'
+printf '%send' "$2"
 `;
 
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 
 export function readGit(repo, ssh = null) {
-  const [bin, args] = ssh ? ['ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ssh, `bash -s -- ${quote(repo)}`]] : ['bash', ['-s', '--', repo]];
+  const mark = `--tree-rows-${crypto.randomUUID()}--`;
+  const [bin, args] = ssh ? ['ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ssh, `bash -s -- ${quote(repo)} ${mark}`]] : ['bash', ['-s', '--', repo, mark]];
   const r = spawnSync(bin, args, { input: READ_GIT, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000 });
-  const parts = (r.stdout ?? '').split('\u0001');
-  if (r.status !== 0 || parts.at(-1) !== 'end' || /ignoring (broken )?ref/.test(r.stderr)) {
-    throw new StateDbError('read-failed', `git on ${ssh ?? 'this computer'} was not read whole (rc ${r.status}): ${(r.stderr || r.error?.message || '').trim().split('\n').pop()}`);
+  const parts = (r.stdout ?? '').split(mark);
+  const broken = /ignoring (broken )?ref/.test(r.stderr);
+  if (r.status !== 0 || parts.length !== 5 || parts[4] !== 'end' || broken) {
+    throw new StateDbError('read-failed', `git on ${ssh ?? 'this computer'} was not read whole (rc ${r.status}${broken ? ', a broken ref' : ''})`);
   }
-  const [refs, trees, records] = parts;
+  const [, refs, trees, records] = parts;
   const branches = new Map(refs.split('\n').filter(Boolean).map((line) => {
     const [head, at, name] = line.split('\t');
     return [name, { head, at }];
@@ -61,7 +65,7 @@ export function readGit(repo, ssh = null) {
     const owner = owners.get(f.worktree);
     worktrees.set(f.worktree, {
       branch: (f.branch ?? '').replace(/^refs\/heads\//, ''), head: f.branch === undefined ? f.HEAD : '',
-      locked: f.locked, made_by: owner?.thread ?? owner?.session ?? '', made: owner?.made ?? '',
+      locked: f.locked, prunable: f.prunable === undefined ? '' : 'yes', made_by: owner?.thread ?? owner?.session ?? '', made: owner?.made ?? '',
     });
   }
   return { branches, worktrees };
@@ -84,7 +88,7 @@ const filled = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !
 const differing = (old, want) => Object.fromEntries(Object.entries(want).filter(([k, v]) => (old[k] ?? '') !== v));
 
 export function readSeed(file) {
-  return new Map(fs.readFileSync(file, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((line, i) => {
+  return new Map(fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l && !l.startsWith('#')).map((line, i) => {
     const [name, head, state, why = '', proof = '', waits = '', pr = ''] = line.split('\t');
     if (!SEED_STATES.includes(state) || !/^[0-9a-f]{10,40}$/.test(head ?? '')) throw new StateDbError('bad-call', `seed line ${i + 1}: needs a head of 10 to 40 characters and a state of ${SEED_STATES.join(', ')}`);
     return [name, { head, state, why, proof, waits, pr }];
@@ -104,8 +108,10 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   const branchRows = live('branch', 'name');
   for (const [name, { head, at }] of git.branches) {
     const cur = branchRows.get(name);
-    const pr = prs.open.get(name)?.head === head ? String(prs.open.get(name).number) : '';
-    const fresh = main.has(head) ? 'merged' : pr ? 'pr' : null;
+    const open_ = prs.open.get(name) ?? [];
+    const pr = String(open_.find((p) => p.head === head)?.number ?? '');
+    const landed = main.has(head) || (prs.merged.get(name) ?? []).some((p) => p.head === head);
+    const fresh = landed ? 'merged' : pr ? 'pr' : null;
     if (!cur) {
       const s = seed?.get(name);
       const sorted = s && head.startsWith(s.head) ? s : {};
@@ -120,22 +126,28 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     if (cur.body.head !== head) {
       if (HELD.includes(state)) want.moved = 'yes';
       else state = fresh ?? 'underway';
-    } else if (main.has(head) && !HELD.includes(state)) state = 'merged';
+    } else if (landed && !HELD.includes(state)) state = 'merged';
     else if (pr && (state === 'underway' || state === 'built')) state = 'pr';
-    else if (!pr && state === 'pr' && cur.body.pr && prs.ended.has(cur.body.pr)) state = 'underway';
+    else if (!pr && state === 'pr' && cur.body.pr && (prs.ended.has(cur.body.pr) || open_.some((p) => String(p.number) === cur.body.pr))) {
+      state = 'underway';
+      want.pr = '';
+    }
+    if (!cur.body.holder && holders.get(name)) want.holder = holders.get(name);
+    if (cur.body.head !== head && cur.body.proof) want.proof = '';
     const busy = cur.body.head !== head && state === cur.state && Date.parse(D.now()) - Date.parse(at) < REST_MS;
     if (!busy) set(cur, state, differing(cur.body, want));
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    close(cur, { end: main.has(cur.body.head) || cur.state === 'merged' ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
+    const landed = main.has(cur.body.head) || cur.state === 'merged' || (prs.merged.get(name) ?? []).some((p) => String(p.number) === cur.body.pr);
+    close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
   const treeRows = live('worktree', 'path');
   for (const [dir, t] of git.worktrees) {
     const cur = treeRows.get(dir);
     const state = t.locked === undefined ? 'present' : 'locked';
-    const want = { branch: t.branch, head: t.head, locked: t.locked ?? '' };
+    const want = { branch: t.branch, head: t.head, locked: t.locked ?? '', prunable: t.prunable };
     if (t.made_by) Object.assign(want, { made_by: t.made_by, made: t.made });
     if (!cur) open('worktree', state, { host, path: dir, ...want });
     else set(cur, state, differing(cur.body, want));
@@ -166,12 +178,15 @@ function readState(R) {
     db.exec('BEGIN');
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) throw new StateDbError('rows-not-ready', 'rows are not ready here (disabled, or schema 2 pending); nothing was written');
-    const open = new Map(), ended = new Set();
-    for (const p of db.prepare('SELECT number, branch, head, gh_state FROM prs').all()) {
-      if (p.gh_state === 'open') open.set(p.branch, p);
+    const open = new Map(), merged = new Map(), ended = new Set();
+    const add = (map, p) => map.set(p.branch, [...(map.get(p.branch) ?? []), p]);
+    const landed = Number(meta.schema_version) < 3 ? new Set() : new Set(db.prepare('SELECT repo, number FROM merges').all().map((m) => `${m.repo}#${m.number}`));
+    for (const p of db.prepare('SELECT repo, number, branch, head, gh_state FROM prs').all()) {
+      if (p.gh_state === 'open') add(open, p);
       else ended.add(String(p.number));
+      if (landed.has(`${p.repo}#${p.number}`)) add(merged, p);
     }
-    return { rows: readRows((sql) => db.prepare(sql).all()), prs: { open, ended } };
+    return { rows: readRows((sql) => db.prepare(sql).all()), prs: { open, merged, ended } };
   } finally { db.close(); }
 }
 
@@ -194,6 +209,7 @@ function write(R, changes, seen, scan) {
 }
 
 export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
+  if (ssh === os.hostname()) throw new StateDbError('bad-call', '--ssh names this computer; its rows would be written twice');
   const R = D.resolveRoot();
   const state = readState(R);
   if (seed && state.rows.some((r) => r.type === 'branch')) throw new StateDbError('row-conflict', 'there are branch rows already; fill runs once');
@@ -204,6 +220,9 @@ export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_P
   for (const s of sources) {
     let git;
     try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
+    const trees = state.rows.filter((r) => r.type === 'worktree' && r.body.host === s.host && r.state !== 'gone');
+    const [first] = git.worktrees.keys();
+    if (trees.length && !trees.some((r) => r.body.path === first)) { failed.push(`the rows of ${s.host} are of another checkout than the one read`); continue; }
     changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key }));
   }
   const skipped = leftOut(R, changes, scan);
