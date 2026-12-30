@@ -62,7 +62,6 @@ finish() {
 }
 trap finish EXIT
 
-
 fields="$(printf '%s' "$payload" | _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),
     (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable payload is let through
