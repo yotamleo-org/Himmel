@@ -37,7 +37,7 @@ git -C "$REPO" config user.email "test@test.local"
 git -C "$REPO" config user.name "Test"
 git -C "$REPO" checkout -q -b main
 cp -R "$SCRIPT_DIR" "$REPO/scripts"
-git -C "$REPO" add scripts
+git -C "$REPO" add scripts/worktree.sh
 git -C "$REPO" commit -q -m "init"
 git -C "$REPO" push -q origin HEAD:main
 git -C "$REPO" remote set-head origin main

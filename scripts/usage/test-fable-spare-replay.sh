@@ -16,14 +16,19 @@ T0 = 1999998000
 def iso(t):
     return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 rows = []
-for spec in sys.argv[1:]:
+specs = sys.argv[1:]
+offsets = (0, 6, 7)
+if specs[0] == "--hourly":
+    offsets = range(8)
+    specs = specs[1:]
+for spec in specs:
     login, week, what = spec.split(":")
     start = T0 + int(week) * 604800
     if "=" in what:
         hour, used = what.split("=")
         points = [(int(hour), int(used))]
     else:
-        points = [(hour, 10) for hour in range(int(what), int(what) + 8)]
+        points = [(int(what) + offset, 10) for offset in offsets]
     for hour, used in points:
         rows.append({"ts": iso(start + hour * 3600), "seven_day": str(used), "five_hour": "1", "age": "0",
                      "account": login.lower() * 16, "seven_day_reset": iso(start + 604800),
@@ -37,14 +42,14 @@ sum_of() { run "$@" | grep '^replay: points='; }
 part() { printf '%s\n' "$1" | grep -o " $2=.*" | sed "s/^ $2=//; s/ [a-z_]*=.*//"; }
 
 steady=(A:0:60 A:0:100 A:0:140 B:0:100 B:0:140)
-gen "${steady[@]}"
+gen --hourly "${steady[@]}"
 check 'a steady ledger gives the known episodes and failures' \
     'replay: points=5 cap=2 yes_hours=20 episodes=5 logins=2 failures=0 launches=10 verdict=pass' "$(sum_of)"
 check '--cap 1 adds fewer synthetic launches than the default' 5 "$(part "$(sum_of --cap 1)" launches)"
 
-gen A:0:140
+gen --hourly A:0:140
 check 'an hour 3 hours after the last sample is skipped' 4 "$(part "$(sum_of)" yes_hours)"
-gen A:0:140 A:0:148 A:0:153
+gen --hourly A:0:140 A:0:148 A:0:153
 out="$(sum_of)"
 check 'adjacent yes hours are one episode' '17 1' "$(part "$out" yes_hours) $(part "$out" episodes)"
 

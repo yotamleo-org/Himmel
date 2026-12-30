@@ -17,7 +17,7 @@ GUEST_TREE=""
 STAGE_TIMEOUT="${HIMMEL_T3_STAGE_TIMEOUT:-1800}"
 . "$REPO_ROOT/scripts/lib/prim.sh"
 
-INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-node scripts/himmelctl/bin.js install --scope user}"
+INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-HIMMEL_USER_SCOPE_INSTALL=1 node scripts/himmelctl/bin.js install --scope user}"
 UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
 DOCTOR_CMD="${HIMMEL_T3_DOCTOR_CMD:-NODE_MAJOR_DRIFT_OK=1 bash scripts/himmel-doctor.sh --no-color}"
 UNINSTALL_CMD="${HIMMEL_T3_UNINSTALL_CMD:-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state}"
