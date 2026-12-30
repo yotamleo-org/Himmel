@@ -969,6 +969,9 @@ wire_qmd_core() {
   elif ! qmd_fork_served; then
     qmd_install || echo "  WARNING: qmd install failed — continuing without qmd." >&2
   fi
+  if [[ $DRY_RUN -eq 0 && -x "$HOME/.local/bin/qmd" && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    printf "  To use qmd in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "$HOME/.local/bin"
+  fi
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: qmd pull (downloads ~2.1 GB of embedding/rerank models)"
   elif has_qmd; then

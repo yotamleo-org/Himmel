@@ -29,7 +29,7 @@ export HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"
 export HIMMEL_PROVENANCE_DIR="$work/prov"
 export HIMMELCTL_INTERACTIVE=0
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH QMD_CONFIG_DIR XDG_CONFIG_HOME
+unset HIMMEL_REPO HANDOVER_DIR HIMMELCTL_REPO_ROOT LUNA_VAULT_PATH QMD_CONFIG_DIR XDG_CONFIG_HOME BUN_INSTALL
 git config --global user.name t || fail "git config failed"
 git config --global user.email t@example.invalid || fail "git config failed"
 git config --global init.defaultBranch main || fail "git config failed"
@@ -123,6 +123,14 @@ out=$(status_from "$repo_root") || fail "g: status failed: $out"
 [ "$(rows "$out" '[.items[] | select((.id | startswith("qmd")) and (.severity == "red" or .severity == "degraded"))] | length')" -gt 0 ] \
   || fail "g: a chosen qmd that is broken is not reported: $out"
 ok "g: a chosen qmd that is broken stays visible from the clone"
+
+export BUN_INSTALL="$work/relocated bun"
+mkdir -p "$BUN_INSTALL/bin" "$BUN_INSTALL/install/global/node_modules/@tobilu/qmd/dist/cli" || fail "cannot stage Bun"
+mv "$core_bin/bun" "$BUN_INSTALL/bin/bun" || fail "cannot relocate Bun"
+touch "$BUN_INSTALL/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js" || fail "cannot stage qmd"
+out=$(cd "$repo_root" && node "$wizard" status --items qmd-binary --json) || fail "fresh status failed"
+[ "$(rows "$out" '[.items[].severity] | join(",")')" = green ] || fail "qmd not found outside the install shell: $out"
+ok "a fresh status process finds qmd without Bun on PATH"
 
 rm -rf "$s2" || fail "h: cannot remove $s2"
 text=$( cd "$repo_root" && node "$wizard" status ) || fail "h: status failed: $text"

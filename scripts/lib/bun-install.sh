@@ -39,4 +39,5 @@ install_pinned_bun() {
   fi
   PATH="${dest%/*}:$PATH"
   export PATH
+  printf "  To use Bun in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "${dest%/*}"
 }

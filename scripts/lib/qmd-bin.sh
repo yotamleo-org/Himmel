@@ -57,6 +57,9 @@
 # Named lib-dir var so the standalone-bundle closure walk follows this source.
 # Pure parameter expansion: a hermetic probe PATH may carry no dirname.
 _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
+if ! command -v bun >/dev/null 2>&1 && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
+  export PATH="$PATH:${BUN_INSTALL:-$HOME/.bun}/bin"
+fi
 [ "$_QMDBIN_LIB_DIR" = "${BASH_SOURCE[0]}" ] && _QMDBIN_LIB_DIR=.
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$_QMDBIN_LIB_DIR/qmd-bounded.sh"
