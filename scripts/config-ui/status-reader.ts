@@ -9,12 +9,13 @@ import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type Owe
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readDbFacts } from "./status-db";
+import { readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
-import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore } from "./status-types";
+import { RUNS_SHOWN, ticketRuns } from "./status-runs";
+import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -294,6 +295,14 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
+  const runsOf = (key: string): TicketRuns | null => {
+    try {
+      const { rows, total } = readTicketRuns(o.env, key, RUNS_SHOWN);
+      return ticketRuns(rows, total, plain);
+    } catch {
+      return null;
+    }
+  };
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
     return bucket ? JSON.parse(readFileSync(join(bucket, PRIVATE_CHAIN), "utf8")) : null;
@@ -324,7 +333,10 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   return {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
-    ticket: async (key) => ticketMore((await facts()).f, key),
+    ticket: async (key) => {
+      const more = ticketMore((await facts()).f, key);
+      return more && { ...more, runs: runsOf(key) };
+    },
     needs: async () => { const { asks, notReady, notes, owed } = (await build()).model; return { asks, notReady, notes, owed }; },
     chainNotes,
   };
