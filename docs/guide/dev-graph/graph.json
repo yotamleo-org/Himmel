@@ -144,13 +144,13 @@
         "who": "chief",
         "place": "off the line, only sometimes",
         "plain": "For a big or core change, minerva turns the idea into a spec checked by a critic. Its plan is written and checked in phase 2.",
-        "tag": "on request; required for a core ticket, planned for this version",
+        "tag": "on request; required for a core ticket",
         "tagKind": "partial",
-        "detail": "minerva runs a grill, a brainstorm, a spec and a critic that checks it. Its plan, and the second critic that checks the plan, are step 6 in phase 2. Today minerva runs only when asked. Planned for this version: a core ticket is not built until its spec is signed; design work and urgent fixes pass.",
+        "detail": "minerva runs a grill, a brainstorm, a spec and a critic that checks it. Its plan, and the second critic that checks the plan, are step 6 in phase 2. For other tickets it runs only when asked. A core ticket needs a signed spec: without one no worker brief is written and no pull request opens, unless a recorded exception covers it.",
         "changes": [
           {
-            "text": "Required for a core ticket before it is built.",
-            "state": "in progress"
+            "text": "A core ticket needs a signed spec before it is built.",
+            "state": "done"
           }
         ],
         "stage": "start"
@@ -197,7 +197,7 @@
       "lane": "console",
       "phase": "start",
       "label": "Count what the start cost",
-      "summary": "What the start cost, the grill, the spec and the design, is added to the ticket, so later tickets can be estimated from it.",
+      "summary": "What the start cost, the grill, the spec and the design, is counted against the ticket, so later tickets can be estimated from it.",
       "pos": {
         "wide": {
           "x": 328,
@@ -211,10 +211,9 @@
         "name": "Count what the start cost",
         "who": "chief",
         "place": "on the line",
-        "plain": "What the start cost, the grill, the spec and the design, is added to the ticket, so later tickets can be estimated from it.",
-        "tag": "partial: workers counted per ticket, the chief's planning pooled",
-        "tagKind": "partial",
-        "detail": "Today each worker's cost is recorded against its ticket, and the Trends tab shows the cost per ticket. The chief's own sessions, where most grills and specs run, are pooled and not split per ticket. Planned with this phase: the start's cost joins the ticket's record, so later tickets can be estimated from tickets like them.",
+        "plain": "What the start cost, the grill, the spec and the design, is counted against the ticket, so later tickets can be estimated from it.",
+        "tag": "counted by the weekly roll-up",
+        "detail": "Each worker's cost is recorded against its ticket. The weekly roll-up also counts the start cost, from the chief's sessions titled with the ticket, for each merged ticket. Chief time tied to no ticket stays pooled. This page's Eval tab does not read that figure yet.",
         "stage": "start"
       }
     },
@@ -405,7 +404,7 @@
         "changes": [
           {
             "text": "Housekeeping arrives as one digest every 15 minutes, and the wait stays armed.",
-            "state": "in progress"
+            "state": "done"
           }
         ],
         "stage": "assign"
@@ -471,7 +470,7 @@
         "changes": [
           {
             "text": "Tickets that share files can go to one worker as a stacked series.",
-            "state": "in progress"
+            "state": "done"
           },
           {
             "text": "A blocker outside this version is pulled into it.",
@@ -511,7 +510,7 @@
         "changes": [
           {
             "text": "A core ticket gets a build brief only after its spec is signed. Design work and urgent fixes pass.",
-            "state": "in progress"
+            "state": "done"
           }
         ],
         "stage": "assign"
@@ -573,7 +572,7 @@
         "who": "you",
         "place": "off the line, only sometimes",
         "plain": "Only you can lift a spent budget, rule on a blocked merge or set policy. The chief never stops to ask; it waits for your note.",
-        "detail": "When usage runs out or main is red, the chief asks for your ruling.",
+        "detail": "When usage runs out, the chief asks for your ruling. A red main does not wait for you: the chief has it repaired while other green pull requests keep merging.",
         "stage": "assign"
       }
     },
@@ -673,7 +672,7 @@
       "lane": "leg",
       "phase": "build",
       "label": "Commit",
-      "summary": "Conventional commit with a ticket ID. Trailers go in the first commit.",
+      "summary": "Conventional commit with a ticket ID. Trailers go in a commit of the branch, best the first.",
       "sources": [
         {
           "file": "scripts/hooks/check-commit-msg.sh",
@@ -697,7 +696,7 @@
         "name": "Commit",
         "who": "worker",
         "place": "on the line",
-        "plain": "Each commit says what kind of change it is and names its ticket; the first commit also says where it was tested and how it was checked for safety.",
+        "plain": "Each commit says what kind of change it is and names its ticket; one commit of the branch, best the first, also says where it was tested and how it was checked for safety.",
         "detail": "A conventional commit that names its ticket. The message check refuses any other.",
         "stage": "build"
       }
@@ -707,7 +706,7 @@
       "lane": "gates",
       "phase": "build",
       "label": "Pre-push gates",
-      "summary": "no-push-to-main, code-review-before-push, pr-mergeable-gate, no-force-push, platforms-tested, security-reviewed",
+      "summary": "no-push-to-main, code-review-before-push, pr-mergeable-gate, no-force-push, platforms-tested, security-reviewed, and the upload check where the default branch carries it",
       "sources": [
         {
           "file": ".pre-commit-config.yaml",
@@ -716,6 +715,10 @@
         {
           "file": ".pre-commit-config.yaml",
           "anchor": "id: security-reviewed"
+        },
+        {
+          "file": "scripts/hooks/check-cr-before-push.sh",
+          "anchor": "pr_prepublish_active \"$PWD\""
         }
       ],
       "pos": {
@@ -731,8 +734,8 @@
         "name": "Checks on every push",
         "who": "check",
         "place": "an automatic check on the line",
-        "plain": "Before anything leaves the machine: no push or force push to main, the test and safety lines are present, and the pull request could merge.",
-        "detail": "The checks that run on every push.",
+        "plain": "Before anything leaves the machine: no push or force push to main, the test and safety lines are present, the pull request could merge, and the last check has passed at this exact commit.",
+        "detail": "The checks that run on every push. The last check reads the title, the text, the review record and the test results of this commit. A push without its pass is refused, and with it nobody has to type the upload.",
         "stage": "build"
       }
     },
@@ -767,6 +770,36 @@
       }
     },
     {
+      "id": "l.use",
+      "lane": "leg",
+      "phase": "review",
+      "label": "Real use",
+      "summary": "A real use of the change, written into review-packet.md, before a review round or a judge starts",
+      "sources": [
+        {
+          "file": "scripts/cr/real-use.py",
+          "anchor": "a review round and a judge start only when"
+        }
+      ],
+      "pos": {
+        "wide": {
+          "x": 1328,
+          "y": 574
+        },
+        "narrow": {
+          "y": 1884
+        }
+      },
+      "step": {
+        "name": "Use the change for real",
+        "who": "worker",
+        "place": "on the line",
+        "plain": "Before any review, the worker runs the change the way a person or the system would, on a rented or separate test machine, and writes down the command, the log and what happened.",
+        "detail": "A run of test suites alone does not count. No review round and no judge starts until the note names a real use at this exact commit. A change with nothing to start, such as text, says why instead.",
+        "stage": "review"
+      }
+    },
+    {
       "id": "l.prcheck",
       "lane": "leg",
       "phase": "review",
@@ -788,7 +821,7 @@
           "y": 462
         },
         "narrow": {
-          "y": 1884
+          "y": 1968
         }
       },
       "step": {
@@ -828,7 +861,7 @@
           "y": 650
         },
         "narrow": {
-          "y": 2074
+          "y": 2158
         }
       },
       "step": {
@@ -839,8 +872,8 @@
         "detail": "Three rounds, then one extra round that reviews only what changed. Beyond that, the chief must grant one more.",
         "changes": [
           {
-            "text": "Rounds 2 and 3 review only what changed since the round before. A finding that was already there may be put off if Important; a Critical one always blocks.",
-            "state": "in progress"
+            "text": "Rounds after the first review only what changed since the round before.",
+            "state": "done"
           }
         ],
         "stage": "review"
@@ -864,7 +897,7 @@
           "y": 142
         },
         "narrow": {
-          "y": 2158
+          "y": 2242
         }
       },
       "step": {
@@ -894,7 +927,7 @@
           "y": 706
         },
         "narrow": {
-          "y": 2196
+          "y": 2280
         }
       },
       "step": {
@@ -924,7 +957,7 @@
           "y": 762
         },
         "narrow": {
-          "y": 2216
+          "y": 2300
         }
       },
       "step": {
@@ -954,7 +987,7 @@
           "y": 518
         },
         "narrow": {
-          "y": 1990
+          "y": 2074
         }
       },
       "step": {
@@ -984,7 +1017,7 @@
           "y": 650
         },
         "narrow": {
-          "y": 2276
+          "y": 2360
         }
       },
       "step": {
@@ -993,44 +1026,6 @@
         "place": "on the line",
         "plain": "One wait for the CI result; the answer is its exit code, so nobody guesses whether it is green.",
         "detail": "Waits for CI to finish and reads the result.",
-        "stage": "check"
-      }
-    },
-    {
-      "id": "g.release",
-      "lane": "gates",
-      "phase": "verify",
-      "label": "CI release (planned)",
-      "summary": "Planned: the heavy CI jobs do not listen to ci:go yet. With CI_GO_GATE on, cr-first-release.sh adds ci:go once the review gate passes and the cheap run is green; off or unset, it stays quiet and CI runs on every push",
-      "sources": [
-        {
-          "file": "scripts/lib/cr-first-release.sh",
-          "anchor": "cr_first_release() {"
-        }
-      ],
-      "pos": {
-        "wide": {
-          "x": 1528,
-          "y": 706
-        },
-        "narrow": {
-          "y": 2236
-        }
-      },
-      "step": {
-        "name": "Start the full CI run",
-        "who": "check",
-        "place": "an automatic check on the line",
-        "plain": "The heavy CI jobs wait until review has passed and the quick checks are green. Today this is switched off, so CI runs in full on every push.",
-        "tag": "planned for this version",
-        "tagKind": "planned",
-        "detail": "Today's page draws this as planned. Heavy CI jobs can already wait for the ci:go label, but that switch is off by default, so CI runs in full on every push.",
-        "changes": [
-          {
-            "text": "The heavy CI jobs start only once CodeRabbit is clean on the commit, and fall back to running when CodeRabbit is absent. Built, not yet turned on.",
-            "state": "not started"
-          }
-        ],
         "stage": "check"
       }
     },
@@ -1052,7 +1047,7 @@
           "y": 462
         },
         "narrow": {
-          "y": 2952
+          "y": 3036
         }
       },
       "step": {
@@ -1082,7 +1077,7 @@
           "y": 518
         },
         "narrow": {
-          "y": 2382
+          "y": 2466
         }
       },
       "step": {
@@ -1113,15 +1108,15 @@
           "y": 142
         },
         "narrow": {
-          "y": 2466
+          "y": 2550
         }
       },
       "step": {
         "name": "Check the pull request is ready",
         "who": "chief",
         "place": "on the line",
-        "plain": "The chief checks the commit, CI, open threads, open review findings and the release note, and whether the change touches a trust path.",
-        "detail": "The readiness check. A FAIL sends the change back to READY.",
+        "plain": "The chief checks the commit, CI, open threads, open review findings, the release note, the signed spec of a core change, the recorded proof where one is asked, and whether the change touches a trust path.",
+        "detail": "The readiness check. A change a Codex worker built also needs a judge's signed GO or a signed lane verdict for this exact commit. A FAIL sends the change back to READY.",
         "changes": [
           {
             "text": "When the check passes and a signed judge GO, or a plain GO case, is on the same commit, a script runs it with no chief turn.",
@@ -1149,15 +1144,15 @@
           "y": 330
         },
         "narrow": {
-          "y": 2700
+          "y": 2784
         }
       },
       "step": {
         "name": "A judge reviews",
         "who": "judge",
         "place": "off the line, only sometimes",
-        "plain": "A separate session rules on changes to guards, gates or CI, called at the cheapest tier that can rule.",
-        "detail": "Only when the change touches a trust path.",
+        "plain": "A separate session rules on changes to guards, gates or CI, or when the brief asks for one. It does not start before the change was really used.",
+        "detail": "Only when the change touches a trust path or the brief asks. With its GO on a protected change, the judge may also let GitHub run the tests before they ran anywhere else.",
         "stage": "check"
       }
     },
@@ -1179,7 +1174,7 @@
           "y": 386
         },
         "narrow": {
-          "y": 2784
+          "y": 2868
         }
       },
       "step": {
@@ -1209,7 +1204,7 @@
           "y": 198
         },
         "narrow": {
-          "y": 2868
+          "y": 2952
         }
       },
       "step": {
@@ -1245,7 +1240,7 @@
           "y": 254
         },
         "narrow": {
-          "y": 2572
+          "y": 2656
         }
       },
       "step": {
@@ -1286,14 +1281,14 @@
           "y": 462
         },
         "narrow": {
-          "y": 3070
+          "y": 3154
         }
       },
       "step": {
         "name": "Merge",
         "who": "worker",
         "place": "on the line",
-        "plain": "The worker merges: the last checks run, then a squash merge pinned to the approved commit.",
+        "plain": "The last checks run, then a squash merge pinned to the approved commit. The chief merges for a worker in a T3 thread; any other worker merges after the GO; without a chief, you merge.",
         "detail": "Merges once CI is green and a GO exists, pinned to the checked commit.",
         "changes": [
           {
@@ -1322,7 +1317,7 @@
           "y": 518
         },
         "narrow": {
-          "y": 3123
+          "y": 3207
         }
       },
       "step": {
@@ -1332,7 +1327,7 @@
         "plain": "Only when the brief says this change finishes the ticket is the ticket closed. Either way the worker posts the pull request and merge on it.",
         "tag": "only if the PR completes the ticket",
         "tagKind": "partial",
-        "detail": "Closes the ticket only when this PR completes it.",
+        "detail": "Closes the ticket only when this PR completes it. A ticket whose change should run is closed as done only after someone showed who calls it and what one real run printed.",
         "stage": "merge"
       }
     },
@@ -1354,7 +1349,7 @@
           "y": 650
         },
         "narrow": {
-          "y": 3490
+          "y": 3574
         }
       },
       "step": {
@@ -1384,7 +1379,7 @@
           "y": 574
         },
         "narrow": {
-          "y": 3176
+          "y": 3260
         }
       },
       "step": {
@@ -1415,7 +1410,7 @@
           "y": 142
         },
         "narrow": {
-          "y": 3260
+          "y": 3344
         }
       },
       "step": {
@@ -1445,7 +1440,7 @@
           "y": 198
         },
         "narrow": {
-          "y": 3428
+          "y": 3512
         }
       },
       "step": {
@@ -1479,7 +1474,7 @@
           "y": 254
         },
         "narrow": {
-          "y": 3366
+          "y": 3450
         }
       },
       "step": {
@@ -1513,7 +1508,7 @@
           "y": 142
         },
         "narrow": {
-          "y": 3586
+          "y": 3670
         }
       },
       "step": {
@@ -1936,46 +1931,6 @@
       }
     },
     {
-      "id": "e.release.go",
-      "from": "g.release",
-      "to": "g.ci",
-      "kind": "decision",
-      "condition": "CR-FIRST RELEASE: the review gate passes at the head and the cheap run is green, so ci:go starts the heavy jobs",
-      "sources": [
-        {
-          "file": "scripts/lib/cr-first-release.sh",
-          "anchor": "CR-FIRST RELEASE <reason>"
-        }
-      ],
-      "path": {
-        "wide": "M1528,686 V670"
-      },
-      "move": {
-        "lead": "when",
-        "say": "the reviewers passed and the quick run is green: the full CI starts"
-      }
-    },
-    {
-      "id": "e.release.hold",
-      "from": "g.release",
-      "to": "g.release",
-      "kind": "loop",
-      "condition": "CR-FIRST HOLD: a hard reviewer has not passed, the cheap run is not green, or CodeRabbit is still reviewing; the next review event checks again",
-      "sources": [
-        {
-          "file": "scripts/lib/cr-first-release.sh",
-          "anchor": "CR-FIRST HOLD <reason> <age>"
-        }
-      ],
-      "path": {
-        "wide": "M1603,702 H1628 V710 H1603"
-      },
-      "move": {
-        "lead": "goes back if",
-        "say": "waits while a reviewer hasn't passed, the quick run isn't green, or CodeRabbit is still reviewing"
-      }
-    },
-    {
       "id": "e.cired.fix",
       "from": "l.cired",
       "to": "l.commit",
@@ -2178,7 +2133,7 @@
       },
       "move": {
         "lead": "when",
-        "say": "approval written; the worker is told GO (phase 7, Merge and wrap up)"
+        "say": "approval written: now the merge (phase 7, Merge and wrap up)"
       }
     },
     {
@@ -2477,18 +2432,54 @@
       }
     },
     {
-      "id": "f.g.marker.l.prcheck",
+      "id": "f.g.marker.l.use",
       "from": "g.marker",
+      "to": "l.use",
+      "kind": "flow",
+      "condition": "next step",
+      "sources": [],
+      "path": {
+        "wide": "M1203,702 H1238 V578 H1253"
+      },
+      "move": {
+        "lead": "then",
+        "say": "(phase 5, Review)"
+      }
+    },
+    {
+      "id": "f.l.use.l.prcheck",
+      "from": "l.use",
       "to": "l.prcheck",
       "kind": "flow",
       "condition": "next step",
       "sources": [],
       "path": {
-        "wide": "M1203,702 H1238 V466 H1253"
+        "wide": "M1253,570 H1246 V470 H1253"
       },
       "move": {
         "lead": "then",
-        "say": "(phase 5, Review)"
+        "say": ""
+      }
+    },
+    {
+      "id": "e.use.missing",
+      "from": "l.prcheck",
+      "to": "l.use",
+      "kind": "refusal",
+      "exit": 8,
+      "condition": "review-packet.md names no real use at this head",
+      "sources": [
+        {
+          "file": "scripts/cr/panel-first-pass.sh",
+          "anchor": "the three-round cap or the real-use check"
+        }
+      ],
+      "path": {
+        "wide": "M1403,474 H1408 V570 H1403"
+      },
+      "move": {
+        "lead": "stops if",
+        "say": "no real use is written down for this commit: the round does not start"
       }
     },
     {
@@ -2522,14 +2513,14 @@
       }
     },
     {
-      "id": "f.g.reviewgate.g.release",
+      "id": "f.g.reviewgate.g.ci",
       "from": "g.reviewgate",
-      "to": "g.release",
+      "to": "g.ci",
       "kind": "flow",
       "condition": "next step",
       "sources": [],
       "path": {
-        "wide": "M1403,762 H1528 V726"
+        "wide": "M1403,762 H1528 V670"
       },
       "move": {
         "lead": "then",
@@ -3084,8 +3075,8 @@
         },
         {
           "at": "l.commit",
-          "caption": "Conventional commit, trailers in the first commit",
-          "say": "A conventional commit; the first one says where it was tested and how it was checked"
+          "caption": "Conventional commit, trailers on the branch",
+          "say": "A conventional commit; one on the branch says where it was tested and how it was checked"
         },
         {
           "at": "g.prepush",
@@ -3096,6 +3087,11 @@
           "at": "g.marker",
           "caption": "Lane full: a CR marker is written",
           "say": "Code changed: a review round must run first"
+        },
+        {
+          "at": "l.use",
+          "caption": "A real use, written down for this head",
+          "say": "The change is used for real and written down"
         },
         {
           "at": "l.prcheck",
@@ -3116,11 +3112,6 @@
           "at": "g.reviewgate",
           "caption": "Every hard reviewer passed at the head",
           "say": "Every required reviewer passed on this commit"
-        },
-        {
-          "at": "g.release",
-          "caption": "ci:go released (planned)",
-          "say": "The heavy CI jobs start (ci:go, this version)"
         },
         {
           "at": "g.ci",
@@ -3211,6 +3202,11 @@
           "say": "A new review round must run"
         },
         {
+          "at": "l.use",
+          "caption": "A real use, written down for this head",
+          "say": "The change is used for real and written down"
+        },
+        {
           "at": "l.prcheck",
           "caption": "Review round 2",
           "say": "Review round 2"
@@ -3229,11 +3225,6 @@
           "at": "g.reviewgate",
           "caption": "Every hard reviewer passed at the head",
           "say": "Every required reviewer passed on this commit"
-        },
-        {
-          "at": "g.release",
-          "caption": "ci:go released (planned)",
-          "say": "The heavy CI jobs start (ci:go, this version)"
         },
         {
           "at": "g.ci",
@@ -3340,11 +3331,6 @@
           "say": "Every required reviewer passed on this commit"
         },
         {
-          "at": "g.release",
-          "caption": "ci:go released (planned)",
-          "say": "The heavy CI jobs start (ci:go, this version)"
-        },
-        {
           "at": "g.ci",
           "caption": "check-ci exit 1",
           "state": "refused",
@@ -3369,6 +3355,11 @@
           "at": "g.marker",
           "caption": "Marker re-minted",
           "say": "A new review round must run"
+        },
+        {
+          "at": "l.use",
+          "caption": "A real use, written down for this head",
+          "say": "The change is used for real and written down"
         },
         {
           "at": "l.prcheck",
@@ -3399,11 +3390,6 @@
           "at": "g.reviewgate",
           "caption": "Every hard reviewer passed at the head",
           "say": "Every required reviewer passed on this commit"
-        },
-        {
-          "at": "g.release",
-          "caption": "ci:go released (planned)",
-          "say": "The heavy CI jobs start (ci:go, this version)"
         },
         {
           "at": "g.ci",
@@ -3607,20 +3593,6 @@
         "PARKED-USAGE": "worker status: usage park, no graph decision",
         "RESUMED": "worker status: resume, no graph decision"
       }
-    },
-    "scripts/lib/cr-first-release.sh": {
-      "table": "release",
-      "floor": 6,
-      "mapped": {
-        "RELEASE": "e.release.go",
-        "HOLD": "e.release.hold"
-      },
-      "unmapped": {
-        "ERROR": "config error, missing ci:go label or failed label write: operational, the next event retries",
-        "ALERT": "a hard reviewer is unavailable: an alert printed beside its HOLD, not a separate transition",
-        "MANUAL-RELEASE": "a ci:go set by hand: reported once, the heavy run has already started",
-        "PENDING-RELEASE": "the read-only preview ready-check.sh prints: writes nothing"
-      }
     }
   },
   "view": {
@@ -3735,22 +3707,19 @@
         },
         {
           "step": "s.minerva",
-          "tag": "core tickets: this version",
-          "planned": true
+          "tag": "core tickets: a signed spec"
         },
         {
           "step": "p.write",
           "tag": "checked when picked"
         },
         {
-          "step": "s.cost",
-          "tag": "partial",
-          "planned": true
+          "step": "s.cost"
         }
       ],
       "gates": [
         "The ticket checker: it refuses a Task, Story or Bug that is missing a section.",
-        "The signed-spec gate for a core ticket: planned for this version.",
+        "The signed-spec gate for a core ticket: the worker brief and the pull request are refused without it.",
         "DoD and Proof are checked again when the chief picks the ticket, in phase 3."
       ],
       "back": [
@@ -3766,7 +3735,7 @@
         "s.cost"
       ],
       "measure": null,
-      "noSource": "Nothing records when an idea arrives, and the chief's planning cost is pooled, not counted per ticket."
+      "noSource": "Nothing records when an idea arrives, and this page does not read the start cost yet."
     },
     {
       "id": "plan",
@@ -3889,7 +3858,7 @@
         "A dependency chain: a ticket blocked by an open one waits.",
         "Hold labels: waiting for you, design put off, held.",
         "Start checks: the fleet cap, usage, a refusal page waiting for you.",
-        "This version: a core ticket needs a signed spec before its brief."
+        "A core ticket needs a signed spec before its brief."
       ],
       "back": [
         "Start refused: the chief waits for a free slot, or asks for your decision.",
@@ -3953,6 +3922,7 @@
       "gates": [
         "The commit message check.",
         "The checks on every push.",
+        "The last check before an upload: a push goes through only with its pass at that commit.",
         "A push that needs a review goes through and leaves a review-owed marker; the PR cannot open until the review runs."
       ],
       "back": [
@@ -3975,6 +3945,12 @@
       "who": "worker · automatic checks · chief",
       "purpose": "how many review rounds does a change take, and what ends them? It is for you, when a PR seems stuck in review.",
       "line": [
+        {
+          "step": "l.use"
+        },
+        {
+          "gate": "a real use before any review"
+        },
         {
           "step": "l.prcheck"
         },
@@ -3999,6 +3975,9 @@
       ],
       "map": [
         {
+          "step": "l.use"
+        },
+        {
           "step": "l.prcheck"
         },
         {
@@ -4009,15 +3988,18 @@
         }
       ],
       "gates": [
+        "The real use: no review round and no judge starts without it.",
         "The round limit: 3 rounds, then one extra round on what changed.",
         "CodeRabbit.",
         "The required reviewers."
       ],
       "back": [
+        "No real use written down for this commit: use the change, write it down, start again.",
         "A finding is agreed: fix it, push, and start a new round (3 rounds, then the limit).",
         "At the round limit, the chief grants one more round."
       ],
       "steps": [
+        "l.use",
         "l.prcheck",
         "g.cap",
         "c.grant",
@@ -4035,9 +4017,6 @@
       "purpose": "what must be true before a change may merge, who approves it, and where does it go back? It is for you, when a change is green but not merged.",
       "line": [
         {
-          "gate": "ci:go (this version)"
-        },
-        {
           "step": "g.ci"
         },
         {
@@ -4048,6 +4027,9 @@
         },
         {
           "step": "l.ready"
+        },
+        {
+          "gate": "a recorded proof, if the ticket asks"
         },
         {
           "step": "c.verify"
@@ -4083,10 +4065,12 @@
         }
       ],
       "gates": [
-        "ci:go: planned for this version. Today it is switched off (step 30).",
-        "CI: every required check.",
+        "CI: every required check, with all jobs started at once.",
         "The readiness check.",
-        "The judge, only on a trust path."
+        "A recorded proof: where the ticket asks for a before and after, the pull request needs it for this commit.",
+        "A change a Codex worker built: a judge's signed GO, or a signed lane verdict, for this exact commit.",
+        "Conflicts: a file resolved by hand with no line about it in the text is noted, and does not stop the merge.",
+        "The judge, on a trust path or when the brief asks."
       ],
       "back": [
         "The readiness check fails: back to READY. not counted",
@@ -4094,7 +4078,6 @@
         "CI is red and the PR is at fault: fix it and start a new round."
       ],
       "steps": [
-        "g.release",
         "g.ci",
         "l.cired",
         "l.ready",
@@ -4118,6 +4101,12 @@
         },
         {
           "step": "l.merge"
+        },
+        {
+          "gate": "main is checked after the merge"
+        },
+        {
+          "back": "main red: repair or revert"
         },
         {
           "step": "l.close"
@@ -4148,10 +4137,12 @@
       ],
       "gates": [
         "The merge guard on a merge typed by hand.",
-        "The merge waits for green CI and a GO."
+        "The merge waits for green CI and a GO.",
+        "Main is checked on a timer: several runs a day, a fuller one at night and daily jobs for slow suites. A red run opens an issue."
       ],
       "back": [
-        "A merge is refused (no GO, a trust path, or main's CI state unknown): not recorded.",
+        "A merge is refused (no GO, or a trust path): not recorded.",
+        "Main goes red: the repair or the revert comes as its own pull request, and other green changes keep merging.",
         "The chief files leftover work as follow-ups, which start again at phase 1."
       ],
       "steps": [

@@ -8,7 +8,7 @@
 # selector: names write-verdict.sh verdict-go.sh go.sh merge-on-green.sh
 # selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
 # selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
-# selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh chief-budget.sh
+# selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh real-use.py chief-budget.sh
 # Platform guard: bash 3.2+, jq, awk, grep.
 set -u
 
@@ -330,9 +330,9 @@ else
 fi
 
 missing=$(jq -r '[.nodes[].id, .edges[].id] as $ids
-  | ["l.ticket", "g.coderabbit", "g.reviewgate", "g.release", "l.close", "e.release.go", "e.release.hold"]
+  | ["l.ticket", "l.use", "g.coderabbit", "g.reviewgate", "l.close", "e.use.missing"]
   | map(select(IN($ids[]) | not)) | join(" ")' "$ROOT/docs/guide/dev-graph/graph.json" 2>&1)
-if [ -z "$missing" ]; then ok "ship loop: ticket, CodeRabbit, review gate, CI release and close are on the graph"; else bad "ship loop: missing from the graph: $missing"; fi
+if [ -z "$missing" ]; then ok "ship loop: ticket, real use, CodeRabbit, review gate and close are on the graph"; else bad "ship loop: missing from the graph: $missing"; fi
 
 for b in chief.sh chief-wait.sh tick.sh merge-on-green.sh go.sh check-ci.sh ready-check.sh; do
   if grep -qF "$b" "$SELF"; then :; else bad "suite does not name $b"; fi

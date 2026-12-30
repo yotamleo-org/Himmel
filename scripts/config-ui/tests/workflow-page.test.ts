@@ -19,9 +19,9 @@ const NAMES: [string, string][] = [
   ["c.wait", "Wait for the next event"], ["c.tick", "Read the fleet's state"], ["c.pick", "Pick the next tickets"],
   ["c.brief", "Write the brief and worktree"], ["c.arm", "Start a worker"], ["l.ticket", "Read the ticket"], ["o.ruling", "Your decision"],
   ["c.next", "Shift handoff to a new chief"], ["l.live", "Claim the work"], ["l.red", "Write a failing test"], ["l.commit", "Commit"],
-  ["g.prepush", "Checks on every push"], ["g.marker", "Check whether the push needs a review"], ["l.prcheck", "Automated review round"],
+  ["g.prepush", "Checks on every push"], ["g.marker", "Check whether the push needs a review"], ["l.use", "Use the change for real"], ["l.prcheck", "Automated review round"],
   ["g.cap", "Review round limit"], ["c.grant", "Chief grants one more round"], ["l.pr", "Open the pull request"],
-  ["g.coderabbit", "CodeRabbit review"], ["g.reviewgate", "Required reviewers passed"], ["g.release", "Start the full CI run"],
+  ["g.coderabbit", "CodeRabbit review"], ["g.reviewgate", "Required reviewers passed"],
   ["g.ci", "Wait for CI"], ["l.cired", "Fix a red CI run"], ["l.ready", "Report ready"], ["c.verify", "Check the pull request is ready"],
   ["j.judge", "A judge reviews"], ["j.verdict", "Judge's verdict"], ["c.verdictgo", "Turn the verdict into approval"],
   ["c.go", "Approve this commit"], ["l.merge", "Merge"], ["g.mergehook", "Guard on a direct merge"], ["l.close", "Close the ticket, if done"],
@@ -127,7 +127,7 @@ test("Workflow: each This version line shows its change's real state, and never 
     expect(got).toHaveLength(want.length);
     want.forEach((w, i) => { expect(got[i]).toContain(w.text); expect(got[i]).toContain(w.state); seen++; });
   }
-  expect(seen).toBe(19);
+  expect(seen).toBe(18);
   const handoff = cards.find((c) => c.id === "c.next")!;
   expect(handoff.num.trim()).toBe("18");
   expect(handoff.changes.join(" ")).toContain("pointers only");

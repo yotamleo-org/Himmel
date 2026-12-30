@@ -57,11 +57,13 @@ test("Workflow: the story map's Check and approve line draws the judge diamond a
   expect(html).toContain('<span class="wf-chip wf-j">◆ judge, on a trust path</span>');
 });
 
-test("Workflow: the story map's Start line marks the signed spec gate and the Check line marks ci:go, solid", () => {
+test("Workflow: the story map marks the signed spec gate, the real use and the recorded proof, and no ci:go", () => {
   const html = renderWorkflow(MODEL, { tab: "workflow" }, null);
   const phases = html.split('<li class="wf-ph').slice(1);
   const at = (id: string) => phases[MODEL.stages.findIndex((s) => s.id === id)];
   const marks = (ph: string) => ph.slice(ph.indexOf('<ul class="wf-marks">'), ph.indexOf("</ul>", ph.indexOf('<ul class="wf-marks">')));
   expect(marks(at("start"))).toContain('<span class="wf-g wf-k" aria-hidden="true"></span><span>signed spec for a core ticket</span>');
-  expect(marks(at("check"))).toContain('<span class="wf-g wf-k" aria-hidden="true"></span><span>ci:go (this version)</span>');
+  expect(marks(at("review"))).toContain('<span class="wf-g wf-k" aria-hidden="true"></span><span>a real use before any review</span>');
+  expect(marks(at("check"))).toContain('<span class="wf-g wf-k" aria-hidden="true"></span><span>a recorded proof, if the ticket asks</span>');
+  expect(html).not.toContain("ci:go");
 });
