@@ -107,7 +107,7 @@ if grep -q '^crystallized: true$' "$NOTE"; then pass "lane-config: note crystall
 if ! grep -q 'crystallize-note: DEFERRED' "$STDERR_OUT" 2>/dev/null; then pass "lane-config: no deferral line"; else fail "lane-config: emitted a deferral line"; fi
 rm -rf "$SB"
 
-SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-hide.XXXXXX")" || exit 1
+SB="$(mktemp -d -t crystallize-hide.XXXXXX)" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"
 tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
 write_note "$NOTE"; printf '{"text":"Sent %s"}\n' "$tok" > "$TR"

@@ -96,7 +96,7 @@ _refresh_valid() {
     return 0
 }
 
-if ! { TR_TMP="$(mktemp "${TMPDIR:-/tmp}/crystallize-tr.XXXXXX" 2>/dev/null)" \
+if ! { TR_TMP="$(mktemp -t crystallize-tr.XXXXXX 2>/dev/null)" \
     && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null; }; then
     echo "crystallize-note: skipped, no redacted copy of the transcript could be made -- note untouched" >&2
     exit 0
