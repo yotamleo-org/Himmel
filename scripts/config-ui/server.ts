@@ -410,8 +410,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     } catch { return null; }
   };
   const atStart = onFile();
+  let renewed = false;
   const holds = (got: string | null) => {
-    const file = onFile(), want = opts.tokenFromFile ? file : file === atStart ? token : null;
+    const file = onFile();
+    renewed ||= file !== atStart;
+    const want = opts.tokenFromFile ? file : renewed ? null : token;
     return want !== null && sameToken(got, want);
   };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
