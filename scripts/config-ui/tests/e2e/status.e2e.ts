@@ -968,8 +968,8 @@ if (!OWN) test("Waves holds every row of the made-up list in main's cards, with 
   await view(page, "live");
   await expect(status(page)).toContainText("rows of open work in place 5");
   await placePick(page).selectOption("");
-  const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = Number.parseInt(await page.locator(".w21-rest").innerText(), 10);
-  expect(bands.reduce((a, b) => a + b, rest)).toBe(perWave.reduce((a, b) => a + b, 0));
+  const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = (await page.locator(".w21-rest button").allInnerTexts()).map((x) => Number.parseInt(x, 10));
+  expect([...bands, ...rest].reduce((a, b) => a + b, 0)).toBe(perWave.reduce((a, b) => a + b, 0));
   await view(page, "now");
   await expect(status(page)).toContainText(/11\s*rows of open work/);
   for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
