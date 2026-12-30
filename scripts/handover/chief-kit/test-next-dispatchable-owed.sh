@@ -80,6 +80,10 @@ chmod +x "$WORK/gh" "$WORK/classify"
 LEG="$WORK/ACME-399-N1-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$LEG" > "$WORK/fleet.json"
 STATE="$WORK/state"; mkdir -p "$STATE/workers"
+reset_tickets() {
+    rm -f "$M"/*.md || exit 1
+    : > "$STATE/status-events.jsonl" || exit 1
+}
 CACHE="$WORK/cache.json"
 DUE="2026-11-20"
 K_C="ACME-$((300 + 3))"
@@ -148,6 +152,7 @@ lacks "(f) no RESUME row for it" "$out" "RESUME	ACME-306"
 has "(g) two owed PRs, the newer due first: the row names the newer PR and its date" "$out" "OWED ACME-307: merged PR #6013 owes operator by 2026-11-19"
 has "(g) two owed PRs, the older due first: the row names the older PR and its date" "$out" "OWED ACME-308: merged PR #6014 owes chief by 2026-11-18"
 
+reset_tickets
 mk ACME-309 "In Progress" "a lone CR joins the owed line to the next" "Edit scripts/lib/o9.sh."
 mk ACME-310 "In Progress" "the same body with a newline, the control" "Edit scripts/lib/o10.sh."
 printf '## Ticket coverage\n- a: owed -> operator by %s\r- c: done\n' "$DUE" > "$PR_BODY_DIR/6016"
@@ -229,6 +234,7 @@ has "U10: and ends in nowrite=0 and its chief-owed texts" "$u10_5341" "	nowrite=
 [ "$(printf '%s' "${u10_5341##*	}" | grep -o '¦' | wc -l | tr -d ' ')" = 2 ] && pass "U10: the three chief-owed lines are joined by ¦" || fail "U10: chief-owed field of '$u10_5341'"
 
 printf 'import sys\nsys.stdout.write(sys.stdin.read())\n' > "$WORK/reader-nofields.py"
+reset_tickets
 mk ACME-311 "In Progress" "a remaining answer without the units fields" "Edit scripts/lib/o11.sh."
 mk ACME-312 "In Progress" "an owed answer without the units fields" "Edit scripts/lib/o12.sh."
 printf 'remaining\tS3 (chief-run)\n' > "$PR_BODY_DIR/6018"
@@ -268,6 +274,7 @@ DoD
 
 Proof
 - a RED row that fails before the change'
+reset_tickets
 mkd ACME-321 "owed lines with a read-secrets staging line" "$D9732
 Staging: none, read-secrets"
 mkd ACME-322 "every owed line is the operator's" "$D9556"
@@ -298,6 +305,7 @@ lacks "S5: an owed line with only operator-owed steps carries no staging field" 
 has "S5: and is still an OWED line" "$out_st" "OWED ACME-322: merged PR #6102 owes operator by 2026-11-20"
 has "S7: a later chief-owed throwaway PR line tags the OWED line whose earliest part is the operator's" "$(orow 323)" "owes operator by 2026-11-18 proof-staging=throwaway-repo"
 
+reset_tickets
 mk ACME-324 "To Do" "owed proof is executable" "Writes: none. No repo writes."
 printf '## Ticket coverage\n- run the positive control: owed → proof by 2026-11-20\n' > "$PR_BODY_DIR/6105"
 printf '{"ts":"t","event":"merge","key":"ACME-324","pr":"6105","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
@@ -404,6 +412,7 @@ test_cross_pr_mixed_plus_pure_proof_staging
 
 test_proof_verdict_hides_proof_only_ticket() {
     local id=test_proof_verdict_hides_proof_only_ticket n=340 key o stamp later
+    reset_tickets
     export NEXT_DISPATCH_PROOF_HIDE_SECS=86400
     stamp="$(python3 -I -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"))')"
     later="$(python3 -I -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S.000+0000"))')"
