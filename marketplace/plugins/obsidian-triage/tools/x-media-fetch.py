@@ -1876,6 +1876,19 @@ def _sound_held(clip: str) -> bool:
     return bool(names) and names[0] != clip
 
 
+def _release_sound_hold(clip: Path):
+    """Empties the hold again when the clip it names got no transcript, so there
+    is nothing to check by eye and the next video with sound may claim it."""
+    hold = _sound_hold_file()
+    try:
+        if (hold.read_text(encoding="utf-8").split("\n")[0] != str(clip)
+                or "\n### Transcript" in clip.read_text(encoding="utf-8")):
+            return
+        os.close(os.open(hold, os.O_WRONLY | os.O_TRUNC))
+    except FileNotFoundError:
+        pass
+
+
 def enrich_batch(args, selected, matched_total, remaining, run):
     """Download media, transcode/transcribe any video items, recompress + copy
     images into the vault, then write ONE ## Crawled content section per clip
@@ -1893,6 +1906,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     partial = 0
     failed = 0
     held = 0
+    sound_tried = []
     n_selected = 0
     misses = []
     py = scrapling_python()
@@ -1945,18 +1959,19 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             videos = [(i, f) for i, f in enumerate(files, start=1)
                       if f.suffix.lower() in VIDEO_EXTS]
             expected_videos = len(videos)
-            if (subs or any(_has_audio_stream(f) for _, f in videos)) \
-                    and _sound_held(str(p.resolve())):
-                text, has_crlf = read_clip(p)
-                fm, fm_raw, body, present = parse_frontmatter(text)
-                if not write_markers(p, text, fm_raw, body, has_crlf,
-                                     status="deferred", error="sound_held",
-                                     permanent=False):
-                    print(f"marker write REVERTED - hold NOT recorded for "
-                          f"{relpath}", file=sys.stderr)
-                print(f"- {relpath}: video with sound, held for the eye check")
-                held += 1
-                continue
+            if subs or any(_has_audio_stream(f) for _, f in videos):
+                if _sound_held(str(p.resolve())):
+                    text, has_crlf = read_clip(p)
+                    fm, fm_raw, body, present = parse_frontmatter(text)
+                    if not write_markers(p, text, fm_raw, body, has_crlf,
+                                         status="deferred", error="sound_held",
+                                         permanent=False):
+                        print(f"marker write REVERTED - hold NOT recorded for "
+                              f"{relpath}", file=sys.stderr)
+                    print(f"- {relpath}: video with sound, held for the eye check")
+                    held += 1
+                    continue
+                sound_tried.append(p.resolve())
             transcripts, videos_failed = (
                 transcribe_videos(videos, args.whisper_model) if videos
                 else ([], []))
@@ -2088,6 +2103,8 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             print(f"FAIL {relpath}: unexpected: {e}", file=sys.stderr)
             failed += 1
             continue
+    for claimed in sound_tried:
+        _release_sound_hold(claimed)
     for p, error in misses:
         try:
             with clip_queue.tracked(p):

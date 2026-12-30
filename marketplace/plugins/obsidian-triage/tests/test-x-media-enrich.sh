@@ -22,6 +22,7 @@ cat > "$tmp/bin/uv" <<'STUB'
 case "$*" in
   *transcribe.py*)
     if [ -n "${X_TEST_NO_AUDIO:-}" ]; then exit 0; fi
+    if [ -n "${X_TEST_WHISPER_FAIL:-}" ]; then exit 1; fi
     [ -n "${X_TRANSCRIBE_META_FILE:-}" ] && [ -n "${X_TEST_WHISPER_END:-}" ] && echo "$X_TEST_WHISPER_END" > "$X_TRANSCRIBE_META_FILE"
     exec echo "THIS IS THE FIXED TRANSCRIPT" ;;
   *)
@@ -38,6 +39,7 @@ setlocal enabledelayedexpansion
 echo %*| findstr /C:"transcribe.py" >nul
 if not errorlevel 1 (
   if defined X_TEST_NO_AUDIO ( exit /b 0 )
+  if defined X_TEST_WHISPER_FAIL ( exit /b 1 )
   echo THIS IS THE FIXED TRANSCRIPT
   exit /b 0
 )
@@ -389,8 +391,8 @@ VH="$tmp/vault-hold"; make_x_vault "$VH" 6601 "$VIDEO_MEDIA"
 run_tool "$VH" >"$tmp/hold1.out" 2>&1
 grep -q '^### Transcript$' "$VH/Clippings/clip.md" && a=ok || a=no
 assert "hold: the first video with sound is written" ok "$a"
-grep -qF "Clippings/clip.md" "$hold" && a=ok || a=no
-assert "hold: the first clip is named in the file" ok "$a"
+grep -qxF "$(cd "$VH/Clippings" && pwd -P)/clip.md" "$hold" && a=ok || a=no
+assert "hold: the first clip is named in the file by its full path" ok "$a"
 VH2="$tmp/vault-hold2"; make_x_vault "$VH2" 6602 "$VIDEO_MEDIA"
 run_tool "$VH2" >"$tmp/hold2.out" 2>&1
 grep -qF "1 held (video with sound" "$tmp/hold2.out" && a=ok || a=no
@@ -403,6 +405,14 @@ rm -f "$hold"
 run_tool "$VH2" >"$tmp/hold3.out" 2>&1
 grep -q '^### Transcript$' "$VH2/Clippings/clip.md" && a=ok || a=no
 assert "hold: without the file the held clip is written" ok "$a"
+: > "$hold"
+VH3="$tmp/vault-hold3"; make_x_vault "$VH3" 6603 "$VIDEO_MEDIA"
+X_TEST_WHISPER_FAIL=1 run_tool "$VH3" >"$tmp/hold4.out" 2>&1
+grep -q '^### Transcript$' "$VH3/Clippings/clip.md" && a=no || a=ok
+assert "hold: a failed transcription writes no transcript" ok "$a"
+[ -f "$hold" ] && [ ! -s "$hold" ] && a=ok || a=no
+assert "hold: a clip left without a transcript gives the claim back" ok "$a"
+rm -f "$hold"
 
 echo "Test 7: download error taxonomy (removed / permanent)"
 VR="$tmp/vault-removed"

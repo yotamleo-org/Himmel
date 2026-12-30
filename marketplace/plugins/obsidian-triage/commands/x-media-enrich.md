@@ -265,7 +265,8 @@ The nightly harvest runner sets 1200.
 To check videos with sound by eye before many of them run, create the empty file
 `~/.himmel/state/x-media-sound-hold`. The next clip whose video has sound is
 written and the file names it (full path); every other one stays pending (`sound_held`) until you
-remove the file.
+remove the file. A named clip that ends its run without a transcript is taken
+out of the file again.
 
 Clips are taken in this order: clips with known media that never failed, then
 clips that still need their one fxtwitter probe, then clips that already failed
