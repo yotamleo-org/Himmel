@@ -71,8 +71,8 @@ export type StatusModel = {
   promises: { n: number; part: string; text: string; shown: boolean }[];
   /** null = the state database gave nothing. */
   way: Way | null;
-  /** Every unmerged branch, those without an owner first, then the longest wait. null = the state database holds no branch rows, and way is what the page shows. */
-  branches: BranchWait[] | null;
+  /** Every branch that waits, those without an owner first, then the longest wait. null = the state database holds no branch rows, and way is what the page shows. */
+  branches: BranchWait[] | "unread" | null;
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
   /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */
   owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true; reading?: ("github" | "questions")[] };

@@ -1,13 +1,15 @@
-// Promise: with branch rows in the state database, Breakdown lists every unmerged branch, those without an owner first and the longest wait first; without rows it keeps the pull request list.
+// Promise: with branch rows in the state database, Breakdown lists every branch that waits, those without an owner first and the longest wait first; without rows it keeps the pull request list.
 // The rows are written by the real tree-rows fill on a made-up repository, then read, modelled and drawn by the page's own code.
 import { test, expect, beforeEach, afterEach } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { breakdown } from "../public/status-breakdown.js";
-import { branchesOf, readBranches } from "../status-branches";
+import { readBranches } from "../status-branches";
 import { readDbFacts } from "../status-db";
 import { buildStatus, type Facts } from "../status-model";
+import { noPaths } from "../status-reader";
 import type { Src, SrcId } from "../status-types";
 // @ts-ignore the fixture is plain ESM
 import { seedBranches } from "../../state/tests/branch-fixture.mjs";
@@ -44,7 +46,7 @@ function page(env: Record<string, string>, ui: object = {}, go: (p: object) => v
 const groups = (el: El) => el.cls("w21-waygrp").map((g) => [g.attrs["aria-label"], ...g.cls("w21-wayrow").map((r) => r.dataset.branch)]);
 const row = (el: El, name: string) => el.find((e) => e.dataset.branch === name)[0].textContent;
 
-test("every unmerged branch is listed, those without an owner on top and the oldest first, and the pull request list is gone", () => {
+test("every waiting branch is listed, those without an owner on top and the oldest first, and the pull request list is gone", () => {
   const { env } = seedBranches(scratch(), { now: NOW });
   const el = page(env, { wayAll: { free: true } });
   expect(el.find((e) => e.tag === "h2")[0].textContent).toBe("10 branches wait, 7 with no owner. The longest wait is 12 days.");
@@ -75,7 +77,29 @@ test("a database without branch rows keeps the pull request list", () => {
   expect(page(env).attrs["aria-label"]).toBe("Which pull requests hang");
 });
 
-test("a running owner thread is named by its title", () => {
-  const rows = [{ wait: "not known", who: "t-1", since: NOW.toISOString(), name: "a", ticket: "", head: "a".repeat(40), host: "h", pr: "" }];
-  expect(branchesOf(rows, [{ threadId: "t-1", title: "PROJ-1 Build it" }], () => null, String, null)![0].who).toBe("PROJ-1 Build it");
+const given = (who: string, name: string) => [{ wait: "not known", who, since: NOW.toISOString(), name, ticket: "", head: "a".repeat(40), host: "h", pr: "" }];
+function modelled(over: Partial<Facts>) {
+  const sources = Object.fromEntries(IDS.map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
+  const f: Facts = { jira: null, db: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, sources, slug: "o/n", ...over };
+  return buildStatus(f, null, NOW.getTime()).model.branches as { name: string; who: string }[];
+}
+
+test("an owner thread is named by its title, also when it has ended and names no ticket", () => {
+  const t3 = [{ threadId: "t-1", title: "Sort the old notes", state: "completed", createdAt: NOW.toISOString() }] as unknown as Facts["t3"];
+  expect(modelled({ branches: given("t-1", "a"), t3 })[0].who).toBe("Sort the old notes");
+});
+
+test("a branch name that looks like a file path stays readable", () => {
+  expect(modelled({ branches: given("", "docs/release.md"), plain: noPaths, redact: (s) => s })[0].name).toBe("docs/release.md");
+});
+
+test("rows that are there and cannot be read are said, not replaced by the pull request list", () => {
+  const { env, dbPath } = seedBranches(scratch(), { now: NOW });
+  const db = new Database(dbPath);
+  db.run("UPDATE rows SET body = '{' WHERE type = 'branch'");
+  db.close();
+  expect(readBranches(env)).toBe("unread");
+  const el = page(env);
+  expect(el.attrs["aria-label"]).toBe("Which branches wait");
+  expect(el.textContent).toContain("could not be read");
 });

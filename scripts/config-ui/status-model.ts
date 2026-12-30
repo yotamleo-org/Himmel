@@ -36,7 +36,7 @@ export type Facts = {
   outsideReading?: boolean;
   specsRead?: boolean;
   waits?: Waits;
-  branches?: BranchRow[] | null;
+  branches?: BranchRow[] | "unread" | null;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
   /** The tickets of the planned chain steps, from the private chain file. */
@@ -369,7 +369,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     },
     openPullRequests,
     way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
-    branches: branchesOf(f.branches ?? null, [...sessions.values()].flat(), (key) => issues.get(key)?.title ?? null, f.plain ?? String, f.slug),
+    branches: branchesOf(f.branches ?? null, f.t3 ?? [], (key) => issues.get(key)?.title ?? null, f.plain ?? String, f.redact ?? String, f.slug),
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),

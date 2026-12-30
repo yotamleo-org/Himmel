@@ -662,10 +662,15 @@ function branchRow(model, row, go, now, hosts) {
   el.append(name, key, make("span", "w21-said", row.who ? `With ${row.who}` : "No owner"), since, make("span", "", `Next: ${row.next}`));
   return el;
 }
-/** Every unmerged branch. The rows come sorted: without an owner first, then the longest wait. */
+/** Every branch that waits. The rows come sorted: without an owner first, then the longest wait. */
 function branchWaits(model, ui, go, now) {
-  const el = make("section", "w21-way"), rows = model.branches, free = rows.filter((r) => !r.who), bad = dbWords(model, true), said = make("h2");
+  const el = make("section", "w21-way"), rows = model.branches;
   el.setAttribute("aria-label", "Which branches wait");
+  if (rows === "unread") {
+    el.append(make("h2", "", "This page cannot say which branches wait: the branch rows could not be read."));
+    return el;
+  }
+  const free = rows.filter((r) => !r.who), bad = dbWords(model, true), said = make("h2");
   if (!rows.length) said.append("No branch waits.");
   else {
     const oldest = rows.reduce((a, b) => (Date.parse(b.since) < Date.parse(a.since) ? b : a));

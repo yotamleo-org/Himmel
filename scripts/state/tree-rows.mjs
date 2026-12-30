@@ -297,12 +297,14 @@ export function waiting(R = D.resolveRoot()) {
       steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
     }
   } finally { db.close(); }
+  const byHead = (list) => list.reduce((m, s) => m.set(s.head, [...(m.get(s.head) ?? []), s]), new Map());
+  const earlyAt = byHead(steps.get(0) ?? []), mergedAt = byHead([...steps].flatMap(([n, list]) => (n ? list.filter((s) => !wordsOf(s.step).next) : [])));
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
     const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
     const own = pr ? steps.get(pr) ?? [] : [];
-    const landed = !pr && [...steps].some(([n, list]) => n && list.some((s) => mine(s) && s.head === r.body.head && !wordsOf(s.step).next));
-    const early = (steps.get(0) ?? []).filter(mine);
+    const landed = !pr && (mergedAt.get(r.body.head) ?? []).some(mine);
+    const early = (earlyAt.get(r.body.head) ?? []).filter(mine);
     const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
     if (landed || here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
