@@ -461,6 +461,8 @@ reset_stubs; STUB_BODY="$GREEN_BODY"'\nStill need to add TICKET-SEEN 10001\n'; b
 check "21 bare: a mention inside a sentence confirms nothing: exit 1" "$rc" "1"
 reset_stubs; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10002 read, still need TICKET-SEEN 10001\n'; bare_run "$TS_LATE"
 check "21 bare: a second mention on a confirmation line confirms nothing: exit 1" "$rc" "1"
+reset_stubs; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001x\n'; bare_run "$TS_LATE"
+check "21 bare: an id with trailing letters confirms nothing: exit 1" "$rc" "1"
 reset_stubs; STUB_BODY="$GREEN_BODY"'\n- TICKET-SEEN 10001 widened Writes\n'; bare_run "$TS_LATE"
 check "21 bare: the line as a list item confirms: exit 0" "$rc" "0"
 reset_stubs; STUB_BODY='no coverage list'; RUN_MODE=only7 bare_run "$TS_LATE"
