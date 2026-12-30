@@ -359,5 +359,82 @@ row '9600: L5 an =cmd word is read as cmd' '=sh' '.[0] | .prog == "sh" and .stdi
 row '9600: L6 a direct shell keeps its opaque text and -c is not stdin' "bash; sh -c 'x'" '.[0].stdin == true and (.[0].opaque | test("stdin")) and .[1].stdin == false'
 row '9600: L7 =cmd after a runner and a precommand word after a runner' 'nice =sh; timeout 5 noglob sh' 'length == 2 and all(.[]; .stdin == true)'
 
+# shellcheck disable=SC2016
+{
+fill_row() { local got; if ! type bash_ast_fill_paths >/dev/null 2>&1; then bad "$1 - no such function"; return; fi; got=$(bash_ast_fill_paths "$2"); if [ "$got" = "$3" ]; then ok "$1"; else bad "$1 - got: $got"; fi; }
+fill_none() { fill_row "10568 fill: $1 gives nothing" "W=/w; $2" ''; }
+G='; git -C $W add x'
+fill_row '10568 fill: a path set first is filled in' 'W=/a/b; git -C $W add x' 'W=/a/b; git -C /a/b add x'
+fill_row '10568 fill: braces, double quotes, two names, a new line' 'S=/s && W=/w
+git -C "${W}" diff > $S/d 2>&1 && git -C "$S" log | head -3' 'S=/s && W=/w
+git -C "/w" diff > $S/d 2>&1 && git -C "/s" log | head -3'
+fill_row '10568 fill: single quotes keep the name' 'W=/w; echo '\''$W; . x'\''; git -C $W commit -m "a (b) $W"' 'W=/w; echo '\''$W; . x'\''; git -C /w commit -m "a (b) $W"'
+fill_row '10568 fill: a longer name is another name' 'W=/w; git -C $WX log; git -C $W_a log; git -C $W log' 'W=/w; git -C $WX log; git -C $W_a log; git -C /w log'
+fill_row '10568 fill: every other use stays' 'W=/w; git -C $W/y log; cd $W; git -c a=$W log; echo git -C $W' 'W=/w; git -C $W/y log; cd $W; git -c a=$W log; echo git -C $W'
+fill_row '10568 fill: a value with .. gives nothing' 'W=/w/../x; git -C $W log' ''
+fill_row '10568 fill: a prefix assignment gives nothing' 'W=/w git -C $W log' ''
+fill_row '10568 fill: a value with a comma gives nothing' 'W=/w,x; git -C $W log' ''
+fill_row '10568 fill: no leading path gives nothing' 'git status' ''
+fill_none 'a control byte' 'git -C $W log'$'\001''; git -C $W add x'
+fill_none 'a control byte at the end' 'git -C $W log'$'\001'
+fill_none 'a second assignment' "W=/x$G"
+fill_none 'an appended value' "W+=/x$G"
+fill_none 'an element' "W[0]=/x$G"
+fill_none 'a dot' ". ./x.sh$G"
+fill_none 'a quoted dot' "\".\" ./x.sh$G"
+fill_none 'a dot after a backslash' "\\. ./x.sh$G"
+fill_none 'a dot after !' "! . ./x.sh$G"
+fill_none 'a dot after if' "if . ./x.sh; then true; fi$G"
+fill_none 'a dot after elif' "if false; then true; elif . ./x.sh; then true; fi$G"
+fill_none 'a dot after while' "while . ./x.sh; do true; done$G"
+fill_none 'a dot after until' "until . ./x.sh; do true; done$G"
+fill_none 'a dot after time' "time . ./x.sh$G"
+fill_none 'a dot after an assignment' "A=1 . ./x.sh$G"
+fill_none 'a dot after a case pattern' "case a in a) . ./x.sh;; esac$G"
+fill_none 'a dot after a redirect' "> /dev/null . ./x.sh$G"
+fill_none 'a dot after coproc' "coproc . ./x.sh$G"
+fill_none 'a dot after repeat' "repeat 1 . ./x.sh$G"
+fill_none 'a dot after cd' "cd /y && . ./x.sh$G"
+fill_none 'source' "source ./x.sh$G"
+fill_none 'eval' 'eval "$X"'"$G"
+fill_none 'trap' "trap '. ./x.sh' DEBUG$G"
+fill_none 'a function' "f() { . ./x.sh; }; f$G"
+fill_none 'the word function' "function f { true; }; f$G"
+fill_none 'alias' "alias g='. ./x.sh'$G"
+fill_none 'read' "read W$G"
+fill_none 'printf -v' "printf -v W x$G"
+fill_none 'export' "export W=/x$G"
+fill_none 'declare' "declare W=/x$G"
+fill_none 'a for loop' 'for W in /x; do git -C $W add x; done'
+fill_none 'a select loop' 'select W in /x; do git -C $W add x; done'
+fill_none 'an arithmetic command' "((W=1))$G"
+fill_none 'arithmetic in an argument' 'echo $((W=1))'"$G"
+fill_none 'arithmetic in double quotes' 'echo "$((W=1))"'"$G"
+fill_none 'arithmetic in a subscript' 'echo $a[W=1]'"$G"
+fill_none 'let' "let W=1$G"
+fill_none 'the := form' 'echo ${W:=/x}'"$G"
+fill_none 'the = form in double quotes' 'echo "${W=/x}"'"$G"
+fill_none 'a name as the command' '$x y'"$G"
+fill_none 'a name as the command after !' '! $x y'"$G"
+fill_none 'mapfile' "mapfile W$G"
+fill_none 'getopts' "getopts a W$G"
+fill_none 'unset' "unset W$G"
+fill_none 'wait -p' "wait -p W$G"
+fill_none 'exec with a named file number' "exec {W}>f$G"
+fill_none 'enable' "enable -f ./x.so y; y$G"
+fill_none 'autoload' "autoload y; y$G"
+fill_none 'builtin' "builtin . ./x.sh$G"
+fill_none 'an unknown command word' "zz$G"
+fill_none 'another program with git in its name' './my-git -C $W log'
+fill_none 'a background list' 'true & git -C $W add x'
+fill_none 'a command substitution' 'echo "$(true)"'"$G"
+fill_none 'a backtick' 'echo `true`'"$G"
+fill_none 'a heredoc' 'git -C $W apply <<E
+x
+E'
+fill_none 'a comment sign' 'git -C $W log # '\'
+fill_none 'an open quote' 'git -C $W log "x'
+}
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

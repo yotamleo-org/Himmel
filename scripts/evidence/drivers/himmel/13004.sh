@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the guard registry reproduces the six hand-kept hook wiring tables: for every table, event and sampled tool, effective() lists the same guards in the same chain order under the same group timeout, and the registry passes its committed schema.
 # verify: feature
-# mutate: scripts/himmel/registry-effective.mjs:33
+# mutate: scripts/himmel/registry-effective.mjs::.sort((a, b) => a.order[group.id] - b.order[group.id])
 set -u
 # not-shown: hand-table entries for dropped platforms (the extractor filters them from both sides), hooks firing in a live harness session (https://code.claude.com/docs/en/hooks), and wiring generated from the registry (slice A2; the hand tables stay live here)
 

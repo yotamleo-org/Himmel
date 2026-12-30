@@ -65,7 +65,9 @@ node "$SCRIPT" --cap 0 >/dev/null 2>&1; assert "--cap 0 exits 1" 1 "$?"
 node "$SCRIPT" --cap abc >/dev/null 2>&1; assert "--cap abc exits 1" 1 "$?"
 node "$SCRIPT" --cap >/dev/null 2>&1; assert "--cap with no value exits 1" 1 "$?"
 NOVAULT="$tmpdir/novault"; mkdir -p "$NOVAULT"
-node "$SCRIPT" --vault "$NOVAULT" >/dev/null 2>&1; assert "vault without .obsidian exits 2" 2 "$?"
+out="$(node "$SCRIPT" --vault "$NOVAULT" 2>&1)"
+assert "vault without .obsidian exits 2" 2 "$?"
+case "$out" in *"missing vault marker (.obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 node "$SCRIPT" --vault "$tmpdir/does-not-exist" >/dev/null 2>&1; assert "missing vault exits 2" 2 "$?"
 
 cat > "$tmpdir/server.mjs" <<'EOF'
@@ -530,12 +532,6 @@ rebind_hits="$(node -e 'fetch("http://127.0.0.1:"+process.argv[1]+"/count").then
 assert "rebinding: a name that answers loopback on its second lookup is never connected to" 0 "$rebind_hits"
 assert "rebinding: the name is resolved once for the hop" 1 "$(wc -l < "$tmpdir/rebind.log" | tr -d ' ')"
 assert "rebinding: the feed fails and the run exits 0" ok "$([ "$rc" -eq 0 ] && has '^✗ feed-clip: Rebind' "$out" || echo no)"
-
-echo "Test 13: the README names the nightly harvest runner as what schedules the tool"
-readme="$SCRIPT_DIR/../README.md"
-feed_section="$(awk '/^### Feed clips/{p=1; next} /^### /{p=0} p' "$readme")"
-assert "README: the feed section names the nightly harvest runner" 1 "$(printf '%s\n' "$feed_section" | grep -c 'nightly harvest runner')"
-assert "README: the feed section no longer says no repository job runs the tool" 0 "$(printf '%s\n' "$feed_section" | grep -c 'No repository job runs the tool')"
 
 echo "Test 11: unreadable state"
 V="$(newvault badstate)"

@@ -6,12 +6,12 @@
 import { test, expect, afterEach } from "bun:test";
 import { randomBytes, scryptSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
-import { readLogin, writeLogin } from "../login";
-import { stubKeyring } from "./keyring-stub";
+import { SESSION_IDLE_MS, SESSION_MAX_MS, readLogin, writeLogin } from "../login";
+import { KEYRING_TOOL, stubHostKeyring as stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -45,8 +45,14 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   if (o.locked) env.KSTUB_LOCKED = "true";
   if (o.envLogin !== undefined) env[KEY] = o.envLogin;
   Object.assign(env, o.extra);
-  const s =startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env });
+  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, fleetScript: "/bin/true", ...x });
+  const s = start(), sessionsFile = join(home, ".himmel", "state", "ui-sessions");
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
+  /** What a server that starts now says to the cookie. */
+  const afterRestart = async (cookie: string, x: { readOnly?: boolean } = {}, headers: Record<string, string> = {}) => {
+    const next = start(x);
+    try { return (await fetch(`http://127.0.0.1:${next.port}/api/feed`, { headers: { cookie, ...headers } })).status; } finally { next.stop(); }
+  };
   const base = `http://127.0.0.1:${s.port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, {
     method: "POST", headers: { "content-type": "application/json", origin: base, ...headers }, body: JSON.stringify(body),
@@ -55,9 +61,10 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   const logout = (cookie: string) => post("/api/logout", {}, { cookie });
   const feed = (headers: Record<string, string> = {}) => fetch(base + "/api/feed", { headers });
   const audit = () => { const f = join(home, ".himmel", "state", "config-ui", "actions.jsonl"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
-  return { s, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
+  return { s, afterRestart, sessionsFile, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
 }
 
+const tabValue = expect.stringMatching(/^[0-9a-f]{64}$/);
 const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
 
 test("without a session or the token /api/ is 401, and a made-up cookie does not count", async () => {
@@ -66,7 +73,7 @@ test("without a session or the token /api/ is 401, and a made-up cookie does not
   expect((await b.feed({ cookie: "himmel_session=" + "a".repeat(64) })).status).toBe(401);
 });
 
-test("the right password answers with an HttpOnly, SameSite=Strict, short-lived cookie that opens /api/", async () => {
+test("the right password answers with an HttpOnly, SameSite=Strict cookie of at most seven days that opens /api/", async () => {
   const b = boot();
   const r = await b.login(USER, b.password);
   expect(r.status).toBe(200);
@@ -77,24 +84,45 @@ test("the right password answers with an HttpOnly, SameSite=Strict, short-lived 
   expect(set).toContain("Path=/");
   const age = Number(/Max-Age=(\d+)/.exec(set)?.[1]);
   expect(age).toBeGreaterThan(0);
-  expect(age).toBeLessThanOrEqual(3600);
+  expect(age).toBeLessThanOrEqual(7 * 24 * 3600);
   expect(await r.text()).not.toContain(b.password);
   expect((await b.feed({ cookie: cookieOf(r) })).status).toBe(200);
 });
 
-test("GET /api/fleet-token hands a token to a valid same-origin session only, never to the launch token alone, a made-up cookie or a foreign origin", async () => {
+test("GET /api/fleet-token answers a valid same-origin session only, never the launch token alone, a made-up cookie or a foreign origin", async () => {
   const b = boot();
   const ask = (headers: Record<string, string>) => fetch(b.base + "/api/fleet-token", { headers });
   for (const refused of [{}, { "x-himmel-token": TOKEN }, { cookie: "himmel_session=" + "a".repeat(64) }]) expect((await ask(refused)).status).toBe(401);
   const c = cookieOf(await b.login(USER, b.password));
   const r = await ask({ cookie: c });
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ token: TOKEN });
+  expect(await r.json()).toEqual({ token: tabValue });
   expect(r.headers.get("cache-control")).toBe("no-store");
   expect((await ask({ cookie: c, origin: "http://evil.example" })).status).toBe(403);
   expect((await fetch(b.base + "/api/fleet-token", { method: "POST", headers: { cookie: c, "content-type": "application/json", origin: b.base }, body: "{}" })).status).toBe(405);
   expect((await b.logout(c)).status).toBe(200);
   expect((await ask({ cookie: c })).status).toBe(401);
+});
+
+test("a new password ends every earlier sign-in, in an open tab too, also over a restart", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  const { token } = await (await fetch(b.base + "/api/fleet-token", { headers: { cookie: c } })).json();
+  const tab = { cookie: c, "x-himmel-token": token };
+  expect((await b.feed(tab)).status).toBe(200);
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  for (const headers of [tab, { cookie: c }, { "x-himmel-token": token }]) expect([Object.keys(headers), (await b.feed(headers)).status]).toEqual([Object.keys(headers), 401]);
+  expect(await b.afterRestart(c, {}, tab)).toBe(401);
+});
+
+test("Fleet works for a signed-in tab, also over a restart, and again after the next sign-in", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  const { token } = await (await fetch(b.base + "/api/fleet-token", { headers: { cookie: c } })).json();
+  const fleet = async (cookie: string) => (await fetch(b.base + "/api/agui/fleet", { headers: { cookie, "x-himmel-token": token } })).status;
+  expect(await fleet(c)).toBe(200);
+  expect(await b.afterRestart(c, {}, { "x-himmel-token": token })).toBe(200);
+  await b.logout(c);
+  expect(await fleet(c)).toBe(401);
+  expect(await fleet(cookieOf(await b.login(USER, b.password)))).toBe(200);
 });
 
 test("the launch token still opens /api/ next to the login", async () => {
@@ -140,11 +168,124 @@ test("a logout that is not JSON is 415 and leaves the session alive", async () =
   expect((await b.feed({ cookie: c })).status).toBe(200);
 });
 
-test("a session expires after its TTL", async () => {
+test("a session ends after 12 hours without use, and use extends it", async () => {
+  expect([SESSION_IDLE_MS, SESSION_MAX_MS]).toEqual([12 * 3_600_000, 168 * 3_600_000]);
   const b = boot();
   const c = cookieOf(await b.login(USER, b.password));
-  b.advance(60 * 60 * 1000 + 1);
+  for (let i = 0; i < 3; i++) {
+    b.advance(SESSION_IDLE_MS - 1);
+    expect((await b.feed({ cookie: c })).status).toBe(200);
+  }
+  b.advance(SESSION_IDLE_MS);
   expect((await b.feed({ cookie: c })).status).toBe(401);
+  b.advance(-SESSION_IDLE_MS);
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+});
+
+test("a session ends seven days after the login, however much it is used", async () => {
+  const b = boot();
+  const c = cookieOf(await b.login(USER, b.password)), step = SESSION_MAX_MS / 28;
+  for (let i = 1; i < 28; i++) {
+    b.advance(step);
+    expect((await b.feed({ cookie: c })).status).toBe(200);
+  }
+  b.advance(step);
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+});
+
+test("the always-on service still knows a session after a restart, for as long as it would have lasted", async () => {
+  const b = boot({ noIdle: true });
+  const c = cookieOf(await b.login(USER, b.password));
+  expect(await b.afterRestart(c)).toBe(200);
+  b.advance(SESSION_IDLE_MS - 1);
+  expect((await b.feed({ cookie: c })).status).toBe(200);
+  b.advance(SESSION_IDLE_MS - 1);
+  expect(await b.afterRestart(c)).toBe(200);
+  b.advance(1 + SESSION_IDLE_MS);
+  expect(await b.afterRestart(c)).toBe(401);
+  expect(await b.afterRestart("himmel_session=" + "a".repeat(64))).toBe(401);
+});
+
+test("the session file is private and holds nothing that logs somebody in", async () => {
+  const b = boot({ noIdle: true });
+  const c = cookieOf(await b.login(USER, b.password)), raw = readFileSync(b.sessionsFile, "utf8");
+  expect(statSync(b.sessionsFile).mode & 0o777).toBe(0o600);
+  const [key] = Object.keys(JSON.parse(raw)), login = JSON.parse(b.k.get(KEY)!);
+  for (const value of [c.split("=")[1], b.password, login.hash, login.salt, TOKEN]) expect(raw).not.toContain(value);
+  expect(await b.afterRestart(`himmel_session=${key}`)).toBe(401);
+});
+
+test("a log out and a new password hold after a restart too", async () => {
+  const out = boot({ noIdle: true }), c = cookieOf(await out.login(USER, out.password));
+  await out.logout(c);
+  expect(await out.afterRestart(c)).toBe(401);
+  const b = boot({ noIdle: true }), old = cookieOf(await b.login(USER, b.password));
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  expect(await b.afterRestart(old)).toBe(401);
+});
+
+test("a log out holds after a restart even when the session file cannot be replaced", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  mkdirSync(`${b.sessionsFile}.${process.pid}.tmp`);
+  await b.logout(c);
+  expect(existsSync(b.sessionsFile)).toBe(false);
+  expect(await b.afterRestart(c)).toBe(401);
+});
+
+test.skipIf(process.getuid?.() === 0)("a log out that the file cannot record says so, and the next request of anybody records it", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password)), dir = join(b.sessionsFile, "..");
+  chmodSync(dir, 0o500);
+  try {
+    const out = await b.logout(c);
+    expect([out.status, (await out.json()).error]).toEqual([500, expect.stringContaining("a restart may accept the old session")]);
+    expect(out.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
+    expect((await b.feed({ cookie: c })).status).toBe(401);
+    expect(await b.afterRestart(c)).toBe(200);
+    expect((await b.logout(c)).status).toBe(500);
+  } finally { chmodSync(dir, 0o700); }
+  expect((await b.feed()).status).toBe(401);
+  expect(await b.afterRestart(c)).toBe(401);
+});
+
+test("a session file that others can read, a link, a damaged one or one from the future logs nobody in, and a new login works", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password)), good = readFileSync(b.sessionsFile, "utf8"), elsewhere = join(b.home, "elsewhere");
+  const [[key, entry]] = Object.entries(JSON.parse(good)) as [string, { start: number; used: number; login: string }][];
+  const put = (text: string) => { rmSync(b.sessionsFile, { force: true }); writeFileSync(b.sessionsFile, text, { mode: 0o600 }); };
+  for (const text of [good, JSON.stringify({ ["0".repeat(64)]: { ...entry, used: entry.used + 1e9 }, [key]: entry })]) {
+    put(text);
+    expect(await b.afterRestart(c)).toBe(200);
+  }
+  for (const text of ["", "{", "null", "[1]", JSON.stringify({ [key]: { ...entry, used: "now" } }), JSON.stringify({ [key]: { ...entry, used: entry.used + 1e9 } }), JSON.stringify({ [key]: { ...entry, start: entry.start + 1 } })]) {
+    put(text);
+    expect([text, await b.afterRestart(c)]).toEqual([text, 401]);
+  }
+  put(good);
+  chmodSync(b.sessionsFile, 0o640);
+  expect(await b.afterRestart(c)).toBe(401);
+  writeFileSync(elsewhere, good, { mode: 0o600 });
+  rmSync(b.sessionsFile);
+  symlinkSync(elsewhere, b.sessionsFile);
+  expect(await b.afterRestart(c)).toBe(401);
+  expect(await b.afterRestart(cookieOf(await b.login(USER, b.password)))).toBe(200);
+  expect(lstatSync(b.sessionsFile).isFile()).toBe(true);
+  expect(readFileSync(elsewhere, "utf8")).toBe(good);
+});
+
+test("a locked keyring lets no session in, and the session works again once it is open", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  b.env.KSTUB_LOCKED = "true";
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+  expect(await b.afterRestart(c)).toBe(401);
+  delete b.env.KSTUB_LOCKED;
+  expect((await b.feed({ cookie: c })).status).toBe(200);
+});
+
+test("only the always-on service keeps sessions: another server writes no file, and a read-only one lets nobody in by it", async () => {
+  const b = boot();
+  await b.login(USER, b.password);
+  expect(existsSync(b.sessionsFile)).toBe(false);
+  const service = boot({ noIdle: true }), c = cookieOf(await service.login(USER, service.password));
+  expect(await service.afterRestart(c, { readOnly: true })).toBe(401);
 });
 
 test("setting the login again ends the sessions opened under the old one", async () => {
@@ -338,6 +479,58 @@ test("a secret-tool that exits 1 with nothing printed on an empty search still m
   expect(readLogin(join(dir, "ui-login"), env)).toBeNull();
   k.put(KEY, loginLine(USER, secret()));
   expect(() => readLogin(join(dir, "ui-login"), env)).toThrow(/keyring/i);
+});
+
+test("a lookup killed before it answers is an error, and create-only stores nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-killed-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, KSTUB_LOOKUP_FAIL: "1", KSTUB_SEARCH_KILL: "1" };
+  expect(() => writeLogin(join(dir, "ui-login"), USER, secret(), { createOnly: true, env })).toThrow(/could not be searched/);
+  expect(k.get(KEY)).toBeNull();
+});
+
+test.if(process.platform === "darwin")("a Keychain lookup that hangs times out as an error, and create-only stores nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-hang-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, KSTUB_LOOKUP_FAIL: "1", KSTUB_SEARCH_HANG: "1" };
+  expect(() => writeLogin(join(dir, "ui-login"), USER, secret(), { createOnly: true, env })).toThrow(/could not be searched/);
+  expect(k.get(KEY)).toBeNull();
+});
+
+test("with no keyring tool on the PATH there is no keyring here, so no login", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-notool-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), bin = join(dir, "bare");
+  mkdirSync(bin);
+  for (const t of ["bash", "uname", "git"]) symlinkSync(Bun.which(t)!, join(bin, t));
+  expect(Bun.which(KEYRING_TOOL, { PATH: bin })).toBeNull();
+  expect(readLogin(join(dir, "ui-login"), { ...k.env, PATH: bin })).toBeNull();
+});
+
+test("no such item is no login, and create-only then sets the first one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-first-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), f = join(dir, "ui-login"), env = { ...k.env, HIMMEL_CONFIG_DIR: join(dir, "conf") };
+  expect(readLogin(f, env)).toBeNull();
+  writeLogin(f, USER, secret(), { createOnly: true, env });
+  expect(readLogin(f, env)?.user).toBe(USER);
+});
+
+test.if(process.platform === "darwin")("a Mac with no login keychain file has no keyring, so the tool is not asked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-nokc-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, HOME: join(dir, "bare"), KSTUB_SEARCH_FAIL: "1" };
+  mkdirSync(env.HOME);
+  expect(readLogin(join(dir, "ui-login"), env)).toBeNull();
+});
+
+test.if(process.platform === "darwin")("a Keychains folder that may not be entered is an error, not a missing keyring", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-noentry-"));
+  const k = stubKeyring(dir), env = { ...k.env, HOME: join(dir, "shut") }, folder = join(env.HOME, "Library", "Keychains");
+  mkdirSync(folder, { recursive: true });
+  chmodSync(folder, 0o000);
+  cleanups.push(() => { chmodSync(folder, 0o700); rmSync(dir, { recursive: true, force: true }); });
+  expect(() => readLogin(join(dir, "ui-login"), env)).toThrow(/could not be searched/);
 });
 
 test("a project-scoped item of the checkout the server runs in never shadows the user-scope login", () => {
@@ -573,7 +766,7 @@ test("a save refused with 401 (the session ended after the page loaded) offers L
   await onPage(b, "#/config", async (p) => {
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
-    s.advance(60 * 60 * 1000 + 1);
+    s.advance(SESSION_IDLE_MS);
     const ev = saveEvent("e2e-canary-" + randomBytes(8).toString("hex"));
     p.fire("submit", ev.target);
     await b.quiet();
@@ -651,7 +844,7 @@ test("a kept token the server no longer knows is replaced on load when the tab h
   await logIn(b, "", USER, s.password);
   b.spy.tabStorage.set("himmel.fleet-token", "stale0token");
   await onPage(b, "#/config", async () => {
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+    expect([...b.spy.tabStorage.values()]).toEqual([tabValue]);
   });
 });
 
@@ -661,10 +854,11 @@ test("a tab with no token and a valid session asks the server for one on load, k
   await logIn(b, "", USER, s.password);
   await onPage(b, "#/config", async (p) => {
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    const [value] = b.spy.tabStorage.values();
+    expect(value).toEqual(tabValue);
+    expect(p.fire("click", linkEvent(`/agui/#t=${value}`))).toBe(false);
+    expect(b.spy.urls.join("\n")).not.toContain(value);
   });
-  expect(b.spy.urls.join("\n")).not.toContain(TOKEN);
 });
 
 test("a token-less tab whose session began after it loaded gets a token on the Fleet click and goes to Fleet", async () => {
@@ -674,7 +868,7 @@ test("a token-less tab whose session began after it loaded gets a token on the F
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}`]);
+    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}$/)]);
   });
 });
 
@@ -683,7 +877,7 @@ test("Log out drops the tab's kept token: a reload then holds none, and the Flee
   const b = browser(s.base);
   await logIn(b, "", USER, s.password);
   await onPage(b, "#/config", async (p) => {
-    expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+    expect([...b.spy.tabStorage.values()]).toEqual([tabValue]);
     p.fire("click", clickEvent("logout"));
     await b.quiet();
     expect(b.hasSession()).toBe(false);
@@ -704,7 +898,7 @@ test("a Fleet link that names a run keeps it when the tab's token is put in the 
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t=&run=r-1"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}&run=r-1`]);
+    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}&run=r-1$/)]);
   });
 });
 
@@ -774,7 +968,7 @@ test("a tab holding a stale launch token, with a login configured, still offers 
   await onPage(b, "#t=stale-token&page=config", async (p) => {
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
-    s.advance(60 * 60 * 1000 + 1);
+    s.advance(SESSION_IDLE_MS);
     p.fire("submit", saveEvent("a-value").target);
     await b.quiet();
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
