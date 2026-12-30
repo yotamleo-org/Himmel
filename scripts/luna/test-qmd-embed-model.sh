@@ -328,7 +328,7 @@ cat >"$H/bin/sqlite3" <<'EOF'
 if [ -n "${MOVE_COPY:-}" ]; then
     mv "$MOVE_COPY" "$MOVE_COPY.moved" || exit 1
 fi
-if [ "$1" = -readonly ] && [ "$2" = "$WAL_COPY" ] && [ ! -e "$2-wal" ] && [ ! -e "$2-shm" ]; then
+if [ "$1" = -readonly ] && [ "${@: -2:1}" = "$WAL_COPY" ] && [ ! -e "$WAL_COPY-wal" ] && [ ! -e "$WAL_COPY-shm" ]; then
     echo "unable to open database file (14)" >&2
     exit 1
 fi
@@ -396,6 +396,20 @@ if [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
 else
     fail "a failed search leaves the partial copy as it was"
 fi
+
+mkdir "$H/rc-bin"
+cat >"$H/rc-bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in *" -init "*) exec "$REAL_SQLITE" "$@" ;; esac
+exec "$REAL_SQLITE" -init "$USER_RC" "$@"
+EOF
+chmod +x "$H/rc-bin/sqlite3"
+printf '.mode quote\n' >"$H/user.sqliterc"
+: >"$H/qmd.log"
+rc=0; out=$(run env PATH="$H/rc-bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" USER_RC="$H/user.sqliterc" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a user sqlite setting does not hide finished vectors" 2 "$rc"
+assert_not_contains "a user sqlite setting never forces a restart" "embed --force" "$(cat "$H/qmd.log")"
 
 slashed="$H/.cache/qmd/index.slashes.sqlite"
 make_index "$slashed" 1024 "$QWEN"
