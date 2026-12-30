@@ -20,7 +20,7 @@ EOF
 chmod +x "$tmp/send.sh"
 
 pre="ya29."
-B62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+B62=$(printf '%s' {0..9} {A..Z} {a..z})
 varied=""
 for ((i = 0; i < 24; i++)); do varied="$varied${B62:i*7%62:1}"; done
 made_up="$pre${B62:36:24}"
