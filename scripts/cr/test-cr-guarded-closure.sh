@@ -334,7 +334,7 @@ while read -r sites target; do
   # shellcheck disable=SC2016
   check "$(grep -cF '"$HIMMEL_REPO/'"$target"'"' "$offbox") $(grep -cF "$target" "$offbox")" "$sites $sites" "offbox names $target only through the anchor"
 done <<'EOF'
-3 scripts/vm/boat/boat-pool.sh
+4 scripts/vm/boat/boat-pool.sh
 2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
 2 scripts/machine-setup/installer-pins.sh
