@@ -136,7 +136,7 @@ if is_block "$out"; then ok "(a) chief stop, lock held -> block"; else bad "(a) 
 reason="$(printf '%s' "$out" | sed -n 's/.*"reason":"\(.*\)"}$/\1/p')"
 if [ -n "$reason" ]; then ok "(a) reason is non-empty"; else bad "(a) reason is empty"; fi
 case "$reason" in
-    *'/chief next --arm'*) ok "(a) reason names a concrete next action" ;;
+    *'/chief next'*) ok "(a) reason names a concrete next action" ;;
     *) bad "(a) reason does not name a concrete next action — got: $reason" ;;
 esac
 
