@@ -272,7 +272,7 @@ additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
 `hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it schedules a resume and writes a snapshot
+lone PostToolUse guardrail) needs this: it writes a snapshot
 during execution, then exits 2 only to feed its "write a handover now" message
 to the model.
 
@@ -807,7 +807,7 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 | Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
 | Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
-Today `.codex/hooks.json` has a 20-member Bash chain, a 4-member Edit/Write
+Today `.codex/hooks.json` has a 21-member and a 14-member Bash chain, a 4-member Edit/Write
 chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
 entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
 `peer-taint-gate`). SessionStart is one 6-member chain.
@@ -944,7 +944,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | graph-refresh | `.claude/commands/graph-refresh.md` | yes | no | an operator job; manual-only |
 | guard-fp-eval | `.agents/skills/guard-fp-eval/SKILL.md` | yes | no | an operator job with no Claude command; its folder is its own source |
 | handover | `marketplace/plugins/handover/skills/handover/SKILL.md` | yes | yes |  |
-| handover-arm-resume | `.claude/commands/handover-arm-resume.md` | no | no | claude-only (claude-session): arms a timed Claude Code relaunch; manual-only |
 | handover-commit | `.claude/commands/handover-commit.md` | yes | yes | manual-only |
 | handover-flush | `.claude/commands/handover-flush.md` | yes | yes |  |
 | handover-link | `.claude/commands/handover-link.md` | yes | yes |  |
