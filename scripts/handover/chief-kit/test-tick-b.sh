@@ -566,9 +566,16 @@ STUB
     [ -f "$wrap4059" ] && pass 'the launch wrapper is its own script' || fail 'plan-index-launch.sh is missing'
     bash "$wrap4059" "$p4051_out" bash -c 'echo clobbered > "$1/.last-run"' _ "$p4051_out"
     [ -f "$wrap4059" ] && [ "$(cat "$p4051_out/.last-run")" = 77 ] && [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'a held launch lock blocks a duplicate refresh' || fail 'duplicate refresh ran past .launch'
-    rmdir "$p4051_out/.launch"
+    touch -t 202001010000 "$p4051_out/.launch"
     bash "$wrap4059" "$p4051_out" bash -c 'exit 5'
     [ "$(cat "$p4051_out/.last-run" 2>/dev/null)" = 5 ] && [ ! -d "$p4051_out/.launch" ] && pass 'the wrapper records rc and releases .launch' || fail 'wrapper did not record rc / release .launch'
+    rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
+
+    mkdir "$p4051_out/.lock" "$p4051_out/.launch"; touch -t 202001010000 "$p4051_out/.lock" "$p4051_out/.launch"
+    contains 'locks left by a killed run: the tick starts a refresh' "$(TICK_PLAN_INDEX_MIN_SECS=0 t4051)" ' plan-index=REFRESHING'
+    wait4051
+    [ ! -d "$p4051_out/.lock" ] || fail 'the old lock is still there after the refresh'
+    not_contains 'and that refresh makes the index healthy' "$(t4051)" ' plan-index='
     rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
 
     echo refused >> "$p4051_mir/${KP}-111.md"
