@@ -129,7 +129,7 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
   const root = releaseRoot(env);
   const found: Array<{ r: OperatorRow; release: string; i: number }> = [];
   for (const release of existsSync(root) ? readdirSync(root).sort() : []) {
-    if (!existsSync(join(root, release, 'release.json'))) continue;
+    if (!['release.json', 'operator.jsonl'].some((name) => existsSync(join(root, release, name)))) continue;
     let k: Buffer;
     try {
       k = loadKey(releaseKeyPath(release, env));

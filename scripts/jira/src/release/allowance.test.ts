@@ -365,6 +365,13 @@ describe('readAllowance', () => {
     expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*release\.json/) });
   });
 
+  it('a row for this version in a release whose release.json is gone is unreadable', () => {
+    declared('R1');
+    base('60.000000', [KEY]);
+    rmSync(join(stateRoot(), 'R1', 'release.json'));
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*release\.json/) });
+  });
+
   it('a declared release renamed to another directory is unreadable', () => {
     declared('R1');
     base('60.000000', [KEY]);

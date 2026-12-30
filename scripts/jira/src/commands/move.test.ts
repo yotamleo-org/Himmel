@@ -659,6 +659,7 @@ describe('jira move --backlog and the operator decision', () => {
     ['High', { priority: 'High', labels: [] as string[] }, [] as string[]],
     ['High Bug with a proposed version', { priority: 'High', labels: [] as string[] }, ['--proposed-version', 'v1.1.3']],
     ['security', { priority: 'Medium', labels: ['security'] }, [] as string[]],
+    ['security added to the target', { priority: 'Medium', labels: [] as string[] }, ['--labels', 'security']],
   ])('refuses implicit backlog placement (%s) before any write', async (_name, src, extra) => {
     source = src;
     await expect(file(...extra)).rejects.toThrow(/^exit /);
