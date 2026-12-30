@@ -134,22 +134,22 @@ LIST=(--mapping "$copy/state/parity/hook-mapping.tsv")
 
 public_red() {
     run
-    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF "FAIL: $2"; then ok "$1"; else bad "$1"; fi
+    if [ "$rc" -eq 1 ] && grep -qF "FAIL: $2" <<< "$out"; then ok "$1"; else bad "$1"; fi
 }
 private_red() {
     run "${LIST[@]}"
-    if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'FAIL: 1 row fails the private check;' && ! printf '%s\n' "$out" | grep -qF demo-; then
+    if [ "$rc" -eq 1 ] && grep -qF 'FAIL: 1 row fails the private check;' <<< "$out" && ! grep -qF demo- <<< "$out"; then
         ok "$1: red, without a name"
     else
         bad "$1: red, without a name"
     fi
     run "${LIST[@]}" --show-open
-    if [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep '^private: ')" = "private: $2" ]; then ok "$1: its own reason"; else bad "$1: its own reason"; fi
+    if [ "$rc" -eq 1 ] && [ "$(grep '^private: ' <<< "$out")" = "private: $2" ]; then ok "$1: its own reason"; else bad "$1: its own reason"; fi
 }
 
 fresh
 run "${LIST[@]}"
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'ok: 5 rows of the private list agree'; then ok "both lists agree"; else bad "both lists agree"; fi
+if [ "$rc" -eq 0 ] && grep -qF 'ok: 5 rows of the private list agree' <<< "$out"; then ok "both lists agree"; else bad "both lists agree"; fi
 
 fresh; rm "$copy/scripts/parity/fixtures/hook-inventory.tsv"
 public_red "no public list" "scripts/parity/fixtures/hook-inventory.tsv is missing"
@@ -182,12 +182,12 @@ fresh; cell 'compensated: DEMO-2 none-yet' 'compensated: later'
 private_red "a malformed status" 'malformed row: demo-c Stop * [arms]'
 fresh; cell 'demo-d~-~-' 'demo-d~-~Bash'
 run "${LIST[@]}" --show-open
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'private: malformed row: demo-d - Bash'; then ok "a malformed key"; else bad "a malformed key"; fi
+if [ "$rc" -eq 1 ] && grep -qF 'private: malformed row: demo-d - Bash' <<< "$out"; then ok "a malformed key"; else bad "a malformed key"; fi
 fresh; cell 'demo-c~Stop~*~wired~open~wired~open~compensated: DEMO-2 none-yet~-' '#'
 private_red "a hook without a private row" 'hook without a row: demo-c Stop *'
 fresh; printf '{"id": "late", "hook_config": null}\n' > "$copy/scripts/harnesses/late.json"
 run "${LIST[@]}"
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'FAIL: 5 rows fail the private check;'; then ok "a harness registered later needs a status in every row"; else bad "a harness registered later needs a status in every row"; fi
+if [ "$rc" -eq 1 ] && grep -qF 'FAIL: 5 rows fail the private check;' <<< "$out"; then ok "a harness registered later needs a status in every row"; else bad "a harness registered later needs a status in every row"; fi
 
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || true"'
 public_red "a chain whose failure is swallowed fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
@@ -225,22 +225,22 @@ run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "a list with CRLF line endings"; else bad "a list with CRLF line endings"; fi
 fresh; cell 'arms_fail' 'arms_fail~arms_fail'
 run "${LIST[@]}"
-if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'names a column twice'; then ok "a column named twice is refused"; else bad "a column named twice is refused"; fi
+if [ "$rc" -eq 2 ] && grep -qF 'names a column twice' <<< "$out"; then ok "a column named twice is refused"; else bad "a column named twice is refused"; fi
 fresh; rm "$copy/state/decisions/ruling-7-demo.md"; mkdir "$copy/state/decisions/ruling-7-attachments"
 private_red "a folder is not a decision file" 'exempt without a decision file: demo-b PreToolUse Bash [arms]'
 out="$(default_mapping() { return 1; }; mapping=""; find_mapping 2>&1)"
-if printf '%s\n' "$out" | grep -qF 'NOTE: the look-up of the private list failed'; then ok "a failed look-up of the private list is said"; else bad "a failed look-up of the private list is said"; fi
+if grep -qF 'NOTE: the look-up of the private list failed' <<< "$out"; then ok "a failed look-up of the private list is said"; else bad "a failed look-up of the private list is said"; fi
 
 fresh; ln -s "$HERE" "$tmp/link"
 out="$(env -u CI node "$tmp/link/hook-inventory.mjs" --root "$copy" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'Claude hooks agree with'; then ok "run through a linked folder: the check still runs"; else bad "run through a linked folder: the check still runs"; fi
+if [ "$rc" -eq 0 ] && grep -qF 'Claude hooks agree with' <<< "$out"; then ok "run through a linked folder: the check still runs"; else bad "run through a linked folder: the check still runs"; fi
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || echo \"hook failed\""'
 public_red "a chain whose failure only prints a line fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || echo \"hook failed\";"'
 public_red "...and with a closing semicolon" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
 fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "agent","prompt": "demo"}, {"type": "http", "url": "http://localhost/demo"}, '
 run
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'hook without a row: agent-hook-89e495e7 (Stop, *)' && printf '%s\n' "$out" | grep -qE 'hook without a row: http-hook-[0-9a-f]{8} \(Stop, \*\)'; then ok "an agent and an http hook each need a row"; else bad "an agent and an http hook each need a row"; fi
+if [ "$rc" -eq 1 ] && grep -qF 'hook without a row: agent-hook-89e495e7 (Stop, *)' <<< "$out" && grep -qE 'hook without a row: http-hook-[0-9a-f]{8} \(Stop, \*\)' <<< "$out"; then ok "an agent and an http hook each need a row"; else bad "an agent and an http hook each need a row"; fi
 
 fresh
 swap .claude/settings.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "^(?!Bash$).*", "hooks": [{"type": "command", "command": "bash /hooks/demo-e.sh"}]}, '
@@ -274,14 +274,14 @@ private_red "a start-up hook does not cover anchored compaction" 'marked wired, 
 fresh
 printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
 run "${LIST[@]}"
-if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "an MCP gate that is never called is refused"; else bad "an MCP gate that is never called is refused"; fi
+if [ "$rc" -eq 2 ] && grep -qF 'defines run_mcp_gate and never calls it' <<< "$out"; then ok "an MCP gate that is never called is refused"; else bad "an MCP gate that is never called is refused"; fi
 printf 'run_mcp_gate "srv" "tool"\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "...and a called one passes"; else bad "...and a called one passes"; fi
 fresh
 printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n%s\n' "echo 'run_mcp_gate \"srv\" \"tool\"'" >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
 run "${LIST[@]}"
-if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "a quoted mention of the gate is not a call"; else bad "a quoted mention of the gate is not a call"; fi
+if [ "$rc" -eq 2 ] && grep -qF 'defines run_mcp_gate and never calls it' <<< "$out"; then ok "a quoted mention of the gate is not a call"; else bad "a quoted mention of the gate is not a call"; fi
 fresh || exit 1
 cat >> "$copy/scripts/hooks/antigravity-hook-adapter.sh" <<'EOF' || exit 1
 run_mcp_gate() {
@@ -314,17 +314,17 @@ run_mcp_gate() {
 echo "1) run_mcp_gate 'srv' 'tool'"
 EOF
 run "${LIST[@]}"
-if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "a numbered message about the gate is not a call"; else bad "a numbered message about the gate is not a call"; fi
+if [ "$rc" -eq 2 ] && grep -qF 'defines run_mcp_gate and never calls it' <<< "$out"; then ok "a numbered message about the gate is not a call"; else bad "a numbered message about the gate is not a call"; fi
 
 fresh
 run
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'NOT CHECKED: the state per harness was not checked here'; then ok "no private list: said plainly, exit 0"; else bad "no private list: said plainly, exit 0"; fi
+if [ "$rc" -eq 0 ] && grep -qF 'NOT CHECKED: the state per harness was not checked here' <<< "$out"; then ok "no private list: said plainly, exit 0"; else bad "no private list: said plainly, exit 0"; fi
 run --mapping "$copy/absent.tsv"
 if [ "$rc" -eq 2 ]; then ok "a named list that is absent: refused"; else bad "a named list that is absent: refused"; fi
 run "${LIST[@]}" --show-open
-if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c '^open: ')" -eq 2 ]; then ok "--show-open lists the proposed exemptions"; else bad "--show-open lists the proposed exemptions"; fi
+if [ "$rc" -eq 0 ] && [ "$(grep -c '^open: ' <<< "$out")" -eq 2 ]; then ok "--show-open lists the proposed exemptions"; else bad "--show-open lists the proposed exemptions"; fi
 out="$(CI=true node "$READER" --root "$copy" "${LIST[@]}" --show-open 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && ! printf '%s\n' "$out" | grep -qF demo-; then ok "--show-open is refused where CI is set"; else bad "--show-open is refused where CI is set"; fi
+if [ "$rc" -eq 2 ] && ! grep -qF demo- <<< "$out"; then ok "--show-open is refused where CI is set"; else bad "--show-open is refused where CI is set"; fi
 
 if [ "$fails" -eq 0 ]; then echo "PASS"; else echo "FAILED"; fi
 exit "$fails"
