@@ -15,6 +15,27 @@ import { ROLE_REQUIRES } from '../role-requires.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
+test('graphify permits only the T3 result tool, including when a new tool is installed', () => {
+  const settings = resolveProfile(REG, 'graphify');
+  const submit = 'mcp__t3-code__t3_submit_output';
+  assert.deepEqual(settings.permissions.allow, [submit]);
+  assert.deepEqual(mcpServersForProfile(REG, 'graphify'), []);
+  assert.throws(() => resolveProfile(REG, 'graphify,code'), /cannot be composed/);
+  assert.throws(() => resolveProfile(REG, 'graphify', { addPlugins: ['graphify@himmel'] }), /add-plugins/);
+  const [rule] = settings.hooks.PreToolUse;
+  assert.equal(rule.matcher, '*');
+  const [hook] = rule.hooks;
+  assert.equal(hook.type, 'command');
+  const run = input => spawnSync('sh', ['-c', hook.command], { input }).status;
+  assert.equal(run(JSON.stringify({ tool_name: submit })), 0);
+  for (const tool of ['Read', 'Write', 'Bash', 'Agent', 'Skill', 'WebFetch', 'ToolSearch',
+    'mcp__t3-code__t3_thread_launch', 'mcp__t3-code__preview_open', 'mcp__other__t3_submit_output', 'FutureTool']) {
+    assert.equal(run(JSON.stringify({ tool_name: tool })), 2, tool);
+  }
+  assert.equal(run('{}'), 2);
+  assert.equal(run('invalid'), 2);
+});
+
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
@@ -343,7 +364,14 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 });
 
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-eval', 'code', 'code-ui'];
+const BUILDER_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
+
+test('a Claude builder keeps lean-skills, and so the test-first skills, on the native lane', () => {
+  for (const name of BUILDER_PROFILES) {
+    assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins[LEAN], true, `${name} keeps ${LEAN}`);
+  }
+});
 
 test('a native worker drops lean-skills, an openrouter worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -371,11 +399,11 @@ test('spec workers (worker-docs) and every other profile keep lean-skills on bot
 });
 
 test('a profile list drops lean-skills on native only when every member does', () => {
-  for (const list of ['worker-impl,code', 'worker-impl,code-ui', 'worker-impl,code,code-ui', 'worker-impl,worker-bus']) {
+  for (const list of ['worker-eval,code', 'worker-eval,code-ui', 'worker-eval,code,code-ui']) {
     assert.equal(resolveProfile(REG, list, { installed: [] }).enabledPlugins[LEAN], false, `${list} drops on native`);
   }
-  assert.equal(resolveProfile(REG, 'worker-impl,worker-docs', { installed: [] }).enabledPlugins[LEAN], true, 'a member that keeps it wins');
-  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [], lane: 'openrouter' }).enabledPlugins[LEAN], true);
+  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [] }).enabledPlugins[LEAN], true, 'a member that keeps it wins');
+  assert.equal(resolveProfile(REG, 'worker-eval,code', { installed: [], lane: 'openrouter' }).enabledPlugins[LEAN], true);
 });
 
 test('validateRegistry holds the nativeDrop contract', () => {
@@ -396,13 +424,13 @@ test('the CLI takes --lane and defaults to native', () => {
   const env = { ...process.env, PLUGIN_PROFILES_ADAPTERS: join(dirname(cli), '..', 'guardrails', 'himmel-adapters.json') };
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env });
   const lean = (args) => JSON.parse(run(args).stdout).enabledPlugins[LEAN];
-  assert.equal(lean(['worker-impl']), false, 'no flag: native');
-  assert.equal(lean(['worker-impl', '--lane', 'native']), false);
-  assert.equal(lean(['worker-impl', '--lane', 'openrouter']), true);
-  const dangling = run(['worker-impl', '--lane']);
+  assert.equal(lean(['worker-eval']), false, 'no flag: native');
+  assert.equal(lean(['worker-eval', '--lane', 'native']), false);
+  assert.equal(lean(['worker-eval', '--lane', 'openrouter']), true);
+  const dangling = run(['worker-eval', '--lane']);
   assert.equal(dangling.status, 2);
   assert.match(dangling.stderr, /--lane requires a value/);
-  const bad = run(['worker-impl', '--lane', 'Not A Lane']);
+  const bad = run(['worker-eval', '--lane', 'Not A Lane']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--lane/);
 });
@@ -1872,15 +1900,15 @@ test('vmLaunch is restricted to worker-vm', () => {
   assert.ok(validateRegistry(registry).some((e) => e.includes('vmLaunch')));
 });
 
-test('worker family keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
+test('worker family keeps the floor, and drops lean-skills on native only on worker-eval', () => {
   const workers = Object.keys(REG.profiles).filter((n) => n.startsWith('worker-'));
   assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-gcp', 'worker-impl', 'worker-vm']);
   for (const name of workers) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
-    assert.equal(p['lean-skills@himmel'], name === 'worker-docs', `${name}: lean-skills on native only where spec workers launch`);
+    assert.equal(p['lean-skills@himmel'], name !== 'worker-eval', `${name}: lean-skills on native for every worker but the eval arm`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name}: openrouter keeps lean-skills`);
-    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
+    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-eval' ? ['himmel-ops@himmel'] : ['himmel-ops@himmel', 'lean-skills@himmel'], `${name}: requires the plugins whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   assert.equal(chief['lean-skills@himmel'], false, 'chief drops lean-skills@himmel');

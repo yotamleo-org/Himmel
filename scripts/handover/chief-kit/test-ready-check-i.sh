@@ -5,6 +5,8 @@
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
+
+check_snapshot() (
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -246,6 +248,13 @@ crb_dt=$((SECONDS - crb_t0))
 contains "deadline: a stalled confirmation fails item 2 closed" "$out" "[FAIL] 2."
 notcontains "deadline: a stalled confirmation prints no CodeRabbit WARN" "$out" "[WARN] 2. CodeRabbit"
 check "deadline: both stalled status reads are cut at 20 s each, run took ${crb_dt}s, under 50" "$((crb_dt < 50))" "1"
+
+[ "$fails" -eq 0 ]
+)
+
+check_reviews() (
+# shellcheck source=tests/testlib-ready-check.sh
+. "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 SNYK_ERR='{"context":"security/snyk (yotamleo)","state":"ERROR","createdAt":"2026-01-01T08:10:00Z"}'
 BUILD_OK='{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}'
@@ -526,12 +535,18 @@ printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"b","head":"dead
 rc=0; out="$(run)" || rc=$?
 check "judge-go-other-head: exit 1" "$rc" "1"
 contains "judge-go-other-head: check 4 fails" "$out" "[FAIL] 4."
+[ "$fails" -eq 0 ]
+)
 
+check_snapshot &
+snapshot_pid=$!
+status=0
+check_reviews || status=1
+wait "$snapshot_pid" || status=1
 echo "---"
-if [ "$fails" -eq 0 ]; then
+if [ "$status" -eq 0 ]; then
     echo "ALL PASS"
-    exit 0
 else
-    echo "$fails FAILED"
-    exit 1
+    echo "FAILED"
 fi
+exit "$status"

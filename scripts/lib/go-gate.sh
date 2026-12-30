@@ -356,7 +356,7 @@ go_origin_slug() (
 )
 
 go_branch_records() {
-    local files f hdr rc=0
+    local files f hdr rc=0 hits="" nul
     [ ! -L "$1" ] || return 2
     [ -e "$1" ] || return 0
     [ -d "$1" ] || return 2
@@ -365,11 +365,37 @@ go_branch_records() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         case "${f#"$1"/}" in */*/*) continue ;; */*) ;; *) continue ;; esac
-        hdr=$(go_header_lines "$f") || return 2
-        grep -q '^branch: ' <<< "$hdr" || continue
-        grep -q '^pr: ' <<< "$hdr" && continue
-        printf '%s\n' "$f"
+        hits+=$f$'\n'
     done <<< "$files"
+    [ -n "$hits" ] || return 0
+    nul=$(set -o pipefail; printf '%s' "$hits" | tr '\n' '\0' | xargs -0 cat | LC_ALL=C tr -cd '\000' | wc -c) || return 2
+    if [ "$nul" -ne 0 ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            hdr=$(go_header_lines "$f") || return 2
+            grep -q '^branch: ' <<< "$hdr" || continue
+            grep -q '^pr: ' <<< "$hdr" && continue
+            printf '%s\n' "$f"
+        done <<< "$hits"
+        return 0
+    fi
+    printf '%s' "$hits" | awk '{
+        f = $0; p = 0; d = 0; b = 0; pr = 0
+        while (!d && (r = (getline < f)) > 0) {
+            gsub(/\r/, "")
+            if ($0 ~ /^## Verdict[[:space:]]*$/ && !p) { p = 1; continue }
+            if (p == 1 && NF) { p = 2; continue }
+            if (p == 2) { if (NF) d = 1; p = 3; continue }
+            if (p == 3) {
+                if (!NF) { d = 1; continue }
+                if ($0 ~ /^branch: /) b = 1
+                if ($0 ~ /^pr: /) pr = 1
+            }
+        }
+        if (r < 0) exit 2
+        close(f)
+        if (b && !pr) print f
+    }' 2>/dev/null || return 2
 }
 
 go_import_branch_nogos() (
@@ -1567,12 +1593,18 @@ go_stop_file() {
     return 1
 }
 
-go_pr_hold() (
-    nwo=$1 pr=$2 anchor=$3 doc=$4
+go_pr_hold() {
+    _go_pr_hold "$1" "$2" "$3" "${4-}"
+}
+
+_go_pr_hold() (
+    keyless=0
+    [ "${1:-}" != --keyless-ok ] || { keyless=1; shift; }
+    nwo=$1 pr=$2 anchor=$3 doc=${4-}
     held() { printf '%s\n' "$1"; exit 0; }
-    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || title=""
+    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || held "cannot read PR $pr's title from GitHub"
     keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-    [ -n "$keys" ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
+    [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
             out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
@@ -1589,6 +1621,7 @@ go_pr_hold() (
             esac
         done
     done
+    [ "$#" -ge 4 ] || exit 1
     [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
     [ -r "$doc" ] || held "cannot read the chief doc $doc"
     holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
