@@ -288,6 +288,24 @@ v_no_claude() {
   else row bad "$label: rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
+only_named_kept_remains() {
+  local d="$1" ids p pre now
+  ids="$(sed -n 's/^  note: \([^ ]*\) — installed from .* but no ledger row claims it; left installed$/\1/p' "$d/un.out" | jq -Rnc '[inputs]')"
+  [ "$ids" != '[]' ] || return 1
+  while IFS= read -r p; do
+    case "$p" in
+      home/.claude/settings.json) pre="$(norm_settings "$d/pre/home-settings.json")" ;;
+      home/proj/.claude/settings.local.json) pre='{}' ;;
+      *) return 1 ;;
+    esac
+    jq --argjson ids "$ids" '
+      reduce $ids[] as $id (.; del(.enabledPlugins[$id]) | del(.extraKnownMarketplaces[$id | split("@") | last]))' \
+      "$d/$p" > "$d/named-removed.json" || return 1
+    now="$(norm_settings "$d/named-removed.json")"
+    [ "$now" = "$pre" ] || return 1
+  done <<< "$2"
+}
+
 v_uninstall() {
   local label="$1" rc left n; shift
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
@@ -295,7 +313,8 @@ v_uninstall() {
   left="$(remaining "$X" "$X/snap.pre")"
   n="$(printf '%s' "$left" | grep -c . || true)"
   if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ]; then row ok "$label: rc 0 and fixture restored"
-  elif [ "$rc" -eq 0 ]; then row bad "$label: rc 0 but $n path(s) differ from the pre-install snapshot: $(printf '%s' "$left" | head -5 | tr '\n' ' ')"
+  elif [ "$rc" -eq 0 ] && only_named_kept_remains "$X" "$left"; then row ok "$label: rc 0 and only the named unrecorded plugins' settings remain"
+  elif [ "$rc" -eq 0 ]; then row bad"$label: rc 0 but $n path(s) differ from the pre-install snapshot: $(printf '%s' "$left" | head -5 | tr '\n' ' ')"
   elif [ "$n" -eq 0 ]; then row bad "$label: rc=$rc but nothing remains: $(sed -n '/^Uninstall INCOMPLETE/,/^Nothing was removed/p' "$X/un.out" | cut -c1-200 | head -8 | tr '\n' ';')"
   else row ok "$label: rc=$rc and $n path(s) remain (consistent)"; fi
   if [ "$MUST_PASS" -eq 1 ] && [ "$rc" -ne 0 ]; then row bad "$label: a clean install must uninstall clean, got rc=$rc: $(grep -m1 'Halted at' "$X/un.out")"; fi
