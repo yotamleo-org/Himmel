@@ -102,7 +102,7 @@ c45_refresh() {
     HOME="$t/home" CLAUDE_DIR="$t/claude" HIMMEL_DOCTOR_QMD_SYSTEMCTL="$t/systemctl" \
         HIMMEL_DOCTOR_QMD_PIDFILE="$t/mcp.pid" HIMMEL_DOCTOR_QMD_PS="$t/ps" \
         HIMMEL_DOCTOR_QMD_INDEX="$t/index.sqlite" QMD_REFRESH_STAMP="$t/refresh-stamp" \
-        QMD_CADENCE_CRONTAB="$t/crontab" bash "$DOC" --only C45 --no-color 2>&1
+        QMD_CADENCE_CRONTAB="$t/crontab" bash "$DOC" --only C45 --no-color "$@" 2>&1
 }
 touch -t 202001010000 "$t/index.sqlite"
 touch "$t/index.sqlite-wal"
@@ -110,10 +110,17 @@ out="$(c45_refresh)"
 if grepq "$out" 'WARN C45-qmd-refresh' && grepq "$out" -F 'bash scripts/luna/qmd-cadence.sh arm'; then
     pass "C45 warns about the old index and gives the local arm command"
 else fail "C45 old index without a schedule -> $out"; fi
-printf '#!/bin/sh\necho "0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+printf '#!/bin/sh\necho "  # 0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
 out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh' && ! grepq "$out" 'OK   C45-qmd-refresh'; then
+    pass "C45 ignores a commented-out refresh job"
+else fail "C45 old index with a commented-out schedule -> $out"; fi
+printf '#!/bin/sh\necho "0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+mkdir -p "$t/project/scripts"
+ln -s "$REPO_ROOT/scripts/lib" "$t/project/scripts/lib"
+out="$(c45_refresh --root "$t/project")"
 if grepq "$out" 'OK   C45-qmd-refresh' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
-    pass "C45 sees the schedule before the first refresh runs"
+    pass "C45 sees the station schedule before the first refresh runs even with --root"
 else fail "C45 old index with a schedule -> $out"; fi
 printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
 touch "$t/refresh-stamp"
