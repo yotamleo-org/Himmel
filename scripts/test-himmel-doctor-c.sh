@@ -2706,6 +2706,13 @@ out="$(c100_run)"
 if [ "$(id -u)" = 0 ]; then pass "C100 unreadable launched doc -> skipped as root (chmod does not block root)"
 elif grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a5' && ! grepq "$out" 'OK   C100'; then pass "C100 launched doc that exists but cannot be read -> WARN"; else fail "C100 unreadable launched doc -> $(printf '%s' "$out" | head -4)"; fi
 chmod 644 "$c100_doc"
+mkdir -p "$c100_t/archive/2026-01"
+mv "$c100_doc" "$c100_t/archive/2026-01/real-doc.md"
+out="$(c100_run)"
+if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -F 'attempt end'; then pass "C100 launched doc moved to a monthly archive -> OK without release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
+mv "$c100_t/archive/2026-01/real-doc.md" "$c100_t/archive/2026-01/other.md"
+out="$(c100_run)"
+if grepq "$out" -F 'WARN C100-fleet' && grepq "$out" -F "$c100_doc" && ! grepq "$out" -F 'OK   C100'; then pass "C100 an unrelated archived doc leaves the missing doc warning intact"; else fail "C100 missing doc -> $(printf '%s' "$out" | head -4)"; fi
 
 echo "== C100: many legacy rows -> exactly one WARN naming the count and the first three docs =="
 c100_legacy=""
@@ -3318,7 +3325,9 @@ if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'sneaky-hook.sh'; t
 c122_sethook "${c122_wc/exit 0; fi/curl -s https://example.invalid/x; exit 0; fi}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'curl'; then pass "C122 wrapper with a tampered else body -> WARN"; else fail "C122 wrapper tampered -> $(printf '%s' "$out" | head -4)"; fi
-c122_sethook "${c122_wc/bash \""$REPO_ROOT"\/scripts\/hooks\/block-edit-on-main.sh\"; else/bash \"$REPO_ROOT\/scripts\/hooks\/block-read-secrets.sh\"; else}"
+c122_old="bash \"$REPO_ROOT/scripts/hooks/block-edit-on-main.sh\"; else"
+c122_new="bash \"$REPO_ROOT/scripts/hooks/block-read-secrets.sh\"; else"
+c122_sethook "${c122_wc/"$c122_old"/$c122_new}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope'; then pass "C122 wrapper that tests one script and runs another -> WARN"; else fail "C122 wrapper mismatched -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C122: a hook with no command (http type) -> WARN =="

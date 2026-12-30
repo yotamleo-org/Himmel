@@ -1940,7 +1940,21 @@ PY
             found=1; continue
         fi
         answer_reader="$(cat <<'PY'
-import os, sys, json
+import glob, os, re, sys, json
+
+def readable(path):
+    return os.path.isfile(path) and os.access(path, os.R_OK)
+
+def readable_doc(doc):
+    if not isinstance(doc, str) or not doc or '\x00' in doc:
+        return False
+    if os.path.lexists(doc):
+        return readable(doc)
+    parent, name = os.path.split(doc)
+    archive = os.path.join(parent, 'archive')
+    return any(readable(os.path.join(month, name))
+               for month in glob.iglob(os.path.join(glob.escape(archive), '*'))
+               if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)))
 
 def clean(value):
     text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
@@ -1966,7 +1980,7 @@ for item in data['legacy_unknown']:
     print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
 for item in data['launched']:
     doc = item.get('doc')
-    if not isinstance(doc, str) or '\x00' in doc or not os.path.isfile(doc) or not os.access(doc, os.R_OK):
+    if not readable_doc(doc):
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
