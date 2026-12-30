@@ -323,7 +323,7 @@ line and no per-ticket reason.
   its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
   `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
   fresh brief for the key stays refused. When that read fails the refusal says so;
-  `arm-resume.sh --tier worker` skips this gate, so use it only after confirming
+  starting the worker as a T3 thread skips this gate, so do it only after confirming
   by hand that the doc has run and an open PR names the key, never for a fresh
   brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
   the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
@@ -510,8 +510,8 @@ pasted into the brief. Detail:
   at `1m`; no committed profile declares it.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
-  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
-  (`worker-impl` lacks the `lean-skills` planning skills on the native lane); a build or a critic runs on a
+  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`; a build
+  or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
