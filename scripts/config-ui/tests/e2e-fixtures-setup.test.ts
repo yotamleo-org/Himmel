@@ -82,7 +82,7 @@ test("Configure scope reads settle to zero loading placeholders, and settings.e2
   const html: string = renderConfigure(feed, { tile: "scope", setup, state, msgs: {}, verify: null });
   const text = html.replace(/<[^>]*>/g, " ");
   expect(text).not.toContain("loading");
-  expect(html.split('<details class="cat"').length - 1).toBe(6);
+  expect(html.split('<details class="cat"').length - 1).toBe(7);
   expect(html).toMatch(/data-tile="review"[\s\S]*?<span class="tval">[^<]+<\/span>/);
   const secretsTval = /data-tile="secrets"[\s\S]*?<span class="tval">([^<]*)<\/span>/.exec(html)?.[1] ?? "";
   expect(secretsTval.split(" · ").length).toBeGreaterThanOrEqual(3);

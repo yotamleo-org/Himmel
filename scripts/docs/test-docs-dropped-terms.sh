@@ -475,17 +475,56 @@ model_hits "$ROOT" "${pages_arr[@]}" > "$tmp/stale-models" \
   || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
-awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
-  NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
-  {
-    line = substr($0, length($1) + 2); covered = 0
-    for (i = 1; i <= n; i++)
-      if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
-    if (!covered) print > found
-  }
-  END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" text[i] > stale }
-' "$tmp/allow" "$tmp/hits"
-touch "$tmp/found" "$tmp/stale"
+match_allow() {
+  awk -F '\t' -v found="$3" -v stale="$4" '
+    function norm(f, s) {
+      if (f == "docs/evals/README.md") {
+        gsub(/\037/, "\037\037", s)
+        gsub(/as of [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/, "as of \037D", s)
+      }
+      return s
+    }
+    NR == FNR { file[NR] = $1; raw[NR] = substr($0, length($1) + 2); text[NR] = norm($1, raw[NR]); n = NR; next }
+    {
+      line = norm($1, substr($0, length($1) + 2)); covered = 0
+      for (i = 1; i <= n; i++)
+        if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
+      if (!covered) print > found
+    }
+    END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" raw[i] > stale }
+  ' "$1" "$2"
+  touch "$3" "$4"
+}
+
+mkdir "$tmp/allow-fx"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2026-12-06, n = 627 |\n' > "$tmp/allow-fx/a1"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 627 |\n' > "$tmp/allow-fx/h1"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h1" "$tmp/allow-fx/f1" "$tmp/allow-fx/s1"
+if [ ! -s "$tmp/allow-fx/f1" ] && [ ! -s "$tmp/allow-fx/s1" ]; then ok "match_allow ignores an as-of date refresh on docs/evals/README.md"
+else bad "match_allow rejects a date-only refresh on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 999 |\n' > "$tmp/allow-fx/h2"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h2" "$tmp/allow-fx/f2" "$tmp/allow-fx/s2"
+if [ -s "$tmp/allow-fx/f2" ] && [ -s "$tmp/allow-fx/s2" ]; then ok "match_allow still flags a non-date change on docs/evals/README.md"
+else bad "match_allow missed a non-date change on docs/evals/README.md"; fi
+
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2026-12-06 |\n' > "$tmp/allow-fx/a3"
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2027-01-15 |\n' > "$tmp/allow-fx/h3"
+match_allow "$tmp/allow-fx/a3" "$tmp/allow-fx/h3" "$tmp/allow-fx/f3" "$tmp/allow-fx/s3"
+if [ -s "$tmp/allow-fx/f3" ] && [ -s "$tmp/allow-fx/s3" ]; then ok "match_allow keeps exact date matching outside docs/evals/README.md"
+else bad "match_allow loosened date matching outside docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of tomorrow, n = 627 |\n' > "$tmp/allow-fx/h4"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h4" "$tmp/allow-fx/f4" "$tmp/allow-fx/s4"
+if [ -s "$tmp/allow-fx/f4" ] && [ -s "$tmp/allow-fx/s4" ]; then ok "match_allow rejects non-date text after as-of on docs/evals/README.md"
+else bad "match_allow accepted non-date text after as-of on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of <date>, n = 627 |\n' > "$tmp/allow-fx/h5"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h5" "$tmp/allow-fx/f5" "$tmp/allow-fx/s5"
+if [ -s "$tmp/allow-fx/f5" ] && [ -s "$tmp/allow-fx/s5" ]; then ok "match_allow rejects literal as of <date> placeholder on docs/evals/README.md"
+else bad "match_allow accepted literal as of <date> placeholder on docs/evals/README.md"; fi
+
+match_allow "$tmp/allow" "$tmp/hits" "$tmp/found" "$tmp/stale"
 
 while IFS= read -r page; do
   found=$(awk -F '\t' -v p="$page" '$1 == p' "$tmp/found")
