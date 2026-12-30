@@ -37,6 +37,16 @@ is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scr
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
 
+printf '^scripts/.*\\.sh$\tscripts/h/test-shared-user.sh\twide\n^scripts/pkg$\tno-test-command\n' > "$fx/table.tsv"
+is "a wide row still adds its suite" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
+if grep -qxF 'no test of its own: scripts/lib/shared.sh' "$fx/err"; then pass "and does not count as a test of the file"; else fail "a wide row hid an unreached file"; fi
+is "a package without a test command is no package" "scripts/h/test-shared-user.sh scripts/pkg/src/x.test.ts " scripts/pkg/src/x.sh scripts/pkg/src/x.ts
+
+( cd "$repo/scripts" && bash "$pick" scripts/lib/zz-no-such-program.sh > /dev/null 2> "$fx/err" )
+if grep -qxF 'no test of its own: scripts/lib/zz-no-such-program.sh' "$fx/err"; then pass "the shipped table names a script with no test, from a subfolder too"; else fail "shipped table hides an unreached script"; fi
+( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
+if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
+
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
 while IFS=$'\t' read -r pattern targets; do

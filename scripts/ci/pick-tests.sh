@@ -4,9 +4,9 @@ set -uo pipefail
 table="${PICK_TABLE:-${BASH_SOURCE[0]%.sh}.tsv}"
 [ -r "$table" ] || { echo "pick-tests: cannot read $table" >&2; exit 2; }
 if [ -n "${PICK_TREE:-}" ]; then
-    tree=$(git ls-tree -r --name-only "$PICK_TREE") || exit 2
+    tree=$(git ls-tree -r --full-tree --name-only "$PICK_TREE") || exit 2
 else
-    tree=$(git ls-files) || exit 2
+    tree=$(git ls-files --full-name -- :/) || exit 2
 fi
 [ -n "$tree" ] || { echo "pick-tests: the tree listing is empty" >&2; exit 2; }
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
@@ -21,15 +21,20 @@ awk '
     function glob(g) { gsub(/\./, "\\.", g); gsub(/\*/, "[^/]*", g); return "^" g "$" }
     function package_of(p,    d) {
         for (d = dir(p); d != "."; d = dir(d))
-            if ((d "/package.json") in in_tree) return d
+            if ((d "/package.json") in in_tree && !commandless(d)) return d
         return ""
+    }
+    function commandless(d,    r) {
+        for (r = 1; r <= rows; r++)
+            if (targets[r] == "no-test-command" && d ~ pattern[r]) return 1
+        return 0
     }
     function pick(what, why) {
         if (!(what in reason)) { reason[what] = why; order[++n] = what }
         hit = 1
     }
     FILENAME == ARGV[1] {
-        if ($0 !~ /^[ \t]*(#|$)/) { rows++; split($0, f, "\t"); pattern[rows] = f[1]; targets[rows] = f[2] }
+        if ($0 !~ /^[ \t]*(#|$)/) { rows++; split($0, f, "\t"); pattern[rows] = f[1]; targets[rows] = f[2]; wide[rows] = (f[3] == "wide") }
         next
     }
     FILENAME == ARGV[2] {
@@ -59,8 +64,10 @@ awk '
                 else pick(list[i], "named for " path)
             }
         }
+        reached = hit
         for (r = 1; r <= rows; r++) {
-            if (path !~ pattern[r]) continue
+            if (targets[r] == "no-test-command" || path !~ pattern[r]) continue
+            if (!wide[r]) reached = 1
             many = split(targets[r], want, " ")
             for (w = 1; w <= many; w++) {
                 if (want[w] ~ /^(package|go):/) { pick(want[w], "table: " path); continue }
@@ -68,7 +75,7 @@ awk '
                 for (file in in_tree) if (file ~ re) pick(file, "table: " path)
             }
         }
-        if (!hit) print "no test of its own: " path > "/dev/stderr"
+        if (!reached) print "no test of its own: " path > "/dev/stderr"
     }
     END { for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]] }
 ' "$table" <(printf '%s\n' "$tree") <(printf '%s\n' "$changed")
