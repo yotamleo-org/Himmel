@@ -2,7 +2,7 @@
 # evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line can join the front and an explicit step back must name another line there, a parked line leaves the front, and the order of an earlier time can be read back; after the switch to lines the dispatcher lists tickets in the order of the lines, follows a reorder, holds a parked or waiting line, and a role as owner or a wait in prose is refused
 # not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and the live switch by the chief; the dispatcher runs here on an invented ticket mirror with a stub for GitHub
 # verify: feature
-# mutate: scripts/state/lines.mjs::data.rank = '1';
+# mutate: scripts/state/lines.mjs::!OWNER.test(opts.owner)
 set -u
 umask 077
 
