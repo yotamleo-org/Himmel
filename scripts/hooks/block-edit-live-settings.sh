@@ -4022,7 +4022,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         *'<<'*)
             if { [ -r "$SCRIPT_DIR/../lib/bash-ast.sh" ] && . "$SCRIPT_DIR/../lib/bash-ast.sh"; } 2>/dev/null; then
                 hd_rc=0
-                hd_pos=$(bash_ast_positions "$cmd" 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
+                hd_pos=$(bash_ast_positions "$cmd"$'\n'__after_the_bodies__ 2>/dev/null) || hd_rc=$? # swallow-ok: the rc is read next
                 if [ "$hd_rc" -eq 2 ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
@@ -4061,7 +4061,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                             | any($all[]; reads($f))
                                         else false end)
                                 and all(.[]; any(.redirs[]?; .hdoc == true) or beside);
-                        if length > 0
+                        (if .[-1].argv[0].raw == "__after_the_bodies__" then .[:-1] else [] end)
+                        | if length > 0
                             and ((all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
                                     and all(.redirs[]?;
                                         if .hdoc == true then body_ok
