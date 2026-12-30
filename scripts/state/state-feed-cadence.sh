@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
