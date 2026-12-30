@@ -31,8 +31,8 @@ for t in bash git sed grep tr head tail awk cat mktemp rm uname dirname cut sort
   [ -n "$src" ] && [ -x "$src" ] && ln -sf "$src" "$sandbox/$t"
 done
 python_flag="$tmp/python3-ran"
-printf '#!/bin/sh\ntouch "%s"\nexit 99\n' "$python_flag" > "$sandbox/python3"
-printf '#!/bin/sh\ntouch "%s.stat"\nexit 99\n' "$python_flag" > "$sandbox/stat"
+printf '#!/bin/sh\n: > "%s"\nexit 99\n' "$python_flag" > "$sandbox/python3"
+printf '#!/bin/sh\n: > "%s.stat"\nexit 99\n' "$python_flag" > "$sandbox/stat"
 chmod +x "$sandbox/python3" "$sandbox/stat"
 
 mkrepo() {
@@ -214,7 +214,9 @@ printf 'trailing   \n' > "$r/w.txt"
 git -C "$r" add w.txt
 out="$(run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
 [ "$rc" -ne 0 ] || fail "hygiene: trailing whitespace was allowed"
-ok "hygiene refuses trailing whitespace"
+case "$out" in *"w.txt:1:"*) ;; *) fail "hygiene: the whitespace line was not located ($out)" ;; esac
+case "$out" in *"+trailing"*) fail "hygiene: printed the staged line ($out)" ;; esac
+ok "hygiene refuses trailing whitespace without printing the line"
 
 r="$(mkrepo typo)"
 out="$(run_pack "$r" --stage pre-commit --pack cores)"; rc=$?

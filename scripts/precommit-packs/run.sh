@@ -255,7 +255,7 @@ hygiene_pre_commit() {
   rm -f "$tmp" "$sizes"
   if ! out="$(git diff --cached --check 2>&1)"; then
     fail "whitespace problems in staged changes:"
-    printf '%s\n' "$out" | head -n 20 >&2
+    printf '%s\n' "$out" | grep -v '^+' | head -n 20 >&2
   fi
 }
 
