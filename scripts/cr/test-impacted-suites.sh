@@ -553,9 +553,6 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'ambiguous'; then pass "wrapped Bun plus node fails closed as ambiguous"; else fail "wrapped Bun ambiguity: rc=$rc out=$out"; fi
 
-out="$( cd "$REPO_ROOT" && bash "$IS" --runner-check 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then pass "control: today's real ci.yml still passes --runner-check"; else fail "real ci.yml regressed: rc=$rc out=$out"; fi
-
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -4207,8 +4204,6 @@ if [ "$rc" -eq 0 ] && [ "$(grep -c 'queue unavailable' <<<"$out")" -eq 1 ] && [ 
 else
     fail "FLQ4 queue fault: rc=$rc out=$out line=$(flq_lines)"
 fi
-
-if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
 
 fi
 

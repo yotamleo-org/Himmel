@@ -110,6 +110,14 @@ function importLines({ opts }) {
   }
 }
 
+/** After a write, a read that fails is said as such and does not end as a failed command. */
+function readBack(print, made) {
+  try { console.log(print()); } catch (e) {
+    const said = made?.existing ? 'Nothing needed changing, but the order could not be read.' : 'The change is saved, but the order could not be read.';
+    console.error(`${e.message}\n${said} Do not run it again; look first with: node scripts/state/lines.mjs log`);
+  }
+}
+
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
   if (verb === 'dispatch') {
@@ -128,11 +136,12 @@ export function main(argv) {
     console.log(JSON.stringify(showOrder()));
     return;
   }
-  if (verb === 'shift') shift(asked);
+  let made;
+  if (verb === 'shift') made = shift(asked);
   else if (verb === 'state') {
     const [id, sentence] = words;
     if (words.length !== 2 || !opts.by) usage();
-    write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
+    made = write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
   } else if (verb === 'heading') {
     if (words.length !== 1 || !opts.by || !opts.why) usage();
     run(process.execPath, [CLI, 'row', 'heading', JSON.stringify({ actor: opts.by, role: opts.role ?? 'chief', data: { text: words[0], why: opts.why } })]);
@@ -148,7 +157,7 @@ export function main(argv) {
     console.log(orderText(orderAt(rows('log'), time)));
     return;
   } else usage();
-  console.log(orderText(current()));
+  readBack(() => orderText(current()), made);
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

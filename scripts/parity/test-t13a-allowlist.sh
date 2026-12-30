@@ -76,6 +76,7 @@ const chain = (...names) => {
   const args = ` --chain --entry-timeout-s=180${names.map((n) => ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${n}.sh"`).join('')}`;
   return `if [ -f ${run} ]; then command -p sh ${run} ${runner}${args}; else node ${runner}${args}; fi`;
 };
+const start = (...names) => chain(...names).replaceAll('--entry-timeout-s=180', '--lifecycle');
 const wrapped = wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two'));
 const entry = (command, matcher = 'Bash') => ({ matcher, hooks: [{ type: 'command', command, timeout: 180 }] });
 const tables = {
@@ -86,6 +87,11 @@ const tables = {
   wider: [entry(wrapped, 'Bash|Write')],
   more: [entry(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'three')))],
   front: [entry(`evil.sh; ${wrapped}`)],
+  startBase: [entry(start('one', 'two'))],
+  startFewer: [entry(start('one'))],
+  startOther: [entry(start('one', 'three'))],
+  startMore: [entry(start('one', 'two', 'three'))],
+  startFront: [entry(`evil.sh; ${start('one')}`)],
   misnamed: [entry(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
 };
 process.stdout.write(JSON.stringify({ hooks: { PreToolUse: tables[kind] } }));
@@ -102,11 +108,18 @@ done
 for kind in second wider more front misnamed; do
     run_case "table-$kind" FAIL "$project" "$(table "$kind")" "$base"
 done
+start="$(table startBase)"
+[ -n "$start" ] || fail "the session-start table was not written"
+run_case start-to-startFewer PASS "$project" "$(table startFewer)" "$start"
+for kind in startOther startMore startFront base; do
+    run_case "start-to-$kind" FAIL "$project" "$(table "$kind")" "$start"
+done
+run_case guards-to-start-chain FAIL "$project" "$start" "$base"
 run_case table-unreadable FAIL "$project" '{' "$base"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (11 cases)"
+echo "PASS: T13(a) control (17 cases)"
 exit 0

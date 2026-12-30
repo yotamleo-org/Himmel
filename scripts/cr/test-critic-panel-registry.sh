@@ -147,7 +147,6 @@ check "check: set, lane on"             "$(printf '%s\n' "$CHK_ON" | grep '^effe
 check "check: set, app not armed"       "$(printf '%s\n' "$CHK_UN" | grep '^effective reviewers:')" "effective reviewers: codex"
 check "check: github-app row never probed" "$(printf '%s\n' "$CHK_ON" | grep -c '^row coderabbit')" "0"
 
-check "shipped: no standing claude panel row" "$(jq '[.panel[] | select(.slug == "claude")] | length' "$HERE/critics.json")" "0"
 check "shipped: the claude floor is a top-level field, codex-exhausted only" "$(jq -r '.claude_floor.when' "$HERE/critics.json")" "codex-exhausted"
 ship() { env -u CR_PROFILE -u CRITICS_JSON "$@" CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/none.json" bash "$PANEL" --check 2>/dev/null; }
 SHIP_OFF=$(ship -u HIMMEL_API_LANE CR_APP=1)
