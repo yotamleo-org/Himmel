@@ -2117,6 +2117,7 @@ case_setup_git() {
     mv "$M1/installed" "$CASE/installed"
     check "setup-git: the run's programs are put over the system's folder for the jobs" grep -q "front:$M1/system-bin $M1/system-bin\$" "$M1/mounts"
     check "setup-git: the run's node is among them" grep -qx node "$M1/front"
+    check "setup-git: the machine is marked as rented" test -f "$M1/himmel-rented-machine"
     check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
     check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
     check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"
