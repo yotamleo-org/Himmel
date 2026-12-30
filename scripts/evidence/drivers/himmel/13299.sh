@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a session whose text carries a retask token gets a note with [nonce] in its place, both when the end-session hook writes it and after the model rewrite.
 # not-shown: a real Claude Code transcript and a real model, which a synthetic transcript and the claude stub stand in for; the backfill writer, which shares the renderer; macOS
+# verify: fix
 # mutate: scripts/lib/session-note.sh::sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g'
 set -uo pipefail
 umask 077
