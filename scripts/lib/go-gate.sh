@@ -399,14 +399,15 @@ go_branch_records() {
 }
 
 _go_branch_candidates() {
-    local f text want LC_ALL=C
+    local f text want sealed LC_ALL=C
     want=$'\n'"branch: $2"$'\n'
+    sealed=$'\n''mac: [0-9a-f]{64}'$'\n''$'
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         text=""
         if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
         text=${text//$'\r'/}
-        if [[ -z $text || $'\n'$text$'\n' == *"$want"* ]]; then printf '%s\n' "$f"; fi
+        if [[ ! ${text: -71} =~ $sealed || $'\n'$text == *"$want"* ]]; then printf '%s\n' "$f"; fi
     done <<< "$1"
 }
 

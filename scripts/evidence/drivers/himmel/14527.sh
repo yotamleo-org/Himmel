@@ -37,7 +37,7 @@ store() {
 mkdir "$w/shim" || fail "no shim directory"
 for tool in awk cat cut grep head mkdir mktemp mv node openssl rm sed sha256sum shasum sort tail tr wc xargs; do
     real="$(type -P "$tool")" || continue
-    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$w/started" "$real" > "$w/shim/$tool" || fail "no shim"
+    printf '#!/usr/bin/env bash\necho %q >> %q\nexec %q "$@"\n' "$tool" "$w/started" "$real" > "$w/shim/$tool" || fail "no shim"
     chmod +x "$w/shim/$tool" || fail "no shim"
 done
 started() (
