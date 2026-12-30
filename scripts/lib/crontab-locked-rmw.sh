@@ -23,7 +23,8 @@ crontab_write() {
                 ticks=$((ticks + 1))
             done
             kill -9 "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || rc=$?
+            [ "$rc" -ne 0 ] || return 0
             echo "ERR crontab write: no answer within ${limit}s, stopped (on macOS this is a permission question nobody answered)" >&2
             return 124
         fi

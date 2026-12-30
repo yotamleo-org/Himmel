@@ -96,7 +96,7 @@ rm -f "$W/fail-write"
 check "failed write returns 4" 4 "$rc"
 crontab_locked_rmw "$STUB" add_b; check "the lock was released after the failed write" 0 "$?"
 
-seed; touch "$W/hang-write"
+seed; cp "$TAB" "$W/before"; touch "$W/hang-write"
 start=$SECONDS
 CRONTAB_WRITE_TIMEOUT=1 crontab_locked_rmw "$STUB" add_a 2>"$W/err"; rc=$?
 CRONTAB_WRITE_TIMEOUT=1 crontab_write "$STUB" < "$TAB" 2>/dev/null; rc_direct=$?
@@ -105,7 +105,18 @@ check "a write that never answers returns 4" 4 "$rc"
 check "a direct write that never answers returns 124" 124 "$rc_direct"
 [ $((SECONDS - start)) -lt 15 ] && pass "both stopped long before the stub ended" || fail "both stopped long before the stub ended"
 grep -qF 'no answer within 1s' "$W/err" && pass "the reason is printed" || fail "the reason is printed"
-check "the stopped write left the table as it was" 2 "$(wc -l < "$TAB" | tr -d ' ')"
+check "the stopped write left the table as it was" "$(cat "$W/before")" "$(cat "$TAB")"
+cat > "$W/late" <<'SH'
+#!/usr/bin/env bash
+table="$(cat)"
+trap 'printf "%s\n" "$table" > "$TAB"; exit 0' TERM
+sleep 5 >/dev/null 2>&1 & wait $!
+exit 1
+SH
+chmod +x "$W/late"
+printf '5 5 * * * e # HIMMEL-E\n' | CRONTAB_WRITE_TIMEOUT=1 crontab_write "$W/late" 2>/dev/null; rc=$?
+check "a write that succeeds as the limit is reached returns 0" 0 "$rc"
+check "and its table is the installed one" "5 5 * * * e # HIMMEL-E" "$(cat "$TAB")"
 printf '3 3 * * * c # HIMMEL-C\n' | crontab_write "$STUB"
 check "a piped table reaches crontab" 1 "$(has '3 3 * * * c # HIMMEL-C')"
 
