@@ -12,14 +12,19 @@ import (
 const maxLine = 1 << 16
 
 // Line is what one command line holds, read once for every check of an event.
-// It errs to one side: what it can't say is Unsure or Open, never absent.
+// It is not the set of programs that can run: a program may start others and
+// the line stays sure. A check must not read "not Unsure" as "no other program
+// can run".
 type Line struct {
-	// Unsure, when not empty, says why the set of programs is not known.
+	// Unsure, when not empty, says why what the shell itself starts is not known.
+	// It speaks of nothing else.
 	Unsure string
 	// Open says that some word is not known: a variable, a substitution, a glob.
 	// A here-document's text is no argument and does not make a line open.
-	Open      bool
-	Calls     []Simple   // every simple command, nested ones included
+	Open bool
+	// Calls holds the simple commands, nested ones included. The export, declare,
+	// local, readonly and let commands are not among them.
+	Calls     []Simple
 	Redirects []Redirect // every redirect; Here is not filled
 	File      *syntax.File
 
@@ -181,7 +186,8 @@ func (l *Line) call(m model, n *syntax.CallExpr) {
 			finds = finds || base == "find"
 			env = env || base == "env"
 			runs = runs || text == "-exec" || text == "-execdir" || text == "-ok" || text == "-okdir"
-			split = split || strings.HasPrefix(text, "-s") || strings.HasPrefix(text, "--split-string")
+			split = split || strings.HasPrefix(text, "--s") ||
+				strings.HasPrefix(text, "-") && !strings.HasPrefix(text, "--") && strings.Contains(text, "s")
 			dot = dot || text == "."
 		}
 	}
