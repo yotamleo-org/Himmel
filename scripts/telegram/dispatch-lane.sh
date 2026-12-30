@@ -5,9 +5,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if command -v cygpath >/dev/null 2>&1; then SCRIPT_DIR="$(cygpath -m "$SCRIPT_DIR")"; fi
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if command -v cygpath >/dev/null 2>&1; then REPO_ROOT="$(cygpath -m "$REPO_ROOT")"; fi
 RESOLVER="$REPO_ROOT/scripts/lanes/resolve.mjs"
 READINESS="$REPO_ROOT/scripts/lanes/lane-readiness.mjs"
 LOCK_HELPER="$REPO_ROOT/scripts/lib/shared-branch-lock.sh"
@@ -15,15 +13,9 @@ LOCK_HELPER="$REPO_ROOT/scripts/lib/shared-branch-lock.sh"
 normalize_path() {
   local path="$1"
   case "$path" in
-    [A-Za-z]:/*|[A-Za-z]:\\*)
-      path="${path//\\//}"
-      printf '%s\n' "$path"
-      return
-      ;;
     /*) ;;
     *) path="$(pwd)/$path" ;;
   esac
-  if command -v cygpath >/dev/null 2>&1; then path="$(cygpath -m "$path")"; fi
   printf '%s\n' "$path"
 }
 
@@ -36,7 +28,6 @@ canonical_dir() {
   path="$1"
   [ -d "$path" ] || return 1
   resolved="$(cd "$path" 2>/dev/null && pwd -P)" || return 1
-  if command -v cygpath >/dev/null 2>&1; then resolved="$(cygpath -m "$resolved")"; fi
   printf '%s\n' "$resolved"
 }
 

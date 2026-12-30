@@ -257,7 +257,7 @@ admit_start() {
             (("minute", "hour", "day") as $k | $l.starts[$k] as $w
                 | start_limit($l; $k; $wallet) as $limit
                 | if ($limit | num) and ($w.used | num)
-                    then (if $w.used + 1 <= ($limit * 0.8 | floor) then empty else "remote-window-" + $k end) else "missing-counter" end),
+                    then (if $w.used + 1 <= (if ($l.nextStartDollars // 0) > 0 then ($limit * 0.8 | floor) else $limit end) then empty else "remote-window-" + $k end) else "missing-counter" end),
             ((if $plan == "trial"
                 then (if ($l.trialComputeUsedSeconds | num) and ($l.trialComputeCapSeconds | num)
                     then ($l.trialComputeCapSeconds - $l.trialComputeUsedSeconds) / 3600 else null end)
@@ -394,7 +394,10 @@ claim() {
 grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
 refused_start() {
-    case "$1" in next-start-paid | active-cap | pool-full) CAPACITY="admission refused: $1${2-}" ;; esac
+    case "$1" in
+        next-start-paid | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
+            CAPACITY="admission refused: $1${2-}" ;;
+    esac
     log "admission refused: $1${2-}"
 }
 
@@ -483,6 +486,16 @@ reuse_one() {
     fi
     log "reused $id (1 start)"
 }
+matching_busy() {
+    state_read | jq -e --arg c "$CONFIG" 'any(.sandboxes[]; .state == "warm" and .busy != null and .config == $c)' >/dev/null
+}
+still_allowed() {
+    local missing
+    [ "$PLAN" != paid100 ] || return 0
+    now
+    missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    return 0
+}
 lease() {
     local out old_id old_slot reason rc
     CAPACITY=""
@@ -511,10 +524,20 @@ lease() {
                 fi
                 tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
                     --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
+                if [ "$rc" = 4 ] && [ -n "$CAPACITY" ]; then
+                    lease "$1" "$(jq -c --arg id "$LEASE_ID" '. + [$id]' <<<"${2:-[]}")"
+                    return
+                fi
                 return "$rc"
             } ;;
         acquire) start_one free || return; LEASE_ID="$NEW_ID"; return 0 ;;
-        start) start_one hold || return; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
+        start)
+            start_one hold || {
+                rc=$?
+                [ "$rc" = 4 ] && [ -n "$CAPACITY" ] && matching_busy || return "$rc"
+                return 3
+            }
+            LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"
             reason="$(admit_swap)" && reason="$(day_budget_left)"
@@ -524,7 +547,8 @@ lease() {
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 [ "$rc" != 5 ] || { log "$reason"; return 5; }
                 refused_start "$reason" "; idle $old_id is kept"
-                return 4
+                [ -n "$CAPACITY" ] && matching_busy || return 4
+                return 3
             fi
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
             forget "$old_slot" || die 2 "$MALFORMED"
@@ -1116,27 +1140,72 @@ may_send() { [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return
 
 instabox_policy() {
     local dir base changed list
-    dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || return 1
-    lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || return 1
-    list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || return 1
+    dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || { echo setting; return 1; }
+    lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || { echo files; return 1; }
+    list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || { echo list; return 1; }
     base=$(git -C "$repo" merge-base "$main" "$head") &&
-        changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || return 1
-    [[ "$changed" != *'"'* ]] || return 1
+        changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || { echo diff; return 1; }
+    [[ "$changed" != *'"'* ]] || { echo path; return 1; }
     env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
         bash -s -- "$dir" "$repo" "$head" "$texts" <<'POLICY'
 set -uo pipefail
-. "$1/boat-fallback.sh" || exit 1
-[ "$INSTA_HOME" = "$1" ] && insta_may "$2" "$3" "$4"
+. "$1/boat-fallback.sh" >/dev/null && [ "$INSTA_HOME" = "$1" ] || { echo helper; exit 1; }
+! insta_may "$2" "$3" "$4" </dev/null >/dev/null || exit 0
+case "${INSTA_NO:-}" in
+    *"list stay-on-boat"*) echo listed ;;
+    "no ticket"*) echo no-ticket ;;
+    *"is INTERNAL"*) echo internal ;;
+    *"files cannot be read"*) echo unreadable ;;
+    *"guard or trust files"* | *"closes a gap"*) echo guard ;;
+    *) echo other ;;
+esac
+exit 1
 POLICY
 }
 
-instabox_scan_tree() (
-    mkdir "$SCRATCH/tree" || return 1
-    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false read-tree --reset -u "$head" || return 1
+instabox_scan_key() {
+    local program
+    program=$(command -v gitleaks) && [ -r "$program" ] || return 1
+    (
+        set -o pipefail
+        { printf '%s\n' "${@#"$SCRATCH"}" && git hash-object --no-filters "$SCRATCH/rules.toml" "$program" && gitleaks version; } | git hash-object --stdin
+    )
+}
+
+instabox_scan_tree() {
+    local args=(dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .) scans="$POOL_ROOT/scans"
+    (umask 077 && mkdir -p "$scans") && with_lock "$scans/$head.lock" instabox_scan_once "$scans" "${args[@]}"
+}
+
+instabox_scan_once() (
+    local scans="$1" key mark base="" file from=(-a) want list
+    shift
+    unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+    export GIT_NO_REPLACE_OBJECTS=1
+    key=$(instabox_scan_key "$@") && [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 1
+    mark="$scans/$head-$key"
+    mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
     [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
+    [ ! -f "$mark" ] || return 0
+    for file in "$scans"/*-"$key"; do
+        [ ! -f "$file" ] || [ "$base" -nt "$file" ] || base="$file"
+    done
+    base="${base##*/}" base="${base%-"$key"}"
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] &&
+        git -C "$repo" diff-tree -r --quiet "$base" "$head" -- ':(top,glob)**/.gitleaksignore' ':(top,glob)**/.gitattributes' &&
+        list=$(git -C "$repo" ls-tree -r "$head") && ! grep -q '^160000 ' <<<"$list" &&
+        git -C "$repo" diff-tree -r -z --name-only --no-renames --diff-filter=d "$base" "$head" >"$SCRATCH/differ"; then
+        from=(-z --stdin)
+    else
+        as_committed "$repo" "$SCRATCH/scan.git" ls-files -z >"$SCRATCH/differ" || return 1
+    fi
+    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false checkout-index -f "${from[@]}" <"$SCRATCH/differ" || return 1
+    want=$(tr -cd '\0' <"$SCRATCH/differ" | wc -c)
+    [ "$(find "$SCRATCH/tree" -type f -print0 | tr -cd '\0' | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+    cd "$SCRATCH/tree" && gitleaks "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
+    [ -z "$mark" ] || : >"$mark"
 )
 
 instabox_fenced_change() {
@@ -1209,10 +1278,13 @@ instabox_payload() {
 }
 
 instabox_eligible() {
-    local repo="${WT:-.}" origin texts barred branch changes aliases main
+    local repo="${WT:-.}" origin texts barred branch changes aliases main rule named names
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
-    head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) &&
-        branch=$(git -C "$repo" symbolic-ref --short HEAD) || { log "instabox refused: cannot identify the branch"; return 1; }
+    [ -n "$WT" ] || [ "$PLACES" = instabox ] || grep -q '^head=' "$SCRATCH/payload/meta" 2>/dev/null || return 1
+    head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) ||
+        { log "instabox refused: cannot read the commit or its origin"; return 1; }
+    branch=$(git -C "$repo" symbolic-ref -q --short HEAD) || branch=""
+    [ -n "$WT$branch" ] || { log "instabox refused: a payload needs a branch"; return 1; }
     case "$origin" in
         git@github.com:*) origin="https://github.com/${origin#git@github.com:}" ;;
         ssh://git@github.com/*) origin="https://github.com/${origin#ssh://git@github.com/}" ;;
@@ -1221,6 +1293,8 @@ instabox_eligible() {
     if [ -n "$WT" ]; then
         changes=$(git -C "$repo" status --porcelain --untracked-files=all) && [ -z "$changes" ] ||
             { log "instabox refused: needs a clean worktree"; return 1; }
+        [ "$head" = "$HEAD_ID" ] || { log "instabox refused: the head changed since the files were checked"; return 1; }
+        nothing_hidden "$repo" || { log "instabox refused: a file is hidden from git"; return 1; }
     else
         [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] ||
             { log "instabox refused: payload does not name HEAD"; return 1; }
@@ -1235,7 +1309,12 @@ instabox_eligible() {
         { log "instabox refused: cannot check barred tickets"; return 1; }
     aliases=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
     texts="$branch $texts"
-    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
+    named="$texts"
+    if [ -z "$branch" ] && ! git -C "$repo" merge-base --is-ancestor "$head" "$main"; then
+        names=$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname:short)' refs/heads refs/remotes) || return 1
+        named="$named $names" texts="$texts $names $aliases"
+    fi
+    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$named" | sed -n '1s/.*-//p')
     if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
@@ -1253,7 +1332,8 @@ instabox_eligible() {
     printf '%s\n' "$barred" | sed 's/^0*//' >"$SCRATCH/barred" || return 1
     grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
     [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
-    instabox_policy >/dev/null 2>&1 || { log "instabox refused: shared guard policy or barred list denied the change or is unavailable"; return 1; }
+    rule=$(instabox_policy 2>/dev/null) ||
+        { log "instabox refused: shared guard policy or barred list denied the change or is unavailable (rule: ${rule:-other})"; return 1; }
     git -C "$repo" show "$main:.gitleaks.toml" >"$SCRATCH/rules.toml" 2>/dev/null &&
         printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" >/dev/null 2>&1 &&
         instabox_scan_tree >/dev/null 2>&1 ||
@@ -1328,11 +1408,12 @@ cmd_run() {
             4) exit 125 ;;
             5) exit 2 ;;
             *)
-                [ "$WAITED" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
+                [ "$WAITED" -lt "$WAIT" ] || { log "${CAPACITY:-every sandbox is busy and the pool is full}"; exit 125; }
                 left=$((WAIT - WAITED))
                 before_expiry "$seen" $((left < 60 ? left : 60))
                 wait_change "$seen" 5 "$REPLY"
                 WAITED=$((WAITED + SLEPT))
+                still_allowed
                 tidy
                 continue ;;
         esac
@@ -1423,10 +1504,18 @@ cmd_fanout() {
     check_worktree
     tidy
     want="$n"
+    [ "$want" -le "$WIDTH" ] || want="$WIDTH"
     [ "$want" -le "$MAX" ] || want="$MAX"
     while [ "$got" -lt "$want" ]; do
         lease "$WT"
         rc=$?
+        if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
+            pause 5
+            WAITED=$((WAITED + 5))
+            still_allowed
+            tidy
+            continue
+        fi
         [ "$rc" = 0 ] || break
         ids="$ids$LEASE_ID "
         printf '%s\n' "$LEASE_WT" >"$SCRATCH/prev.$LEASE_ID"
@@ -1544,8 +1633,8 @@ cmd_drain() {
 
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
-POOL_NAME=default MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 WAITED=0 COUNT=1 NOWATCH=0
+POOL_NAME=default MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
 [ "$#" -eq 0 ] || shift
@@ -1560,7 +1649,7 @@ while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in
         --pool) [[ "$2" =~ ^[a-z0-9-]{1,32}$ ]] || die 2 "--pool takes a short lower-case name"; POOL_NAME="$2" ;;
-        --max-sandboxes) int "$1" "$2" 1 100; MAX="$2" ;;
+        --max-sandboxes) int "$1" "$2" 1 100; MAX="$2" WIDTH="$2" ;;
         --idle-ttl-secs) int "$1" "$2" 1 86400; IDLE_TTL="$2" IDLE_SET=1 ;;
         --max-starts-per-day)
             if [ "$2" = place ]; then

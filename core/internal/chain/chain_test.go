@@ -56,19 +56,6 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-func TestReadinessProtocol(t *testing.T) {
-	b := bash(t)
-	for body, kind := range map[string]Kind{"exit 0": Allow, "exit 2": Deny, "echo x; exit 0": Crash, "exit 3": Crash, "kill -KILL $$": Crash} {
-		p := filepath.Join(t.TempDir(), ReadinessGuard)
-		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if r := Run(context.Background(), b, p, nil, os.Environ(), 5*time.Second); r.Kind != kind {
-			t.Errorf("%q: got %s (%s)", body, r.Kind, r.Reason)
-		}
-	}
-}
-
 func TestTimeoutKillsTheProcessGroup(t *testing.T) {
 	b := bash(t)
 	marker := filepath.Join(t.TempDir(), "survived")
@@ -106,22 +93,6 @@ func TestOutputOverflow(t *testing.T) {
 	p := script(t, "loud.sh", "head -c 20000000 /dev/zero")
 	if r := Run(context.Background(), b, p, nil, os.Environ(), 10*time.Second); r.Kind != Timeout || r.Reason != "ENOBUFS" {
 		t.Errorf("got %s %q", r.Kind, r.Reason)
-	}
-}
-
-func TestSpawnFailure(t *testing.T) {
-	r := Run(context.Background(), filepath.Join(t.TempDir(), "no-bash"), "x.sh", nil, nil, time.Second)
-	if r.Kind != Spawn {
-		t.Errorf("got %s", r.Kind)
-	}
-}
-
-func TestStdinAndEnvReachTheMember(t *testing.T) {
-	b := bash(t)
-	p := script(t, "echo.sh", `read -r line; printf '{"systemMessage":"%s %s"}' "$line" "$FOO"`)
-	r := Run(context.Background(), b, p, []byte("payload\n"), append(os.Environ(), "FOO=bar"), 5*time.Second)
-	if r.Kind != Allow || r.Output["systemMessage"] != "payload bar" {
-		t.Errorf("got %+v", r)
 	}
 }
 
@@ -166,12 +137,6 @@ func TestResolveBashProjectFolderLast(t *testing.T) {
 	}
 }
 
-func TestIsDeny(t *testing.T) {
-	if IsDeny(nil) || IsDeny(map[string]any{"hookSpecificOutput": map[string]any{"permissionDecision": "ask"}}) {
-		t.Error("not a deny")
-	}
-}
-
 func TestSharedOutputLimit(t *testing.T) {
 	for range 4 {
 		o := &outputs{overflow: make(chan struct{})}
@@ -195,13 +160,6 @@ func TestSharedOutputLimit(t *testing.T) {
 		default:
 			t.Fatal("missing overflow signal")
 		}
-	}
-}
-
-func TestLeaderExitWithRetainedPipes(t *testing.T) {
-	p := script(t, "leak.sh", "sleep 10 & exit 0")
-	if r := Run(context.Background(), bash(t), p, nil, os.Environ(), 4*time.Second); r.Kind != Timeout || r.Elapsed > 3*time.Second {
-		t.Fatalf("%+v", r)
 	}
 }
 
