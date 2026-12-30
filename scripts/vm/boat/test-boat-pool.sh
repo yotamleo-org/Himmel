@@ -2995,7 +2995,8 @@ POLICY
     check "no paid start listed yet: runs" said "provider=instabox"
     pay='.cost.starts.extraStarts = "pay"'
     paid="$pay | .cost.starts.windows[1].used = 8"
-    for why in "$paid" "$pay | .cost.starts.nextStartUSD = 1"; do
+    for why in "$paid" "$pay | .cost.starts.windows[0] |= (.used = 3 | .included = 3)" \
+        "$pay | .cost.starts.windows[2].used = 8" "$pay | .cost.starts.nextStartUSD = 1"; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "a start that would be bought is refused: $why" rc_is 125

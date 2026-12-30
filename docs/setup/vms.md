@@ -218,10 +218,11 @@ is left, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It never buys a start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
-are your limit. With extra starts off it also wants what is left of the
+are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
 allowance plus the credits above the reserve, and no overage; with them on, the
 prepaid credit above the reserve. It does not read the spending cap. It counts the whole
-workspace. Two computers that start at the same moment can both pass that count.
+workspace. Two computers that start at the same moment can both pass that count,
+and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 
