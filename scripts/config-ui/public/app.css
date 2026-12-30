@@ -388,6 +388,7 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .tw{overflow-x:auto;max-width:100%}
 .tw th,.tw td{overflow-wrap:normal}
 .tw th{white-space:nowrap}
+.tw .data.wide td{white-space:nowrap}
 [data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
 [data-credit-card] .tbl td:nth-child(2){white-space:normal}
 table.wide{min-width:760px}

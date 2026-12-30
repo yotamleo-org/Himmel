@@ -146,6 +146,7 @@ for (const scheme of ["light", "dark"] as const) {
       h = await boot();
       seedReport(h);
       const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 900 } });
+      await ctx.addInitScript((t) => localStorage.setItem("himmel-theme", t), scheme);
       const page = await ctx.newPage();
       await page.goto(`${h.url}&page=report`);
       await page.evaluate(() => { location.hash = "#/report"; });
@@ -153,6 +154,11 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForLoadState("networkidle");
       expect(await page.locator("table.data.wide").count()).toBeGreaterThanOrEqual(2);
       expect(await problems(page, ["#main"])).toEqual([]);
+      expect(await page.locator("table.data.wide td").evaluateAll((cells) => cells.filter((c) => {
+        const r = document.createRange();
+        r.selectNodeContents(c);
+        return new Set([...r.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top / 8))).size > 1;
+      }).map((c) => c.textContent))).toEqual([]);
       await ctx.close();
     });
   }
