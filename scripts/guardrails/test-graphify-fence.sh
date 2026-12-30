@@ -415,6 +415,12 @@ for shell in bash zsh; do
 done
 run_fence deny no "$HIMMEL" "graphify inside a shell option's value -> deny" \
     "bash -o \"\$(graphify update $SALUS/notes/patient.md --backend glm)\""
+for opts in "-o \"\$(printf %s pipefail)\"" "--rcfile /dev/null" "--init-file /dev/null"; do
+    run_fence deny no "$HIMMEL" "bash $opts -c salus -> deny" \
+        "bash $opts -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+run_fence allow no "$LUNA" "\$(bash -c) with its own himmel target -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm >/dev/null')"
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"
