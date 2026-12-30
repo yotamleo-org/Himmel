@@ -787,7 +787,7 @@ const mark = (file, text) => { try { mkdir(STATE); fs.writeFileSync(file, text +
 const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was about to be changed by a himmel writer, and that change never arrived"
   : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
   + ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
-let lossTold = false, oldLosses = [], known = null, unsure = false;
+let lossTold = false, oldLosses = [], beside = null, unsure = false;
 function recordDrift(live, snap) {
   const first = observed(snap, live);
   let r = stateDb("compare", { files: first });
@@ -854,10 +854,10 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   const fp = sha(Buffer.from(JSON.stringify(ps)));
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
-  if (was === fp) { oldLosses = ps; known = { set: knownBeside(live, snap, ps), all }; return []; }
+  if (was === fp) { oldLosses = ps; beside = { set: knownBeside(live, snap, ps), all }; return []; }
   pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
-  known = { set: knownBeside(live, snap, ps), all };
+  beside = { set: knownBeside(live, snap, ps), all };
   lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   pass.alerts = 1;
@@ -924,7 +924,7 @@ try {
       watch(false, live, snap);
       if (recordDrift(live, snap)) {
         // beside a loss, a change counts as known only when it is on record with its names
-        if (known && !unsure) { saveWatch(known.set); sayRenamed(known.all); }
+        if (beside && !unsure) { saveWatch(beside.set); sayRenamed(beside.all); }
         mark(LAST_PASS, new Date().toISOString());
       }
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
