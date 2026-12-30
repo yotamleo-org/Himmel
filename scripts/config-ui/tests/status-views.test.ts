@@ -155,3 +155,10 @@ test("Waves counts every open ticket in the strip and draws only the tied ones",
   expect(root.querySelectorAll(".w21-loop")).toHaveLength(1);
   expect(text(root)).toContain("not found, so it holds nothing: PROJ-999");
 });
+
+test("Workflow shows the time for each step only when the station wrote it", () => {
+  expect((workflow(model(), {}, () => {}) as any).querySelector(".w21-times")).toBeFalsy();
+  const stepTimes = { written: "2026-01-02T10:00:00Z", note: "Median minutes.", steps: [{ name: "Merge", before: 192, now: 2.2 }, { name: "Commit", before: null, now: null }] };
+  const root: El = workflow(model({ stepTimes }), {}, () => {}) as any;
+  expect(root.querySelectorAll("tr").map(text)).toEqual(["StepBeforeNow", "Merge3.2 h2.2 min", "Commit––"]);
+});

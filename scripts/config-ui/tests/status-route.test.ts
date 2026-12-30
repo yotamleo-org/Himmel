@@ -441,3 +441,15 @@ test("13085: a blocked row says nothing when the sessions or the database cannot
     expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
   }
 });
+
+test("the step times are served from the station's state folder, and only there", async () => {
+  const dir = scratch(), { ask, env } = boot({ env: { HOME: dir } });
+  const get = () => ask("", { "x-himmel-token": TOKEN });
+  await get();
+  const url = async (headers: Record<string, string>) => fetch(new URL("/api/step-times", (await get()).url), { headers });
+  expect(await (await url({ "x-himmel-token": TOKEN })).json()).toBeNull();
+  mkdirSync(join(env.HOME!, ".himmel/state/config-ui"), { recursive: true });
+  writeFileSync(join(env.HOME!, ".himmel/state/config-ui/steps.json"), JSON.stringify({ written: "w", note: "n", steps: [{ name: "Merge", before: 3, now: 2 }] }));
+  expect((await (await url({ "x-himmel-token": TOKEN })).json()).steps).toEqual([{ name: "Merge", before: 3, now: 2 }]);
+  expect((await url({})).status).toBe(401);
+});

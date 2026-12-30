@@ -160,6 +160,20 @@ function whoDoesWhat() {
   return box;
 }
 
+const took = (m) => (m === null ? "–" : m < 90 ? `${Math.round(m * 10) / 10} min` : `${Math.round(m / 6) / 10} h`);
+
+function stepTimes({ written, note, steps }) {
+  const table = make("table", "w21-times"), head = make("tr");
+  head.append(make("th", "", "Step"), make("th", "", "Before"), make("th", "", "Now"));
+  table.append(head, ...steps.map((s) => {
+    const row = make("tr");
+    row.append(make("td", "", s.name), make("td", "", took(s.before)), make("td", "", took(s.now)));
+    return row;
+  }));
+  const at = new Date(written).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return [make("div", "w21-wfh", "Time for each step"), table, make("div", "w21-wfnote", `${note} Read ${at}.`)];
+}
+
 export function workflow(model, ui, go) {
   const root = make("div", "w21-workflow w21-fv"), strip = make("div", "w21-wfs");
   const inside = (s) => (s.id === "done" ? go({ view: "breakdown", step: "done/merged" }) : go({ view: "live", zoom: s.id, step: "" }));
@@ -176,6 +190,7 @@ export function workflow(model, ui, go) {
     strip.append(b, tip(make("span", "w21-gate", s.gate), s.gateWhy));
   }
   root.append(make("div", "w21-wfh", "The short version"), strip);
+  if (model.stepTimes?.steps.length) root.append(...stepTimes(model.stepTimes));
   if (!model.chain) { root.append(make("div", "w21-none", "Reading the chain of steps.")); return root; }
 
   const read = reader(model), { nodes } = read, look = LOOKS.some(([id]) => id === ui.wv) ? ui.wv : "all";

@@ -227,3 +227,6 @@
   .w21-fv .w21-il{grid-template-columns:minmax(0,1fr)}
   .w21-fv .w21-ilc{justify-content:flex-start}
 }
+.w21-fv .w21-times{border-collapse:collapse;font-size:12px;line-height:1.45;width:100%;max-width:640px}
+.w21-fv .w21-times th,.w21-fv .w21-times td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid color-mix(in srgb,var(--muted) 30%,var(--bg));vertical-align:top}
+.w21-fv .w21-times th+th,.w21-fv .w21-times td+td{text-align:right;white-space:nowrap}
