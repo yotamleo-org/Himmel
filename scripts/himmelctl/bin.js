@@ -3511,7 +3511,14 @@ async function installUiHandoff(answers) {
   try { await collectSecrets(makeAsk(rl), answers); } finally { rl.close(); }
 }
 
+function claudeVersionOk() {
+  const lib = path.join(__dirname, '..', 'lib', 'claude-version.sh');
+  const r = spawnSync(resolveBash(), ['-c', '. "$1" && chain_floor_install_gate "himmelctl install" 0', 'bash', lib], { stdio: 'inherit' });
+  return r.status === 0;
+}
+
 async function cmdInstall(args) {
+  if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);
