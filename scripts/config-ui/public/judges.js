@@ -40,7 +40,7 @@ function numbers(n, faults, open) {
   if (!n) return `<p class="sub">The numbers could not be read just now.</p>`;
   const flipped = n.reasons.reduce((sum, r) => sum + r.flipped, 0);
   return `<details class="card jn" data-numbers${open ? " open" : ""}><summary>Numbers: ${num(n.nogo)} no in ${num(n.go + n.nogo)} answers</summary>` +
-    `<h3>By week</h3>${table(["Week from", "Yes", "No", "No share"], n.weeks.map((w) => answers(week(w.from), w)))}` +
+    `<h3>By week, newest 12</h3>${table(["Week from", "Yes", "No", "No share"], n.weeks.map((w) => answers(week(w.from), w)))}` +
     `<h3>Why the judge said no</h3><p>${num(flipped)} of ${num(n.nogo)} noes later became a yes on the same commit.</p>` +
     table(["Reason", "No", "Later yes"], n.reasons.map((r) => [REASON[r.cause] || "the paper gives no reason", num(r.nogo), num(r.flipped)])) +
     `<h3>By judge model</h3><p>This does not compare the models: they were not given the same questions.</p>` +

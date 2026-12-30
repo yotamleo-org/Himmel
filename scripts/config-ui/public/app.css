@@ -869,6 +869,6 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
 .jn h3{margin:var(--s3) 0 var(--s1)}
 .jn p{margin:0 0 var(--s1);color:var(--muted);font-size:var(--fs-xs)}
 .jn table{width:100%;border-collapse:collapse;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
-.jn th,.jn td{text-align:right;vertical-align:top;padding:2px 0 2px var(--s2);border-bottom:1px solid var(--rule);overflow-wrap:break-word}
+.jn th,.jn td{text-align:right;vertical-align:top;padding:2px 0 2px var(--s2);border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
 .jn th:first-child,.jn td:first-child{text-align:left;padding-left:0}
 .jp-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-xs);margin:var(--s1) 0 0}
