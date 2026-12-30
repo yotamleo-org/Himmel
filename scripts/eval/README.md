@@ -814,7 +814,7 @@ env assignment or `rtk` wrapper, and `worker-graph.sh`, `leg-graph.sh` and `qmd-
 (by bash, sh or their own path) read as `graphify` and `qmd`, so those rows count calls by
 tool, approximately (the `qmd` row holds every verb, not only searches; a quoted mention
 or a here-doc line that begins like a call also counts).
-`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]... [--handovers DIR]` is
+`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]...` is
 read-only: it scans the journals changed in the last N days (default 7) under every
 `~/.claude*/projects` (one lane each: claude, codex, ...), session journals and subagent
 journals apart, and prints per scope (all projects, himmel projects), lane, kind and role
