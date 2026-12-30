@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: jira
 # Tests: scripts/pr-close.sh
 # Promise: a pull request closed through the command says why, and the list shows the ones that do not and the branches left behind
 set -u
