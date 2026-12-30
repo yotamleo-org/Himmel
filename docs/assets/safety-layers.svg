@@ -1,6 +1,6 @@
 <svg class="himmel-layers" xmlns="http://www.w3.org/2000/svg" width="960" height="432" viewBox="0 0 960 432" role="img" aria-labelledby="himmel-layers-t himmel-layers-d">
 <title id="himmel-layers-t">himmel: four layers of protection</title>
-<desc id="himmel-layers-d">Four safety layers in himmel: Layer 1 stops .env leaks, destructive commands like rm -rf, and direct edits on main before a tool runs; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent cross-model or Claude review and requires ruled findings and chief GO in fleet runs; Layer 4 leaves specs, conflicts, and releases to humans.</desc>
+<desc id="himmel-layers-d">Four safety layers in himmel: Layer 1 stops .env leaks and direct edits on main before a tool runs, and with the optional himmel-guard plugin destructive commands like rm -rf; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent cross-model or Claude review and requires ruled findings and chief GO in fleet runs; Layer 4 leaves specs, conflicts, and releases to humans.</desc>
 <defs>
   <pattern id="himmel-layers-dots" width="24" height="24" patternUnits="userSpaceOnUse">
     <circle class="dot" cx="2" cy="2" r="1"/>
@@ -80,15 +80,16 @@
 <rect x="80" y="72" width="4" height="48" rx="2" fill="var(--hc-err)"/>
 <text class="eyebrow mono" x="98" y="81" fill="var(--hc-err)">LAYER 1 · ON YOUR MACHINE</text>
 <text class="title" x="98" y="100">Before a tool runs</text>
-<text class="body" x="98" y="118">Stops risky reads, destructive commands, and edits on main.</text>
+<text class="body" x="98" y="114">Stops risky reads and edits on main; destructive commands</text>
+<text class="body" x="98" y="126">with the optional himmel-guard plugin.</text>
 <line class="divider" x1="484" y1="75" x2="484" y2="117"/>
 <text class="eyebrow mono" x="502" y="83" fill="var(--hc-muted)">BLOCKED AT THE TOOL CALL</text>
 <rect x="502" y="92" width="132" height="26" rx="13" fill="var(--hc-err-bg)" stroke="var(--hc-err)" stroke-width="1"/>
 <text class="chip-text" x="568.0" y="108.5" text-anchor="middle" fill="var(--hc-err)">No .env / key leaks</text>
-<rect x="642" y="92" width="148" height="26" rx="13" fill="var(--hc-err-bg)" stroke="var(--hc-err)" stroke-width="1"/>
-<text class="chip-text" x="716.0" y="108.5" text-anchor="middle" fill="var(--hc-err)">No rm -rf / hard reset</text>
-<rect x="798" y="92" width="124" height="26" rx="13" fill="var(--hc-err-bg)" stroke="var(--hc-err)" stroke-width="1"/>
-<text class="chip-text" x="860.0" y="108.5" text-anchor="middle" fill="var(--hc-err)">No edits on main</text>
+<rect x="642" y="92" width="164" height="26" rx="13" fill="var(--hc-err-bg)" stroke="var(--hc-err)" stroke-width="1"/>
+<text class="chip-text" x="724.0" y="108.5" text-anchor="middle" fill="var(--hc-err)">rm -rf / reset: himmel-guard</text>
+<rect x="814" y="92" width="124" height="26" rx="13" fill="var(--hc-err-bg)" stroke="var(--hc-err)" stroke-width="1"/>
+<text class="chip-text" x="876.0" y="108.5" text-anchor="middle" fill="var(--hc-err)">No edits on main</text>
 <circle cx="46" cy="176" r="16" fill="var(--hc-accent-bg)" stroke="var(--hc-accent)" stroke-width="1.75"/>
 <text class="mono" x="46" y="180.5" text-anchor="middle" font-size="13" font-weight="700" fill="var(--hc-accent)">2</text>
 <rect class="card" x="80" y="142" width="858" height="68" rx="10"/>

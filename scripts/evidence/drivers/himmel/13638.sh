@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::next_action: noPaths(o.redact(r.next_action))
+# mutate: scripts/config-ui/status-reader.ts::return { next_action: shown, mark:
 # tools: bun
 # evidence: the Status page's reader, run under Bun (https://bun.com) over a made-up ledger, gives the next step of a need with its file path shown as (file) and an address as it is
 # not-shown: the rendered line in a real browser (https://bun.sh)

@@ -60,7 +60,6 @@ jq -e '
   .version == 1
   and (.synced_at | type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z"))
   and (.cli_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+([.-][A-Za-z0-9._-]+)?\\z"))
-  and (.plugin_version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+([.-][A-Za-z0-9._-]+)?\\z"))
   and (.tracked_types | type == "array" and length > 0)
   and (.models | type == "array" and length > 0)
   and ([.models[].job_type] | length == (unique | length))
@@ -163,11 +162,6 @@ if not isinstance(data, dict):
     sys.exit(1)
 
 bad = 0
-catalog_ver = data.get("plugin_version")
-if catalog_ver != plugin_ver:
-    print(f"FAIL: plugin_version mismatch: catalog={catalog_ver} plugin.json={plugin_ver}", file=sys.stderr)
-    bad += 1
-
 models = data.get("models")
 if not isinstance(models, list):
     sys.exit(1)

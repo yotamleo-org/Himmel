@@ -30,7 +30,7 @@ import { parseFrozen } from './version-freeze.js';
 import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
@@ -173,13 +173,6 @@ export async function ticketFacts(ctx: Ctx, key: string): Promise<TicketFacts | 
   }
 }
 
-/**
- * Refuses a request the release manager could only reject: a placeholder why,
- * an INTAKE for a ticket the
- * mirror reads as closed outside the release, or a REVERSION / DISCHARGE from a
- * version the mirror does not hold the key in. No mirror, or an undeclared
- * release, skips the key checks.
- */
 export function refuseRequest(ctx: Ctx, o: {
   verb: Verb; key: string; from_v: string | null; to_v: string | null; why: string; evidence?: Record<string, unknown>;
   origin: Origin; ticket?: TicketFacts | null; decision?: string;
@@ -403,7 +396,6 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
 
 const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
 
-/** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
 
 export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Getter {
@@ -430,7 +422,6 @@ const runGh = (args: string[]): string => execFileSync('gh', args, { encoding: '
 
 const TEST_RUN_GUARD = join(dirname(fileURLToPath(import.meta.url)), '../../../lib/test-run-guard');
 
-/** A test on the station never writes the live release queue. Only exit 77 refuses. */
 function refuseTestWrite(verb: string): void {
   let root: string;
   try {
@@ -444,18 +435,12 @@ function refuseTestWrite(verb: string): void {
 
 export { refuseTestJiraPost };
 
-/**
- * A test on the station never mints a release key. The default path is asked about as real
- * (`--real`): homedir() follows a fixture HOME, so that path alone can look temp. A named key dir
- * is judged by its path, so a test may mint under a temp one. Only exit 77 refuses.
- */
 export function refuseTestKeyMint(release: string): void {
   const real = process.env.HIMMEL_RELEASE_KEY_DIR === undefined ? ['--real'] : [];
   const r = spawnSync('bash', [TEST_RUN_GUARD, 'check', ...real, 'jira-release-key-mint', releaseKeyPath(release)], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 77) throw new Error('release operator declare: refused, nothing was written');
 }
 
-/** The release verbs that write to Jira: apply sets fix versions and posts the receipt; rm-run applies. */
 const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run', 'decision-apply']);
 
 async function applyAndReport(ctx: Ctx, oId: string, o: ApplyOptions): Promise<void> {
@@ -702,6 +687,17 @@ export function registerRelease(program: Command): void {
       console.log(JSON.stringify(report, null, 2));
       if (report.status === 'stopped') process.exitCode = 3;
       else if (report.status === 'error') process.exitCode = 2;
+    });
+
+  rel.command('unfork <release>')
+    .description('Take out the last row of a release log when two runs wrote it and the row before it from the same state (the chief); without --apply it only shows the row')
+    .requiredOption('--log <name>', FORK_LOGS.join(' | '))
+    .option('--apply', 'Keep a full copy beside the log, take the row out and record it in fork-repairs.jsonl')
+    .action((release: string, o: { log: string; apply?: boolean }) => {
+      if (!FORK_LOGS.includes(o.log as ForkLog)) throw new Error(`release unfork: --log is one of ${FORK_LOGS.join(', ')}`);
+      const got = repairFork(ctxFor(release), { log: o.log as ForkLog, apply: o.apply === true });
+      console.log(`${o.apply ? `REMOVED from ${got.log}.jsonl, full copy in ${got.copy}` : `WOULD REMOVE from ${got.log}.jsonl`}: ${JSON.stringify(got.removed)}`);
+      if (o.apply) console.log('Run the command that wrote this row again.');
     });
 
   rel.command('repair-state <release>')

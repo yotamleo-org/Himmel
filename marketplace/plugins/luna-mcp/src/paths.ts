@@ -66,7 +66,7 @@ const CONTROL = new RegExp(
 );
 const COLLECTION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const MAX_PATH = 1024;
-const MAX_SEGMENT = 255;
+const MAX_SEGMENT_BYTES = 255;
 const MAX_DEPTH = 64;
 const MISSING = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM", "ENAMETOOLONG"]);
 
@@ -75,7 +75,7 @@ export function isVaultCollection(name: string, corpora: readonly string[]): boo
 }
 
 function validateSegment(seg: string): void {
-  if (seg === "" || seg.length > MAX_SEGMENT) throw new Denied("bad-path");
+  if (seg === "" || Buffer.byteLength(seg) > MAX_SEGMENT_BYTES) throw new Denied("bad-path");
   if (seg !== seg.normalize("NFC") || CONTROL.test(seg) || seg.includes("\\")) throw new Denied("bad-path");
   if (seg.startsWith(".")) throw new Denied("dot-segment");
   let decoded: string;

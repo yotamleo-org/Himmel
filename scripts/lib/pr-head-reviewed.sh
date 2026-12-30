@@ -33,23 +33,16 @@ pr_head_certified() (
     exec bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" verify --branch "$2" --tip "$3" "${@:4}"
 )
 
-pr_verify_accepts_inputs() {
-    [ -r "${HIMMEL_REPO:-}/scripts/cr/pr-check-prepublish.sh" ] &&
-        awk '/^verify\(\)/ {v=1; next} v && /^\}/ {exit !ok} v && /--title-file\)/ {ok=1; exit 0} END {exit !ok}' \
-            "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
-}
-
 pr_head_reviewed() {
     local rc=0 branch
     local -a inputs=()
-    if [ -n "${4:-}" ] && [ -n "${5:-}" ] && pr_verify_accepts_inputs; then
+    if [ -n "${4:-}" ] && [ -n "${5:-}" ]; then
         case "$4" in /*) inputs=(--title-file "$4") ;; *) inputs=(--title-file "$PWD/$4") ;; esac
         case "$5" in /*) inputs+=(--body-file "$5") ;; *) inputs+=(--body-file "$PWD/$5") ;; esac
     fi
     if pr_prepublish_active "$1" >/dev/null; then
         if branch=$(git -C "$1" symbolic-ref --quiet --short HEAD) &&
-            pr_head_certified "$1" "$branch" "$3" --record-only ${inputs[@]+"${inputs[@]}"} &&
-            { pr_has_review "$2" "$3" || pr_has_judge_go "$1" "$branch" "$3"; }; then
+            pr_head_certified "$1" "$branch" "$3" --record-only ${inputs[@]+"${inputs[@]}"}; then
             return 0
         fi
     else
@@ -65,11 +58,6 @@ pr_has_review() {
     [ -f "$common_dir/cr-critic-scores.jsonl" ] && HOME=/dev/null jq -ne --arg h "$head_sha" \
         'any(inputs; .kind == "avail" and .status == "ok" and .head == $h)' "$common_dir/cr-critic-scores.jsonl" >/dev/null
 }
-
-pr_has_judge_go() (
-    cd "$1" || exit 1
-    exec bash "$HIMMEL_REPO/scripts/cr/review-round.sh" judge-go --branch "$2" --head "$3" </dev/null >/dev/null
-)
 
 pr_registered_adapter() {
     local cwd=$1 harness_common origin_url

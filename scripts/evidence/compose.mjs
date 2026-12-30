@@ -450,7 +450,7 @@ function build(argv) {
     const need = ['--ticket', '--pr', '--slug', '--base', '--head', '--before', '--after'];
     for (const k of need) if (!opt[k]) usage(`${k} is required`);
     if (!TICKET.test(opt['--ticket'])) usage('--ticket must be a Jira key');
-    if (!/^[1-9][0-9]*$/.test(opt['--pr'])) usage('--pr must be a positive integer');
+    if (!/^[1-9][0-9]*$/.test(opt['--pr']) || !Number.isSafeInteger(Number(opt['--pr']))) usage('--pr must be a positive safe integer');
     if (!SLUG.test(opt['--slug'])) usage('--slug must be owner/name');
     if (!HEX40.test(opt['--base']) || !HEX40.test(opt['--head'])) usage('--base and --head must be 40 hex');
     const ticket = opt['--ticket'];
@@ -517,7 +517,9 @@ function build(argv) {
         refuse('boat-unproven');
     }
 
-    const bundle = resolveBundle(opt['--out'], `${ticket}/${head.slice(0, 12)}`, realBefore, realAfter, root, { ticket, slug, pr, base, head });
+    const identity = { ticket, slug, pr, base, head };
+    const comparison = sha256(JSON.stringify(identity)).slice(0, 12);
+    const bundle = resolveBundle(opt['--out'], `${ticket}/${comparison}`, realBefore, realAfter, root, identity);
     const bytes = { before: readSideBytes(realBefore, before, 'before'), after: readSideBytes(realAfter, after, 'after') };
 
     const scratch = mkdtempSync(join(stateDir(), '.compose-'));
@@ -553,7 +555,7 @@ function build(argv) {
         files: { 'screenshot.png': s.files['screenshot.png'], 'recording.mp4': s.files['recording.mp4'], 'transcript.txt': s.files['transcript.txt'] },
     });
     const manifest = {
-        schema: 1, kind: 'himmel-pr-evidence', ticket, slug, pr, base, head, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${head.slice(0, 12)}`,
+        schema: 1, kind: 'himmel-pr-evidence', ...identity, host: hostFor(slug), tag: `ev-${ticket.toLowerCase()}-${comparison}`,
         sandbox: before.sandbox, toolchain: before.toolchain, test: effectiveTest,
         ...(before.recorded_on ? { recorded_on: before.recorded_on } : {}),
         ...(boat ? { [place]: boat } : {}),

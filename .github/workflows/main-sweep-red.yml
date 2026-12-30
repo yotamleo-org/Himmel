@@ -19,6 +19,8 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   actions: read
@@ -73,3 +75,18 @@ jobs:
             gh api --paginate "$run/jobs" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- \(.name) (\(.conclusion))"' || echo "- job names unreadable"
           } >> "$GITHUB_STEP_SUMMARY"
           gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
+
+  refused-ci:
+    if: github.event_name == 'push'
+    concurrency:
+      group: main-sweep-red
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open or refresh the main-red issue when GitHub refuses ci.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/ci/main-sweep-red-issue.sh --refused "$GITHUB_SHA"

@@ -829,26 +829,26 @@
         }
       ],
       "synced": {
-        "commit": "1e5a3e0fc325c6c92ddb1d263bff01418de0b145",
+        "commit": "b43ce62ad16f48c6597e95ab744b058dec5c22ce",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
-            "blob": "1cc697a32c3a761d590abd90753f91e672f33ec9"
+            "blob": "a02f9bbc6df45bca83986c64e22dcd42ae79f6c1"
           },
           {
             "path": "scripts/state/ingest.mjs",
-            "blob": "b9544306da9a320aaa1dd02a0533e9fa73a02263"
+            "blob": "d6ec4099a534a5309e31d4d9cf8963b16242a1bb"
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "e568c81c9907e34c1cdd2aff446bda4546a1c675"
+            "blob": "00544ab2b454bb252a4616d1f9af750afa029453"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "763355156d3622b093fc743de1b63de60d855d73"
+            "blob": "ee48a411040c87ee769d42253abde0c246f18b55"
           }
         ],
-        "note": "re-matched to the code at 1e5a3e0fc325"
+        "note": "branch re-read on main 96b4d22092: db.mjs adds a read-only query and step reads; reducers.mjs adds step names allowed without a pull request number; pr.seen, pr.gone and the ingest path are unchanged"
       },
       "replay": [
         {
