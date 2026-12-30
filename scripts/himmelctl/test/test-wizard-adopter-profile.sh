@@ -456,29 +456,74 @@ out=$(PATH="$pE" HOME="$hE" USERPROFILE="$(winpath "$hE")" HIMMELCTL_CACHE_DIR="
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseE: profile install should succeed (got rc=$rc): $out"
+grepq "$out" 'himmelctl runs NO OS hardening steps' \
+  || fail "caseE: alwaysOn=true must state honestly that himmelctl runs no OS hardening steps: $out"
+grepq "$out" 'No OS-level machine-hardening checklist is published for' \
+  || fail "caseE: alwaysOn=true must state that no OS hardening checklist is published: $out"
+grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend[[:space:]]*$' \
+  || fail "caseE: alwaysOn=true must link the scheduler backend setup section: $out"
+grepq "$out" 'docs/cadences.md' \
+  || fail "caseE: alwaysOn=true must link docs/cadences.md: $out"
+grepq "$out" 'docs/handover/afk-mode.md' \
+  || fail "caseE: alwaysOn=true must link docs/handover/afk-mode.md: $out"
+grepq "$out" 'docs/setup/new-machine.md#86-telegram-bridge-onboarding' \
+  || fail "caseE: alwaysOn=true must link the Telegram bridge onboarding section: $out"
 grepq "$out" 'CHECKLIST ONLY' \
-  || fail "caseE: alwaysOn=true must print the checklist banner: $out"
+  && fail "caseE: alwaysOn=true must not promise a nonexistent CHECKLIST ONLY block: $out"
+grepq "$out" 'run the checklist printed above' \
+  && fail "caseE: summary must not tell the user to run a nonexistent checklist: $out"
 [ -f "$sentinel" ] \
   && fail "caseE: HARDENING WAS EXECUTED — powercfg stub ran (sentinel $sentinel exists)"
-grepq "$out" 'no hardening steps are published for platform' \
-  || fail "caseE: the host should get the honest 'no steps for platform' note: $out"
 grepq "$out" 'powercfg' \
-  && fail "caseE: the host's checklist must not carry Windows-only powercfg commands: $out"
-echo "ok: caseE alwaysOn=true prints the checklist and executes NONE of it (platform-correct content)"
+  && fail "caseE: the host's output must not carry Windows-only powercfg commands: $out"
+echo "ok: caseE alwaysOn=true promises no nonexistent checklist, runs no powercfg, and links real unattended-run docs"
 
 sF="$work/f"; mkdir -p "$sF"; hF="$work/f-home"; mkdir -p "$hF"
 fF="$work/f-fix"; make_fixture "$fF"
 capture "$sF" "$hF" "$fF"
 grepq "$out" 'always-on hardening: skipped' \
-  || fail "caseF: alwaysOn=false should print the one-line pointer: $out"
+  || fail "caseF: alwaysOn=false should print the skipped line: $out"
+grepq "$out" 'no OS hardening checklist' \
+  || fail "caseF: alwaysOn=false should state that no OS hardening checklist is published: $out"
+grepq "$out" 'docs/setup/new-machine.md#4c-scheduler-backend)' \
+  || fail "caseF: alwaysOn=false should link the scheduler backend setup section: $out"
+grepq "$out" 'to print the checklist' \
+  && fail "caseF: alwaysOn=false must not promise a nonexistent checklist on re-run: $out"
 grepq "$out" 'powercfg' \
-  && fail "caseF: alwaysOn=false must not dump the checklist: $out"
+  && fail "caseF: alwaysOn=false must not leak powercfg: $out"
 grepq "$out" 'Phase 6 hardening steps' \
   && fail "caseF: the pointer must be user-facing copy, not the internal 'Phase 6 hardening steps' label: $out"
 for f in "$wizard" "$repo_root/scripts/himmelctl/lib/adopter-profile.js"; do
   grep -q 'Phase 6 hardening steps' "$f" && fail "caseF: the internal 'Phase 6 hardening steps' label is still in $f"
 done
-echo "ok: caseF alwaysOn=false -> pointer line only, no checklist"
+grep -q 'print the unattended-run hardening checklist' "$wizard" \
+  && fail "caseF: bin.js ALWAYS_ON_HELP must not promise a nonexistent hardening checklist"
+not_asked=$("$node_bin" -e 'console.log(require(process.argv[1]).hardeningNotAskedLines().join("\n"))' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")")
+grepq "$not_asked" 'to print the checklist' \
+  && fail "caseF: hardeningNotAskedLines must not promise a nonexistent checklist: $not_asked"
+grepq "$not_asked" 'docs/setup/new-machine.md#4c-scheduler-backend,' \
+  || fail "caseF: hardeningNotAskedLines must link the scheduler backend setup section: $not_asked"
+grep -q 'Phase-6 steps: power profile' "$repo_root/docs/setup/new-machine.md" \
+  && fail "caseF: docs/setup/new-machine.md must not promise the nonexistent Phase-6 power-profile checklist"
+grep -q 'chooses the machine-hardening checklist' "$repo_root/docs/setup/new-machine.md" \
+  && fail "caseF: docs/setup/new-machine.md must not say Always-on chooses a machine-hardening checklist"
+grep -qF "yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)'," "$wizard" \
+  || fail "caseF: bin.js ALWAYS_ON_HELP for yes is not the intended text"
+grep -qF "no: 'skip the unattended-run note and print a one-line pointer instead'," "$wizard" \
+  || fail "caseF: bin.js ALWAYS_ON_HELP for no is not the intended text"
+grep -qF 'preset.alwaysOn, ALWAYS_ON_HELP)' "$wizard" \
+  || fail "caseF: bin.js no longer passes ALWAYS_ON_HELP to the question"
+page="$repo_root/docs/setup/new-machine.md"
+grep -qF -- '**Always-on** prints the unattended-run setup note with doc links' "$page" || fail "caseF: docs/setup/new-machine.md lost the Always-on bullet"
+para=$(sed -n '/^- \*\*No OS hardening checklist is run or published\.\*\*/,/^$/p' "$page")
+for text in '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '(#86-telegram-bridge-onboarding)'; do
+  grep -qF -- "$text" <<<"$para" || fail "caseF: the unattended-run paragraph lost: $text"
+done
+for text in '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
+  grep -qxF -- "$text" "$page" || fail "caseF: docs/setup/new-machine.md lost the heading: $text"
+done
+[ -f "$repo_root/docs/cadences.md" ] && [ -f "$repo_root/docs/handover/afk-mode.md" ] || fail "caseF: a linked page is missing"
+echo "ok: caseF alwaysOn=false, not-asked, bin.js help, and new-machine.md promise no nonexistent checklist"
 
 sG="$work/g"; mkdir -p "$sG"; hG="$work/g-home"; mkdir -p "$hG"
 fG="$work/g-fix"; make_fixture "$fG"
