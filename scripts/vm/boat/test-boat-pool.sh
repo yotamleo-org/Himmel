@@ -3263,12 +3263,12 @@ POLICY
     check "a Boat-only file in the payload: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
     check "a Boat-only file in the payload: Boat takes it" said "provider=boat machine=bx_fake"
     rm "$CASE/payload/models.tar"
-    mv "$CASE/payload/meta" "$CASE/meta.away"
+    mkdir "$CASE/away" && mv "$CASE/payload/meta" "$CASE/payload/tree.pack" "$CASE/away/"
     (cd "$WT" && payload --pool first -- true && exit "$rc")
     rc=$?
     check "a payload that names no commit: Boat takes it" said "provider=boat machine=bx_fake"
     check "a payload that names no commit: InstaBox says nothing" not_said "instabox refused"
-    mv "$CASE/meta.away" "$CASE/payload/meta"
+    mv "$CASE/away/meta" "$CASE/away/tree.pack" "$CASE/payload/"
     : >"$F/second"
     : >"$F/calls.log"
 
