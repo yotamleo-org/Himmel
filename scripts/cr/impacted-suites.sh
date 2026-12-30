@@ -2192,6 +2192,7 @@ js_ci_refusal() {
     return 0
 }
 
+unset gate_value
 node_suites_gate() {
     local f="$work/node-suites.gate" tools="$work/plan-tools"
     REPLY=${gate_value-}
@@ -3480,11 +3481,26 @@ if [ "$plan" -eq 1 ]; then
         bash "$top/scripts/handover/suite-coverage.sh" "${plan_args[@]}" > "$work/plan.cov" 2> "$work/plan.cov.err" || cov_rc=$?
         case "$cov_rc" in 0|3) ;; *) io_fail "suite-coverage.sh (rc ${cov_rc}: $(head -n 1 "$work/plan.cov.err"))" ;; esac
         awk -v ci="$plan_ci" -v loc="$plan_local" '
-            FILENAME == ARGV[1] { i = index($0, ": "); if (i) { k = substr($0, 1, i - 1); if (!(k in why)) why[k] = substr($0, i + 2) } next }
-            index(why[$0], "runs in PR CI") == 1 { print "CI " $0 >> ci; next }
-            why[$0] == "" { print "LOCAL " $0 " (unknown: suite-coverage.sh printed no line for it)" >> loc; next }
-            { print "LOCAL " $0 " (" why[$0] ")" >> loc }
-        ' "$work/plan.cov" "$plan_cand" || io_fail "reading suite-coverage.sh's answer"
+            FILENAME == ARGV[1] { want[$0]; order[++n] = $0; next }
+            {
+                at = 0
+                rest = $0
+                while (i = index(rest, ": ")) {
+                    at += i
+                    k = substr($0, 1, at - 1)
+                    if (k in want && !(k in why)) why[k] = substr($0, at + 2)
+                    rest = substr($0, at + 1)
+                }
+            }
+            END {
+                for (j = 1; j <= n; j++) {
+                    s = order[j]
+                    if (index(why[s], "runs in PR CI") == 1) print "CI " s >> ci
+                    else if (why[s] == "") print "LOCAL " s " (unknown: suite-coverage.sh printed no line for it)" >> loc
+                    else print "LOCAL " s " (" why[s] ")" >> loc
+                }
+            }
+        ' "$plan_cand" "$work/plan.cov" || io_fail "reading suite-coverage.sh's answer"
         awk 'FILENAME==ARGV[1] {fast[$0]=1;next} {i=index($0,": runs in PR CI"); if(i>0 && substr($0,1,i-1) in fast) print substr($0,1,i-1)}' "$fl_class" "$work/plan.cov" | sort -u > "$plan_fast" || io_fail "classifying head fast-local coverage"
     fi
     if [ "${HIMMEL_SUITES_LOCAL:-0}" = 0 ]; then

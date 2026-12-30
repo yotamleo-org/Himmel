@@ -32,9 +32,16 @@ echo "$dep"'
 put scripts/kit/comment.sh 'dep="$kit/../lib/shared-dep.sh"
 # . "$dep"'
 put lib/thing.mjs 'export const a = 1;'
-put tests/named.test.mjs 'import { a } from "../lib/thing.mjs";'
-put tests/required.test.js 'const a = require("../lib/thing.mjs");'
+put tests/named.test.mjs 'import { a } from "../lib/thing";'
+put tests/required.test.js 'const a = require("../lib/thing");'
 put tests/word.test.mjs 'const important = "thing"; // transforms'
+put scripts/jira/dep.test.ts 'import { a } from "../../lib/thing";'
+put scripts/handover/suite-coverage.sh 'for s; do
+    case "$s" in
+        */test-plain.sh) echo "$s: runs in PR CI" ;;
+        */test-midline.sh) echo "$s: skipped: by the list" ;;
+    esac
+done'
 { g add -A && g commit -q -m seed; } || fail "cannot commit the fixture"
 put scripts/lib/shared-dep.sh 'echo two'
 put lib/thing.mjs 'export const a = 2;'
@@ -42,11 +49,22 @@ put lib/thing.mjs 'export const a = 2;'
 export HIMMEL_IMPACTED_MEMO=0
 got=$(cd "$r" && bash "$lister" 'HEAD~1..HEAD' 2>"$work/err") || { cat "$work/err"; fail "the lister failed"; }
 printf '%s\n' "$got" | sed 's/^/| /'
-want='scripts/test-midline.sh
+want='scripts/jira/dep.test.ts
+scripts/test-midline.sh
 scripts/test-plain.sh
 tests/named.test.mjs
 tests/required.test.js'
 [ "$got" = "$want" ] || fail "the suite list differs"
+got=$(cd "$r" && gate_value=true bash "$lister" --plan 'HEAD~1..HEAD' 2>"$work/err") || { cat "$work/err"; fail "the plan failed"; }
+got=$(printf '%s\n' "$got" | LC_ALL=C sort)
+printf '%s\n' "$got" | sed 's/^/| /'
+want='CI scripts/test-plain.sh
+LOCAL scripts/jira/dep.test.ts (the node_suites gate is off for this diff, so CI does not run it: run it locally)
+LOCAL scripts/test-midline.sh (skipped: by the list)
+LOCAL tests/named.test.mjs (CI has no runner for it: run it locally (step 3.6 names the command))
+LOCAL tests/required.test.js (CI has no runner for it: run it locally (step 3.6 names the command))
+impacted-suites: plan 5 impacted, 4 local, 1 to CI, 0 fast-local'
+[ "$got" = "$want" ] || fail "the plan differs"
 
 echo "2. the launch record"
 sha=0123456789012345678901234567890123456789
@@ -81,7 +99,14 @@ printf '#!/bin/sh\nexit 137\n' > "$work/bin/xargs" || fail "cannot write the stu
 chmod +x "$work/bin/xargs" || fail "cannot mark the stub"
 PATH="$work/bin:$PATH" ask "batch search dies without a word"
 refused "dead batch search" "record: W/cache/launch-logs/k-first.log"
-if [ "$(id -u)" != 0 ]; then
+mkdir -p "$work/bin2" || fail "no stub folder"
+printf '#!/bin/sh\nexit 2\n' > "$work/bin2/grep" || fail "cannot write the stub"
+chmod +x "$work/bin2/grep" || fail "cannot mark the stub"
+PATH="$work/bin2:$PATH" ask "search fails without a word"
+refused "silent search failure" "cannot be read"
+if [ "$(id -u)" = 0 ]; then
+    echo "| SKIP the unreadable-log cases: root reads anything"
+else
     fresh; taken j-first; chmod 000 "$logs/j-first.log"
     ask "unreadable log"; refused "unreadable" "j-first.log cannot be read"
     fresh; taken a-locked; taken b-match; chmod 000 "$logs/a-locked.log"

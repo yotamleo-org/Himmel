@@ -95,8 +95,8 @@ if [ "$role" = judge ] && [ "$is_t3_lane" -eq 1 ]; then
         [ ! -f "$log" ] || logs+=("$log")
     done
     if [ "${#logs[@]}" -gt 0 ]; then
-        hits="$(printf '%s\0' "${logs[@]}" | xargs -0 grep -l -E "$taken" -- 2>&1)"
-        case "$?:$hits" in 1:|123:) logs=() ;; esac
+        hits="$(printf '%s\0' "${logs[@]}" | xargs -0 sh -c "grep -l -E -e \"\$0\" -- \"\$@\"; [ \"\$?\" -eq 1 ]" "$taken" 2>&1)"
+        case "$?:$hits" in 0:) logs=() ;; esac
     fi
     for log in ${logs[@]+"${logs[@]}"}; do
         first="$(grep -E "$taken" "$log")"
