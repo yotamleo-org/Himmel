@@ -200,7 +200,7 @@ const { base, local } = readLaneRegistry();
 const targets = resolveBankTargets(base, local, BANK_IDS) as LaneQuotaTargets;
 const bankCache = new Map<BankId, DisplayResult>();
 let claudeSuffix: string | null = null;
-const optOutState = claudeOptOutState(env, nowMs, fundedMaxPctForBank("claude", env));
+const optOutState = claudeOptOutState(env, nowMs);
 for (const { lane, bank, quota } of targets.withBank) {
   let result = bankCache.get(bank);
   if (!result) {

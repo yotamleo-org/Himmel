@@ -907,7 +907,7 @@ function readSpare(env, deps) {
   }
 }
 
-const optOutState = (env) => claudeOptOutState(env, Date.now(), fundedMaxPctForBank('claude', env));
+const optOutState = (env) => claudeOptOutState(env, Date.now());
 
 function withOptOut(registry, statuses, env = process.env) {
   const state = optOutState(env);

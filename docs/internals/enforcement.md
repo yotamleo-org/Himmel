@@ -3204,8 +3204,9 @@ current 7-day window. A standing lift whose `set_by` equals the current user is
 the user's opt-out: it ignores its `until`, holds on every account and needs no
 usage reading (`set_by` is provenance, not a bound: the same uid can write it).
 While it holds, the pre-check, the router and the lane status let a launch go on
-without a usable reading, and `HIMMEL_FLEET_CAP` and the Fable starts cap
-(`spare_cap_6h`) do not refuse. So a forged standing lift spends to 100 % on
+without a usable reading; `HIMMEL_FLEET_CAP`, the Fable starts cap (`spare_cap_6h`)
+and a lower `LANE_FUNDED_MAX_PCT` do not refuse, and `fleet-manifest.sh` accepts a
+target above the cap. A cap of 0 and a fleet's own target still refuse. So a forged standing lift spends to 100 % on
 every account the station logs into, not one. The ceiling still holds: five_hour
 binds under an explicit `CADENCE_USAGE_MAX_PCT`, and a last reading of the current
 account at 100 % refuses until its reset has passed, however old it is, so no lift

@@ -43,7 +43,7 @@ const CASES = [
   ['100, old, reset passed', reading(ME, 10, 100, { age: 7200, reset: NOW - 60 }), 'unknown', 'funded'],
 ];
 
-function station(optOut, cache, more = {}) {
+function station(optOut, cache, more = {}, limits = {}) {
   const home = makeTmpDir('usage-opt-out-');
   mkdirSync(join(home, '.himmel', 'state'), { recursive: true });
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: UUID } }));
@@ -59,7 +59,8 @@ function station(optOut, cache, more = {}) {
     HIMMEL_PROVIDER_HEALTH: join(home, 'no-health.json'), HIMMEL_ROUTE_LEDGER: join(home, 'route-ledger.jsonl'),
     HIMMEL_LANE_POLICY_PATH: join(home, 'lane-policy.json'), HIMMEL_CLAUDE_LANE: '', LUNA_VAULT: '', LUNA_VAULT_PATH: '', ...more,
   };
-  for (const name of ['USAGE_LIFT_FILE', 'CLAUDE_ACCOUNT_CONFIG', 'CLAUDE_CONFIG_DIR', 'LANE_FUNDED_MAX_PCT', 'LANES_REGISTRY']) delete env[name];
+  for (const name of ['USAGE_LIFT_FILE', 'CLAUDE_ACCOUNT_CONFIG', 'CLAUDE_CONFIG_DIR', 'LANE_FUNDED_MAX_PCT', 'CADENCE_USAGE_CACHE', 'LANES_REGISTRY']) delete env[name];
+  Object.assign(env, limits);
   return (command, ...args) => spawnSync(command, args, { encoding: 'utf8', cwd: REPO, env, timeout: 60000 });
 }
 const laneStatus = (run) => run('bun', join(LANES, 'usage-status.ts')).stdout.match(/^opus (\S+) /m)?.[1];
@@ -85,6 +86,19 @@ for (const [state, optOut] of Object.entries(OPT_OUTS)) {
       assert.equal(refusal, want === 'spent' ? 'bank-spent' : undefined, checked.stdout + checked.stderr);
     });
   }
+
+  const answers = (run) => [laneStatus(run), stateOfRoute(JSON.parse(run(process.execPath, ...ASK).stdout)),
+    JSON.parse(run(process.execPath, ...VERIFY).stdout).route.refusal ?? 'funded'];
+  test(`opt-out ${state}: a lane limit set to 90, used 95`, { skip: bunMissing }, () => {
+    const run = station(optOut, reading(ME, 10, 95), {}, { LANE_FUNDED_MAX_PCT: '90' });
+    assert.deepEqual(answers(run), state === 'with' ? ['funded', 'funded', 'funded'] : ['spent', 'spent', 'bank-spent']);
+  });
+  test(`opt-out ${state}: the pre-check's own reading file says 100`, { skip: bunMissing }, () => {
+    const dir = makeTmpDir('usage-opt-out-cadence-');
+    writeFileSync(join(dir, 'cache.json'), reading(ME, 10, 100));
+    const run = station(optOut, reading(ME, 10, 20), {}, { CADENCE_USAGE_CACHE: join(dir, 'cache.json') });
+    assert.deepEqual(answers(run), state === 'with' ? ['spent', 'spent', 'bank-spent'] : ['funded', 'funded', 'funded']);
+  });
 
   test(`opt-out ${state}: a failed refresh after a switch: router`, () => {
     const bin = makeTmpDir('usage-opt-out-bin-');

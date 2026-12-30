@@ -92,19 +92,20 @@ const USAGE_LIFT = fileURLToPath(new URL('../lib/usage-lift.sh', import.meta.url
 
 /**
  * The Claude lanes' state while the user's standing opt-out holds, else null: 'spent' only when the
- * last reading of the current account is at maxPct and its reset is not known to have passed.
- * @param {Record<string, string | undefined>} env @param {number} nowMs @param {number} maxPct
+ * last reading of the current account is at 100 percent and its reset is not known to have passed.
+ * It reads the same file as the launch pre-check.
+ * @param {Record<string, string | undefined>} env @param {number} nowMs
  * @returns {'spent' | 'funded' | null}
  */
-export function claudeOptOutState(env, nowMs, maxPct) {
+export function claudeOptOutState(env, nowMs) {
   if (spawnSync('bash', [USAGE_LIFT, 'opted-out'], { env, stdio: 'ignore', timeout: 5000 }).status !== 0) return null;
   let cache;
-  try { cache = JSON.parse(readFileSync(defaultClaudeCachePath(env), 'utf8')); } catch { return 'funded'; }
+  try { cache = JSON.parse(readFileSync(env.CADENCE_USAGE_CACHE || defaultClaudeCachePath(env), 'utf8')); } catch { return 'funded'; }
   const account = currentAccountHash(env);
   if (!account || cache?.account !== account) return 'funded';
   const usedUp = [cache.five_hour, cache.seven_day].some((win) => {
     const resetsMs = parseResetsAtMs(win?.resets_at);
-    return Number(win?.utilization) >= maxPct && (resetsMs === null || resetsMs > nowMs);
+    return Number(win?.utilization) >= 100 && (resetsMs === null || resetsMs > nowMs);
   });
   return usedUp ? 'spent' : 'funded';
 }

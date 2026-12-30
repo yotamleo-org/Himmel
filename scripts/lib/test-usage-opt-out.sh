@@ -68,6 +68,14 @@ verdict() {
 }
 launch() { verdict CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_SKIP_REFRESH=1 "$@"; }
 
+managed_launch() { launch FLEET_LAUNCH_DOC="$F/HIMMEL-t9001-new.md" FLEET_LAUNCH_MANIFEST="$M"; }
+activate() {
+  local generation
+  generation="$(bash "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" control show "$M" | jq -r .generation)"
+  if bash "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" control set "$M" --mode active --expect-gen "$generation" >/dev/null 2>&1; then
+    echo accepted; else echo refused; fi
+}
+
 AHEAD=$((NOW + 3600)); PASSED=$((NOW - 60))
 CASES="no value|-|0|BANK-UNKNOWN|PROCEED
 another account's value|$OTHER 10 50 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
@@ -82,6 +90,7 @@ a damaged number|$ME 10 \"1.2.3\" 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
 100 of five hours, old|$ME 100 10 7200 $AHEAD|0|BANK-STALE|SKIPPED-BANK
 100, old, reset not readable|$ME 10 100 7200 null|0|BANK-STALE|SKIPPED-BANK
 100 beside a damaged number|$ME \"1.2.3\" 100 0 $AHEAD|0|BANK-UNKNOWN|SKIPPED-BANK
+100 of the week beside a damaged five-hour window|broken-window $ME 100|0|BANK-UNKNOWN|SKIPPED-BANK
 100, old, reset passed|$ME 10 100 7200 $PASSED|0|BANK-STALE|PROCEED
 a fifth worker|$ME 10 20 0 $AHEAD|4|SKIPPED-FLEET|PROCEED"
 
@@ -92,12 +101,20 @@ for state in without untrusted set-by-another with; do
     read -r account five_hour seven_day age reset <<<"$value"
     case "$account" in
       -) ;;
+      broken-window) jq -n --arg a "$five_hour" --argjson s "$seven_day" --argjson at "$NOW" --argjson r "$AHEAD" \
+        '{account:$a,five_hour:"broken",seven_day:{utilization:$s,resets_at:$r},primaries_refreshed_at:$at}' > "$R/cache.json" ;;
       damaged) printf '{"five_hour":{"utili' > "$R/cache.json" ;;
       *) cache "$account" "$five_hour" "$seven_day" "$age" "$reset" ;;
     esac
     want="$plain"; [ "$state" != with ] || want="$opted"
     check "opt-out $state: $name" "$want" "$(launch)"
   done <<<"$CASES"
+
+  fresh_run 0; cache "$ME" 100 10 0 "$AHEAD"
+  want=PROCEED; [ "$state" != with ] || want=SKIPPED-BANK
+  check "opt-out $state: 100 of five hours under a ceiling set above 100" "$want" "$(launch CADENCE_USAGE_MAX_PCT=150)"
+  fresh_run 0; cache "$ME" 95 10 0 "$AHEAD"
+  check "opt-out $state: a five-hour ceiling set by hand still holds" SKIPPED-BANK "$(launch CADENCE_USAGE_MAX_PCT=90)"
 
   fresh_run 0; cache "$OTHER" 100 100 0 "$AHEAD"
   want=BANK-UNKNOWN; [ "$state" != with ] || want=PROCEED
@@ -113,10 +130,25 @@ for state in without untrusted set-by-another with; do
 
   fresh_run 0; cache "$ME" 10 20 0 "$AHEAD"
   F="$(mktemp -d "$W/fleet.XXXXXX")" || exit 1
-  bash "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" control init "$F/chief.fleet.json" --target 8 >/dev/null 2>&1
-  check "opt-out $state: a paused fleet still refuses" SKIPPED-FLEET "$(launch FLEET_LAUNCH_MANIFEST="$F/chief.fleet.json")"
-  check "opt-out $state: the pause is the reason" 1 "$(grep -c 'fleet-paused (managed control' "$W/err.log")"
+  M="$F/chief.fleet.json"; echo '# a worker' > "$F/HIMMEL-t9001-new.md"
+  bash "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" control init "$M" --target 8 >/dev/null 2>&1
+  check "opt-out $state: a paused fleet still refuses" SKIPPED-FLEET "$(managed_launch)"
+  check "opt-out $state: the pause is the reason" 1 "$(grep -c '^fleet-runtime: fleet-paused: fleet-paused$' "$W/err.log")"
+
+  want=refused; [ "$state" != with ] || want=accepted
+  check "opt-out $state: a fleet target above the default cap" "$want" "$(activate)"
+  set_cap 0; check "opt-out $state: a fleet target under a cap of 0" refused "$(activate)"
+  set_cap 8; activate >/dev/null; set_cap 4
+  fresh_run 4; cache "$ME" 10 20 0 "$AHEAD"
+  want=SKIPPED-FLEET; [ "$state" != with ] || want=PROCEED
+  check "opt-out $state: a fifth worker of a managed fleet" "$want" "$(managed_launch)"
+  fresh_run 8; cache "$ME" 10 20 0 "$AHEAD"
+  check "opt-out $state: a managed fleet at its own target still refuses" SKIPPED-FLEET "$(managed_launch)"
+  want=8/4; [ "$state" != with ] || want=8/8
+  check "opt-out $state: the count is the reason" 1 "$(grep -c "fleet at/over cap ($want)" "$W/err.log")"
   set_cap 0
+  check "opt-out $state: a managed fleet under a cap of 0 still refuses" SKIPPED-FLEET "$(managed_launch)"
+  fresh_run 0; cache "$ME" 10 20 0 "$AHEAD"
   check "opt-out $state: a cap of 0 still refuses" SKIPPED-FLEET "$(launch)"
   set_cap 4
   check "opt-out $state: the OpenRouter balance still decides" BANK-UNKNOWN "$(verdict CADENCE_USAGE_LANE=openrouter)"

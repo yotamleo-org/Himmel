@@ -221,13 +221,14 @@ emit() {
 emit_unusable() {
   [ "$opt_out" = true ] || emit "$1"
   lift=true
-  if [ -n "${_read_account:-}" ] && [ "$_read_account" = "$(current_account_hash)" ] &&
-     jq -e --argjson now "$(date +%s)" '
+  local account
+  account=$(current_account_hash)
+  if [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" '
       def num: if type == "number" then . elif type == "string" then (try tonumber catch 0) else 0 end;
       def epoch: if type == "number" then . elif type != "string" then null
         elif test("\\A[0-9]+\\z") then tonumber
         else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch null) end;
-      any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
+      .account == $account and any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
         and ((.resets_at | epoch) as $at | $at == null or $at > $now))' "$CACHE" >/dev/null 2>&1; then
     echo "bank-preflight: the last reading of this account is 100% and its reset is not known to have passed — skipping worker=$WORKER" >&2
     _third_party_fallback_hint
@@ -307,7 +308,7 @@ fi
 is_int "$FLEET_CAP" || FLEET_CAP=4
 if [ -n "$_managed_scope" ] && [ "$(printf '%s\n' "$_managed_scope" | jq -r .managed)" = true ]; then
   _managed_target=$(printf '%s\n' "$_managed_scope" | jq -r .target)
-  if [ "$FLEET_CAP" -gt "$_managed_target" ]; then
+  if [ "$FLEET_CAP" -gt "$_managed_target" ] || { [ "$opt_out" = true ] && [ "$((10#$FLEET_CAP))" -gt 0 ]; }; then
     _fleet_cap_source="bank-preflight: cap-source=family-target target=$_managed_target policy-cap=$FLEET_CAP"
     FLEET_CAP="$_managed_target"
   fi
@@ -1152,6 +1153,7 @@ if { . "$REPO/scripts/lib/usage-lift.sh"; } 2>/dev/null && usage_lift_valid "$CA
   lift=true
   [ "${USAGE_LIFT_FOLLOWED:-false}" = true ] && lift_followed=true
   if [ "$USAGE_LIFT_STANDING" = true ] && [ -z "${CADENCE_USAGE_MAX_PCT:-}" ]; then MAX_PCT=100; fi
+  if [ "$opt_out" = true ] && awk -v b="$MAX_PCT" 'BEGIN{exit !(b>100)}'; then MAX_PCT=100; fi
 fi
 over_fh=false; over_sd=false
 over "$fh" && over_fh=true

@@ -41,8 +41,8 @@ can still draw on extra usage if your plan has it turned on.
 - **A usage lift you set** raises both ceilings above: the weekly window to
   100 % (a weekly ceiling you lowered yourself stays), and, for a standing lift,
   the 5-hour window to `CADENCE_USAGE_MAX_PCT` if you set it, else 100 %. A
-  standing lift also lifts `HIMMEL_FLEET_CAP`. Even then a run does not start on
-  a full window.
+  standing lift also lifts `HIMMEL_FLEET_CAP` unless that is 0. Even then a run does
+  not start on a full window.
 
 Run `bash scripts/lib/usage-preflight.sh` yourself to see both figures and the
 usage verdict a run would get now. A manual run reports how many sessions are

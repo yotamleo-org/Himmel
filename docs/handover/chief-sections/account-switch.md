@@ -87,12 +87,25 @@ bash scripts/lib/usage-lift.sh set --standing
 ```
 
 It records `standing:true` in the same operator-only override file (no new state
-path or hook bypass). The policy applies to every window, on every account
-the station logs into, and defaults `CADENCE_USAGE_MAX_PCT` to 100 for launch checks.
-A missing, old, damaged or foreign reading no longer stops a launch, and neither does
-`HIMMEL_FLEET_CAP`. A managed fleet's own target, a paused fleet and every lock still hold.
-An explicit ceiling still controls `five_hour`; either usage budget at 100 refuses, also
-in an old reading until its reset has passed, so no launch starts on extra usage. Plain `set` replaces it with a one-window weekly budget override;
+path or hook bypass). It applies to every window, on every account the station logs
+into. What it changes, and what still holds:
+
+- The launch check (`usage-preflight.sh`), the router and the lane status go on without
+  a usable reading: missing, old, damaged or of another account.
+- `HIMMEL_FLEET_CAP` stops no start, managed fleet or not, and a fleet's target may be
+  set above it. The fleet's own target, a cap of 0, a paused fleet and every lock hold.
+- 100 percent of the current account refuses, also in an old reading until its reset
+  has passed, and whatever ceiling is set, so no launch starts on extra usage.
+- `CADENCE_USAGE_MAX_PCT` set by hand below 100 still stops a launch on `five_hour`.
+  `LANE_FUNDED_MAX_PCT` below 100 no longer stops a Claude lane.
+- The helper-start hook (`guard-implementor-dispatch.sh`) takes its limits from the
+  override, but does not check which account a reading belongs to. Right after a switch
+  it can still refuse on the old account's numbers.
+- A cooldown in `provider-health.json` holds until its time. It is written by hand when
+  a provider fails and names no account, so a switch cannot tell that it is over;
+  delete the entry to end it.
+
+Plain `set` replaces it with a one-window weekly budget override;
 `clear` disables it. Agents must never run either form of `set`.
 
 **5. Continue what the limit stopped.** After the login the operator sends one
