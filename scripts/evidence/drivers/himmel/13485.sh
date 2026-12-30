@@ -37,11 +37,10 @@ else
     bad="catalog"
 fi
 for name in domain-modeling pstack higgsfield-prompting; do
-    if node --test "scripts/lanes/tests/$name-plugin.test.mjs" >"$w/$name.log" 2>&1; then
+    if node --test "scripts/lanes/tests/$name-plugin.test.mjs" >/dev/null 2>&1; then
         echo "3. $name plugin test: green"
     else
         echo "3. $name plugin test: red"
-        tail -n 20 "$w/$name.log"
         bad="$bad $name"
     fi
 done
