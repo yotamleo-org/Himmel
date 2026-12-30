@@ -31,9 +31,6 @@ git clone https://github.com/yotamleo-org/Himmel ~/himmel
 cd <your-project>
 ```
 
-To install one named version, clone it by its tag:
-`git clone --branch v1.1.3-pre.2 https://github.com/yotamleo-org/Himmel ~/himmel`.
-
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
 your `PATH`; without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
