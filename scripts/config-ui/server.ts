@@ -5,7 +5,7 @@
 // action's dry-run and binds a single-use preview id; POST /api/run runs only
 // that bound argv under the machine-wide write lock, re-probes the row and
 // appends one audit line.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -22,6 +22,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
 import { acquireLock, runChild, type Lock } from "./lock";
+import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
@@ -883,6 +884,34 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
         return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
+      if (path === "/api/rebuild-stale") {
+        if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+        if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
+        if (req.headers.get("content-type") !== "application/json") return new Response("json only", { status: 415 });
+        const repo = env.HIMMEL_REPO || stationRoot(root);
+        const script = join(repo, "scripts/himmel-update.sh");
+        if (!existsSync(script)) return json({ error: "Updater missing from checkout" }, 404);
+        const lock = acquireLock(join(stateDir, "rebuild.lock"));
+        if ("busy" in lock) return json({ error: lock.busy }, 409);
+        const argv = ["bash", script, "--rebuild-stale"];
+        try {
+          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env, detached: true, stdio: "ignore" });
+          child.once("error", lock.release);
+          child.once("exit", (rc) => {
+            lock.release();
+            try {
+              appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv, rc, before: null, after: null });
+            } catch { console.error("Could not record the rebuild result"); }
+          });
+          if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
+          lock.setGroup(child.pid);
+          child.unref();
+          return json({ started: "rebuild-stale" }, 202);
+        } catch {
+          lock.release();
+          return json({ error: "Could not start updater" }, 500);
+        }
+      }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const [bank, workers, monitoring, stateHealth] = await Promise.all([
@@ -891,7 +920,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness: readFreshness(env.HIMMEL_REPO || stationRoot(root), env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

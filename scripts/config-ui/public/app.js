@@ -1102,6 +1102,14 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "logout") return void logout();
   if (b.dataset.act === "setup-verify") return void runVerify();
+  if (b.dataset.act === "rebuild-stale") {
+    b.disabled = true;
+    return void post("/api/rebuild-stale", {}).then((r) => {
+      b.disabled = false;
+      toast(r.ok ? "Rebuild started. Refresh after the UI restarts." : r.j.error);
+      if (r.ok) setTimeout(loadHealth, 15000);
+    });
+  }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
   if (b.dataset.act === "health-tab" || b.dataset.act === "health-row" || b.dataset.act === "health-tile") {
