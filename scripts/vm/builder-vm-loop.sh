@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+; the vbox clone path needs VBoxManage and the lease on the Linux station.
-# Usage: builder-vm-loop.sh start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | prove --session <id> --key <KEY> --target <target> | stop --session <id>. Exit: run returns the guest command's exact exit code; 2 usage or a bad name; 3 refused (primary checkout, main branch, bad worktree, held slot, tracked secret, guest link, source image); 4 session limit passed, only stop works; 1 other failure (prove: a side, the harness or the teardown failed).
+# Usage: builder-vm-loop.sh start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>. Exit: run returns the guest command's exact exit code; 2 usage or a bad name; 3 refused (primary checkout, main branch, bad worktree, held slot, tracked secret, guest link, source image); 4 session limit passed, only stop works; 1 other failure.
 # loop-lib: 1
 
 BVL_SELF="${BASH_SOURCE[0]}"
@@ -27,7 +27,7 @@ say() { printf 'builder-vm-loop: %s\n' "$*" >&2; }
 die() { say "$1"; exit "${2:-1}"; }
 fail() { say "$1"; exit 1; }
 usage() {
-    say "usage: start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | prove --session <id> --key <KEY> --target <target> | stop --session <id>"
+    say "usage: start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>"
     exit 2
 }
 
@@ -65,19 +65,19 @@ guest_user() {
 g_ssh() {
     local host user
     if [ "$G_TARGET" = tart ]; then
-        host="$("$TART" ip "${G_GUEST:-$G_VM}" 2>/dev/null)" || { say "tart ip ${G_GUEST:-$G_VM} failed"; return 1; }
+        host="$("$TART" ip "$G_VM" 2>/dev/null)" || { say "tart ip $G_VM failed"; return 1; }
         user="${HIMMEL_BVL_GUEST_USER:-admin}"
-        ${G_WRAP[@]+"${G_WRAP[@]}"} ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o BatchMode=yes "$user@$host" "$1"
     else
         user="$(guest_user)" || return 1
-        ${G_WRAP[@]+"${G_WRAP[@]}"} ssh -i "$SSH_KEY" -p "$G_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        ssh -i "$SSH_KEY" -p "$G_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o ServerAliveInterval=30 -o BatchMode=yes "$user@127.0.0.1" "$1"
     fi
 }
 
 g_run() {
-    if [ "$G_TARGET" = tart ]; then g_ssh "$1"; else ${G_WRAP[@]+"${G_WRAP[@]}"} bash "$GEXEC" "$G_VM" -- "$1"; fi
+    if [ "$G_TARGET" = tart ]; then g_ssh "$1"; else bash "$GEXEC" "$G_VM" -- "$1"; fi
 }
 
 bvl_guest_sh() { g_ssh "$1"; }
@@ -432,7 +432,6 @@ push_changes() {
 }
 
 R_LEASE=0 R_BOOT=0 R_VM="" R_SESSION="" R_STATE=0 START_PENDING=0 PUSH_WROTE=0
-PROVE_ACTIVE=0 P_WORK="" P_CHILD=""
 
 start_rollback() {
     local keep=0
@@ -464,12 +463,6 @@ bvl_exit() {
         start_rollback
         [ "$rc" -ne 0 ] || rc=1
     fi
-    if [ "$PROVE_ACTIVE" = 1 ]; then
-        PROVE_ACTIVE=0
-        prove_teardown >&2
-        [ "$rc" -ne 0 ] || rc=1
-    fi
-    [ -z "$P_WORK" ] || rm -rf "$P_WORK"
     lock_release
     exit "$rc"
 }
@@ -618,216 +611,6 @@ cmd_run() {
     exit $?
 }
 
-tart_drop() {
-    local f="$STATE_DIR/$G_SESSION.tartclone" c
-    [ -f "$f" ] || return 0
-    c="$(cat "$f")"
-    valid_name "$c" || { say "bad tart clone name in $f"; return 1; }
-    "$TART" stop "$c" >/dev/null 2>&1
-    "$TART" delete "$c" >/dev/null 2>&1 || { say "could not delete the tart clone $c"; return 1; }
-    rm -f "$f"
-}
-
-prove_state() {
-    state_write "$G_SESSION" "$G_VM" "$G_TARGET" "$G_WT" "$G_LEASE" "$G_PORT" "$G_STARTED" "$G_MAX" "$G_VM" "$G_TARGET" "$G_CLONE"
-}
-
-prove_teardown() {
-    local rc=0 st
-    G_WRAP=()
-    if [ "$G_TARGET" = tart ]; then
-        tart_drop || rc=1
-        G_GUEST=""
-        g_ssh "rm -rf $G_DIR" >/dev/null 2>&1 || say "teardown: could not remove the copy from $G_VM (continuing)"
-    else
-        g_ssh "rm -rf $G_DIR && [ ! -e $G_DIR ]" >/dev/null 2>&1 || { say "teardown: could not remove the copy from $G_VM"; rc=1; }
-        if [ "$G_LEASE" = held ]; then
-            if bash "$LEASE" drop "$G_VM" >/dev/null; then G_LEASE=none; else say "teardown: lease drop $G_VM failed"; rc=1; fi
-        fi
-        if clone_poweroff "$G_VM" >/dev/null 2>&1; then
-            st="$(vbox_py 'print(vbox.state(sys.argv[1]))' "$G_VM")" || st=""
-            [ "$st" = poweroff ] || { say "teardown: $G_VM reads '$st', not poweroff"; rc=1; }
-        else
-            say "teardown: could not power $G_VM off"; rc=1
-        fi
-    fi
-    if [ "$rc" -eq 0 ]; then
-        rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest" || rc=1
-        slot_release "$G_VM" "$G_SESSION"
-        [ "$(slot_session "$G_VM")" != "$G_SESSION" ] || { say "teardown: the slot of $G_VM is still held"; rc=1; }
-    else
-        prove_state
-        say "teardown is not complete; run builder-vm-loop.sh stop --session $G_SESSION"
-    fi
-    return "$rc"
-}
-
-prove_cold() {
-    local side="$1" n c
-    if [ "$G_TARGET" = tart ]; then
-        tart_drop || fail "the tart clone of the last side is still there"
-        n="$("$TART" list --format json 2>/dev/null | jq '[.[] | select(.State == "running")] | length' 2>/dev/null)" || n=""
-        isnum "$n" || die "tart list is unreadable: refusing to start a macOS guest blind" 3
-        [ "$n" -lt 2 ] || die "refusing: $n macOS guests are running and Apple's limit is 2 per host" 3
-        c="$G_VM-bvl-$$-$side"
-        printf '%s\n' "$c" > "$STATE_DIR/$G_SESSION.tartclone" || fail "cannot record the tart clone"
-        "$TART" clone "$P_IMAGE" "$c" >&2 || fail "tart clone $P_IMAGE failed"
-        "$TART" run --no-graphics "$c" >/dev/null 2>&1 < /dev/null &
-        "$TART" ip --wait 180 "$c" >/dev/null || fail "the tart clone $c got no address"
-        G_GUEST="$c"
-        return 0
-    fi
-    if [ "$G_LEASE" = held ]; then
-        bash "$LEASE" drop "$G_VM" >/dev/null || fail "lease drop $G_VM failed"
-        G_LEASE=none
-        prove_state
-    fi
-    clone_poweroff "$G_VM" >&2 || fail "could not power $G_VM off"
-    # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
-    CLONE_NAME="$G_VM"
-    vm_restore "$SNAPSHOT" >&2
-    vm_boot
-    # shellcheck disable=SC2153  # PORT is set by vm_restore of the sourced vm-clone.sh
-    G_PORT="$PORT"
-    bash "$LEASE" take "$G_VM" >&2 || fail "lease take $G_VM failed"
-    G_LEASE=held
-    prove_state || fail "cannot write the session state"
-}
-
-prove_side() {
-    local side="$1" check="$2" runs_on="$3" tree="$P_WORK/$1" left st cmd
-    prove_cold "$side"
-    g_ssh "rm -rf $G_DIR && mkdir -p $G_DIR" || fail "$side: cannot reach the guest"
-    tar -C "$tree" -cf - . | g_ssh "tar -C $G_DIR -xf -"
-    st=("${PIPESTATUS[@]}")
-    [ "${st[0]}" -eq 0 ] && [ "${st[1]}" -eq 0 ] || fail "$side: the copy to the guest did not complete"
-    # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
-    vm_guest_assert_clean bvl_guest_sh "~/himmel-bvl/$G_SESSION" loop >&2 || die "$side: the guest scan found a secret file; refusing" 3
-    left=$((G_STARTED + G_MAX * 60 - $(date +%s)))
-    [ "$left" -gt 0 ] || die "the session limit of $G_MAX minutes has passed" 4
-    P_LOG="$STATE_DIR/$G_SESSION-prove-$side.log"
-    if [ "$runs_on" = guest ]; then
-        cmd="bash $(printf '%q' "$check")"
-        G_WRAP=(timeout "$left")
-        g_run "cd $G_DIR && { set -m; $cmd & p=\$!; set +m; printf '%s\\n' \"\$p\" > $G_PIDF; wait \"\$p\"; rc=\$?; rm -f $G_PIDF; exit \$rc; }" > "$P_LOG" 2>&1 < /dev/null
-        P_RC=$?
-        G_WRAP=()
-    else
-        timeout -k 10 "$left" env -i HOME="$HOME" PATH="$PATH" LIVE_VM="${G_GUEST:-$G_VM}" LIVE_PORT="$G_PORT" bash "$tree/$check" > "$P_LOG" 2>&1 < /dev/null &
-        P_CHILD=$!
-        wait "$P_CHILD"
-        P_RC=$?
-        P_CHILD=""
-    fi
-    P_LAST="$(tail -n 1 "$P_LOG" | tr -d '\r')"
-}
-
-prove_term() {
-    PROVE_ACTIVE=0
-    if [ -n "$P_CHILD" ]; then
-        kill -TERM -- "-$P_CHILD" 2>/dev/null
-        local n=0
-        while kill -0 -- "-$P_CHILD" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 0.1; n=$((n + 1)); done
-        kill -KILL -- "-$P_CHILD" 2>/dev/null
-    fi
-    exit 143
-}
-
-prove_broken() { fail "$1 (exit $P_RC); no receipt. Output: $P_LOG"; }
-
-prove_secrets() {
-    local tree="$1" p bad=""
-    while IFS= read -r -d '' p; do
-        p="${p#./}"
-        if vm_guest_loop_refused_name "$p"; then bad="$bad $p"
-        elif [ "${p##*/}" = .npmrc ] && [ ! -L "$tree/$p" ] && vm_guest_loop_npmrc_credential "$tree/$p"; then bad="$bad $p"
-        fi
-    done < <(cd "$tree" && find . ! -type d -print0)
-    [ -z "$bad" ] || die "refusing: committed secret file(s), nothing was sent:$bad" 3
-}
-
-cmd_prove() {
-    local s="" key="" target="" backend head base ref check runs_on dirty own blob started image receipt sha
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --session) [ $# -ge 2 ] || usage; s="$2"; shift 2 ;;
-            --key) [ $# -ge 2 ] || usage; key="$2"; shift 2 ;;
-            --target) [ $# -ge 2 ] || usage; target="$2"; shift 2 ;;
-            *) usage ;;
-        esac
-    done
-    [ -n "$s" ] && [ -n "$key" ] && [ -n "$target" ] || usage
-    [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "not a ticket key: $key" 2
-    [[ "$target" =~ ^[a-z][a-z0-9_]*$ ]] || die "not a target: $target" 2
-    load_session "$s"
-    trap bvl_exit EXIT
-    trap prove_term TERM
-    session_guard
-    [ "$G_TARGET" = tart ] || [ "$G_CLONE" = 1 ] || die "refusing: $G_VM is a registered VM that others use; start without --vm to prove" 3
-    backend="$(jq -r --arg t "$target" '.targets[$t].backend // empty' "$BVL_REPO/scripts/verify/live-targets.json")" || backend=""
-    [ "$backend" = "$G_TARGET" ] || die "refusing: target $target needs backend '${backend:-none}', this session is $G_TARGET" 3
-    dirty="$(git -C "$G_WT" status --porcelain --untracked-files=all)" || die "cannot read the worktree" 1
-    [ -z "$dirty" ] || die "refusing: uncommitted or untracked files; commit first: $(printf '%s' "$dirty" | head -n 3 | tr '\n' ' ')" 3
-    head="$(git -C "$G_WT" rev-parse --verify HEAD)" || die "cannot read HEAD" 1
-    # shellcheck source=../lib/review-default-base.sh
-    . "$HERE/../lib/review-default-base.sh"
-    ref="$(cd "$G_WT" && cr_default_base_ref)" || die "refusing: cannot resolve the origin default branch" 3
-    base="$(git -C "$G_WT" merge-base "$ref" "$head")" || die "refusing: no merge base with $ref" 3
-    check="scripts/evidence/drivers/live/himmel/${key##*-}-$target.sh"
-    blob="$(git -C "$G_WT" rev-parse --verify -q "$head:$check")" || die "refusing: no live check $check in HEAD" 3
-    runs_on="$(git -C "$G_WT" cat-file blob "$blob" | sed -n '1,8s/^# runs-on: //p' | head -n 1)"
-    case "$runs_on" in guest | station) ;; *) die "refusing: $check needs a header '# runs-on: guest' or '# runs-on: station', got '$runs_on'" 3 ;; esac
-    own="$(bash "$BVL_REPO/scripts/verify/live-receipt.sh" own --key "$key" --base "$base" --tip "$head" --repo "$G_WT")" \
-        || die "refusing: no runtime file that needs a machine between $base and HEAD (see the line above)" 3
-
-    if [ "$G_TARGET" = tart ]; then
-        P_IMAGE="${HIMMEL_BVL_TART_IMAGE:-${HIMMEL_TART_VANILLA:-}}"
-        [ -n "$P_IMAGE" ] || die "refusing: set HIMMEL_BVL_TART_IMAGE to the stopped image a cold tart guest is cloned from" 3
-        image="$P_IMAGE"
-    else
-        clone_source_check
-        bvl_clone_init
-        image="$SOURCE_VM@$SNAPSHOT"
-    fi
-
-    P_WORK="$STATE_DIR/$G_SESSION.prove"
-    rm -rf "$P_WORK"
-    mkdir -m 700 "$P_WORK" "$P_WORK/before" "$P_WORK/after" || fail "cannot make $P_WORK"
-    ( set -o pipefail; git -C "$G_WT" archive --format=tar "$base" | tar -C "$P_WORK/before" -xpf - ) || fail "cannot export the merge base"
-    ( set -o pipefail; git -C "$G_WT" archive --format=tar "$head" | tar -C "$P_WORK/after" -xpf - ) || fail "cannot export HEAD"
-    { mkdir -p "$P_WORK/before/${check%/*}" && rm -f "$P_WORK/before/$check"; } || fail "cannot place the check in the merge base tree"
-    git -C "$G_WT" cat-file blob "$blob" > "$P_WORK/before/$check" || fail "cannot place the check in the merge base tree"
-    prove_secrets "$P_WORK/before"
-    prove_secrets "$P_WORK/after"
-    # shellcheck source=../lib/portable-timeout.sh
-    . "$HERE/../lib/portable-timeout.sh"
-
-    started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    PROVE_ACTIVE=1
-    prove_side before "$check" "$runs_on"
-    [ "$P_RC" -ne 0 ] || prove_broken "the Before side passes, so the check proves nothing"
-    [ "$P_RC" -eq 1 ] || prove_broken "the Before side broke"
-    case "$P_LAST" in 'LIVE-CLAIM fails:'*) ;; *) prove_broken "the Before side has no 'LIVE-CLAIM fails:' last line" ;; esac
-    rm -f "$P_LOG"
-    prove_side after "$check" "$runs_on"
-    [ "$P_RC" -eq 0 ] && [ "$P_LAST" = 'LIVE-CLAIM holds' ] || prove_broken "the After side did not end 'LIVE-CLAIM holds'"
-    rm -f "$P_LOG"
-    PROVE_ACTIVE=0
-    prove_teardown >&2 || fail "the teardown failed; no receipt"
-
-    jq -n --arg key "$key" --arg target "$target" --arg backend "$G_TARGET" --arg head "$head" --arg base "$base" \
-        --arg own "$own" --arg cp "$check" --arg blob "$blob" --arg runs "$runs_on" --arg image "$image" \
-        --arg started "$started" --arg ended "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{schema:1,key:$key,target:$target,backend:$backend,head:$head,base:$base,own_sha256:$own,check_path:$cp,check_blob:$blob,runs_on:$runs,image:$image,rc_before:1,rc_after:0,teardown:"ok",started:$started,ended:$ended,cost_usd:0}' \
-        > "$P_WORK/receipt.json" || fail "cannot build the receipt"
-    receipt="$(bash "$BVL_REPO/scripts/verify/live-receipt.sh" write --file "$P_WORK/receipt.json")" || fail "the receipt was not written"
-    # shellcheck source=../lib/sha256-bin.sh
-    . "$HERE/../lib/sha256-bin.sh"
-    sha="$(sha256_hex "$receipt")" || fail "cannot hash $receipt"
-    printf '%s\nLive proof: %s %s %s %s\n' "$receipt" "$key" "$target" "$head" "$sha"
-    exit 0
-}
-
 end_own_verb() {
     local f lp li ls rc
     f="$(slot_dir "$G_VM")/verb.lock"
@@ -870,7 +653,6 @@ cmd_stop() {
     done
     leave_if_taken
     gone="w=0; while kill -0 -- -\$p 2>/dev/null && [ \$w -lt 20 ]; do w=\$((w+1)); sleep 0.25; done"
-    tart_drop || rc=1
     g_ssh "p=\$(cat $G_PIDF 2>/dev/null); case \"\$p\" in '' | *[!0-9]*) ;; *) kill -TERM -- -\$p 2>/dev/null; $gone; kill -KILL -- -\$p 2>/dev/null ;; esac; rm -f $G_PIDF; rm -rf $G_DIR" >/dev/null 2>&1 \
         || say "could not clean the guest scratch checkout (continuing)"
     if [ "$G_LEASE" = held ]; then
@@ -894,13 +676,12 @@ bvl_main() {
             [ -z "${LIVE_VM:-}" ] || die "refusing '$verb': LIVE_VM is set, and a live check starts no session" 3 ;;
     esac
     case "$verb" in
-        start | sync | run | prove) own_group "$verb" "$@" ;;
+        start | sync | run) own_group "$verb" "$@" ;;
     esac
     case "$verb" in
         start) cmd_start "$@" ;;
         sync) cmd_sync "$@" ;;
         run) cmd_run "$@" ;;
-        prove) cmd_prove "$@" ;;
         stop) cmd_stop "$@" ;;
         *) usage ;;
     esac
