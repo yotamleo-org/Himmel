@@ -418,11 +418,23 @@ const PAPERS = [
   { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
     points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
 ];
+const NUMBERS = { go: 310, nogo: 90,
+  weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }],
+  reasons: [{ cause: null, nogo: 52, flipped: 3 }, { cause: "defect", nogo: 27, flipped: 0 }, { cause: "thin-question", nogo: 7, flipped: 4 }, { cause: "ci", nogo: 4, flipped: 2 }],
+  models: [{ model: "made-up-large-model", go: 250, nogo: 60 }, { model: "made-up-small-model", go: 40, nogo: 25 }, { model: null, go: 20, nogo: 5 }] };
+const FAULTS = { note: "Made-up example reading, 1 October 2026, about 5 points either way", rows: [
+  { kind: "The change does the wrong thing", share: "40 %", catch: "Reader (8 of 10)" },
+  { kind: "A test is missing or cannot fail", share: "35 %", catch: "Builder's own proof (9 of 9)" },
+  { kind: "Words claim what the code does not do", share: "25 %", catch: "Reader (5 of 6)" }] };
 const stub = (dir: string) => {
   const cli = join(dir, "judges-stub.mjs");
+  const state = join(dir, "home", ".himmel", "state", "config-ui");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "judge-faults.json"), JSON.stringify(FAULTS));
   writeFileSync(cli, [
     "const [op] = process.argv.slice(2);",
     'if (op === "list") console.log(' + JSON.stringify(JSON.stringify(PAPERS)) + ");",
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(NUMBERS)) + ");",
     'else process.stdout.write("# VERDICT made up\\n\\nnote: the whole paper, with one-very-long-unbroken-token-' + "x".repeat(120) + '\\n");',
   ].join("\n"));
   return { CONFIG_UI_JUDGES_CLI: cli };
@@ -445,4 +457,12 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   await expect(cards.first().locator("pre")).toContainText("the whole paper");
   expect(await wide()).toBe(0);
   if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
+  await cards.first().locator("summary").click();
+  const numbers = page.locator("#main details[data-numbers]");
+  await numbers.locator("summary").click();
+  await expect(numbers).toContainText("This does not compare the models");
+  await expect(numbers).toContainText("Made-up example reading");
+  expect(await wide()).toBe(0);
+  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-numbers-390.png"), fullPage: true });
 });
