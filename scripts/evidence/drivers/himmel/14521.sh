@@ -14,7 +14,12 @@ trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd -P)"
 mkdir -p "$W/home" "$W/bin"
 chmod 700 "$W/home"
-export HOME="$W/home" HIMMEL_TMP_ROOT="$W" HIMMEL_STATE_DB_DIR="$W/db" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export HOME="$W/home"
+export HIMMEL_TMP_ROOT="$W"
+export HIMMEL_STATE_DB_DIR="$W/db"
+export GIT_CONFIG_NOSYSTEM=1
+g_conf="/dev/null"
+export GIT_CONFIG_GLOBAL="$g_conf"
 printf '#!/bin/sh\nexit 255\n' >"$W/bin/ssh"
 chmod +x "$W/bin/ssh"
 export PATH="$W/bin:$PATH"
