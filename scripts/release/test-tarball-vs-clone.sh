@@ -281,7 +281,7 @@ grep -q 'REMOTE_DIR="/tmp/himmel-tarball-vm-\$\$' "$DRIVER" && ! grep -q "rm -rf
 grep -q 'sha256sum -c' "$BODY" && grep -q 'converge-check.sh' "$BODY" && ok "T8 the body verifies the checksum and asserts convergence" || bad "T8 body missing sha256sum -c / converge-check"
 
 PKGT="$ROOT/packaging/aur/test-pkgbuild.sh"
-seed_first=$(awk '/\.git\/hooks\/commit-msg/{h=1} /\/scripts\/release\/converge-check\.sh/{print h+0; exit}' "$PKGT")
+seed_first=$(awk '/^[[:space:]]*#/{next} />[[:space:]]*[^[:space:];]*\.git\/hooks\/commit-msg/{h=1} /\/scripts\/release\/converge-check\.sh/{print h+0; exit}' "$PKGT")
 [ "$seed_first" = 1 ] \
   && ok "T9 test-pkgbuild.sh seeds a git hook into every target before converge-check" || bad "T9 test-pkgbuild.sh calls converge-check on hook-less targets (vacuous)"
 grep -q 'VACUOUS (rc 3)' "$PKGT" && ok "T9 test-pkgbuild.sh reports converge-check rc 3 as VACUOUS" || bad "T9 rc 3 is folded into 'did not converge'"
