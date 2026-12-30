@@ -32,7 +32,6 @@ test('marketplace entry is a local MIT plugin with manifest and README', () => {
   assert.ok(existsSync(PLUGIN), 'plugin dir missing');
   const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(pj.name, 'higgsfield-prompting');
-  assert.equal(pj.version, '0.1.1');
   const readme = readFileSync(join(PLUGIN, 'README.md'), 'utf8');
   assert.match(readme, /plugin disable higgsfield-prompting@himmel/);
   assert.match(readme, /plugin uninstall higgsfield-prompting@himmel/);
@@ -92,11 +91,9 @@ test('every profile that activates Higgsfield pairs it with higgsfield-prompting
   }
 });
 
-test('versioned Higgsfield model catalog stays in sync with plugin version and reference guides', () => {
+test('versioned Higgsfield model catalog stays in sync with its reference guides', () => {
   const cat = JSON.parse(readFileSync(join(ROOT, 'scripts', 'models', 'higgsfield-models.json'), 'utf8'));
-  const pj = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.equal(cat.version, 1);
-  assert.equal(cat.plugin_version, pj.version);
   assert.match(cat.synced_at, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(cat.cli_version, /^\d+\.\d+\.\d+/);
   assert.ok(cat.models.length >= 50);

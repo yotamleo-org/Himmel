@@ -168,7 +168,7 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in five cases: (1) HIMMEL_CONSOLE_LEG
+#   17  policy-refused by the chief-GO gate, in five cases (take-back refusals too): (1) HIMMEL_CONSOLE_LEG
 #       is truthy and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
@@ -443,8 +443,11 @@ while [ $# -gt 0 ]; do
             selector="$1"; shift ;;
     esac
 done
-if [ -z "$selector" ] && [[ "${GO_FLAG##*/}" =~ ^([1-9][0-9]*)\.[0-9a-f]{40}$ ]]; then
-    selector="${BASH_REMATCH[1]}"
+TAKE_BACK=""
+TAKE_BACK_FLAG=0
+if [[ "${GO_FLAG##*/}" == take-back.* ]]; then TAKE_BACK_FLAG=1; fi
+if [ -z "$selector" ] && [[ "${GO_FLAG##*/}" =~ ^(take-back\.)?([1-9][0-9]*)\.[0-9a-f]{40}$ ]]; then
+    selector="${BASH_REMATCH[2]}"
 fi
 
 _truthy() {
@@ -988,7 +991,7 @@ _not_open_exit() {
     if [ "$pr_state" = "MERGED" ] && { [ -z "$GO_FLAG" ] || [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; }; then
         _merge_owe_reconcile
     fi
-    if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; then
+    if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [[ "${GO_FLAG##*/}" =~ ^(take-back\.)?"$pr_num.$sha"$ ]]; then
         echo "merge-on-green: PR #$pr_num is already merged at $sha — nothing to do." >&2
         exit 0
     fi
@@ -1285,7 +1288,62 @@ if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && for_himmel; then
     audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
     exit 17
 fi
-if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
+_take_back_proof() {
+    local out
+    out=$(TAKE_BACK_DIR="$himmel_repo" bash "$himmel_repo/scripts/handover/take-back.sh" prove "$TAKE_BACK" "$sha") && return 0
+    echo "merge-on-green: PR #$pr_num at $sha is not a proven take-back of PR #$TAKE_BACK: ${out:-the proof could not read what it needs} — not merging." >&2
+    audit "REFUSED reason=policy-refused phase=take-back repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
+}
+_head_nogo_gate() {
+    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
+    unset -f go_head_nogo 2>/dev/null || true
+    # shellcheck source=scripts/lib/go-head-nogo.sh
+    # shellcheck disable=SC1091
+    if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
+            || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
+            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
+        nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
+        nogo_rc=2
+    elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
+        nogo_nwo=$nwo
+        nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
+    else
+        nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
+    fi
+    if [ "$nogo_rc" -eq 0 ] && [ -z "$nogo_scope" ]; then
+        nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
+        nogo_rc=2
+    fi
+    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
+    nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
+    [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
+    if [ "$nogo_rc" -ne 0 ]; then
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
+}
+if [ "$TAKE_BACK_FLAG" -eq 1 ]; then
+    go_root=""
+    # shellcheck source=scripts/lib/handover-path.sh
+    # shellcheck disable=SC1091
+    if . "$himmel_repo/scripts/lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
+        go_root=$(go_resolve_root "$himmel_repo") || go_root=""
+    fi
+    go_file="${go_root:-<unresolved handover root>}/.locks/go/take-back.$pr_num.$sha"
+    if [ -z "$go_root" ] || ! [ "$GO_FLAG" -ef "$go_file" ] \
+            || ! declare -F go_takeback_gate >/dev/null 2>&1 || ! TAKE_BACK=$(go_takeback_gate "$pr_num" "$sha" "$go_root" "$nwo"); then
+        echo "merge-on-green: ${TAKE_BACK:---go $GO_FLAG is not the take-back approval $go_file}" >&2
+        audit "REFUSED reason=policy-refused phase=take-back-approval repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
+    _head_nogo_gate
+    _take_back_proof
+    GO_CONTRACT=no
+    JIRA_TRANSITION_OPT_IN=0
+    echo "merge-on-green: take-back evidence: file=$go_file pr=$pr_num head=$sha takes-back=#$TAKE_BACK proof=ok mac=verified" >&2
+elif [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -1333,33 +1391,7 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
         exit 17
     fi
-    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
-    unset -f go_head_nogo 2>/dev/null || true
-    # shellcheck source=scripts/lib/go-head-nogo.sh
-    # shellcheck disable=SC1091
-    if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
-            || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
-            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
-        nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
-        nogo_rc=2
-    elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
-        nogo_nwo=$nwo
-        nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
-    else
-        nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
-    fi
-    if [ "$nogo_rc" -eq 0 ] && [ -z "$nogo_scope" ]; then
-        nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
-        nogo_rc=2
-    fi
-    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
-    nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
-    [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
-    if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
-        audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
-        exit 17
-    fi
+    _head_nogo_gate
     go_trust="$go_reason"
     if [ -n "$go_trust" ]; then
         carry_repo=""
@@ -1429,6 +1461,7 @@ if [ "$trust_rc" -ne 0 ]; then
     [ -n "$trust_out" ] || trust_out="check trust_path_check exited $trust_rc with no reason"
     trust_refuse "${trust_out%% *}" "${trust_out#* }"
 fi
+[ -z "$TAKE_BACK" ] || trust_out=none
 case "$trust_out" in
     none) ;;
     not-adopted)
@@ -2138,6 +2171,7 @@ _partial_remainder_gate() {
     local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
     partial_key=""
     MERGE_ROW_REMAINDER=""; MERGE_ROW_OWED=""; MERGE_ROW_OWED_DUE=""; PARTIAL_OWED_LINES=""; PARTIAL_OWED_READ=""; PARTIAL_OWED_N=""; PARTIAL_OWED_IDS=""
+    if [ -n "$TAKE_BACK" ]; then MERGE_ROW_CONTRACT=no; return 0; fi
     if declare -F ticket_key_from_title >/dev/null; then partial_key=$(ticket_key_from_title "$fresh_title") || partial_key=""; fi
     if [ -n "$partial_key" ]; then
         _merge_contract
@@ -2247,6 +2281,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 _late_nogo_gate() {
+    [ -z "$TAKE_BACK" ] || _take_back_proof
     [ -n "${nogo_scope:-}" ] || return 0
     nogo_rc=0
     if ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F go_earlier_nogo >/dev/null 2>&1 \
@@ -2326,7 +2361,7 @@ _merge_intent_row() {
         [ "$after" -eq $((before + 1)) ] || _merge_intent_refuse "the row was not appended"
     fi
 }
-_merge_intent_row
+[ -n "$TAKE_BACK" ] || _merge_intent_row
 
 pr_state_and_head_now() {
     "$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid,baseRefName --jq '"\(.state) \(.headRefOid) \(.baseRefName)"'
@@ -3029,8 +3064,29 @@ _done_check() {
     return 0
 }
 
+_take_back_reopen() {
+    local title key common repo_root text tmp
+    JIRA_AUTO_TRANSITION_RESULT="take-back reopen=skipped"
+    title=$("$GH_READ_BIN" pr view "$TAKE_BACK" --repo "$1" --json title -q .title) || title=""
+    key=""
+    ! declare -F ticket_key_from_title >/dev/null || key=$(ticket_key_from_title "$title") || key=""
+    common=$(git rev-parse --git-common-dir) && repo_root=$(cd "$(dirname "$common")" && pwd) || repo_root=""
+    if [ -n "$key" ] && [ -f "$repo_root/scripts/jira/dist/index.js" ] && tmp=$(mktemp -t take-back-jira.XXXXXX); then
+        text="PR #$TAKE_BACK was taken back from main by PR #$2. The change comes in again, repaired, as a new pull request."
+        printf '%s\n' "$text" > "$tmp"
+        if (cd "$repo_root" && node scripts/jira/dist/index.js transition "$key" "To Do") >/dev/null 2>&1 \
+            && (cd "$repo_root" && node scripts/jira/dist/index.js comment "$key" --comment-file "$tmp") >/dev/null 2>&1; then
+            JIRA_AUTO_TRANSITION_RESULT="take-back reopen=$key"
+        fi
+        rm -f "$tmp"
+    fi
+    [ "$JIRA_AUTO_TRANSITION_RESULT" != "take-back reopen=skipped" ] \
+        || echo "merge-on-green: PR #$TAKE_BACK was taken back, but its ticket ${key:-<unknown>} was not reopened — reopen it by hand." >&2
+}
+
 jira_auto_transition_on_merge() {
     local result stage="" first repo remaining_text
+    if [ -n "$TAKE_BACK" ]; then _take_back_reopen "$1" "$2"; return 0; fi
     repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     local post_fields=("repo=$repo")
     if [ -n "$MERGE_ROW_REMAINDER" ]; then

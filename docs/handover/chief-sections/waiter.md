@@ -246,7 +246,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     unread because the next wake will not repeat it. A FAIL waits for your next wake
     exit, at most until the `arm-end` flush (110 minutes into the run).
 
-    **`WAKE cadence <workflow> run=<id> <RED|SKIP|MISSED> <run url> cause: <why>`**: the tick's `cadence=<name>:<state>:<age>:<run id>[:flag],...` field flags a scheduled workflow run that is RED, SKIP or MISSED (`chief-wait.sh` header). It wakes once per run id with the run link and the first failing job and step; the first sample is a baseline, so a run that already finished never wakes you, and a restarted
+    **`WAKE cadence <workflow> run=<id> <RED|SKIP|MISSED> <run url> cause: <why>`**: the tick's `cadence=<name>:<state>:<age>:<run id>[:flag],...` field flags a scheduled workflow run that is RED, SKIP or MISSED (`chief-wait.sh` header). It wakes once per run id with the run link and the first failing job and step (run=0 means the workflow never ran); the first sample is a baseline, so a run that already finished never wakes you, and a restarted
     waiter replays nothing (`<inbox>.wait.cadence`). `cadence=?` (gh unreadable) wakes nothing. A red
     here is yours to triage: open the link, fix or ticket it, never leave it for the next wake.
 

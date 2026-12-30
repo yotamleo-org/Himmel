@@ -710,6 +710,26 @@ check "(cd8) a run in flight at the baseline that concludes red wakes" "WAKE cad
 stop_waiter "$WPID"
 }
 side d_cd8
+d_cd9() {
+cd_env
+reset_stub
+cd_tick 'ci:success:3h:101,pages:none,fork-drift:none'
+I="$(new_inbox cd9)"
+start "$I" "$WORK/cd9.out"
+wait_hb "$I" || fail "(cd9) no baseline heartbeat"
+cd_tick 'ci:success:3h:101,pages:none:40h:0:MISSED,fork-drift:none'
+wait_exit "$WPID"
+check "(cd9) a workflow that never ran wakes" "WAKE cadence pages run=0 MISSED" "$(head -n1 "$WORK/cd9.out" | cut -d' ' -f1-5)"
+stop_waiter "$WPID"
+start "$I" "$WORK/cd10.out"
+wait_hb "$I" || fail "(cd10) no baseline heartbeat"
+check "(cd10) the same never-run workflow wakes once" "running" "$(cd_alive)"
+cd_tick 'ci:success:3h:101,pages:none:41h:0:MISSED,fork-drift:none:40h:0:MISSED'
+wait_exit "$WPID"
+check "(cd10) a second never-run workflow wakes by itself" "WAKE cadence fork-drift run=0 MISSED" "$(head -n1 "$WORK/cd10.out" | cut -d' ' -f1-5)"
+stop_waiter "$WPID"
+}
+side d_cd9
 
 rv_tick() {
     tick_line "N1:FRESH" "ok"

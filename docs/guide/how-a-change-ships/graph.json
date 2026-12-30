@@ -5,7 +5,7 @@
   "reach_kinds": {
     "project": "a starter install copies it into your project (scripts/adopt.sh PORTABLE_FILES)",
     "clone": "it runs from your himmel clone; a starter install does not copy it",
-    "plugin": "a plugin the starter install turns on",
+    "plugin": "a plugin; a starter install turns on himmel-ops only",
     "human": "you, or the chief's GO; a judge only on trust paths"
   },
   "inputs": [
@@ -391,7 +391,7 @@
               },
               "reach": {
                 "kind": "plugin",
-                "text": "on by default"
+                "text": "off until you turn it on"
               }
             },
             {
