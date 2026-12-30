@@ -789,8 +789,10 @@ async function loadPaper(id) {
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("click", (e) => {
-  const d = e.target.closest?.("details[data-paper] > summary")?.parentNode;
-  if (d) judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+  const d = e.target.closest?.("details[data-paper] > summary, details[data-numbers] > summary")?.parentNode;
+  if (!d) return;
+  if ("numbers" in d.dataset) judgesView.numbers = !d.open;
+  else judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
 });
 document.addEventListener("toggle", (e) => {
   if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
