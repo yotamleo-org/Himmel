@@ -320,7 +320,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
   const rebuildLockPath = join(stateDir, "rebuild.lock");
-  const writeLock = (): Lock | Busy => lockLive(rebuildLockPath) ? { busy: "a rebuild is running" } : acquireLock(lockPath);
+  const writeLock = (): Lock | Busy => {
+    const lock = acquireLock(lockPath);
+    if ("busy" in lock || !lockLive(rebuildLockPath)) return lock;
+    lock.release();
+    return { busy: "a rebuild is running" };
+  };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
@@ -903,9 +908,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const repo = env.HIMMEL_REPO || stationRoot(root);
         const script = join(repo, "scripts/himmel-update.sh");
         if (!existsSync(script)) return json({ error: "Updater missing from checkout" }, 404);
-        if (lockLive(lockPath)) return json({ error: "another action is running" }, 409);
         const lock = acquireLock(rebuildLockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
+        if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
         const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
         const argv = [...scope, "bash", script, "--rebuild-stale"];
         const record = (rc: number | null, failed: boolean) => {
@@ -1112,6 +1117,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
+      if (lockLive(rebuildLockPath)) return json({ error: "a rebuild is running" }, 409);
       const text = await req.text();
       if (text.length > MAX_BODY) return json({ error: "body too large" }, 413);
       let b: unknown;
