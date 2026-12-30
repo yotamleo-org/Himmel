@@ -4202,7 +4202,7 @@ test("negative control: a group send that always fails is tried three times, the
   await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
-  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true, kind: "bypass-ask" }]);
   const second: number[] = [];
   await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
   expect(second).not.toContain(KG_ALERTS);
