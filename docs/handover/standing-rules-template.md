@@ -13,7 +13,7 @@ himmel seeded it from its shipped defaults at the first chief start and never ov
 6. Merged code belongs to the version open when it merged, whatever the ticket said before.
 7. Place by need against the version's goals; never gate on time or counts; file every owed ticket.
 8. Give a user-facing bug current-version priority.
-9. A green PR merges although main has moved. A red main never stops all merges: one agent finds the cause, and the repair or revert comes as its own PR.
+9. On a red main, keep current work going and fix main in parallel; hold the fleet only if the red blocks the work itself.
 10. Never let a later-version ticket block a current-version ticket.
 11. Release or tag only after the operator approves and the board is empty.
 
