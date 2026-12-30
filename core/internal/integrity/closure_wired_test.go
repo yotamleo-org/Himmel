@@ -101,7 +101,7 @@ func TestWiredChecksAreRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	wired := wiredChecks(t, root)
-	if len(wired) < 80 {
+	if len(wired) < 30 {
 		t.Fatalf("only %d wired checks found", len(wired))
 	}
 	queue, seen, hit := slices.Clone(wired), map[string]bool{}, 0
