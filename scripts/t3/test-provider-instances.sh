@@ -89,6 +89,7 @@ mk_repo() {
         cp -R "$HERE/../$d" "$r/scripts/$d" || return 1
     done
     cp "$HERE/../chokepoints.json" "$r/scripts/chokepoints.json" || return 1
+    mkdir -p "$r/scripts/hooks" && cp "$HERE/../hooks/run-hook-with-bash.js" "$HERE/../hooks/hook-integrity.js" "$r/scripts/hooks/" || return 1
     for d in "$HERE"/../../marketplace/plugins/*/.mcp.json; do
         [ -f "$d" ] || continue
         d="${d%/.mcp.json}"
