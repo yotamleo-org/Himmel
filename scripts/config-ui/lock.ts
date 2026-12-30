@@ -17,7 +17,7 @@ const alive = (pid: number) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
-const groupAlive = (pgid: number) => {
+export const groupAlive = (pgid: number) => {
   if (!Number.isInteger(pgid) || pgid <= 1) return false;
   try { process.kill(-pgid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
@@ -31,9 +31,15 @@ const link = (from: string, to: string) => {
 };
 const uniq = () => `${process.pid}.${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`;
 
-export type Lock = { setGroup(pgid: number): void; release(): void };
+export type Lock = { token: string; setGroup(pgid: number): void; release(): void };
+export const releaseLock = (path: string, token: string): void => {
+  const s = read(path);
+  if (s !== null && parse(s).token === token) try { unlinkSync(path); } catch { }
+};
 export type Busy = { busy: string };
 const BUSY: Busy = { busy: "another action is running" };
+
+export const lockLive = (path: string): boolean => { const s = read(path); return s !== null && live(s); };
 
 export function acquireLock(path: string): Lock | Busy {
   mkdirSync(dirname(path), { recursive: true });
@@ -70,6 +76,7 @@ function held(path: string, mine: string): Lock {
   const ours = () => { const s = read(path); return s !== null && parse(s).token === token; };
   let pgid = 0, done = false;
   return {
+    token,
     setGroup(g: number) {
       if (done || !ours()) return;
       pgid = g;

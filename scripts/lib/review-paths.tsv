@@ -24,6 +24,7 @@ scripts/handover/append-cr-findings.sh
 scripts/handover/append-cr-bugs.sh
 scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh
+scripts/handover/take-back.sh
 scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh
 scripts/telegram/chief-census.sh
