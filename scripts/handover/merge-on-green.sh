@@ -1336,24 +1336,21 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
-    unset -f go_head_nogo go_judge_reading 2>/dev/null || true
+    unset -f go_head_nogo go_judge_reading go_repo_folder 2>/dev/null || true
     # shellcheck source=scripts/lib/go-head-nogo.sh
     # shellcheck disable=SC1091
     if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
             || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
             || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1 \
-            || ! declare -F go_judge_reading >/dev/null 2>&1; then
+            || ! declare -F go_judge_reading >/dev/null 2>&1 || ! declare -F go_repo_folder >/dev/null 2>&1; then
         nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
-        if ! nogo_own=$(go_origin_slug "$himmel_repo"); then
-            nogo_why="the origin of $himmel_repo cannot be read, so himmel cannot be told from an adopted repository"
-            nogo_rc=2
-        elif [ "$nogo_own" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
-            nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
+        if nogo_folder=$(go_repo_folder "$himmel_repo" "$nwo" "$sha"); then
+            read -r nogo_scope nogo_nwo <<< "$nogo_folder"
         else
-            nogo_nwo=$nwo
-            nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
+            nogo_why=$nogo_folder
+            nogo_rc=2
         fi
     else
         nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""

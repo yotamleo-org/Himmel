@@ -3174,6 +3174,16 @@ assert_err_has "13632 second clone: stderr names the judge" "judge P has no verd
 no_merge_call "13632 second clone: no merge call"
 MOG_PENDING=P MOG_NOGO="" mog_clone_run mog_nogo_setup 17 "13632 second clone: an anchor origin that cannot be read refuses → exit 17"
 assert_err_has "13632 second clone: stderr says why" "cannot be told from an adopted repository"
+mog_fork_setup() {
+    mog_clone_setup "$1" && git -C "$1" remote set-url origin https://github.com/fork/repo.git \
+        && git -C "$1" remote add upstream https://github.com/owner/repo.git
+}
+MOG_PENDING=P MOG_NOGO="" mog_clone_run mog_fork_setup 17 "13632 second clone: the repository is a remote of the anchor and not its origin → exit 17"
+assert_err_has "13632 fork origin: stderr says why" "is a remote of"
+no_merge_call "13632 fork origin: no merge call"
+MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_clone_run mog_clone_setup 17 "13632 second clone: a NO-GO in himmel's folder refuses → exit 17"
+assert_err_has "13632 clone NO-GO: stderr names it" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
+no_merge_call "13632 clone NO-GO: no merge call"
 rm -rf "$MOG_CLONE"
 MOG_SIDE="$MOG_SUITE_TMP/side56"; mkdir -p "$MOG_SIDE"
 git clone -q --bare "$GO_READY_REPO" "$MOG_SIDE/r.git"; MOG_SIDE="$MOG_SIDE/r.git"

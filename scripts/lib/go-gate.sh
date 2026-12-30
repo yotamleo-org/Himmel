@@ -187,7 +187,7 @@ go_gate() {
 _go_gate_nogo() (
     LC_ALL=C
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
-    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR" ng_nwo=""
+    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
     refuse() {
         printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
         exit 2
@@ -200,28 +200,16 @@ _go_gate_nogo() (
     ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
     found=$(find -L "$root" -mindepth 3 -maxdepth 3 \( -name verdicts -o -name judge-pending \) 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
     [ -n "$found" ] || exit 0
-    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
     cwd_repo=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cwd_repo=$(dirname "$common")
-    own=$(go_origin_slug "$ng_anchor") || refuse "the origin of $ng_anchor cannot be read, so himmel cannot be told from an adopted repository"
-    if [ "$own" = "$want" ]; then
-        scope=$(go_verdict_scope "$ng_anchor") || scope=""
+    folder=$(go_repo_folder "$ng_anchor" "$nwo" "$sha") || refuse "$folder"
+    read -r scope ng_nwo <<< "$folder"
+    if [ -z "$ng_nwo" ]; then
         at="$ng_anchor"
         [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
     else
-        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $ng_anchor cannot be read"
-        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be lower-cased"
-        while read -r _ url; do
-            url=${url%/}; url=${url%.git}
-            case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
-        done <<< "$urls"
-        ! git -C "$ng_anchor" cat-file -e "$sha^{commit}" 2>/dev/null \
-            || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
-        scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
         at="${cwd_repo:-$ng_anchor}"
-        ng_nwo=$nwo
     fi
-    [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
     rc=0
     why=$(go_judge_reading "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor") || rc=$?
     case "$rc" in
@@ -497,7 +485,30 @@ go_verdict_scope() (
     printf '%s/%s' "$slug" "$bucket"
 )
 
-# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout> [<word> [<base-sha>]]]]. Before
+go_repo_folder() (
+    LC_ALL=C
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
+    anchor="$1" nwo="$2" sha="$3" adopted=""
+    refuse() { printf '%s\n' "$1"; exit 1; }
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
+    own=$(go_origin_slug "$anchor") || refuse "the origin of $anchor cannot be read, so himmel cannot be told from an adopted repository"
+    if [ "$own" != "$want" ]; then
+        urls=$(git -C "$anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $anchor cannot be read"
+        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $anchor cannot be lower-cased"
+        while read -r _ url; do
+            url=${url%/}; url=${url%.git}
+            case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
+        done <<< "$urls"
+        ! git -C "$anchor" cat-file -e "$sha^{commit}" 2>/dev/null \
+            || refuse "$nwo is not the origin of $anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
+        adopted=$nwo
+    fi
+    scope=$(go_verdict_scope "$anchor" "$adopted") || scope=""
+    [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
+    printf '%s %s\n' "$scope" "$adopted"
+)
+
+# go_trust_verdict<go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout> [<word> [<base-sha>]]]]. Before
 # go.sh signs a trust-reviewed GO, the judge it names must have ruled GO on that
 # exact head. The verdict line is the first non-blank line under the `## Verdict`
 # heading (docs/handover/verdict-template.md), and it parses only as exactly
