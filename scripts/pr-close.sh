@@ -70,8 +70,8 @@ list() {
             | (.createdAt | fromdateiso8601) as $said
             | select((.body | test("^Superseded by #[0-9]"))
                 or ($said >= $at - 600 and ((.body | startswith($marker))
-                    or ($said <= $at + 600
-                        and ((.author.__typename // "") != "Bot" or .author.login == "dependabot")))))] == [])
+                    or ((.author.__typename // "") != "Bot" and $said <= $at + 600)
+                    or (.author.login == "dependabot" and $said <= $at))))] == [])
         | "| #\(.number) | \(.closedAt[0:10]) | \(.headRefName | cell) | \(.title | cell) |"')" \
         || { echo "pr-close: closed pull requests not parsed" >&2; exit 1; }
     branches="$(printf '%s' "$refs" | jq -r '
