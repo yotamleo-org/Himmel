@@ -26,4 +26,9 @@ node -e 'const p = require("./marketplace/.claude-plugin/marketplace.json").plug
     || fail "the marketplace entry does not point at this plugin, or pins another version"
 echo "3. the marketplace entry points at this plugin and pins no other version"
 
+for key in stale-model dead-flag stale-lane; do
+    grep -qF "\`$key\`" marketplace/plugins/himmel-ops/skills/memory-compound/SKILL.md || fail "SKILL.md does not list $key"
+done
+echo "4. SKILL.md lists stale-model, dead-flag, and stale-lane"
+
 echo "EVIDENCE-CLAIM holds"
