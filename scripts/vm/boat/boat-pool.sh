@@ -864,6 +864,7 @@ send_files() {
         if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
     fi
     judge "$wt" "$BASE" "$list" "$list.stage" || return 2
+    repo="$wt" scan_rest "$list.stage" >/dev/null 2>&1 || { scan_refused; return 1; }
     if [ "$list" = "$w.all" ]; then tree_local modes "$list.stage" >/dev/null || return 1; fi
     may_send || return 1
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
@@ -1130,6 +1131,103 @@ set -uo pipefail
 POLICY
 }
 
+SCAN_HEAD=""
+scan_refused() { : >"$SCRATCH/refused"; log "start refused: gitleaks hit or scan failed"; }
+
+scan_rules() {
+    local has=""
+    [ -z "$2" ] || has=$(git -C "$1" ls-tree --full-tree --name-only "$2" -- .gitleaks.toml) || return 1
+    if [ -n "$has" ]; then git -C "$1" show "$2:.gitleaks.toml"; else printf '[extend]\nuseDefault = true\n'; fi >"$SCRATCH/rules.toml"
+}
+
+scan_words() { printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH"; }
+
+IFS= read -r -d '' REST_PY <<'PY' || true
+import hashlib, io, os, sys, tarfile
+
+root, out = map(os.fsencode, sys.argv[1:3])
+known = {}
+for row in sys.stdin.buffer.read().split(b"\0")[:-1]:
+    kind, name = row.split(b"\t", 1)
+    known[name] = kind.split()[2]
+
+
+def refuse(error):
+    raise error
+
+
+def walked():
+    for top, dirs, files in os.walk(root, onerror=refuse):
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(top, d))]:
+            yield os.path.relpath(os.path.join(top, name), root)
+
+
+def put(folder, name, data):
+    to = os.path.join(out, folder, os.path.normpath(b"/" + name).lstrip(b"/"))
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    with open(to, "xb") as f:
+        f.write(data)
+
+
+def members(data):
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as t:
+            return [(os.fsencode(m.name), t.extractfile(m).read() if m.isfile() else os.fsencode(m.linkname)) for m in t if not m.isdir()]
+    except tarfile.TarError:
+        return None
+
+
+if len(sys.argv) > 3:
+    with open(sys.argv[3], "rb") as f:
+        names = f.read().split(b"\0")[:-1]
+else:
+    names = walked()
+for i, name in enumerate(names, 1):
+    full = os.path.join(root, name)
+    if os.path.islink(full):
+        data = os.readlink(full)
+    else:
+        with open(full, "rb") as f:
+            data = f.read()
+    if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest().encode() == known.get(name):
+        continue
+    inside = members(data) if name.endswith(b".tar") else None
+    if inside is None:
+        put(b"0", name, data)
+    else:
+        for n, d in inside:
+            put(b"%d" % i, n, d)
+PY
+
+scan_rest() (
+    out="$SCRATCH/rest" dir=""
+    rm -rf "$out" && mkdir "$out" &&
+        { [ -z "$SCAN_HEAD" ] || git -C "$repo" ls-tree -r -z --full-tree "$SCAN_HEAD"; } | python3 -I -c "$REST_PY" "$1" "$out" ${2:+"$2"} || return 1
+    for dir in "$out"/*; do
+        [ -d "$dir" ] || return 0
+        [ ! -f "$dir/.gitleaksignore" ] || mv "$dir/.gitleaksignore" "$dir/$SCAN_HEAD.ignorelist" || return 1
+        cd "$dir" && gitleaks dir --redact --no-banner --max-archive-depth 2 --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" . || return 1
+    done
+)
+
+boat_scan() {
+    local repo="${WT:-.}" head="" from ref="" base tree commit SEND_TREE=""
+    SCAN_HEAD=""
+    for from in "$repo" "$REPO_ROOT"; do ref=$(cd "$from" && cr_default_base_ref) && break; done
+    scan_rules "$from" "$ref" && scan_words "$@" || return 1
+    if [ -n "$WT" ]; then
+        head=$(git -C "$WT" rev-parse -q --verify 'HEAD^{commit}') || head=""
+        [ -z "$head" ] || instabox_scan_tree || return 1
+        SCAN_HEAD=$head
+        scan_rest "$WT" "$SCRATCH/check"
+    else
+        if [ -e "$SCRATCH/payload/tree.pack" ]; then
+            payload_pack && head=$commit && instabox_scan_tree || return 1
+        fi
+        scan_rest "$SCRATCH/payload"
+    fi
+}
+
 instabox_scan_key() {
     local program
     program=$(command -v gitleaks) && [ -r "$program" ] || return 1
@@ -1151,7 +1249,7 @@ instabox_scan_once() (
     export GIT_NO_REPLACE_OBJECTS=1
     key=$(instabox_scan_key "$@") && [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 1
     mark="$scans/$head-$key"
-    mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
+    rm -rf "$SCRATCH/tree" "$SCRATCH/scan.git" && mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
     [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     [ ! -f "$mark" ] || return 0
@@ -1224,28 +1322,31 @@ published_head() {
         published_by "$1" "$2" "$refs"
 }
 
-payload_is_head() {
-    local dir="$SCRATCH/payload" tree commit expected
+payload_pack() {
+    local dir="$SCRATCH/payload" expected
     [ -f "$dir/meta" ] || return 1
     base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
         commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
-    [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] &&
-        [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head" || return 1
+    [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
         git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
     printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack"
 }
 
+payload_is_head() {
+    local tree commit
+    payload_pack && [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head"
+}
+
 instabox_payload() {
-    local base objects
-    payload_is_head && ! instabox_fenced_change "$base" || return 1
+    local objects
     objects=$(git rev-parse --path-format=absolute --git-path objects) || return 1
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" >/dev/null 2>&1 || return 1
-    gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$SCRATCH/payload" >/dev/null 2>&1
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" || return 1
+    scan_rest "$SCRATCH/payload"
 }
 
 instabox_eligible() {
-    local repo="${WT:-.}" origin texts barred branch changes aliases main
+    local repo="${WT:-.}" origin texts barred branch changes aliases main base
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
     head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) &&
         branch=$(git -C "$repo" symbolic-ref --short HEAD) || { log "instabox refused: cannot identify the branch"; return 1; }
@@ -1290,11 +1391,9 @@ instabox_eligible() {
     grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
     [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
     instabox_policy >/dev/null 2>&1 || { log "instabox refused: shared guard policy or barred list denied the change or is unavailable"; return 1; }
-    git -C "$repo" show "$main:.gitleaks.toml" >"$SCRATCH/rules.toml" 2>/dev/null &&
-        printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" >/dev/null 2>&1 &&
-        instabox_scan_tree >/dev/null 2>&1 ||
-        { log "instabox refused: gitleaks hit or scan failed"; return 1; }
-    [ -n "$WT" ] || instabox_payload || { log "instabox refused: payload verification or gitleaks failed"; return 1; }
+    [ -n "$WT" ] || { payload_is_head && ! instabox_fenced_change "$base"; } || { log "instabox refused: payload verification failed"; return 1; }
+    { scan_rules "$repo" "$main" && scan_words "$@" && instabox_scan_tree && { [ -n "$WT" ] || instabox_payload; }; } >/dev/null 2>&1 ||
+        { scan_refused; exit 125; }
 }
 
 offer_instabox() {
@@ -1349,6 +1448,7 @@ cmd_run() {
     esac
     local before=""
     [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
+    [ -n "$INSTA_ID" ] || boat_scan "$@" >/dev/null 2>&1 || { scan_refused; exit 125; }
     while [ -z "$INSTA_ID" ]; do
         pool_text
         seen="$POOL_TEXT"
@@ -1457,6 +1557,7 @@ cmd_fanout() {
     done <"$SUITES"
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
     check_worktree
+    boat_scan >/dev/null 2>&1 || { scan_refused; exit 125; }
     tidy
     want="$n"
     [ "$want" -le "$MAX" ] || want="$MAX"

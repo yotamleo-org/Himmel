@@ -716,6 +716,7 @@ if [ "$mode" = all ]; then
         rc=0
         ask "$next" "$until_secs" || rc=$?
         [ "$rc" != 0 ] || break
+        [[ "$why" != "start refused: "* ]] || refuse "$why"
         [ "$rc" != 2 ] || refusal=76
         printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
         told="${told:+$told; }$next: $why" place="" machine="" address=""
