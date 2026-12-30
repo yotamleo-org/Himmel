@@ -507,7 +507,8 @@ printf '\nCompleteness guard\n'
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
 LISTS="$(cat "$REPO/.claude/settings.json" "$REPO/.codex/hooks.json" \
     "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" "$REPO/marketplace/plugins/himmel-guard/hooks/hooks.json" \
-    "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh")" \
+    "$SCRIPT_DIR/antigravity-hook-adapter.sh" "$REPO/scripts/lib/wire-pretooluse-hooks.sh" \
+    "$REPO/docs/setup/settings-template.json" "$REPO/scripts/luna/pipeline-cadence.sh")" \
     || fail "a hook list cannot be read"
 MISSING=""
 STARTED=0
@@ -515,7 +516,7 @@ for _f in "$SCRIPT_DIR"/*.sh; do
     [ -f "$_f" ] || continue
     _b="$(basename "$_f" .sh)"
     case "$_b" in test-*) continue ;; esac
-    grep -q 'tool_input\.command' "$_f" 2>/dev/null || continue
+    grep -qE 'tool_input(\.command|[^|]*\|[^|]*\.command)' "$_f" 2>/dev/null || continue
     grep -qE "(^|[^A-Za-z0-9_-])$_b(\.sh|[^A-Za-z0-9_-]|\$)" <<< "$LISTS" || continue
     STARTED=$((STARTED + 1))
     case " $SEEN " in *" $_b "*) continue ;; esac
@@ -525,7 +526,7 @@ done
 if [ "$STARTED" -eq 0 ]; then
     fail "no command-text hook found in the hook lists"
 elif [ -z "$MISSING" ]; then
-    pass "every started hook reading .tool_input.command has a CRLF row here"
+    pass "every started hook reading the command text has a CRLF row here"
 else
     fail "command-text hooks with no CRLF coverage:$MISSING" \
          "add a check row above — do not exempt it"

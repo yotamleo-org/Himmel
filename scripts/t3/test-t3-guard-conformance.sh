@@ -198,7 +198,7 @@ run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by
 echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update) continue ;; esac
+    [ "$tool" != t3_mcp_server_update ] || continue
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done
