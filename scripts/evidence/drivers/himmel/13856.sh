@@ -8,7 +8,7 @@ set -u
 
 repo="$PWD"
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
-w="$(mktemp -d "${TMPDIR:?}/ev-log.XXXXXX")" || fail " no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "$TMPDIR/ev-log.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/bin" "$w/tmp" "$w/proj" || fail " no scratch home"
 export HOME="$w/home" HIMMEL_TMP_ROOT="$w/tmp"
@@ -36,7 +36,7 @@ log="$(printf '%s\n' "$cmd" | sed -n 's/.* log \([^ ]*\) .*/\1/p')"
 [ -n "$log" ] || fail " no-log-in-line"
 tick() {
     printf '%s\n' "$1" >"$w/say"
-    env -i HOME="$HOME" HIMMEL_TMP_ROOT="$HIMMEL_TMP_ROOT" sh -c "$cmd" >/dev/null 2>&1
+    sh -c "$cmd" >/dev/null 2>&1
 }
 copies() { find "$log.d" -name 'run.*.gz' 2>/dev/null | wc -l | tr -d ' '; }
 kept() { find "$log.d" -name 'run.*.gz' -exec gzip -dc {} + 2>/dev/null | grep -qx "$1"; }
