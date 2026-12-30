@@ -85,7 +85,7 @@ function modelled(over: Partial<Facts>) {
 }
 
 test("an owner thread is named by its title, also when it has ended and names no ticket", () => {
-  const t3 = [{ threadId: "t-1", title: "Sort the old notes", state: "completed", createdAt: NOW.toISOString() }] as unknown as Facts["t3"];
+  const t3 = [{ threadId: "t-1", title: "Sort the old notes", state: "completed", createdAt: NOW.toISOString(), prs: [] }] as unknown as Facts["t3"];
   expect(modelled({ branches: given("t-1", "a"), t3 })[0].who).toBe("Sort the old notes");
 });
 
@@ -96,7 +96,7 @@ test("a branch name that looks like a file path stays readable", () => {
 test("rows that are there and cannot be read are said, not replaced by the pull request list", () => {
   const { env, dbPath } = seedBranches(scratch(), { now: NOW });
   const db = new Database(dbPath);
-  db.run("UPDATE rows SET body = '{' WHERE type = 'branch'");
+  db.run("UPDATE rows SET body = 'null' WHERE type = 'branch'");
   db.close();
   expect(readBranches(env)).toBe("unread");
   const el = page(env);
