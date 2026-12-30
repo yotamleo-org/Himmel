@@ -84,6 +84,7 @@ done
 
 cat > "$CLONE/scripts/check-plugin-drift.sh" <<'EOF'
 #!/usr/bin/env bash
+echo "args:$*" >> "$STATE_DIR/drift.args"
 for t in alpha beta; do
     inst=$(cat "$STATE_DIR/$t")
     if [ "$inst" = "$STUB_LATEST" ]; then
@@ -137,6 +138,9 @@ check_eq  "the installed version really moved" "2.0.0" "$(cat "$STATE/alpha")"
 check_has "beta (already current) is up-to-date" 'beta .*up-to-date' "$OUT"
 check_lacks "gamma (no upgrade block) is not a row" 'gamma' "$OUT"
 check_lacks "delta (base mode) is not a row" 'delta' "$OUT"
+
+check_eq  "the drift guard is asked per tool, never for the whole sweep" "args:--only alpha
+args:--only beta" "$(cat "$STATE/drift.args")"
 
 echo "--only tools: everything current is a no-op"
 reset 2.0.0 2.0.0
