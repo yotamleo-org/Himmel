@@ -429,7 +429,7 @@ A guard hook wired from two settings layers (user settings, project settings, an
 | Inside a himmel checkout | The project layer (`.claude/settings.json`). An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
 | A project you gave himmel (adopted at project scope) | That project's own `.claude/settings.json` and `.claude/settings.local.json`. A headed launch in a folder that is not a given scope is refused. |
 
-A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
+A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN. Running twice is slower but harmless: leave the raw user entry until the given-scopes migration removes it, because unwiring it by hand first leaves projects without it.
 
 `inject-initiative` (SessionStart) is wired by `scripts/setup.sh` and `adopt --scope user`, not by `himmelctl install`, so it is not skipped for you: on a machine that wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
 
