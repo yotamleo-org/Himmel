@@ -206,7 +206,7 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 Run from `~/try-himmel`. The installer placed plain git hooks, because this
 project has no `.pre-commit-config.yaml`. The commit hook refuses a commit made
 directly on `main`. Commit on a branch and
-fast-forward:
+fast-forward. The commit hook also needs gitleaks (step 1):
 
 ```bash
 git switch -c chore/install-himmel
@@ -218,9 +218,7 @@ git merge --ff-only chore/install-himmel
 
 Where the plain git hooks run, the commit-msg gate wants a ticket reference in
 every message (`COMMIT REJECTED: no ticket reference matched`). With no
-`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above); for a repo with
-no ticket convention, `TICKET_ID_REQUIRED=0 git commit …` switches the
-requirement off. On a repo whose `main` is branch-protected, push the branch and
+`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above). On a repo whose `main` is branch-protected, push the branch and
 merge it through a PR instead; if your default branch has another name, use it
 in place of `main`. If the repo has an `origin`, push `chore/install-himmel`
 and merge it through a PR before step 9, because the worktree is cut from
@@ -283,7 +281,7 @@ own copy of the install. To remove it, run `git worktree remove --force
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each
-install profile lands, the platform support note, and the adaptation checklist for a
+install profile lands, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
@@ -417,7 +415,7 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 > [configuration.md](configuration.md#41-env--the-file-based-config). The
 > directive also can't relax any safety rail. The guards your install has still
 > apply. In a himmel checkout, a review must also pass before a PR is opened,
-> one commit of the branch must carry the `Platforms tested:` line (for script
+> the branch's commits must carry the `Platforms tested:` line (for script
 > changes) and the `Security reviewed:` line (for anything but docs), and history
 > rewrites and edits to your own settings stay refused.
 

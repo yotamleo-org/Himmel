@@ -12,8 +12,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 tmp="$(mktemp -d "${TMPDIR:?}/terms-11106.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/tree" || fail "no copy folder"
-cp -R . "$tmp/tree/" || fail "the checkout was not copied"
-rm -rf "$tmp/tree/.git"
+git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$tmp/tree" || fail "the checkout was not copied"
 cd "$tmp/tree" || fail "no copy"
 git init -q || fail "the copy got no repository"
 git add -A -f . || fail "the copy was not indexed"

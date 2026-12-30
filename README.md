@@ -193,10 +193,9 @@ do [step 1 of Getting started](docs/getting-started.md#1-install-the-tools) firs
 Homebrew's tools and puts `claude` on your `PATH`. If you have never used git on this
 computer, set your name and email as
 [step 3](docs/getting-started.md#3-make-a-spare-project-and-name-the-folder-you-are-in) shows.
+gitleaks is needed before your first commit: the commit hook refuses without it.
 You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
 installer does not check for it, and the guards and commit checks work without it.
-
-gitleaks is needed before your first commit: the commit hook refuses without it.
 
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
@@ -282,10 +281,8 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 ## Go deeper
 
 - [Why himmel](docs/why-himmel.md): the failure modes himmel guards against, where its protection stops, and what it costs you.
-- [Getting started](docs/getting-started.md): protect a spare project, see a guard refuse an edit, then undo it all.
 - [Installing on your project](docs/setup/install.md): protect your own repo, and verify that the guards fire.
 - [The daily loop](docs/daily-loop.md): one change from task to merge, with every hook and gate at the moment it fires.
-- [Configuration](docs/configuration.md): the settings, and what each guard does.
 - [The local UI](docs/ui.md): what each local surface shows and which one can change your machine.
 - [Usage and cost](docs/token-economy.md): how to read your usage gauges and what a run checks before it spends.
 - [Running a fleet](docs/jarvis-subsystems.md): a chief session that hands tickets to workers, has the results judged, and merges them.
