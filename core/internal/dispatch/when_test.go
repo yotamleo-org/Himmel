@@ -13,7 +13,7 @@ import (
 
 func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 	for _, c := range []string{
-		"ls -la", "git status --short", "git -C d log -1", `rg "a b" core && cat x | wc -l`,
+		"ls -la", `rg "a b" core && cat x | wc -l`,
 		"echo 'bash -c rm' > out 2>&1", "cd d; rm -rf e", "grep 'a$' x", "cat a\ncat b", "echo \"a\nb\"",
 	} {
 		if _, sure := parseCommand(c, new(guards.Shared).File); !sure {
@@ -28,7 +28,7 @@ func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 		"ls () { rm x; }", "(rm x)", "{ rm x; }", "if ls; then rm x; fi", "for f in a; do cat a; done", "time ls",
 		"[ -v 'a[$(rm x)]' ]", "printf -v 'a[$(rm x)]' 1", "export A=1", "cat <<E\nrm\nE", "cat <<<rm", "ls > $f",
 		"ls {fd}>x", "ls # rm", "ls\n# rm", "git -c a.b=!rm status", "git push", "git fetch --upload-pack=rm",
-		"git --exec-path=. status", "rg --pre sh x", "rg --pre=sh x", "rg --hostname-bin sh x", "ls \r", "ls ü",
+		"git --exec-path=. status", "git status --short", "git -C d log -1", "git diff", "rg --pre sh x", "rg --pre=sh x", "rg --hostname-bin sh x", "ls \r", "ls ü",
 		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||", "cat =ls", "cat ^x", "cat a#",
 		"make x", "npm run x", "tar -xf a --checkpoint-action=exec=rm", "sed e x", "git x", "git log | make",
 		"grep --filter=*:rm x y", "grep --pager=rm x", "grep --pag=rm x", "grep --view=rm x", "grep --config=c x", "grep ---c x",
@@ -62,7 +62,6 @@ func TestWhenMatches(t *testing.T) {
 		{When{Paths: []string{".env"}}, "cat d/.ENV", true},
 		{When{Paths: []string{"d/x"}}, "cat d/./x", true},
 		{When{Paths: []string{".env"}}, "cd d && cat a", true},
-		{When{Paths: []string{".env"}}, "git -C d show a", true},
 	} {
 		p, sure := parseCommand(c.command, new(guards.Shared).File)
 		if !sure || c.when.matches(p) != c.want {
@@ -91,7 +90,7 @@ var refusedCalls = []string{
 }
 
 var passedCalls = []string{
-	"ls -la", "git status", "rg x core", "cat a | wc -l", `cat se""cret`, "cd d && cat a", "cp -f a b", "env rm x", "cat s*",
+	"ls -la", "pwd", "rg x core", "cat a | wc -l", `cat se""cret`, "cd d && cat a", "cp -f a b", "env rm x", "cat s*",
 }
 
 // handBack is a Go check that leaves every answer to its script.

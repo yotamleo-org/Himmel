@@ -117,13 +117,11 @@ func (r *run) ported(base string) bool {
 // which has options that start a program.
 var runsNoWords = map[string]bool{
 	"basename": true, "cat": true, "cd": true, "cp": true, "date": true, "dirname": true, "echo": true,
-	"false": true, "git": true, "grep": true, "head": true, "ls": true, "mkdir": true, "mv": true,
+	"false": true, "grep": true, "head": true, "ls": true, "mkdir": true, "mv": true,
 	"pwd": true, "rg": true, "rm": true, "sleep": true, "tail": true, "touch": true, "true": true, "wc": true,
 }
 
 var startingSearch = []string{"--config", "--filter", "--pager", "--view"}
-
-var readingGit = map[string]bool{"diff": true, "log": true, "ls-files": true, "rev-parse": true, "show": true, "status": true}
 
 // parseCommand reads a command made of plain calls, joined by ; & && || and
 // pipes, whose words are literal. Anything else is unsure.
@@ -189,13 +187,6 @@ func (p *parsed) call(c *syntax.CallExpr) bool {
 	switch name {
 	case "cd":
 		p.moved = true
-	case "git":
-		for len(args) > 1 && args[0] == "-C" {
-			p.moved, args = true, args[2:]
-		}
-		if len(args) == 0 || !readingGit[args[0]] {
-			return false
-		}
 	case "rg":
 		if slices.ContainsFunc(args, func(a string) bool {
 			return strings.HasPrefix(a, "--pre") || strings.HasPrefix(a, "--hostname-bin")
