@@ -48,6 +48,15 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Composed entries
+
+`--compose <a,b> --reason <why>` makes one profile from reviewed parts with
+`scripts/lanes/compose-profile.mjs` and writes only its entry, `claudeAgent_x-<a>-<b>`, with what every
+Claude entry gets (worker mark, temp folder, limits switch, backup, one atomic write). A part that is
+refused writes nothing. A later update makes the profile again from its noted parts, so the entry
+follows what the parts are then. When that is refused, or there is no note, the entry is kept as it
+is and the update says so.
+
 ## Retired entries
 
 A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
@@ -123,11 +132,23 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays. A Linux computer whose `/tmp` is in memory
   can still have [Claude's scratch files on the disk](../setup/new-machine.md#claudes-scratch-files-on-the-disk).
-- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
-  without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
-  a file in it open or names it in its command line, and while the entry holds a registered worktree.
-- There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
+- On every computer `scripts/tmp-reap.sh --apply` deletes nothing until a person has run
+  `bash scripts/tmp-reap.sh --allow` in a terminal there once and typed `yes`; until then it only lists what it would remove (decision 2520). A run limited to one finished session or to the judge folders of one pull request
+  (`--session`, `--judge`) needs no permission, moves nothing aside and touches nothing else.
+  The permission names that computer's own number, so a copied home folder does not carry it.
+  After `--allow`, the first ten `--apply` passes delete nothing: each moves at most ten entries into a
+  `tmp-reap-aside-<user id>/<time>/` folder in the same temp root and prints a `MOVED <from> -> <to>` line for each; `mv` puts one back.
+  Himmel never empties that folder; a temp root held in memory loses it at a restart.
+  A pass counts only when it moved something and nothing failed. After ten counted passes each `--apply` run deletes at once. The hourly job removes up to 5000
+  entries in a run (`--max-reap 5000`); without that option a run has no limit.
+- `scripts/tmp-reap.sh` removes nothing inside these `session.t3-<id>` directories, whatever the age or name of an
+  entry, and keeps the directories. A temp root that lies inside one is not swept at all.
+- Directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
   open PR has that number, or when that cannot be read.
+- Directly in `<temp root>` it also removes a test folder (a name of the fixture families, ending in six letters and digits
+  as `mktemp` ends it, with a capital and a small letter among them and not reading as a word such as `Phase2` or `Docker`, and mode 700 as `mktemp -d` makes it) after a day without a change, and a numbered `codex-shim-<number>`
+  folder after two hours when all it holds is a `codex` link that leads nowhere. Files with such names stay, and so does a
+  test folder with a linked worktree of a repository outside it (a `.git` file, however deep; a `.git` that is a link or cannot be read keeps it too).
 
 ## Worker mark
 

@@ -337,7 +337,8 @@ Reviews are counted in rounds: `/pr-check` prints `round N of 3` and, after
 round 3, allows one delta round scoped to what changed since; a further full
 round exits 8 and goes to you, or to the chief in a fleet run (`scripts/cr/review-round.sh`).
 An exit 8 with a `real-use:` line is different: the branch has not named a real use of the
-change yet. Use it, write `review-packet.md` in the worktree root and run again.
+change yet. Use it, write the note to the path that line names
+(`~/himmel_tmp/review-packets/<branch>.md`) and run again.
 
 While the marker exists, `gh pr create` is blocked by the
 `check-cr-marker-on-pr-create` PreToolUse hook:

@@ -34,6 +34,17 @@ echo "2. the auditor entry names no Antigravity profile"
 jq -e '.profiles.auditor | .generated == true and (has("fromAgy") | not)' scripts/codex/codex-profiles.json >/dev/null || fail "the auditor entry is not a generated entry without fromAgy"
 echo "  generated, no fromAgy;"
 
+plugins="$HOME/.claude/plugins"
+mkdir -p "$plugins" || fail "cannot create the plugin directory"
+jq -n --arg path "$plugins/stub" '{version:2,plugins:{"himmel-ops@himmel":[{scope:"user",installPath:$path}]}}' > "$plugins/installed_plugins.json" || fail "cannot register the stub plugin"
+jq -er '(.profiles.auditor | .expectedSkills // .skillAllow)[]' scripts/codex/codex-profiles.json > "$w/skills" || fail "cannot list auditor skills"
+while IFS= read -r name; do
+    case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) fail "invalid auditor skill name" ;; esac
+    dir="$plugins/stub/skills/$name"
+    mkdir -p "$dir" || fail "cannot create $name"
+    printf '%s\n' "---" "name: $name" "---" > "$dir/SKILL.md" || fail "cannot write $name"
+done < "$w/skills"  # read-sink-ok: scratch file from the copied registry
+
 echo "3. codex-profiles.sh --instance auditor"
 step bash scripts/codex/codex-profiles.sh --instance auditor
 args="$(jq -er 'select(keys == ["launchArgs"]) | .launchArgs' "$w/out")" || fail "expected launchArgs alone"

@@ -3521,7 +3521,7 @@ export async function queueFileRouted(root: string, chat: number, path: string, 
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
-type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; copy?: false; "ref-word"?: string };
+type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; "ref-word"?: string };
 type ClassTable = { cap: number; rows: ClassRow[] };
 const KIND_RE = /^[a-z0-9][a-zA-Z0-9:._-]{0,95}$/;
 const FAMILY_RE = /^cadence:[a-z0-9]+-[a-z0-9]+-/;
@@ -3556,14 +3556,6 @@ export function kindChat(kind: string | undefined, chatId: number, text: string,
   if (!group) return stay("n/a");
   const to = groupChat(deps.routes.chats[group], deps.access, group);
   return to.chat === null ? stay(to.state) : { chat: to.chat, group, state: "ok" };
-}
-
-export async function copyToAlerts(root: string, kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null }, guardText = text): Promise<boolean> {
-  const row = resolveKind(deps.table, kind);
-  if (!row || row.class !== "escalate" || row.copy === false || row.group === "go-grants" || row.group === "sign-in" || kind === "chief-reply" || kind === "monitor-chat-down") return false;
-  if (chatId !== operatorChatId(deps.access) || /salus/i.test(guardText)) return false;
-  try { await spoolMonitor(root, text, kind); return true; }
-  catch (e) { console.error(`[chief-route] the copy to the alerts chat was not queued: ${e instanceof Error ? e.message : e}`); return false; }
 }
 
 const TELEGRAM_PART_LIMIT = 3000;
@@ -3772,14 +3764,12 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     if (parts.length > 1) capState = "split";
     if (!owed) {
       let to: ReturnType<typeof kindChat> = { chat: chatId, group: null, state: "n/a" };
-      let access: Access | null = null;
-      try { access = await loadAccess(); to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access, routes: readRoutes() }); }
+      try { to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access: await loadAccess(), routes: readRoutes() }); }
       catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); }
       if (to.group) { groupDest = `group:${to.group}`; askGroup = to.chat; }
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
       for (const [i, part] of parts.entries()) await replyViaOutbox(root, to.chat, part, o.consoleName, firstUnder(i, to.chat, chatId, o.replyTo), undefined, undefined, undefined, true, fallback, kind);
-      if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
     if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
