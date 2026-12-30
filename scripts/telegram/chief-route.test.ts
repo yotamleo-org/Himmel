@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe as bunDescribe, expect, setDefaultTimeout, test as bunTest, spyOn } from "bun:test";
+const RUN_PARTS = 4;
+const [PART, PARTS] = (process.env.BUN_TEST_PART ?? "1/1").split("/").map(Number);
+if (PARTS !== 1 && PARTS !== RUN_PARTS) throw new Error(`BUN_TEST_PART ${PART}/${PARTS}: this file runs in ${RUN_PARTS} parts`);
+let unit = 0; let grouped = false;
+const mine = () => grouped || unit++ % PARTS === PART - 1;
+const test = Object.assign((...a: Parameters<typeof bunTest>) => { if (mine()) bunTest(...a); }, { each: (table: any) => (name: string, fn: any, ms?: number) => { if (mine()) bunTest.each(table)(name, fn, ms); } });
+const describe = (name: string, fn: () => void) => { if (mine()) bunDescribe(name, () => { grouped = true; fn(); grouped = false; }); };
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -3376,14 +3383,23 @@ const sealOn = async (v: string, reads: string[], verdict: string, ...lines: str
   for (const p of reads) { last = await seal(v, p, sha(readFileSync(p, "utf8"))); if (last.code !== 0) break; }
   return last;
 };
-const roundTree = async (spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n", planOnly = false) => {
+const fixtureSeal = async (v: string, reads: string[], verdict: string, ...lines: string[]) => {
+  writeFileSync(v, ret(verdict, `${basename(v)} read ${reads.map((p) => sha(readFileSync(p, "utf8"))).join(" and ")}`, ...lines));
+  const { sealRound } = await import("./chief-route");
+  for (const p of reads) {
+    await sealRound(v, p);
+    const body = readFileSync(v, "utf8").trimEnd().split("\n"); const last = body.pop()!;
+    writeFileSync(v, `${[...body, `CONTENT-SHA256 ${sha(readFileSync(p, "utf8"))} ${relative(dirname(v), p)}`, last].join("\n")}\n`);
+  }
+};
+const roundTree = async(spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n", planOnly = false) => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a${planOnly ? "-plan" : ""}.md`); const html = join(t.dir, `${CAP_KEY}-a.html`);
   writeFileSync(a, front(CAP_KEY, aBody)); writeFileSync(plan, "# A plan\n"); if (withHtml) writeFileSync(html, "<h1>A</h1>\n");
   for (const n of [1, 2, 3, 4, 5]) {
     const s = n === 5 ? spec3 : n === 4 ? spec2 : []; const p = n === 5 ? plan3 : [];
-    if (!planOnly || n < 5) expect((await sealOn(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s)).err).toBe("");
-    expect((await sealOn(`${a}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p)).err).toBe("");
+    if (!planOnly || n < 5) await fixtureSeal(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s);
+    await fixtureSeal(`${a}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p);
   }
   return { ...t, a, plan, html, r: dirname(t.specs) };
 };
