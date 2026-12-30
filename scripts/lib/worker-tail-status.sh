@@ -58,7 +58,8 @@ worker_doc_lines() {
         elif [ "$i" -gt "$close" ] && [[ $line =~ $fre ]]; then
             mark=${BASH_REMATCH[1]}
             if [[ $mark == '`'* && ${BASH_REMATCH[2]} == *'`'* ]]; then mark=''; fi
-            for ((j = i + 1; j < n && ${#mark} > 0; j++)); do
+            for ((j = i + 1; j < n; j++)); do
+                [ -n "$mark" ] || break
                 if [[ ${all[j]} =~ $fre ]] && [[ ${BASH_REMATCH[1]} == "$mark"* ]] && [[ ${BASH_REMATCH[2]} != *[![:space:]]* ]]; then
                     close=$j; break
                 fi
@@ -68,10 +69,12 @@ worker_doc_lines() {
     done
 }
 
-# worker_status_lines <doc>: the Results section and the rulings sections after it, or the whole doc when it has no Results.
+# worker_status_lines <doc> [whole]: the Results section and the rulings sections after it, or the whole doc when it has no
+# Results or on "whole", which worker_tail_status passes on.
 worker_status_lines() {
     local doc line scope seen=0 res='^## Results([[:space:]]|$)' rul='^## (Chief|Console) Rulings([[:space:]]|$)'  # old-term-ok
     doc=$(worker_doc_lines "$1") || return 1
+    [ "${2-}" != whole ] || { printf '%s\n' "$doc"; return 0; }
     case $'\n'$doc$'\n' in *$'\n## Results'[[:space:]]*) ;; *) printf '%s\n' "$doc"; return 0 ;; esac
     while IFS= read -r line; do
         case $line in
@@ -84,7 +87,6 @@ worker_status_lines() {
     done <<< "$doc"
 }
 
-# worker_tail_status <doc> [reader]: reads through worker_status_lines unless another reader function is named.
 worker_tail_status() {
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
     local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
@@ -92,7 +94,7 @@ worker_tail_status() {
     [ -f "$1" ] && [ -r "$1" ] || return 0
     ! shopt -q nocasematch || nocase=1
     shopt -u nocasematch
-    if lines=$("${2:-worker_status_lines}" "$1" 2>/dev/null); then
+    if lines=$(worker_status_lines "$1" "${2-}" 2>/dev/null); then
         while IFS= read -r line; do
             case "$line" in '- '*) ;; *) continue ;; esac
             final="$line"
