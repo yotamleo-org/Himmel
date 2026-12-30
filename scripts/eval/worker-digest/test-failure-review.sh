@@ -371,10 +371,14 @@ FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAI
   HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (non-numeric digest bound)"
 check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
-C8s="$TMP/c8s"; mkdir -p "$C8s/home/.claude/projects/proj" "$C8s/badbun"
+C8s="$TMP/c8s"; mkdir -p "$C8s/badbun"
+# shellcheck source=fixtures/made-up-home.sh
+. "$HERE/fixtures/made-up-home.sh"
+made_up_home "$C8s/home" || bad "the made-up home of the real run cannot be built"
+mkdir -p "$C8s/home/.claude/projects/$MUH_DIR"
 RSID=8942c1a5-0000-4000-8000-000000000001
 YDAY="$(date -u -d '1 day ago' +%FT%T.000Z 2>/dev/null || date -u -v-1d +%FT%T.000Z)"
-printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/proj/$RSID.jsonl"
+printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/$MUH_DIR/$RSID.jsonl"
 printf '#!/usr/bin/env bash\nexit 3\n' >"$C8s/badbun/bun"; chmod +x "$C8s/badbun/bun"
 real_run() {
   env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" PATH="$1$PATH" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \

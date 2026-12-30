@@ -282,7 +282,7 @@ if [ -z "$ci_runs_json" ]; then
     exit 4
 fi
 ci_run=$(printf '%s' "$ci_runs_json" | jq -r '
-    [.workflow_runs[]? | select(.name == "CI" or .path == ".github/workflows/main-full.yml")] | sort_by(.created_at // "", .run_number) | last
+    [.workflow_runs[]? | select(.name == "CI")] | sort_by(.created_at // "", .run_number) | last
     | if . == null then "missing/null" else "\(.status)/\(.conclusion // "null")" end
 ' 2>/dev/null)
 case "$ci_run" in

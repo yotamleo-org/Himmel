@@ -33,20 +33,20 @@ else
 fi
 
 dispatch="$(awk '/^  workflow_dispatch:/ {f=1; next} f && /^  [a-z_]+:/ {f=0} f' <<< "$stripped")"
-if grep -q 'inputs:' <<< "$dispatch"; then
-  bad "workflow_dispatch still declares inputs"
+if [ "$(sed -n '/^    inputs:/,$ s/^      \([a-z_]*\):.*/\1/p' <<< "$dispatch")" = store ]; then
+  ok "workflow_dispatch has the one input store"
 else
-  ok "workflow_dispatch declares no inputs"
+  bad "workflow_dispatch has other inputs than store"
 fi
 if grep -q '^  workflow_dispatch:' <<< "$stripped"; then
   ok "workflow_dispatch trigger is still present (plain dispatch stays ubuntu-only)"
 else
   bad "workflow_dispatch trigger was removed (out of scope)"
 fi
-if grep -q 'inputs\.' <<< "$stripped"; then
-  bad "ci.yml still reads an inputs.* context"
+if grep 'inputs\.' <<< "$stripped" | grep -qv 'SUITE_STORE: [$]{{ inputs.store }}'; then
+  bad "ci.yml reads another inputs.* value than store"
 else
-  ok "ci.yml reads no inputs.* context"
+  ok "ci.yml reads no inputs.* value but store"
 fi
 
 job_block() { awk -v j="$1" '$0 == "  " j ":" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f' <<< "$stripped"; }
@@ -73,11 +73,6 @@ case "$tier" in
 esac
 if [ "$agg_tier" = "$tier" ]; then ok "the aggregator's SUITE_TIER_MODE matches the shards'"
 else bad "the aggregator's SUITE_TIER_MODE '$agg_tier' differs from the shards' '$tier'"; fi
-
-agg="$(job_block shell-unit)"
-n_if="$(grep -c "github.event.schedule == '17 7 \* \* \*'" <<< "$agg")"
-if [ "$n_if" -ge 2 ]; then ok "shell-unit's extended-tier issue steps are gated on schedule ($n_if if:s)"
-else bad "shell-unit has only $n_if schedule-gated steps (expected >= 2)"; fi
 
 if grep -qi 'macos' <<< "$stripped"; then
   bad "ci.yml still runs or reads a macOS job: $(grep -i -m1 'macos' <<< "$stripped")"

@@ -48,9 +48,9 @@ _session_name_registry() {
     case "$name" in *-chief|*-console) ;; *) return 1 ;; esac
     _session_name_ok "$name" || return 1
 
-    local stat_file="${SESSION_NAME_PROC_STAT_FILE:-/proc/$pid/stat}" stat="" rest
-    if [ -r "$stat_file" ]; then
-        IFS= read -r stat < "$stat_file" 2>/dev/null || [ -n "$stat" ] || return 1
+    local stat_file="${2:-${SESSION_NAME_PROC_STAT_FILE:-/proc/$pid/stat}}" stat="" rest
+    if [ -n "${2:-}" ] || [ -r "$stat_file" ]; then
+        IFS= read -r stat 2>/dev/null < "$stat_file" || [ -n "$stat" ] || return 1
         case "$stat" in *')'*) ;; *) return 1 ;; esac
         rest=${stat##*)}
         local -a fields
@@ -86,7 +86,7 @@ current_t3_session_id() {
 
     local stat_file="${SESSION_NAME_PROC_STAT_FILE:-/proc/$pid/stat}"
     if [ -r "$stat_file" ]; then
-        IFS= read -r stat < "$stat_file" 2>/dev/null || [ -n "$stat" ] || return 1
+        IFS= read -r stat 2>/dev/null < "$stat_file" || [ -n "$stat" ] || return 1
         case "$stat" in *')'*) ;; *) return 1 ;; esac
         rest=${stat##*)}
         local -a fields
