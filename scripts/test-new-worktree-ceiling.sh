@@ -312,6 +312,7 @@ if [ "$rc" -eq 0 ] && grep -q '^RESUMED ' "$TMPBASE/out"; then
 else
     _fail "$NAME_RESUME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
+wg_ceiling_on
 fi
 
 NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"
