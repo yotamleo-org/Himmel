@@ -143,7 +143,7 @@ n_git() { git -C "$N_CO" -c user.name=t -c user.email=t@example.com -c commit.gp
 N_MAIN=$(git -C "$N_REAL" rev-parse refs/remotes/origin/main) || exit 1
 n_git remote set-url origin "$(git -C "$N_REAL" remote get-url origin)" || exit 1
 n_git update-ref refs/remotes/origin/main "$N_MAIN" || exit 1
-n_git checkout -q -b fix/n-carry "$N_MAIN" || exit 1
+n_git checkout -q -b fix/n9296 "$N_MAIN" || exit 1
 N_BLOB=$(printf 'fixture\n' | n_git hash-object -w --stdin) || exit 1
 N_ROWS=$(n_git ls-tree "$N_MAIN") || exit 1
 N_TREE=$(printf '%s\n100644 blob %s\tready-pass-fixture.md\n' "$N_ROWS" "$N_BLOB" | n_git mktree) || exit 1
