@@ -421,6 +421,10 @@ for opts in "-o \"\$(printf %s pipefail)\"" "--rcfile /dev/null" "--init-file /d
 done
 run_fence allow no "$LUNA" "\$(bash -c) with its own himmel target -> allow" \
     "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm >/dev/null')"
+run_fence allow no "$LUNA" "\$(bash -c) followed by a redirect -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm') 2>/dev/null"
+run_fence allow no "$HIMMEL" "a setting inside an option's value stays there -> allow" \
+    "bash -o \"\$(ANTHROPIC_BASE_URL=https://example.invalid printf %s pipefail)\" -c \"graphify update $HIMMEL/scripts/thing.sh --backend glm\""
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"
