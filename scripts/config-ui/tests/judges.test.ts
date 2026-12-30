@@ -23,6 +23,7 @@ test("a card says the answer in plain words, lists its points and keeps markup a
   expect(html).toContain("ticket filed");
   expect(html).toContain("Nothing is left open.");
   expect(html).not.toContain("<table");
+  expect(renderJudges({ state: "ok", papers: [paper({ points: [] })] }, view())).toContain("The reason is in the whole paper.");
 });
 
 test("the page says why it has nothing to show", () => {
