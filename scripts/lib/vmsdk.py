@@ -21,7 +21,7 @@ scripts/lib/load-dotenv.sh).
 CLI: python scripts/lib/vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore NAME|audit-base NAME|
                                       baseline NAME|clone [REF]|provision|e2e|
                                       push FILE [DEST]|usage|
-                                      trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+                                      trigger HANDOVER [--cwd DIR] [--timeout N]>
 """
 import contextlib
 import datetime
@@ -996,47 +996,21 @@ class VM:
             sftp.close()
         return absremote
 
-    def trigger_claude(self, handover, cwd=None,
-                       when=None, timeout=600, inbox="~/handover-inbox",
-                       long_gap=False):
+    def trigger_claude(self, handover, cwd=None, timeout=600,
+                       inbox="~/handover-inbox"):
         """Fire a claude session ON the guest from a HOST handover file
         (the host->VM session-trigger seam).
 
-        Delivers the handover via push_file, then either:
-        - when=None: drives an immediate bounded session (drive_claude, which
-          keeps the positional-prompt billing guard) whose prompt tells claude
-          to load the delivered handover; returns its (rc, out) verbatim
-          (rc 124 = guest timeout kill, caller decides).
-        - when=<time>: arms the GUEST's own scheduler through the guest
-          checkout's arm-resume.sh (Linux at/atd backend — never a hand-rolled
-          scheduler). Raises VMError if arming fails; returns
-          (0, out) on success.
-
-        cwd=None (sentinel, codex-adv CR): the caller did NOT ask for a
-        specific resume cwd. Locating arm-resume.sh (which checkout to `cd`
-        into to find the script) is a separate concern from resume ROUTING —
-        so a default checkout is still used to find the script, but --cwd is
-        NOT passed to arm-resume.sh, letting its own priority run as designed
-        (1. --cwd, 2. resume_cwd: frontmatter, 3. auto-detect). Passing --cwd
-        unconditionally would hard-fail a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh) and silently
-        override resume_cwd: frontmatter on every other one. Only an
-        EXPLICITLY passed cwd is forwarded as --cwd.
+        Delivers the handover via push_file, then drives an immediate bounded
+        session (drive_claude, which keeps the positional-prompt billing guard)
+        whose prompt tells claude to load the delivered handover; returns its
+        (rc, out) verbatim (rc 124 = guest timeout kill, caller decides).
 
         The guest session runs on the guest's own claude login (its own quota)
         and commits with the guest's own credentials. Single-writer stays with
         the caller: do not trigger a ticket another writer owns.
-
-        long_gap: forward arm-resume.sh's --long-gap so a far
-          --at TIME (more than 60 min out) does not trip the long-gap guard
-          (rc 9). Only meaningful for a SCHEDULED arm (when is set); passing it
-          with when=None raises VMError rather than silently ignoring a flag
-          the caller believes is in effect.
         """
         locate_cwd = cwd if cwd is not None else "~/Documents/github/himmel"  # leak-allow: hostname default guest working dir for the private repo checkout
-        if long_gap and when is None:
-            raise VMError(
-                "trigger_claude: long_gap=True requires a scheduled arm (when=...)")
         self._safe_guest_path(locate_cwd, "trigger_claude: cwd")
         src = Path(handover).resolve()
         if not src.is_file():
@@ -1047,26 +1021,9 @@ class VM:
         guest_handover = self.push_file(
             handover, f"{inbox}/{tag}-{digest}-{src.name}",
             data=data, skip_if_exists=True)
-        if when is None:
-            prompt = (f"Resume from handover: load {guest_handover} and "
-                      f"execute its cold-start instructions.")
-            return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
-        arm = (f"cd {locate_cwd} && bash scripts/handover/arm-resume.sh"
-               f" --time {shlex.quote(when)}"
-               f" --handover {shlex.quote(guest_handover)}"
-               f" --source-key {tag}")
-        if cwd is not None:
-            arm += f" --cwd {cwd}"
-        if long_gap:
-            arm += " --long-gap"
-        try:
-            rc, out = self.run(f"bash -lc {shlex.quote(arm)}", timeout=120)
-        except Exception as e:
-            raise VMError(f"arm-resume on {self.name} failed: {e}") from e
-        if rc != 0:
-            raise VMError(
-                f"arm-resume on {self.name} failed (rc {rc}): {out.strip()[-300:]}")
-        return rc, out
+        prompt = (f"Resume from handover: load {guest_handover} and "
+                  f"execute its cold-start instructions.")
+        return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
 
     def run_e2e(self):
         if self.os != "ubuntu":
@@ -1405,7 +1362,7 @@ _USAGE = ("usage: vmsdk.py <vm> "
           "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
           "exec [--sudo] [--timeout N] -- CMD...|"
-          "trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>")
+          "trigger HANDOVER [--cwd DIR] [--timeout N]>")
 
 
 def _parse_exec_args(rest):
@@ -1430,37 +1387,24 @@ def _parse_exec_args(rest):
 
 
 def _parse_trigger_args(rest):
-    """Parse `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]`.
+    """Parse `trigger HANDOVER [--cwd DIR] [--timeout N]`.
 
     Returns (handover, kwargs) or raises ValueError on a malformed flag.
-    --long-gap is a bare flag (forwards arm-resume.sh's --long-gap
-    past the long-gap guard) and is only valid alongside --at; on its own it
-    raises ValueError so the CLI surfaces exit 2 rather than arming an immediate
-    drive with a meaningless flag.
     """
     handover, opts, kw = rest[0], rest[1:], {}
     i = 0
     while i < len(opts):
         flag = opts[i]
-        if flag == "--long-gap":
-            kw["long_gap"] = True
-            i += 1
-            continue
         if i + 1 >= len(opts):
             raise ValueError(f"missing value for {flag}")
         val = opts[i + 1]
-        if flag == "--at":
-            kw["when"] = val
-        elif flag == "--cwd":
+        if flag == "--cwd":
             kw["cwd"] = val
         elif flag == "--timeout":
             kw["timeout"] = int(val)
         else:
             raise ValueError(f"unknown flag {flag}")
         i += 2
-    if kw.get("long_gap") and "when" not in kw:
-        raise ValueError(
-            "--long-gap requires --at TIME (it modifies a scheduled arm only)")
     return handover, kw
 
 

@@ -70,7 +70,7 @@ case "$1 $2" in
     "run cancel")
         [ "$3" = "${STUB_FAIL_ID:-}" ] && { echo "gh: cannot cancel $3" >&2; exit 1; }
         printf '%s\n' "$3" >> "$STUB_CANCEL_LOG"
-        if [ -n "${STUB_TIME_LOG:-}" ]; then printf '%s %s %s\n' "$3" "$(cat "$CANCEL_RUNS_FAKE_CLOCK")" "$(wc -l < "$CANCEL_RUNS_PACE_STATE" | tr -d ' ')" >> "$STUB_TIME_LOG"; fi ;;
+        if [ -n "${STUB_TIME_LOG:-}" ]; then printf '%s %s %s\n' "$3" "$(<"$CANCEL_RUNS_FAKE_CLOCK")" "$(wc -l < "$CANCEL_RUNS_PACE_STATE")" >> "$STUB_TIME_LOG"; fi ;;
     "pr view")
         case "$3" in
             3221) echo "$STUB_KEEP_SHA" ;;
@@ -101,7 +101,7 @@ mk_origin gh-alias ssh://git@ssh.github.com:443/o/r.git
 export PATH="$WORK/bin:$PATH"
 export STUB_RUNS="$WORK/runs.json" STUB_CANCEL_LOG="$WORK/cancel.log"
 export STUB_KEEP_SHA="$KEEP" STUB_KEEP2_SHA="$KEEP2"
-export CANCEL_RUNS_FAKE_CLOCK="$WORK/clock" STUB_TIME_LOG="$WORK/times.log" CANCEL_RUNS_PACE_STATE="$WORK/pace"
+export CANCEL_RUNS_FAKE_CLOCK="$WORK/clock" STUB_TIME_LOG="" CANCEL_RUNS_PACE_STATE="$WORK/pace"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 
 READTOK=ghp_READTOKEN0123456789
@@ -114,7 +114,7 @@ unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
 run() {
     : > "$STUB_CANCEL_LOG"
-    : > "$STUB_TIME_LOG"
+    [ -z "$STUB_TIME_LOG" ] || : > "$STUB_TIME_LOG"
     echo 1000 > "$CANCEL_RUNS_FAKE_CLOCK"
     if [ -n "${T_BAD_CLOCK:-}" ]; then echo abc > "$CANCEL_RUNS_FAKE_CLOCK"; fi
     printf '%s' "${T_PACE_SEED:-}" | tr ' ' '\n' | grep . > "$CANCEL_RUNS_PACE_STATE" || : > "$CANCEL_RUNS_PACE_STATE"
@@ -325,6 +325,7 @@ export STUB_RUNS="$WORK/runs.json"
 
 times_at() { awk -v t="$1" '$2 == t' "$STUB_TIME_LOG" | wc -l | tr -d ' '; }
 time_of() { awk -v id="$1" '$1 == id {print $2}' "$STUB_TIME_LOG"; }
+STUB_TIME_LOG="$WORK/times.log"
 export STUB_RUNS="$WORK/runs-many.json"
 out="$(live --keep-sha "$KEEP" --max-cancels 12)"; rc=$?
 check "pacing: 12 runs, the first 10 cancel in the first minute" "10" "$(times_at 1000)"
@@ -354,6 +355,7 @@ check "pacing: the second cancel sees 2 stamps" "2" "$(awk 'NR == 2 {print $3}' 
 out="$(CANCEL_RUNS_PACE_STATE="$WORK/no-such-dir/pace" live --keep-sha "$KEEP")"; rc=$?
 check "pacing: a state file that cannot be written refuses, exit 2" "2" "$rc"
 check "pacing: an unwritable state file cancels nothing" "" "$(cancelled)"
+STUB_TIME_LOG=""
 export STUB_RUNS="$WORK/runs.json"
 
 TTLOG="$WORK/tt.log"

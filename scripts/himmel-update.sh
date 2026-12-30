@@ -1728,6 +1728,38 @@ step() {
     "$@"
 }
 
+_runtime_locked() {
+    local entry body rc=0
+    entry=$(GIT_NO_REPLACE_OBJECTS=1 git ls-tree --full-tree "$1" -- scripts/himmel/runtime.pointer) || return 2
+    [ -n "$entry" ] || return 1
+    body=$(GIT_NO_REPLACE_OBJECTS=1 git show "$1:scripts/himmel/runtime.pointer") || return 2
+    grep -qx 'locked=1' <<<"$body" || rc=$?
+    [ "$rc" -le 1 ] || return 2
+    return "$rc"
+}
+
+_sync_locked_runtime() {
+    local commit="$1" autostash="$2" rc=0 primary n="${GIT_CONFIG_COUNT:-0}"
+    ! GIT_NO_REPLACE_OBJECTS=1 git merge-base --is-ancestor "$commit" HEAD 2>/dev/null || return 10
+    _runtime_locked "$commit" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 10 ;;
+        *) echo "update: cannot read the runtime pointer at $commit — HEAD was not moved." >&2; return 1 ;;
+    esac
+    primary=$(bash "$ROOT/scripts/himmel/station-record.sh" show | awk -F= '$1 == "primary" { print substr($0, 9); exit }') || primary=""
+    if [ -z "$primary" ] || ! [ "$primary" -ef "$ROOT" ]; then
+        echo "update: $commit pins a locked runtime and the station record does not name this checkout — HEAD was not moved. Run: bash \"$ROOT/scripts/himmel/station-record.sh\" set --primary \"$ROOT\" and then update again." >&2
+        return 1
+    fi
+    if [ -n "$autostash" ]; then
+        env "GIT_CONFIG_COUNT=$((n + 1))" "GIT_CONFIG_KEY_$n=merge.autostash" "GIT_CONFIG_VALUE_$n=true" \
+            bash "$ROOT/scripts/himmel/sync-primary.sh" --rev "$commit" || return 1
+    else
+        bash "$ROOT/scripts/himmel/sync-primary.sh" --rev "$commit" || return 1
+    fi
+}
+
 pull_floor_gate() {
     local floor_rc=0
     chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
@@ -1752,17 +1784,28 @@ update_pull() {
     fi
     before=$(git rev-parse HEAD 2>/dev/null || echo "")
     [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ] && autostash="--autostash"
-    local cur remote mref tip
+    local cur remote mref tip sync_rc=10 pull_rc=0
     cur=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
     remote=$(git config "branch.$cur.remote" 2>/dev/null || echo "")
     mref=$(git config "branch.$cur.merge" 2>/dev/null || echo "")
-    # shellcheck disable=SC2086  # $autostash is a fixed literal or empty; intentional split
     if [ -z "$remote" ] || [ -z "$mref" ] \
         || ! git fetch -q "$remote" "$mref" \
-        || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}') \
-        || ! git merge --ff-only $autostash "$tip"; then
+        || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}'); then
+        pull_rc=1
+    else
+        sync_rc=0
+        _sync_locked_runtime "$tip" "$autostash" || sync_rc=$?
+        case "$sync_rc" in
+            0) ;;
+            10) git merge --ff-only ${autostash:+"$autostash"} "$tip" || pull_rc=1 ;;
+            *) pull_rc=1 ;;
+        esac
+    fi
+    if [ "$pull_rc" -ne 0 ]; then
         STATUS_pull="failed"
-        if [ -n "$autostash" ]; then
+        if [ "$sync_rc" -eq 1 ]; then
+            DETAIL_pull="update with a locked runtime failed — see the output above, then re-run"
+        elif [ -n "$autostash" ]; then
             DETAIL_pull="pull failed with autostash active — any local changes are preserved in 'git stash list'; see the git output above, resolve manually, then re-run"
         else
             DETAIL_pull="pull was not a fast-forward (branch '$branch' diverged from upstream, or local edits block it) — resolve manually, then re-run"
@@ -2984,11 +3027,58 @@ sync_graph() {
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
+    local packed="" why listed
+    listed=$(git -C "$ROOT" ls-tree --name-only "$fetched" graph.json.gz 2>/dev/null) \
+        || { _graph_ast_only "the graph-data tree could not be read"; return 0; }
+    if [ -n "$listed" ]; then
+        packed=1
+        for f in graph.json.gz graph.json.sha256; do
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        done
+        python3 -c 'import hashlib,sys,zlib
+packed, sums, out, cap = sys.argv[1:5]
+def stop(text):
+    print(text)
+    sys.exit(1)
+want = dict(reversed(l.split()) for l in open(sums, encoding="ascii", errors="replace") if len(l.split()) == 2)
+body = open(packed, "rb").read()
+if want.get("graph.json.gz") != hashlib.sha256(body).hexdigest():
+    stop("graph.json.gz does not match its checksum")
+unz = zlib.decompressobj(31)
+got = hashlib.sha256()
+size = 0
+with open(out, "wb") as fh:
+    while not unz.eof:
+        try:
+            part = unz.decompress(body, 1 << 20)
+        except zlib.error:
+            stop("graph.json.gz is damaged")
+        body = unz.unconsumed_tail
+        size += len(part)
+        if size > int(cap):
+            stop("graph.json.gz unpacks to more than %s bytes" % cap)
+        got.update(part)
+        fh.write(part)
+        if not part and not body:
+            break
+if not unz.eof or unz.unused_data:
+    stop("graph.json.gz is damaged")
+if want.get("graph.json") != got.hexdigest():
+    stop("the unpacked graph.json does not match its checksum")' "$stage/graph.json.gz" "$stage/graph.json.sha256" "$stage/graph.json" "${HIMMEL_UPDATE_GRAPH_MAX_BYTES:-536870912}" > "$stage/.unpack" 2>/dev/null \
+            || { why=$(head -n 1 "$stage/.unpack" 2>/dev/null); _graph_ast_only "${why:-could not unpack graph.json.gz}"; return 0; }
+    fi
     for f in graph.json GRAPH_REPORT.md manifest.json; do
-        git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
-            || { _graph_ast_only "graph-data has no $f"; return 0; }
-        if grep -Eq -- "$host_re" "$stage/$f"; then
+        if [ "$f" != graph.json ] || [ -z "$packed" ]; then
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        fi
+        local hp_rc=0
+        grep -Eq -- "$host_re" "$stage/$f" || hp_rc=$?
+        if [ "$hp_rc" = 0 ]; then
             _graph_ast_only "the fetched $f holds a host path (rule host-path)"; return 0
+        elif [ "$hp_rc" != 1 ]; then
+            _graph_ast_only "the fetched $f could not be searched for host paths (grep exit $hp_rc)"; return 0
         fi
     done
     gbac=$(bash "$ROOT/scripts/graphify/check-graph-freshness.sh" --out "$stage" --print-built-at 2>/dev/null) || gbac=""
@@ -4067,7 +4157,23 @@ _channel_follow() {
             return 1
         fi
         before="$describe"
-        if ! git switch --detach "$tag_commit" >/dev/null 2>&1; then
+        local was sync_rc=0
+        was=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || was=""
+        if ! git switch --detach >/dev/null 2>&1; then
+            [ -z "$was" ] || git switch -q "$was"
+            STATUS_pull="failed"
+            DETAIL_pull="git switch --detach failed — resolve manually, then re-run"
+            return 1
+        fi
+        _sync_locked_runtime "$tag_commit" "" || sync_rc=$?
+        if [ "$sync_rc" -ne 0 ] && [ "$sync_rc" -ne 10 ]; then
+            [ -z "$was" ] || git switch -q "$was"
+            STATUS_pull="failed"
+            DETAIL_pull="update to $tag with a locked runtime failed — see the output above, then re-run"
+            return 1
+        fi
+        if [ "$sync_rc" -eq 10 ] && ! git switch --detach "$tag_commit" >/dev/null 2>&1; then
+            [ -z "$was" ] || git switch -q "$was"
             STATUS_pull="failed"
             DETAIL_pull="git switch --detach $tag failed — resolve manually, then re-run"
             return 1

@@ -5,7 +5,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
@@ -16,16 +16,17 @@ let h: Harness;
 let problems: string[] = [];
 let scratchDir = "";
 let seeded: Record<string, string> = {};
+let dbRoot = "";
 test.afterEach(async () => { await h?.stop(); });
 
-type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
+type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string; body?: string };
 const DB: Spec[] = [
   { key: "PROJ-1", step: "agent/building" }, { key: "PROJ-2", step: "review/open", prs: [[12]] }, { key: "PROJ-3", step: "review/open", prs: [[13, true]] },
   { key: "PROJ-4", step: "todo/waits", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
   { key: "PROJ-6", step: "todo/waits", note: "Waiting for another change to merge" }, { key: "PROJ-7", step: "todo/ready" },
 ];
 const JIRA: Spec[] = [
-  { ...DB[0], title: "Draw the month", status: "In Progress", category: "In Progress" }, { ...DB[1], title: "Open the calendar on today", status: "In Review", category: "In Progress" },
+  { ...DB[0], title: "Draw the month", status: "In Progress", category: "In Progress" }, { ...DB[1], title: "Open the calendar on today", status: "In Review", category: "In Progress", body: "proof_target: microvm\n\nneeds_model_call: no" },
   { ...DB[2], title: "Move an event", status: "In Review", category: "In Progress" }, { ...DB[3], title: "Pick the colours", status: "To Do" },
   { ...DB[4], title: "Read an event file", status: "Done", category: "Done" }, { ...DB[5], title: "Send the weekly report", status: "To Do" }, { ...DB[6], title: "Keep reports for a year", status: "To Do" },
   { key: "PROJ-8", title: "Print the month", status: "In Review", category: "In Progress", blockedBy: ["PROJ-1"], step: "review/open", prs: [[15]] },
@@ -38,7 +39,7 @@ function writeIssue(dir: string, s: Spec) {
   const day = "2026-01-05T09:00:00.000+0000";
   writeFileSync(join(dir, "mirror", `${s.key}.md`), ["---", `key: "${s.key}"`, `type: "Task"`, `status: "${s.status}"`, `statusCategory: "${s.category ?? "To Do"}"`, `priority: "Medium"`, "labels: []",
     `fixVersions: ["${s.version ?? "v1.9.1"}"]`, "parent: null", `sector: "Calendar"`, `created: "${day}"`, `updated: "${day}"`, `resolution: ${s.status === "Done" ? '"Done"' : "null"}`, "links:", "  blocks: []",
-    `  blocked_by: ${JSON.stringify(s.blockedBy ?? [])}`, "  relates: []", "---", "", `# ${s.key}: ${s.title}`, "", "## Description", "", "x", ""].join("\n"));
+    `  blocked_by: ${JSON.stringify(s.blockedBy ?? [])}`, "  relates: []", "---", "", `# ${s.key}: ${s.title}`, "", "## Description", "", s.body ?? "x", ""].join("\n"));
 }
 function seedJira(dir: string): Record<string, string> {
   mkdirSync(join(dir, "mirror"), { recursive: true });
@@ -109,8 +110,9 @@ async function open(page: Page, mode: Mode) {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => {
     scratchDir = dir;
-    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" })).env;
+    const { env, root } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" }));
     seeded = env;
+    dbRoot = root;
     if (mode !== "jira" && mode !== "dropped") return env;
     const jira = seedJira(dir);
     if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
@@ -505,6 +507,14 @@ test("a ticket opens from a cell, links to Jira and its pull request, and Back r
   expect(problems).toEqual([]);
 });
 
+test("a ticket page says where its proof runs", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('[data-row="0"] button[data-stage="review"]').click();
+  await listed(page, "PROJ-2").getByRole("button", { name: "Open the calendar on today" }).click();
+  await expect(page.locator(".w21-sub")).toContainText("Proof runs in: microvm · no model call");
+  expect(problems).toEqual([]);
+});
+
 test("a refresh does not move the page", async ({ page }) => {
   test.setTimeout(60_000);
   let releaseFeed = () => {};
@@ -656,6 +666,73 @@ test("lines placed with the shift command stand in front, behind and parked", as
   await expect(box.locator("li b")).toHaveText(["Check the page", "Read the log", "Count the lines", "Keep old reports"]);
   await expect(box).toContainText("Waits for the reader.");
   await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
+  expect(problems).toEqual([]);
+});
+
+test("the next chief sees the same ranked work after two feeds and a return to the file", async ({ page }) => {
+  await open(page, "populated");
+  const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
+    { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const feed = () => run("import-work.mjs", scratchDir);
+  const lines = (...args: string[]) => JSON.parse(run("lines.mjs", ...args));
+  const file = join(scratchDir, "order.md");
+  const original = "### In front\n| What | Owner |\n|---|---|\n| Read the log | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Print the month | PROJ-3, private/PROJ-9.md |\n| Read the notes | |\n";
+  writeFileSync(join(scratchDir, "work-import.json"), JSON.stringify({ order: "order.md", needs: "needs.md" }));
+  writeFileSync(file, original);
+  const before = statSync(file).mtimeMs;
+  const needs = (n: number) => writeFileSync(join(scratchDir, "needs.md"), "# Now\n1. Read report " + n + "\n");
+  needs(0);
+  feed();
+  const [, moved] = lines("cutover", scratchDir, "--by", "chief-one", "--owner", "desk");
+  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "printer", "--why", "ready for print");
+  const order = lines("show");
+  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "printer", why: "ready for print" });
+  const box = page.locator(".w21-order");
+  const check = async (first: string) => {
+    await page.reload();
+    await expect(box.locator("li b")).toHaveText([first, "Read the log", "Read the notes"]);
+    await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
+    await expect(box).not.toContainText("private/PROJ-9.md");
+    return box.innerText();
+  };
+  const initial = await check("Print the month");
+  for (const n of [1, 2]) {
+    needs(n);
+    expect(feed()).toMatch(/, [1-9]\d* written/);
+    expect(await check("Print the month")).toBe(initial);
+  }
+  expect(lines("show")).toEqual(order);
+  if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-ranked.png") });
+  expect(readFileSync(file, "utf8")).toBe(original);
+  expect(statSync(file).mtimeMs).toBe(before);
+  expect(lines("rollback", scratchDir, "--by", "chief-two")).toEqual(order);
+  expect(await check("Print the month")).toBe(initial);
+  const exported = readFileSync(file, "utf8");
+  writeFileSync(file, exported.replace("| 1 | Print the month", "| 9 | Print the month"));
+  await page.reload();
+  await expect(box).toContainText("The record of this order could not be read.");
+  await expect(stage(page, "todo")).toHaveText("3");
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-unread.png") });
+  writeFileSync(file, exported.replace("Print the month", "Print the week"));
+  await check("Print the week");
+  const pointer = join(dbRoot, "chief-order.json");
+  renameSync(pointer, pointer + ".saved");
+  await page.reload();
+  await expect(box).toContainText("The record of this order could not be read.");
+  await expect(stage(page, "todo")).toHaveText("3");
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  renameSync(pointer + ".saved", pointer);
+  await check("Print the week");
+  writeFileSync(file, "### In front\n| What | Owner |\n|---|---|\n| New A | desk |\n### Behind\n| What | Owner |\n|---|---|\n| New B | desk |\n");
+  const response = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === "/api/status" && !url.searchParams.has("part") && r.status() === 200;
+  });
+  await page.reload();
+  const { work } = await (await response).json();
+  expect(work.faster.map((r: { id: string }) => r.id)).toEqual(["file-front-1", "file-behind-1"]);
+  await expect(box.locator("li b")).toHaveText(["New A", "New B"]);
   expect(problems).toEqual([]);
 });
 

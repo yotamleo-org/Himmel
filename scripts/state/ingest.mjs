@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { parseRepo } from './reducers.mjs';
+import { leakCheck } from './ledger.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -110,14 +112,6 @@ function rotateErr(rootDir) {
 export function docScope(docArg) {
   if (typeof docArg !== 'string' || !docArg) return null;
   return `queue:${path.resolve(docArg)}`;
-}
-
-function parseRepo(s) {
-  if (typeof s !== 'string') return null;
-  const t = s.trim();
-  const m = t.match(/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/)
-    ?? t.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
-  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
 
 export function repoId(repoDir, env = process.env) {
@@ -296,6 +290,7 @@ function parseLine(buf, offset, slg) {
   let row;
   try { row = JSON.parse(text); } catch { return { diff: { subject, detail: 'unparsed' } }; }
   if (!row || typeof row !== 'object' || Array.isArray(row)) return { diff: { subject, detail: 'unparsed' } };
+  if (row.event === 'merge') return { merge: row };
   if (row.result !== 'moved' || (row.event !== 'hold' && row.event !== 'hold-release')) return { skip: true };
   const isHold = row.event === 'hold';
   const key = typeof row.key === 'string' && KEY_RE.test(row.key) ? row.key.toUpperCase() : null;
@@ -330,13 +325,96 @@ function parseLine(buf, offset, slg) {
 
 const EV = { actor: 'himmel-state', actor_role: 'ingest', trust: 'claim' };
 
-function holdEvents(rows, slg, rebase) {
+export const SLICE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+
+function screenedMerges(root, events, diffs) {
+  try {
+    leakCheck(root, events.map((e) => JSON.stringify(e)).join('\n'));
+    return events;
+  } catch (e) {
+    if (!diffs || e.code !== 'secret-found') throw e;
+    if (events.length === 1) {
+      diffs.push({ subject: events[0].source_key, detail: 'merge-secret' });
+      return [];
+    }
+    const mid = Math.floor(events.length / 2);
+    return screenedMerges(root, events.slice(0, mid), diffs).concat(screenedMerges(root, events.slice(mid), diffs));
+  }
+}
+
+function mergeEvents(rows, slg, diffs) {
+  const history = slg === null;
+  const repositories = new Map(), selected = new Map();
+  let primary;
+  for (const { merge: m, offset, line, prior } of rows) {
+    if (!m || typeof m.key !== 'string' || !KEY_RE.test(m.key) || m.key.length > 1024 ||
+        !(num(m.pr) > 0) || typeof m.head !== 'string' || !/^[0-9a-f]{7,64}$/i.test(m.head)) continue;
+    const ticket = m.key.toUpperCase(), number = num(m.pr), head = m.head.toLowerCase();
+    const id = [ticket, number, head].join(':');
+    const intent = m.stage === 'pre-merge';
+    const pending = intent || m.stage === 'pre-jira';
+    if (pending ? m.result !== 'pending' : !['moved', 'miss', 'deferred', 'noop', 'skip'].includes(m.result)) continue;
+    if (!intent && !['yes', 'no'].includes(m.contract)) continue;
+    const explicit = parseRepo(m.repo);
+    if (m.repo !== undefined && (!explicit || explicit.length > 1024)) {
+      if (history) throw new StateDbError('bad-body', 'invalid repository for ' + ticket + ' PR #' + number);
+      if (!prior) diffs.push({ subject: 'se:' + slg + ':' + offset, detail: 'merge-invalid-repo' });
+      continue;
+    }
+    if (explicit) repositories.set(id, repositories.has(id) && repositories.get(id) !== explicit ? false : explicit);
+    if (prior || (intent && (!history || !['yes', 'no'].includes(m.contract)))) continue;
+    const known = explicit ?? repositories.get(id);
+    const repo = known ?? (primary ??= repoId(dbHooks.checkout()));
+    if (!parseRepo(repo) || repo.length > 1024) {
+      if (history) throw new StateDbError('bad-body', 'cannot resolve the repository of ' + ticket + ' PR #' + number);
+      diffs.push({ subject: 'se:' + slg + ':' + offset, detail: known === false ? 'merge-ambiguous' : 'merge-invalid-repo' });
+      continue;
+    }
+    const key = repo + ':' + id;
+    if (selected.has(key) && (intent || !selected.get(key).intent)) continue;
+    const body = { ticket, number, repo, sha: head, contract: m.contract };
+    if (!known) body.repo_inferred = true;
+    if (typeof m.slice === 'string' && SLICE_RE.test(m.slice)) body.slice = m.slice;
+    if (m.contract === 'no') {
+      const text = typeof m.remaining_text === 'string' ? m.remaining_text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim() : '';
+      const kind = typeof m.remainder === 'string' && /^[a-z_-]{1,32}$/i.test(m.remainder) ? m.remainder : 'remaining';
+      const chars = [...text];
+      if (!chars.length) body.remaining = kind + ': text not recorded on the merge row; read PR #' + number;
+      else body.remaining = chars.length < 10 ? text + ' (see PR #' + number + ')' : chars.slice(0, 500).join('');
+    }
+    const source_key = history ? 'bf:' + sha(line) : 'se:' + slg + ':' + offset;
+    const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'status-log', source_key, body };
+    if (typeof m.ts === 'string' && ISO_RE.test(m.ts) && Number.isFinite(Date.parse(m.ts))) event.ts = m.ts;
+    selected.set(key, { intent, event });
+  }
+  const events = Array.from(selected.values(), (v) => v.event);
+  return events.length ? screenedMerges(resolveRoot(), events, diffs) : [];
+}
+
+export function mergeHistory(file) {
+  const filter = path.join(HERE, '..', 'lib', 'merge-rows-effective.py');
+  const r = spawnSync('python3', ['-I', filter, file], { encoding: 'utf8', maxBuffer: 512 * KB * KB });
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.status !== 0) throw new StateDbError('bad-call', 'cannot read merge history');
+  const rows = [];
+  for (const line of r.stdout.split('\n')) {
+    let merge;
+    try { merge = JSON.parse(line); } catch { continue; }
+    if (merge?.event === 'merge') rows.push({ merge, line });
+  }
+  return { events: mergeEvents(rows, null), incomplete: !!r.stderr };
+}
+
+function statusEvents(rows, slg, rebase, schema) {
   const events = [], diffs = [];
   for (const r of rows) {
     if (r.diff) { diffs.push(r.diff); continue; }
     const rb = rebase ? { rebase: true } : {};
     if (r.hold) events.push({ ...EV, actor: r.hold.actor, kind: 'ticket.held', subject: r.hold.key, ts: r.hold.ts, source: 'status-log', source_key: `se:${slg}:${r.offset}`, body: { ...r.hold.body, ...rb } });
     else if (r.release) events.push({ ...EV, actor: r.release.actor, kind: 'ticket.hold-released', subject: r.release.key, ts: r.release.ts, source: 'status-log', source_key: `se:${slg}:${r.offset}`, body: { ticket: r.release.key, line_sha: r.release.line_sha, ...rb } });
+  }
+  if (schema >= 3) {
+    for (const event of mergeEvents(rows, slg, diffs)) events.push(event);
   }
   return { events, diffs };
 }
@@ -377,7 +455,7 @@ export function rebaseStatusLog(db, reason) {
       if (count.get(s) > 1) ambiguous++;
       if ((pool.get(s) ?? 0) > 0) { pool.set(s, pool.get(s) - 1); matched++; } else fresh.push(r);
     }
-    const { events, diffs } = holdEvents(fresh, slg, true);
+    const { events, diffs } = statusEvents(fresh, slg, true, Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value));
     tx.append({ ...EV, actor_role: 'system', trust: 'system', kind: 'ingest.rebase', subject: 'status-log', source: 'state', body: { source: 'status-log', reason, status_log_generation: slg, matched, ambiguous, history: 'unverified' } });
     tx.append({ ...EV, actor_role: 'system', trust: 'system', kind: 'ingest.cursor-generation', subject: 'status-log', source: 'state', source_key: `cg:${slg}`, body: { status_log_generation: slg } });
     for (const e of events) tx.append(e);
@@ -846,7 +924,7 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
         base = cur.offset;
       } else fromZero = true;
       let carry = Buffer.alloc(0);
-      const rows = [];
+      let rows = [];
       let partial = false, pos = base;
       for (;;) {
         const n = fs.readSync(fd, buf, 0, CHUNK, pos);
@@ -864,7 +942,15 @@ export function run({ db, root, budgetMs = 120000, shareMs = 10000, assess = {} 
         if (share()) { partial = pos < st.size; break; }
       }
       seam('after-read');
-      const { events, diffs } = holdEvents(rows, slg, false);
+      const schema = Number(dbRows("SELECT value FROM meta WHERE key='schema_version'")[0].value);
+      if (schema >= 3 && cur?.offset && rows.some(({ merge: m }) => m && m.repo === undefined && m.stage !== 'pre-merge' && m.contract)) {
+        const prefix = readFd(fd, cur.offset);
+        if (sha(prefix) !== cur.prefix_sha) return disc('prefix-changed');
+        const earlier = splitLines(prefix, 0, slg).filter((r) => r.merge?.repo).map((r) => ({ ...r, prior: true }));
+        rows = earlier.concat(rows);
+        if (share()) partial = true;
+      }
+      const { events, diffs } = statusEvents(rows, slg, false, schema);
       const next = { dev_ino: `${st.dev}:${st.ino}`, offset: base, prefix_sha: hash.copy().digest('hex') };
       const first = !cur;
       const w = t.w;

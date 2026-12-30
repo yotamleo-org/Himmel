@@ -6,11 +6,14 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
-    printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
-    exit 1
-fi
+start_fixture() {
+    if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
+        printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
+        exit 1
+    fi
+}
 
+quota_and_orphan_rows() {
 gql_hm="$(date -d @1790000000 +%H:%M 2>/dev/null || date -r 1790000000 +%H:%M)"
 qd() { rm -rf "$W/q-$1"; mkdir -p "$W/q-$1"; printf '%s' "$W/q-$1"; }
 mkdir -p "$W/noenv"
@@ -75,12 +78,11 @@ seed_rest "$W/q-rest-ok" 4200 4000
 rest_ok="$(HIMMEL_QUOTA_DIR="$W/q-rest-ok" GH_READ_ENV_ROOT="$W/readroot" bash "$SUT")"
 case "$rest_ok" in *LOW*) fail "healthy budgets must not be flagged LOW (out='$rest_ok')" ;; *) pass 'healthy budgets carry no LOW flag' ;; esac
 
-cat > "$W/ps-orphan.txt" <<'FIX'
+cat > "$W/ps-orphan.txt" <<FIX
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n @@KP@@-111-legN61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ${KP}-111-legN61 work
   201   101    02:10:05 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && eval 'until false; do sleep 10; done'
 FIX
-kpsub "$W/ps-orphan.txt"
 orph_out="$(PS_FIXTURE="$W/ps-orphan.txt" bash "$SUT")"; orph_rc=$?
 orph_out="$(printf '%s\n' "$orph_out" | sed 's/ reads=[^ ]*//')"
 if [ "$orph_rc" -eq 0 ]; then
@@ -91,7 +93,9 @@ fi
 contains '--verbose labels the orphan inventory' "$(PS_FIXTURE="$W/ps-orphan.txt" bash "$SUT" --verbose)" 'orphans: '"$KP"'-111-legN61:1/130m'
 : > "$W/ps-empty.txt"
 contains 'an unreadable process table reads orphans=? and never fails the tick' "$(PS_FIXTURE="$W/ps-empty.txt" bash "$SUT")" ' orphans=?'
+}
 
+live_state_rows() {
 l191=''"$KP"'-3269-N191-scorecard-discovery-2026-09-20-RESUME'
 l192=''"$KP"'-3273-stop-queue-race-leg192-2026-09-20-RESUME'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l191.md"
@@ -127,8 +131,9 @@ contains 'a hyphenated label span parses, trailing backticked prose and all' "$(
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
-contains 'a genuinely stale Live state still reports DRIFT' "$(t3277 "$l191 $l192")" 'livestate=DRIFT:N192 '
-contains 'a Live-state worker the arm omits reads workerset=unarmed, not DRIFT' "$(t3277 "$l191 $l192")" 'workerset=STALE:unarmed=N199'
+stale3277="$(t3277 "$l191 $l192")"
+contains 'a genuinely stale Live state still reports DRIFT' "$stale3277" 'livestate=DRIFT:N192 '
+contains 'a Live-state worker the arm omits reads workerset=unarmed, not DRIFT' "$stale3277" 'workerset=STALE:unarmed=N199'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `'"$KP"'-9-odd-name-2026-09-20-RESUME:n:t:1`, `'"$KP"'-8-gone-2026-09-20-RESUME:n:t:2`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -162,8 +167,9 @@ esac
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
-contains 'a stale Live state with prose on the line is DRIFT naming only real workers' "$(t3277 "$l191 $l192")" 'livestate=DRIFT:N192 '
-contains 'the unarmed worker is named, with no phantom worker beside it' "$(t3277 "$l191 $l192")" 'workerset=STALE:unarmed=N199'
+stale3280="$(t3277 "$l191 $l192")"
+contains 'a stale Live state with prose on the line is DRIFT naming only real workers' "$stale3280" 'livestate=DRIFT:N192 '
+contains 'the unarmed worker is named, with no phantom worker beside it' "$stale3280" 'workerset=STALE:unarmed=N199'
 
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
@@ -308,7 +314,9 @@ mkcmdline 122 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-3269-wo
 mk_pgrep_x "$W/bin-3277-odd" 122
 contains 'a live session under an underivable name reads procs=unknown' "$(PATH="$W/bin-3277-odd:$PATH" bash "$SUT" --workers "$l191")" 'procs=unknown'
 not_contains 'a wrapped (FREE) worker with no session omits the zero procs count' "$(PATH="$W/bin-3277-none:$PATH" bash "$SUT" --workers "$KP-7-N77-wrapped-2026-09-20-RESUME" 2>/dev/null)" 'procs='
+}
 
+template_and_owner_rows() {
 tpl3287="$HERE/../../../docs/handover/chief-template.md"
 awk '/^## Live state$/ { keep = 1 } /^## Compact instructions$/ { keep = 0 } keep' "$tpl3287" > "$W/handover/chief.md"
 contains 'the template Live state section was extracted' "$(cat "$W/handover/chief.md")" 'workers: '
@@ -394,8 +402,9 @@ contains 'no --workers: procs=unknown still surfaces the live workers' "$n3293" 
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N301:J-N301-0a1b2c:tok-301:130`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
-contains 'an arm that agrees with Live state reads workerset=ok' "$(t3293 "$W/handover/$a3293.md")" 'workerset=ok'
-contains 'an agreeing arm still surfaces the live workers outside it' "$(t3293 "$W/handover/$a3293.md")" 'procs=1,unwatched=N302+N303 '
+agree3293="$(t3293 "$W/handover/$a3293.md")"
+contains 'an arm that agrees with Live state reads workerset=ok' "$agree3293" 'workerset=ok'
+contains 'an agreeing arm still surfaces the live workers outside it' "$agree3293" 'procs=1,unwatched=N302+N303 '
 printf '%s\n' '# chief' '' 'no Live state section in this doc at all' > "$W/handover/chief.md"
 contains 'a chief doc with no Live state section reads workerset=unknown' "$(t3293 "$W/handover/$a3293.md")" 'workerset=unknown'
 
@@ -446,7 +455,9 @@ contains '(11717) a real unregistered worker under this root still raises unwatc
 rm -f "$W/proc/131/environ" "$W/proc/132/environ"
 o11717="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$W/handover/$a3293.md")"
 contains '(11717) a worker with no readable HANDOVER_DIR stays unwatched (fail open)' "$o11717" 'procs=1,unwatched=N302+N303 '
+}
 
+tail_and_postmortem_rows() {
 d3305="$W/handover/$KP-3305-N305-resolved-2026-09-20-RESUME.md"
 tail3305() {
     printf '%s\n' '# worker' '- 19:40 LIVE — working' "$@" > "$d3305"
@@ -526,6 +537,19 @@ if grep -Fq 'red-main' <<< "$out"; then fail 'a failing probe printed a postmort
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes"\nexit 124\n' > "$W/redmain-late"
 out="$(TICK_REDMAIN_PROBE="$W/redmain-late" bash "$SUT")"
 contains 'a probe killed after it printed keeps its lines' "$out" 'ACTION red-main-postmortem red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
+}
+
+( start_fixture; quota_and_orphan_rows; template_and_owner_rows; exit "$fails" ) &
+owners=$!
+( start_fixture; live_state_rows; exit "$fails" ) &
+live=$!
+( start_fixture; tail_and_postmortem_rows; exit "$fails" ) &
+tails=$!
+
+fails=0
+for pid in "$owners" "$live" "$tails"; do
+    wait "$pid" || fails=$((fails + $?))
+done
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-workers.sh'
