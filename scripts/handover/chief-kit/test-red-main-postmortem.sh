@@ -84,6 +84,11 @@ out="$(run_sut)"
 contains 'a suite list without a final newline is still reported' "$out" 'red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
 
 rm -f "$W/seen"
+printf '\n' > "$W/red-900"
+out="$(run_sut)"
+contains 'a suite list of blank lines is reported as empty' "$out" 'red-main run 900 unknown: no failing-suite list'
+
+rm -f "$W/seen"
 printf 'scripts/test-c.sh\n' > "$W/red-900"
 out="$(run_sut)"
 contains 'no: the first PR of the range is named' "$out" 'red-main run 900 #101 scripts/test-c.sh suite in its impacted list: no'
