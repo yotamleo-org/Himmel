@@ -9,7 +9,7 @@ import { approveGroup, listGroups, rejectGroup, runOnce, showGroup, SHOW_FIRST_L
 import { openRecord, withLandLock } from "../src/land/record.js";
 import { createOutbox, requestFileName, type WriteRequest, type WriteState } from "../src/outbox.js";
 import { keyRecord, makeClock, makeWorld, withScanConfig, WRITE_REFUSED, writeKeysRaw, type Clock } from "./helpers.js";
-import { KEY, makeVault, request, scanOf, stamped, type Vault } from "./land-helpers.js";
+import { fullDiskPath, KEY, makeVault, request, scanOf, stamped, type Vault } from "./land-helpers.js";
 
 const MINUTE = 60_000;
 const body = (from: number, to: number): string => Array.from({ length: to - from }, (_, i) => `line ${String(from + i).padStart(4, "0")} ${"x".repeat(90)}`).join("\n");
@@ -230,6 +230,44 @@ describe("landing", () => {
     await r.run();
     assert.equal(await r.state(q), "conflict", (await r.reason(q)) ?? "");
     assert.equal(await r.v.read("Notes/n.md"), "mine\n");
+  });
+
+  it("alerts at once, and once, when a full disk stops a landing half way", async (t) => {
+    const r = await rig(t);
+    const edit = await change(r, FULL, small(FULL, "bot"));
+    const large = await create(r, "large.md", note(body(0, 2000)));
+    const path = process.env["PATH"] as string;
+    process.env["PATH"] = await fullDiskPath(r.v);
+    try {
+      assert.deepEqual((await r.run()).landed, []);
+      assert.equal(await r.v.read("a.md"), small(FULL, "bot"));
+      assert.equal(r.commits(), 0);
+      assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
+      assert.match(r.alerts[0] as string, /stopped half way/);
+      await r.run();
+      assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
+    } finally {
+      process.env["PATH"] = path;
+    }
+    for (const q of [edit, large]) assert.equal(await r.state(q), "waiting");
+    await rm(join(r.v.root, ".git", "index.lock"), { force: true });
+    await rm(join(r.v.root, "large.md"), { force: true });
+    r.v.git("checkout", "-q", "HEAD", "--", "a.md");
+    assert.deepEqual((await r.run()).landed, [edit.id, large.id]);
+  });
+
+  it("fails the run when a landing stopped half way and the alert is not sent", async (t) => {
+    const r = await rig(t);
+    await change(r, FULL, small(FULL, "bot"));
+    await create(r, "large.md", note(body(0, 2000)));
+    r.deps.alert = async () => assert.fail("no alert program");
+    const path = process.env["PATH"] as string;
+    process.env["PATH"] = await fullDiskPath(r.v);
+    try {
+      await assert.rejects(r.run(), /stopped half way and the alert failed/);
+    } finally {
+      process.env["PATH"] = path;
+    }
   });
 
   it("lets a create wait on an uncommitted file while a clean path lands", async (t) => {

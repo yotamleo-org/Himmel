@@ -61,6 +61,12 @@ describe("write paths", () => {
     assert.equal(await findCaseVariant(root, ["30-Resources", "new", "x.md"]), null);
   });
 
+  it("takes a long s as an s", async (t) => {
+    const root = await scratch(t);
+    await put(root, "notes/news.md", "x\n");
+    assert.equal(await findCaseVariant(root, ["notes", "new\u017f.md"]), "notes/news.md");
+  });
+
   it("takes the two spellings of an accented name as one, folders too", async (t) => {
     const root = await scratch(t);
     const decomposed = "Cafe\u0301";

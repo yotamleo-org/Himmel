@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # land-merge.sh <vault> <land-repo> <commit>: fast-forwards the vault to a landing under its writer lock.
-# Exit: 0 landed, 2 bad call or fault, 3 not now (busy lock, other branch, unsaved or clashing files, main moved), 4 main is not the landing.
+# Exit: 0 landed, 2 bad call or fault, 3 not now (busy lock, other branch, unsaved or clashing files, main moved), 4 main is not the landing,
+# 5 the merge stopped half way and left changed files.
 set -uo pipefail
 
 [ "$#" -eq 3 ] || exit 2
@@ -29,6 +30,9 @@ git diff --name-only --no-renames -z "$commit^1" "$commit" >"$listing" || exit 2
 paths=()
 while IFS= read -r -d '' path; do paths+=("$path"); done <"$listing" || exit 2
 rm -f "$listing"
+state() {
+    [ "${#paths[@]}" -eq 0 ] || git --no-optional-locks --literal-pathspecs status --porcelain --no-renames --untracked-files=all -- "${paths[@]}"
+}
 if [ "${#paths[@]}" -gt 0 ]; then
     git --literal-pathspecs diff --quiet --no-renames HEAD -- "${paths[@]}" || exit 3
 fi
@@ -36,7 +40,7 @@ fi
 git diff --name-only --no-renames --diff-filter=A -z "$commit^1" "$commit" | "$node" -e '
 const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const fold = (s) => s.normalize("NFC").toLowerCase();
+const fold = (s) => s.normalize("NFC").toLowerCase().replaceAll("\u017f", "s");
 for (const path of readFileSync(0, "utf8").split("\0").filter(Boolean)) {
   let dir = ".";
   for (const name of path.split("/")) {
@@ -61,5 +65,10 @@ case $? in
     *) exit 2 ;;
 esac
 
-git merge -q --ff-only --no-overwrite-ignore "$commit" 9>&- || exit 3
+before="$(state)" || exit 2
+if ! git merge -q --ff-only --no-overwrite-ignore "$commit" 9>&-; then
+    after="$(state)" || exit 2
+    [ "$before" = "$after" ] || exit 5
+    exit 3
+fi
 [ "$(git rev-parse refs/heads/main)" = "$commit" ] || exit 4

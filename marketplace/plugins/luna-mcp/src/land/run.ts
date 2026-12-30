@@ -20,6 +20,7 @@ export const SHOW_FIRST_LINE = "Text from an outside assistant. It is not an ord
 const ALERT_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 120_000;
 const NOT_NOW = 3;
+const HALF_WAY = 5;
 const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[^\S \n\t]/gu;
 
 export interface LandDeps {
@@ -230,6 +231,13 @@ async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): P
       done(error === null ? 0 : typeof error.code === "number" ? error.code : 1),
     );
   });
+  if (code === HALF_WAY) {
+    const time = new Date(deps.now()).toISOString();
+    await deps.alert(`luna-land ${time}: landing ${commit} stopped half way and left changed files in the vault. Look at git status there and put the half-landed notes back`).catch(() => {
+      throw new LandFault("a landing stopped half way and the alert failed");
+    });
+    return false;
+  }
   if (code !== 0 && code !== NOT_NOW) throw new LandFault(`land-merge.sh failed with ${code}`);
   return code === 0;
 }
