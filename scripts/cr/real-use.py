@@ -7,8 +7,8 @@ is noted and never changes the verdict. At 1000000 bytes the ledger is renamed t
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
-The packet is ~/himmel_tmp/review-packets/<branch>.md, the branch name with - for /, so the worktree stays clean and
-git can remove it. review-packet.md in the root of the branch's worktree still counts while that file is
+The packet is ~/himmel_tmp/review-packets/<branch>.md, the branch name with - for /, outside the worktree, because
+the clean-up keeps a merged worktree that holds a handwritten file. review-packet.md in the root of the branch's worktree still counts while that file is
 missing. --packet names another one.
 Exit: 0 go on; 1 refused; 2 usage.
 """

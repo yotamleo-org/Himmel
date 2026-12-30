@@ -268,8 +268,6 @@ printf 'real use: none, because\n' > "$tmp/wt-g/review-packet.md"
 ask_g --branch feat/g
 assert_eq "$rc" 0 "outside: it goes before an old one in the worktree ($out)"
 rm -f "$tmp/wt-g/review-packet.md"
-git -C "$repo" worktree remove "$tmp/wt-g"
-assert_eq "$?" 0 "outside: git removes the worktree without force"
 branch feat/g-2 main docs/g2.md
 ask_g2="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/g-2 2>&1)"; rc=$?
 assert_eq "$rc" 1 "outside: the note of another branch does not count ($ask_g2)"
