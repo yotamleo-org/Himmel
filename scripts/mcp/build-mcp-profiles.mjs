@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { acquireDirLock, releaseDirLock } from "../lib/dir-lock.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const manifestDir = path.join(repoRoot, ".claude", "mcp-profiles");
@@ -124,6 +125,18 @@ const readServers = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "ut
 const globalServers = { ...readServers(onDemandJson), ...readServers(claudeJson) };
 const isNameMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
   && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => typeof n === "string" && SECRET_VAR.test(n) && !/[\\/]/.test(n)));
+const lock = path.join(secretsRoot, ".generator.lock");
+fs.mkdirSync(secretsRoot, { recursive: true, mode: 0o700 });
+try {
+  acquireDirLock(lock, { waitMs: 5000, crashAfterS: 2 });
+} catch (e) {
+  if (e.code !== "DIRLOCK") throw e;
+  die(`another generator is still running; nothing was changed (lock: ${lock})`);
+}
+process.on("exit", () => {
+  fs.rmSync(`${lock}.pid`, { force: true });
+  releaseDirLock(lock);
+});
 if (fs.existsSync(writtenList)) {
   try { writtenNames = JSON.parse(fs.readFileSync(writtenList, "utf8")); }
   catch { writtenNames = null; }
