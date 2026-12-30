@@ -68,7 +68,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
 };
 
-async function landedOn(hash: string) {
+async function landedOn(hash: string, search = "") {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/^import .*$/gm, "");
   const urls: string[] = [];
   const painted: unknown[] = [];
@@ -80,7 +80,7 @@ async function landedOn(hash: string) {
     ...APP_IMPORT_STUBS,
     render: (_f: unknown, c: unknown) => { painted.push(c); return ""; },
     document: { querySelector: el, querySelectorAll: () => [], getElementById: el, activeElement: null, addEventListener() {} },
-    location: { hash, pathname: "/", search: "", host: "x" }, history: { replaceState: (_a: unknown, _b: unknown, u: string) => urls.push(u) },
+    location: { hash, pathname: "/", search, host: "x" }, history: { replaceState: (_a: unknown, _b: unknown, u: string) => urls.push(u) },
     fetch: () => new Promise(() => {}), addEventListener() {},
   });
   try { new Function("setInterval", src)(() => 0); } finally { for (const n of names) { if (saved[n] === undefined) delete g[n]; else g[n] = saved[n]; } }
@@ -104,9 +104,11 @@ test("the old #/roadmap, #/roadmap/<version> and #/kanban routes land on the Boa
 });
 
 test("the old #/workflow routes land on the Status page's Workflow view", async () => {
-  for (const hash of ["#/workflow", "#/workflow?phase=build", "#/workflow/eval", "#/workflow&w=w1&s=2"]) {
+  for (const hash of ["#/workflow", "#/workflow?phase=build", "#/workflow/eval", "#/workflow&w=w1&s=2", "#s-l.commit"]) {
     expect((await landedOn(hash)).urls).toEqual(["/#/status?view=workflow"]);
   }
+  expect((await landedOn("", "?phase=build")).urls).toEqual(["/#/status?view=workflow"]);
+  expect(parseLanding(`#t=${TOKEN}&page=workflow`)).toEqual({ token: TOKEN, page: "status", q: "view=workflow" });
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {

@@ -142,9 +142,9 @@ function route() {
     hash = "#/board" + (v ? "?v=" + encodeURIComponent(v) : "");
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
-  if (/^#\/workflow(?![\w-])/.test(hash)) {
+  if (/^#\/workflow(?![\w-])|^#s-/.test(hash) || (!hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
     hash = "#/status?view=workflow";
-    history.replaceState(null, "", location.pathname + location.search + hash);
+    history.replaceState(null, "", location.pathname + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
   const old = Object.hasOwn(OLD_ROUTES, m[1]);
