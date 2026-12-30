@@ -472,7 +472,7 @@ fails the update. A full update from the primary checkout also arms an hourly
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory
 steps** runs, among them: a codex plugin re-sync, the agent CLI sync, a
-statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
+statusLine hud re-wire, the graphify pin sync, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
@@ -940,7 +940,7 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
+`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
 `telegram`, `afk_helper`) without

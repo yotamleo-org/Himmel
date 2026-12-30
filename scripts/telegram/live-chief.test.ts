@@ -1721,28 +1721,20 @@ describe.if(process.platform !== "win32")("an alert from a script", () => {
     return { rc, calls, sent: calls.filter((c) => c.verb === "send").map((c) => c.id), kept: existsSync(file) && readFileSync(file, "utf8") === pointer, left: readdirSync(join(dir, "tmp")) };
   }
 
-  test("after a hand-over it reaches the new chief", async () => {
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD] })).toMatchObject({ rc: 0, sent: [NEW] });
-  }, 40_000);
-
-  test("a settled chief is passed over for the one that runs", async () => {
-    expect(await alert([row(OLD, true), row(NEW)])).toMatchObject({ rc: 0, sent: [NEW] });
-  }, 40_000);
-
-  test("with no other chief nothing is sent and the caller takes its old path", async () => {
-    expect(await alert([row(OLD, true)])).toMatchObject({ rc: 3, sent: [] });
-  }, 40_000);
-
-  test("the pointer of another checkout is neither used nor replaced", async () => {
-    expect(await alert([row(OLD), row(NEW)], { checkout: "/x/other" })).toMatchObject({ rc: 3, calls: [], kept: true });
-  }, 40_000);
-
-  test("when T3 cannot name the new chief in time, the delivery is unknown and no T3 program is left running", async () => {
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 })).toMatchObject({ rc: 1, calls: [] });
-    expect(await alert([row(OLD), row(NEW)], { retired: [OLD], seconds: 7 })).toMatchObject({ rc: 1, calls: [] });
-  }, 40_000);
-
-  test("a slow send ends by itself before the kill, so it is checked and cleaned up", async () => {
-    expect(await alert([row(OLD)], { seconds: 14, sendDelayMs: 30_000 })).toMatchObject({ rc: 1, left: [] });
-  }, 40_000);
+  const cases: [string, Parameters<typeof alert>, object][] = [
+    ["after a hand-over it reaches the new chief", [[row(OLD), row(NEW)], { retired: [OLD] }], { rc: 0, sent: [NEW] }],
+    ["a settled chief is passed over for the one that runs", [[row(OLD, true), row(NEW)]], { rc: 0, sent: [NEW] }],
+    ["with no other chief nothing is sent and the caller takes its old path", [[row(OLD, true)]], { rc: 3, sent: [] }],
+    ["the pointer of another checkout is neither used nor replaced", [[row(OLD), row(NEW)], { checkout: "/x/other" }], { rc: 3, calls: [], kept: true }],
+    ["when T3 names the new chief too late, the delivery is unknown and no T3 program is left running", [[row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 }], { rc: 1, calls: [] }],
+    ["when no time is left to ask T3 for the new chief, the delivery is unknown", [[row(OLD), row(NEW)], { retired: [OLD], seconds: 7 }], { rc: 1, calls: [] }],
+    ["a slow send ends by itself before the kill, so it is checked and cleaned up", [[row(OLD)], { seconds: 14, sendDelayMs: 30_000 }], { rc: 1, left: [] }],
+  ];
+  for (const [name, args, expected] of cases) {
+    describe(name, () => {
+      let seen: Awaited<ReturnType<typeof alert>>;
+      beforeAll(async () => { seen = await alert(...args); }, 40_000);
+      test("ends as expected", () => { expect(seen).toMatchObject(expected); });
+    });
+  }
 });
