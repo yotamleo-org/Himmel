@@ -217,7 +217,7 @@ test("a himmel checkout with its hooks disabled or a hook script gone is not pro
   const dir = mkdtempSync(join(tmpdir(), "projects-off-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(import.meta.dir, "..", "..", ".."), tree = join(dir, "tree");
-  for (const d of ["scripts/hooks", "scripts/lib", ".claude/settings.json"]) cpSync(join(repo, d), join(tree, d), { recursive: true });
+  for (const d of ["scripts/hooks", "scripts/lib", "scripts/himmel", "scripts/observability", ".claude/settings.json"]) cpSync(join(repo, d), join(tree, d), { recursive: true });
   for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"]]) execFileSync("git", ["-C", tree, ...args]);
   const env = { HOME: dir, HIMMEL_REPO: repo, CLAUDE_CONFIG_DIR: join(dir, "cfg"), PATH: process.env.PATH };
   expect(await isProtected(env, tree)).toBe(true);
