@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # bash 3.2-compatible (no ${var,,}, no mapfile, no associative arrays).
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "orchestrator-inline-guard.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 warn() { echo "orchestrator-inline-guard: $*" >&2; }
 

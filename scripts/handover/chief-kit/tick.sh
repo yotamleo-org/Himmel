@@ -739,7 +739,8 @@ keeps a stale verdict while the line is unchanged and no target reads open (--pr
 Parked rows stay listed: --pool-dispositions prints `# pool-parked <KEY>` for a listed row whose key has a fresh, valid
 line (stale, changed, invalid, unowned and unknown-key lines park nothing), and `# pool-chief-owed <KEY>` when that line
 matches proof|signature|critic round|owed|go code. The tick carries pool-parked=<n> and chief-owed=<m> (hidden at 0); the
-`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
 After the `# pool-unresolved` lines --pool-dispositions prints pool-unheld=<n>[+?]:<KEY>,... (sorted): the keys it
 classes no-authority or unowned that carry a Live-state line, with +? when any such line reads unchecked; absent when
 there is none and nothing is unchecked. The tick carries it after pool-parked= (plain `pool-unheld:` line). It differs
@@ -872,6 +873,8 @@ two scans otherwise run one at a time. No probe spends more than a
 quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
 runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
 it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+this tick skipped because its lock call failed; a lock another run holds stays silent.
 
 With --doc, compact output also prints `ACTION handoff-over-budget=<bytes>/<limit>`
 when the console's own <doc stem>-HANDOFF.md is over HANDOFF_BUDGET_BYTES (6000), and
@@ -3914,6 +3917,7 @@ intake_age=""
 intake_age_first=0
 pool_parked_n=""
 pool_owed_n=""
+pool_startable=""
 pool_unheld=""
 pool_blocked=""
 pool_chiefsign=""
@@ -3991,6 +3995,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
                 pool_owed_n="$(printf '%s\n' "$pd_summary" | grep -c '^# pool-chief-owed ' || true)"  # swallow-ok: grep -c prints 0 and exits 1 on no match
                 pool_free=$(( $(printf '%s\n' "$pd_summary" | grep -c '^# pool-dispatchable ' || true) - pool_parked_n ))  # swallow-ok: grep -c prints 0 and exits 1 on no match
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
                 [ -z "$pool_owed_n" ] || [ "$pool_owed_n" -gt 0 ] || pool_owed_n=""
                 pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
                 ;;
@@ -4086,6 +4091,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
 fi
 
 wto_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-wt-orphans-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
+lock_failed=""
 if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
     (
         cd "$REPO" || exit 0
@@ -4110,7 +4116,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
             exit 0
         fi
         exec 8>>"$wts_stamp.lock" || exit 0
-        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
         if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
         touch "$wts_stamp" || exit 0
         wts_bound="$(tick_bound 60)"
@@ -4118,7 +4124,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
         if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
             rm -f "$wto_cache"
         fi
-    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
 fi
 
 wto_summary=0
@@ -5323,7 +5329,17 @@ if [ "$burn" -eq 1 ]; then
     [ -n "$burn_summary" ] || burn_summary=none
 fi
 
-if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+ciguard_rc=1
+if [ -n "$ciguard_base" ]; then
+    (
+        exec 9>>"$ciguard_base.lock" || exit 73
+        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+    ) 2>/dev/null
+    ciguard_rc=$?
+fi
+[ "$ciguard_rc" -le 1 ] || lock_failed="${lock_failed:+$lock_failed,}ci-guardrail:$ciguard_rc"
+if [ "$ciguard_rc" -eq 0 ]; then
     ciguard_alerts="$(grep '^ALERT [a-z0-9-]*=' "$ciguard_base.alerts.$$" || true)"  # swallow-ok: an empty queue prints nothing
     rm -f "$ciguard_base.alerts.$$"
 fi
@@ -5511,6 +5527,7 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$proof_escaped" ] || printf 'proof-escaped: %s\n' "$proof_escaped"
     [ -z "$proof_unwoken" ] || printf 'proof-unwoken: %s\n' "$proof_unwoken"
     [ -z "$proof_dated" ] || printf 'proof-dated: %s\n' "$proof_dated"
+    [ -z "$lock_failed" ] || printf 'lock failed: %s\n' "$lock_failed"
     printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
     [ -z "$flakes_tail" ] || printf 'suite flakes: %s\n' "${flakes_tail# flakes=}"
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
@@ -5623,6 +5640,7 @@ else
     compact_field pool-holds "$pool_holds_f"
     compact_field pool-changed "$pool_changed"
     compact_field pool-parked "$pool_parked_n"
+    compact_field dispatchable "$pool_startable"
     compact_field pool-unheld "$pool_unheld"
     compact_field chief-owed "$pool_owed_n"
     compact_field blocked "$pool_blocked"
@@ -5670,6 +5688,7 @@ else
     compact_field dbot "$dbot_summary"
     compact_field wt-orphans "$wto_summary"
     compact_field wt-ceiling "$wtc_summary"
+    compact_field lock-failed "$lock_failed"
     compact_field focus "$focus_summary"
     compact_field sdrift "$sdrift_summary"
     compact_field stale "$stale_summary"
@@ -5731,6 +5750,7 @@ else
         printf 'ACTION wt-orphans=%s%s: bash %q prune --orphans lists them; bash %q prune reclaims the merged and detached ones, the rest need a wrap or a salvage\n' \
             "$wto_summary" "${wtc_summary:+ wt-ceiling=$wtc_summary}" "$REPO/scripts/worktree.sh" "$REPO/scripts/worktree.sh"
     fi
+    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-$HOME/.himmel/state}"
     if [ "$owed_stale_n" -gt 0 ]; then
         printf -v owed_stale_line 'ACTION owed-stale=%s:%s: ' "$owed_stale_n" "$owed_stale_ids"
         owed_stale_sep=''

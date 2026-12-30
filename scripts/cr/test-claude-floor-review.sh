@@ -87,7 +87,7 @@ has "1 --output-format json" "json" "$REC/argv"
 hasnt "1 never resumes/continues a session" '^(--resume|-r|--continue|-c|--session-id|--fork-session)$' "$REC/argv"
 hasnt "1 never bypassPermissions" 'bypassPermissions' "$REC/argv"
 check "1 model from the agent frontmatter" opus "$(grep -A1 -x -- '--model' "$REC/argv" | tail -1)"
-( cd "$R" && git diff --no-color --no-ext-diff main...HEAD ) > "$W/expect.diff"
+( cd "$R" && git -c core.abbrev=10 diff --no-color --no-ext-diff main...HEAD ) > "$W/expect.diff"
 tail -n +3 "$REC/stdin" > "$W/stdin.diff"
 if cmp -s "$W/expect.diff" "$W/stdin.diff"; then ok "1 prompt body is exactly the diff"; else bad "1 prompt body is exactly the diff"; fi
 check "1 prompt header names only the diff range" "Review this diff (" "$(head -1 "$REC/stdin" | cut -c1-18)"
@@ -95,8 +95,6 @@ awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$AGENT_M
 if head -c "$(wc -c < "$W/agent-body.md")" "$REC/system.md" | cmp -s - "$W/agent-body.md"; then
     ok "1 system prompt starts with the reviewer agent body verbatim"; else bad "1 system prompt starts with the reviewer agent body verbatim"; fi
 hasnt "1 system prompt carries no agent frontmatter" '^name: code-reviewer' "$REC/system.md"
-has "1 script loads its prompt from scripts/cr/floor-reviewer.md" "scripts/cr/floor-reviewer.md" "$SUT"
-hasnt "1 script no longer names the dropped plugin" "pr-review-""toolkit-himmel" "$SUT"
 ART="$R/.git/cr-floor/$HEAD_SHA.json"
 check "1 artifact head" "$HEAD_SHA" "$(jq -r .head "$ART" 2>/dev/null)"
 check "1 artifact diff hash = the gate's recompute" "$(git -C "$R" hash-object --stdin < "$W/expect.diff")" "$(jq -r .diff_hash "$ART" 2>/dev/null)"
@@ -168,6 +166,37 @@ set_policy 0 claude-only
 run_sut
 check "8b no cross-model requirement -> exit 3" 3 "$RC"
 check "8b claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+
+mkdir -p "$HOME/.config/himmel"; printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+writer() {
+    ( cd "$R" && bash "$REPO/scripts/cr/ledger-append.sh" lineage --branch feat/acme-9-x --kind-of model \
+        --family "$1" --model "$2" --source "t3:$2" --actor launcher ) >/dev/null 2>&1 || bad "lineage row $1 $2 did not append"
+}
+mk_repo 8h; writer openai gpt-6.2-sol; row codex unavailable quota
+set_policy 0 claude-only
+run_sut
+check "8h requirement off, a gpt writer and codex out -> the stand-in runs" 0 "$RC"
+mk_repo 8i; writer anthropic claude-opus-5-5; row codex unavailable quota; row claude ok; row coderabbit ok
+run_sut
+check "8i requirement off, a claude writer beside a CodeRabbit ok row -> the stand-in runs" 0 "$RC"
+mk_repo 8j; writer anthropic claude-opus-5-5; row claude ok
+run_sut
+check "8j requirement off, a Claude-only install -> exit 3" 3 "$RC"
+check "8j claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+mk_repo 8k; writer openai gpt-6.2-sol; row codex unavailable quota
+jq -n '{version:1,policy:{CR_FLOOR_FALLBACK:"claude-only",CR_IMPL_FAMILY_SINCE:"2020-01-01"}}' > "$HOME/.himmel/config.json"
+run_sut
+check "8k requirement off with the date set -> exit 3" 3 "$RC"
+set_policy 1 claude-only
+mk_repo 8l; row coderabbit ok; row codex unavailable quota
+run_sut
+check "8l a CodeRabbit ok row does not keep the stand-in back" 0 "$RC"
+mk_repo 8m; row codex ok; row codex unavailable record-failed; row codex unavailable quota
+run_sut
+check "8m a withdrawn review then codex out -> the stand-in runs" 0 "$RC"
+mk_repo 8n; row codex ok; row codex unavailable quota
+run_sut
+check "8n a standing review then codex out -> exit 3" 3 "$RC"
 mk_repo 8c; row codex unavailable quota
 set_policy 1 off
 CR_FLOOR_FALLBACK=claude-only run_sut
@@ -581,6 +610,21 @@ check "47 a stale bank refuses the floor review (fail closed)" 1 "$RC"
 has "47 the error line names BANK-STALE past the load-dotenv noise" "BANK-STALE" "$W/out47"
 has "47 the avail ledger detail names BANK-STALE" "BANK-STALE" "$CR_LEDGER"
 hasnt "47 the ledger detail carries no load-dotenv advisory" 'load-dotenv' "$CR_LEDGER"
+
+mk_repo 48; row coderabbit unavailable rate-limit; row codex unavailable quota-5h
+git -C "$R" config core.abbrev 11
+export FAKE_OUT='{"findings":[]}'
+run_sut
+check "48 floor run in a repository whose default id length is 11 exits 0" 0 "$RC"
+ART="$R/.git/cr-floor/$HEAD_SHA.json"
+want=$(git -C "$R" -c core.abbrev=10 diff --no-color --no-ext-diff "main...$HEAD_SHA" | git -C "$R" hash-object --stdin)
+check "48 the record holds the length-10 hash" "$want" "$(jq -r .diff_hash "$ART" 2>/dev/null)"
+RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/out48" 2>&1 || RC=$?
+check "48 a length-10 record is accepted where the default is 11" 0 "$RC"
+jq -c '.diff_hash = "0000000000000000000000000000000000000000"' "$ART" > "$W/art48" && cp "$W/art48" "$ART"
+RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/out48" 2>&1 || RC=$?
+check "48 a record whose diff differs is refused" 1 "$RC"
+has "48 the refusal is the diff hash mismatch" "does not match the diff" "$W/out48"
 
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

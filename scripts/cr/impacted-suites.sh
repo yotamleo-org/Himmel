@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
 scripts/ci/test-check-claude-md-budget.sh
@@ -487,6 +488,7 @@ ensure_deps() {
 
 run_suite() {
     local path="$1" cmd d
+    unset GIT_NO_REPLACE_OBJECTS
     case "$path" in
         ./*) path="${path#./}" ;;
     esac
@@ -754,11 +756,11 @@ if [ -n "$run_path" ]; then
     esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run tree)"; }; then
         echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
-    trap 'rm -rf "$run_tmp"' EXIT
+    trap 'own_tree_done "$run_tmp" $? "$run_log_root"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -882,8 +884,16 @@ if { [ "$plan" -eq 1 ] || [ "$check" -eq 1 ] || [ "$fast_local_mode" -eq 1 ] || 
 fi
 # prim-ok: impacted-selection.sh extracts a BASE-commit copy of this script into a temp dir with no scripts/lib, so it cannot source prim.sh
 work=$(mktemp -d "$work_tmp/impacted-suites.XXXXXX") || { echo "impacted-suites.sh: mktemp failed" >&2; exit 2; }
+if [ -r "$is_dir/../lib/own-tree.sh" ]; then
+    # shellcheck source=scripts/lib/own-tree.sh
+    # shellcheck disable=SC1091
+    . "$is_dir/../lib/own-tree.sh"
+    own_tree_swap "$work" || { echo "impacted-suites.sh: lost the work folder $work" >&2; exit 2; }
+else
+    own_tree_done() { rm -rf -- "$1"; }
+fi
 work=$(cd "$work" && pwd -P) || exit 2
-if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'rm -rf "$work"' EXIT; fi
+if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT; fi
 gh_main="$work/gh-main"
 if [ "$tests_github" -eq 1 ]; then
     mkdir "$gh_main" "$work/gh-lists" || exit 2
@@ -1606,8 +1616,9 @@ grep_narrowed() {
         exit 2
     fi
     [ -s "$work/narrow.cand" ] || return 0
-    rm -rf "$narrow" "$src"
-    mkdir "$narrow" "$src" || io_fail "creating the ${what} scratch tree"
+    rm -rf "$narrow"
+    mkdir "$narrow" || io_fail "creating the ${what} scratch tree"
+    mkdir -p "$src" || io_fail "creating the ${what} scratch tree"
     while IFS= read -r -d '' p; do
         printf '%s\0' "${p#"${head_sha}:"}" || io_fail "reading the ${what} candidates"
     done < "$work/narrow.cand" > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
@@ -1616,9 +1627,14 @@ grep_narrowed() {
     if [ "$attr_slow" -eq 1 ]; then
         cp "$work/narrow.rel" "$work/narrow.irr" || io_fail "recording the ${what} candidates"
     else
-        # shellcheck disable=SC2016  # the child shell expands its own $1 $2 $@
-        xargs -0 sh -c 'h=$1; d=$2; shift 2; git -c core.autocrlf=false --literal-pathspecs archive --format=tar "$h" -- "$@" > "$d.tar" && tar -x -f "$d.tar" -C "$d"' sh "$head_sha" "$src" < "$work/narrow.rel" \
-            || io_fail "creating the ${what} scratch copy of the candidates"
+        while IFS= read -r -d '' p; do
+            [ -e "$src/$p" ] || [ -L "$src/$p" ] || printf '%s\0' "$p"
+        done < "$work/narrow.rel" > "$work/narrow.new" || io_fail "listing the ${what} candidates to unpack"
+        if [ -s "$work/narrow.new" ]; then
+            # shellcheck disable=SC2016  # the child shell expands its own $1 $2 $@
+            xargs -0 sh -c 'h=$1; d=$2; shift 2; git -c core.autocrlf=false --literal-pathspecs archive --format=tar "$h" -- "$@" > "$d.tar" && tar -x -f "$d.tar" -C "$d"' sh "$head_sha" "$src" < "$work/narrow.new" \
+                || io_fail "creating the ${what} scratch copy of the candidates"
+        fi
         while IFS= read -r -d '' p; do
             if [ -f "$src/$p" ] && [ ! -L "$src/$p" ]; then
                 printf '%s\0' "$p" >&3 || io_fail "recording a ${what} candidate"
@@ -2518,14 +2534,14 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    trap 'fl_head_lock_release; rm -rf "$work"' EXIT
+    trap 'fl_head_lock_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
     rc=0
     fl_head_lock_acquire || rc=$?
     if [ "$rc" -ne 0 ]; then
-        trap 'rm -rf "$work"' EXIT
+        trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM
         return "$rc"
     fi
@@ -2534,7 +2550,7 @@ fl_mutex_acquire() {
     [ -n "$fl_from_run" ] || suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fl_head_lock_release
-        trap 'rm -rf "$work"' EXIT
+        trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM
     fi
     return "$rc"
@@ -3005,17 +3021,18 @@ fl_prune() {
 }
 
 fl_cleanup() {
+    local end_rc=${1:-$?}
     if [ "$fl_record_written" -eq 0 ]; then
         fl_status=invalid; fl_reason=setup-error
         fl_write_record || :
     fi
     if [ "${fl_interrupt_surviving:-0}" -eq 0 ]; then
         fl_remove_base
-        [ ! -d "$fl_run_tmp" ] || rm -rf -- "$fl_run_tmp"
+        [ ! -d "$fl_run_tmp" ] || own_tree_done "$fl_run_tmp" "$end_rc" "$fl_head_tmp" "$fl_real_home/himmel_tmp"
     fi
     fl_mutex_release
     fl_lock_telemetry
-    rm -rf -- "$work"
+    own_tree_done "$work" 0 "${work%/*}"
 }
 
 fl_process_running() {
@@ -3200,7 +3217,7 @@ fl_fast_local() {
         fl_record_written=1
         fl_lock_outcome=dirty
         rmdir "$fl_run_dir" || :
-        fl_cleanup
+        fl_cleanup 2
         trap - EXIT
         return 2
     fi
@@ -3226,9 +3243,9 @@ fl_fast_local() {
             fl_lock_outcome=reused
             fl_summary "$work/fl.record"
             rc=0
-            fl_result_rc "$work/fl.cached" || rc=$?
+            fl_step='reading the results, the rows and summary above say why'; fl_result_rc "$work/fl.cached" || rc=$?
             rmdir "$fl_run_dir" || :
-            fl_cleanup
+            fl_cleanup "$rc"
             trap - EXIT
             return "$rc"
         fi
@@ -3243,9 +3260,12 @@ fl_fast_local() {
         if git worktree list --porcelain | grep -Fx "worktree $fl_stale_base" >/dev/null; then
             git worktree remove --force "$fl_stale_base" 2>/dev/null || :
         fi
-        rm -rf -- "$fl_stale"
+        fl_is=1; if command -v own_tree_is >/dev/null 2>&1; then fl_is=0; own_tree_is "$fl_stale" || fl_is=$?; fi; [ "$fl_is" != 1 ] || rm -rf -- "$fl_stale"
     done
     worktree_prune_under . "$fl_head_tmp"
+    if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "$fl_head_tmp"; then
+        own_tree_create "$fl_run_tmp" || :
+    fi
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then
@@ -3299,7 +3319,7 @@ fl_fast_local() {
     fl_step='reading the results, the rows and summary above say why'
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
     fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
-    fl_cleanup
+    fl_cleanup "$rc"
     trap - EXIT
     return "$rc"
 }

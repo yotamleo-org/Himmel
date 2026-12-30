@@ -4,7 +4,7 @@
 #
 # Four cadence tasks are armed: HIMMEL-Pipeline-FetchHealth (daily 03:30 ->
 # direct fetch-health.py), HIMMEL-Pipeline-Harvest (daily 02:00 ->
-# /harvest-clips + /triage-clips), HIMMEL-Pipeline-Synthesize (daily 03:00
+# /harvest-clips + /triage-clips), HIMMEL-Pipeline-Synthesize (daily 03:05
 # -> /synthesize-clips + /archive-clips), and HIMMEL-Pipeline-Health (daily
 # 04:00 -> vault-lint / obsidian-triage:vault-lint).
 # The three Claude workers launch with explicit --model pins
@@ -22,7 +22,7 @@
 #   C1.  status with empty crontab ("no crontab for user") -> not armed.
 #   C2.  arm --dry-run prints runner bodies + all four entries, touches nothing.
 #   C3.  arm installs the marker-tagged entries (all daily: 30 03 and
-#        00 02/03/04 * * *) + executable runner .sh files; pre-existing
+#        00 02, 05 03, 00 04) + executable runner .sh files; pre-existing
 #        unrelated crontab lines survive.
 #   C4.  Runner .sh is interactive-claude shaped: bounded `< /dev/null`,
 #        chained synthesize->archive prompt, NO -p/--print/--bg, log
@@ -149,6 +149,16 @@ export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
 export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
+DEFAULT_JOBS="$HOME/.himmel/state/jobs"
+mkdir -p "$DEFAULT_JOBS"
+echo '{}' > "$DEFAULT_JOBS/pipeline-harvest.json"
+touch -t 200001010000 "$DEFAULT_JOBS/pipeline-harvest.json"
+default_jobs_snapshot() {
+    find "$DEFAULT_JOBS" -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s %s\n' "$f" "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")"  # gnu-ok: BSD stat -f is paired on the same line
+    done
+}
+DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
 export CADENCE_ALERT_FILE="$TMP_ROOT/cadence-alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/cadence-alert-sent"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP_ROOT/send-failed-mark"
@@ -297,7 +307,8 @@ assert_contains "dry-run daily fetch-health entry" "30 03 * * *" "$out"
 assert_contains "dry-run fetch-health marker" "# HIMMEL-Pipeline-FetchHealth" "$out"
 assert_contains "dry-run fetch-health runner is no-LLM" "fetch-health.py" "$out"
 assert_contains "dry-run daily harvest entry" "00 02 * * *" "$out"
-assert_contains "dry-run daily synth entry"   "00 03 * * *" "$out"
+assert_contains "dry-run daily synth entry at 03:05" "05 03 * * *" "$out"
+assert_not_contains "dry-run synth entry is off the vault sweep minute" "00 03 * * *" "$out"
 assert_contains "dry-run weekly health entry"  "00 04 * * 0" "$out"
 assert_contains "dry-run harvest marker" "# HIMMEL-Pipeline-Harvest" "$out"
 assert_contains "dry-run synth marker"  "# HIMMEL-Pipeline-Synthesize" "$out"
@@ -334,7 +345,7 @@ fi
 assert_contains "fetch-health entry marker-tagged" "# HIMMEL-Pipeline-FetchHealth" "$tab"
 assert_contains "fetch-health entry fires the runner" "pipeline-fetch-health.sh" "$tab"
 assert_contains "daily harvest entry 02:00"  "00 02 * * *" "$tab"
-assert_contains "daily synth entry 03:00"    "00 03 * * *" "$tab"
+assert_contains "daily synth entry 03:05"    "05 03 * * *" "$tab"
 assert_contains "weekly health entry SUN 04:00"   "00 04 * * 0" "$tab"
 assert_contains "harvest entry marker-tagged" "# HIMMEL-Pipeline-Harvest"     "$tab"
 assert_contains "synth entry marker-tagged"  "# HIMMEL-Pipeline-Synthesize" "$tab"
@@ -459,8 +470,10 @@ assert_contains "harvest runner chains /ig-media-enrich default limit" "/ig-medi
 assert_contains "harvest runner passes --include-evidence to /ig-media-enrich" "/ig-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner names --include-evidence on the step sentence too" "step uses --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens ig-media-enrich" "must not abort" "$harvest_sh_plain"
-assert_contains "harvest runner chains /x-media-enrich with its own clip limit" "/x-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens x-media-enrich" "it must not abort or fail the harvest+triage worker" "$harvest_sh_plain"
+assert_contains "harvest runner holds the default nightly X media limit of 10" "/x-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
+assert_contains "harvest runner holds one bounded thread step" "x-thread-backfill.mjs --vault $VAULT --needs-thread --apply --limit 40 --budget-s 300" "$harvest_sh_plain"
+assert_contains "harvest runner counts the enrichment queue" "enrich-queue-alert.sh" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich call passes the 600000 ms Bash tool timeout" "timeout parameter set to 600000" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich call takes no shell prefix" "with no timeout, env or other prefix" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich says the fetch ends inside the tool timeout" "stops starting clips once its 420 s run budget is spent" "$harvest_sh_plain"
@@ -561,6 +574,16 @@ fi
 
 rps_no_node=$(run_rps "/usr/bin:/bin" "")
 assert_contains "runner_path_snapshot with no node_dir echoes the snapshot as-is" "/usr/bin:/bin" "$rps_no_node"
+
+echo "TEST: arm writes nothing of the calling session into the runners"
+sess_root="$TMP_ROOT/tmproot"
+mkdir -p "$sess_root/session.caller" "$TMP_ROOT/.claude/rm-guard/abc"
+out=$(env HIMMEL_TMP_ROOT="$sess_root" TMPDIR="$sess_root/session.caller" PATH="$TMP_ROOT/.claude/rm-guard/abc:$PATH" \
+    OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$CRON_DIR" \
+    bash "$SCRIPT" arm --vault "$VAULT" --force --dry-run 2>&1)
+assert_contains "the runners still get a session folder of their own" "TMPDIR=$sess_root/session." "$out"
+assert_not_contains "the caller's temp folder is not written into a runner" "session.caller" "$out"
+assert_not_contains "the caller's session PATH entry is not written into a runner" ".claude/rm-guard/" "$out"
 
 echo "TEST: emitted runner PATH line resolves an arm-time-only ~/.local/bin stub under env -i (RED control)"
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
@@ -822,6 +845,10 @@ fi
 out=$(run_cron arm --vault "$VAULT" --force --ig-limit 0 --harvest-model opus 2>&1)
 harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
 assert_contains "cron --ig-limit 0 reaches harvest runner" "/ig-media-enrich --limit 0" "${harvest_sh//\\/}"
+
+out=$(run_cron arm --vault "$VAULT" --force --x-media-limit 16 --harvest-model opus 2>&1)
+harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
+assert_contains "cron --x-media-limit reaches the harvest runner" "/x-media-enrich --limit 16 --include-evidence" "${harvest_sh//\\/}"
 
 echo "TEST: cron dry-run disarm prints DRY tail, touches nothing"
 out=$(run_cron disarm --dry-run)
@@ -1408,7 +1435,7 @@ NT_REC="$TMP_ROOT/nt-record"
 mkdir -p "$NT_VAULT" "$NT_TOOLS"
 git -C "$NT_VAULT" init -q
 seed_triaged_clip "$NT_VAULT"
-for _t in feed-clip synthesize-stubs apply-clip-actions; do : > "$NT_TOOLS/$_t.mjs"; done
+for _t in feed-clip x-thread-backfill synthesize-stubs apply-clip-actions; do : > "$NT_TOOLS/$_t.mjs"; done
 cat >"$TMP_ROOT/bin-rec/node" <<STUB
 #!/bin/sh
 NT_REC="$NT_REC"
@@ -1418,6 +1445,7 @@ cat >>"$TMP_ROOT/bin-rec/node" <<'STUB'
 case "$1" in
     *daily-timeline.mjs) echo "timeline-stub-ran"; exit "${NT_RC_TIMELINE:-0}" ;;
     *feed-clip.mjs) kind=feeds; rc=${NT_RC_FEEDS:-0} ;;
+    *x-thread-backfill.mjs) kind=threads; rc=${NT_RC_THREADS:-0} ;;
     *synthesize-stubs.mjs) kind=promote; rc=${NT_RC_PROMOTE:-0} ;;
     *apply-clip-actions.mjs) kind=actions; rc=${NT_RC_ACTIONS:-0} ;;
     *) exec "$REAL_NODE" "$@" ;;
@@ -1482,13 +1510,20 @@ assert_contains "an escape sequence in the tool's line is stripped, its text kep
 assert_not_contains "no ESC byte reaches the log" "$(printf '\033')" "$NT_LOG"
 assert_not_contains "no CR byte reaches the log" "$(printf '\r')" "$NT_LOG"
 
+assert_contains "harvest: one bounded thread step over the flagged clips" "threads lock=free --vault $NT_VAULT --needs-thread --apply --limit 40 --budget-s 300" "$(nt_fire harvest; cat "$NT_REC")"
+NT_RC_THREADS=3 nt_fire harvest
+assert_rc "failing thread step: the harvest runner still exits 0" 0 "$rc"
+assert_contains "failing thread step: reported with its rc" "[nightly-threads] failed rc=3:" "$NT_LOG"
+assert_contains "failing thread step: the worker still ran" "claude-stub-ran" "$NT_LOG"
+assert_not_contains "failing thread step: not a WORKER-FAILED" "PIPELINE-WORKER-FAILED" "$NT_LOG"
+
 nt_arm --feed-cap 4 --promote-limit 7 --actions-limit 9
 nt_fire harvest
 assert_contains "--feed-cap reaches the feed pull" "feeds lock=free --vault $NT_VAULT --cap 4" "$(cat "$NT_REC")"
 nt_fire synthesize
 assert_contains "--promote-limit reaches the promotion" "--apply --limit 7 --no-telegram-digest" "$(cat "$NT_REC")"
 assert_contains "--actions-limit reaches the action apply" "actions lock=held --vault $NT_VAULT --apply --limit 9" "$(cat "$NT_REC")"
-for _flag in --feed-cap --promote-limit --actions-limit; do
+for _flag in --feed-cap --promote-limit --actions-limit --x-media-limit; do
     for _bad in 0 -1 many 1.5 ""; do
         rc=0; env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$TMP_ROOT/nt-bad" \
             bash "$SCRIPT" arm --vault "$NT_VAULT" "$_flag" "$_bad" >/dev/null 2>&1 || rc=$?
@@ -1579,15 +1614,32 @@ assert_contains "bank at threshold: the feed pull still ran" "[nightly-feeds] fe
 rm -f "$NT_DIR"/pipeline-synthesize-none.sh "$NT_DIR"/pipeline-synthesize-bank.sh "$NT_DIR"/pipeline-harvest-bank.sh
 
 : > "$NT_VAULT/.git/index.lock"
+nt_slept="$TMP_ROOT/nt-slept"; : > "$nt_slept"
+cat > "$TMP_ROOT/nt-sleep.sh" <<STUB
+#!/bin/sh
+echo "\$1" >> "$nt_slept"
+if [ "\$(wc -l < "$nt_slept")" -ge "\${NT_FREE_AFTER:-9999}" ]; then rm -f "$NT_VAULT/.git/index.lock"; fi
+STUB
+chmod +x "$TMP_ROOT/nt-sleep.sh"
+export PIPELINE_CADENCE_SLEEP_CMD="$TMP_ROOT/nt-sleep.sh"
+NT_FREE_AFTER=3 nt_fire synthesize
+assert_contains "sync busy, then released: the promotion runs" "[nightly-promote] promote-summary: 3 done" "$NT_LOG"
+assert_contains "sync busy, then released: the action apply runs" "[nightly-actions] actions-summary: 3 done" "$NT_LOG"
+assert_not_contains "sync busy, then released: nothing is skipped" "vault sync busy" "$NT_LOG"
+assert_rc "sync busy, then released: stops waiting once the lock is free" 3 "$(count_lines "$nt_slept")"
+: > "$NT_VAULT/.git/index.lock"; : > "$nt_slept"
 nt_fire synthesize
 assert_rc "sync busy: the runner still exits 0" 0 "$rc"
+assert_rc "sync busy: the wait is bounded at 120 s" 120 "$(awk '{ s += $1 } END { print s + 0 }' "$nt_slept")"
 assert_contains "sync busy: the promotion is skipped and says why" "[nightly-promote] skipped: vault sync busy" "$NT_LOG"
 assert_contains "sync busy: the action apply is skipped and says why" "[nightly-actions] skipped: vault sync busy" "$NT_LOG"
 assert_rc "sync busy: no tool ran" 0 "$(count_lines "$NT_REC")"
 assert_rc "sync busy: someone else's lock is left alone" 1 "$([ -e "$NT_VAULT/.git/index.lock" ] && echo 1 || echo 0)"
 rm -f "$NT_VAULT/.git/index.lock"
 printf 'himmel-nightly 2147483646\n' > "$NT_VAULT/.git/index.lock"
+: > "$nt_slept"
 nt_fire synthesize
+assert_rc "stale own lock: no wait for a dead owner" 0 "$(count_lines "$nt_slept")"
 assert_contains "stale own lock (dead pid): both steps skip and name the pid and the file" "[nightly-promote] skipped: vault sync busy (stale himmel-nightly lock of dead pid 2147483646, remove .git/index.lock)" "$NT_LOG"
 assert_contains "stale own lock: the action apply skips too" "[nightly-actions] skipped: vault sync busy (stale himmel-nightly lock of dead pid 2147483646" "$NT_LOG"
 assert_rc "stale own lock: no tool ran" 0 "$(count_lines "$NT_REC")"
@@ -1608,6 +1660,7 @@ rm -f "$NT_VAULT/.git/index.lock"
 printf 'himmel-nightly %s\n' "$$" > "$NT_VAULT/.git/index.lock"
 nt_fire synthesize
 assert_contains "own lock of a live pid: treated as busy" "[nightly-promote] skipped: vault sync busy" "$NT_LOG"
+unset PIPELINE_CADENCE_SLEEP_CMD
 rm -f "$NT_VAULT/.git/index.lock"
 nt_fire synthesize
 assert_contains "a git vault: held while the tools run" "promote lock=held" "$(cat "$NT_REC")"
@@ -1733,5 +1786,11 @@ echo "TEST: non-Darwin arm on the IDENTICAL protected vault path never warns (th
 out=$(run_fda linux-gnu arm --vault "$FDA_VAULT")
 assert_not_contains "Linux arm on the same protected path prints no FDA warning" "Full Disk Access" "$out"
 run_fda linux-gnu disarm >/dev/null 2>&1
+
+echo "TEST: job status stays out of the default folder"
+assert_rc "default job status folder is unchanged (files and times)" "$DEFAULT_JOBS_BEFORE" "$(default_jobs_snapshot)"
+for _job in pipeline-harvest pipeline-synthesize pipeline-health; do
+    assert_contains "$_job: the fired runner wrote its status into the suite's folder" "\"job\": \"$_job\"" "$(cat "$TMP_ROOT/jobs/$_job.json" 2>/dev/null || echo MISSING)"
+done
 
 summary

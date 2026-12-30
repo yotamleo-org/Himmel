@@ -6,14 +6,14 @@ import CHAIN from "./public/chain-w21.json";
 import UI from "./public/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { liveRows, operatorItems } from "./status-asks";
-import type { DbFacts } from "./status-db";
+import type { DbFacts, DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
 import { needsOf, workOf } from "./status-work";
-import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
-  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string;
+  blockedBy: string[]; type: string; priority: string; parent: string | null; created: string; proof?: Base["proof"];
 };
 export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean };
 export type OwedRow = { kind: string; actor?: string; action?: string };
@@ -170,6 +170,16 @@ const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
 
+const PLACES: OrderPlace[] = ["front", "behind", "parked"];
+function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
+  const placed = rows.filter((r) => PLACES.includes(r.state as OrderPlace));
+  placed.sort((a, b) => PLACES.indexOf(a.state as OrderPlace) - PLACES.indexOf(b.state as OrderPlace) || Number(a.body.rank) - Number(b.body.rank));
+  return placed.map((r) => ({
+    title: plain(String(r.body.what)), keys: String(r.body.tickets ?? "").split(",").map((k) => k.trim()).filter(Boolean), place: r.state as OrderPlace,
+    ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}),
+  }));
+}
+
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
   const issues = f.jira?.issues ?? new Map<string, Issue>(), list = f.jira?.versions ?? [], db = f.db;
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
@@ -207,6 +217,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const base = (key: string, step: StepId, i?: Issue): Base => ({
     key, title: i?.title || key, type: i?.type ?? "", priority: i?.priority ?? "", area: i?.sector ?? "", labels: i?.labels ?? [], parent: i?.parent ?? null,
     created: i?.created ?? "", changed: i?.upd ?? "", step, ...(marked.has(key) ? { dropped: true as const } : {}), promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
+    ...(i?.proof ? { proof: i.proof } : {}),
   });
   const tickets: Ticket[] = [], closed: Closed[] = [];
   const add = (b: Base, jira: string, rest: Pick<Ticket, "blockedBy" | "openSubtasks">, note?: string) => {
@@ -229,10 +240,15 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined =>
     states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built"
       : states.every((s) => s === "merged" || s === "waits") ? "waits" : undefined;
-  const order: Order | undefined = f.jira && f.order ? { ...f.order, rows: f.order.rows.flatMap((r) => {
-    const states = r.keys.map(orderState).filter((s) => s !== null), state = rowState(states);
-    return states.length ? [{ ...r, ...(state ? { state } : {}) }] : [];
-  }) } : undefined;
+  /** A row stays when its tickets say nothing, so the numbers on the page are the record's. */
+  const withState = <T extends { keys: string[] }>(r: T) => {
+    const states = r.keys.map(orderState).filter((s) => s !== null), state = states.length ? rowState(states) : undefined;
+    return { ...r, ...(state ? { state } : {}) };
+  };
+  const lines = db?.rows.filter((r) => r.type === "line") ?? [];
+  const placed = linesOf(lines, f.plain);
+  const order: Order | undefined = placed.length ? { title: "The order of work", rows: placed.map(withState) }
+    : !lines.length && f.order && (f.jira || f.order.unread) ? { ...f.order, rows: f.order.rows.map(withState) } : undefined;
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {
       const i = issues.get(key)!, own = { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [] }, holds = holdsOf.get(key) ?? [];

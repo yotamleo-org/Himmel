@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ledger-drift.sh replays a PR-shaped run at the shard count its logs show (20, not a fixed 8) and reports the retry seconds, so a retried suite that drifts the 20 shards is flagged while the same logs at 8 shards and a retry-free control pass
 # verify: fix
-# mutate: scripts/ci/ledger-drift.sh:170
+# mutate: scripts/ci/ledger-drift.sh::if (shards + 0 == 0) shards = (maxidx > 0) ? maxidx : 8
 set -u
 # not-shown: a real CI run and its logs from https://cli.github.com/manual/gh_run_view; the logs here are synthetic 40-suite fixtures with one retried suite
 
