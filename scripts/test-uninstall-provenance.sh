@@ -55,7 +55,7 @@ for where in other here again; do
   left3c=$(jq 'length' "$CASE_PLUGINS_JSON")
   want3c=1
   [ "$where" = other ] || want3c=0
-  check"RED3c $where: uninstall finishes" "$rc3c" "0"
+  check "RED3c$where: uninstall finishes" "$rc3c" "0"
   check "RED3c $where: plugins left in this project" "$left3c" "$want3c"
   printf '%s\n' "$out3c" | grep -F 'himmel-ops@himmel' | sed 's/^/    | /'
 done
