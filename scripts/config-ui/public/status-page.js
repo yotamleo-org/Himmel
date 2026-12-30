@@ -413,10 +413,11 @@ export function statusPage(page) {
     draw();
     if (left?.address === addressOf(ui)) recall(host, left.was, false);
     left = null;
-    if (!answer || failed || versionOf(answer) !== ui.v
-      || answer.owed?.reading
-    ) load();
-    else extras();
+    if (!answer || failed || versionOf(answer) !== ui.v) load();
+    else {
+      extras();
+      if (answer.owed?.reading) load();
+    }
     return () => {
       clearInterval(timer);
       clearTimeout(again);
