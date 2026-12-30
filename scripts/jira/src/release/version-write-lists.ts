@@ -14,12 +14,6 @@ export const READ_ONLY = [
   'scripts/jira/src/release/stranded.ts',
   'scripts/jira/src/mcp.ts',
   'scripts/config-ui/' + 'roadmap.ts',
-  'scripts/evidence/drivers/' + 'himmel/12547.sh',
-  'scripts/evidence/drivers/' + 'himmel/13085.sh',
-  'scripts/evidence/drivers/' + 'himmel/13211.sh',
-  'scripts/evidence/drivers/' + 'himmel/13286.sh',
-  'scripts/evidence/drivers/' + 'himmel/13910.sh',
-  'scripts/evidence/drivers/' + 'himmel/5214.sh',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
   'scripts/handover/chief-kit/chain-add.sh',
@@ -60,7 +54,7 @@ export const READ_ONLY = [
   'scripts/lib/tracker.mjs',
 ];
 
-export const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/)/;
+export const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/|^scripts\/evidence\/drivers\/himmel\/)/;
 
 export const READ_CALLS: Record<string, string[]> = {
   'scripts/jira/src/backlog.ts': [

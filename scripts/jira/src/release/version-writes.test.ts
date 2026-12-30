@@ -108,6 +108,15 @@ describe('writer table', () => {
     expect(unclassified({ ...repoSources(), [file]: 'await put(p, { fields: { fixVersions: [{ name: v }] } });' })).toEqual([file]);
   });
 
+  it('a proof script runs offline on made-up tickets and is no source; the same write anywhere else still fails', () => {
+    const text = 'node "$JIRA" edit "$k" --add-fix-version "$v"';
+    expect(NOT_SOURCE.test('scripts/evidence/drivers/himmel/1.sh')).toBe(true);
+    for (const file of ['scripts/evidence/drivers/live/himmel/1.sh', 'scripts/evidence/new-writer.sh', 'scripts/x/scripts/evidence/drivers/himmel/1.sh']) {
+      expect(NOT_SOURCE.test(file), file).toBe(false);
+      expect(unclassified({ [file]: text })).toEqual([file]);
+    }
+  });
+
   it('j7042a F1: a bare-variable body in a new file fails the inventory', () => {
     const file = 'scripts/jira/src/commands/zz-writer.ts';
     expect(unclassified({ [file]: 'await put(`/issue/${key}`, { fields: { fixVersions: wanted } });' })).toEqual([file]);
