@@ -273,14 +273,14 @@ if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tm
    && [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-user.install-profile.json >/tmp/rt-work/profile-all-user.json")" -eq 1 ] \
    && grep '^SSH ' "$LOG" | grep 'profile-all-user.json' | grep -qF "$ov" \
    && grep -qF "[overlay] $ov" <<<"$OUT" \
-   && grep '^SSH ' "$LOG" | grep -qF 'bin.js install --from-profile /tmp/rt-work/profile-all-user.json --scope user' \
+   && grep '^SSH ' "$LOG" | grep -qF 'bin.js install --from-profile /tmp/rt-work/profile-all-user.json --scope user --without-search' \
    && ! grep '^SSH ' "$LOG" | grep 'bin.js install' | grep -qE -- '--profile |--yes'; then
     pass "D7d --profile all: guest derives adopter-<scope> + printed overlay, installs --from-profile it"
 else
     fail_case "D7d profile-all install argv"; dump
 fi
 run_rt "$BOTH" f73a62f1 --expect-red
-if grep '^SSH ' "$LOG" | grep -qF 'bin.js install --scope project >' \
+if grep '^SSH ' "$LOG" | grep -qF 'bin.js install --scope project --without-search >' \
    && ! grep -q 'profile-all' "$LOG"; then
     pass "D7e core: 'install --scope <s>', no derived profile"
 else
@@ -474,6 +474,7 @@ fi
 run_rt "$ALL_PASS" f73a62f1 --with-qmd
 qenv='env -i HOME=/home/testuser PATH=/home/testuser/.bun/bin:/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $qenv" <<<"$OUT" \
+   && ! grep -qF -- '--without-search' "$LOG" \
    && grep '^SSH ' "$LOG" | grep 'seed-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/seed-provenance.sh' \
    && grep '^SSH ' "$LOG" | grep 'assert-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/assert-provenance.sh'; then
     pass "D16h --with-qmd prepends bun to PATH and threads RT_QMD=1 into seed + assert"

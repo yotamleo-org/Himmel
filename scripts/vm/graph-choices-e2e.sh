@@ -195,7 +195,7 @@ EOS
   uv cache clean >/dev/null 2>&1
 
   echo "==> 2. himmelctl install, Enter at the first graph question"
-  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" '[]' node "$CTL" install --ask-all ) > "$W/install-enter.log" 2>&1; rc=$?
+  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" '[]' node "$CTL" install --ask-all --without-search ) > "$W/install-enter.log" 2>&1; rc=$?
   if [ "$rc" -eq 0 ]; then pass "himmelctl install exits 0"; else fail "himmelctl install exits 0 (rc=$rc)"; tail_of "$W/install-enter.log" 25; fi
   if grep -qF 'Which of your own git repos should be graphed on this machine?' "$W/install-enter.log"; then pass "the install asked the first question"; else fail "the install asked the first question"; fi
   sentence="$(gc sentence --state default)"
@@ -272,7 +272,7 @@ EOS
   git -C "$REPO_FX" -c user.email=gce@example.invalid -c user.name=gce commit -q -m seed
 
   rules='[["Which of your own git repos",["'"$REPO_FX"'",""]],["Who pays first",["A"]],["try what next",["subscription"]],["At most how many USD",[""]],["Run this once a day",["yes"]]]'
-  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" "$rules" node "$CTL" install ) > "$W/install-route.log" 2>&1; rc=$?
+  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" "$rules" node "$CTL" install --without-search ) > "$W/install-route.log" 2>&1; rc=$?
   if [ "$rc" -eq 0 ]; then pass "himmelctl install with the typed answers exits 0"; else fail "himmelctl install with the typed answers exits 0 (rc=$rc)"; tail_of "$W/install-route.log" 25; fi
   route="$(gc route)"
   case "$route" in *'"order":["A","subscription"]'*) pass "the stored route is A then subscription" ;; *) fail "the stored route is A then subscription ($route)" ;; esac
