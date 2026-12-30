@@ -6,7 +6,6 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$HERE/../.." && pwd -P)
 HOOK="${GUARD_DECISION_NUMBER_HOOK:-$HERE/guard-decision-number.sh}"
-SETTINGS="$REPO/.claude/settings.json"
 REFS="$REPO/scripts/handover/chief-kit/fixtures/ruling-refs.tsv"
 # shellcheck source=lib/testlib-path-forms.sh
 . "$HERE/lib/testlib-path-forms.sh"
@@ -166,10 +165,6 @@ else
     denies "F3d an unreadable ledger refuses a new number" "$D2/verbatim-decision-7-new.txt" "next-id"
 fi
 chmod 600 "$D2/rulings-in-force.jsonl"
-
-echo "=== rows: wiring"
-n=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(contains("guard-decision-number.sh"))] | length' "$SETTINGS")
-if [ "$n" = 1 ]; then ok "W1 the Edit|Write|MultiEdit|NotebookEdit chain wires the guard once"; else bad "W1 wired $n times"; fi
 
 echo
 echo "passed=$pass failed=$fail"

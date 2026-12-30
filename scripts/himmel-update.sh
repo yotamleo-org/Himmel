@@ -1301,25 +1301,6 @@ _rewire_statusline_file() {
     fi
     return 0
 }
-wire_self_heartbeat() {
-    local settings="$ROOT/.claude/settings.json"
-    local wire="$ROOT/scripts/observability/wire-session-telemetry-hooks.mjs"
-
-    echo ""
-    echo "==> queue-lock self-heartbeat hook wiring"
-    if ! command -v node >/dev/null 2>&1; then
-        echo "    skip: node not on PATH."
-        return 0
-    fi
-    if [ ! -f "$wire" ] || [ ! -f "$settings" ]; then
-        echo "    skip: wiring script or $settings not found."
-        return 0
-    fi
-    if ! node "$wire" "$settings"; then
-        echo "    warn: self-heartbeat wiring failed (non-fatal) — run node $wire $settings manually." >&2
-    fi
-    return 0
-}
 reconcile_plugins() {
     local mode="$1"
     local script="$ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh"
@@ -5440,7 +5421,6 @@ UPD_TAIL=(
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
-    "hard|-|wire_self_heartbeat|queue lock heartbeat hook wiring"
     "hard|graphify|sync_graphify|graphify program pin|graphify"
     "soft|graph|sync_graph apply|published code graph|graph data"
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"

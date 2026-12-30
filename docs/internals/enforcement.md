@@ -6485,8 +6485,8 @@ tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
 present or the list cannot be read, and nothing is added to sessions at start.
 So a session that calls Grep before its first successful Bash call is not
 warned in time, and the note does not return after a compaction.
-`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
-behaviour goes away.
+The project's settings do not start it.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 
