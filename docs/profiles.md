@@ -75,7 +75,7 @@ The `worker-…` profiles for Claude have no tools for asking you questions or f
 nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
-`worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
+`worker-eval`, `worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
 `worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`,
 `telegram` and `readiness` profiles, Antigravity's three `design-…` add-ons and the add-on profiles
 generated for Codex have no entry either. In a terminal every Claude profile works as before.

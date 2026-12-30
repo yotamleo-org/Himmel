@@ -1296,11 +1296,11 @@ real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=ope
 AP='{"design":"agy purpose"}'
 CP_MAP='{"design":"codex purpose"}'
 fresh_as
-real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+real_names CSTUB_LIST="design plain" CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
 expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
 expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
-expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" claudeAgent_operator)" "Claude (operator)"
+expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" codex_plain)" "Codex (plain)"
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 

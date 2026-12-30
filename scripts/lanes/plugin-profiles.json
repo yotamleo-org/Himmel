@@ -518,6 +518,8 @@
     },
     "worker-eval": {
       "purpose": "Evaluation & benchmark runs",
+      "t3Entry": false,
+      "replacedBy": "worker-impl",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
