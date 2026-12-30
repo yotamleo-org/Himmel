@@ -131,12 +131,16 @@ eq 'an empty census with no old wrapper still reads none' 'orphans=none' "$out"
 run --bogus >/dev/null 2>&1; rc=$?
 eq 'an unknown flag is a usage error' 2 "$rc"
 
-mkdir -p "$W/bin-t3" "$W/proc/102" "$W/proc/103" "$W/cfg/sessions"
+mkdir -p "$W/bin-t3" "$W/proc/101" "$W/proc/102" "$W/proc/103" "$W/proc/104" "$W/cfg/sessions"
+printf '%s\0' claude > "$W/proc/101/cmdline"
+printf '%s\0' claude > "$W/proc/104/cmdline"
+printf '{' > "$W/cfg/sessions/101.json"
+printf '{"pid":104,"name":"orphan"}' > "$W/cfg/sessions/104.json"
 printf '%s\0' claude --model claude-sonnet-5 --resume=abc > "$W/proc/102/cmdline"
 printf '%s\0' claude --model claude-sonnet-5 > "$W/proc/103/cmdline"
 printf '{"pid":102,"name":"Fix the fleet page","entrypoint":"t3-code"}' > "$W/cfg/sessions/102.json"
 # shellcheck disable=SC2016  # $1 must reach the generated stub literally
-printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then printf "%%s\\n" 102 103; exit 0; fi\nexit 1\n' > "$W/bin-t3/pgrep"
+printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then printf "%%s\\n" 101 102 103 104; exit 0; fi\nexit 1\n' > "$W/bin-t3/pgrep"
 chmod +x "$W/bin-t3/pgrep"
 cat > "$W/ps-t3.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
@@ -145,12 +149,15 @@ cat > "$W/ps-t3.txt" <<'FIX'
   401   102    01:00:00 bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-1-a.sh && eval 'sleep 99999'
   402   103    01:00:00 bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-2-b.sh && eval 'sleep 99999'
   403     1    01:00:00 bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-3-c.sh && eval 'sleep 99999'
+  104     1    05:00:00 claude
+  404   104    01:00:00 bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-4-d.sh && eval 'sleep 99999'
 FIX
 out="$(PATH="$W/bin-t3:$W/bin:$PATH" PS_FIXTURE="$W/ps-t3.txt" CLAUDE_SESSIONS_PROC="$W/proc" \
     CLAUDE_CONFIG_DIR="$W/cfg" REPO="$REPO_ROOT" bash "$SUT" --list)"
 contains 'a session without -n is named by its session record' "$out" 'pid=401 owner=Fix_the_fleet_page age=60m'
 contains 'a session with neither -n nor record is named by its pid, not orphan' "$out" 'pid=402 owner=pid103 age=60m'
 contains 'a wrapper with no session above it is still orphan' "$out" 'pid=403 owner=orphan age=60m'
+contains 'a live session named orphan is listed by its pid, so its wait is not one' "$out" 'pid=404 owner=pid104 age=60m'
 
 kill_hits="$(grep -v '^[[:space:]]*#' "$SUT" | grep -E '(^|[[:space:];&|(])(kill|pkill|killall)[[:space:]]')"
 if [ -n "$kill_hits" ]; then

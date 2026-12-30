@@ -34,7 +34,7 @@ export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
 
 export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
-export const DOCS_URL ="https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself
+export const DOCS_URL = "https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself
 export const DOCS_PATHS = ["/", "/himmelctl/", "/setup/codex/", "/configuration/", "/cadences/", "/internals/enforcement/", "/setup/profiles/"];
 export const docsHref = (path) => DOCS_URL + path.replace(/^\//, "");
 

@@ -620,6 +620,7 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
   const els: Record<string, Record<string, unknown>> = {};
   const el = (k: string) => (els[k] ??= { textContent: "", innerHTML: "", hidden: false, dataset: {}, focus() {}, setSelectionRange() {}, setAttribute() {}, classList: { toggle() {}, add() {}, remove() {} } });
   const known = new Set(["#main", "#top", "#nav", "#where", "#pages", "#status", "#toast", "#read-only-banner", "#stale-link-banner"]);
+  el("#stale-link-banner").hidden = true;
   const handlers: Record<string, ((e: unknown) => void)[]> = {};
   const doc = {
     querySelector: (s: string) => (known.has(s) ? el(s) : null), querySelectorAll: () => [], getElementById: (s: string) => el("#" + s), activeElement: null, body: { dataset: {} },
@@ -635,7 +636,7 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
   runPage(src, { ...over, setInterval: () => 0 });
   await b.quiet();
   await run({
-    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false, staleLink: () => el("#stale-link-banner").textContent,
+    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false, staleLink: () => (el("#stale-link-banner").hidden ? "" : el("#stale-link-banner").textContent),
     fire: (type, target) => { let prevented = false; for (const h of handlers[type] ?? []) h({ target, preventDefault() { prevented = true; }, stopPropagation() {} }); return prevented; },
   });
 }

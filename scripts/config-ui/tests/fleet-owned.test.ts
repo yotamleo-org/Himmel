@@ -59,6 +59,11 @@ test("12586: with a readable store a poll spawns neither thread reader; threads,
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }, { pid: 9999, kind: "orphan" }]);
 });
 
+test("14535: a T3 wrapper under a live session is a wait that keeps its thread and shows the thread's title", async () => {
+  const f = await reader(host(), ["pid=201 owner=ACME-1_build_a age=40m"]).read();
+  expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "wait", owner: "ACME-1 build a", thread: "thr-a" }]);
+});
+
 test("12586: a project root T3 has no record of is not read as every project's threads", async () => {
   const h = host();
   const r = reader(h, [], { T3_SEND_PROJECT: "/work/not-a-project" });

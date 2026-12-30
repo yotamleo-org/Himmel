@@ -63,8 +63,8 @@ for pid in $(printf '%s\n' "$census" | awk -F'\t' '$1 ~ /^[0-9]+$/ && $2 == "" {
 done
 recorded=""
 if [ "${#records[@]}" -gt 0 ] && command -v jq >/dev/null 2>&1; then
-    recorded="$(jq -r 'select((.name | type) == "string" and .name != "")
-        | "@\t\(.pid)\t\(.name | gsub("[\t\n]"; " "))"' "${records[@]}" 2>/dev/null)"
+    recorded="$(for rec in "${records[@]}"; do jq -r 'select((.name | type) == "string" and .name != "")
+        | "@\t\(.pid)\t\(.name | gsub("[\t\n]"; " "))"' "$rec" 2>/dev/null; done)"
 fi
 
 sessmap="$(printf '%s\n%s\n' "$recorded" "$census" | awk -F'\t' '
@@ -73,7 +73,7 @@ $1 ~ /^#/ || $1 == "" { next }
 {
     name = $2
     if (name == "") name = record[$1]
-    if (name == "") name = "pid" $1
+    if (name == "" || name == "orphan") name = "pid" $1
     gsub(/[^A-Za-z0-9_.-]/, "_", name)
     printf "%s%s=%s", (n++ ? "," : ""), $1, substr(name, 1, 160)
 }')"
