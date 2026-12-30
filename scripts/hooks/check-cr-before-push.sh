@@ -495,15 +495,16 @@ write_marker_for_branch() {
         return 0
     fi
 
-    local active_rc=0 lib="$SCRIPT_DIR/../lib/pr-head-reviewed.sh"
+    local active_rc=0 verdict="" lib="$SCRIPT_DIR/../lib/pr-head-reviewed.sh"
     # shellcheck disable=SC1090,SC1091
     if ! { [ -r "$lib" ] && . "$lib"; }; then echo "Missing review gate $lib" >&2; return 2; fi
     pr_prepublish_active "$PWD" >/dev/null || active_rc=$?
-    if [ "$active_rc" = 0 ] && pr_head_certified "$PWD" "$branch" "$local_sha" >/dev/null; then
+    if [ "$active_rc" = 0 ] && verdict=$(pr_head_certified "$PWD" "$branch" "$local_sha"); then
         echo "certified $branch at $local_sha" >&2
         return 0
     fi
     if [ "$audit_kind" = full ] && [ "$active_rc" != 3 ]; then
+        [ -z "$verdict" ] || printf '%s\n' "$verdict" >&2
         # shellcheck disable=SC2016
         echo 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> (emergency: SKIP_CR=1 git push)' >&2
         return 2
