@@ -49,9 +49,10 @@ A failed run goes through `scripts/luna/cadence-alert.sh`. Where the state datab
 how often, since when and who has it. The Status page shows the open ones, and a good run closes them. Paths, numbers and
 hashes do not make a new cause, and the same cause is told at most once a day.
 
-- **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a disk or memory that runs full, a failed backup.
+- **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a refused account key, a disk or memory that runs full, a failed backup, a state database that is broken.
 - **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
-- A warning of the doctor stands on the page only.
+  An alert that gives no cause goes there too, whatever it is about.
+- A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
 - `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
 
 Without the state database every failure goes to Telegram, once until the next good run.

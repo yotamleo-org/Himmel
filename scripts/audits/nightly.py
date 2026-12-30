@@ -109,7 +109,7 @@ def notice(name, path, row, now):
 
 def deliver(name, args):
     env = dict(os.environ, CADENCE_ALERT_SEND_CMD=str(HERE / "chief-alert.sh"),
-               CADENCE_ALERT_EXIT_ON_SEND_FAIL="1",
+               CADENCE_ALERT_EXIT_ON_SEND_FAIL="1", CADENCE_ALERT_EACH="1",
                CADENCE_ALERT_SEND_FAILED_MARK=str(STATE / (name + ".unsent")))
     result = sp.run(["bash", HERE.parent / "luna/cadence-alert.sh", *args], env=env, cwd=REPO)
     return result.returncode == 0

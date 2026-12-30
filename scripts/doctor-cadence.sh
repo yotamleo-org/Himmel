@@ -220,8 +220,12 @@ cmd_run() (
     done <<< "$keys"
     doctor_state_publish "$STATE_DIR" "$kf" \
         "$(grep -c '^FAIL ' "$kf")" "$(grep -c '^WARN ' "$kf")" || true
-    local by_rows=0
-    bash "$root/scripts/luna/cadence-alert.sh" findings himmel-doctor "$out" && by_rows=1
+    local by_rows=0 rows_rc=0
+    CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" findings himmel-doctor "$out" || rows_rc=$?
+    case "$rows_rc" in
+        0) by_rows=1 ;;
+        1) by_rows=1; delivered=0; failed_sevs=" FAIL" ;; # the row stays untold and is due again at the next run
+    esac
     for want in FAIL WARN; do
     [ "$by_rows" -eq 0 ] || break
     new="" detail="" new_n=0 shown=0 todo="" cause="" knock_on=0

@@ -6,7 +6,7 @@
 _cra_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 critic_loud_alert() {
-    local class="${1:-alert}" kind="${2:-critic-no-review}" msg text repo_name
+    local class="${1:-alert}" kind="${2:-critic-no-review}" msg text repo_name by_row=0
     shift 2 || shift $#
     msg="$(printf '%s' "$*" | tr '\000-\011\013-\037' ' ' | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[key]/g')"
     echo "CRITIC-ALERT ($class): $msg" >&2
@@ -15,30 +15,41 @@ critic_loud_alert() {
     case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
         *salus*) text="A critic alert ($class) in $repo_name: content redacted (salus)" ;;
     esac
-    (
+    # A missing review is the chief's: where the chief has an inbox it is an alert row, told once per cause.
+    [ "$kind" != critic-no-review ] || [ -n "${CR_CRITIC_ALERT_CMD:-}" ] || [ ! -f "${HOME:-}/.himmel/state/chief-inbox.tsv" ] || by_row=1
+    if (
         for v in $(compgen -e); do
             case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
         done
         export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="critic $class" TG_KIND="$kind" TG_MESSAGE="$text"
         [ -z "${CR_CRITIC_ALERT_CMD:-}" ] || exec "$CR_CRITIC_ALERT_CMD" notification
-        # A missing review is the chief's: where the chief has an inbox it is an alert row, told once per cause.
-        if [ "$kind" = critic-no-review ] && [ -f "${HOME:-}/.himmel/state/chief-inbox.tsv" ]; then
+        if [ "$by_row" = 1 ]; then
             CADENCE_ALERT_KIND="$kind" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 exec bash "$_cra_dir/../luna/cadence-alert.sh" \
-                fail critic-review "a change got no review ($class)" "" "$text" "run the review again once a critic answers"
+                fail "$(_cra_worker)" "a change got no review ($class)" "" "$text" "run the review again once a critic answers"
         fi
         # shellcheck source=scripts/lib/merge-block-alert.sh
         . "$_cra_dir/../lib/merge-block-alert.sh" || exit 1
         chat="$(_mba_operator_chat)" || exit 1
         [ -n "$chat" ] || exit 1
         _mba_send "$chat" "$text" "$kind"
-    ) </dev/null >/dev/null 2>&1 || echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
+    ) </dev/null >/dev/null 2>&1; then
+        [ "$by_row" = 0 ] || return 0
+    else
+        echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
+    fi
     _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
     return 0
 }
 
-# A critic of another family answered again, so the open alerts about missing reviews are over.
+# The change under review, as the name its alert row has.
+_cra_worker() {
+    case "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr '[:upper:]' '[:lower:]')" in *salus*) printf 'critic-review/private'; return ;; esac  # swallow-ok: outside a repository the folder's name is read
+    printf 'critic-review/%s' "$(printf '%s' "${CR_TARGET_BRANCH:-${REVIEW_BRANCH:-${CR_TARGET_PR:-unknown}}}" | tr -c 'A-Za-z0-9_-' '_')"
+}
+
+# This change has its review, so the alert about the missing one is over.
 critic_alert_over() {
-    bash "$_cra_dir/../luna/cadence-alert.sh" clear critic-review </dev/null >/dev/null 2>&1
+    bash "$_cra_dir/../luna/cadence-alert.sh" clear "$(_cra_worker)" </dev/null >/dev/null 2>&1
 }
 
 _cra_route_chief() {

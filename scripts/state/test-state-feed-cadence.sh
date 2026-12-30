@@ -290,6 +290,11 @@ check "with room on the disks and in memory and no failed backup nothing is rais
 room STATE_FEED_DISK_LIMIT=0 STATE_FEED_MEMINFO="$TMP/mem.low" STUB_FAILED=drive-backup.service
 check "a full disk, full memory and a failed backup job are each an alert" 'grep -q "disk-full / is .* % full" "$CADENCE_ALERT_FILE" && grep -q "memory-full only 3 % of the memory is free" "$CADENCE_ALERT_FILE" && grep -q "backup-failed a backup job failed: drive-backup.service" "$CADENCE_ALERT_FILE"'
 
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/room/systemctl"
+: >"$CADENCE_ALERT_FILE"
+PATH="$TMP/room:$PATH" STATE_FEED_MEMINFO="$TMP/none" STATE_FEED_DISK_LIMIT=101 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >"$TMP/unread.out" 2>&1
+check "what cannot be read is neither an alert nor good" 'grep -q "memory-full could not be read" "$TMP/unread.out" && grep -q "backup-failed could not be read" "$TMP/unread.out" && ! grep -qE "memory-full|backup-failed" "$CADENCE_ALERT_FILE"'
+
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'
 

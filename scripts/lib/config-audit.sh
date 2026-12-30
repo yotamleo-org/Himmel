@@ -782,6 +782,7 @@ function recordDrift(live, snap) {
     if (files.length) r = stateDb("drift", { files });
   }
   if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  if (r.open.length) console.log("OPEN");
   let told = 0;
   try {
     const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
@@ -1027,7 +1028,7 @@ _ca_watch() {
 }
 
 _ca_watch_pass() {
-    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp="" told=0
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp="" told=0 still=0
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
@@ -1037,6 +1038,7 @@ _ca_watch_pass() {
             INFO*) echo "config-audit: $(printf '%s' "$line" | cut -f2-)" >&2; continue ;;
             COVERED*) [ "$untold" -eq 1 ] || printf '%s\n' "$(printf '%s' "$line" | cut -f2)" > "$state/alerted-drift"; continue ;;
             STATE*) said="$(printf '%s' "$line" | cut -f2-)"; continue ;;
+            OPEN) still=1; continue ;;
             *) continue ;;
         esac
         fp="$(printf '%s' "$line" | cut -f2)"
@@ -1062,8 +1064,8 @@ _ca_watch_pass() {
 $out
 EOF
     [ -z "$said" ] || echo "config-audit: $said" >&2
-    # over when a pass has nothing to tell and no loss is open
-    [ "$told" -eq 1 ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
+    # over when a pass has nothing to tell, no loss and no change is open, and the record of the changes could be read
+    [ "$told$still" != 00 ] || [ -n "$said" ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
     return "$rc"
 }
 

@@ -73,10 +73,12 @@ test('AL2 the chief gets one line for a cause, however often it comes, and the r
 });
 
 test('AL3 what needs the operator or can lose data goes to Telegram and not to the inbox', () => {
-  const s = sandbox(), yours = ['vault-stall', 'security-audit', 'snyk-scan', 'vm-maintain-login-box-codex', 'disk-full', 'memory-full', 'backup-failed', 'state-ledger'];
-  for (const w of yours) s.sink('fail', w, 'it failed', '/x.log');
+  const s = sandbox(), yours = ['vault-stall', 'security-audit', 'snyk-scan', 'vm-maintain-login-box-codex', 'graph-key-A', 'disk-full', 'memory-full', 'backup-failed', 'state-ledger'];
+  for (const w of yours) s.sink('fail', w, 'it failed', '/x.log', 'the reason');
   assert.deepEqual(s.telegram().map((l) => l.split(':')[0]), yours);
   assert.deepEqual(s.inbox(), []);
+  s.sink('fail', 'vault-stall', 'something else', '/x.log');
+  assert.deepEqual([s.telegram().length, s.inbox().length], [yours.length, 1], 'without a cause it is the chief\'s');
 });
 
 test('AL4 a message that reached nobody is due again, without the inbox Telegram gets it, and a sender of its own gets all', () => {
@@ -123,14 +125,14 @@ const DOCTOR = (...lines) => ['himmel-doctor', '', ...lines, '', 'Summary: x'].j
 test('AL7 every finding of the doctor is its own row: a FAIL is told, a WARN stands on the page only, a gone one is over', () => {
   const s = sandbox(), out = s.at('doctor.log');
   fs.writeFileSync(out, DOCTOR('FAIL C1-hooks: no hook', '  → bash fix.sh  # why', 'WARN C2-size: 3 big', 'FAIL C131-state-backup: 2 days old'));
-  assert.deepEqual(findingsOf(fs.readFileSync(out, 'utf8')).map((f) => [f.cause, f.level, f.todo]), [['C1-hooks', 'FAIL', 'bash fix.sh'], ['C2-size', 'WARN', ''], ['C131-state-backup', 'FAIL', '']]);
+  assert.deepEqual(findingsOf(fs.readFileSync(out, 'utf8')).map((f) => [f.cause, f.level, f.todo]), [['C1-hooks: no hook', 'FAIL', 'bash fix.sh'], ['C2-size: n big', 'WARN', ''], ['C131-state-backup: n days old', 'FAIL', '']]);
   assert.equal(s.sink('findings', 'himmel-doctor', out).status, 0);
   assert.equal(s.inbox().length, 1);
   assert.match(s.inbox()[0], /^himmel-doctor: C1-hooks: no hook\. Do: bash fix\.sh\./);
   assert.match(s.telegram()[0], /^himmel-doctor: C131-state-backup: 2 days old\./);
   fs.writeFileSync(out, DOCTOR('WARN C2-size: 4 big'));
   s.sink('findings', 'himmel-doctor', out);
-  assert.deepEqual(s.rows().map((r) => [r.body.cause, r.state, r.body.count]).sort(), [['C1-hooks', 'done', 1], ['C131-state-backup', 'done', 1], ['C2-size', 'open', 2]]);
+  assert.deepEqual(s.rows().map((r) => [r.body.cause, r.state, r.body.count]).sort(), [['C1-hooks: no hook', 'done', 1], ['C131-state-backup: n days old', 'done', 1], ['C2-size: n big', 'open', 2]]);
   assert.deepEqual([s.inbox().length, s.telegram().length], [1, 1]);
   assert.equal(sandbox({ enabled: false }).sink('findings', 'himmel-doctor', out).status, 3);
 });
@@ -145,7 +147,7 @@ test('AL8 the first row brings the old log along with its real numbers; what was
   fs.writeFileSync(path.join(sent, `open-job.${hash}`), '');
   s.sink('fail', 'new-job', 'it broke', '/x/n.log');
   const by = Object.fromEntries(s.rows().map((r) => [`${r.body.worker} ${r.body.cause}`, r]));
-  assert.deepEqual(Object.keys(by).sort(), ['himmel-doctor C1-hooks', 'himmel-doctor C2-size', 'new-job it broke', 'old-job rc-1', 'open-job the feed failed (see the log)']);
+  assert.deepEqual(Object.keys(by).sort(), ['himmel-doctor C1-hooks: no hook', 'himmel-doctor C2-size: n big', 'new-job it broke', 'old-job rc-1', 'open-job the feed failed (see the log)']);
   assert.deepEqual([by['old-job rc-1'].state, by['old-job rc-1'].body.count, by['old-job rc-1'].body.first, by['old-job rc-1'].body.text], ['done', 2, first, 'it ended with code 1']);
   assert.equal(by['open-job the feed failed (see the log)'].state, 'open');
   assert.equal(s.inbox().length, 1);
@@ -154,6 +156,8 @@ test('AL8 the first row brings the old log along with its real numbers; what was
   s.sink('clear', 'open-job');
   const open = s.rows().find((r) => r.body.worker === 'open-job');
   assert.deepEqual([open.state, open.body.count], ['done', 2]);
+  s.sink('fail', 'old-job', 'rc-1', '/x/a.log');
+  assert.equal(s.inbox().length, 2, 'the log does not say that it was told');
 });
 
 test('AL9 a text that looks like it holds a secret is kept and told without the text', () => {
@@ -175,16 +179,15 @@ test('AL10 an alert its caller has told itself is a row that nobody is told abou
 });
 
 test('AL12 a change that got no review is a line for the chief, once per cause, and over when a critic answers', () => {
-  const run = (s, call) => spawnSync('bash', ['-c', `. "$1"; ${call}`, '_', path.join(STATE, '..', 'cr', 'critic-alert.sh')], { env: s.env, encoding: 'utf8' });
+  const run = (s, call, n = 1) => spawnSync('bash', ['-c', `. "$1"; ${call}`, '_', path.join(STATE, '..', 'cr', 'critic-alert.sh')], { env: { ...s.env, CR_TARGET_BRANCH: `fix/${n}` }, encoding: 'utf8' });
   const missed = (n) => `critic_loud_alert critics-unavailable critic-no-review "PR ${n} got no review"`;
   const s = sandbox();
-  run(s, missed(1));
-  run(s, missed(2));
+  for (const n of [1, 1, 2]) run(s, missed(n), n);
   assert.deepEqual([s.telegram(), s.inbox().length], [[], 1]);
-  assert.match(s.inbox()[0], /^critic-review: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
-  assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 2 got no review']]);
-  run(s, 'critic_alert_over');
-  assert.equal(s.rows()[0].state, 'done');
+  assert.match(s.inbox()[0], /^critic-review\/fix_1: a change got no review \(critics-unavailable\)\. Cause: PR 1 got no review\./);
+  assert.deepEqual(s.rows().map((r) => [r.state, r.body.count, r.body.why]), [['open', 2, 'PR 1 got no review'], ['open', 1, 'PR 2 got no review']]);
+  run(s, 'critic_alert_over', 2);
+  assert.deepEqual(s.rows().map((r) => r.state), ['open', 'done']);
   const none = sandbox({ inbox: false });
   run(none, missed(1));
   run(none, missed(2));
@@ -199,4 +202,65 @@ test('AL11 the chief closes the row of a job that is gone, with a reason', () =>
   assert.deepEqual([s.rows()[0].state, s.rows()[0].body.ended], ['done', 'the job was removed']);
   assert.notEqual(cli('close', 'a-999999', 'x'), 0);
   assert.equal(cli('nothing'), 2);
+});
+
+test('AL13 a job of the notes search is no failure while that is switched off: nobody is told and the row says since when', () => {
+  const s = sandbox(), off = path.join(s.state, 'qmd-daemon.off');
+  s.sink('fail', 'qmd-reindex', 'rc-4', '/x.log');
+  assert.equal(s.inbox().length, 1);
+  fs.writeFileSync(off, '');
+  for (let i = 0; i < 2; i++) s.sink('fail', 'qmd-reindex', 'rc-10', '/x.log');
+  assert.deepEqual([s.inbox().length, s.telegram().length], [1, 0]);
+  const open = s.rows().filter((r) => r.state === 'open');
+  assert.deepEqual(open.map((r) => r.body.count), [2]);
+  assert.match(open[0].body.text, /^the notes search is switched off on purpose since \d{4}-\d\d-\d\d \d\d:\d\d$/);
+  s.sink('fail', 'state-feed', 'the feed failed', '/x.log');
+  assert.equal(s.inbox().length, 2, 'another job is still a failure');
+  fs.rmSync(off);
+  s.sink('clear', 'qmd-reindex');
+  assert.equal(s.rows().filter((r) => r.state === 'open' && r.body.worker === 'qmd-reindex').length, 0);
+  const plain = sandbox({ enabled: false });
+  fs.writeFileSync(path.join(plain.state, 'qmd-daemon.off'), '');
+  plain.sink('fail', 'qmd-reindex', 'rc-10', '/x.log');
+  assert.deepEqual([plain.inbox(), plain.telegram()], [[], []]);
+});
+
+test('AL14 of two calls at once only one tells; a failed telling is due at once, a lost one after ten minutes', () => {
+  const s = sandbox(), fail = (time) => s.direct(`2026-01-01T${time}.000Z`, 'fail', 'job', 'it broke', '/x.log', '', '');
+  const [line] = fail('10:00:00');
+  assert.equal(fail('10:00:01').length, 0);
+  s.direct('2026-01-01T10:00:02.000Z', 'untold', line.split('\t')[1]);
+  assert.equal(fail('10:00:03').length, 1);
+  assert.equal(fail('10:05:00').length, 0);
+  assert.equal(fail('10:10:04').length, 1);
+});
+
+test('AL15 a sender that tells every report gets each one, and the row counts them', () => {
+  const s = sandbox(), env = { ...s.env, CADENCE_ALERT_EACH: '1', CADENCE_ALERT_SEND_CMD: s.at('own.sh') };
+  fs.writeFileSync(s.at('own.sh'), `#!/usr/bin/env bash\nprintf '%s\\n' "$1" >> "${s.at('own')}"\n`, { mode: 0o755 });
+  for (const day of ['2026-01-01', '2026-01-01', '2026-01-02']) spawnSync('bash', [SINK, 'fail', 'audit-x', `3 findings on ${day}`, '/x.log'], { env });
+  assert.equal(fs.readFileSync(s.at('own'), 'utf8').trim().split('\n').length, 2);
+  assert.deepEqual(s.rows().map((r) => r.body.count), [3]);
+});
+
+test('AL16 two findings of one check are two rows, and a caller that asks hears that a telling failed', () => {
+  const s = sandbox(), out = s.at('doctor.log');
+  fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: a.json is missing', 'FAIL C74-config-missing: b.json is missing', 'FAIL C118-sudo-chat: 3 members'));
+  fs.writeFileSync(s.at('down'), '');
+  const strict = () => spawnSync('bash', [SINK, 'findings', 'himmel-doctor', out], { env: { ...s.env, CADENCE_ALERT_EXIT_ON_SEND_FAIL: '1' } }).status;
+  assert.equal(strict(), 1);
+  assert.deepEqual([s.rows().length, s.inbox().length], [3, 2]);
+  fs.rmSync(s.at('down'));
+  assert.equal(strict(), 0);
+  assert.deepEqual([s.telegram().length, s.inbox().length], [1, 2]);
+});
+
+test('AL17 every failed backup job is told, and the one that is good again is over', () => {
+  const s = sandbox(), out = s.at('failed');
+  fs.writeFileSync(out, 'FAIL one: the backup job one failed\nFAIL two: the backup job two failed\n');
+  s.sink('findings', 'backup-failed', out);
+  assert.equal(s.telegram().length, 2);
+  fs.writeFileSync(out, 'FAIL two: the backup job two failed\n');
+  s.sink('findings', 'backup-failed', out);
+  assert.deepEqual([s.telegram().length, ...s.rows().map((r) => r.state)], [2, 'done', 'open']);
 });

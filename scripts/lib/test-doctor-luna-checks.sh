@@ -248,6 +248,7 @@ wm() {
 }
 contains "5 no watermark is OK not yet armed" "$(doctor C137)" "not yet armed"
 wm 600 100
+contains "5 while the notes search is switched off its index is not judged" "$(QMD_DAEMON_OFF_FLAG="$0" doctor C137)" "INFO C137-luna-qmd-freshness: the notes search is switched off on purpose"
 contains "5 a 10m lag is OK" "$(doctor C137)" "OK   C137-luna-qmd-freshness: luna search index lag 10m"
 wm 1200 100
 contains "5 a 20m lag is WARN" "$(doctor C137)" "WARN C137-luna-qmd-freshness"

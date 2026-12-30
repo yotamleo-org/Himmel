@@ -235,24 +235,37 @@ cmd_run_hourly() {
     return "$pile"
 }
 
-room() { # <alert> <what is wrong, empty when nothing is> <what it means> <what to do>
-    if [ -n "$2" ]; then bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "$4"
+room() { # <alert> <what is wrong, empty when nothing is, ? when it could not be read> <what it means> <what to do>
+    if [ "$2" = '?' ]; then echo "WARN state-feed: $1 could not be read, left as it was"
+    elif [ -n "$2" ]; then bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "$4"
     else bash "$ROOT/scripts/luna/cadence-alert.sh" clear "$1"; fi
 }
 
 # A disk or the memory that runs full, and a backup job that failed.
 check_room() {
-    local dir used disk="" memory backup
+    local dir used disk="" unread="" memory units unit list="$STATE_DIR/failed-backups"
     for dir in / "$HOME" "${TMPDIR:-/tmp}"; do
         used="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')"
-        case "$used" in '' | *[!0-9]*) continue ;; esac
+        case "$used" in '' | *[!0-9]*) unread='?'; continue ;; esac
         [ "$used" -lt "${STATE_FEED_DISK_LIMIT:-95}" ] || disk="${disk:+$disk, }$dir is $used % full"
     done
-    memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t && a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
-    backup="$(systemctl --user list-units --failed --plain --no-legend '*backup*' 2>/dev/null | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $1 }')"
-    room disk-full "$disk" "new files cannot be written once it is full" "make room on it"
+    memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (!t || a == "") printf "?"; else if (a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)" || memory='?'
+    room disk-full "${disk:-$unread}" "new files cannot be written once it is full" "make room on it"
     room memory-full "$memory" "programs are ended when none is left" "end what uses the most"
-    room backup-failed "${backup:+a backup job failed: $backup}" "there is no new copy since then" "read its status with systemctl --user status, then start it again"
+    if ! units="$(systemctl --user list-units --failed --plain --no-legend '*backup*' 2>/dev/null)"; then
+        room backup-failed '?'
+        return 0
+    fi
+    units="$(printf '%s\n' "$units" | awk 'NF { print $1 }')"
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    # each job is an alert of its own, over when that job is good again
+    for unit in $units; do
+        printf 'FAIL %s: the backup job %s failed, there is no new copy since then\n  → systemctl --user status %s\n' "$(printf '%s' "$unit" | tr -c 'A-Za-z0-9_-' '_')" "$unit" "$unit"
+    done >"$list"
+    if [ -z "$units" ] || ! bash "$ROOT/scripts/luna/cadence-alert.sh" findings backup-failed "$list"; then
+        # shellcheck disable=SC2086 # unit names hold no space
+        room backup-failed "${units:+a backup job failed: $(printf '%s ' $units)}" "there is no new copy since then" "read its status with systemctl --user status, then start it again"
+    fi
 }
 
 cmd_run_checks() {

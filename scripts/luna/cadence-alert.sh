@@ -3,8 +3,11 @@
 # Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | skip <worker> <verdict> <log-path> | clear <worker>. Sends one Telegram DM per worker+reason until `clear`.
 #        cadence-alert.sh findings <worker> <doctor-output>: every FAIL and WARN of a run at once; the ones that are gone are over. Exit 3: no rows are kept here, nothing was told.
 #        cadence-alert.sh noted <worker> <reason> <log-path>: the caller has told it itself.
+# A job of the notes search is no failure while that is switched off on purpose: its row says so and nobody is told.
 # Where the state database is on, an alert is a row per cause (scripts/state/alerts.mjs), shown on the Status page until `clear`. Telegram then gets only
-# what needs the operator or can lose data; every other new cause is one line in the chief's inbox, the file or link ~/.himmel/state/chief-inbox.tsv.
+# what needs the operator or can lose data; every other new cause is one line in the chief's inbox, the file or link ~/.himmel/state/chief-inbox.tsv,
+# and so is an alert that gives no cause.
+# CADENCE_ALERT_EACH=1: every new reason is news (a dated report), so it is told by reason and not by row.
 # A caller with its own CADENCE_ALERT_FILE keeps no rows; without rows, or without that inbox, Telegram gets all of it.
 # Always exits 0 (alerting never changes a runner's status), except as said above, and CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
@@ -17,6 +20,7 @@ dedupe_dir="${CADENCE_ALERT_DEDUPE_DIR:-$state/cadence-alert-sent}"
 send_cmd="${CADENCE_ALERT_SEND_CMD:-$_here/vault-stall-alert.sh}"
 send_failed_mark="${CADENCE_ALERT_SEND_FAILED_MARK:-$state/cadence-alert-send-failed}"
 chief_inbox="$state/chief-inbox.tsv"
+search_off="${QMD_DAEMON_OFF_FLAG:-$state/qmd-daemon.off}" # t13b-ok: reads the operator's off flag, starts nothing
 
 # shellcheck source=../lib/resolve-bun.sh
 [ -n "${HOME:-}" ] && . "$_here/../lib/resolve-bun.sh" 2>/dev/null && prefer_bun_on_path
@@ -47,17 +51,20 @@ deliver() { # <worker> <reason> <kind> <text>
     return "$rc"
 }
 
+tell_chief() { # <text> <what it is>
+    [ -z "${CADENCE_ALERT_SEND_CMD:-}" ] && [ -f "$chief_inbox" ] && printf '%s\t-\t-\tCHIEF: %s\n' "$1" "$2" >> "$chief_inbox"
+}
+
 # Tells what `rows` printed: one line "<who> <row> <text>" for each row that is due. A row nobody could be told about is due again next time.
 tell() {
     local worker="$1" who id text sev="" kind=cadence:for-you
-    case "$worker" in *-login-* | security-audit | snyk-scan) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
+    case "$worker" in *-login-* | security-audit | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     while IFS="$(printf '\t')" read -r who id text; do
         [ -n "$id" ] || continue
-        if [ "$who" = chief ] && [ -z "${CADENCE_ALERT_SEND_CMD:-}" ] && [ -f "$chief_inbox" ] \
-            && printf '%s\t-\t-\tCHIEF: alert %s\n' "$sev$text" "$id" >> "$chief_inbox"; then :
-        else deliver "$worker" "$id" "$kind" "$sev$text" || continue
+        if [ "$who" != chief ] || ! tell_chief "$sev$text" "alert $id"; then
+            deliver "$worker" "$id" "$kind" "$sev$text" || { rows untold "$id"; continue; }
         fi
         rows told "$id" || echo "cadence-alert: could not record that $id was told" >&2
     done <<EOF
@@ -67,15 +74,17 @@ EOF
 
 # Without rows: one message per worker and reason until `clear`.
 escalate() {
-    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines sev=""
+    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev=""
     if lines="$(rows fail "$worker" "$reason" "$log" "$cause" "$todo")"; then
-        tell "$worker" "$lines"
-        return 0
+        [ "${CADENCE_ALERT_EACH:-0}" = 1 ] || { tell "$worker" "$lines"; return 0; }
+        : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
     [ ! -e "$sentinel" ] || return 0
-    deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log" || return 0
+    text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
+    case "$cause" in unknown*) tell_chief "$text" "alert $worker" && told=1 ;; esac
+    [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
     : > "$sentinel" 2>/dev/null \
         || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
 }
@@ -95,6 +104,16 @@ case "${1:-}" in
         cause="${5:-unknown, see log}" todo="${6:-read the log}"
         cause="${cause//$'\n'/ }" todo="${todo//$'\n'/ }"
         mkdir -p "$(dirname "$alert_file")" "$dedupe_dir" 2>/dev/null
+        case "$worker" in
+            qmd-* | post-merge-search*)
+                if [ -e "$search_off" ]; then
+                    printf '%s %s switched-off %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$log" >> "$alert_file"
+                    since="$(date -r "$search_off" '+%Y-%m-%d %H:%M' 2>/dev/null)"
+                    rows off "$worker" "the notes search is switched off on purpose${since:+ since $since}" "$log" && : > "$dedupe_dir/$(_slug "$worker").row"
+                    exit 0
+                fi
+                ;;
+        esac
         escalate "$worker" "$reason" "$log" "$cause" "$todo"
         printf '%s %s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$reason" "$log" >> "$alert_file" \
             || echo "cadence-alert: could not append to $alert_file" >&2

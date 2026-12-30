@@ -37,6 +37,7 @@ EOF
 
 _ga_check_qmd() {
     local now="$1" text pending stamp state epoch rc ts
+    if [ -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ]; then _ga_skip "qmd (the notes search is switched off on purpose)"; return 0; fi  # t13b-ok: reads the operator's off flag, starts nothing
     if [ -n "${GAP_AUDIT_QMD_STATUS_FILE:-}" ]; then
         text="$(cat "$GAP_AUDIT_QMD_STATUS_FILE" 2>/dev/null)"
     elif command -v qmd >/dev/null 2>&1; then
