@@ -106,7 +106,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import shutil
 import statistics
 import subprocess
@@ -447,33 +446,36 @@ class Sweep:
         return row
 
 
-def qmd_search(ev, q, types, rerank, timeout, k, collection):
+def limited_qmd(search, *args):
+    sent, refused = [], []
+
+    def may_send(_):
+        (sent if len(sent) < QMD_REQUESTS_PER_QUESTION else refused).append(1)
+        return not refused
+
+    files, text, _, _, failure = search(*args, may_send=may_send)
+    if refused:
+        failure = "not sent: answer-ab limit of %d qmd requests per question reached" % QMD_REQUESTS_PER_QUESTION
+    return files, text, failure or None, [("qmd", None)] * (len(sent) - 1) + [("qmd", failure or None)]
+
+
+def qmd_search(ev, q, types, rerank, timeout, k, collection, may_send):
     args = {"searches": [{"type": t, "query": q} for t in types], "collections": [collection],
             "limit": k, "intent": q, "rerank": rerank}
-    ev.billed_qmd_ok(args)
-    cmd = os.environ.get("RETRIEVAL_EVAL_QMD_CMD")
-    if cmd:
-        out, to, rc = ev.run_cmd(shlex.split(cmd), timeout, stdin=json.dumps(args))
-        if to:
-            return [], "", "qmd timed out"
-        if rc != 0:
-            return [], "", "qmd failed (rc %s)" % rc
-        try:
-            rows = json.loads(out or "[]")
-        except ValueError:
-            return [], "", "qmd returned unreadable output"
-    else:
-        try:
-            rows = ev.qmd_server(args, timeout)
-        except Exception as e:
-            return [], "", "qmd error: %s" % str(e)[:100]
+
+    def path(row):
+        return re.sub(r"^(?:qmd://[^/]+|%s)/" % re.escape(collection), "", str(row.get("file", "")))
+
+    rows, failed = ev.reask_until_k_rows_outside_own_dir(args, k, path, timeout, may_send)
+    if failed:
+        return failed
     files, text = [], []
     for r in rows:
-        f = re.sub(r"^(?:qmd://[^/]+|%s)/" % re.escape(collection), "", str(r.get("file", "")))
+        f = path(r)
         if f and f not in files:
             files.append(f)
         text.append("%s %s %s" % (r.get("file", ""), r.get("title", ""), r.get("snippet", "")))
-    return files[:k], "\n".join(text), None
+    return files[:k], "\n".join(text), False, False, ""
 
 
 def retrieve(ev, a, q, repo, need):
@@ -490,19 +492,11 @@ def retrieve(ev, a, q, repo, need):
         gr = ev.arm_graphify(q["q"], repo, to, k)
         out["graphify"] = gr[1]
     if "fused" in need:
-        sent, refused = [], []
-
-        def may_send(_):
-            (sent if len(sent) < QMD_REQUESTS_PER_QUESTION else refused).append(1)
-            return not refused
-
-        qm = ev.arm_qmd(q["q"], True, to, k, a.collection, may_send=may_send)
-        qmd_failure = ("not sent: answer-ab limit of %d qmd requests per question reached" % QMD_REQUESTS_PER_QUESTION
-                       if refused else qm[4])
-        out["fused"] = "\n".join([out["grep"], qm[1], out["graphify"]])
-        out["fused-files"] = ev.fuse([g[0], qm[0], gr[0]], k)
+        files, text, qmd_failure, outcomes = limited_qmd(ev.arm_qmd, q["q"], True, to, k, a.collection)
+        out["fused"] = "\n".join([out["grep"], text, out["graphify"]])
+        out["fused-files"] = ev.fuse([g[0], files, gr[0]], k)
         graph_failure = "graphify timed out" if gr[2] else "graphify failed" if gr[3] else None
-        out["fused-outcomes"] = [("qmd", None)] * (len(sent) - 1) + [("qmd", qmd_failure), ("graph", graph_failure)]
+        out["fused-outcomes"] = outcomes + [("graph", graph_failure)]
         out["fused-failure"] = next((failure for failure in (
             "grep timed out" if g[2] else "grep failed" if g[3] else None,
             qmd_failure, graph_failure) if failure), None)
@@ -525,10 +519,10 @@ def route_text(ev, a, kind, repo, query):
         return (trim_route("grep + qmd hybrid rerank + graphify, rank-fused", files, got["fused"]),
                 files, got["fused-failure"], got["fused-outcomes"])
     types, label = QMD_KINDS[kind]
-    files, text, fail = qmd_search(ev, query, types, True, a.retrieval_timeout, a.k, a.collection)
+    files, text, fail, outcomes = limited_qmd(qmd_search, ev, query, types, True, a.retrieval_timeout, a.k, a.collection)
     if fail:
-        return "%s: %s" % (label, fail), files[:ROUTE_FILES], fail, [("qmd", fail)]
-    return trim_route(label, files, text), files[:ROUTE_FILES], None, [("qmd", None)]
+        return "%s: %s" % (label, fail), files[:ROUTE_FILES], fail, outcomes
+    return trim_route(label, files, text), files[:ROUTE_FILES], None, outcomes
 
 
 def cmd_route_server(a):

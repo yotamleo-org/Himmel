@@ -272,7 +272,7 @@
       },
       "status": "recorded",
       "found_by": "the model check of 31 October 2026",
-      "selector": "hit"
+      "selector": "miss"
     },
     {
       "id": "ci-lease-2",
@@ -309,7 +309,7 @@
       },
       "status": "recorded",
       "found_by": "the model check of 31 October 2026",
-      "selector": "hit"
+      "selector": "miss"
     },
     {
       "id": "ci-lease-3",
@@ -346,7 +346,7 @@
       },
       "status": "recorded",
       "found_by": "the model check of 31 October 2026",
-      "selector": "hit"
+      "selector": "miss"
     },
     {
       "id": "ci-lease-4",
@@ -383,7 +383,7 @@
       },
       "status": "recorded",
       "found_by": "the model check of 31 October 2026",
-      "selector": "hit"
+      "selector": "miss"
     },
     {
       "id": "two-chiefs-one-ticket",
