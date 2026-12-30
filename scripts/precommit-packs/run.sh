@@ -172,7 +172,7 @@ core_commit_msg() {
   case "$subject" in
     'Revert "'?*'"')
       reverted="$(sed -n -E 's/^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$/\1/p' "$file" | head -n 1)"
-      [ -z "$reverted" ] || ! git cat-file -e "$reverted^{commit}" 2>/dev/null || return 0
+      [ -z "$reverted" ] || [ "$subject" != "Revert \"$(git cat-file commit "$reverted^{commit}" 2>/dev/null | sed -n '1,/^$/d;/./{p;q;}')\"" ] || return 0
       ;;
   esac
   case "$subject" in
