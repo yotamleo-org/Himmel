@@ -294,7 +294,7 @@ over_a_half_record() {
     git -C "$REPO" worktree remove --force "$TMPBASE/half"
     return "$rc"
 }
-resume_it() { frg_check "$TMPBASE" "$REPO" || return 1; ( cd "$REPO" && REUSE_MERGED_BRANCH_OK=1bash "$NEW_WT" "$1" --resume --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
+resume_it() { frg_check "$TMPBASE" "$REPO" || return 1; ( cd "$REPO" && REUSE_MERGED_BRANCH_OK=1 bash "$NEW_WT" "$1" --resume --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
 
 NAME="a creator takes the lock before it reads the records: a half-written one does not refuse it"
 NAME_RESUME="--resume of a tree that is there lists the trees while it holds the creation lock"
