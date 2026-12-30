@@ -795,9 +795,7 @@ GEXCL_REMOVED=""
 warn_opened_by_git_exclude() {
   local p open=""
   [ -n "$GEXCL_REMOVED" ] || return 0
-  for p in .env .claude/settings.local.json; do
-    if [ -e "$HOOKS_REPO_ROOT/$p" ] && ! git -C "$HOOKS_REPO_ROOT" check-ignore -q -- "$p"; then open="$open $p"; fi
-  done
+  while IFS= read -r p; do open="$open $p"; done < <(git -C "$HOOKS_REPO_ROOT" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json)
   [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
 }
 

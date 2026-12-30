@@ -200,7 +200,9 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" --
 echo "ok: a repeat after a stopped install commits the install"
 
 printf 'my-own-notes/\n' >> "$ts/.git/info/exclude"
+mkdir -p "$ts/sub"
 printf 'KEY=fixture\n' > "$ts/.env"
+printf 'KEY=fixture\n' > "$ts/sub/.env"
 out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/channels/telegram" \
   BRIDGE_ROOT="$un_home/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$un_home/.claude/himmel" \
   HIMMEL_PROVENANCE_DIR="$un_home/.himmel" \
@@ -209,7 +211,7 @@ out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/chan
 grep -qxF 'my-own-notes/' "$ts/.git/info/exclude" || fail "uninstall dropped the user's own exclude line"
 grep -qF -e 'HIMMEL:exclude' -e '.claude/settings.local.json' "$ts/.git/info/exclude" \
   && fail "himmel's exclude lines survived uninstall"
-grepq "$out_un" -F 'git no longer ignores: .env -- do not commit' || fail "uninstall did not warn that .env is no longer ignored: $out_un"
+grepq "$out_un" -F 'git no longer ignores: .env sub/.env -- do not commit' || fail "uninstall did not warn that .env is no longer ignored: $out_un"
 echo "ok: uninstall removes himmel's exclude lines, keeps the user's and names what is no longer ignored"
 
 for when in before between; do
@@ -229,6 +231,23 @@ for when in before between; do
   grepq "$out_tu" -F "sweep them in): $edited" || fail "the held-back message does not name $edited ($when): $out_tu"
 done
 echo "ok: a user's edit before or between a stopped install and its repeat blocks the auto-commit and is named"
+
+td="$work/trial-stopped-during"; mkdir -p "$td" "$work/editbin"
+git -C "$td" init -q -b main
+git -C "$td" config user.email t@t; git -C "$td" config user.name t
+git -C "$td" config commit.gpgsign false
+git -C "$td" commit -q --allow-empty -m "chore: initial commit"
+cat > "$work/editbin/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "plugin list" ]; then echo my-private-notes/ >> "$td/.gitignore"; exit 1; fi
+exec bash "$work/bin/claude" "\$@"
+STUB
+chmod +x "$work/editbin/claude"
+PATH="$work/editbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$td" >/dev/null 2>&1 \
+  && fail "fixture: a failing plugin step did not stop the install (during)"
+HOME="$base_home" bash "$adopt" --profile core --scope project --target "$td" --commit-install >/dev/null
+[ -z "$(git -C "$td" ls-files -- .gitignore)" ] || fail "install commit swept in a .gitignore edit made while the install ran"
+echo "ok: a .gitignore edit made while a stopped install ran stays out of the install commit"
 
 fakeClone="$work/fake-himmel-clone"; mkdir -p "$fakeClone"
 ( cd "$repo_root" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$fakeClone"
