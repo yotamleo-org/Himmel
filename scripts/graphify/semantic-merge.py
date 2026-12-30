@@ -103,6 +103,16 @@ def listed_folders():
     return folders
 
 
+CORPUS_CLASSES = ("salus", "luna-personal", "luna-clippings", "handover-state", "himmel-code")
+
+
+def corpus_class(path):
+    word = first_line(path)
+    if word not in CORPUS_CLASSES:
+        raise NotSendable("a corpus marker does not name a known corpus")
+    return word
+
+
 class Fenced:
     def __init__(self):
         self.listed = listed_folders()
@@ -118,21 +128,24 @@ class Fenced:
             corpus = os.path.join(folder, ".graphify-corpus")
             self.marked[folder] = (
                 any(present(os.path.join(folder, m)) for m in (".salus", ".salus-profile"))
-                or (present(corpus) and first_line(corpus) == "salus")
+                or (present(corpus) and corpus_class(corpus) == "salus")
                 or (up != folder and self.by_marker(up)))
         return self.marked[folder]
 
     def holds(self, path, folder):
         real = os.path.realpath(path)
         return (self.by_list(path) or self.by_list(real)
-                or self.by_marker(folder) or self.by_marker(os.path.realpath(folder)))
+                or self.by_marker(folder) or self.by_marker(os.path.realpath(folder))
+                or self.by_marker(os.path.dirname(real)))
 
 
-def leave_out(root, rels, sends):
+def leave_out(root, rels, sends, local=False):
     root = os.path.abspath(root)
     try:
         fence = Fenced()
         if fence.holds(root, root):
+            if local:
+                return list(rels)
             raise NotSendable("the corpus is a folder that is not sent to a model")
         kept = [rel for rel in rels
                 if not fence.holds(os.path.join(root, rel), os.path.dirname(os.path.join(root, rel)))]
@@ -253,7 +266,7 @@ def corpus_files(root, out_name, sends=False, local=False):
         if any(rel.startswith(d) for d in skip) or SEMANTIC_SKIP_DIRS & set(rel.split("/")[:-1]) or noncontent(root, rel):
             continue
         wanted.append(rel)
-    for rel in wanted if local else leave_out(root, wanted, sends):
+    for rel in leave_out(root, wanted, sends, local):
         full = os.path.join(root, rel)
         if os.path.isfile(full) and not os.path.islink(full) and not moved_stub(full):
             keep.append(rel)
@@ -282,7 +295,7 @@ def unstamped(a, sends=False, local=False):
 
 def cmd_plan(a):
     local = a.backend == "ollama" and os.environ.get("GRAPHIFY_SALUS_LOCAL_OK") == "1"
-    now, changed, skipped = unstamped(a, sends=True, local=local)
+    now, changed, skipped = unstamped(a, sends=not a.listing, local=local)
     changed = [rel for rel in changed if rel not in skipped]
     m = load_manifest(a.out)
     deleted = sorted(rel for rel in set(m.get("files", {})) | set(m.get("stuck", {})) if rel not in now)
@@ -797,6 +810,7 @@ def main():
     p.add_argument("--max-files", type=int, required=True)
     p.add_argument("--plan", required=True)
     p.add_argument("--backend", default="")
+    p.add_argument("--listing", action="store_true")
     s = sub.add_parser("seed")
     s.add_argument("--root", required=True)
     s.add_argument("--out", required=True)

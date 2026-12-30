@@ -273,9 +273,11 @@ graphify-classify.sh <abs-target>           -> the same, read against the config
   names `luna-personal`.
 - **Below the root:** a `.salus` or `.obsidian` anywhere under it, an entry of
   `phi-roots` or `egress-denylist` under it, the configured vault under it, or the
-  himmel checkout under it. The two graph passes leave such folders out on their
-  own; this class keeps the whole root out of the choice. An inline `handovers/`
-  folder below the root is **not** a class (A8).
+  himmel checkout under it. The two graph passes on their own leave out only the
+  folders marked `.salus`, `.salus-profile` or `salus` in `.graphify-corpus`, and
+  the listed ones; adding a mark to a folder already in a graph removes its nodes
+  at the next semantic pass. An inline `handovers/` folder below the root is
+  **not** a class (A8).
 - **Fail-closed:** an unreadable PHI list, a bad marker or a subtree that cannot
   be read through exits 2, and the caller treats any non-zero exit as a refusal.
 - **The wrapper** clears the caller's `LUNA_VAULT`, `LUNA_VAULT_PATH` and

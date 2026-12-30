@@ -34,8 +34,9 @@ plan() {
 }
 
 check "exit 0 files 1" "$(plan)"
-got="$(printf './%s/a.md\0' one two three | python3 "$step" noncontent-filter --root "$w/C" 2>/dev/null | tr '\0' ' ')"
-check "exit 0 files 1" "exit 0 files $(wc -w <<<"$got" | tr -d ' ')"
+got="$(set -o pipefail; printf './%s/a.md\0' one two three | python3 "$step" noncontent-filter --root "$w/C" 2>/dev/null | tr '\0' ' ')"
+rc=$?
+check "exit 0 kept ./three/a.md " "exit $rc kept $got"
 rm "$lists/phi-roots" && mkdir "$lists/phi-roots" || exit 2
 check "exit 2 files none" "$(plan)"
 

@@ -232,7 +232,9 @@ GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D"; rc=$?
 [ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-3 the variable alone changes nothing" || fail "14275-3 variable alone (rc=$rc): $(cat "$D/said")"
 GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D" --backend ollama; rc=$?
 [ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-3 variable and local model: planned" || fail "14275-3 local model (rc=$rc): $(cat "$D/said")"
-python3 "$MERGE" seed --root "$D/root" --out "$D/out" > "$D/said" 2>&1 && pass "14275-3 seed works" || fail "14275-3 seed: $(cat "$D/said")"
+python3 "$MERGE" seed --root "$D/root" --out "$D/out" > "$D/said" 2>&1 && grep -q '"a.md"' "$D/out/semantic-manifest.json" && pass "14275-3 seed stamps the file" || fail "14275-3 seed: $(cat "$D/said")"
+plan_rc "$D" --listing; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-3 a listing that sends nothing is planned" || fail "14275-3 listing (rc=$rc): $(cat "$D/said")"
 
 echo "14275-4: a folder or a list that can't be read stops the plan"
 D="$WS/r14275"
@@ -242,7 +244,7 @@ if [ "$(id -u)" -eq 0 ]; then
 else
   chmod 000 "$D/root/shut"; GIT_CEILING_DIRECTORIES="$WS" plan_rc "$D"; rc=$?; chmod 700 "$D/root/shut"
   [ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 folder: exit 2, no plan" || fail "14275-4 folder (rc=$rc): $(cat "$D/said")"
-  git init -q "$D/root"; chmod 000 "$D/root/shut"; plan_rc "$D"; rc=$?; chmod 700 "$D/root/shut"; rm -rf "$D/root/.git"
+  git init -q "$D/root" || fail "14275-4 git init"; chmod 000 "$D/root/shut"; plan_rc "$D"; rc=$?; chmod 700 "$D/root/shut"; rm -rf "$D/root/.git"
   [ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 folder under git: exit 2, no plan" || fail "14275-4 folder under git (rc=$rc): $(cat "$D/said")"
 fi
 rm "$HOME/.config/claude-glm/phi-roots"; mkdir "$HOME/.config/claude-glm/phi-roots"
@@ -255,6 +257,24 @@ grep -q "refused: line 2 of $HOME/.config/claude-glm/phi-roots is not a full pat
 rm -rf "$HOME/.config"
 plan_rc "$D"; rc=$?
 [ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-4 no list at all: planned" || fail "14275-4 no list (rc=$rc): $(cat "$D/said")"
+
+echo "14275-5: a marker that names no known corpus stops the plan"
+D="$WS/s14275"
+mkdir -p "$D/root/sub" "$D/out"; printf 'x\n' > "$D/root/sub/a.md"; echo 'salus # note' > "$D/root/sub/.graphify-corpus"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-5 exit 2, no plan" || fail "14275-5 (rc=$rc): $(cat "$D/said")"
+
+echo "14275-6: with the local model opt-in, a marked folder below an unmarked corpus is still left out"
+D="$WS/t14275"
+mkdir -p "$D/root/m" "$D/out"; printf 'x\n' > "$D/root/a.md"; printf 'x\n' > "$D/root/m/a.md"; : > "$D/root/m/.salus"
+GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D" --backend ollama; rc=$?
+PLAN="$(python3 -c 'import json,sys;print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$D/plan.json")"
+[ "$rc $PLAN" = "0 a.md" ] && pass "14275-6 only the other file" || fail "14275-6 (rc=$rc) got: $PLAN"
+
+echo "14275-7: the filter takes out a link to a file in a marked folder"
+ln -s "$D/root/m/a.md" "$D/root/link.md"
+got="$(printf '%s\0' ./a.md ./link.md | python3 "$MERGE" noncontent-filter --root "$D/root" 2>"$D/said" | tr '\0' ' ')"
+[ "$got" = "./a.md " ] && pass "14275-7 the link is left out" || fail "14275-7 got: $got"
 
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
