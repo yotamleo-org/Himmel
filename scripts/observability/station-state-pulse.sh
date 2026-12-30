@@ -490,9 +490,10 @@ step_ticket_drift() {
     fi
     { mkdir -p "${file%/*}" && printf '%s\n' "$out" | atomic_write "$file"; } || { step_done "$id" 1 "cannot write $file"; return 0; }
     sum="$(node "$HERE/../handover/chief-kit/drift-summary.mjs" --json --drift "$file" 2>>"$LOG" </dev/null)"
-    n="$(printf '%s' "$sum" | jq -r '.counts.real' 2>/dev/null)"
+    n="$(printf '%s' "$sum" | jq -r '[.real[] | select(.line | startswith("HEALTH ") | not)] | length' 2>/dev/null)"
     case "$n" in ''|*[!0-9]*) daily_unknown "$id" "the saved list could not be read back"; return 0 ;; esac
     age="$(jira_copy_age "$repo")"
+    if [ "$n" -eq 0 ] && grep -q '^HEALTH ' "$file"; then daily_unknown "$id" "the drift check could not read everything"; return 0; fi
     if [ "$n" -eq 0 ]; then daily_clean "$id" "$age"; return 0; fi
     daily_finding "$id" "ticket list owner" "ticket states to correct: $n" "$age" "$(printf '%s' "$sum" | jq -r '.real[].line')" \
         "$(printf '%s' "$sum" | jq -r '[.real[] | "\(.key) \(.class)"] | (.[:5] | join(", ")) + (if length > 5 then " and \(length - 5) more" else "" end)')"
@@ -562,7 +563,7 @@ step_unsigned() {
         [ ! -f "$doc" ] || m="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || m=0 # gnu-ok: the BSD stat -f is the fallback
         if [ "$m" -gt "$best" ]; then tid="$t"; best="$m"; fi
         live="$(jq -cn --argjson l "$live" --arg t "$t" '$l + [$t]')"
-    done < <(jq -r '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "") | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
+    done < <(jq -r --arg repo "$repo" '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "" and (.primary // $repo) == $repo) | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
     if [ -z "$tid" ]; then step_skip "$id" "no-t3-chief"; return 0; fi
     rows="$("$TO" 60 "${doctor[@]}" --only C119,C120 --json --no-color 2>>"$LOG" </dev/null)"; rc=$?
     case "$rc" in 0|1) rc=0 ;; *) fail="the doctor call failed rc=$rc" ;; esac
