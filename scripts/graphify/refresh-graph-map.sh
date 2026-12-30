@@ -1748,7 +1748,7 @@ fi
     cp "$OUT_DIR/graph.json" "$PROMOTE_STAGE/graph.json"
     if [ -d "$OUT_DIR/cache" ]; then
       mkdir "$PROMOTE_STAGE/cache"
-      cp -R "$OUT_DIR/cache/." "$PROMOTE_STAGE/cache/"
+      cp -Rp "$OUT_DIR/cache/." "$PROMOTE_STAGE/cache/"
     fi
     MERGED=1
   else
