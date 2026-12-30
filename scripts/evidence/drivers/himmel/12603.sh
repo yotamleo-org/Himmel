@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a purge uninstall stops the qmd MCP server started from the ledger's fork path, removes that fork path, and leaves a qmd server from any other path running.
+# evidence: a purge uninstall stops the qmd MCP server started from the ledger's fork path, keeps that fork path and names it (--yes is no yes to removing it), and leaves a qmd server from any other path running.
 # not-shown: a real install, a real bun or qmd binary (a stand-in process with the same command line answers), the plugin, hook and task legs
 # not-shown: the macOS launchd or systemd boot unit, which this uninstall leg does not touch
 set -u
@@ -55,14 +55,15 @@ echo "   fork-path server: $(alive "$srv"), other-path server: $(alive "$other")
 { [ "$(alive "$srv")" = alive ] && [ "$(alive "$other")" = alive ]; } || { echo "EVIDENCE-CLAIM fails: the stand-in servers did not start"; exit 1; }
 
 echo "2. uninstall --yes --purge-state"
-out="$(cd "$w" && bash "$tree/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+out="$(cd "$HOME" && bash "$tree/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep 'qmd fork checkout\|qmd server\|suspicious' | sed "s|$HOME|~|g; s|^|   |"
+printf '%s\n' "$out" | grep 'qmd fork checkout\|qmd server\|not confirmed\|suspicious' | sed "s|$HOME|~|g; s|^|   |"
 state=removed
 [ ! -e "$fork" ] || state=present
 echo "   exit $rc, checkout $state, fork-path server: $(alive "$srv"), other-path server: $(alive "$other")"
 [ "$rc" -eq 0 ] || bad="$bad exit-$rc"
-[ "$state" = removed ] || bad="$bad checkout-kept"
+[ "$state" = present ] || bad="$bad checkout-removed"
+grep -q -F "kept: $fork (not confirmed)" <<<"$out" || bad="$bad checkout-not-named"
 [ "$(alive "$srv")" = gone ] || bad="$bad fork-server-still-running"
 [ "$(alive "$other")" = alive ] || bad="$bad other-server-killed"
 
