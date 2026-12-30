@@ -1229,7 +1229,7 @@ else
     echo "write-verdict: writing '$TARGET' failed" >&2
     exit 5
 fi
-if command -v node >/dev/null 2>&1; then
+if [ -f "$HERE/../../state/verdicts.mjs" ] && command -v node >/dev/null 2>&1; then
     node --no-warnings "$HERE/../../state/verdicts.mjs" add "$TARGET" >/dev/null ||
         echo "write-verdict: warning - the paper is written but has no database row; 'node scripts/state/verdicts.mjs import $VERDICTS' adds it" >&2
 fi
