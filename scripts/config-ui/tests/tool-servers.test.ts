@@ -13,9 +13,10 @@ afterEach(() => {
 });
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const json = (file: string, v: unknown) => put(file, JSON.stringify(v));
-const serve = (status: number) => {
+const HELLO = JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} });
+const serve = (status: number, body = HELLO) => {
   const seen: Request[] = [];
-  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { seen.push(req); return new Response("SECRET-BODY", { status }); } });
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => { seen.push(req); return new Response(`${body}SECRET-BODY`, { status }); } });
   servers.push(s);
   return { url: `http://127.0.0.1:${s.port}/SECRET-PATH?key=SECRET-QUERY`, seen };
 };
@@ -33,8 +34,8 @@ function station() {
     gone: { command: "/nonexistent/SECRET-CMD" },
     quiet: { url: "http://127.0.0.1:1/SECRET-QUIET" },
   }, projects: { [repo]: { disabledMcpServers: ["quiet"] } } });
-  json(join(repo, ".mcp.json"), { mcpServers: { shared: { command: "there" }, declined: { url: up.url } } });
-  json(join(repo, ".claude", "settings.json"), { disabledMcpjsonServers: ["declined"] });
+  json(join(repo, ".mcp.json"), { mcpServers: { shared: { command: "there" }, declined: { url: up.url }, pending: { url: up.url } } });
+  json(join(repo, ".claude", "settings.json"), { enabledMcpjsonServers: ["shared"], disabledMcpjsonServers: ["declined"] });
   put(join(home, ".codex", "config.toml"), [
     `[mcp_servers.web]`, `url = "${broken.url}"`, `bearer_token = "SECRET-CODEX"`,
     `[mcp_servers.parked]`, `command = "there"`, `enabled = false`,
@@ -42,6 +43,7 @@ function station() {
     `[mcp_servers."codex-only".env]`, `K = "SECRET-CODEX-ENV"`,
     `[plugins."kit@mk"]`, `enabled = true`,
     `[plugins."old@mk"]`, `enabled = false`,
+    `[projects."${repo}"]`, `trust_level = "trusted"`,
   ].join("\n"));
   const cache = join(home, ".codex", "plugins", "cache", "mk");
   json(join(cache, "kit", "1.9.0", ".mcp.json"), { mcpServers: { stale: { command: "there" } } });
@@ -73,6 +75,7 @@ test("one row per server with its agents, origin and on or off", async () => {
   expect(row.parked.agents[0].on).toBe(false);
   expect(row.declined.agents[0].on).toBe(false);
   expect(row.stale).toBeUndefined();
+  expect(row.pending).toMatchObject({ agents: [{ agent: "Claude Code", from: ["project"], on: false }], answers: { state: "off", reason: "not loaded: waiting for approval" } });
   expect(row["bare-srv"]).toMatchObject({ agents: [{ agent: "Claude Code", from: ["plugin"], on: true }], call_names: ["bare-srv", "plugin_bare_bare-srv"] });
   expect(src["mcp-plugins"]).toMatchObject({ state: "ok", found: { on: 1, off: 0 } });
   expect(src["mcp-codex"]).toMatchObject({ state: "ok", found: { servers: 3 } });
@@ -89,7 +92,34 @@ test("each on server says whether it answers, and why not; a switched off one is
   expect(row.gone.answers).toEqual({ state: "no", reason: "its program is not found" });
   for (const name of ["quiet", "parked", "old-srv", "declined"]) expect(row[name].answers).toEqual({ state: "off", reason: "switched off" });
   expect([...up.seen, ...locked.seen].length).toBeGreaterThan(0);
-  expect([...up.seen, ...locked.seen].every((r) => r.headers.get("authorization") === null)).toBe(true);
+  expect([...up.seen, ...locked.seen].every((r) => r.headers.get("authorization") === null && !r.url.includes("SECRET-QUERY"))).toBe(true);
+});
+
+test("a reply that is not a tool server's is no answer, and a login in the address is not sent", async () => {
+  const { env, home } = station();
+  const page = serve(200, "<html>"), only = serve(405, "");
+  const login = page.url.replace("//", "//SECRET-USER:SECRET-PASS@");
+  json(join(home, ".gemini", "antigravity", "mcp_config.json"), { mcpServers: { page: { serverUrl: login }, only: { serverUrl: only.url } } });
+  const { row } = await rows(env);
+  expect(row.page.answers).toEqual({ state: "no", reason: "its reply is not a tool server's (HTTP 200)" });
+  expect(row.only.answers).toEqual({ state: "no", reason: "its reply is not a tool server's (HTTP 405)" });
+  expect(page.seen.map((r) => r.headers.get("authorization"))).toEqual([null]);
+});
+
+test("Codex reads a project's settings only when it trusts the project, and they win over its own", async () => {
+  const { env, home, repo, up } = station();
+  const config = (trust: string) => put(join(home, ".codex", "config.toml"), `[mcp_servers.both]\nurl = "${up.url}"\n[projects."${repo}"]\ntrust_level = "${trust}"\n`);
+  put(join(repo, ".codex", "config.toml"), `[mcp_servers.both]\nenabled = false\n[mcp_servers.mine]\nurl = "${up.url}"\n[plugins."kit@mk"]\nenabled = true\n`);
+  config("trusted");
+  const yes = (await rows(env)).row;
+  expect(yes.both.agents.find((a) => a.agent === "Codex")).toEqual({ agent: "Codex", from: ["own settings", "project"], on: false });
+  expect(yes.mine.answers.state).toBe("yes");
+  expect(yes["kit-srv"].agents[0]).toEqual({ agent: "Codex", from: ["plugin"], on: true });
+  config("untrusted");
+  const no = (await rows(env)).row;
+  expect(no.both.agents.find((a) => a.agent === "Codex")?.on).toBe(true);
+  expect(no.mine.answers).toEqual({ state: "off", reason: "not loaded: Codex does not trust the project" });
+  expect(no["kit-srv"]).toBeUndefined();
 });
 
 test("an address nothing listens on reads cannot connect", async () => {

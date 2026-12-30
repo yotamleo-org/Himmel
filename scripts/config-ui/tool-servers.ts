@@ -5,7 +5,7 @@ type Env = Record<string, string | undefined>;
 type State = "ok" | "absent" | "error";
 export type Agent = "Claude Code" | "Codex" | "Antigravity";
 export type Origin = "own settings" | "plugin" | "profile" | "project";
-export type Entry = { name: string; agent: Agent; from: Origin; on: boolean; spec?: unknown; plugin?: string };
+export type Entry = { name: string; agent: Agent; from: Origin; on: boolean; spec?: unknown; plugin?: string; why?: string };
 export type Answer = { state: "yes" | "no" | "off" | "unchecked"; reason?: string };
 export type ServerRow = { name: string; agents: { agent: Agent; from: Origin[]; on: boolean }[]; call_names: string[]; answers: Answer };
 type Found = { id: string; reads: string; state: State; found: Record<string, number> | null; reason?: string };
@@ -52,26 +52,29 @@ export function codexAndAntigravity(env: Env, home: string, repo: string): { ent
   const entries: Entry[] = [], sources: Found[] = [];
   const codexHome = env.CODEX_HOME || join(home, ".codex");
   const own = toml(join(codexHome, "config.toml")), project = toml(join(repo, ".codex", "config.toml"));
-  const addTable = (r: typeof own, from: Origin) => {
-    const list = named(r.v?.mcp_servers);
-    for (const [name, spec] of list) entries.push({ name, agent: "Codex", from, on: !isObj(spec) || spec.enabled !== false, spec });
-    return list.length;
-  };
-  const ownCount = addTable(own, "own settings");
-  sources.push({ id: "mcp-codex", reads: "~/.codex/config.toml → mcp_servers names", state: own.state, found: own.state === "ok" ? { servers: ownCount } : null });
-  const projectCount = addTable(project, "project");
-  sources.push({ id: "mcp-codex-project", reads: "$HIMMEL_REPO/.codex/config.toml → mcp_servers names", state: project.state, found: project.state === "ok" ? { servers: projectCount } : null });
+  const trusted = isObj(own.v?.projects) && isObj(own.v.projects[repo]) && own.v.projects[repo].trust_level === "trusted";
+  const merged = (a: unknown, b: unknown) => ({ ...(isObj(a) ? a : {}), ...(isObj(b) ? b : {}) }) as Record<string, any>;
+  const user = new Map(named(own.v?.mcp_servers)), local = new Map(named(project.v?.mcp_servers));
+  for (const name of new Set([...user.keys(), ...local.keys()])) {
+    const spec = merged(user.get(name), trusted ? local.get(name) : undefined);
+    if (user.has(name)) entries.push({ name, agent: "Codex", from: "own settings", on: spec.enabled !== false, spec });
+    if (local.has(name)) entries.push(trusted ? { name, agent: "Codex", from: "project", on: spec.enabled !== false, spec } : { name, agent: "Codex", from: "project", on: false, why: "not loaded: Codex does not trust the project" });
+  }
+  sources.push({ id: "mcp-codex", reads: "~/.codex/config.toml → mcp_servers names", state: own.state, found: own.state === "ok" ? { servers: user.size } : null });
+  sources.push({ id: "mcp-codex-project", reads: "$HIMMEL_REPO/.codex/config.toml → mcp_servers names", state: project.state, found: project.state === "ok" ? { servers: local.size } : null });
 
   let on = 0, off = 0, bad = false;
-  for (const [id, set] of isObj(own.v?.plugins) ? Object.entries<any>(own.v.plugins) : []) {
+  const userPlugins = isObj(own.v?.plugins) ? own.v.plugins : {}, localPlugins = trusted && isObj(project.v?.plugins) ? project.v.plugins : {};
+  for (const id of new Set([...Object.keys(userPlugins), ...Object.keys(localPlugins)])) {
+    const set = merged(userPlugins[id], localPlugins[id]);
     const m = /^([\w-][\w.-]*)@([\w-][\w.-]*)$/.exec(id);
     const dir = m && newest(join(codexHome, "plugins", "cache", m[2], m[1]));
     if (!m || !dir) continue;
     const read = pluginServers(dir, ".codex-plugin");
     bad ||= read.bad;
     for (const [name, spec] of read.servers) {
-      const local = isObj(set) && isObj(set.mcp_servers) ? set.mcp_servers[name] : undefined;
-      const enabled = (!isObj(set) || set.enabled !== false) && (!isObj(local) || local.enabled !== false) && (spec as any).enabled !== false;
+      const one = isObj(set.mcp_servers) ? set.mcp_servers[name] : undefined;
+      const enabled = set.enabled !== false && (!isObj(one) || one.enabled !== false) && (spec as any).enabled !== false;
       entries.push({ name, agent: "Codex", from: "plugin", on: enabled, spec, plugin: m[1] });
       if (enabled) on++; else off++;
     }
@@ -100,8 +103,32 @@ export function serverRows(entries: Entry[]): ServerRow[] {
       return { agent, from: [...new Set(list.map((e) => e.from))], on: list.some((e) => e.on) };
     });
     const call_names = [...new Set([name, ...mine.filter((e) => e.plugin).map((e) => `plugin_${e.plugin}_${name}`)])];
-    return { name, agents, call_names, answers: agents.some((a) => a.on) ? { state: "unchecked" } : { state: "off", reason: "switched off" } };
+    const why = mine.every((e) => e.why === mine[0].why) ? mine[0].why : undefined;
+    return { name, agents, call_names, answers: agents.some((a) => a.on) ? { state: "unchecked" } : { state: "off", reason: why ?? "switched off" } };
   });
+}
+
+function bare(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    u.username = u.password = u.search = u.hash = "";
+    return u.href;
+  } catch { return null; }
+}
+
+async function speaks(r: Response): Promise<boolean> {
+  const reader = r.body?.getReader();
+  if (!reader) return false;
+  const text = new TextDecoder(), reply = /"jsonrpc"\s*:/;
+  let seen = "";
+  while (seen.length < 65536 && !reply.test(seen)) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen += text.decode(value, { stream: true });
+  }
+  reader.cancel().catch(() => {});
+  return reply.test(seen);
 }
 
 function programFound(command: string, env: Env): boolean {
@@ -113,14 +140,20 @@ async function ask(spec: unknown, env: Env): Promise<Answer> {
   const s = isObj(spec) ? spec : {};
   const url = [s.url, s.serverUrl, s.httpUrl].find((u) => typeof u === "string" && u);
   if (url) {
-    if (url.includes("${") || !/^https?:\/\//i.test(url)) return { state: "unchecked", reason: "its address cannot be read as it stands" };
+    const to = url.includes("${") ? null : bare(url);
+    if (!to) return { state: "unchecked", reason: "its address cannot be read as it stands" };
+    const stream = s.type === "sse";
     try {
-      const r = await fetch(url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(WAIT_MS), headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: HELLO });
+      const r = await fetch(to, { method: stream ? "GET" : "POST", redirect: "manual", signal: AbortSignal.timeout(WAIT_MS), headers: { "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json, text/event-stream" }, ...(stream ? {} : { body: HELLO }) });
+      if (r.ok && (stream ? (r.headers.get("content-type") ?? "").startsWith("text/event-stream") : await speaks(r))) {
+        if (stream) r.body?.cancel().catch(() => {});
+        return { state: "yes" };
+      }
       r.body?.cancel().catch(() => {});
       if (r.status === 401 || r.status === 403) return { state: "yes", reason: "it asks for a sign-in, which this check does not send" };
       if (r.status === 404) return { state: "no", reason: "nothing at its address (HTTP 404)" };
       if (r.status >= 500) return { state: "no", reason: `server error (HTTP ${r.status})` };
-      return { state: "yes" };
+      return { state: "no", reason: `its reply is not a tool server's (HTTP ${r.status})` };
     } catch (e: any) {
       return { state: "no", reason: e?.name === "TimeoutError" ? `no reply within ${WAIT_MS / 1000} s` : "cannot connect" };
     }

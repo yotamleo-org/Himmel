@@ -135,7 +135,8 @@ row per server of Claude Code, Codex (`config.toml` and its plugins) and
 Antigravity (`mcp_config.json`; an empty file means none): which agents have it,
 whether it comes from their own settings, a plugin, a launch profile or the
 project, on or off, and whether it answers now. Only names are shown. A server
-with an HTTP address is sent one `initialize` request with no credential; a
+with an HTTP address is sent one `initialize` request with no header, login or
+query string from its entry; a
 server started by a program is not started, only its program is looked for.
 
 ## Shift page (`#/shift`)

@@ -167,7 +167,12 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   const project = readJson(join(repo, ".mcp.json")), projectServers = project.state === "ok" ? mcpKeys(project.v) : [];
   for (const k of projectServers) note(k, "mcp-project");
   const projectOff = new Set<unknown>([here, ...Object.values(settings).map((s) => s.v)].flatMap((v) => (isObj(v) && Array.isArray(v.disabledMcpjsonServers) ? v.disabledMcpjsonServers : [])));
-  for (const k of projectServers) entries.push({ name: k, agent: "Claude Code", from: "project", on: !projectOff.has(k) && !disabled.has(k), spec: specOf(project.v, k) });
+  const approvals = [here, ...Object.values(settings).map((s) => s.v)].filter(isObj);
+  const approved = (k: string) => approvals.some((v) => v.enableAllProjectMcpServers === true || (Array.isArray(v.enabledMcpjsonServers) && v.enabledMcpjsonServers.includes(k)));
+  for (const k of projectServers) {
+    const off = projectOff.has(k) || disabled.has(k), waiting = !off && !approved(k);
+    entries.push({ name: k, agent: "Claude Code", from: "project", on: !off && !waiting, spec: specOf(project.v, k), ...(waiting ? { why: "not loaded: waiting for approval" } : {}) });
+  }
   source("mcp-project", "$HIMMEL_REPO/.mcp.json", project.state, { servers: projectServers.length });
   for (const k of pluginMcp.keys()) note(k, "mcp-plugins");
   source("mcp-plugins", "<installPath>/.mcp.json · .claude-plugin/plugin.json → .mcpServers keys", installed.state === "ok" && mcpBad.hit ? "error" : installed.state, { on: pluginMcp.size, off: offMcp });
