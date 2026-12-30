@@ -122,12 +122,12 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
                 [ -n "$pr" ] || pr='?'
                 out="$(cd "$repo" && bash "$impacted" --selector-miss "$c^..$c" --red-file "$red" 2>/dev/null)"; rc=$?  # swallow-ok: rc is the verdict; any rc but 0 or 1 reads unknown below
                 case "$rc" in
-                    0) while IFS= read -r s; do [ -z "$s" ] || printf '%s\t%s\n' "$pr" "$s" >> "$dl/yes"; done < "$red" ;;
+                    0) while IFS= read -r s || [ -n "$s" ]; do [ -z "$s" ] || printf '%s\t%s\n' "$pr" "$s" >> "$dl/yes"; done < "$red" ;;
                     1) printf '%s\n' "$out" | awk '$1 == "selector-miss:" { print $2 }' | sort -u > "$dl/missed"
                        if [ ! -s "$dl/missed" ]; then
                            unk=1
                        else
-                           while IFS= read -r s; do
+                           while IFS= read -r s || [ -n "$s" ]; do
                                [ -n "$s" ] || continue
                                if grep -Fxq -- "$s" "$dl/missed"; then printf '%s\t%s\n' "$pr" "$s" >> "$dl/no"; else printf '%s\t%s\n' "$pr" "$s" >> "$dl/yes"; fi
                            done < "$red"
@@ -136,7 +136,7 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
                 esac
             done <<< "$commits"
             printed=0
-            while IFS= read -r s; do
+            while IFS= read -r s || [ -n "$s" ]; do
                 [ -n "$s" ] || continue
                 if awk -F'\t' -v s="$s" '$2 == s { f = 1 } END { exit !f }' "$dl/yes"; then
                     awk -F'\t' -v s="$s" -v id="$id" '$2 == s { printf "red-main run %s #%s %s suite in its impacted list: yes\n", id, $1, s }' "$dl/yes" || lost=1

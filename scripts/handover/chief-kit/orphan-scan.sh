@@ -94,7 +94,7 @@ t3_scan() {
     while [ "$have" -eq 1 ] && [ "$round" -lt 5 ]; do
         missing=$(printf '%s' "$list" | jq -r --argjson chiefs "$chiefs" --arg asked "$asked" '
             [.threads[].threadId] as $known
-            | [.threads[].parentThreadId | strings | select(length > 0 and (contains(",") | not))
+            | [.threads[] | select(.threadId | IN($chiefs[]) | not) | .parentThreadId | strings | select(length > 0 and (contains(",") | not))
                | select(IN($known[], $chiefs[], ($asked | split(","))[]) | not)]
             | unique | join(",")') || { unavailable "thread list parents"; break; }
         [ -n "$missing" ] || break

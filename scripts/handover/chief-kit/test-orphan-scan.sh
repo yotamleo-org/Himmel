@@ -206,6 +206,11 @@ not_contains "t3: the chief itself" "$out" " chief-a "
 contains "t3: under no chief" "$out" "# orphan thread stray its parent chain reaches no given chief"
 contains "t3: a grandchild under no chief" "$out" "# orphan thread stray2 "
 check "t3: exactly those two" "$(grep -c '^# orphan thread ' <<< "$out")" "2"
+threads "$(thr chief-a chief gone-root)" "$(thr lane lane chief-a)"
+: > "$OS_CALLS"
+OS_ALSO_FAIL=1 scan
+check "t3: the chief's own missing parent: rc 0" "$rc" "0"
+not_contains "t3: the chief's own parent is not looked up" "$(cat "$OS_CALLS")" "--also"
 
 threads "$(thr lost worker gone)" "$(thr l1 a l2)" "$(thr l2 b l1)"
 : > "$OS_CALLS"

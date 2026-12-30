@@ -79,6 +79,11 @@ out="$(run_sut)"
 if [ -z "$out" ] && rc_zero; then pass 'a reported run prints nothing on the next call'; else fail "second call printed: $out (rc $(cat "$W/rc"))"; fi
 
 rm -f "$W/seen"
+printf 'scripts/test-b.sh' > "$W/red-900"
+out="$(run_sut)"
+contains 'a suite list without a final newline is still reported' "$out" 'red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
+
+rm -f "$W/seen"
 printf 'scripts/test-c.sh\n' > "$W/red-900"
 out="$(run_sut)"
 contains 'no: the first PR of the range is named' "$out" 'red-main run 900 #101 scripts/test-c.sh suite in its impacted list: no'
