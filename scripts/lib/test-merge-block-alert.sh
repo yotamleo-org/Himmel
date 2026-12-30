@@ -568,6 +568,16 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R7: .chief holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
     if [ -s "$CASE/err" ] && ! grep -qv '^MERGE-BLOCKED' "$CASE/err"; then pass; else fail "R7: a chief with no successor prints only the MERGE-BLOCKED line"; fi
 
+    new_case r7t
+    chief_inbox "$CASE" ops-chief; chief_wait "$CASE" ops-chief
+    mkdir -p "$CASE/proc/40000" "$CASE/cfg/sessions"; echo 40000 > "$CASE/pgrep.pids"
+    printf '%s\0' claude --output-format stream-json > "$CASE/proc/40000/cmdline"
+    printf '40000 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20\n' > "$CASE/proc/40000/stat"
+    printf '{"pid":40000,"procStart":"777","entrypoint":"t3-code","name":"ops-chief"}' > "$CASE/cfg/sessions/40000.json"
+    SESSION_NAME_REGISTRY_FILE="" CLAUDE_CONFIG_DIR="$CASE/cfg" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=ops-chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R7t: a live chief that only the session registry names gets the block" 1 "$(count "$CASE/bridge/consoles/ops-chief.md")"
+    eq "R7t: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
     for v in mba mwa; do
         new_case "r8$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 301 waiting; chief_census "$CASE" opsdesk
         as_chief via $v "$CASE" octo/demo 42 $H "$RV"
