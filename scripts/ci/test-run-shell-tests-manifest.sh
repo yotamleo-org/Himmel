@@ -215,5 +215,11 @@ planned_run
 if [ "$rc" -eq 0 ] && [ "$(cut -d' ' -f1 "$RM_LOG")" = foo ]; then
   pass "RM10: a selection made for another head is chosen again"
 else fail "RM10: rc=$rc ran: $(cat "$RM_LOG") out: $out"; fi
+fresh; plan_for ""
+out=$(SUITE_MANIFEST="$SB/m/manifest-shard1.txt" SUITE_SELECTION_FILE="$SB/m/planned.txt" \
+      bash "$RUN" --scan-repo-of-script --shard 1/1 . 2>&1); rc=$?
+if grep -q '^foo' "$RM_LOG"; then
+  pass "RM11: a run without a base takes no ready-made selection"
+else fail "RM11: rc=$rc ran: $(cat "$RM_LOG") out: $out"; fi
 
 rst_tally
