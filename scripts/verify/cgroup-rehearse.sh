@@ -357,6 +357,7 @@ rehearse_main() {
     case "$FAULT" in '' | leftover | value | template) ;; *) rh_say "--fault must be leftover, value or template"; return 2 ;; esac
     # shellcheck disable=SC2034
     WANT_VM="$WANT"
+    pool_require || return 2
     rehearse_run
     rc=$?
     if [ -n "$FAULT" ]; then

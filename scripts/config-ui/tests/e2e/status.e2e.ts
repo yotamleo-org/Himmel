@@ -674,17 +674,36 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
 
 test("lines placed with the shift command stand in front, behind and parked", async ({ page }) => {
   await open(page, "populated");
-  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
   shift("--front", "Read the log");
   shift("--front", "Check the page", "--tickets", "PROJ-3");
-  shift("--behind", "Count the lines", "--state", "Waits for the reader.");
-  shift("--park", "Keep old reports");
+  shift("--behind", "Count the lines", "--runs", "word:operator", "--state", "Waits for the reader.");
+  shift("--park", "Keep old reports", "--runs", "word:operator");
   await page.reload();
   const box = page.locator(".w21-order");
   await expect(box.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
   await expect(box.locator("li b")).toHaveText(["Check the page", "Read the log", "Count the lines", "Keep old reports"]);
   await expect(box).toContainText("Waits for the reader.");
   await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
+  expect(problems).toEqual([]);
+});
+
+test("a line with a typed wait reads as waiting in the work rows", async ({ page }) => {
+  await open(page, "populated");
+  const run = (script: string, ...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state", script), ...args],
+    { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  writeFileSync(join(scratchDir, "work-import.json"), JSON.stringify({ order: "order.md", needs: "needs.md" }));
+  writeFileSync(join(scratchDir, "order.md"), "### In front\n| What | Owner |\n|---|---|\n| Read the report | desk |\n\n### Behind\n| What | Tickets |\n|---|---|\n| Read the notes | |\n");
+  writeFileSync(join(scratchDir, "needs.md"), "# Now\n1. Read the log\n");
+  run("import-work.mjs", scratchDir);
+  run("lines.mjs", "cutover", scratchDir, "--by", "chief-t", "--owner", "desk");
+  run("lines.mjs", "shift", "--front", "Print the report", "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1");
+  await page.reload();
+  await view(page, "now");
+  const row = (text: string) => page.locator('[data-block="faster"] li', { hasText: text });
+  await expect(row("Print the report").locator(":scope > span > span")).toHaveText("waiting");
+  await expect(row("Print the report").locator("details p")).toContainText("Waits for: word:operator");
+  await expect(row("Read the report").locator(":scope > span > span")).toHaveText("running");
   expect(problems).toEqual([]);
 });
 
@@ -710,9 +729,9 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   needs(0);
   feed();
   const [, moved] = lines("cutover", scratchDir, "--by", "chief-one", "--owner", "desk");
-  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "printer", "--why", "ready for print");
+  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "mcp:printer", "--why", "ready for print");
   const order = lines("show");
-  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "printer", why: "ready for print" });
+  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "mcp:printer", why: "ready for print" });
   const box = page.locator(".w21-order");
   const check = async (first: string) => {
     await page.reload();

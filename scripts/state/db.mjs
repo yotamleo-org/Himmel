@@ -258,6 +258,14 @@ export function seam(point) {
 }
 
 
+const writerFiles = new WeakMap();
+const fileId = (p) => { const st = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false }); return st && `${st.dev}:${st.ino}`; };
+
+function refuseMovedDatabase(db) {
+  const file = writerFiles.get(db);
+  if (file && (!file.id || fileId(file.path) !== file.id)) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; the database there does not have this write; start the client again`);
+}
+
 export function openWriter(dbPath, { create = false } = {}) {
   if (!checkDbFiles(dbPath)) {
     if (!create) throw new StateDbError('bad-call', `no database at ${dbPath}`);
@@ -265,6 +273,7 @@ export function openWriter(dbPath, { create = false } = {}) {
     fs.chmodSync(dbPath, 0o600);
     checkDbFiles(dbPath);
   }
+  const id = fileId(dbPath);
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA busy_timeout=10000');
   for (let i = 0; ; i++) {
@@ -273,6 +282,8 @@ export function openWriter(dbPath, { create = false } = {}) {
   db.exec('PRAGMA synchronous=FULL');
   db.exec('PRAGMA foreign_keys=ON');
   db.exec('PRAGMA recursive_triggers=ON');
+  writerFiles.set(db, { path: dbPath, id });
+  try { refuseMovedDatabase(db); } catch (e) { db.close(); throw e; }
   return db;
 }
 
@@ -326,6 +337,7 @@ const SYSTEM = { actor: 'himmel-state', actor_role: 'system', trust: 'system', s
 
 export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
   const files = listMigrations(dir);
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const hasMeta = db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='meta'").get();
@@ -347,7 +359,9 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
       db.exec("DELETE FROM cache_meta WHERE key='lease'");
       if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed during migration');
     }
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
     return { applied };
   } catch (e) {
     rollback(db);
@@ -489,6 +503,7 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
   if (!lifecycle && !rows && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
   seam('before-begin');
   const t0 = performance.now();
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   const t1 = performance.now();
   try {
@@ -519,7 +534,9 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
     seam('before-commit');
     const t2 = performance.now();
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
     const t3 = performance.now();
     seam('after-commit');
     return { ids, txnMs: t3 - t0, lockMs: t1 - t0, bodyMs: t2 - t1, commitMs: t3 - t2 };
@@ -771,12 +788,15 @@ export function rowLog(db, { type = null, id = null } = {}) {
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const state = readState(db);
     gateSchema(state, schemaDir);
     fn(state);
+    refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
   } catch (e) { rollback(db); throw wrap(e); }
 }
 
