@@ -4237,7 +4237,7 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
       await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
       await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
       const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
-      expect(spooled(), String(set)).toEqual(["chief-heartbeat-stale", "bridge-dispatch-failed"]);
+      expect(existsSync(join(r, "monitor", "outbox.jsonl")), String(set)).toBe(false);
       mkdirSync(join(r, "monitor"), { recursive: true });
       writeFileSync(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "m", at: "2020-01-01T00:00:00Z" }) + "\n");
       await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });

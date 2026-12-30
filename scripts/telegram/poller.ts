@@ -7,7 +7,7 @@ import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
-import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
@@ -1606,11 +1606,9 @@ export async function replyViaOutbox(root: string, chat_id: number, text: string
   await appendOutboxLine(root, chat_id, { text, ...(kind ? { kind } : {}), ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
 }
 
-type NoticeDeps = Awaited<ReturnType<typeof noticeDeps>>;
 const noticeDeps = async () => ({ table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() });
-const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string, kind: string, deps: NoticeDeps): Promise<void> => {
+const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string): Promise<void> => {
   await replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined);
-  await copyToAlerts(root, kind, dm, text, deps);
 };
 
 export function makeHeartbeatAlert(root: string, dm: () => number | null, route: typeof kindChat): AlertFn {
@@ -1619,7 +1617,7 @@ export function makeHeartbeatAlert(root: string, dm: () => number | null, route:
     if (chat === null) { console.error(`[poller] console ${name}'s wait heartbeat is stale (${ageSec}s) but there is no operator chat to alert`); return; }
     const text = `⚠️ chief "${name}"'s wait heartbeat has been stale for ${ageSec}s while its session is still running — the background waiter may have been silently killed. Check it.`;
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text, "chief-heartbeat-stale", deps);
+    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text);
   };
 }
 export function makeRepeatedFailureAlert(root: string, dm: () => number | null, route: typeof kindChat): RepeatedFailureAlert {
@@ -1628,7 +1626,7 @@ export function makeRepeatedFailureAlert(root: string, dm: () => number | null, 
     if (chat === null) { logRedacted(`[poller] ${session} failed ${count}x with the same error but there is no operator chat to alert`); return; }
     const text = `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`;
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text, "bridge-dispatch-failed", deps);
+    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text);
   };
 }
 
@@ -1646,7 +1644,7 @@ export async function sendSpecDay(root: string, chat: number | null, now = new D
   const specs = [...new Set(rows.slice(sent, end).map((row) => { const [, title, keys] = row.split("\t"); return `- ${title} (${keys})`; }))];
   const text = `Signed under your standing approval, no action needed (${specs.length}):\n${specs.join("\n")}\nAsk the chief for any page.`;
   const deps = await noticeDeps();
-  await queueNotice(root, chat, kindChat("spec-cc", chat, text, deps), text, "spec-cc", deps);
+  await queueNotice(root, chat, kindChat("spec-cc", chat, text, deps), text);
   await atomicWrite(`${list}.sent`, String(end));
 }
 
@@ -1716,7 +1714,7 @@ async function noteMonitorDown(root: string, dir: string, nowMs: number, chat: n
   try {
     const text = monitorChatDownText(reason, pending);
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text, "monitor-chat-down", deps);
+    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text);
   }
   catch (e) { monitorLastNoticeAt.delete(root); await unlink(marker).catch(() => {}); throw e; }
 }
