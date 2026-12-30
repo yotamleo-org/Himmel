@@ -91,7 +91,7 @@ done < <(git -C "$repo" ls-files -- '*package.json' ':!*/fixtures/*')
 if [ -z "$wrong" ]; then pass "every package the pick names has tests that bun test or npm test runs"; else fail "the pick names packages it cannot test:$wrong"; fi
 
 mkdir -p "$fx/bin" "$fx/marketplace/plugins/obsidian-triage/tools"
-awk '/^      - name: Run them$/ { on = 1; next } on && /^      - / { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
+awk '/^      - name: Run them$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
 cat > "$fx/bin/bun" << 'STUB'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >> "$CALLS"
