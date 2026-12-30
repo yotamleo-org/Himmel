@@ -818,6 +818,12 @@ case "$relayed_out" in
 esac
 contains 'the tails census is unchanged by the acceptance bullet' "$relayed_out" 'tails=N61:LIVE'
 
+printf '%s\n' '# worker' '## Results' '- 09:00 LIVE - go' '- 10:00 BLOCKED - need a ruling' '## Resume' '- wait for the WRAPPED bullet before closing' > "$n61doc"
+contains 'a RESUME-shaped page: a later WRAPPED bullet does not hide the BLOCKED' "$(DOC="$kdoc" bash "$SUT")" 'tails=N61:BLOCKED'
+# shellcheck disable=SC2016  # a literal code fence
+printf '%s\n' '# worker' '## Results' '- 09:00 LIVE - go' '```' 'output' '- 10:00 BLOCKED - need a ruling' > "$n61doc"
+contains 'an unclosed code fence does not hide the BLOCKED after it' "$(DOC="$kdoc" bash "$SUT")" 'tails=N61:BLOCKED'
+
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-19J-chief` replaces `HIMMEL-nextleg-2026-09-18I-chief`' > "$n61doc"

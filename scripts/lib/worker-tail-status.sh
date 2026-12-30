@@ -42,22 +42,49 @@
 # every other marker (a LIVE after the halt too) is a worker still going.
 #
 # Source this file; it defines functions, runs nothing. Bash 3.2-compatible.
-# shellcheck source=scripts/lib/status-marker.sh
-case ${BASH_SOURCE[0]} in
-    */*) [ ! -r "${BASH_SOURCE[0]%/*}/status-marker.sh" ] || . "${BASH_SOURCE[0]%/*}/status-marker.sh" ;;
-    *) [ ! -r ./status-marker.sh ] || . ./status-marker.sh ;;
-esac
 
-_wts_lines() {
-    local doc
+# worker_doc_lines <doc>: the doc without the headings inside closed code fences. Bullets always stay, and a
+# fence that is never closed is plain text, so no fence can hide a status. The closer reads through it too.
+worker_doc_lines() {
+    local doc line mark i j n=0 close=-1 fre='^ {0,3}(`{3,}|~{3,})(.*)$'
+    local -a all
     doc=$(< "$1") || return 1  # read-sink-ok: caller-supplied worker document, read-only
-    case $'\n'$doc$'\n' in
-        *$'\n## Results'[[:space:]]*)
-            if command -v _status_marker_scope >/dev/null 2>&1; then _status_marker_scope "$1"; return; fi ;;
-    esac
-    printf '%s\n' "$doc"
+    case $doc in *'```'*|*'~~~'*) ;; *) printf '%s\n' "$doc"; return 0 ;; esac
+    while IFS= read -r line; do all[n]=$line; n=$((n + 1)); done <<< "$doc"
+    for ((i = 0; i < n; i++)); do
+        line=${all[i]}
+        if [ "$i" -lt "$close" ]; then
+            case $line in '## '*) continue ;; esac
+        elif [ "$i" -gt "$close" ] && [[ $line =~ $fre ]]; then
+            mark=${BASH_REMATCH[1]}
+            if [[ $mark == '`'* && ${BASH_REMATCH[2]} == *'`'* ]]; then mark=''; fi
+            for ((j = i + 1; j < n && ${#mark} > 0; j++)); do
+                if [[ ${all[j]} =~ $fre ]] && [[ ${BASH_REMATCH[1]} == "$mark"* ]] && [[ ${BASH_REMATCH[2]} != *[![:space:]]* ]]; then
+                    close=$j; break
+                fi
+            done
+        fi
+        printf '%s\n' "$line"
+    done
 }
 
+# _wts_lines <doc>: the Results section and the rulings sections after it, or the whole doc when it has no Results.
+_wts_lines() {
+    local doc line scope seen=0 res='^## Results([[:space:]]|$)' rul='^## (Chief|Console) Rulings([[:space:]]|$)'  # old-term-ok
+    doc=$(worker_doc_lines "$1") || return 1
+    case $'\n'$doc$'\n' in *$'\n## Results'[[:space:]]*) ;; *) printf '%s\n' "$doc"; return 0 ;; esac
+    while IFS= read -r line; do
+        case $line in
+            '## '*)
+                scope=0
+                if [[ $line =~ $res ]]; then seen=1; scope=1
+                elif [[ $line =~ $rul ]]; then scope=$seen; fi ;;
+            *) [ "${scope:-0}" = 0 ] || printf '%s\n' "$line" ;;
+        esac
+    done <<< "$doc"
+}
+
+# worker_tail_status <doc> [reader]: reads through _wts_lines unless another reader function is named.
 worker_tail_status() {
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
     local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
@@ -65,7 +92,7 @@ worker_tail_status() {
     [ -f "$1" ] && [ -r "$1" ] || return 0
     ! shopt -q nocasematch || nocase=1
     shopt -u nocasematch
-    if lines=$(_wts_lines "$1" 2>/dev/null); then
+    if lines=$("${2:-_wts_lines}" "$1" 2>/dev/null); then
         while IFS= read -r line; do
             case "$line" in '- '*) ;; *) continue ;; esac
             final="$line"
