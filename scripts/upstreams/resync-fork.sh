@@ -419,7 +419,17 @@ if [ -n "$TARGET" ]; then
 else
   TARGET_LABEL=$(git -C "$CLONE_DIR" for-each-ref --sort=-version:refname --sort=-creatordate \
     --format='%(refname:strip=2)' refs/upstream-tags/ \
-    | awk '!found && /^v?[0-9]+\.[0-9]+(\.[0-9]+)?$/ { print; found=1 }')
+    | awk -v base="${SYNCED_BASE#v}" '
+        BEGIN { split(base, b, ".") }
+        found || !/^v?[0-9]+\.[0-9]+(\.[0-9]+)?$/ { next }
+        {
+          v = $0; sub(/^v/, "", v); split(v ".0.0", a, ".")
+          for (i = 1; i <= 3; i++) {
+            if (a[i] + 0 < b[i] + 0) next
+            if (a[i] + 0 > b[i] + 0) break
+          }
+          print; found = 1
+        }')
   if [ -z "$TARGET_LABEL" ]; then
     echo "resync-fork: no stable version tags found on upstream_repo '$UPSTREAM_REPO' — pass --target explicitly" >&2
     exit 2
