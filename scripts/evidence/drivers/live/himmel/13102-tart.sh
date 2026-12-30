@@ -80,6 +80,23 @@ git -C "$SCRATCH/wt" add -A || claim_fails "cannot stage the scratch repository"
 export HIMMEL_TMP_ROOT="$SCRATCH/state"
 STEP_LOG="$SCRATCH/loop.log"
 
+refusal_of() {
+    (
+        # shellcheck source=../../../../vm/builder-vm-loop.sh
+        . "$LOOP" || exit 9
+        declare -F prove_secrets >/dev/null || exit 9
+        prove_secrets "$1"
+    ) >>"$STEP_LOG" 2>&1
+}
+
+mkdir -p "$SCRATCH/clean" "$SCRATCH/secret" || claim_fails "cannot make the scratch trees"
+printf 'ok\n' >"$SCRATCH/clean/a.txt"
+printf 'S=1\n' >"$SCRATCH/secret/.env"
+rc=0
+refusal_of "$SCRATCH/secret" || rc=$?
+[ "$rc" -eq 3 ] || claim_fails "the loop does not refuse a committed secret before a proof (exit $rc)"
+refusal_of "$SCRATCH/clean" || claim_fails "the loop refuses a clean tree before a proof"
+
 copy_step() {
     (
         # shellcheck source=../../../../vm/builder-vm-loop.sh

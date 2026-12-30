@@ -429,7 +429,7 @@ rc=0; out="$(bash "$tmp/loopd/launch-guest.sh" loop run --session s1 -- bash -c 
 check "LP1 loop delegates to builder-vm-loop.sh and returns its exit code" "$rc" "7"
 contains "LP2 loop forwards every argument verbatim" "$out" "LOOP-ARGS:run|LOOP-ARGS:--session|LOOP-ARGS:s1|LOOP-ARGS:--|LOOP-ARGS:bash|LOOP-ARGS:-c|LOOP-ARGS:exit 3|"
 rc=0; out="$(bash "$SCRIPT" 2>&1)" || rc=$?
-contains "LP3 the usage line names the loop subcommand" "$out" "launch-guest.sh loop <start|sync|run|stop>"
+contains "LP3 the usage line names the loop subcommand" "$out" "launch-guest.sh loop <start|sync|run|prove|stop>"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-launch-guest.sh"; exit 0; fi

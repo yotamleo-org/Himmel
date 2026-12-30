@@ -28,7 +28,8 @@ cat > "$WORK/bin/lease" <<'STUB'
 echo "$*" >> "$BVL_LOG"
 case "$1" in
     take) exit "${BVL_TAKE_RC:-0}" ;;
-    drop) exit "${BVL_DROP_RC:-0}" ;;
+    drop) [ ! -e "$BVL_GUEST/../dropfail" ] || exit 1
+          exit "${BVL_DROP_RC:-0}" ;;
     port) [ -n "${BVL_PORT_EMPTY:-}" ] || echo 2222 ;;
 esac
 exit 0
@@ -1037,6 +1038,262 @@ printf 'session=dead\npid=%s\nidentity=%s\n' "$DEADV" "$DEADV_ID" > "$SLOTD/race
 out=$(bash -c '. "$1"; lock_try racevm solo && sed -n "s/^session=//p" "$(slot_dir racevm)/verb.lock"' _ "$SCRIPT"); rc=$? # read-sink-ok: argv 1 is the SCRIPT path of this suite
 check "lock: a lone verb reclaims a stale lock" test "$rc" -eq 0 -a "$out" = solo
 rm -rf "$SLOTD/racevm"
+
+export HIMMEL_VM_BVL_MAX=1 CLAUDE_PID="$HOLDER1"
+mkdir -p "$HOME/.config/himmel"
+openssl rand -hex 32 > "$HOME/.config/himmel/go-hmac.key"
+PP="$WORK/pprimary"
+git init -q -b main "$PP"
+git -C "$PP" config user.email t@example.invalid
+git -C "$PP" config user.name t
+mkdir -p "$PP/scripts/vm"
+printf 'echo v1\n' > "$PP/scripts/vm/own.sh"
+git -C "$PP" add -A
+git -C "$PP" commit -qm base
+git -C "$PP" update-ref refs/remotes/origin/main HEAD
+PWT="$WORK/pwt"
+git -C "$PP" worktree add -q -b feat/p "$PWT"
+CHECKP=scripts/evidence/drivers/live/himmel/9001-full_vm.sh
+mkdir -p "$PWT/${CHECKP%/*}"
+printf 'echo v2\n' > "$PWT/scripts/vm/own.sh"
+write_check() {
+    printf '#!/usr/bin/env bash\n# runs-on: %s\n' "$1" > "$PWT/$CHECKP"
+    cat >> "$PWT/$CHECKP" <<EOF
+cd "\$(dirname "\$0")/../../../../.." || exit 9
+W='$WORK'
+side=before; grep -q v2 scripts/vm/own.sh && side=after
+cat scripts/vm/own.sh >> "\$W/seen"
+env | sed 's/=.*//' | sort > "\$W/checkenv"
+if [ -f "\$W/mode.\$side" ]; then . "\$W/mode.\$side"; fi
+if [ \$side = before ]; then echo 'LIVE-CLAIM fails: old'; exit 1; fi
+echo 'LIVE-CLAIM holds'
+EOF
+}
+pcommit() { git -C "$PWT" add -A && git -C "$PWT" commit -qm "$1"; }
+write_check station
+pcommit change
+RCPT="$HOME/.himmel/verify"
+receipts() { find "$RCPT" -path '*/live/*' -type f 2>/dev/null | wc -l | tr -d ' '; }
+no_receipt() { [ "$(receipts)" = 0 ]; }
+pstart() { : > "$BVL_LOG"; rm -rf "$RCPT" "$WORK/seen" "$WORK"/mode.*; PS_ID=$(loop start --worktree "$PWT"); }
+prove() { out=$(loop prove --session "$PS_ID" --key DEMO-9001 --target full_vm 2>&1); rc=$?; }
+pstop() { rm -f "$WORK/dropfail"; loop stop --session "$PS_ID" >/dev/null 2>&1; rm -rf "$SLOTD/himmel-bvl-1/session" "$SLOTD/himmel-bvl-1/verb.lock"; }
+all_down() { [ ! -e "$SDIR/$PS_ID.json" ] && [ -z "$(slot_session himmel-bvl-1)" ] && [ "$(cat "$FAKE_VBOX_STATE/himmel-bvl-1.state")" = poweroff ] && [ ! -e "$GUEST/himmel-bvl/$PS_ID" ]; }
+
+pstart; prove
+check "prove: a passing run exits 0" rc_is 0
+check "prove: it writes one receipt" test "$(receipts)" = 1
+check "prove: it prints the Live proof line with the receipt's hash" grep -qE "^Live proof: DEMO-9001 full_vm $(git -C "$PWT" rev-parse HEAD) $(find "$RCPT" -path '*/live/*' -type f -exec sha256sum {} + | cut -d' ' -f1)\$" <<< "$out"
+check "prove: the receipt verifies" bash "$REPO_ROOT/scripts/verify/live-receipt.sh" verify --repo "$PWT" --key DEMO-9001 --target full_vm --base "$(git -C "$PWT" rev-parse origin/main)" --tip "$(git -C "$PWT" rev-parse HEAD)"
+check "prove: restore and boot run before each side" test "$(vbox_count 'snapshot himmel-bvl-1 restore')" = 3 -a "$(vbox_count 'startvm himmel-bvl-1')" = 3
+check "lease: taken after each of the three boots" count_is 'take himmel-bvl-1' 3
+check "prove: teardown leaves no session, slot, running clone or copy" all_down
+check "prove: Before is the merge base tree with the check of HEAD" test "$(tr '\n' ' ' < "$WORK/seen")" = 'echo v1 echo v2 '
+check "prove: runs-on station gets LIVE_VM and LIVE_PORT and a fixed environment" test -n "$(grep -x LIVE_VM "$WORK/checkenv")" -a -n "$(grep -x LIVE_PORT "$WORK/checkenv")" -a -z "$(grep -E '^(BVL_LOG|CLAUDE_PID|HIMMEL_TMP_ROOT)$' "$WORK/checkenv")"
+
+pstart
+printf 'echo dirty\n' >> "$PWT/scripts/vm/own.sh"
+prove
+check "prove: uncommitted file refuses" rc_is 3
+git -C "$PWT" checkout -q -- scripts/vm/own.sh
+printf 'x\n' > "$PWT/stray"
+prove
+check "prove: untracked file refuses" rc_is 3
+rm "$PWT/stray"
+check "prove: a refusal boots nothing again" test "$(vbox_count startvm)" = 1
+out=$(loop prove --session "$PS_ID" --key DEMO-9002 --target full_vm 2>&1); rc=$?
+check "prove: no check file refuses" test "$rc" -eq 3 -a -n "$(grep 'no live check' <<< "$out")"
+out=$(loop prove --session "$PS_ID" --key DEMO-9001 --target tart 2>&1); rc=$?
+check "prove: a target of another backend refuses" rc_is 3
+pstop
+
+pstart
+printf 'echo dirty >> "%s"\n' "$PWT/scripts/vm/own.sh" > "$WORK/mode.before"
+prove
+check "prove: a worktree that changed after the check is not what is copied" test "$rc" -eq 0 -a "$(tr '\n' ' ' < "$WORK/seen")" = 'echo v1 echo v2 '
+git -C "$PWT" checkout -q -- scripts/vm/own.sh
+
+pstart
+rm -f "$FAKE_VBOX_STATE"/booting.* "$WORK/gate2"
+FAKE_BOOT_WAIT="$WORK/gate2" loop prove --session "$PS_ID" --key DEMO-9001 --target full_vm > "$WORK/rprove.out" 2>&1 &
+PROVEPID=$!
+BG_PIDS="$BG_PIDS $PROVEPID"
+n=0
+while [ ! -e "$FAKE_VBOX_STATE/booting.himmel-bvl-1" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+out=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$PWT" 2>&1); rc=$?
+check "start: a slot whose proof is restoring is not taken" test "$rc" -eq 3 -a "$(slot_session himmel-bvl-1)" = "$PS_ID"
+: > "$WORK/gate2"
+wait "$PROVEPID"; rc=$?
+check "prove: the refused second start did not disturb the proof" rc_is 0
+rm -f "$FAKE_VBOX_STATE"/booting.*
+
+broken() {
+    local label="$1" side="$2" body="$3"
+    pstart
+    printf '%s\n' "$body" > "$WORK/mode.$side"
+    prove
+    check "$label" test "$rc" -eq 1 -a "$(receipts)" = 0
+    check "$label: the machine is torn down" all_down
+}
+broken "prove: Before that passes writes no receipt" before "echo 'LIVE-CLAIM holds'; exit 0"
+broken "prove: Before exit 127 writes no receipt" before "exit 127"
+broken "prove: Before exit 255 writes no receipt" before "echo 'LIVE-CLAIM fails: lost'; exit 255"
+broken "prove: Before exit 2 writes no receipt" before "echo 'LIVE-CLAIM fails: usage'; exit 2"
+broken "prove: Before exit 1 without a claim line writes no receipt" before "exit 1"
+broken "prove: After exit 0 without a claim line writes no receipt" after "exit 0"
+broken "prove: failing After writes no receipt" after "echo 'LIVE-CLAIM fails: still'; exit 1"
+check "prove: a broken side keeps its output and names it" grep -q 'Output: .*prove-after.log' <<< "$out"
+
+pstart
+echo ": > '$WORK/dropfail'" > "$WORK/mode.after"
+prove
+check "prove: failed teardown writes no receipt" test "$rc" -eq 1 -a "$(receipts)" = 0
+check "prove: failed teardown keeps the session for stop" test -e "$SDIR/$PS_ID.json" -a "$(slot_session himmel-bvl-1)" = "$PS_ID"
+pstop
+
+pstart
+echo "echo \$\$ > '$WORK/hung'; sleep 1000" > "$WORK/mode.before"
+rm -f "$WORK/hung"
+loop prove --session "$PS_ID" --key DEMO-9001 --target full_vm > "$WORK/hprove.out" 2>&1 &
+PROVEPID=$!
+BG_PIDS="$BG_PIDS $PROVEPID"
+n=0
+while [ ! -s "$WORK/hung" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+loop stop --session "$PS_ID" >/dev/null 2>&1; rc=$?
+wait "$PROVEPID" 2>/dev/null
+check "stop: a hung prove is ended, torn down and writes no receipt" test "$rc" -eq 0 -a "$(receipts)" = 0
+check "stop: a hung prove leaves nothing behind" all_down
+check "stop: the hung check is gone" gone_proc "$(cat "$WORK/hung")"
+
+pstart
+age_session "$PS_ID"
+prove
+check "limit: prove after it exits 4" rc_is 4
+pstop
+
+pstart
+sed "s/\"started\": \"[0-9]*\"/\"started\": \"$(($(date +%s) - 45))\"/; s/\"max_minutes\": \"[0-9]*\"/\"max_minutes\": \"1\"/" "$SDIR/$PS_ID.json" > "$SDIR/$PS_ID.json.new" && mv "$SDIR/$PS_ID.json.new" "$SDIR/$PS_ID.json"
+echo 'sleep 100' > "$WORK/mode.before"
+T0=$SECONDS
+prove
+check "limit: prove gives its sides only the time left" test "$rc" -eq 1 -a $((SECONDS - T0)) -lt 60 -a -n "$(grep 'exit 124' <<< "$out")"
+pstop
+
+PS_ID=$(loop start --vm vm1 --worktree "$PWT")
+prove
+check "prove: a session on a registered VM refuses" test "$rc" -eq 3 -a -e "$SDIR/$PS_ID.json"
+loop stop --session "$PS_ID" >/dev/null 2>&1
+
+write_check guest
+pcommit guest-check
+pstart; : > "$BVL_LOG"; prove
+check "prove: runs-on guest uses guest-exec" test "$rc" -eq 0 -a "$(count gexec)" -ge 2
+[ "$rc" -eq 0 ] || { echo "rc=$rc"; printf '%s\n' "$out"; cat "$SDIR"/*-prove-*.log 2>/dev/null; }
+
+for bad in nowhere ''; do
+    write_check "$bad"
+    pcommit "runs-on ${bad:-empty}"
+    pstart; prove
+    check "prove: ${bad:+unknown}${bad:-missing} runs-on refuses" test "$rc" -eq 3 -a "$(receipts)" = 0
+    pstop
+done
+write_check station
+pcommit station-check
+
+pstart
+printf 'S=1\n' > "$PWT/.env.committed"
+git -C "$PWT" add -f .env.committed
+git -C "$PWT" commit -qm secret
+prove
+check "prove: a committed secret name refuses" test "$rc" -eq 3 -a -n "$(grep '\.env\.committed' <<< "$out")" -a "$(receipts)" = 0
+git -C "$PWT" reset -q --hard HEAD~1
+pstop
+
+PDOC="$WORK/pdoc"
+git -C "$PP" worktree add -q -b feat/docs "$PDOC"
+mkdir -p "$PDOC/${CHECKP%/*}"
+cp "$PWT/$CHECKP" "$PDOC/$CHECKP"
+printf 'doc\n' > "$PDOC/README.md"
+git -C "$PDOC" add -A
+git -C "$PDOC" commit -qm docs
+PS_ID=$(loop start --worktree "$PDOC")
+prove
+check "prove: a change with no runtime path refuses" test "$rc" -eq 3 -a -n "$(grep 'no runtime file' <<< "$out")"
+pstop
+
+cat > "$WORK/bin/tart" <<STUB
+#!/usr/bin/env bash
+echo "tart \$*" >> '$BVL_LOG'
+case "\$1" in
+    list) n=\$(cat '$WORK/tart-running' 2>/dev/null || echo 1)
+          printf '['; i=0; while [ \$i -lt \$n ]; do [ \$i = 0 ] || printf ,; printf '{"State":"running"}'; i=\$((i + 1)); done; printf ']\n' ;;
+    ip) echo 127.0.0.1 ;;
+esac
+exit 0
+STUB
+CHECKT=scripts/evidence/drivers/live/himmel/9001-tart.sh
+cp "$PWT/$CHECKP" "$PWT/$CHECKT"
+pcommit tart-check
+export HIMMEL_BVL_TART_IMAGE=vanilla-image
+tstart() { : > "$BVL_LOG"; rm -rf "$RCPT" "$WORK"/mode.*; PS_ID=$(loop start --vm tvm --worktree "$PWT" --target tart); }
+tprove() { out=$(loop prove --session "$PS_ID" --key DEMO-9001 --target tart 2>&1); rc=$?; }
+tstart; tprove
+check "prove: tart passes" test "$rc" -eq 0 -a "$(receipts)" = 1
+check "prove: tart clones the image for each side" test "$(grep -c '^tart clone vanilla-image tvm-bvl-' "$BVL_LOG")" = 2
+check "prove: tart deletes the clone" test "$(grep -c '^tart delete tvm-bvl-' "$BVL_LOG")" = 2 -a ! -e "$SDIR/$PS_ID.tartclone" -a -z "$(slot_session tvm)"
+tstart
+echo 2 > "$WORK/tart-running"
+tprove
+check "start: tart refuses at two running guests" test "$rc" -eq 3 -a "$(grep -c '^tart clone' "$BVL_LOG")" = 0 -a "$(receipts)" = 0
+rm -f "$WORK/tart-running"
+loop stop --session "$PS_ID" >/dev/null 2>&1; rm -f "$SLOTD/tvm/session"
+unset HIMMEL_BVL_TART_IMAGE
+
+mkdir -p "$WORK/livebin"
+cat > "$WORK/livebin/ssh" <<STUB
+#!/usr/bin/env bash
+while [ \$# -gt 1 ]; do case "\$1" in -i | -p | -o) shift 2 ;; *@*) break ;; *) shift ;; esac; done
+shift
+cd '$GUEST' || exit 255
+if [ -t 0 ]; then HOME='$GUEST' bash -c "\$1"; else cat | HOME='$GUEST' bash -c "\$1"; fi
+STUB
+cat > "$WORK/livebin/uv" <<STUB
+#!/usr/bin/env bash
+while [ \$# -gt 0 ] && [ "\$1" != -- ]; do shift; done
+shift
+cd '$GUEST' && HOME='$GUEST' bash -c "\$*"
+STUB
+chmod +x "$WORK/livebin/ssh" "$WORK/livebin/uv"
+LP="$WORK/lprimary"
+git init -q -b main "$LP"
+git -C "$LP" config user.email t@example.invalid
+git -C "$LP" config user.name t
+mkdir -p "$LP/scripts"
+cp -R "$REPO_ROOT/scripts/vm" "$REPO_ROOT/scripts/lib" "$LP/scripts/"
+sed 's/prove_secrets/absent_on_the_base/g' "$SCRIPT" > "$LP/scripts/vm/builder-vm-loop.sh"
+git -C "$LP" add -A
+git -C "$LP" commit -qm base
+git -C "$LP" update-ref refs/remotes/origin/main HEAD
+LWT="$WORK/lwt"
+git -C "$LP" worktree add -q -b feat/l "$LWT"
+CHECKL=scripts/evidence/drivers/live/himmel/13102-full_vm.sh
+mkdir -p "$LWT/${CHECKL%/*}"
+cp "$REPO_ROOT/$CHECKL" "$LWT/$CHECKL"
+cp "$SCRIPT" "$LWT/scripts/vm/builder-vm-loop.sh"
+git -C "$LWT" add -A
+git -C "$LWT" commit -qm change
+rm -rf "$RCPT"
+PS_ID=$(PATH="$WORK/livebin:$PATH" loop start --worktree "$LWT")
+out=$(PATH="$WORK/livebin:$PATH" loop prove --session "$PS_ID" --key DEMO-13102 --target full_vm 2>&1); rc=$?
+check "live check: committed 13102-full_vm.sh fails on the old tree and holds on the new one" test "$rc" -eq 0 -a "$(receipts)" = 1
+[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; cat "$SDIR"/*-prove-*.log 2>/dev/null; }
+sed "s|^TREE=.*|&\nbash \"\$TREE/scripts/vm/builder-vm-loop.sh\" start --worktree '$LWT' >/dev/null 2>\&1; echo \$? >> '$WORK/startrc'; exit 3|" "$REPO_ROOT/$CHECKL" > "$LWT/$CHECKL"
+git -C "$LWT" commit -qam calls-start
+rm -rf "$RCPT"
+PS_ID=$(PATH="$WORK/livebin:$PATH" loop start --worktree "$LWT")
+out=$(PATH="$WORK/livebin:$PATH" loop prove --session "$PS_ID" --key DEMO-13102 --target full_vm 2>&1); rc=$?
+check "live check: a check that calls start sees exit 3 and gets no receipt" test "$rc" -eq 1 -a "$(head -n 1 "$WORK/startrc")" = 3 -a "$(receipts)" = 0
+export HIMMEL_VM_BVL_MAX=2
 
 check "lib: the header names every exit code" test -n "$(head -n 4 "$SCRIPT" | grep -E '^# .*Exit:.* 2 .* 3 .* 4 .* 1 ')"
 check "the script has no literal tmp path" test -z "$(grep -nE '(^|[^A-Za-z0-9_./}])/(tmp|var/tmp)([^A-Za-z0-9_-]|$)' "$SCRIPT")"
