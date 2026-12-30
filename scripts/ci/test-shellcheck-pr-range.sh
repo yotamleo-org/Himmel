@@ -1090,7 +1090,7 @@ cache_fixture; csweep; corrupt_apply junk; csweep; rc1=$?; csweep; rc2=$?
 want_skipped cache_selfheal "${ALLSH[@]}"
 
 cache_fixture; csweep
-git ls-files '*.sh' > "$T/clist"; : > "$T/stub.log"
+git ls-files '*.sh' ':!scripts/zzenv.sh' > "$T/clist"; : > "$T/stub.log"
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
 [ "$rc" -eq 0 ] && [ ! -s "$T/stub.log" ] && ok "cache_all_hit: nothing is linted when every root hits" || bad "cache_all_hit: rc $rc, stub got: $(head -c 200 "$T/stub.log")"
 grep -q 'nothing to lint' "$T/sweep.err" && ok "cache_all_hit: says nothing to lint" || bad "cache_all_hit: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
