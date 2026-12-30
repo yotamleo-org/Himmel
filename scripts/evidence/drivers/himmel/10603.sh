@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/jira/src/release/allowance.ts::if (!Array.isArray(decl.value.versions)
 # tools: bun
-# not-shown: the operator verb, the ledger booking and the declare command, which this change does not touch (the script signs its made-up releases itself), and macOS and Windows (https://github.com/yotamleo-org/Himmel)
+# not-shown: the operator verb, the ledger booking and the declare command, which this change does not touch (the script signs its made-up releases itself), (https://github.com/yotamleo-org/Himmel)
 set -u
 umask 077
 

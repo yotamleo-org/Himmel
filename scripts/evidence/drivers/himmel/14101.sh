@@ -42,12 +42,12 @@ PROBE
 
 echo "1. a kept ticket, no merged pull request, no proof"
 HIMMEL_RELEASE_STATE_DIR="$tmp/release" HIMMEL_RELEASE_KEY_DIR="$tmp/keys" PATH="$tmp/bin:$PATH" \
-    npx --no-install vitest run "$probe" || fail "the kept ticket closes as Done with nothing to show"
+    node_modules/.bin/vitest run "$probe" || fail "the kept ticket closes as Done with nothing to show"
 rm -f "$probe"
 
 echo "2. the transition tests"
-npx --no-install vitest run src/commands/transition.test.ts || fail "the transition tests are red"
+node_modules/.bin/vitest run src/commands/transition.test.ts || fail "the transition tests are red"
 
 echo "3. the types"
-npx --no-install tsc -p . --noEmit || fail "the types do not check"
+node_modules/.bin/tsc -p . --noEmit || fail "the types do not check"
 echo "EVIDENCE-CLAIM holds"
