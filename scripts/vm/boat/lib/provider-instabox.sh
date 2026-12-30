@@ -52,8 +52,11 @@ instabox_room() {
 instabox_start() {
     local machine="$1" org="$2" snapshot="$3"
     instabox_room "$org" "$4" || return 1
+    [ -z "$MODEL_KEY" ] || INSTA_CLI_SECS=60 instabox_cli secrets ls --org "$org" --json </dev/null |
+        jq -e --arg n "$MODEL_KEY" '[.items[] | select(.name == $n)] | length == 1 and .[0].delivery == "proxy" and .[0].hosts == ["openrouter.ai"]' >/dev/null 2>&1 ||
+        { log "instabox refused: the secret $MODEL_KEY is missing, or is not a proxy secret limited to openrouter.ai"; return 1; }
     INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
-        --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || { INSTA_ID="$machine" instabox_stop; return 2; }
+        --auto-suspend 0 --no-vault --secrets "${MODEL_KEY:-none}" --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || { INSTA_ID="$machine" instabox_stop; return 2; }
     jq -ers --arg name "$machine" 'select(length == 1) | .[0] | select(.name == $name and .state == "running")
         | .id | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
         local left

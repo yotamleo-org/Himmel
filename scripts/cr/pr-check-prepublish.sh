@@ -501,7 +501,10 @@ away_jobs() {
     [ "$tests_github" != 1 ] || awk -F '\t' '$1=="skip" && $3 !~ /^skipped off-Linux only/ {print $2}' "$tmp/reasons" > "$tmp/listed" || return 1
     awk -F '\t' 'FILENAME==ARGV[1] {listed[$0]; next} FILENAME==ARGV[2] {seen[$1]; next} FILENAME==ARGV[3] {seen[$0]; next}
         !($0 in seen) {print (/\.sh$/ && !($0 in listed) ? "shell" : "js") "\t" $0; seen[$0]}' \
-        "$tmp/listed" "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
+        "$tmp/listed" "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs-all" || return 1
+    git show "$tip:scripts/ci/suite-reasons.tsv" > "$tmp/head-reasons" 2>/dev/null || : > "$tmp/head-reasons"
+    awk -F '\t' -v OFS='\t' 'FILENAME==ARGV[1] {if ($1=="skip") skipped[$2]; next} FILENAME==ARGV[2] {if ($1=="key" && $2 ~ /\.sh$/ && $2 in skipped) keyed[$2]; next}
+            $2 in keyed {$1="key"} {print}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/head-reasons" "$tmp/jobs-all" > "$tmp/jobs" || return 1
     if [ "$fast_place" = wanted ]; then
         if [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
             awk -F '\t' 'NF==6 && ($2=="unrun" || $2=="timeout") {open=1} END {exit open}' "$record"; then
@@ -569,14 +572,14 @@ replay_ask() {
 }
 away_red() {
     local suite=$1 reason=$2 log
-    echo "suite failed at $place: $suite${reason:+ ($reason)}"
+    echo "suite failed at ${at:-$place}: $suite${reason:+ ($reason)}"
     case "$suite" in
         *.sh) for log in "$tmp/${away_dir:-away}"/logs/batch.log "$tmp/${away_dir:-away}"/logs/daily.log "$tmp/${away_dir:-away}/logs/$(printf '%s' "$suite" | tr '/' '_').log"; do [ ! -f "$log" ] || awk -v s="$suite" -v own="${log##*/}" 'own != "batch.log" && own != "daily.log" {print; next} /^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
         *) cat "$tmp/${away_dir:-away}/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
     esac
 }
 away() {
-    local client=$anchor/cr/pr-check-offbox.sh kept=$common/cr-prepublish-logs/$tip rc=0 jobs place suite verdict code reason bad=0
+    local client=$anchor/cr/pr-check-offbox.sh kept=$common/cr-prepublish-logs/$tip rc=0 jobs place at suite verdict code reason bad=0
     local -a caps=()
     away_jobs || return 1
     [ -s "$tmp/jobs" ] || return 0
@@ -626,6 +629,8 @@ away() {
     echo "LOGS $place $kept"
     mkdir -p "${away_log%/*}" || return 1
     while IFS=$'\t' read -r suite verdict code _ reason; do
+        at=$place
+        ! grep -qxF "key"$'\t'"$suite" "$tmp/jobs" || at=instabox
         case "$suite:$verdict" in
             model-replay:*)
                 replay_came "$tmp/${away_dir:-away}" "$verdict" "$reason"
@@ -646,14 +651,14 @@ away() {
                 documented_result "$code"
                 continue ;;
             *:cut)
-                echo "not finished at $place: $suite"
+                echo "not finished at $at: $suite"
                 printf '%s\n' "$suite" >> "$tmp/failed" || return 1
                 bad=1
                 continue ;;
         esac
-        printf '%s\t%s\n' "$suite" "$place" >> "$tmp/where" || return 1
-        [ "$verdict" = skip ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$place" >> "$away_log" || return 1
-        [ "$code" = 0 ] || [ "$away_log" = "$log" ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$place" >> "$log" || return 1
+        printf '%s\t%s\n' "$suite" "$at" >> "$tmp/where" || return 1
+        [ "$verdict" = skip ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$at" >> "$away_log" || return 1
+        [ "$code" = 0 ] || [ "$away_log" = "$log" ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$at" >> "$log" || return 1
         case "$verdict" in
             pass)
                 printf '%s\n' "$suite" >> "$tmp/passed" || return 1
@@ -1465,13 +1470,13 @@ verify() {
         NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
-        NR>12 && v==3 && /^ran (google|boat|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
+        NR>12 && v==3 && /^ran (google|boat|instabox|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
             ran[$3]=$2
             if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
             if ($2=="owed" && $3!="evidence" && $3!="model-replay") bad=1
             if ($3=="model-replay" && $2!="owed" && $2!="boat" && $2!="here") bad=1
             if (github && $3=="documented-commands" && $2!="skip") bad=1
-            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="google" &&
+            if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="instabox" && $2!="google" &&
                 !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
             if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
             next

@@ -295,8 +295,8 @@ cp "'"$WORK"'/tools/$f" "$to"'
 build_answer() {
     program "$WORK/answer" 'set -uo pipefail
 cd "$1" || exit 9
-nonce="" head="" tree="" base="" commit="" cut=false filter=. batch=shell
-while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit) printf -v "$key" "%s" "$value" ;; esac; done <meta
+nonce="" head="" tree="" base="" commit="" mode="" cut=false filter=. batch=shell
+while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit | mode) printf -v "$key" "%s" "$value" ;; esac; done <meta
 pack() { gzip -c | base64 | tr -d "\n"; }
 suites() { awk -F "\t" -v kind="$batch" '"'"'$1 == kind { print $2 }'"'"' jobs; }
 line_of() { echo "[PASS] $1 (1s)"; }
@@ -324,6 +324,11 @@ replay_of() {
     jq -cn --arg answer "$(answer_of | pack)" --argjson files "$(replay_names | while read -r name; do printf "%s\t%s\n" "$name" "$(echo made | pack)"; done | jq -Rnc "[inputs | split(\"\t\") | {(.[0]): .[1]}] | add // {}")" "{answer: \$answer, error: \"\", files: \$files}"
 }
 [ ! -f "$2.edit" ] || . "$2.edit"
+if [ "$mode" = key ]; then
+    while read -r suite; do jq -cn --arg s "$suite" --argjson rc "$(code key "$suite")" "{suite: \$s, rc: \$rc, log: (\$s + \" ran\")}"; done <list |
+        jq -sc --arg nonce "$nonce" --arg tree "$tree" "{nonce: \$nonce, before: \$tree, after: \$tree, rows: .}"
+    exit 0
+fi
 {
     [ -z "$(suites)" ] || printf "shell\tbatch\t%s\n" "$(whole shell batch | pack)"
     batch=daily
@@ -1360,6 +1365,39 @@ case_change_over() {
     rm -f "$STUB"/*.does && echo answer91 >"$STUB/google.does" && : >"$STUB/google.calls"
     ask google
     check "change-over: an answer from a machine that is not clean afterwards counts" ran_at google
+}
+case_key_jobs() {
+    local daily="$T/test-daily.sh" why
+    stand_in_pools
+    printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
+    ask boat
+    check "key-jobs: the other jobs keep their place" ran_at boat
+    check "key-jobs: both have their answer" says ok pass 0
+    check "key-jobs: the key suite passes" says daily pass 0
+    check "key-jobs: a start of its own" asked 0 2
+    check "key-jobs: only the second start asks for the model key" test "$(grep -n -- ' --model-key ' "$STUB/boat.calls" | cut -d: -f1)" = 2
+    check "key-jobs: it sends the list of key suites" test "$(cat "$STUB/sent/list")" = "$daily"
+    check "key-jobs: its log is kept" test -s "$OUT/logs/scripts_t_test-daily.sh.log"
+    printf 'key\t%s\n' "$daily" >"$CASE/jobs"
+    : >"$STUB/boat.calls"
+    ask boat
+    check "key-jobs: key suites alone run at InstaBox" ran_at instabox
+    check "key-jobs: with one start" asked 0 1
+    check "key-jobs: and pass" says daily pass 0
+    for why in 'code() { echo 1; }|red 1' 'tree=0000000000000000000000000000000000000000|red 125' 'nonce=0|cut -'; do
+        echo "${why%|*}" >"$STUB/boat.edit"
+        ask boat
+        # shellcheck disable=SC2086
+        check "key-jobs: ${why%|*}: ${why#*|}" says daily ${why#*|}
+    done
+    rm "$STUB/boat.edit" && : >"$STUB/boat.calls" && echo "0 125 no machine is left" >"$STUB/boat.does"
+    ask boat
+    check "key-jobs: no machine: cut, not a pass" says daily cut -
+    check "key-jobs: no machine: it is said" grep -qxF "OFFBOX not run at instabox: no machine is left" "$CASE/err"
+    rm "$STUB/boat.does" && : >"$STUB/boat.calls" && git -C "$WT" branch -q -m "fix/himmel-$LISTED-made-up"
+    ask boat
+    check "key-jobs: a ticket that may not go to Boat: cut" says daily cut -
+    check "key-jobs: a ticket that may not go to Boat: nothing is sent" asked 0 0
 }
 case_late_loss() {
     stand_in_pools '-gt 2400 ]' '-gt 1 ]'
@@ -2561,7 +2599,7 @@ case_real_boat_program() {
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
+boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job key-jobs"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red

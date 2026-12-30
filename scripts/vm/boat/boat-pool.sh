@@ -24,6 +24,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
     | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch
+    --model-key (run only): InstaBox alone, and the machine gets the placeholder of the OpenRouter test key
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     fanout exits 4 when it could lease no sandbox and 125 when a leased one could not run a suite; otherwise 0 ok, 1 a fanout suite failed,
@@ -1141,6 +1142,10 @@ cmd_run() {
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
+    if [ -n "$MODEL_KEY" ]; then
+        [[ "$PLACES" == *instabox* ]] || die 125 "a model key run needs InstaBox in vm.places"
+        PLACES=instabox
+    fi
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
@@ -1379,6 +1384,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+MODEL_KEY=""
 WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1387,6 +1393,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --) shift; break ;;
         --billed) BILLED=1; shift; continue ;;
+        --model-key) MODEL_KEY=OPENROUTER_TEST_API_KEY; shift; continue ;;
         --json) JSON=1; shift; continue ;;
         --watch) WATCH=1; shift; continue ;;
         --no-watch) NOWATCH=1; shift; continue ;;
@@ -1417,6 +1424,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -z "$ENVIRONMENT" ] || [ -z "$FROM" ] || die 2 "--environment and --from exclude each other"
 [ -z "$WT" ] || [ -z "$PAYLOAD" ] || die 2 "--worktree and --payload exclude each other"
+[ -z "$MODEL_KEY" ] || [ "$verb" = run ] || die 2 "--model-key goes with run"
 LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
