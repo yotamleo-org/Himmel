@@ -585,7 +585,7 @@ export function setGoStep(dbOrTx, { ticket, number, head_sha, step, note }, { fe
 
 export function goSteps(db, { ticket = null, number = null } = {}) {
   if (ticket !== null) checkProofTicket(ticket, 'bad-call');
-  if (number !== null && !(Number.isSafeInteger(number) && number > 0)) throw new StateDbError('bad-call', 'invalid pr number');
+  if (number !== null && !(Number.isSafeInteger(number) && number >= 0)) throw new StateDbError('bad-call', 'invalid pr number');
   const ownSnapshot = !db.isTransaction;
   if (ownSnapshot) db.exec('BEGIN');
   try { return readGoSteps(db, ticket, number); } finally { if (ownSnapshot) rollback(db); }
