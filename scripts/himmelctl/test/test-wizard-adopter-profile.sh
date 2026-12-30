@@ -511,9 +511,18 @@ grep -qF "yes: 'print the unattended-run setup note and doc links (himmelctl run
   || fail "caseF: bin.js ALWAYS_ON_HELP for yes is not the intended text"
 grep -qF "no: 'skip the unattended-run note and print a one-line pointer instead'," "$wizard" \
   || fail "caseF: bin.js ALWAYS_ON_HELP for no is not the intended text"
-for text in '**Always-on** prints the unattended-run setup note with doc links' 'No OS hardening checklist is run or published.' '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
-  grep -qF -- "$text" "$repo_root/docs/setup/new-machine.md" || fail "caseF: docs/setup/new-machine.md lost: $text"
+grep -qF 'preset.alwaysOn, ALWAYS_ON_HELP)' "$wizard" \
+  || fail "caseF: bin.js no longer passes ALWAYS_ON_HELP to the question"
+page="$repo_root/docs/setup/new-machine.md"
+grep -qF -- '**Always-on** prints the unattended-run setup note with doc links' "$page" || fail "caseF: docs/setup/new-machine.md lost the Always-on bullet"
+para=$(sed -n '/^- \*\*No OS hardening checklist is run or published\.\*\*/,/^$/p' "$page")
+for text in '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '(#86-telegram-bridge-onboarding)'; do
+  grep -qF -- "$text" <<<"$para" || fail "caseF: the unattended-run paragraph lost: $text"
 done
+for text in '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
+  grep -qxF -- "$text" "$page" || fail "caseF: docs/setup/new-machine.md lost the heading: $text"
+done
+[ -f "$repo_root/docs/cadences.md" ] && [ -f "$repo_root/docs/handover/afk-mode.md" ] || fail "caseF: a linked page is missing"
 echo "ok: caseF alwaysOn=false, not-asked, bin.js help, and new-machine.md promise no nonexistent checklist"
 
 sG="$work/g"; mkdir -p "$sG"; hG="$work/g-home"; mkdir -p "$hG"

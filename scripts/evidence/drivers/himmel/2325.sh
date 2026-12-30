@@ -60,8 +60,15 @@ grep -qF "yes: 'print the unattended-run setup note and doc links (himmelctl run
   || fail "bin.js ALWAYS_ON_HELP for yes is not the intended text"
 grep -qF "no: 'skip the unattended-run note and print a one-line pointer instead'," scripts/himmelctl/bin.js \
   || fail "bin.js ALWAYS_ON_HELP for no is not the intended text"
-for text in '**Always-on** prints the unattended-run setup note with doc links' 'No OS hardening checklist is run or published.' '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
-  grep -qF -- "$text" docs/setup/new-machine.md || fail "docs/setup/new-machine.md lost: $text"
+grep -qF 'preset.alwaysOn, ALWAYS_ON_HELP)' scripts/himmelctl/bin.js || fail "bin.js no longer passes ALWAYS_ON_HELP to the question"
+grep -qF -- '**Always-on** prints the unattended-run setup note with doc links' docs/setup/new-machine.md || fail "docs/setup/new-machine.md lost the Always-on bullet"
+para=$(sed -n '/^- \*\*No OS hardening checklist is run or published\.\*\*/,/^$/p' docs/setup/new-machine.md)
+for text in '([§4c](#4c-scheduler-backend))' '(../cadences.md)' '(../handover/afk-mode.md)' '(#86-telegram-bridge-onboarding)'; do
+  grep -qF -- "$text" <<<"$para" || fail "the unattended-run paragraph lost: $text"
 done
+for text in '### 4c. Scheduler backend' '## 8.6. Telegram bridge onboarding'; do
+  grep -qxF -- "$text" docs/setup/new-machine.md || fail "docs/setup/new-machine.md lost the heading: $text"
+done
+[ -f docs/cadences.md ] && [ -f docs/handover/afk-mode.md ] || fail "a linked page is missing"
 
 echo "EVIDENCE-CLAIM holds"
