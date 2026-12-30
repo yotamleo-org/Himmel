@@ -156,8 +156,9 @@ const mondayOf = (at) => {
 export function numbersOf(db) {
   const rows = db.prepare(`SELECT verdict, head, written_at, model, cause FROM verdicts AS p WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
     AND coalesce(model,'') NOT IN ('auto-go','chief-delta-noop') AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
-    AND NOT (name LIKE 'import-%' AND EXISTS (SELECT 1 FROM verdicts AS o WHERE o.head=p.head AND o.verdict=p.verdict AND o.written_at=p.written_at
-      AND o.model IS p.model AND o.points=p.points AND o.name NOT LIKE 'import-%' AND p.name LIKE 'import-%-' || o.name))`).all();
+    AND NOT (name LIKE 'import-pr%' AND EXISTS (SELECT 1 FROM verdicts AS o WHERE o.head=p.head AND o.verdict=p.verdict AND o.written_at=p.written_at AND o.path<>p.path
+      AND ((o.qid=p.qid AND p.name='import-pr' || p.pr || '-' || o.name)
+        OR (p.qid='lane-pr' || p.pr AND p.name='import-pr' || p.pr || '-' || o.qid || CASE o.name WHEN 'lane' THEN '' ELSE '-' || o.name END))))`).all();
   const lastYes = new Map();
   for (const r of rows) if (r.verdict === 'GO' && r.written_at > (lastYes.get(r.head) ?? '')) lastYes.set(r.head, r.written_at);
   const total = { go: 0, nogo: 0 };
@@ -178,8 +179,8 @@ export function numbersOf(db) {
   return {
     ...total,
     weeks: [...weeks.values()].sort((a, b) => b.from.localeCompare(a.from)).slice(0, WEEKS),
-    reasons: [...reasons.values()].sort((a, b) => b.nogo - a.nogo),
-    models: [...models.values()].sort((a, b) => b.go + b.nogo - a.go - a.nogo),
+    reasons: [...reasons.values()].sort((a, b) => b.nogo - a.nogo || String(a.cause).localeCompare(String(b.cause))),
+    models: [...models.values()].sort((a, b) => b.go + b.nogo - a.go - a.nogo || String(a.model).localeCompare(String(b.model))),
   };
 }
 
