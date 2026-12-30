@@ -9,6 +9,7 @@ const record = (rc: number | null, failed: boolean) => {
   } catch { process.exitCode = 1; }
 };
 record(null, false);
+if (process.exitCode) process.exit();
 process.stdout.write("started\n");
 const rc = spawnSync(argv[0], argv.slice(1), { stdio: "ignore" }).status;
 record(rc, rc !== 0);

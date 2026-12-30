@@ -927,7 +927,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           const started = new Promise<boolean>((done) => {
             const late = setTimeout(() => done(false), 10_000);
             const settled = (ok: boolean) => { clearTimeout(late); done(ok); };
-            child.stdout?.once("data", () => settled(true));
+            child.stdout?.once("data", (d) => settled(String(d).startsWith("started\n")));
             child.once("close", () => settled(false));
             child.once("error", () => settled(false));
           });
@@ -941,7 +941,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           const ran = await started;
           child.stdout?.destroy();
           child.unref();
-          if (!ran) return json({ error: "Could not start updater" }, 500);
+          if (!ran) {
+            try { process.kill(-child.pid, "SIGKILL"); } catch { }
+            return json({ error: "Could not start updater" }, 500);
+          }
           return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
         } catch {
           lock.release();
