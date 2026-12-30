@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: review-round.sh promote starts git the same number of times for a ledger naming 3000 commits as for one naming 3, and prints its time for 186537 rows
+# evidence: review-round.sh promote starts git the same number of times for a ledger naming 3000 commits as for one naming 3, and says whether 186537 rows are done within 5 seconds
 # verify: fix
 # mutate: scripts/cr/review-round.sh::  return HEX_NAME.test(h) ? commitOf(h) : "";
 # not-shown: the real review ledger of the operator's station (https://github.com/yotamleo-org/Himmel); a made-up ledger of the same row count stands in for it
@@ -13,6 +13,7 @@ src="$(pwd)"
 w="$(mktemp -d "${TMPDIR:?}/ev-13744.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 export GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p GIT_COMMITTER_NAME=p GIT_COMMITTER_EMAIL=p
+export GIT_AUTHOR_DATE='@1000000000 +0000' GIT_COMMITTER_DATE='@1000000000 +0000'
 repo="$w/repo"
 mkdir -p "$repo" "$w/shim" || fail "fixture folders"
 git -C "$repo" -c init.defaultBranch=proof init -q || fail "no scratch repository"
@@ -46,9 +47,10 @@ promote() {
     t0=$(date +%s)
     out="$(cd "$repo" && PATH="$w/shim:$PATH" bash "$src/scripts/cr/review-round.sh" promote --branch proof --head "$head" 2>&1)"
     rc=$?
-    secs=$(($(date +%s) - t0))
+    took="within 5 s"
+    [ $(($(date +%s) - t0)) -le 5 ] || took="in more than 5 s"
     starts=$(($(wc -l < "$w/starts")))
-    echo "$1 commits, 186537 rows: exit $rc, $starts git starts, $secs s"
+    echo "$1 commits, 186537 rows: exit $rc, $starts git starts, done $took"
     printf '%s\n' "$out" | tail -n 1
     [ "$rc" -eq 3 ] || fail "promote did not refuse the three open findings"
     case "$out" in *"3 still-open"*) ;; *) fail "the three open findings are not reported" ;; esac
