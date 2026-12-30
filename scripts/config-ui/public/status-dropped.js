@@ -85,7 +85,7 @@ const namedBy = (rows) => new Set(rows.flatMap((r) => r.keys));
 export function dropsFor(rows, pieces, version, rest = true) {
   const open = droppedCounts(pieces).open, named = namedBy(rows);
   const first = (p) => rows.find((r) => r.keys.includes(p.ticket));
-  const here = (p) => version === undefined || version === null || p.version === version || p.version === "none";
+  const here = (p) => version === undefined || version === null || p.version === version || (!p.ticket && p.version === "none");
   return {
     under: (row) => open.filter((p) => p.ticket && first(p) === row).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
     rest: rest ? open.filter((p) => !named.has(p.ticket) && here(p)).map(rowOf) : [],
