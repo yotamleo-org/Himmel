@@ -1603,11 +1603,15 @@ const lib = require(libPath);
   if (!fs.readFileSync(file, 'utf8').includes('prior')) fail('restore must still write the prior bytes');
   const mode = (fs.statSync(file).mode & 0o777).toString(8);
   if (mode !== '666') fail('restore must keep the file mode, got ' + mode);
-  // the writer recreates the file under the umask, so the restore is given the mode from before it
-  fs.chmodSync(file, 0o644);
-  lib.restoreProfileLaneAllowlist(file, Buffer.from('{"lanes":[]}\n'), writer, 0o600);
+  // the install's own write, then its rollback, keep a private file private
+  fs.writeFileSync(file, '{"lanes":[]}\n');
+  fs.chmodSync(file, 0o600);
+  writer.writeProfileAllowlist(file, ['codex'], ['codex']);
+  const written = (fs.statSync(file).mode & 0o777).toString(8);
+  if (written !== '600') fail('the profile write must keep the file mode, got ' + written);
+  lib.restoreProfileLaneAllowlist(file, Buffer.from('{"lanes":[]}\n'), writer);
   const back = (fs.statSync(file).mode & 0o777).toString(8);
-  if (back !== '600') fail('restore must bring back the mode from before the write, got ' + back);
+  if (back !== '600') fail('the rollback must keep the file mode, got ' + back);
   process.exit(0);
 })().catch((e) => fail(String(e && e.stack || e)));
 JS

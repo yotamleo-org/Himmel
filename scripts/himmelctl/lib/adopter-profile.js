@@ -174,18 +174,16 @@ async function persistProfileLaneAllowlist(selected, repoRoot) {
   const { writer, file, scope } = await preflightProfileLaneAllowlist(repoRoot);
   const ids = registryIdsForSelection(selected);
   let prior = null;
-  let priorMode;
   try {
     prior = fs.readFileSync(file);
-    priorMode = fs.statSync(file).mode & 0o777;
   } catch (e) {
     if (!e || e.code !== 'ENOENT') throw e;
   }
   const preservedLegacyGlobal = writer.writeProfileAllowlist(file, ids, PROFILE_LANE_REGISTRY_IDS);
-  return { ids, preservedLegacyGlobal, file, scope, prior, priorMode, writer };
+  return { ids, preservedLegacyGlobal, file, scope, prior, writer };
 }
 
-function restoreProfileLaneAllowlist(file, prior, writer, priorMode) {
+function restoreProfileLaneAllowlist(file, prior, writer) {
   writer.acquireLock(file);
   try {
     if (prior === null) {
@@ -193,8 +191,8 @@ function restoreProfileLaneAllowlist(file, prior, writer, priorMode) {
       return;
     }
     const tmp = `${file}.restore.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
-    let mode = priorMode ?? 0o644;
-    if (priorMode === undefined) try { mode = fs.statSync(file).mode & 0o777; } catch { }
+    let mode = 0o644;
+    try { mode = fs.statSync(file).mode & 0o777; } catch { }
     try {
       fs.writeFileSync(tmp, prior, { flag: 'wx', mode });
       fs.chmodSync(tmp, mode);

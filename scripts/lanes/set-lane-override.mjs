@@ -20,7 +20,7 @@
 // understands; a config toggle that needs a genuinely conditional probe
 // (env/path/installed/crprofile) is hand-authored in lanes.local.json
 // directly, same as lanes.json itself.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, accessSync, constants } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, accessSync, chmodSync, constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -190,7 +190,10 @@ function writeLocal(file, update) {
     const next = update(loadLocal(file));
     const tmp = `${file}.tmp.${process.pid}`;
     try {
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
+      // an existing file keeps its own mode, not the umask's
+      const mode = existsSync(file) ? statSync(file).mode & 0o777 : undefined;
+      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode });
+      if (mode !== undefined) chmodSync(tmp, mode);
       renameSync(tmp, file);
     } catch (e) {
       try { rmSync(tmp, { force: true }); } catch {}
