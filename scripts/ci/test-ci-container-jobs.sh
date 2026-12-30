@@ -9,10 +9,6 @@
 #       bash (a container's default run shell is sh, which has no pipefail)
 #   K2  every job names the same default ref, pinned by digest
 #   K7  that ref is the rebuilt CI image digest
-#   K8  every workflow download into a file tries again on any error
-#   K10 each step that allows user namespaces is run with stand-ins: it is red,
-#       with a reason, when no sandbox opens, and green when one opens although
-#       the setting is missing
 #   K3  the image expression is EVALUATED (python3 translation of the GitHub
 #       expression subset): push, schedule, dispatch and a same-repo PR get the
 #       image or the vars.CI_IMAGE override; a fork PR, a dependabot[bot] run
@@ -227,9 +223,7 @@ if [ -z "$(k8_plain "$WF_DIR")" ]; then ok "K8 every download in the workflows t
 else bad "K8 downloads with one try: $(k8_plain "$WF_DIR" | tr '\n' ' ')"; fi
 
 k10_tmp="$(mktemp -d -t ci-sandbox-steps.XXXXXX)" || exit 1
-# The setting is missing (sudo sysctl fails); SANDBOX says whether one opens anyway.
 printf '%s\n' '#!/bin/sh' 'exit 255' > "$k10_tmp/sudo"
-# A refusing machine refuses only a call that asks for a namespace, so a probe that asks for none stays green and fails K10.
 cat > "$k10_tmp/bwrap" <<'BWRAP'
 #!/bin/sh
 [ "$SANDBOX" = opens ] && exit 0
@@ -242,7 +236,6 @@ for tool in sudo bwrap unshare; do
   [ "$(PATH="$k10_tmp:$PATH" bash -e -c 'command -v "$1"' bash "$tool")" = "$k10_tmp/$tool" ] ||
     { echo "FAIL - K10 a step would not run the $tool stand-in" >&2; exit 1; }
 done
-# Each step from its sysctl line to the end of its run block, records split by \036.
 k10_steps() {
   awk '!on && /sysctl -w kernel.apparmor_restrict_unprivileged_userns=0/ {
          ind = match($0, /[^ ]/); one = /^ *run: /; l = $0; sub(/^ *(run: )?/, "", l); print l
