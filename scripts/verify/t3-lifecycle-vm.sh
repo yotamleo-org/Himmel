@@ -71,7 +71,7 @@ inv_allow_default() {
     local e home="" tmp="" etc=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
     for e in "${INV_ALLOW_TMP[@]}"; do tmp="$tmp|${e#*::}"; done
-    for e in "${INV_ALLOW_ETC[@]}"; do etc="$etc|${e#*::}"; done
+    for e in ${INV_ALLOW_ETC[@]+"${INV_ALLOW_ETC[@]}"}; do etc="$etc|${e#*::}"; done
     printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s)%s)' "${home#|}" "${tmp#|}" "$etc"
 }
 inv_allow_dirs_default() {
