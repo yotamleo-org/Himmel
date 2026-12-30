@@ -1130,13 +1130,42 @@ set -uo pipefail
 POLICY
 }
 
-instabox_scan_tree() (
-    mkdir "$SCRATCH/tree" || return 1
-    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false read-tree --reset -u "$head" || return 1
+instabox_scan_tree() {
+    local args=(dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .)
+    local program key scans="$POOL_ROOT/scans"
+    program=$(command -v gitleaks) && [ -r "$program" ] || return 1
+    key=$(
+        set -o pipefail
+        { printf '%s\n' "${args[@]#"$SCRATCH"}" && git hash-object --no-filters "$SCRATCH/rules.toml" "$program" && gitleaks version; } | git hash-object --stdin
+    ) && [[ "$key" =~ ^[0-9a-f]{40}$ ]] && (umask 077 && mkdir -p "$scans") || return 1
+    with_lock "$scans/$head.lock" instabox_scan_once "$scans" "$key" "${args[@]}"
+}
+
+# A mark names a commit whose files were all clean under this key: rules, program and arguments. Only the files that
+# differ from the newest such commit are scanned; without one, or when anything is unclear, every file is.
+instabox_scan_once() (
+    local scans="$1" key="$2" mark="$1/$head-$2" base="" file from=(-a)
+    shift 2
+    export GIT_NO_REPLACE_OBJECTS=1
+    [ -n "$SEND_TREE" ] || [ ! -f "$mark" ] || return 0
+    mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
     [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
+    [ ! -f "$mark" ] || return 0
+    for file in "$scans"/*-"$key"; do
+        [ ! -f "$file" ] || [ "$base" -nt "$file" ] || base="$file"
+    done
+    base="${base##*/}" base="${base%-"$key"}"
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] &&
+        git -C "$repo" diff-tree -r --quiet "$base" "$head" -- ':(top,glob)**/.gitleaksignore' ':(top,glob)**/.gitattributes' &&
+        git -C "$repo" diff-tree -r -z --name-only --no-renames --diff-filter=d "$base" "$head" >"$SCRATCH/differ"; then
+        from=(-z --stdin)
+    else
+        : >"$SCRATCH/differ"
+    fi
+    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false checkout-index -f "${from[@]}" <"$SCRATCH/differ" || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+    cd "$SCRATCH/tree" && gitleaks "$@" && : >"$mark"
 )
 
 instabox_fenced_change() {
