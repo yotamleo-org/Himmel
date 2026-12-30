@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
-import { createOutbox, REQUEST_FILE, requestFileName, WriteRequestSchema, type Outbox, type StateRow, type WriteRequest, type WriteState } from "../src/outbox.js";
+import { createOutbox, MAX_OUTBOX_BYTES, REQUEST_FILE, requestFileName, WriteRequestSchema, type Outbox, type StateRow, type WriteRequest, type WriteState } from "../src/outbox.js";
 import { makeClock, scratch, type Clock } from "./helpers.js";
 
 interface Rig {
@@ -120,6 +120,20 @@ describe("outbox", () => {
     assert.deepEqual(await r.outbox.live("key-one"), []);
   });
 
+  it("has no room once the live requests pass its limit", async (t) => {
+    const r = await rig(t);
+    const small = createOutbox(r.dir, r.stateFile, r.clock.now, 2000);
+    const big = (): Input => input({ result: "x".repeat(700) });
+    assert.equal(await small.hasRoom(big()), true);
+    const first = await small.put(big());
+    const second = await small.put(big());
+    assert.equal(await small.hasRoom(big()), false);
+    await writeRows(r.stateFile, [row(first, "held")]);
+    assert.equal(await small.hasRoom(big()), false);
+    await writeRows(r.stateFile, [row(first, "landed"), row(second, "refused")]);
+    assert.equal(await small.hasRoom(big()), true);
+  });
+
   it("another key sees nothing", async (t) => {
     const r = await rig(t);
     await r.outbox.put(input());
@@ -128,5 +142,11 @@ describe("outbox", () => {
     assert.deepEqual(await r.outbox.states("key-two"), []);
     assert.equal(await r.outbox.current("key-two", "a.md"), null);
     assert.equal(await r.outbox.current("key-two", "d.md"), null);
+  });
+});
+
+describe("the size limit", () => {
+  it("holds the held writes of one key with old and new text at the note limit, and no more", () => {
+    assert.equal(MAX_OUTBOX_BYTES, 50 * 2 * 512 * 1024);
   });
 });

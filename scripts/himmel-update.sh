@@ -1950,7 +1950,7 @@ update_cgroup_watch() {
     [ "$gitdir" = "$common" ] || return 0
     for name in warden sampler; do
         unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
-        [ "$name" != warden ] || files="cgroup-warden.ts $files"
+        [ "$name" != warden ] || files="cgroup-warden.ts ../config-ui/agui/fleet.ts $files"
         grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
         state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
         case "$state" in
