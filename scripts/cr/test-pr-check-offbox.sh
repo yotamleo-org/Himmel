@@ -182,7 +182,7 @@ if old not in text:
 open(path, "w").write(text.replace(old, os.environ["NEW"]))' "$1" || { echo "FAIL a line that this test replaces is gone"; exit 1; }
 }
 program() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1" && chmod +x "$1"; }
-packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows"; }
+packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows ${1:-24.04}"; }
 build_stand_ins() {
     local login="$WORK/stand-ins/login" system="$WORK/stand-ins/system" tool name
     mkdir -p "$login" "$system" "$WORK/debs" || return 1
@@ -401,6 +401,7 @@ esac'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -683,6 +684,10 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
+    for part in b c d e f g h i j k 25e; do
+        check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
+            grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
+    done
     mkdir -p "$WT/${helper%/*}" && write "$helper" edited
     OUT="$CASE/out-helper"
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
@@ -1242,7 +1247,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1579,7 +1584,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1706,7 +1711,7 @@ case_deny_list() {
 
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$home/.machine/os-release" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1719,7 +1724,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
+    : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2276,7 +2281,20 @@ MARKS
     grep -v '^fish ' "$CASE/packages" >"$M1/packages"
     refusal "a tool of the list that is missing" "the machine has no fish"
     cp "$CASE/packages" "$M1/packages"
+    printf 'ID=pop\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    refusal "another system with an Ubuntu release number" "the machine is not Ubuntu"
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$M1/os-release"
+    refusal "another Ubuntu release" "the machine is Ubuntu '22.04', and the check has packages only for 24.04 and 26.04"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    refusal "the older packages on the newer release" "the machine has fish 3.7.0, not 4.2.1"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
     check "machine-refused: no suite started" test ! -e "$M1/sessions.used" -a -z "$(ls -A "$M1/users" 2>/dev/null)"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    packages 26.04 | awk '{ print $1, $2 }' >"$M1/packages"
+    ask google
+    check "machine-refused: a 26.04 machine with its own packages takes the run" ran_at google
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    cp "$CASE/packages" "$M1/packages"
     ask google
     check "machine-refused: control: the same machine without a mark" ran_at google
 }

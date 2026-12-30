@@ -1012,8 +1012,8 @@ const HANDOVER_HELP = {
 };
 
 const ALWAYS_ON_HELP = {
-  yes: 'print the unattended-run hardening checklist (nothing is executed either way); why and how: docs/setup/new-machine.md, on the docs site https://yotamleo-org.github.io/Himmel/', // env-literal-ok: user-facing help text names the public docs site
-  no: 'print a one-line pointer to the checklist instead',
+  yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)',
+  no: 'skip the unattended-run note and print a one-line pointer instead',
 };
 
 const TRACKER_HELP = {
