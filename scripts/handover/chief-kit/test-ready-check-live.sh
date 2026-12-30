@@ -205,6 +205,7 @@ done
 
 printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
 live_proof ""
+export STUB_PR_TITLE="fix(x): [$KP-100] live change"
 live_pr scripts/config-ui/public/a.js drv
 rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR with a driver is unread ui-not-judged" "$out" "unread ui-not-judged"
@@ -215,7 +216,7 @@ rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR without a driver has no driver" "$out" "26. no driver"
 contains "c26-interval: and 25e blocks it too" "$out" "[FAIL] 25e. no config-ui e2e run at the head"
 check "c26-interval: exit 1 without a driver" "$rc" "1"
-unset RUN_HOME STUB_FILES
+unset RUN_HOME STUB_FILES STUB_PR_TITLE
 
 unset READY_CHECK_LIVE_VERIFY READY_CHECK_ANCHOR
 reset_stubs
