@@ -1163,6 +1163,7 @@ instabox_scan_once() (
     base="${base##*/}" base="${base%-"$key"}"
     if [[ "$base" =~ ^[0-9a-f]{40}$ ]] &&
         git -C "$repo" diff-tree -r --quiet "$base" "$head" -- ':(top,glob)**/.gitleaksignore' ':(top,glob)**/.gitattributes' &&
+        ! git -C "$repo" ls-tree -r "$head" | grep '^160000 ' >/dev/null &&
         git -C "$repo" diff-tree -r -z --name-only --no-renames --diff-filter=d "$base" "$head" >"$SCRATCH/differ"; then
         from=(-z --stdin)
     else
@@ -1171,10 +1172,10 @@ instabox_scan_once() (
     as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false checkout-index -f "${from[@]}" <"$SCRATCH/differ" || return 1
     want=$(tr -cd '\0' <"$SCRATCH/differ" | wc -c)
     # Two names that one file system holds as one file, or a submodule: not every name was read, so this commit gets no mark.
-    [ "$(find "$SCRATCH/tree" -type f -exec printf x \; | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
+    [ "$(find "$SCRATCH/tree" -type f -print0 | tr -cd '\0' | wc -c)" -eq "$want" ] || { [ "${from[0]}" = -a ] && mark=""; } || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
-    cd "$SCRATCH/tree" && gitleaks "$@" || return 1
-    [ -z "$mark" ] || [ "$(instabox_scan_key "$@")" != "$key" ] || : >"$mark"
+    cd "$SCRATCH/tree" && gitleaks "$@" && [ "$(instabox_scan_key "$@")" = "$key" ] || return 1
+    [ -z "$mark" ] || : >"$mark"
 )
 
 instabox_fenced_change() {

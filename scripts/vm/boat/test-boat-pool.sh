@@ -3471,6 +3471,7 @@ FAKE
     cp "$CASE/bin/gitleaks" "$CASE/gitleaks.kept"
     touch "$CASE/home/scan-swap"
     listed
+    check "scan once: a scan during which the program changed is refused" said "gitleaks hit"
     rm "$CASE/home/scan-swap"
     cp "$CASE/gitleaks.kept" "$CASE/bin/gitleaks"
     listed
@@ -3524,8 +3525,9 @@ FAKE
     done
     mkdir "$WT/sub"
     git -C "$WT" update-index --add --cacheinfo "160000,$base,sub" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm submodule || exit 1
-    rm -rf "$CASE/pool/scans"
-    listed; listed
+    listed
+    check "scan once: a commit that adds a submodule to a scanned one runs" rc_is 0
+    listed
     check "scan once: a commit with a name that was not read gets no mark" test -e "$CASE/home/listed"
 }
 
