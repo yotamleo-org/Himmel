@@ -2085,7 +2085,7 @@ assert_deny "a sleepless busy loop is refused" "busy-loop guard" "$(cmd_pre 'whi
 assert_pass "control: a loop that sleeps passes" "$(cmd_pre 'while true; do sleep 1; done')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
 
 RT_NONCE="R-5e6f7a8b"
-rt_args() { jq -cn --arg t "$1" '{task:$t,role:"helper",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }
+rt_args() { jq -cn --arg t "$1" '{task:$t,role:"design",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }
 rt_pre() { make_pre mcp_t3-code_delegate_task "$(rt_args "$1")"; }
 rt_lazy() { make_pre call_mcp_tool "$(jq -cn --argjson a "$(rt_args "$1")" '{ServerName:"t3-code",ToolName:"delegate_task",Arguments:$a}')"; }
 rt_post() { rt_pre "$1" | jq -c --arg id "$2" --arg e "$3" '.hookEventName = "PostToolUse" | .toolCall.id = $id | .error = $e'; }

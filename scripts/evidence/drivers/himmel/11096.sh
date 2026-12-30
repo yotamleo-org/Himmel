@@ -55,7 +55,7 @@ ask() {
 }
 cmd() { jq -cn --arg c "$1" '{CommandLine:$c}'; }
 query() { jq -cn --arg q "$1" '{query:$q}'; }
-brief() { jq -cn --arg t "$1" '{task:$t,role:"helper",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }
+brief() { jq -cn --arg t "$1" '{task:$t,role:"design",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }
 
 fake="ghp_$(printf 'a%.0s' {1..36})"
 nonce="R-0a1b2c3d4e5f"
