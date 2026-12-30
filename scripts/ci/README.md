@@ -13,7 +13,9 @@ unchanged head, is named `not-judged` and set aside; if nothing else fails, the
 gate exits 4 (no verdict). The last line reads `verdict can-fail`,
 `cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
-overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
+overrides the per-suite cap for named suites. Each suite runs in its own process
+group, which is ended before its output is printed. Above 1 MiB per suite and
+stream the middle is left out and a line says so; the exit code stands. The checkout is untouched and scratch worktrees are removed on exit
 or interrupt. Suite runtimes must be installed. CI runs it on every PR through
 `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
 a failed gate is a warning annotation, not a red check.
