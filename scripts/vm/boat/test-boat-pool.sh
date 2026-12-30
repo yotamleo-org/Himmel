@@ -2980,7 +2980,7 @@ POLICY
     (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
     rc=$?
     check "wrong pack: refused" rc_is 125
-    check "wrong pack: reason" said "payload verification"
+    check "wrong pack: reason" said "start refused"
     echo dirty >>"$WT/a.txt"
     run -- true
     check "uncommitted tree" said "clean"
@@ -3450,7 +3450,7 @@ SH
 }
 
 one_answer() {
-    local why
+    local why base tree commit list packed
     refused_early() {
         check "one answer: $1: refused" rc_is 125
         check "one answer: $1: reason" said "start refused: gitleaks hit or scan failed"
@@ -3481,6 +3481,23 @@ one_answer() {
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
     PATH="$CASE/bin:$PATH" payload -- true
     refused_early "archive"
+    for why in same other extra; do
+        payload_case "answer-pack-$why"
+        base=$(git -C "$WT" rev-parse HEAD)
+        seq 2000 >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam numbers || exit 1
+        tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+        commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+            GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+            git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+        printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+        list=$(git -C "$WT" rev-list --objects "$commit" "^$base")
+        [ "$why" != extra ] || list+=$'\n'$(echo extra | git -C "$WT" hash-object -w --stdin)
+        packed=(-c pack.compression=9); [ "$why" = same ] || packed=(-c pack.compression=0)
+        git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
+        (cd "$WT" && payload -- true && exit "$rc")
+        rc=$?
+        if [ "$why" = extra ]; then refused_early "a pack with one object more"; else check "one answer: a pack in $why bytes runs" rc_is 0; fi
+    done
     for why in error missing skipped unread; do
         new_case "answer-$why"
         printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || exit 126' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"

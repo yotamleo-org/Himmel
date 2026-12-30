@@ -1330,14 +1330,22 @@ published_head() {
 }
 
 payload_pack() {
-    local dir="$SCRATCH/payload" expected
+    local dir="$SCRATCH/payload" expected objects name end
     [ -f "$dir/meta" ] || return 1
     base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
         commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
     [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
         git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
-    printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack"
+    rm -rf "$SCRATCH/pack" && mkdir "$SCRATCH/pack" && objects=$(git rev-parse --path-format=absolute --git-path objects) &&
+        end=$(python3 -I -c 'import hashlib, sys
+data = open(sys.argv[1], "rb").read()
+if hashlib.sha1(data[:-20]).digest() != data[-20:]: sys.exit(1)
+print(len(data) - 20)' "$dir/tree.pack") &&
+        name=$(GIT_OBJECT_DIRECTORY="$SCRATCH/pack" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git index-pack --stdin --fix-thin <"$dir/tree.pack") &&
+        git show-index <"$SCRATCH/pack/pack/pack-${name#*$'\t'}.idx" >"$SCRATCH/pack/index" &&
+        git rev-list --objects "$commit" "^$base" >"$SCRATCH/pack/list" &&
+        [ "$(awk -v end="$end" '$1 < end { print $2 }' "$SCRATCH/pack/index" | sort)" = "$(cut -d ' ' -f 1 "$SCRATCH/pack/list" | sort)" ]
 }
 
 payload_is_head() {
