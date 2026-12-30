@@ -646,6 +646,7 @@ mode "$MODE_LS" hangtrap
 PRN=1 HEADV="$HR" cl call 12
 mode "$MODE_LS" ""
 check "IC8c2 ls-remote ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
+check "IC8c2 f18 one completed sid" "$(printf '%s' "$(gl 18)" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 le "IC8c2 within 12 + 15" "$EL" 27
 check "IC8c2 sleeper gone" "$(gone_proc 'sleep 31.4' && echo yes)" yes
 rm -rf "$HANDOVER_DIR/.locks"
