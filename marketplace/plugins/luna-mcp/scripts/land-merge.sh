@@ -27,7 +27,7 @@ himmel_flock -w 20 9 || exit 3
 listing="$gitdir/luna-land-paths"
 git diff --name-only --no-renames -z "$commit^1" "$commit" >"$listing" || exit 2
 paths=()
-while IFS= read -r -d '' path; do paths+=("$path"); done <"$listing"
+while IFS= read -r -d '' path; do paths+=("$path"); done <"$listing" || exit 2
 rm -f "$listing"
 if [ "${#paths[@]}" -gt 0 ]; then
     git --literal-pathspecs diff --quiet --no-renames HEAD -- "${paths[@]}" || exit 3

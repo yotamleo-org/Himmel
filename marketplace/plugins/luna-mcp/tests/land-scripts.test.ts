@@ -90,8 +90,8 @@ describe("land-merge.sh", () => {
   });
 
   const listings: [string, string, string | null][] = [
-    ["changed", '*" --name-only "*" --diff-filter=A "*) ;; *" --name-only "*) exit 1', "mine\n"],
-    ["added", '*" --diff-filter=A "*) exit 1', null],
+    ["changed", '*" --name-only "*" --diff-filter=A "*) ;; *" --name-only "*) : >"$0.hit"; exit 1', "mine\n"],
+    ["added", '*" --diff-filter=A "*) : >"$0.hit"; exit 1', null],
   ];
   for (const [name, fails, unsaved] of listings) {
     it(`exits 2 when git cannot list the ${name} paths`, async (t) => {
@@ -103,6 +103,7 @@ describe("land-merge.sh", () => {
       if (unsaved !== null) await r.v.put("a.md", unsaved);
       const main = r.v.git("rev-parse", "main");
       assert.equal(await r.run({ PATH: `${bin}:${process.env["PATH"] as string}` }), 2);
+      await access(join(bin, "git.hit"));
       assert.equal(r.v.git("rev-parse", "main"), main);
       assert.equal(await r.v.read("a.md"), unsaved ?? "one\n");
     });
