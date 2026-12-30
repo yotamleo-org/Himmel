@@ -576,6 +576,7 @@ suspicious_rm_path() {
 index_path_dirs() {
   local rest="$1" cur=/ part to hops=0
   case "$rest" in /*) ;; *) rest="$PWD/$rest" ;; esac
+  case "$rest" in *$'\n'*) return 2 ;; esac
   rest="${rest#/}"
   while [ -n "$rest" ]; do
     part="${rest%%/*}"
