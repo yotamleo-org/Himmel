@@ -1063,7 +1063,7 @@ default subset:
 | `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
 | `IMPL_GUARD_HARD` / `IMPL_GUARD_WARN` / `IMPL_GUARD_WEEKLY_HARD` / `IMPL_GUARD_WEEKLY_WARN` / `IMPL_GUARD_CACHE_*` | 80 / 65 / 100 / 100 / … | env | implementor-dispatch cost-guard thresholds (5-hour and weekly windows) |
 | `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | cross-lane quota observation ledger path |
-| `CODEX_EXTERNAL_WRITES_OK` | unset | shell | no effect today: it bypasses `scripts/hooks/block-terminal-write-fence.sh`, which no hook list starts |
+| `CODEX_EXTERNAL_WRITES_OK` | unset | shell | `1` lets `scripts/evidence/publish.sh` publish from a session it recognizes as a worker lane; it also bypasses `scripts/hooks/block-terminal-write-fence.sh`, which no hook list starts today |
 
 Implementation chunks run as native subagents (the Agent tool, with a named
 model tier). The registry declares no default implementation lane, so

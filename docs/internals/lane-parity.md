@@ -89,8 +89,8 @@ dimension row so every write-fence cell sits in a real row (no home-less cell).
 | Lane | Write-authority / external-write fence |
 |---|---|
 | main-claude | auto-mode classifier |
-| codex-direct | `n/a` -- no hook list starts the terminal write/push/network fence (`block-terminal-write-fence.sh`) any more; the program stays in the repository. The Edit/Write patch path is fenced by `block-edit-on-main.sh` via the adapter. |
-| antigravity-t3 | `n/a` for the terminal write/push/network fence, as on codex-direct; `tested:scripts/hooks/test-antigravity-adapter-e2e.sh`: `edit_file`/`write_file` fenced by `block-edit-on-main.sh` plus both-home and `.agents/**` self-protect through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `block-backend-tier.sh`, `guard-t3-thread-tools.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
+| codex-direct | `n/a` -- no hook list starts the terminal write/push/network fence (`block-terminal-write-fence.sh`) any more; the program stays in the repository. The Codex hook list does not start `block-edit-on-main.sh` on the Edit/Write patch path either. |
+| antigravity-t3 | `n/a` for the terminal write/push/network fence, as on codex-direct; `tested:scripts/hooks/test-antigravity-adapter-e2e.sh`: both-home and `.agents/**` self-protect for `edit_file`/`write_file` through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `block-backend-tier.sh`, `guard-t3-thread-tools.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
 | hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 | copilot / cursor | `deferred` |
 
@@ -177,17 +177,19 @@ Notes on the cells:
 - **codex-direct.** Each deny-guard is proved by the codex proving PAIR --
   `tested:scripts/hooks/test-codex-run-hook.sh` (the `.codex/hooks.json`
   adapter's exit-2 to `deny` translation) PLUS the NATIVE
-  `tested:scripts/hooks/test-block-<guard>.sh` the adapter reaches (all six
-  native fixtures exist). `scripts/hooks/test-codex-adapter-e2e.sh` is the
+  `tested:scripts/hooks/test-block-<guard>.sh` (all six native fixtures exist).
+  A cell proves the guard and the translation, not that the lane starts the
+  guard: of these six, the Codex hook list and the Antigravity adapter start
+  only `block-read-secrets.sh` and `block-docker-privesc.sh`. `scripts/hooks/test-codex-adapter-e2e.sh` is the
   through-adapter END-TO-END fixture: it drives
   `.codex/codex-hook-adapter.sh` against the REAL guardrails
   (`CLAUDE_PROJECT_DIR` = the checkout) and asserts the JSON `deny` lands for a
   secret-read (through `block-read-secrets.sh`) AND an external-write (through
-  `block-terminal-write-fence.sh`). `.codex/hooks.json` wires
-  `block-edit-on-main.sh` on the Edit|Write matcher, which covers the PATCH
-  path. No hook list refuses a shell command for writing a file, pushing or
-  using the network as such any more: `block-terminal-write-fence.sh` stays in
-  the repository, and no lane starts it. The other Bash checks still run.
+  `block-terminal-write-fence.sh`). The Codex hook list refuses no file
+  edit on `main`, and no shell command for writing a file, pushing or using the
+  network as such, any more: `block-edit-on-main.sh` and `block-terminal-write-fence.sh`
+  stay in the repository, and this lane starts neither. The Bash checks that
+  `.codex/hooks.json` lists still run.
 - **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
   PreToolUse hooks do NOT load under hermes, so `parity_guard.py` is the sole
   fence; both engines are exercised by

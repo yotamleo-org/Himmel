@@ -6033,7 +6033,10 @@ Spec: `scripts/hooks/test-record-primary-baseline.sh`.
 
 ### `detect-dirty-primary.sh` — primary-checkout dirty-write detector
 
-PostToolUse on the `Bash` matcher. The DETECTION half of the primary-checkout write pair
+No hook list starts this program any more; it stays in the repository. What
+follows describes what it does when it is started as a PostToolUse hook on `Bash`.
+
+The DETECTION half of the primary-checkout write pair
 — `block-write-into-main-checkout.sh` (documented in the PreToolUse section
 above; no hook list starts it any more) is the PREVENTION half. Exists because `block-edit-on-main.sh` is only
 wired on `Edit|Write|MultiEdit|NotebookEdit`: a Bash-mediated write (`cat >`,
@@ -7373,7 +7376,8 @@ silent (fails closed) if one differs from its pin. `server/index.mjs` and
 
 `guard-bus-store.sh` stays in the repository, and no hook list starts it any
 more. A session's own shell can reach the message store; the hash chain shows a
-direct write afterwards, and a bus message is never an authority by itself
+direct write to a message log afterwards, within the limits the revision channel
+names, and a bus message is never an authority by itself
 ([revision channel §4](retask-channel.md#4-what-this-does-not-do-residual-risk-priced)).
 Preventing a direct write needs a second system user (phase 2). When it is
 started, the program refuses:
