@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: on a machine at UTC the statusline's month window ends on the first day of the next month.
-# mutate: scripts/statusline/bin/statusline.sh:585
+# mutate: scripts/statusline/bin/statusline.sh::nextym=$(date -d "$ym-01 +1 month"
 # not-shown: the drawn status line and its cache, the other windows, time zones other than UTC, macOS and the newly started test files (https://github.com/yotamleo-org/Himmel)
 set -u
 

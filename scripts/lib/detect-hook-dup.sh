@@ -18,7 +18,7 @@ set -uo pipefail
 
 _DHD_UNIVERSAL="auto-approve-safe-bash block-edit-on-main block-read-secrets inject-initiative"
 
-_dhd_norm() { local s="${1//\\//}"; printf '%s' "${s%/}"; }
+_dhd_norm() { printf '%s' "${1%/}"; }
 
 _dhd_has_hook() {
   local settings="$1" base="$2" pat
