@@ -34,12 +34,6 @@ func TestDepthCopy(t *testing.T) {
 }
 
 func TestProfileScope(t *testing.T) {
-	for _, harness := range []string{"Claude", "Antigravity"} {
-		p, err := ProfileFolder("root", "builtin:design")
-		if err != nil || p != "root/profile/builtin/design" {
-			t.Errorf("%s scope: %q", harness, p)
-		}
-	}
 	for _, kind := range []string{"builtin", "custom"} {
 		p, err := ProfileFolder("root", kind+":x")
 		if err != nil || p != "root/profile/"+kind+"/x" {
