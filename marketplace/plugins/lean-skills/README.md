@@ -155,7 +155,8 @@ vendored script is not locally edited to fix this; the fix waits for upstream an
    only for mattpocock/skills). Restore the deviations in `VENDORED.md`,
    including the `ROUTE: research` instruction in grilling.
 3. Update `VENDORED.md`'s `vendored_from=<repo>@<version>` lines to the new
-   version.
+   version. For grilling, also move the commit in the `mattpocock-skills` `ref`
+   line at the top of `VENDORED.md` and in the grilling link in this README.
 4. In the same commit, update the superpowers release in `scripts/upstreams.json`
    or the `mattpocock-skills` ref in `scripts/plugin-upstreams.json` as appropriate.
    If the grilling revision includes a newer mattpocock/skills release, also move
