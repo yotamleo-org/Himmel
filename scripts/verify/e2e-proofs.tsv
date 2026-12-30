@@ -196,3 +196,4 @@ status-chief-order-handover	browser	scripts/config-ui/tests/e2e/status.e2e.ts::t
 status-dropped-work-filter	browser	scripts/config-ui/tests/e2e/status.e2e.ts::the Dropped work filter on Live and Breakdown keeps only that work, stays in the address and agrees with Now	^scripts/config-ui/(public/status-dropped\.js|status-dropped\.ts)$
 board-sector-picker-offers-the-user-s-areas	browser	scripts/config-ui/tests/e2e/board.e2e.ts::a card's Sector picker offers the areas set in Himmel's settings, one with no ticket yet included	^scripts/config-ui/public/roadmap\.js$
 sign-in-holds-after-a-restart	browser	scripts/config-ui/tests/e2e/settings.e2e.ts::a sign-in still holds after the server restarts	^scripts/config-ui/(login\.ts|token-file\.ts|server\.ts|public/login\.(html|js))$
+status-typed-wait-reads-waiting	browser	scripts/config-ui/tests/e2e/status.e2e.ts::a line with a typed wait reads as waiting in the work rows	^scripts/config-ui/status-db\.ts$
