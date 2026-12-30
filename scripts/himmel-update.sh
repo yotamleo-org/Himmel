@@ -1088,6 +1088,7 @@ for (const p of r.gone || []) console.log("    not checked: the recorded project
                 [ "$mode" = "check" ] && ! { [ "$id" = "qmd-index" ] && [ "$swap_held" = 1 ]; } && continue ;;
             esac
             case "$id" in
+                qmd-daemon) _drift_add "$id ($sev): $detail" "himmelctl status --items qmd-daemon" ;;
                 qmd-index) if [ "$swap_held" = 1 ]; then
                         _drift_add "$id ($sev): $detail (not converged: an embed-model swap holds the qmd lock)" "wait for qmd-embed-model.sh swap to finish, then: himmelctl ensure --items qmd-index"
                     else

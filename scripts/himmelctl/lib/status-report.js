@@ -250,6 +250,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     }
     if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon') // t13b-ok: compares manifest row ids, starts nothing
         && severity !== 'green' && answers.qmd !== true && !which('bun', ctx.env)
+        && !(namedByUser || []).includes(item.id)
+        && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env, scope }).includes('--with-qmd')
+        && !fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork'))
         && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;

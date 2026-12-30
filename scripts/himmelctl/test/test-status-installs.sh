@@ -115,14 +115,16 @@ grep -q 'INFO C44-skill-index' <<< "$c44" || grep -q 'INFO.*qmd-index not wanted
   || fail "f: C44 on a healthy starter install is not INFO: $c44"
 ok "f: doctor C44 stays INFO"
 
-printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/bun"
-chmod +x "$core_bin/bun" || fail "cannot make the bun stub"
 mkdir -p "$HOME/.config/qmd" || fail "cannot create the qmd config dir"
 printf 'collections:\n  himmel:\n    path: /nonexistent\n' > "$HOME/.config/qmd/index.yml"
 out=$(status_from "$repo_root") || fail "g: status failed: $out"
 [ "$(rows "$out" '[.items[] | select((.id | startswith("qmd")) and (.severity == "red" or .severity == "degraded"))] | length')" -gt 0 ] \
   || fail "g: a chosen qmd that is broken is not reported: $out"
 ok "g: a chosen qmd that is broken stays visible from the clone"
+plan=$(cd "$repo_root" && node "$wizard" ensure --items qmd-binary --dry-run) || fail "starter repair failed: $plan"
+[[ "$plan" == *install_pinned_bun*qmd_install*qmd_register_collection* ]] || fail "no starter search repair: $plan"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/bun"
+chmod +x "$core_bin/bun" || fail "cannot make the bun stub"
 
 export BUN_INSTALL="$work/relocated bun"
 mkdir -p "$BUN_INSTALL/bin" "$BUN_INSTALL/install/global/node_modules/@tobilu/qmd/dist/cli" || fail "cannot stage Bun"
