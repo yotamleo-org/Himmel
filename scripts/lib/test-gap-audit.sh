@@ -184,11 +184,14 @@ rm -rf "$TMP/repo/scripts" "$TMP/repo/b.sh" "$TMP/repo/c.sh"
 git -C "$TMP/repo" rm -q --cached b.sh c.sh
 
 mkdir -p "$TMP/sp ace/scripts"
-printf '#!/usr/bin/env bash\nprintf '"'"'{"sev":"WARN","id":"C40-spaced","msg":"ran from spaced path","remedy":"x"}\\n'"'"'\n' > "$TMP/sp ace/scripts/himmel-doctor.sh"
+cat > "$TMP/sp ace/scripts/himmel-doctor.sh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *C33*) printf '{"sev":"WARN","id":"C33-alert-delivery","msg":"ran from spaced path","remedy":"x"}\n' ;; esac
+EOF
 out="$(env GAP_AUDIT_ROOT="$TMP/sp ace" GAP_AUDIT_NOW="$NOW" GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
     GAP_AUDIT_MIRROR="$TMP/mirror" GAP_AUDIT_RESUME_CMD="" \
     bash -c ". \"$LIB\"; gap_audit_offer" 2>&1)"
-has "default doctor runs from a path with spaces" "$out" "C40-spaced"
+has "the default doctor runs from a path with spaces and is asked for undelivered alerts" "$out" "C33-alert-delivery"
 
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/missing.sh")"
 has "broken doctor never aborts the offer" "$out" "gap audit"
