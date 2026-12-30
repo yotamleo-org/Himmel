@@ -39,8 +39,9 @@ filing issues on superpowers itself.
 
 vendored_from=mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194 path=skills/productivity/grilling
 
-This revision requires every fact to be looked up before the interview ends.
-The local changes cover research routing and when to ask independent questions.
+This revision requires every fact to be looked up before the interview ends,
+and no longer asks questions while a helper is still looking facts up. The one
+local change is the `ROUTE:` row below.
 
 grilling only. 0 of the plugin's 11 exposed skills were ever invoked in 1628
 local transcripts; grilling reaches us through the minerva hook's
@@ -172,11 +173,6 @@ lists them again, as the row above says. Both listings show every file, because 
 otherwise leave them empty. The never-committed section names ignored files too,
 and a move into the main repo root never goes onto an existing file. A re-vendor
 copies upstream over it: redo it.
-
-deviation=skills/grilling/SKILL.md marker=unsettled
-
-Grilling asks independent questions while research runs. Only questions
-that depend on the result wait for the helper to report.
 
 ## Findings on obra/superpowers 7.1.0
 

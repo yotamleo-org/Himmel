@@ -68,6 +68,19 @@ measured 1 invocation in 1628 transcripts against ~630 tok/session cost, so
 design/UI work opts in per-dispatch (`--profile design` or the operator's own
 `/profile enable`) rather than every session paying for it.
 
+### Looked at, not vendored: `wayfinder` and `to-spec`
+
+Both are mattpocock/skills skills, read as design references for
+`himmel-ops:minerva`. Neither is copied, and both expect a tracker set up by
+the upstream setup skill.
+
+- `wayfinder` plans work larger than one session as a map of decision tickets.
+  Worth borrowing later: only a question that can be stated precisely becomes a
+  ticket, the rest is listed as not yet specified.
+- `to-spec` writes a spec from the conversation without an interview. Worth
+  borrowing later: agree on the fewest, highest test seams before the spec is
+  written. It has no critic stage, so it does not replace a Minerva stage.
+
 ## Prose is copied VERBATIM — never edit it locally
 
 Copy upstream files from the pinned revision and apply only the changes
