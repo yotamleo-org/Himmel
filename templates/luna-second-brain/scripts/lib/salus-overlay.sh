@@ -18,8 +18,9 @@ apply_salus_overlay() {
   if [ ! -e "$repo_root/.claude/settings.json" ]; then
     cp "$ov/.claude/settings.json" "$repo_root/.claude/settings.json"
   else
-    echo "salus-overlay: .claude/settings.json exists — not overwritten; ensure it wires" >&2
-    echo "  PreToolUse .* -> bash \$CLAUDE_PROJECT_DIR/.claude/hooks/block-cloud-egress.sh" >&2
+    echo "salus-overlay: .claude/settings.json exists — not overwritten; ensure its PreToolUse entry for .* is" >&2
+    # shellcheck disable=SC2016 # printed as text for the settings file
+    printf '%s\n' '  { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-cloud-egress.sh\"", "timeout": 15, "onFailure": "block" }' >&2
   fi
   local f
   for f in _skin-photo-archive.md _derm-visit-prep.template.md; do

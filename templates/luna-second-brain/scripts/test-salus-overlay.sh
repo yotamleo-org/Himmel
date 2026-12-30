@@ -26,6 +26,9 @@ check "medic skill installed"        "[ -f '$VAULT/.claude/skills/medic/SKILL.md
 check "egress hook installed"        "[ -f '$VAULT/.claude/hooks/block-cloud-egress.sh' ]"
 check "settings.json installed"      "[ -f '$VAULT/.claude/settings.json' ]"
 check "settings wires egress hook"   "grep -q 'block-cloud-egress.sh' '$VAULT/.claude/settings.json'"
+# shellcheck disable=SC2016 # compared as text
+ENTRY='{ "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-cloud-egress.sh\"", "timeout": 15, "onFailure": "block" }'
+if grep -qF -- "$ENTRY" "$VAULT/.claude/settings.json"; then ok "14020 a new vault's entry blocks on failure within 15 seconds and quotes its path"; else bad "14020 a new vault's entry blocks on failure within 15 seconds and quotes its path"; fi
 check "skin archive scaffolded"      "[ -f '$VAULT/_skin-photo-archive.md' ]"
 check "derm-prep template scaffolded" "[ -f '$VAULT/_derm-visit-prep.template.md' ]"
 check "media/skin gitkeep present"   "[ -f '$VAULT/_media/skin/.gitkeep' ]"
@@ -62,6 +65,10 @@ printf 'operator-customized\n' > "$VAULT/.salus"
 apply_salus_overlay "$VAULT" || bad "re-apply returned non-zero"
 check "operator data row preserved"  "grep -q '2026-01-02 | hands' '$VAULT/_skin-photo-archive.md'"
 check "existing settings NOT clobbered" "grep -q 'do-not-clobber' '$VAULT/.claude/settings.json'"
+cp "$VAULT/.claude/settings.json" "$VAULT/settings.before"
+_hint="$(apply_salus_overlay "$VAULT" 2>&1 >/dev/null)"
+if cmp -s "$VAULT/settings.before" "$VAULT/.claude/settings.json" && printf '%s\n' "$_hint" | grep -qF -- "$ENTRY"; then ok "14020 an existing settings file stays byte for byte and the hint names both fields and the quoted command"; else bad "14020 an existing settings file stays byte for byte and the hint names both fields and the quoted command"; fi
+rm -f "$VAULT/settings.before"
 check "posture appended ONCE (idempotent)" "[ \"\$(grep -c 'salus-posture-block' '$VAULT/_CLAUDE.md')\" -eq 1 ]"
 check "existing .salus NOT clobbered" "grep -q 'operator-customized' '$VAULT/.salus'"
 check "trusted-processor text present ONCE after re-apply" "[ \"\$(grep -c 'salus-posture-agy' '$VAULT/_CLAUDE.md')\" -eq 1 ]"
