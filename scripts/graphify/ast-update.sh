@@ -263,9 +263,9 @@ if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 
 fi
 _size_record="$OUT_DIR/.graphify_size.json"
 _size_skip=""
-if [ -f "$_pre_ast" ] && [ ! -e "$_size_record" ] && [ ! -L "$_size_record" ]; then
+if [ -f "$_pre_ast" ]; then
   _size_rc=0
-  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" >&2 || _size_rc=$?
+  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 || _size_rc=$?
   if [ "$_size_rc" -eq 3 ]; then
     _size_skip=1
     echo "ast-update: WARN $OUT_DIR/graph.json has no readable node count; this run records no size" >&2
