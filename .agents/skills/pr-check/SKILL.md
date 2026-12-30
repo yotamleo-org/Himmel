@@ -185,7 +185,8 @@ holds that file equal to `cr_guarded`; the seven paths typed after it are not in
         git rev-parse --symbolic-full-name origin/main 2>/dev/null | grep -q '^refs/rem' &&
         tip=$(git rev-parse origin/main) &&
         list=$(git show "${tip}:scripts/lib/review-paths.tsv" | awk '!/^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ { bad = 1 } { print } END { exit bad || !NR }'); then
-        IFS=$' \t\n'
+        IFS='
+        '
         set -- $(echo "$list") 'scripts/hooks/hook-integrity*' 'scripts/telegram/quota-gauge*' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts'
         git diff --name-only "$mb".."$tip" -- scripts/lib/review-paths.tsv || echo unknown
         git diff --name-only "$mb"..HEAD -- "$@" || echo unknown
