@@ -162,7 +162,24 @@ reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
 check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
 reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
 check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+cp "$STUB/preflight" "$TMP/preflight.keep"
+{
+    printf '#!/usr/bin/env bash\nn=$(cat "%s/pf.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "%s/pf.n"\n' "$TMP" "$TMP"
+    printf '[ "$n" -ge "$(cat "%s/pf.answer-at")" ] && { echo PROCEED; exit 0; }\necho "usage-preflight.sh: seam refused" >&2; exit 96\n' "$TMP"
+} >"$STUB/preflight"
+silent_fire() { reset_run; rm -rf "$TMP/skip-streak" "$TMP/alert-sent"; rm -f "$TMP/pf.n" "$TMP/alerts.log" "$TMP/send.log" "$TMP/claude.calls"; echo "$1" >"$TMP/pf.answer-at"; bash "$RUNNER" >/dev/null 2>&1; }
+silent_fire 9; rc=$?
+check "a silent check skips with rc 0 and claude is never called" '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ]'
+check "a silent check logs its exit code and error line" 'grep -q "exit 96, usage-preflight.sh: seam refused" "$TMP/runner/clip-relevance-cadence.log"'
+check "a silent check alerts the first time" 'grep -q "clip-relevance-skip bank preflight gave no answer twice" "$TMP/alerts.log" && [ "$(skip_sends)" = 1 ]'
+silent_fire 2
+check "one silent answer then PROCEED runs claude and writes no alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+printf '#!/usr/bin/env bash\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' >"$STUB/preflight"
+silent_fire 0
+check "a BANK-STALE answer passes its reason on to the log" 'grep -q "WARN usage-cache-producer: not advanced" "$TMP/runner/clip-relevance-cadence.log"'
+cp "$TMP/preflight.keep" "$STUB/preflight"; rm -f "$TMP/alerts.log" "$TMP/send.log"; rm -rf "$TMP/alert-sent"
+for v in SKIPPED-BANK SKIPPED-FLEET; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
     check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \
         '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ] && grep -q "skipped, no run this week" "$TMP/runner/clip-relevance-cadence.log"'

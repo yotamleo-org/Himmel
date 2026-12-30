@@ -23,6 +23,7 @@ mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$REAL_ROOT/scripts/luna/cadence-preflight.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/cadence-format.sh" "$P/scripts/lib/"
 printf '# project rules\n' > "$P/CLAUDE.md"
@@ -116,7 +117,35 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
     [ -e "$W/argv" ] && pass "verdict '$v' runs claude" || fail "verdict '$v' did not run claude"
     check "verdict '$v' writes no skip alert row" 0 "$(skip_rows)"
 done
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+cat > "$W/pf-silent.sh" <<'SH'
+#!/bin/sh
+n=$(cat "$STUB_DIR/pf.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/pf.n"
+[ "$n" -ge "$(cat "$STUB_DIR/pf.answer-at")" ] && { echo PROCEED; exit 0; }
+echo "usage-preflight.sh: seam refused" >&2; exit 96
+SH
+chmod +x "$W/pf-silent.sh"
+silent_run() { skip_reset; rm -f "$W/pf.n"; echo "$1" > "$W/pf.answer-at"; STEERING_CULL_PREFLIGHT_CMD="$W/pf-silent.sh" bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/skip-run.out" 2>&1; }
+silent_run 9; src=$?
+check "a check that stays silent skips with rc 0" 0 "$src"
+[ ! -e "$W/argv" ] && pass "a silent check never calls claude" || fail "claude called on a silent check"
+has "a silent check logs its exit code and error line" "exit 96, usage-preflight.sh: seam refused" "$W/skip-run.out"
+check "a silent check alerts the first time" "1:1" "$(grep -c 'steering-cull-skip bank preflight gave no answer twice' "$W/alerts.log"):$(skip_sends)"
+check "exactly two attempts produce one row" "2:1" "$(cat "$W/pf.n"):$(skip_rows)"
+STEERING_CULL_PREFLIGHT_CMD="$W/pf-silent.sh" bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/skip-run.out" 2>&1
+check "continued silence logs the next skip without a second send" "2:1" "$(skip_rows):$(skip_sends)"
+silent_run 2
+[ -e "$W/argv" ] && pass "one silent answer then PROCEED runs claude" || fail "one silent answer lost the run"
+check "one silent answer then PROCEED writes no alert row" 0 "$(skip_rows)"
+printf '#!/bin/sh\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' > "$W/pf-silent.sh"
+silent_run 0
+has "a BANK-STALE answer passes its reason on to the log" "WARN usage-cache-producer: not advanced" "$W/skip-run.out"
+[ -e "$W/argv" ] && pass "a BANK-STALE answer with a reason runs claude" || fail "a BANK-STALE answer with a reason lost the run"
+mv "$P/scripts/luna/cadence-preflight.sh" "$W/helper.keep"
+skip_reset; skip_run PROCEED; src=$?
+check "a missing check helper skips with rc 0 and one alert row" "0:1" "$src:$(skip_rows)"
+mv "$W/helper.keep" "$P/scripts/luna/cadence-preflight.sh"
+for v in SKIPPED-BANK SKIPPED-FLEET; do
     skip_reset; skip_run "$v"; src=$?
     check "verdict '${v:-<empty>}' skips with rc 0" 0 "$src"
     [ ! -e "$W/argv" ] && pass "verdict '${v:-<empty>}' never calls claude" || fail "claude called on '${v:-<empty>}'"

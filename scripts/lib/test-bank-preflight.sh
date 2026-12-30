@@ -1344,4 +1344,19 @@ CADENCE_USAGE_CACHE="$W/warn.json" CADENCE_USAGE_PRODUCER="$W/producer-warns.sh"
   bash "$SUT" </dev/null >/dev/null 2>"$W/warn.err"
 check "13036: the usage probe's failure reason reaches the preflight's stderr" "1" "$(grep -c 'spawn failed: EPERM' "$W/warn.err")"
 
+refresh_stale() {
+  printf '{"account":"%s","five_hour":{},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}' "$ACCT" $((NOW-86400)) > "$W/rc.json"
+  printf '#!/usr/bin/env bash\necho %s\n' "'$1'" > "$W/rc-oauth.sh"; chmod +x "$W/rc-oauth.sh"
+  CADENCE_USAGE_CACHE="$W/rc.json" USAGE_OAUTH_CMD="$W/rc-oauth.sh" HUD_USAGE_SNAPSHOT="$W/rc-hud.json" \
+  CADENCE_USAGE_LEDGER="$W/ledger.jsonl" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/rc.err"
+}
+check "a fetch without a readable seven_day leaves the cache BANK-STALE" BANK-STALE \
+  "$(refresh_stale '{"five_hour":{"utilization":10}}')"
+check "the preflight says why that refresh did not advance the stamp" 1 \
+  "$(grep -c 'primaries_refreshed_at not advanced' "$W/rc.err")"
+check "a stale fixture cache is refreshed by the preflight itself" PROCEED \
+  "$(refresh_stale '{"five_hour":{"utilization":12},"seven_day":{"utilization":30}}')"
+check "the refreshed usage was saved to the stale file" "12:30" "$(jq -r '[.five_hour.utilization, .seven_day.utilization] | join(":")' "$W/rc.json")"
+check "a refresh that works prints no stamp warning" 0 "$(grep -c 'not advanced' "$W/rc.err")"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

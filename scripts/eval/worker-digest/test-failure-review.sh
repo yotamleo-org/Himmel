@@ -473,7 +473,24 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
   check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
     '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
 done
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+printf '%s\n' '#!/usr/bin/env bash' "n=\$(cat '$C8s/pf.n' 2>/dev/null || echo 0); n=\$((n + 1)); echo \"\$n\" > '$C8s/pf.n'" \
+  "[ \"\$n\" -ge \"\$(cat '$C8s/pf.answer-at')\" ] && { echo PROCEED; exit 0; }" 'echo "usage-preflight.sh: seam refused" >&2; exit 96' >"$STUB/preflight-silent"
+fr_silent() {
+  fr_reset; rm -rf "$C8s/out"; rm -f "$C8s/pf.n"; echo "$1" >"$C8s/pf.answer-at"
+  FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-silent" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+fr_silent 9; rc=$?
+check "a silent check skips: rc 0, no digest" '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ]'
+check "a silent check logs its exit code and error line" 'grep -q "exit 96, usage-preflight.sh: seam refused" "$C8s/run.out"'
+check "a silent check alerts the first time" 'grep -q "failure-review-skip bank preflight gave no answer twice" "$TMP/cadence-alerts.log" && [ "$(sends)" = 1 ]'
+fr_silent 2
+check "one silent answer then PROCEED runs the review and writes no alert row" 'ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ]'
+printf '#!/usr/bin/env bash\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' >"$STUB/preflight-silent"
+fr_silent 0
+check "a BANK-STALE answer passes its reason on to the log" 'grep -q "WARN usage-cache-producer: not advanced" "$C8s/run.out"'
+for v in SKIPPED-BANK SKIPPED-FLEET; do
   fr_reset; fr_run "$v"; rc=$?
   check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
     '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && [ "$(sends)" = 0 ]'
