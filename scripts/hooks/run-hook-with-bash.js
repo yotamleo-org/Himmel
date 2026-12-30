@@ -404,6 +404,11 @@ function envMs(name, fallback) {
 
 const DEFAULT_LONE_GUARD_TIMEOUT_MS = 12_000;
 
+const LONE_KEPT_TIMEOUT_MS = new Map([
+  ['block-agent-native-egress.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
+  ['peer-taint-gate.sh', 7_000],
+]);
+
 function killProcessGroup(pid) {
   if (!pid) return false;
   try {
@@ -2005,20 +2010,33 @@ function main() {
     process.exit(verdict(2));
   }
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
-  const capture = integrity.unvouched === true || readinessGuard;
-  const loneDeadlineMs = readinessGuard ? loneGuardTimeoutMs() : 0;
+  const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
+  const bounded = readinessGuard || keptMs !== undefined;
+  const capture = integrity.unvouched === true || bounded;
+  const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
-    stdio: ['pipe', capture ? 'pipe' : 'inherit', 'inherit'],
+    stdio: ['pipe', capture ? 'pipe' : 'inherit', keptMs ? 'pipe' : 'inherit'],
     env: hookChildEnv(),
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
-    ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
+    ...(bounded ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
-  const readinessTimeout = readinessGuard && result.error && result.error.code === 'ETIMEDOUT';
-  if (readinessTimeout) killProcessGroup(result.pid);
+  const timedOut = bounded && result.error && result.error.code === 'ETIMEDOUT';
+  if (timedOut) killProcessGroup(result.pid);
+  const readinessTimeout = readinessGuard && timedOut;
   recordHookFault(hookInput, hookScript, result);
   if (readinessTimeout) {
     process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
+  }
+  if (keptMs) {
+    const stderr = result.stderr || '';
+    const st = { emitters: [], held: [], asides: [] };
+    const code = judgeEach({ ...result, stdout: result.stdout || '', stderr }, hookScript, { mustRun: true, bound: loneDeadlineMs, bash }, st);
+    if (code !== undefined) {
+      process.exitCode = verdict(code);
+      return;
+    }
+    process.stderr.write(stderr);
   }
   if (result.error && !isRecoverableEpipe(result)) {
     if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
@@ -2053,6 +2071,7 @@ module.exports = {
   hostSlow,
   DEFAULT_LONE_GUARD_TIMEOUT_MS,
   loneGuardTimeoutMs,
+  LONE_KEPT_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
   parseHookArgs,
