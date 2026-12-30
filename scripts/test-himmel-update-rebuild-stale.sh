@@ -94,7 +94,7 @@ SVC
     mkdir -p "$CHECKOUT_DIR/scripts/guardrails" "$CHECKOUT_DIR/scripts/lib"
     cp "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"
     cp "$SRC_SCRIPTS/guardrails/lib.sh" "$CHECKOUT_DIR/scripts/guardrails/lib.sh"
-    for lib in cadence-format resolve-hermes-py load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
+    for lib in prim cadence-formatresolve-hermes-py load-dotenv resolve-bun claude-version update-channel plugin-cache-drift; do
         cp "$SRC_SCRIPTS/lib/$lib.sh" "$CHECKOUT_DIR/scripts/lib/$lib.sh"
     done
     mkdir -p "$CHECKOUT_DIR/scripts/config-ui/agui-web/dist" "$CHECKOUT_DIR/scripts/jira/dist"

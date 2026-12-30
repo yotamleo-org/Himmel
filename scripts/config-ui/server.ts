@@ -258,8 +258,12 @@ export function stationRoot(checkout: string): string {
 }
 function gitCommonDir(checkout: string): string {
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
   } catch { return ""; }
+}
+function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...rest } = env;
+  return rest;
 }
 
 export type Progress = { i: number; n: number; source: string };
@@ -320,6 +324,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
   const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
+    const lock = writeLock();
+    if ("busy" in lock) return json({ error: lock.busy }, 409);
+    try { return await write(); } finally { lock.release(); }
+  };
   const writeLock = (): Lock | Busy => {
     const lock = acquireLock(lockPath);
     if ("busy" in lock || !lockLive(rebuildLockPath)) return lock;
@@ -912,23 +921,19 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
         const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
-        const argv = [...scope, "bash", script, "--rebuild-stale"];
-        const record = (rc: number | null, failed: boolean) => {
-          try {
-            appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv, rc, before: null, after: null, ...(failed ? { outcome: "error" as const } : {}) });
-          } catch { console.error("Could not record the rebuild result"); }
-        };
+        const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath];
         try {
-          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env, detached: true, stdio: "ignore" });
+          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: "ignore" });
           child.once("error", lock.release);
-          child.once("exit", (rc) => {
+          child.once("exit", () => {
             const settle = () => { if (groupAlive(child.pid ?? 0)) setTimeout(settle, 200).unref(); else lock.release(); };
             settle();
-            record(rc, rc !== 0);
           });
           if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
           lock.setGroup(child.pid);
-          record(null, false);
+          try {
+            appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "rebuild-stale", target: "himmel", value: null, argv: ["bash", script, "--rebuild-stale"], rc: null, before: null, after: null });
+          } catch { console.error("Could not record the rebuild start"); }
           child.unref();
           return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
         } catch {
@@ -1123,18 +1128,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
-      if (path === "/api/review-gate") return saved(writeGate(env, b as Record<string, unknown>));
-      if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
-      if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
-      if (path === "/api/fleet-cap") {
-        const lock = writeLock();
-        if ("busy" in lock) return json({ error: lock.busy }, 409);
-        let c;
-        try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }
-        return saved(c);
-      }
-      if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") return saved(writeVm(b as Record<string, unknown>, { session }));
+      if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
+      if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
+      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
+      if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
+      if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
+      if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));

@@ -4316,6 +4316,12 @@ rebuild_stale() {
         echo "    skip: run from a linked worktree — the services serve the primary checkout; run it there."
         return 0
     fi
+    . "$ROOT/scripts/lib/prim.sh" || return 1
+    mkdir -p "$(_rs_state_dir)" || return 1
+    with_lock "$(_rs_state_dir)/rebuild-stale.lock" _rs_run
+}
+
+_rs_run() {
     if _rs_busy; then
         echo "    deferred: $RS_BUSY — nothing was rebuilt or restarted; the next run retries."
         return 0

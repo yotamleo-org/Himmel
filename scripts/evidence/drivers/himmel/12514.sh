@@ -10,7 +10,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
 
-if bun test ./scripts/config-ui/tests/freshness.test.ts -t "HEAD moves under scripts/config-ui|shows the update banner"; then
+if bun test ./scripts/config-ui/tests/freshness.test.ts -t "HEAD moves under scripts/config-ui|shows the update banner|/api/health serves freshness"; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
