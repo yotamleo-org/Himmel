@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # cadence-alert.sh — the one failure sink every generated cadence runner calls, so a failed worker is never silent.
 # Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | skip <worker> <verdict> <log-path> | clear <worker> | findings <worker> <doctor-output> | noted <worker> <reason> <log-path>, see docs/cadences.md. Sends one Telegram DM per worker+reason until `clear`.
-#        cadence-alert.sh findings <worker> <doctor-output>: every FAIL and WARN of a run at once; the ones that are gone are over. Exit 3: no rows are kept here, nothing was told.
 # Always exits 0 (alerting never changes a runner's status), except CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
 
