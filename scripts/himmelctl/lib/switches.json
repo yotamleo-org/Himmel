@@ -10,13 +10,7 @@
     "HIMMEL-WeeklyRollup",
     "HIMMEL-SecurityAudit",
     "HIMMEL-UpstreamWatch",
-    "HIMMEL-VaultStall",
-    "HIMMEL-GraphMapAst-Himmel",
-    "HIMMEL-GraphMapAst-Luna"
-  ],
-  "markers": [
-    { "id": "code-map:semantic", "file": "semantic.paused" },
-    { "id": "code-map:semantic-luna", "file": "semantic-luna.paused" }
+    "HIMMEL-VaultStall"
   ],
   "stopFiles": [
     { "id": "holds:write", "file": ".himmel/state/holds/OFF", "off": "rm ~/.himmel/state/holds/OFF", "on": "mkdir -p ~/.himmel/state/holds && touch ~/.himmel/state/holds/OFF" },

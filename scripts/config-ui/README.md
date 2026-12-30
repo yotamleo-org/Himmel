@@ -20,7 +20,7 @@ every request (about two minutes on the station, most of it the doctor).
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
   the newest one at once and refreshes it behind the scenes after 15 min.
-  An action or a change to the review gate, roles, graph choices, fleet cap or
+  An action or a change to the review gate, roles, fleet cap or
   VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
@@ -53,9 +53,9 @@ and **All my projects** (`#/health?view=all`). Every feed row carries a `scope` 
 himmel itself, `project` for the rest) and a `fix.by`. The probe declares the scope, `config-feed.js` `classifyRow`
 reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (the ids in `DOCTOR_SHARED_CHECKS` in
 `scripts/himmel-doctor.sh` are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
-kind decides). A row that judges one repo carries `repo`: the doctor's C33 and C70 and the manifest item
-`qmd-himmel-collection` are `project` rows with `repo: himmel`, and a feed saved under another project drops them,
-so they count only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
+kind decides). A row that judges one repo carries `repo`: the manifest item
+`qmd-himmel-collection` is a `project` row with `repo: himmel`, and a feed saved under another project drops it,
+so it counts only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
 **Open in Configure**), `operator` (only you can run it: **Copy command**) or `chief` (no button). A project's chief
 row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a session
 named `<KEY>-…`, the key being the project's name uppercased), **for the chief · none running** when it finds none, and
@@ -63,7 +63,7 @@ named `<KEY>-…`, the key being the project's name uppercased), **for the chief
 name the himmel chief the same way: **himmel chief is on it** only while a `HIMMEL-…` chief is live, **for the himmel
 chief · none running** when only another project's chief is. The all-projects view shows the
 Shared rows once, never counted in a project's own verdict, then each project worst first. A failing shared index
-row (the `search` bundle: a C40 backlog, a missing collection, a dead graphmap part) is also named as a `shared, counted
+row (the `search` bundle: a C40 backlog, a missing collection) is also named as a `shared, counted
 once under Shared` note on each project's line without entering its verdict. `GET /api/projects`
 answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/<name>.json`, written by the UI
 that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
@@ -129,6 +129,15 @@ cohorts cannot certify an intraday shift cutoff, so those denominators stay
 unknown. Lane comes only from launch metadata, never from a model name;
 a document fallback reads the assigned worker's title, not sibling mentions. Ledger overrides:
 `HIMMEL_EVAL_RUNS_LEDGER`, `HIMMEL_WORKER_SESSION_FAILURES_LEDGER`.
+
+The Station tab's **Tool servers** table (from `GET /api/tool-inventory`) has one
+row per server of Claude Code, Codex (`config.toml` and its plugins) and
+Antigravity (`mcp_config.json`; an empty file means none): which agents have it,
+whether it comes from their own settings, a plugin, a launch profile or the
+project, on or off, and whether it answers now. Only names are shown. A server
+with an HTTP address is sent one `initialize` request with no header, login or
+query string from its entry; a
+server started by a program is not started, only its program is looked for.
 
 ## Shift page (`#/shift`)
 
@@ -513,7 +522,7 @@ a symlink or a file that is not mode 600 is refused), never idles out, and rebui
 
 **Login.** `/login` takes one operator user and password. Set them from your own terminal with
 `bun scripts/config-ui/server.ts --set-login <user>`, which needs a terminal and refuses a pipe or an agent
-session. Saving the VM target, the graph choice or a Telegram group needs this login in every mode. Echo is off
+session. Saving the VM target or a Telegram group needs this login in every mode. Echo is off
 and it asks twice, the minimum is 8 characters. The login is stored in the OS keyring as the item
 `HIMMEL_UI_LOGIN` (through `scripts/lib/himmel-secrets`, so it needs an unlocked Secret Service, or on macOS an unlocked login Keychain), as a scrypt hash,
 never the password. The process env never overrides it, and a locked keyring, or a keyring lookup that fails, answers
@@ -573,7 +582,7 @@ imports, so its suite runs in CI without an install.
 
   | Toggle | Works end to end? |
   |---|---|
-  | cadence arm/disarm (pipeline, qmd, graphmap, doctor) | yes: a crontab entry, `status` reads `ARMED` / `not armed`, the row flips |
+  | cadence arm/disarm (pipeline, qmd, doctor) | yes: a crontab entry, `status` reads `ARMED` / `not armed`, the row flips |
   | initiative on/off (execute, prcheck, pr, ticket, handover) | yes: `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf`, `config get` and the SessionStart hook agree, the row flips |
   | plugin enable/disable (on-demand tier) | yes: user scope flips, `plugin-profile.sh list` agrees, the row flips |
   | lane on/off | written and read back (`probe.kind` always / never), but **the row cannot show which**: it reads `local override in lanes.local.json` for both (config-feed.js `laneRows`) |

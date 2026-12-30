@@ -67,6 +67,13 @@ for hook in commit-msg pre-push; do
     else echo "FAIL U4f native $hook survived"; FAILED=$((FAILED + 1)); fi
 done
 
+u_backup_fixture u43
+INDEX_PATH="$U_REPO/.git/hooks/pre-commit.himmel-backup" u_run
+assert_rc 'RED43 index at a hook backup: uninstall completes' 0 "$rc"
+assert_has 'RED43 index at a hook backup: named as kept' "kept: $U_REPO/.git/hooks/pre-commit.himmel-backup (INDEX_PATH leads into it" "$out"
+assert_not_has 'RED43 index at a hook backup: not moved' "restored: $U_REPO/.git/hooks/pre-commit (from pre-commit.himmel-backup)" "$out"
+unset INDEX_PATH
+
 u_backup_fixture u4g
 U4G_BEFORE="$TMP/u4g-hooks-before.txt"
 (cd "$U_REPO/.git/hooks" && cksum -- * | sort) > "$U4G_BEFORE"

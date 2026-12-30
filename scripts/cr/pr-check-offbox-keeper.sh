@@ -409,6 +409,9 @@ git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full
 (
     exec </dev/null >/dev/null 2>&1
     sleep "$((limit > SECONDS ? limit - SECONDS : 0))" && : >"$own/over"
+    for log in "$own"/logs/*.log; do
+        [ ! -f "$log" ] || [ -e "${log%.log}.job" ] || printf '\nOFFBOX-OVER %s\n' "$nonce" >>"$log"
+    done
     while :; do
         sudo -n pkill -KILL -u "$uid"
         sleep 1

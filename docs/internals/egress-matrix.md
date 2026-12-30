@@ -142,8 +142,8 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   `default: deny` like any unclassified provider. No sanctioned CN extraction
   lane remains for `luna-personal` or `luna-clippings`.
 
-  Consumers: `graphmap-cadence.sh`'s weekly semantic refresh uses
-  `BACKEND="claude-cli"`, drawing the operator's own interactive 5h/weekly
+  Consumers: a semantic refresh with `--backend claude-cli` (`refresh-graph-map.sh`)
+  runs on the operator's Claude subscription, drawing the operator's own interactive 5h/weekly
   subscription usage budget (gated by `usage-preflight.sh` inside
   `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
   and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
