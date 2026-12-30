@@ -95,7 +95,7 @@ seed_fresh_pool_snapshot() {
     base="$TS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$1")" "$TM" | cksum | cut -d' ' -f1)"
     cp "$2" "$base.rows"
 }
-tick() { NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 bash "$SUT" --doc "$1" 2>/dev/null; }
+tick() { NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_NO_SCAN=1 bash "$SUT" --doc "$1" 2>/dev/null; }
 seed_fresh_pool_snapshot "$PDOC" "$W/pool25.rows"
 t="$(tick "$PDOC")"
 contains 'RED/GREEN: the tick line carries pool-parked=24' "$t" ' pool-parked=24 '
@@ -103,7 +103,7 @@ contains 'the tick line carries chief-owed=16' "$t" ' chief-owed=16 '
 contains '10882: 24 parked and 1 waiting key read dispatchable=1' "$t" ' dispatchable=1 '
 contains 'RED/GREEN: 25 listed rows less 24 parked is 1 free, below the slack of 7: supply=SHORT:1' "$t" ' supply=SHORT:1 '
 contains 'capacity= is unchanged, chief-wait.sh reads UNDERFILLED:<slack> from it' "$t" 'capacity=UNDERFILLED:7'
-v="$(NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 bash "$SUT" --verbose --doc "$PDOC" 2>/dev/null)"
+v="$(NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_NO_SCAN=1 bash "$SUT" --verbose --doc "$PDOC" 2>/dev/null)"
 contains '--verbose says supply short' "$v" 'supply: SHORT:1'
 
 free_doc="$W/handover/parked-free.md"
@@ -117,7 +117,7 @@ not_contains 'negative control: free rows at or above the slack print no supply=
 not_contains 'negative control: nothing parked prints no pool-parked=' "$t8" ' pool-parked='
 not_contains 'negative control: nothing parked prints no dispatchable=' "$t8" ' dispatchable='
 
-tok="$(STUB_FLEET_LINE='bank-preflight: FLEET native=8 claudex=0 reserved=0 total=8/8' NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 bash "$SUT" --doc "$PDOC" 2>/dev/null)"
+tok="$(STUB_FLEET_LINE='bank-preflight: FLEET native=8 claudex=0 reserved=0 total=8/8' NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_NO_SCAN=1 bash "$SUT" --doc "$PDOC" 2>/dev/null)"
 not_contains 'a full fleet prints no supply=' "$tok" ' supply='
 contains 'a full fleet still counts the parked rows' "$tok" ' pool-parked=24 '
 
@@ -134,7 +134,7 @@ RDW="$W/rd"
 RM="$RDW/mirror/HIMMEL"
 RS="$RDW/state"
 RREL="$RDW/rel"
-mkdir -p "$RM" "$RS"
+mkdir -p "$RM" "$RS" "$RREL/v1"
 mk_tk() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "High"\nlabels: ["standalone","phase:%s"]\nfixVersions: ["v1"]\nparent: null\ncreated: "x"\nupdated: "x"\nresolution: null\nresolved: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: fixture\n\n## Description\n\n%s\n\n## Comments\n\n_(none)_\n' \
         "$1" "$2" "$3" "$4" "$1" "$5" > "$RM/$1.md"
@@ -146,10 +146,15 @@ reset_mirror() {
 }
 rd_ap() { READINESS_NOW_EPOCH=$E0 HIMMEL_RELEASE_STATE_DIR="$1" bash "$RD_SH" append v1 "${@:2}" --by fixture --mirror "$RM" > /dev/null 2>&1; }
 rd_record() {
-    rm -rf "$RREL"; mkdir -p "$RREL/v1"
-    rd_ap "$RREL" ACME-8001 c --evidence x --blocker ACME-8102
-    [ "${1:-}" = no-d ] || rd_ap "$RREL" ACME-8002 d --evidence x
-    rd_ap "$RREL" ACME-8003 a --evidence x
+    local seed="$RDW/${1:-full}"
+    if [ ! -f "$seed/v1/readiness.jsonl" ]; then
+        rd_ap "$seed" ACME-8001 c --evidence x --blocker ACME-8102 || exit 1
+        if [ "${1:-}" != no-d ]; then
+            rd_ap "$seed" ACME-8002 d --evidence x || exit 1
+        fi
+        rd_ap "$seed" ACME-8003 a --evidence x || exit 1
+    fi
+    cp "$seed/v1/readiness.jsonl" "$RREL/v1/" || exit 1
 }
 pd() {
     local docarg=()
@@ -159,7 +164,7 @@ pd() {
 }
 rtick() {
     cp "$3" "$RS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$2")" "$RM" | cksum | cut -d' ' -f1).rows"
-    NEXT_DISPATCH_MIRROR="$RM" TICK_STATE_DIR="$RS" HIMMEL_RELEASE_STATE_DIR="$1" READINESS_NOW_EPOCH=$RDN TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 \
+    NEXT_DISPATCH_MIRROR="$RM" TICK_STATE_DIR="$RS" HIMMEL_RELEASE_STATE_DIR="$1" READINESS_NOW_EPOCH=$RDN TICK_NO_SCAN=1 \
         bash "$SUT" --doc "$2" 2> /dev/null
 }
 RDOC="$RDW/chief.md"
