@@ -619,6 +619,21 @@ check "a sandbox that cannot be extended: reported, not passed" printed "[ERROR]
 check "a sandbox that cannot be extended: dropped" grep -q '^delete bx_fake' "$F/ended.log"
 rm "$F/fail-extend"
 
+echo "== two sandboxes answer at once =="
+new_case together
+for id in bx_one bx_two; do
+    mkdir -p "$F/sandboxes/$id/root"
+    : >"$F/sandboxes/$id/running"
+done
+answer() { "$CASE/bin/boat" exec "$1" --json -- sh -c "$2"; }
+answer bx_one "echo first; : >'$CASE/said'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done" >"$CASE/one.json" &
+for _ in $(seq 600); do [ ! -e "$CASE/said" ] || break; sleep 0.05; done
+answer bx_two "echo second" >"$CASE/two.json"
+: >"$CASE/go"
+wait "$!"
+check "the first of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/one.json")" = first
+check "the second of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/two.json")" = second
+
 echo "== drain and malformed state =="
 mkdir -p "$F/sandboxes/bx_other"
 echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
