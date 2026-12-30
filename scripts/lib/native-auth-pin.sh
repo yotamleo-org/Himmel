@@ -10,7 +10,7 @@ native_auth_pin_guest_files() {
 }
 
 native_auth_pin_guest_sealed() {
-  [[ -n $(command -p find "$1" -maxdepth 0 -type f -user "$2" ! -perm -0020 ! -perm -0002 2>/dev/null) ]]
+  [[ -n $(/usr/bin/find "$1" -maxdepth 0 -type f -user "$2" ! -perm -0020 ! -perm -0002 2>/dev/null) ]]
 }
 
 native_auth_pin_guest_key() {
@@ -22,7 +22,7 @@ native_auth_pin_guest_key() {
   native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ID" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
   native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
   _want="export OPENROUTER_TEST_API_KEY="
-  command -p grep -qxF -e "$_want$_token" -e "$_want'$_token'" -e "$_want\"$_token\"" "$NATIVE_AUTH_PIN_GUEST_ENV" 2>/dev/null
+  /usr/bin/grep -qxF -e "$_want$_token" -e "$_want'$_token'" -e "$_want\"$_token\"" "$NATIVE_AUTH_PIN_GUEST_ENV" 2>/dev/null
 }
 
 native_auth_pin_guest_keeps() {

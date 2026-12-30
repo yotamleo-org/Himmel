@@ -334,7 +334,7 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
     # shellcheck source=scripts/lib/native-auth-pin.sh
     # shellcheck disable=SC1091
     . "$REPO/scripts/lib/native-auth-pin.sh" 2>/dev/null || PIN_OK=0
-    [ "$PIN_OK" = "1" ] && { native_auth_pin_env; LEFT=$(native_auth_pin_left) || LEFT=unreadable; [[ -z "$LEFT" ]] || PIN_OK=0; }
+    [ "$PIN_OK" = "1" ] && { native_auth_pin_env; LEFT="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"; if [[ -n $LEFT ]] && native_auth_pin_guest_key; then LEFT=$(native_auth_pin_left) || LEFT=unreadable; fi; [[ -z "$LEFT" ]] || PIN_OK=0; }
     if [ "$PIN_OK" != "1" ]; then
         row claude-print SKIP - 0 0 "native-auth pin unavailable"
     elif [ "$BANK" = "PROCEED" ] || [ "$BANK" = "BANK-UNKNOWN" ]; then
@@ -343,7 +343,8 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
         CL_START=$(date +%s)
         (
             cd "$DEMO" || exit 2
-            LEFT=$(native_auth_pin_left) || LEFT=unreadable
+            LEFT="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+            if [[ -n $LEFT ]] && native_auth_pin_guest_key; then LEFT=$(native_auth_pin_left) || LEFT=unreadable; fi
             if [[ -z "$LEFT" ]]; then
                 # launch-profile-ok: the demo proves the PreToolUse hook chain fires; a profile would change what it measures
                 env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$WORKER_SESSION_TIMEOUT"} claude -p "$PROMPT" \

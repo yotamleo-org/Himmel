@@ -476,6 +476,9 @@ check "G16 the guest's key file never shows in a shell trace" \
 check "G17 a look-alike the pin cannot unset is still named as left over" \
   "$(export ANTHROPIC_BASE_URL=https://lookalike.example/api; . "$lib"; readonly ANTHROPIC_BASE_URL; native_auth_pin_left)" \
   "ANTHROPIC_BASE_URL"
+check "G18 an exported command function cannot stand in for the mark" \
+  "$(command() { case "${2:-}" in find) echo forged ;; grep) return 0 ;; *) builtin command "$@" ;; esac; }; export -f command; guest_run "$or" ibsec_made real)" \
+  "0 stripped absent []"
 
 rm -rf "$td"
 if [ "$fails" -eq 0 ]; then
