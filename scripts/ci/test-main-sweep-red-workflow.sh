@@ -85,6 +85,15 @@ else
 fi
 if issue_has 'GH_TOKEN: \$\{\{ github\.token \}\}'; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
 
+refused_job="$(job_text refused-ci)"
+if has '^  push:$' && grep -Fq "if: github.event_name == 'push'" <<< "$refused_job" \
+   && grep -Eq "bash scripts/ci/main-sweep-red-issue\.sh --refused \"\\\$GITHUB_SHA\"" <<< "$refused_job" \
+   && grep -Eq '^      group: main-sweep-red$' <<< "$refused_job"; then
+  ok "a push to main is checked for a refused ci.yml, in the same report group"
+else
+  bad "a push to main must run main-sweep-red-issue.sh --refused in the group main-sweep-red"
+fi
+
 if has '^[[:space:]]+pull_request(_target)?:'; then
   bad "reporter must not trigger on pull_request (it would add a PR context)"
 else

@@ -14,11 +14,14 @@ gate exits 4 (no verdict). The last line reads `verdict can-fail`,
 `cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
 overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
-or interrupt. Suite runtimes must be installed. CI runs it on every PR through
-`knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
-a failed gate is a warning annotation, not a red check.
+or interrupt. Suite runtimes must be installed. CI runs it every night, not on
+PRs, through `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): one
+run for each of the ten newest changes main gained in the last 24 hours (GitHub
+keeps ten notices of a step), newest first, and none starts after 17000 seconds.
+On a busy day the older ones are not judged. Report mode: a failed gate is a
+warning annotation, not a red check.
 
-`bash scripts/measurements/knockout-share.sh [--days <n>]` prints the share of changes that
+`bash scripts/measurements/knockout-share.sh [--days <n>]` prints, from the nightly runs, the share of changes that
 changed a test and got a verdict, over the last 7 days and over the newest 50 of
 those; widen `--days` until it lists 50. A change that only touches tests is not
 applicable and is not counted; a run that left no record counts as no verdict.
