@@ -253,9 +253,17 @@ _push() {
 _done_nothing_to_commit() {
   _stall_clear
   log "$1"
-  [ -f "$_push_file" ] || exit 0
-  local branch rc=0
+  local branch rc=0 ahead=0 pushed=""
+  if [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ]; then
+    ahead="$(git rev-list --count '@{upstream}..HEAD' 2>/dev/null)" || ahead=0
+  fi
+  if [ "$ahead" -gt 0 ]; then
+    pushed=main
+    _push main || rc=1
+  fi
+  [ -f "$_push_file" ] || exit "$rc"
   while read -r branch <&3; do
+    [ "$branch" != "$pushed" ] || continue
     if _branch_live "$branch"; then
       _push "$branch" || rc=1
     else

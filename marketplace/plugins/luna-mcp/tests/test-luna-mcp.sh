@@ -152,6 +152,38 @@ check_none "the service runs no git" "$GIT_RE" "$HERE/src/server.ts" "$HERE/src/
 for doc in 'LUNA_MCP_OUTBOX_DIR' 'LUNA_LAND_DIR' 'create_note' 'replace_note' 'edit_note' 'replace_section' 'append_note' 'set_frontmatter' 'move_note' 'list_writes' 'keys -- grant' 'keys -- ungrant' '--write luna' 'luna-mcp-write' 'landing job' 'gitleaks'; do
   if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
 done
+timer="$HERE/systemd/luna-land.timer"
+for line in 'OnActiveSec=1min' 'OnUnitInactiveSec=2min' 'AccuracySec=5s'; do
+  if grep -qxF "$line" "$timer"; then pass "timer sets $line"; else fail "timer lacks $line"; fi
+done
+job="$HERE/systemd/luna-land.service"
+for line in 'OnFailure=luna-land-failed.service' 'Type=oneshot' 'EnvironmentFile=%h/.config/himmel/luna-mcp.env' 'ExecStart=/usr/bin/node %h/.local/share/himmel/luna-mcp/dist/src/cli/land.js run' 'NoNewPrivileges=yes' 'TimeoutStartSec=5min'; do
+  if grep -qxF -- "$line" "$job"; then pass "job unit sets $line"; else fail "job unit lacks $line"; fi
+done
+for line in 'EnvironmentFile=%h/.config/himmel/luna-mcp.env' 'ExecStart=/usr/bin/bash %h/.local/share/himmel/luna-mcp/scripts/land-failed.sh'; do
+  if grep -qxF -- "$line" "$HERE/systemd/luna-land-failed.service"; then pass "failure unit sets $line"; else fail "failure unit lacks $line"; fi
+done
+
+sink="$tmp/sink.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"%s"\nexit "${SINK_RC:-0}"\n' "$tmp/sent" >"$sink"
+chmod +x "$sink"
+failed_job() { LUNA_LAND_DIR="$tmp/land" LUNA_LAND_ALERT_CMD="$sink" bash "$HERE/scripts/land-failed.sh"; }
+sent() { if [ -f "$tmp/sent" ]; then wc -l <"$tmp/sent" | tr -d ' '; else echo 0; fi; }
+SINK_RC=1 failed_job
+first_rc=$?
+SINK_RC=0 failed_job
+failed_job
+if [ "$first_rc" -ne 0 ] && [ "$(sent)" = 2 ]; then pass "a failed alert is tried again, a sent one is not repeated"; else fail "land-failed.sh sent $(sent) alerts, first rc $first_rc"; fi
+rm -f "$tmp/land/failed"
+failed_job
+if [ "$(sent)" = 3 ]; then pass "after a good run the next failure alerts again"; else fail "land-failed.sh did not alert after the marker was removed"; fi
+if grep -qE '^luna-land [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z: ' "$tmp/sent"; then pass "the failure alert carries its time"; else fail "the failure alert lacks a time"; fi
+
+for doc in 'LUNA_LAND_ALERT_CMD' 'LUNA_LAND_CLIPPINGS_OPEN' 'luna-land run' 'luna-land list' 'luna-land show' 'luna-land approve' 'luna-land reject' 'luna-land.timer' 'git revert' '200 MiB'; do
+  if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
+done
+
 check_none "nothing still calls the service read-only" 'A read-only MCP|read-only QMD|Read-only HTTPS' "$HERE/README.md" "$HERE/systemd" "$HERE/.claude-plugin/plugin.json"
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
