@@ -55,15 +55,6 @@ else
   fail "L1: rc=$rc rows=$rows row=$row out=$out"
 fi
 
-printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$WORK/test-noverdict.sh"
-LEDGER="$SANDBOX/l1b/suite-runs.jsonl"
-out=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$LEDGER" bash "$QUIET_RUN" suite -- bash "$REL/test-noverdict.sh" 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && [ ! -s "$LEDGER" ] && grepq "$out" "NO VERDICT"; then
-  pass "L1b: a suite with no verdict writes no row and says so"
-else
-  fail "L1b: rc=$rc out=$out"
-fi
-
 LEDGER="$SANDBOX/l2/suite-runs.jsonl"
 out=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$LEDGER" bash "$QUIET_RUN" suite -- bash "$REL/test-red.sh" 2>&1); rc=$?
 row=""; [ -f "$LEDGER" ] && row=$(head -n 1 "$LEDGER")

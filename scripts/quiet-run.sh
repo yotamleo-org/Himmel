@@ -305,7 +305,7 @@ else
     CHILD=$!
     wait "$CHILD" || RC=$?
 fi
-if [ "$LABEL" = "suite" ] && { [ "$RC" -ne 0 ] || ! grep -q '^SKIP: NO VERDICT: ' "$LOG"; }; then
+if [ "$LABEL" = "suite" ]; then
     LEDGER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci/suite-ledger.sh"
     # shellcheck source=ci/suite-ledger.sh
     # shellcheck disable=SC1091
@@ -316,7 +316,6 @@ fi
 DUR=$(( $(date +%s) - START ))
 if [ "$RC" -eq 0 ]; then
     echo "OK quiet-run $LABEL (${DUR}s, log: $LOG)"
-    grep -aE '^ NO VERDICT: |^\[NO VERDICT\] |^SKIP: NO VERDICT: ' "$LOG" | head -n 20 || true
     [ "$QR_UNCUT" -eq 0 ] || cat "$LOG"
     exit 0
 fi

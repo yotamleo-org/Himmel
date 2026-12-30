@@ -283,7 +283,7 @@ rb_gh() {
     local out="$1" pid left lim n=0
     shift
     left=$((RB_DEADLINE - SECONDS))
-    if [ "$left" -lt 1 ]; then RB_WHY="timeout"; return 1; fi
+    if [ "$left" -lt 1 ]; then RB_WHY=timeout; return 1; fi
     RB_READS=$((RB_READS + 1))
     lim=$((left * 10))
     "$INTERACTION_GH" "$@" > "$out" 2> /dev/null < /dev/null &
@@ -296,7 +296,7 @@ rb_gh() {
             while kill -0 "$pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 0.1; n=$((n + 1)); done
             kill -KILL "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
             { wait "$pid"; } 2> /dev/null || true  # swallow-ok: reaping the killed job
-            RB_WHY="timeout"
+            RB_WHY=timeout
             return 1
         fi
         sleep 0.1
@@ -308,7 +308,7 @@ rb_gh() {
 
 rb_tick() {
     [ "$SECONDS" -lt "$RB_DEADLINE" ] && return 0
-    RB_WHY="timeout"
+    RB_WHY=timeout
     return 1
 }
 
@@ -734,7 +734,6 @@ suite_state() {
     case "$mline" in
         skip\ *) printf 'env'; return ;;
         'ran 0 '*)
-            grep -qE "^\[NO VERDICT\] (\./)?${esc}( |\$)" "$dir/log" && { printf 'env'; return; }
             if [ -f "$dir/fail/skip-passes.txt" ]; then
                 grep -qxF -- "$s" "$dir/fail/skip-passes.txt" && { printf 'env'; return; }
             else
@@ -868,7 +867,7 @@ exec_floor() {
                             esac ;;
                     esac ;;
             esac
-            if [ "$st_final" = flaky ] && prior_flaky "$rec" "$s"; then st_final="timeout"; fi
+            if [ "$st_final" = flaky ] && prior_flaky "$rec" "$s"; then st_final=timeout; fi
             case "$st_final" in
                 fail) any_fail=1 ;;
                 unrun|refused|flaky) any_retry=1; [ -n "$reason" ] && [ "$reason" != "-" ] || reason="$st_final:$s" ;;

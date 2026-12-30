@@ -59,7 +59,6 @@ while IFS= read -r s; do
     flake)
       echo "[FLAKE] $s (first run rc=1, passed on retry, 2s)"
       [ -z "$d" ] || printf '{"suite":"%s"}\n' "$s" >> "$d/flake-ledger.jsonl"; mf "ran 0 $s"; continue ;;
-    no-verdict) mf "ran 0 $s"; echo "[NO VERDICT] $s (1s) - left out"; continue ;;
     skip-pass)
       mf "ran 0 $s"; echo "[PASS] $s (1s)"; skipped=$((skipped + 1))
       [ -n "${!nf:-}" ] || [ -z "$d" ] || printf '%s\n' "$s" >> "$d/skip-passes.txt"; continue ;;
