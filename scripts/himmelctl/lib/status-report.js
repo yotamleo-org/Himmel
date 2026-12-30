@@ -147,7 +147,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     }
     const persistedDesired = Boolean(entry && entry.enabled);
     const cfgDesired = configDesiredOverride(item.id, configDoc);
-    const recordedOverlay = !passedState && !persistedDesired && !cfgDesired
+    const recordedOverlay = (!passedState || given) && !installed && !persistedDesired && !cfgDesired
       && stateLib.recordedDesired(target, entry, item, scopedAnswers, targetPath);
     const desired = installed || persistedDesired || cfgDesired || recordedOverlay;
     if (!desired) {
@@ -280,7 +280,8 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     }
     if (optIn && !requested && scope === 'project' && target.profile === 'core' && !scopedAnswers.devOverlay
         && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
-        && !(optIn === '--with-qmd' ? triedSearch : selected.includes(optIn))) {
+        && !(optIn === '--with-qmd' ? triedSearch : selected.includes(optIn))
+        && (scopedAnswers.profile === 'starter' || ['jira-cli-dist-build', 'qmd-binary', 'qmd-daemon'].includes(item.id))) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
     }

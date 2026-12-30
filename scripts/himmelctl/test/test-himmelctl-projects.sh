@@ -159,6 +159,9 @@ for (const profile of ['core', 'all', 'luna']) {
     assert.deepEqual(result.items.filter(i => station.includes(i.id)).map(i => i.desired), [profile !== 'core', profile !== 'core']);
   }
 }
+const luna = { scope: 'project', profile: 'luna', vault: { mode: 'existing', path: path.join(process.env.HOME, 'vault') } };
+const own = installedProjectsReport({ manifest, answers: luna, projects: [] });
+assert.equal(own.items.find(i => i.id === 'qmd-index').desired, true, 'a luna install keeps its search index judged');
 NODE
 ) || fail "linked checkout lost its profile or included ungiven items"
 out=$(cd "$repo_root" && HIMMEL_USER_SCOPE_INSTALL=1 node "$wizard" status --items wiring-statusline --json) || fail "legacy status failed"
