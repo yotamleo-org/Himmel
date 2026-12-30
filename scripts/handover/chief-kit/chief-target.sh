@@ -14,7 +14,7 @@ FILE="$CP_DIR/chief-target.json"
 LOCK="$CP_DIR/chief-target.lock"
 AUTH_DIR="$CP_DIR/auth"
 die() { echo "chief-target: $2" >&2; exit "$1"; }
-usage() { die 2 "usage: chief-target.sh register|confirm|retire ... (see the header)"; }
+usage() { die 2 "usage: chief-target.sh register|confirm|retire|pass-on ... (see the header)"; }
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 now() { printf '%s\n' "${CHIEF_TARGET_NOW:-$(date +%s)}"; }
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
@@ -35,12 +35,11 @@ read_file() {
 write_file() { printf '%s\n' "$1" | atomic_write "$FILE"; }
 
 thread_state() {
-    local list rc=0 out
-    list="${CHIEF_TARGET_THREAD_LIST:-bash $REPO/scripts/t3/thread-list.sh}"
-    # shellcheck disable=SC2086  # the seam is a command line
-    out="$($list --no-procs 2>/dev/null </dev/null)" || rc=$?  # swallow-ok: a failed thread list is read as unreadable
-    [ "$rc" -eq 0 ] || return 2
-    printf '%s' "$out" | jq -r --arg t "$1" 'if (.threads | type) != "array" then "unreadable" else ((.threads | map(select(.threadId == $t)) | .[0].state) // "missing") end' 2>/dev/null || return 2
+    local -a reader
+    if [ -n "${CHIEF_TARGET_THREAD_LIST:-}" ]; then read -r -a reader <<< "$CHIEF_TARGET_THREAD_LIST"
+    else reader=(bash "$REPO/scripts/t3/thread-list.sh"); fi
+    "${reader[@]}" --no-procs 2>/dev/null </dev/null |
+        jq -r --arg t "$1" 'if (.threads | type) != "array" then "unreadable" else ((.threads | map(select(.threadId == $t)) | .[0].state) // "missing") end' 2>/dev/null || return 2
 }
 
 wait_lock_held() {
@@ -61,6 +60,32 @@ mint_token() {
     ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$path" ) || return 1
     grep -Eqx '[0-9a-f]{64}' "$path" || { rm -f "$path"; return 1; }
     printf '%s\n' "$path"
+}
+
+fixed_places() {
+    local home
+    home="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')" && [ -n "$home" ] || die 1 "the home folder of this account cannot be told; nothing written"
+    [ "$CP_DIR" -ef "$home/.himmel/state/cp" ] || return 0
+    unset CHIEF_TARGET_THREAD_LIST T3_USERDATA T3_SEND_BIN T3_SEND_PROJECT T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
+    export HOME="$home"
+}
+
+follow() {
+    local chief="$1" thread="$2" name route="$REPO/scripts/telegram/chief-route.ts"
+    shift 2
+    [ "$CP_DIR" -ef "$HOME/.himmel/state/cp" ] || return 0
+    bash "$HERE/row.sh" chief "$thread" >/dev/null || printf 'chief-target: warning: the line still wakes the old thread; run: bash %q chief %q\n' "$HERE/row.sh" "$thread" >&2
+    for name in "$chief" "$thread"; do
+        case "$name" in *:*) continue ;; esac
+        bun "$route" t3-register "$name" "$thread" >/dev/null || printf 'chief-target: warning: Telegram does not know %s; run: bun %q t3-register %q %q\n' "$name" "$route" "$name" "$thread" >&2
+    done
+    if [ "$#" -ge 2 ]; then
+        bun "$REPO/scripts/telegram/live-chief.ts" hand-over "$thread" "$2" || printf 'chief-target: warning: Telegram may still write to the old thread; run: bun %q hand-over %q %q\n' "$REPO/scripts/telegram/live-chief.ts" "$thread" "$2" >&2
+    fi
+    for name in "$@"; do
+        case "$name" in *:*) continue ;; esac
+        bun "$route" t3-unregister "$name" >/dev/null || printf 'chief-target: warning: Telegram still knows %s; run: bun %q t3-unregister %q\n' "$name" "$route" "$name" >&2
+    done
 }
 
 do_register() {
@@ -174,6 +199,11 @@ do_register() {
     [ -z "$pred_token_rm" ] || rm -f "$pred_token_rm"
     printf 'registered %s epoch=%s mode=%s state=%s press=%s\n' "$chief" "$epoch" "$mode" "$state" "$press"
     [ -z "$token_path" ] || printf 'token_file=%s\n' "$token_path"
+    [ "$mode" = t3 ] && [ "$primary" -eq 1 ] || return 0
+    local own=""
+    # shellcheck source=../../lib/go-gate.sh
+    . "$REPO/scripts/lib/go-gate.sh" && own="$(go_origin_slug "$REPO")" || own=""  # swallow-ok: an unknown repository moves neither the line nor Telegram
+    [ "$(printf '%s' "$own" | tr '[:upper:]' '[:lower:]')" != "$nwo" ] || follow "$chief" "$thread"
 }
 
 do_confirm() {
@@ -251,9 +281,117 @@ do_retire() {
     printf 'retired %s epoch=%s press=%s reason=%s\n' "$chief" "$(printf '%s' "$entry" | jq -r '.epoch')" "$(printf '%s' "$entry" | jq -r '.press')" "$reason"
 }
 
+do_pass-on() {
+    local chief="" thread="" doc="" from=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --chief) chief="${2:-}"; shift 2 || usage ;;
+            --thread) thread="${2:-}"; shift 2 || usage ;;
+            --doc) doc="${2:-}"; shift 2 || usage ;;
+            --from) from="${2:-}"; shift 2 || usage ;;
+            *) usage ;;
+        esac
+    done
+    valid_id "$chief" || die 2 "pass-on needs --chief <id> ([A-Za-z0-9._-], at most 80)"
+    valid_id "$from" || die 2 "pass-on needs --from <your own chief id>"
+    valid_thread "$thread" || die 2 "pass-on needs --thread <threadId>"
+    valid_abs "$doc" || die 2 "pass-on needs an absolute --doc"
+    [ -f "$doc" ] && [ -r "$doc" ] || die 1 "the document $doc cannot be read; nothing written"
+
+    local json nwo="" found old old_thread limit record rc=0 verdict floor old_epoch epoch press ts_epoch newjson
+    json="$(read_file)" || die 1 "chief-target.json is unreadable or unparsable; nothing written"
+    # shellcheck source=../../lib/go-gate.sh
+    . "$REPO/scripts/lib/go-gate.sh" || die 1 "cannot load scripts/lib/go-gate.sh; nothing written"
+    nwo="$(go_origin_slug "$REPO")" || die 1 "the repository of this checkout cannot be determined; nothing written"
+    found="$(printf '%s' "$json" | jq -c --arg n "$nwo" '[.chiefs | to_entries[] | select(.value.mode == "t3" and .value.state == "active" and .value.primary == true and ((.value.nwo // "") | ascii_downcase) == $n)]')" || die 1 "chief-target.json has an entry that cannot be read; nothing written"
+    case "$(printf '%s' "$found" | jq 'length')" in
+        1) ;;
+        0) die 1 "no active primary T3 chief is registered for $nwo; nothing written" ;;
+        *) die 1 "more than one active primary T3 chief is registered for $nwo; nothing written" ;;
+    esac
+    old="$(printf '%s' "$found" | jq -r '.[0].key')"
+    [ "$from" = "$old" ] || die 1 "the primary chief is $old, not $from; nothing written"
+    printf '%s' "$json" | jq -e --arg n "$nwo" '[.chiefs[] | select(.primary == true and ((.nwo // "") | ascii_downcase) == $n)] | length == 1' >/dev/null || die 1 "another entry for $nwo is marked primary beside $old; nothing written"
+    old_thread="$(printf '%s' "$found" | jq -r '.[0].value.threadId // empty')"
+    [ -n "$old_thread" ] || die 1 "the entry of $old names no thread; nothing written"
+    printf '%s' "$json" | jq -e --arg c "$chief" '.chiefs | has($c) | not' >/dev/null || die 1 "the chief id $chief is already on the list; nothing written"
+    [ "$thread" != "$old_thread" ] || die 1 "thread $thread is the primary chief's own; nothing written"
+    printf '%s' "$json" | jq -e --arg t "$thread" '[.chiefs[] | select(.state == "active" and .threadId == $t)] | length == 0' >/dev/null || die 1 "thread $thread already has an active entry; nothing written"
+
+    # shellcheck source=../../lib/portable-timeout.sh
+    . "$REPO/scripts/lib/portable-timeout.sh" || die 1 "cannot load scripts/lib/portable-timeout.sh; nothing written"
+    limit="${CHIEF_TARGET_RECORD_TIMEOUT:-90}"
+    case "$limit" in ''|*[!0-9]*|0*) limit=90 ;; esac
+    local -a reader
+    if [ -n "${CHIEF_TARGET_THREAD_LIST:-}" ]; then read -r -a reader <<< "$CHIEF_TARGET_THREAD_LIST"
+    else reader=(bash "$REPO/scripts/t3/thread-list.sh"); fi
+    record="$(timeout -k 5 "$limit" "${reader[@]}" --record "$thread" </dev/null)" || rc=$?
+    case "$rc" in
+        0) ;;
+        124|137) die 1 "T3 did not answer within $limit s; nothing written" ;;
+        *) die 1 "T3's record of thread $thread cannot be read; nothing written" ;;
+    esac
+    local old_project
+    old_project="$(timeout -k 5 "$limit" "${reader[@]}" --record "$old_thread" </dev/null | jq -r --arg o "$old_thread" '[.threads[] | select(.threadId == $o)] | .[0].projectId // empty' 2>/dev/null)" || old_project=""  # swallow-ok: an unknown project refuses the operator-opened thread below
+    verdict="$(printf '%s' "$record" | jq -r --arg t "$thread" --arg o "$old_thread" --arg p "$old_project" '
+        if (.threads | type) != "array" then "T3 gave no readable record of thread \($t)"
+        else ([.threads[] | select(.threadId == $t)] | .[0]) as $r
+            | if $r == null then "thread \($t) is unknown to T3"
+              elif $r.launchedFrom != $o and ($r.createdBy != "user" or $r.creationSource != "web") then "thread \($t) was not launched by the thread of the primary chief, and T3 does not show that the operator opened it"
+              elif $r.launchedFrom != $o and ($p == "" or ($r.projectId // "") != $p) then "thread \($t) is not shown to be in the project of the primary chief"
+              elif ($r | has("parentThreadId") and has("delegated") | not) then "T3 does not show whether thread \($t) has a parent"
+              elif $r.parentThreadId != null or $r.delegated != false then "thread \($t) is a delegated or forked thread"
+              elif $r.settled != false then "thread \($t) is settled, or T3 does not show that it is not"
+              elif $r.turnRan != true then
+                  (if $r.queued == true then "thread \($t) only waits in the queue, no turn of it ran" else "no turn of thread \($t) was completed or is running: send it a message, then pass on again once that turn runs" end)
+              elif $r.state != "running" and $r.state != "waiting" then "the latest turn of thread \($t) failed, is blocked or is in a state this script does not know"
+              else "ok" end
+        end' 2>/dev/null)" || die 1 "T3's record of thread $thread cannot be read; nothing written"
+    [ "$verdict" = ok ] || die 1 "${verdict:-T3 gave no record of thread $thread}; nothing written"
+
+    floor="$(printf '%s' "$json" | jq -r --arg c "$chief" '(.epochs // {})[$c] // 0')"
+    case "$floor" in ''|*[!0-9]*|0?*) die 1 "the stored epoch floor for $chief is not a number; nothing written" ;; esac
+    old_epoch="$(printf '%s' "$found" | jq -r '.[0].value.epoch')"
+    case "$old_epoch" in ''|*[!0-9]*|0?*) die 1 "the stored epoch for $old is not a number; nothing written" ;; esac
+    epoch=$((floor + 1))
+    if [ -f "$CP_DIR/merge-runner.enabled" ]; then press=runner; else press=chief; fi
+    ts_epoch="$(now)"
+    newjson="$(printf '%s' "$json" | jq -c \
+        --arg c "$chief" --arg old "$old" --arg nwo "$nwo" --arg thread "$thread" --arg doc "$doc" --arg press "$press" \
+        --argjson te "$ts_epoch" --argjson epoch "$epoch" --argjson oe "$old_epoch" '
+        del(.chiefs[$old])
+        | .epochs[$old] = ([(.epochs[$old] // 0), $oe] | max)
+        | .chiefs[$c] = {nwo: $nwo, mode: "t3", state: "active", doc: $doc, manifest: null, epoch: $epoch,
+            registered_at: ($te | todateiso8601), registered_epoch: $te, press: $press, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
+    write_file "$newjson" || die 1 "cannot write chief-target.json"
+    printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/branch-owners.py" "$REPO"
+    follow "$chief" "$thread" "$old" "$old_thread"
+}
+
+branch_list() {
+    local record="" nwo="" origin=""
+    while [ "$#" -gt 0 ]; do
+        [ "$1" != --doc ] || record="${2:-}"
+        [ "$1" != --nwo ] || nwo="${2:-}"
+        shift
+    done
+    # shellcheck source=../../lib/go-gate.sh
+    . "$REPO/scripts/lib/go-gate.sh" && origin="$(go_origin_slug "$REPO")" || origin=""  # swallow-ok: no readable origin URL prints the list
+    nwo="$(printf '%s' "$nwo" | tr '[:upper:]' '[:lower:]')"
+    if [ -n "$origin" ] && [ "$origin" != "$nwo" ]; then
+        echo "chief-target: local branches: skipped: --nwo $nwo is not the repository of this checkout ($origin)" >&2
+        return 0
+    fi
+    set -- report --repo "$REPO"
+    [ -z "$record" ] || set -- "$@" --names "${record%.md}-BRANCHES.tsv"
+    python3 "$HERE/branch-owners.py" "$@" || echo "chief-target: warning: the list of local branches could not be made: python3 $HERE/branch-owners.py $*" >&2
+}
+
 verb="${1:-}"
 [ "$#" -ge 1 ] || usage
 shift
-case "$verb" in register|confirm|retire) ;; *) usage ;; esac
+case "$verb" in register|confirm|retire) ;; pass-on) [ ! -e "$LOCK" ] || { [ -f "$LOCK" ] && [ -r "$LOCK" ] && [ -w "$LOCK" ]; } || die 1 "the lock $LOCK cannot be opened; nothing written" ;; *) usage ;; esac
 mkdir -p "$CP_DIR" || die 1 "cannot create $CP_DIR"
-with_lock "$LOCK" "do_$verb" "$@"
+[ "$verb" != pass-on ] || fixed_places
+with_lock "$LOCK" "do_$verb" "$@" || exit $?
+[ "$verb" != register ] || branch_list "$@"

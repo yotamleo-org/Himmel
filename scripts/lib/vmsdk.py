@@ -21,9 +21,11 @@ scripts/lib/load-dotenv.sh).
 CLI: python scripts/lib/vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore NAME|audit-base NAME|
                                       baseline NAME|clone [REF]|provision|e2e|
                                       push FILE [DEST]|usage|
-                                      trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+                                      trigger HANDOVER [--cwd DIR] [--timeout N]>
 """
+import contextlib
 import datetime
+import errno
 import hashlib
 import fnmatch
 import functools
@@ -158,6 +160,23 @@ def secret_scan_cmd(root, profile="full"):
     return f"{_SCAN_FN_HEAD}{names}{_SCAN_FN_TAIL}_s {q}"
 
 
+_MAC_CLAUDE_PROBE = (
+    "zsh -lc 'command -v claude' || for p in \"$HOME/.local/bin/claude\" "
+    "/opt/homebrew/bin/claude /usr/local/bin/claude; do "
+    "[ -x \"$p\" ] && { echo \"$p\"; break; }; done")
+_MAC_TIMEOUT = (
+    "$t=shift; $p=fork; die unless defined $p; if(!$p){setpgrp; exec @ARGV; exit 127} "
+    "$SIG{ALRM}=sub{kill 9,-$p; waitpid $p,0; exit 124}; alarm $t; waitpid $p,0; "
+    "exit($?&127 ? 128+($?&127) : $?>>8)")
+
+
+class GuestSilent(TimeoutError):
+    def __init__(self, seconds, output):
+        super().__init__(f"cut off: the command printed nothing for {seconds} s. What it had printed is kept. "
+                         "It may still run on the guest; a longer silence is allowed with --timeout N")
+        self.output = output
+
+
 class VMError(RuntimeError):
     pass
 
@@ -252,9 +271,60 @@ def _load_dotenv_into_env(keys):
             os.environ.setdefault(key, values[key])
 
 
+_POOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _vm_config():
+    cfg = Path(os.environ.get("HIMMEL_VM_MODE_CONFIG") or Path.home() / ".himmel" / "config.json")
+    if not (cfg.exists() or cfg.is_symlink()):
+        return {}
+    try:
+        j = json.loads(cfg.read_text())
+    except (OSError, ValueError) as e:
+        raise VMError(f"cannot read {cfg}: {e}") from e
+    v = j.get("vm", {}) if isinstance(j, dict) else None
+    if not isinstance(v, dict):
+        raise VMError(f"{cfg}: vm is not a JSON object")
+    return v
+
+
+def _pool_config():
+    pool = _vm_config().get("pool", {})
+    if not isinstance(pool, dict):
+        raise VMError("vm.pool is not a JSON object")
+    out = {"source": "ubuntu_new", "snapshot": "suite-ready-v4", "prefix": "himmel-ar-", "max": "2"}
+    for k in ("source", "snapshot", "prefix"):
+        if k in pool:
+            if not isinstance(pool[k], str) or not _POOL_NAME.fullmatch(pool[k]):
+                raise VMError(f"vm.pool.{k} is not a plain name")
+            out[k] = pool[k]
+    if "max" in pool:
+        m = pool["max"]
+        if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+            raise VMError("vm.pool.max is not a positive integer")
+        out["max"] = str(m)
+    out["source"] = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or out["source"]
+    out["snapshot"] = os.environ.get("HIMMEL_VM_AR_SNAPSHOT") or out["snapshot"]
+    out["max"] = os.environ.get("HIMMEL_VM_AR_MAX") or out["max"]
+    return out
+
+
 def _load_registry(path=None):
-    p = Path(path) if path else _REGISTRY
-    return json.loads(p.read_text())
+    if path:
+        return json.loads(Path(path).read_text())
+    reg = json.loads(_REGISTRY.read_text())
+    extra = _vm_config().get("registry", {})
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
+            and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536 for v in extra.values()):
+        raise VMError("vm.registry must map names to objects with a non-empty os and an integer ssh_port 1..65535")
+    creds = {k: v for k, v in reg.get("ubuntu_new", {}).items() if k in ("user", "user_env", "pass_env")}
+    for name, v in extra.items():
+        spec = {**reg.get(name, creds), **v}
+        if "user_env" in v and "user" not in v:
+            spec.pop("user", None)
+        reg[name] = spec
+    return reg
 
 
 def _repo_root():
@@ -292,29 +362,33 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
-_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_BVL_CLONE = re.compile(r"himmel-bvl-([1-9][0-9]*)")
 _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new, else None.
+    """Registry-shaped spec for a clone of ubuntu_new (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
 
-    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    The pool clones come from scripts/vm/after-report.sh and
     himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
     a loopback NAT rule to guest port 22 on an allocated port, so the port is
     read back from the registered VM; user and password come from the
     ubuntu_new entry.
     """
-    m = _AR_CLONE.fullmatch(name)
-    if not m or "ubuntu_new" not in reg:
+    pool = _pool_config()
+    m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
+    if "ubuntu_new" not in reg:
         return None
-    kind = m.group(1)
-    max_env = _CLONE_MAX_ENV[kind]
-    clone_max = os.environ.get(max_env, "2")
+    if m:
+        kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+    else:
+        m = _BVL_CLONE.fullmatch(name)
+        kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
+        if not m:
+            return None
     if not clone_max.isdigit() or int(clone_max) < 1:
         raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
-    if int(m.group(2)) > int(clone_max):
+    if int(m.group(1)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)
@@ -439,11 +513,27 @@ class VM:
         if sudo:
             wrapped = f"echo '{self.password}' | sudo -S bash -c {repr(cmd)}"
             _in, out, _err = client.exec_command(wrapped, get_pty=True, timeout=timeout)
-            text = out.read().decode(errors="replace")
+            text = self._read_all(out, _err, timeout)
             return out.channel.recv_exit_status(), text
         _in, out, err = client.exec_command(cmd, timeout=timeout)
-        text = out.read().decode(errors="replace") + err.read().decode(errors="replace")
+        text = self._read_all(out, err, timeout)
         return out.channel.recv_exit_status(), text
+
+    @staticmethod
+    def _read_all(out, err, timeout):
+        text, warnings, ended = [], [], False
+        while not ended:
+            try:
+                while chunk := out.channel.recv(65536):
+                    text.append(chunk)
+                warnings.append(err.read())
+                ended = True
+            except socket.timeout as e:
+                if not err.channel.recv_stderr_ready():
+                    raise GuestSilent(timeout, b"".join(text + warnings).decode(errors="replace")) from e
+                while err.channel.recv_stderr_ready():
+                    warnings.append(err.channel.recv_stderr(65536))
+        return b"".join(text + warnings).decode(errors="replace")
 
     def guest_usage_percent(self):
         """The guest account's usage percentage, or "unknown".
@@ -844,15 +934,19 @@ class VM:
         3. Pre-seed workspace trust (non-fatal — ignore rc).
         4. Launch: timeout --signal=KILL … bash -lc '…' and return (rc, out).
            rc 124 = guest timeout kill; caller decides whether to retry/raise.
+           A macOS guest uses zsh, and perl for the time limit.
 
         Positional prompt (not -p/--print) keeps the invocation non-headless
         and billing-safe.
         """
-        rc, claude_path = self.run("bash -lc 'command -v claude'")
+        mac = self.os == "macos"
+        probe = _MAC_CLAUDE_PROBE if mac else "bash -lc 'command -v claude'"
+        rc, claude_path = self.run(probe)
         if rc != 0 or not claude_path.strip():
             raise EnvironmentError(
                 "claude not found on guest (command -v claude failed or returned empty)")
-        claude_bin = claude_path.strip()
+        lines = claude_path.strip().splitlines()
+        claude_bin = next((p for p in reversed(lines) if p.startswith("/")), lines[-1])
 
         rc, abscwd = self.run(f"cd {cwd} && pwd")
         if rc != 0:
@@ -863,7 +957,8 @@ class VM:
         self.run(f"bash ~/github/himmel/scripts/lib/ensure-workspace-trust.sh {abscwd}")
 
         inner = f"cd {abscwd} && {claude_bin} {shlex.quote(prompt)} --dangerously-skip-permissions < /dev/null"
-        outer = f"timeout --signal=KILL {timeout} bash -lc {shlex.quote(inner)}"
+        limit = f"perl -e {shlex.quote(_MAC_TIMEOUT)}" if mac else "timeout --signal=KILL"
+        outer = f"{limit} {timeout} {'zsh' if mac else 'bash'} -lc {shlex.quote(inner)}"
         return self.run(outer)
 
     @staticmethod
@@ -956,47 +1051,21 @@ class VM:
             sftp.close()
         return absremote
 
-    def trigger_claude(self, handover, cwd=None,
-                       when=None, timeout=600, inbox="~/handover-inbox",
-                       long_gap=False):
+    def trigger_claude(self, handover, cwd=None, timeout=600,
+                       inbox="~/handover-inbox"):
         """Fire a claude session ON the guest from a HOST handover file
         (the host->VM session-trigger seam).
 
-        Delivers the handover via push_file, then either:
-        - when=None: drives an immediate bounded session (drive_claude, which
-          keeps the positional-prompt billing guard) whose prompt tells claude
-          to load the delivered handover; returns its (rc, out) verbatim
-          (rc 124 = guest timeout kill, caller decides).
-        - when=<time>: arms the GUEST's own scheduler through the guest
-          checkout's arm-resume.sh (Linux at/atd backend — never a hand-rolled
-          scheduler). Raises VMError if arming fails; returns
-          (0, out) on success.
-
-        cwd=None (sentinel, codex-adv CR): the caller did NOT ask for a
-        specific resume cwd. Locating arm-resume.sh (which checkout to `cd`
-        into to find the script) is a separate concern from resume ROUTING —
-        so a default checkout is still used to find the script, but --cwd is
-        NOT passed to arm-resume.sh, letting its own priority run as designed
-        (1. --cwd, 2. resume_cwd: frontmatter, 3. auto-detect). Passing --cwd
-        unconditionally would hard-fail a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh) and silently
-        override resume_cwd: frontmatter on every other one. Only an
-        EXPLICITLY passed cwd is forwarded as --cwd.
+        Delivers the handover via push_file, then drives an immediate bounded
+        session (drive_claude, which keeps the positional-prompt billing guard)
+        whose prompt tells claude to load the delivered handover; returns its
+        (rc, out) verbatim (rc 124 = guest timeout kill, caller decides).
 
         The guest session runs on the guest's own claude login (its own quota)
         and commits with the guest's own credentials. Single-writer stays with
         the caller: do not trigger a ticket another writer owns.
-
-        long_gap: forward arm-resume.sh's --long-gap so a far
-          --at TIME (more than 60 min out) does not trip the long-gap guard
-          (rc 9). Only meaningful for a SCHEDULED arm (when is set); passing it
-          with when=None raises VMError rather than silently ignoring a flag
-          the caller believes is in effect.
         """
         locate_cwd = cwd if cwd is not None else "~/Documents/github/himmel"  # leak-allow: hostname default guest working dir for the private repo checkout
-        if long_gap and when is None:
-            raise VMError(
-                "trigger_claude: long_gap=True requires a scheduled arm (when=...)")
         self._safe_guest_path(locate_cwd, "trigger_claude: cwd")
         src = Path(handover).resolve()
         if not src.is_file():
@@ -1007,26 +1076,9 @@ class VM:
         guest_handover = self.push_file(
             handover, f"{inbox}/{tag}-{digest}-{src.name}",
             data=data, skip_if_exists=True)
-        if when is None:
-            prompt = (f"Resume from handover: load {guest_handover} and "
-                      f"execute its cold-start instructions.")
-            return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
-        arm = (f"cd {locate_cwd} && bash scripts/handover/arm-resume.sh"
-               f" --time {shlex.quote(when)}"
-               f" --handover {shlex.quote(guest_handover)}"
-               f" --source-key {tag}")
-        if cwd is not None:
-            arm += f" --cwd {cwd}"
-        if long_gap:
-            arm += " --long-gap"
-        try:
-            rc, out = self.run(f"bash -lc {shlex.quote(arm)}", timeout=120)
-        except Exception as e:
-            raise VMError(f"arm-resume on {self.name} failed: {e}") from e
-        if rc != 0:
-            raise VMError(
-                f"arm-resume on {self.name} failed (rc {rc}): {out.strip()[-300:]}")
-        return rc, out
+        prompt = (f"Resume from handover: load {guest_handover} and "
+                  f"execute its cold-start instructions.")
+        return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
 
     def run_e2e(self):
         if self.os != "ubuntu":
@@ -1047,6 +1099,78 @@ _TART_CAP_CPU, _TART_CAP_MEM_MB = 4, 8192
 _TART_MAX_MACOS_RUNNING = 2
 _TART_SNAP_SEP = "--snap-"
 _TART_SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+@contextlib.contextmanager
+def _tart_admission_lock(timeout=None):
+    """Host-wide flock serialising the macOS-cap check with the VM start, so two
+    concurrent `up` calls cannot both pass the licence check before either runs."""
+    import fcntl
+    if timeout is None:
+        timeout = float(os.environ.get("HIMMEL_TART_LOCK_TIMEOUT", "2400"))
+    path = Path(os.path.expanduser("~/.himmel/vm/tart-admission.lock"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline = time.monotonic() + timeout
+        locked = False
+        while not locked:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise VMError(f"tart admission lock {path} busy for {timeout:.0f}s; "
+                                  "another `up` is still starting a VM") from None
+                time.sleep(0.2)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+class _PinnedHostKeyPolicy:
+    """Trust-on-first-use host key pinning, keyed by the stable VM name (the guest
+    IP is DHCP and changes between boots). First boot records the key; any later
+    connect must present that same key, else it is refused."""
+
+    def __init__(self, path, label):
+        self.path, self.label = Path(path), label
+
+    def missing_host_key(self, client, hostname, key):
+        import fcntl
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(f"{self.path}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._pin_or_match(hostname, key)
+
+    def _pin_or_match(self, hostname, key):
+        import paramiko
+        keys = paramiko.HostKeys()
+        try:
+            keys.load(str(self.path))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as e:
+            raise VMError(f"unreadable pinned host keys {self.path}: {e}") from e
+        pinned = keys.lookup(self.label)
+        if pinned is None:
+            keys.add(self.label, key.get_name(), key)
+            tmp = self.path.with_name(self.path.name + f".tmp{os.getpid()}")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.close(fd)
+            keys.save(str(tmp))
+            os.replace(tmp, self.path)
+            return
+        pinned_key = pinned.get(key.get_name())
+        if pinned_key is None or pinned_key != key:
+            raise VMError(f"host key MISMATCH for {self.label} ({hostname}): presented "
+                          f"{key.get_name()} {key.get_fingerprint().hex()} differs from the pinned key in "
+                          f"{self.path}; refusing to connect (restore/revert the VM to re-pin)")
 
 
 def _tart_guests():
@@ -1112,6 +1236,36 @@ class TartVM(VM):
     def _running(self):
         return self._list().get(self.vm, False)
 
+    def _guest_os(self, name):
+        """Guest OS per `tart get` ('darwin'/'linux'), None when it cannot be told."""
+        try:
+            out = json.loads(self._tart("get", name, "--format", "json", timeout=60))
+            val = out.get("OS")
+        except (VMError, ValueError, AttributeError):
+            return None
+        return val.strip().lower() if isinstance(val, str) and val.strip() else None
+
+    def _macos_running(self, listed):
+        """Running guests that count against Apple's 2-VM macOS cap: everything not
+        positively known to be Linux (unknown OS is counted, conservatively)."""
+        return sorted(n for n, run in listed.items() if run and self._guest_os(n) != "linux")
+
+    def _await_running(self, limit=60):
+        deadline = time.monotonic() + limit
+        try:
+            while time.monotonic() < deadline:
+                if self._running():
+                    return
+                if self._proc.poll() is not None:
+                    if self._running():
+                        return
+                    raise VMError(f"tart run {self.vm} exited rc {self._proc.returncode} before it was running")
+                time.sleep(0.5)
+            raise VMError(f"tart run {self.vm}: not listed as running after {limit}s")
+        except BaseException:
+            self._proc.kill()
+            raise
+
     def _snap_vm(self, name):
         if not _TART_SNAP_RE.fullmatch(name):
             raise VMError(f"snapshot name {name!r}: letters, digits, . _ - only")
@@ -1142,21 +1296,26 @@ class TartVM(VM):
         return None
 
     def up(self):
-        listed = self._list()
-        if not listed.get(self.vm):
-            if self.os == "macos" and sum(listed.values()) >= _TART_MAX_MACOS_RUNNING:
-                raise VMError(f"refusing to start {self.vm}: {sum(listed.values())} VMs already "
-                              f"run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
-            if self.vm not in listed:
-                if self.image not in listed:
-                    raise VMError(f"golden image {self.image!r} is not a local tart image; "
-                                  "build it first (docs/setup/vms.md, Mac VMs)")
-                self._tart("clone", self.image, self.vm, timeout=1800)
-            self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
-                       "--memory", str(_TART_CAP_MEM_MB))
-            self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+        with _tart_admission_lock():
+            listed = self._list()
+            if not listed.get(self.vm):
+                if self.os == "macos":
+                    counted = self._macos_running(listed)
+                    if len(counted) >= _TART_MAX_MACOS_RUNNING:
+                        raise VMError(f"refusing to start {self.vm}: {len(counted)} macOS/unknown-OS VMs "
+                                      f"already run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
+                if self.vm not in listed:
+                    if self.image not in listed:
+                        raise VMError(f"golden image {self.image!r} is not a local tart image; "
+                                      "build it first (docs/setup/vms.md, Mac VMs)")
+                    self._tart("clone", self.image, self.vm, timeout=1800)
+                    self._known_hosts_file().unlink(missing_ok=True)
+                self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                           "--memory", str(_TART_CAP_MEM_MB))
+                self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                self._await_running()
         banner = self._wait_ssh(int(os.environ.get("HIMMEL_TART_BOOT_TIMEOUT", "300")))
         if not self._running():
             raise VMError(f"up readback: {self.vm} is not running")
@@ -1222,11 +1381,12 @@ class TartVM(VM):
             raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
         key = os.path.expanduser(os.environ.get("HIMMEL_TART_KEY") or "~/.ssh/tart_vm_ed25519")
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(_PinnedHostKeyPolicy(self._known_hosts_file(), self.vm))
         try:
             client.connect(hostname=self._ip(), port=22, username=self.user,
                            key_filename=key, timeout=10)
         except Exception as e:
+            client.close()
             raise VMError(f"ssh to {self.vm} failed: {e}") from e
         self._client = client
         return client
@@ -1257,7 +1417,7 @@ _USAGE = ("usage: vmsdk.py <vm> "
           "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
           "exec [--sudo] [--timeout N] -- CMD...|"
-          "trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>")
+          "trigger HANDOVER [--cwd DIR] [--timeout N]>")
 
 
 def _parse_exec_args(rest):
@@ -1282,37 +1442,24 @@ def _parse_exec_args(rest):
 
 
 def _parse_trigger_args(rest):
-    """Parse `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]`.
+    """Parse `trigger HANDOVER [--cwd DIR] [--timeout N]`.
 
     Returns (handover, kwargs) or raises ValueError on a malformed flag.
-    --long-gap is a bare flag (forwards arm-resume.sh's --long-gap
-    past the long-gap guard) and is only valid alongside --at; on its own it
-    raises ValueError so the CLI surfaces exit 2 rather than arming an immediate
-    drive with a meaningless flag.
     """
     handover, opts, kw = rest[0], rest[1:], {}
     i = 0
     while i < len(opts):
         flag = opts[i]
-        if flag == "--long-gap":
-            kw["long_gap"] = True
-            i += 1
-            continue
         if i + 1 >= len(opts):
             raise ValueError(f"missing value for {flag}")
         val = opts[i + 1]
-        if flag == "--at":
-            kw["when"] = val
-        elif flag == "--cwd":
+        if flag == "--cwd":
             kw["cwd"] = val
         elif flag == "--timeout":
             kw["timeout"] = int(val)
         else:
             raise ValueError(f"unknown flag {flag}")
         i += 2
-    if kw.get("long_gap") and "when" not in kw:
-        raise ValueError(
-            "--long-gap requires --at TIME (it modifies a scheduled arm only)")
     return handover, kw
 
 
@@ -1384,6 +1531,10 @@ def main(argv):
     except NotImplementedError as e:
         print(e, file=sys.stderr)
         return 4
+    except GuestSilent as e:
+        print(e.output, end="" if e.output.endswith("\n") else "\n", flush=True)
+        print(e, file=sys.stderr)
+        return 124
     except VMError as e:
         print(e, file=sys.stderr)
         return 1

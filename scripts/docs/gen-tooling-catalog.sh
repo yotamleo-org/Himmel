@@ -145,9 +145,7 @@ def source_cell(entry):
     src = entry["source"]
     if isinstance(src, str):
         rel = os.path.normpath(os.path.join("marketplace", src))
-        pj = load_optional(os.path.join(rel, ".claude-plugin", "plugin.json"))
-        ver = pj.get("version") if pj else None
-        return f"in this repo: {code(rel + '/')}" + (f", version {code(ver)}" if ver else "")
+        return f"in this repo: {code(rel + '/')}"
     if not src.get("url"):
         problems.append(f"marketplace entry {entry['name']} has no url source; the generator reads only url and git-subdir sources")
     repo = re.sub(r"^https://github\.com/|\.git$", "", src.get("url", ""))
@@ -292,13 +290,18 @@ def block_hooks(plugin):
                 if not found:
                     problems.append(f"{path}: no hook script in command for {event} {matcher}")
                     continue
-                cond = []
-                m = re.search(r'--fail-closed-when\s+"([^"]+)"', cmd)
-                if m:
-                    cond.append(f"fail-closed when {code(m.group(1))}")
-                if "--optional" in cmd:
-                    cond.append("optional")
+                if not matcher:
+                    continue
                 for base, p in found:
+                    own = cmd[:cmd.index(f"{base}/{p}")]
+                    if " --each " in own:
+                        own = re.split(r'\.sh"', own.split(" --each ", 1)[1])[-1]
+                    cond = []
+                    m = re.search(r'--fail-closed-when\s+"([^"]+)"', own)
+                    if m:
+                        cond.append(f"fail-closed when {code(m.group(1))}")
+                    if "--optional" in own:
+                        cond.append("optional")
                     where = f"marketplace/plugins/{plugin}/{p}" if "PLUGIN_ROOT" in base else p
                     rows.append(f"| {event} | {cell(code(matcher))} | {code(where)} | {cell(', '.join(cond))} |")
     if not rows:

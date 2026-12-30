@@ -75,9 +75,17 @@ case "$1" in
       [ -n "$items" ] && items="$items,"
       items="$items"'{"id":"qmd-index","kind":"vault","desired":true,"actual":"degraded","severity":"degraded","detail":"2/3 collections registered (missing: skills)"}'
     fi
-    printf '{"schemaVersion":1,"items":[%s]}\n' "$items" ;;
+    if [ -f "$FIX/project" ]; then
+      [ -n "$items" ] && items="$items,"
+      items="$items"'{"id":"wiring-pretooluse","desired":true,"actual":null,"severity":"red","detail":"missing wiring"}'
+      items=$(node -e 'console.log(JSON.parse(process.argv[1]).map(i => JSON.stringify({...i, project: process.argv[2]})).join(","))' "[$items]" "$(cat "$FIX/project")")
+    fi
+    gone=""
+    if [ -f "$FIX/gone" ]; then gone=',"gone":["/x/old app"]'; fi
+    printf '{"schemaVersion":1,"items":[%s]%s}\n' "$items" "$gone" ;;
   ensure)
     echo "$*" >> "$FIX/ensure.log"
+    pwd -P >> "$FIX/ensure.pwd"
     case "$*" in *pre-commit-hooks*) : > "$FIX/hooks/pre-commit" ;; esac
     # The real qmd flow registers collections via `qmd collection add`.
     case "$*" in *qmd-index*) qmd collection add skills; rm -f "$FIX/qmd-drift" ;; esac ;;
@@ -91,7 +99,7 @@ run_update() {
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
+reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/gone" "$FIX/project" "$FIX/ensure.pwd" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
 
 echo "drift pass: allow-listed item converges, credential red is reported"
 reset_fix
@@ -107,6 +115,34 @@ grep -q 'DRIFT' <<< "$OUT" && grep -q 'luna-sources' <<< "$OUT" \
 drift_block="$(printf '%s\n' "$OUT" | sed -n '/DRIFT/,$p')"
 if grep -q 'pre-commit-hooks' <<< "$drift_block"; then assert_fail "converged item still listed as drift"; else assert_pass "converged item absent from DRIFT block"; fi
 
+echo "a row of a recorded install is converged and remedied inside that project"
+reset_fix
+mkdir -p "$TMP/my app" || exit 1
+( cd "$TMP/my app" && pwd -P ) > "$FIX/project"
+run_update drift
+[ "$(cat "$FIX/ensure.pwd" 2>/dev/null)" = "$(cat "$FIX/project")" ] \
+    && assert_pass "ensure runs inside the project" || assert_fail "ensure ran in: $(cat "$FIX/ensure.pwd" 2>/dev/null)"
+grep -qF "remedy: cd $(printf '%q' "$(cat "$FIX/project")") && himmelctl status --items wiring-pretooluse  (then: himmelctl ensure --items wiring-pretooluse)" <<< "$OUT" \
+    && assert_pass "the project remedy quotes the path" || assert_fail "no project remedy: $OUT"
+grep -qF 'remedy: ensure cannot fix credentials' <<< "$OUT" \
+    && assert_pass "credential failures keep the manual remedy" || assert_fail "no credential remedy: $OUT"
+grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
+    && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
+
+echo "a control character in a project path never selects another directory"
+reset_fix
+printf '%s\tother\n' "$TMP/my app" > "$FIX/project"
+run_update drift
+[ ! -s "$FIX/ensure.log" ] && grep -qF 'invalid project path' <<< "$OUT" \
+    && assert_pass "unsafe project row reported without ensure" || assert_fail "unsafe project handling: $OUT"
+
+echo "a recorded project that is gone is named"
+reset_fix
+: > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; : > "$FIX/gone"
+run_update drift
+grep -qF 'not checked: the recorded project /x/old app is gone' <<< "$OUT" \
+    && assert_pass "the gone project is named" || assert_fail "gone project not named: $OUT"
+
 echo "drift-check: read-only twin reports, changes nothing"
 reset_fix
 run_update drift-check
@@ -114,6 +150,17 @@ run_update drift-check
 [ ! -f "$FIX/hooks/pre-commit" ] && assert_pass "hook NOT created in check mode" || assert_fail "check mode mutated the hooks dir"
 [ ! -s "$FIX/ensure.log" ] && assert_pass "ensure NOT called in check mode" || assert_fail "ensure called in check mode: $(cat "$FIX/ensure.log")"
 grep -qi 'would converge.*pre-commit-hooks' <<< "$OUT" && assert_pass "check says it would converge pre-commit-hooks" || assert_fail "no would-converge line: $OUT"
+
+echo "full check: the status read started early still reaches the drift step"
+reset_fix
+git init --bare --quiet "$TMP/early.git"
+git -C "$CLONE" -c user.email=t@t.t -c user.name=t commit --quiet --allow-empty -m early
+git -C "$CLONE" remote add origin "$TMP/early.git"
+git -C "$CLONE" push --quiet -u origin HEAD 2>/dev/null
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --check -v 2>&1)" || RC=$?
+git -C "$CLONE" remote remove origin
+grep -qi 'would converge.*pre-commit-hooks' <<< "$OUT" && assert_pass "full check reports the drifted item" || assert_fail "full check lost the drift rows: $OUT"
+if grep -q 'status --json unavailable' <<< "$OUT"; then assert_fail "full check claims status unavailable: $OUT"; else assert_pass "full check read the status"; fi
 
 echo "credential-only red: reported, never 'fixed'"
 reset_fix
@@ -160,10 +207,22 @@ cat > "$CLONE/scripts/codex/install-himmel-codex.sh" <<'STUB'
 echo install >> "$FIX/codex-install.log"
 if [ -f "$FIX/codex-install-breaks" ]; then : > "$FIX/codex-broken"; else : > "$FIX/codex-registered"; fi
 STUB
-reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log"
+mkdir -p "$CLONE/scripts/t3" || exit 1
+cat > "$CLONE/scripts/t3/thread-list.sh" <<'STUB'
+#!/usr/bin/env bash
+if [ -f "$FIX/codex-busy" ]; then echo '{"working":1,"unnamed":0,"instances":{"codex":1}}'; exit 0; fi
+echo '{"working":0,"unnamed":0,"instances":{}}'
+STUB
+reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log"; : > "$FIX/codex-busy"
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift 2>&1)" || RC=$?
+[ ! -f "$FIX/codex-install.log" ] && assert_pass "a working Codex session: codex installer not run by the drift repair" || assert_fail "the drift repair ran the codex installer beside a working session: $OUT"
+grep -q 'a session works: codex' <<< "$OUT" && assert_pass "a working Codex session: the drift repair says why it waits" || assert_fail "no waiting note: $OUT"
+reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; rm -f "$FIX/codex-registered" "$FIX/codex-install.log" "$FIX/codex-busy"
 RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift-check 2>&1)" || RC=$?
 [ ! -f "$FIX/codex-install.log" ] && assert_pass "check: codex installer not run" || assert_fail "check ran the codex installer"
 grep -q 'plugin-unregistered' <<< "$OUT" && assert_pass "check: reports the unregistered plugin" || assert_fail "check: no codex finding: $OUT"
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash -c 'HIMMEL_UPDATE_LIB=1 . scripts/himmel-update.sh; UPD_SKIP=codex; report_drift check' 2>&1)" || RC=$?
+grep -q 'asked for with --skip codex' <<< "$OUT" && ! grep -q 'would run scripts/codex/install-himmel-codex.sh' <<< "$OUT" && assert_pass "check with --skip codex: says the installer is left out" || assert_fail "check with --skip codex: $OUT"
 RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="$TMP/stubbin:/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --only drift 2>&1)" || RC=$?
 [ -f "$FIX/codex-install.log" ] && assert_pass "apply: ran install-himmel-codex.sh" || assert_fail "apply did not run the codex installer: $OUT"
 if grep -q 'DRIFT' <<< "$OUT"; then assert_fail "converged codex registration still in DRIFT: $OUT"; else assert_pass "apply: codex drift converged, no DRIFT block"; fi

@@ -166,6 +166,18 @@ test('unenforceable restriction is not-applicable', () => {
   assert.match(c.reason, /disallowedTools/);
 });
 
+test('a read-only entry says it is unproven and has no shell network', () => {
+  const root = fx();
+  emit(root);
+  ok(run(root, '--write'), '--write');
+  const profiles = jget(root, CDX).profiles;
+  assert.match(profiles.gamma.purpose, / \(read-only unproven; no shell network\)$/);
+  assert.doesNotMatch(profiles.beta.purpose, /read-only unproven/);
+  const row = (n) => text(root, PAGE).split('\n').find((l) => l.startsWith(`| \`${n}\` |`));
+  assert.match(row('gamma'), /read-only: unproven until sweep row R4 passes; no network from the shell/);
+  assert.doesNotMatch(row('beta'), /read-only: unproven/);
+});
+
 test('plugin without portability row fails', () => {
   const a = fx();
   ok(run(a, '--write'), '--write');
@@ -600,18 +612,41 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
-test('live repo decides all 35 launch profiles', () => {
+test('only the Antigravity chief loads the message bus and no profile loses another server', () => {
+  const agy = jget(REPO, AGY).profiles;
+  const { profiles: roles, mcpCatalog } = jget(REPO, ROLES);
+  const declared = (e) => [...(e.catalogMcpServers ?? []), ...(e.optionalMcpServers ?? []), ...Object.keys(e.mcpServers ?? {})];
+  assert.deepEqual(Object.keys(agy).filter((n) => declared(agy[n]).includes('himmel-bus')), ['chief']);
+  for (const [name, entry] of Object.entries(agy).filter(([, e]) => e.generated === true)) {
+    const role = roles[entry.fromProfiles[0]].mcpServers ?? [];
+    const lost = role.filter((s) => s !== 'himmel-bus' && s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
+    assert.deepEqual(lost, [], `${name} lost a server`);
+  }
+});
+
+test('live repo decides all 36 launch profiles', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   const roles = Object.keys(jget(REPO, ROLES).profiles);
-  assert.equal(roles.length, 35);
-  assert.equal(j.cells.length, 70);
+  assert.equal(roles.length, 36);
+  assert.equal(j.cells.length, 72);
+  for (const harness of ['antigravity', 'codex']) {
+    assert.equal(j.cells.find(c => c.profile === 'graphify' && c.harness === harness)?.decision, 'not-applicable');
+  }
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
-  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 15, 'codex does not emit yet');
-  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'unproven').length, 12, 'antigravity emits, with no live proof yet');
+  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof !== 'none').length, 27, 'both harnesses emit, proven or not');
+});
+
+test('live repo marks a cell whose profile has no T3 entry', () => {
+  const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const cells = JSON.parse(r.stdout).cells;
+  const cell = (instance) => cells.find((c) => c.instance === instance);
+  assert.equal(cell('antigravity_lane-impl').t3Entry, false);
+  assert.equal(Object.hasOwn(cell('antigravity_worker'), 't3Entry'), false);
 });
 
 test('live repo names the tracking ticket of every missing cell', () => {

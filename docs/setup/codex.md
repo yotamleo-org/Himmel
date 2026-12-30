@@ -31,8 +31,10 @@ Codex loads the repository’s `AGENTS.md`. Edit that file directly when changin
 Codex loads marketplaces + `@himmel` plugins from `config.toml`. The himmel
 marketplace and the `himmel-ops` plugin (stuck-playbook / minerva / vm /
 himmel-doctor skills **and** the plugin-delivered security hooks) are enabled
-there. Verify your `~/.codex/config.toml` registers the himmel
-marketplace and enables `himmel-ops@himmel`. A few external plugins (warp,
+there. Run `bash scripts/codex/install-himmel-codex.sh` from the himmel checkout.
+It registers the himmel marketplace and the plugins for every Codex session on this
+machine. The first time Codex starts in the checkout it asks you to trust the
+hooks: accept, or no guard runs. A few external plugins (warp,
 hookify, ralph-loop, security-guidance) ship a top-level `description` in their
 `hooks.json` that Codex **before `rust-v0.143.0`** rejects ("unknown field
 description") and skips with a boot warning. The installer does not touch those
@@ -106,13 +108,34 @@ aren't trusted/loaded. Re-check §3/§4.
 Hooks can only judge the command text they see. To stop
 `danger-full-access`, `approval_policy = "never"` and disabled hooks no matter
 how Codex is launched, install himmel's `requirements.toml`. It applies to every
-Codex run on the host, T3 Code full-access threads included, and moves
-`codex exec` from `never` to `on-request`, so test your lanes before installing.
+Codex run on the host and moves `codex exec` from `never` to `on-request`, so test
+your lanes before installing. A full-access Codex thread in T3 Code no longer
+starts with it: switch those threads to a narrower access mode first.
 If `/etc/codex/requirements.toml` already exists, merge by hand. From the repo root:
 
 ```bash
 sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
 ```
+
+`scripts/machine-setup/macos.sh` and `ubuntu.sh` report whether the floor is
+installed and print that command; neither runs `sudo` or writes `/etc/codex`.
+After you install it, prove it holds on this host, on macOS (seatbelt) and Linux
+(bwrap) alike:
+
+```bash
+bash scripts/codex/verify-codex-floor-live.sh
+```
+
+That runs the real `codex` under a throwaway `HOME` and asks for
+`danger-full-access` through a variable, `eval`, an absolute path and an `env`
+wrapper, and for hooks off. It also checks that `workspace-write` still writes in
+its workdir and `read-only` still refuses. It makes no model request. The
+approval policy is not probed. A file that differs from himmel's, as a hand
+merge does, gets a warning and the rows decide. It exits 0 only when every row
+holds, 1 on an escape, hooks off, a broken normal sandbox or a floor that is
+missing or unreadable, and 3 when nothing was proved (no `codex`, no scratch
+directory, or a row did not run and none failed), so a host that cannot be
+probed never reads as passing.
 
 Details and limits:
 [`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).
@@ -120,9 +143,9 @@ Details and limits:
 ### Design and creative profiles in T3 Code
 
 T3 Code can start a Codex thread on `codex_design` or `codex_creative`, with the design, motion, 3D,
-diagram, slide and video skills of the Antigravity profiles. Each profile is its own Codex home under
-`~/.himmel/codex-profiles/<profile>/`; the default `codex` thread does not see these skills. Setup,
-modes and the first sign-in: [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
+diagram, slide and video skills of the Antigravity profiles. Plain Codex and both roles
+share one home and sign-in. A role enables its managed copies by their `SKILL.md` paths.
+See the setup and commands in [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
 
 ## 7. Known Claude-only / degraded surfaces under Codex
 

@@ -35,8 +35,8 @@ Where they live, from the same Claude directory page: transcripts are
 project folder is not part of the sweep.
 
 Other tools: Codex and Antigravity retention defaults and storage locations are
-**not known** here. This page cites no vendor page for them, and the script
-reads only the Claude Code layout.
+**not known** here, and this page cites no vendor page for them. The script
+takes each store as a source you name: see "Codex and Antigravity" below.
 
 ## What the copy holds, and what it does not
 
@@ -113,12 +113,67 @@ find ~/session-archive -name '*.zst' -exec zstd -t -q {} +
 No output means every file passed. Then run step 1 again: it should select 0
 transcripts.
 
-**4. Go back to Claude Code's default, yourself.** If you raised
-`cleanupPeriodDays`, remove that line from the Claude Code settings file where
-you added it, or set it to `30`. Do this only after step 3, because the sweep
-runs the next time a session starts. Himmel never makes this edit.
+**4. Schedule the copy, before you go back to the default.** The copy in step 2
+is a snapshot. Every day that passes ages more transcripts past the point where
+the default retention deletes them, so the copy has to run again, and keep
+running. Opt in to a daily run:
 
-**5. Read one archived session.**
+```bash
+bash scripts/history/transcript-archive-cadence.sh arm --dest ~/session-archive --older-than 20
+```
+
+Use the same `--dest` and `--older-than` as step 2. It installs one daily
+crontab entry (03:30 local by default; `--time HH:MM` changes it) that runs
+`transcript-archive.sh` and nothing else: it copies, and never deletes, moves or
+changes a transcript or a Claude Code setting. It is off until you run `arm`.
+`status` shows whether it is armed and its last run; `disarm` removes the entry
+and leaves the copy you already have. The other lines of your crontab stay as
+they are.
+
+The schedule copies the sessions of the Claude Code folder that is in force when
+you run `arm` (`CLAUDE_CONFIG_DIR`, or `~/.claude`). With several accounts, run
+`arm` for the one whose sessions you want to keep: there is one schedule.
+
+How often it must run, and why: Claude Code deletes a transcript once it is
+older than the retention (30 days by default), and the copy takes only
+transcripts older than `--older-than`. A transcript is copied once its age
+passes `--older-than` and lost if it passes the retention first, so
+
+```text
+longest safe gap = retention days - --older-than days
+```
+
+With the default of 30 and `--older-than 20`, the copy must run at least every
+**10 days** (30 - 20), or a transcript can be deleted with no copy. The daily
+schedule leaves nine days of slack, and a run that is cut short by its time
+budget (`PARTIAL`, exit 3) does not count as a successful copy, so the next
+day's run goes on from where it stopped. A larger `--older-than` shortens the
+safe gap.
+
+Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
+(the place other scheduled jobs report), and `/himmel-doctor` warns when the
+last successful copy is older than
+the longest safe gap, using the retention in your Claude Code settings
+(`cleanupPeriodDays`, read only; 30 when it is not set) in the folder that the
+schedule copies. While the schedule is armed, a copy that you start by hand
+counts only if it takes the same sessions to the same folder. It also warns when the
+schedule was armed more than two days ago (or longer ago than the longest safe
+gap, if that is shorter) and has never run, and when `cleanupPeriodDays` is a
+value Claude Code refuses. It warns too when an `arm` or `disarm` could not
+confirm its change, until one of them succeeds. After a change of `--older-than` it uses the larger
+of the old and the new value until a run with the new one has succeeded. If it
+warns, follow the line it prints: a command to run, or the setting to correct
+yourself. Then run `status`. After `disarm` it no longer warns: it shows one
+information line with the day you switched the copy off and the day of the last
+copy. Claude Code goes on deleting old sessions then, and nothing copies them.
+
+**5. Go back to Claude Code's default, yourself.** If you raised
+`cleanupPeriodDays`, remove that line from the Claude Code settings file where
+you added it, or set it to `30`. Do this only after steps 3 and 4: the copy
+checked, the schedule armed. The sweep runs the next time a session starts.
+Himmel never makes this edit.
+
+**6. Read one archived session.**
 
 ```bash
 zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
@@ -127,6 +182,62 @@ zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
 This decompresses to the screen and changes nothing. Putting an archived
 transcript back into Claude Code's store so `/resume` lists it is **not
 supported** by this page: the vendor pages do not describe it.
+
+## Codex and Antigravity
+
+`--kind codex` and `--kind antigravity` copy the other two stores with the same
+age rule (a file's last-modified time, 30 days unless `--older-than` says
+otherwise), the same `ledger.tsv`, `--dry-run` and exit codes. `--source` is
+required with both kinds. Use a separate `--dest` for each store. The default
+`--kind claude` is unchanged.
+
+**Codex.** Source: the `sessions` folder or the `archived_sessions` folder
+under your Codex home, one at a time.
+
+- Copies `*.jsonl` and `*.jsonl.zst` at any depth, including files at the top
+  of the source. A `.jsonl` is compressed like a Claude transcript. A
+  `.jsonl.zst` is copied byte for byte after `zstd -t` passes on it; a corrupt
+  one is refused, named in the output, and makes the run exit 1.
+- The ledger key is the session's path below the source, without `.zst`. Codex renames a file
+  when it compresses it, so a session copied as `.jsonl` and later renamed to
+  `.jsonl.zst` with an unchanged modification time is the same session and is
+  not copied again. A `.jsonl.zst` with a newer modification time (resumed
+  turns, or recompression) is copied once more, so later turns are never lost.
+- Not copied: anything outside the folder you name. Do not point `--source` at
+  the whole Codex home: it also holds unrelated `.jsonl` files from plugins and
+  temp folders, and `history.jsonl` is not a session file.
+- `thread_history_1.sqlite`, the second copy of Codex thread history, is **out
+  of scope**: it is a database in use, not a session file, and nothing here
+  shows what it holds beyond the session files.
+
+**Antigravity.** Source: the `conversations` folder of the Antigravity data.
+
+- Copies `*.db`, `*.sqlite` and `*.sqlite3` at any depth. Each database is
+  taken with `sqlite3 -readonly ... .backup`, never `cp`, so a database in use
+  is copied as a consistent snapshot including its write-ahead rows. The
+  snapshot must pass `PRAGMA integrity_check` before it is compressed to
+  the database's own name plus `.zst`; otherwise the file is named as `FAILED` and
+  not recorded. A database written to while it is copied is left for the next run.
+  Needs `sqlite3`, and free space in the scratch root for one snapshot at a
+  time.
+- A database's age is the later of the database and its `-wal` file. Its
+  `-wal` and `-shm` files are not copied on their own. Opening a database that
+  has write-ahead rows makes SQLite rewrite its `-shm` index file; the database
+  and its `-wal` file are never changed. A closed database gets no new file
+  beside it, unless write-ahead rows were left behind, for example by a crash:
+  then SQLite may create the `-shm` file again.
+- A database whose last write was cut off in the middle (a `-journal` file that
+  still has to be rolled back) is named as `FAILED` and not copied. Open it once
+  with the program that owns it, then run the copy again.
+- Not copied: the `brain` step files and `.jsonl` logs. They are not in the
+  `conversations` folder, and this page does not copy them.
+- The script copies only; it never deletes a source file. Deleting old
+  Antigravity conversations is a separate step, after the copy is checked.
+
+**Running it.** Run these commands yourself in your own terminal or from your own
+scheduled job. If you use Antigravity inside T3 Code, its
+folder is protected: an agent's command that hands it to a script is refused, and
+this page does not change that. Do not paste an agent a rephrased command to get around it.
 
 ## Prune the copy
 
@@ -149,7 +260,8 @@ I want to keep a compressed copy of my old Claude Code session transcripts
 before I decide about Claude Code's retention. Follow docs/setup/session-history.md.
 Rules: run scripts/history/transcript-archive.sh with --dry-run first and show me
 the table. Ask me before each step that writes anything, and tell me the
-destination folder before you create it. Never edit any Claude Code settings file
+destination folder before you create it. Scheduling the daily copy writes a
+crontab entry: show me the arm command and ask first. Never edit any Claude Code settings file
 or change cleanupPeriodDays yourself: tell me what to change and I will do it.
 Never delete or move a transcript. Stop and ask if anything looks different from
 the page.

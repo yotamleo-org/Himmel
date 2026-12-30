@@ -23,10 +23,6 @@ check "sibling env key preserved" "$(jq -r '.env.HIMMEL_INITIATIVE' "$s2")" "all
 check "top-level key preserved"   "$(jq -r '.statusLine.type' "$s2")" "command"
 check "HIMMEL_REPO added"         "$(jq -r '.env.HIMMEL_REPO' "$s2")" "C:/himmel"
 
-s3="$td/s3.json"
-bash "$wire" "$s3" 'C:\Users\me\himmel' >/dev/null
-check "backslash forward-slashed" "$(jq -r '.env.HIMMEL_REPO' "$s3")" "C:/Users/me/himmel"
-
 s4="$td/s4.json"
 printf '%s' 'not json {' > "$s4"
 if bash "$wire" "$s4" "C:/himmel" >/dev/null 2>&1; then

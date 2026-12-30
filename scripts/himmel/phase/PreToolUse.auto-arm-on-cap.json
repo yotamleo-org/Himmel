@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:16",
+      "event": "PreToolUse",
+      "matcher": "*",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/auto-arm-on-cap.sh",
+          "guard": "auto-arm-on-cap",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

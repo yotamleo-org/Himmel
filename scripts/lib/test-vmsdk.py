@@ -13,7 +13,9 @@ import re
 import shlex
 import shutil
 import socket
+import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -101,8 +103,10 @@ def _kput(name, value):
 
 
 class _FakeChannel:
-    def __init__(self, rc):
-        self._rc = rc
+    def __init__(self, rc, data=b""):
+        self._rc, self._chunks = rc, [data]
+    def recv(self, size):
+        return self._chunks.pop(0) if self._chunks else b""
     def recv_exit_status(self):
         return self._rc
 
@@ -110,7 +114,7 @@ class _FakeChannel:
 class _FakeStream:
     def __init__(self, data, rc=0):
         self._data = data.encode()
-        self.channel = _FakeChannel(rc)
+        self.channel = _FakeChannel(rc, self._data)
     def read(self):
         return self._data
 
@@ -208,6 +212,30 @@ class TestConstruction(unittest.TestCase):
                 with self.assertRaises(vmsdk.VMError) as cm:
                     vmsdk.VM("ubuntu_new")
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
+
+    def _config_vm(self, name, registry):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        cfg = Path(tmp) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"registry": registry}}))
+        env = {"HIMMEL_VM_MODE_CONFIG": str(cfg), "ubuntu_vm_user": "osboxes",
+               "ubuntu_vm_pass": "pw", "other_pass": "pw2"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+                return vmsdk.VM(name)
+
+    def test_config_registry_entry_with_only_validated_fields_constructs(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2240, "himmel", "pw"))
+
+    def test_config_registry_override_of_shipped_entry_keeps_its_credentials(self):
+        vm = self._config_vm("ubuntu_new", {"ubuntu_new": {"os": "ubuntu", "ssh_port": 2250}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2250, "himmel", "pw"))
+
+    def test_config_registry_own_user_env_is_not_shadowed_by_inherited_user(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240,
+                                                 "user_env": "ubuntu_vm_user", "pass_env": "other_pass"}})
+        self.assertEqual((vm.user, vm.password), ("osboxes", "pw2"))
 
     def test_vm_entry_back_compat_unchanged(self):
         import tempfile
@@ -2414,44 +2442,23 @@ class TestTriggerClaude(unittest.TestCase):
         for r in remotes:
             self.assertTrue(r.endswith(f"-{self.local.name}"))
 
-    def test_edited_content_never_mutates_queued_delivery(self):
+    def test_edited_content_never_mutates_earlier_delivery(self):
         """codex-adv CR round 2: a retry with EDITED content must target a NEW
-        guest path — the file an already-armed job points at is immutable.
-        Same content retries hit the same path (idempotent, byte-identical)."""
+        guest path. Same content retries hit the same path (idempotent,
+        byte-identical)."""
         vm = self._vm()
         remotes = []
         def fake_push(local, remote, **kw):
             remotes.append(remote)
             return f"/home/u/{remote.lstrip('~/')}"
         with mock.patch.object(vm, "push_file", side_effect=fake_push), \
-             mock.patch.object(vm, "run", return_value=(0, "armed")):
-            vm.trigger_claude(str(self.local), when="22:30")
-            vm.trigger_claude(str(self.local), when="22:30")
+             mock.patch.object(vm, "drive_claude", return_value=(0, "ok")):
+            vm.trigger_claude(str(self.local))
+            vm.trigger_claude(str(self.local))
             self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="23:30")
+            vm.trigger_claude(str(self.local))
         self.assertEqual(remotes[0], remotes[1])
         self.assertNotEqual(remotes[0], remotes[2])
-
-    def test_scheduled_edited_source_keeps_same_source_key(self):
-        """An edited source gets a new guest path, but the
-        arm-resume dedup key (--source-key) must stay stable so the re-arm
-        hits arm-resume's dedup instead of queuing a second guest job."""
-        import hashlib
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file", side_effect=lambda l, r, **kw: f"/home/u/{r.lstrip('~/')}"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-            self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="22:30")
-        tag = hashlib.sha1(str(Path(self.local).resolve()).encode()).hexdigest()[:8]
-        self.assertEqual(len(cmds), 2)
-        for c in cmds:
-            self.assertIn(f"--source-key {tag}", c)
-        self.assertNotEqual(cmds[0].split("--handover")[1], cmds[1].split("--handover")[1])
 
     def test_immediate_passes_timeout_and_cwd(self):
         vm = self._vm()
@@ -2461,103 +2468,6 @@ class TestTriggerClaude(unittest.TestCase):
         self.assertEqual(rc, 124)
         self.assertEqual(dc.call_args.kwargs.get("timeout"), 42)
         self.assertEqual(dc.call_args.kwargs.get("cwd"), "~/himmel")
-
-    def test_scheduled_arms_via_guest_arm_resume(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30")
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("arm-resume.sh", joined)
-        self.assertIn("--time 22:30", joined)
-        self.assertIn("--handover /home/u/handover-inbox/next-session-1.md", joined)
-        self.assertNotIn("--force", joined)
-
-    def test_scheduled_long_gap_forwards_flag(self):
-        """long_gap=True appends --long-gap to the guest arm-resume
-        command so a far --at TIME does not trip the long-gap guard (rc 9)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30", long_gap=True)
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("--long-gap", joined)
-        self.assertIn("--time 22:30", joined)
-
-    def test_long_gap_requires_scheduled_arm(self):
-        """long_gap without a when= is meaningless (no scheduler is armed) and
-        must raise a clean VMError rather than silently ignore the flag — and
-        must do so before the handover is pushed to the guest."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file") as pf:
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), long_gap=True)
-            pf.assert_not_called()
-        self.assertIn("long_gap", str(cm.exception))
-
-    def test_scheduled_without_cwd_omits_cwd_flag(self):
-        """No explicit cwd -> --cwd must be ABSENT so
-        arm-resume.sh's own priority (--cwd > resume_cwd: frontmatter >
-        auto-detect) runs, instead of an implicit default silently overriding
-        resume_cwd: / hard-failing a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh). The default
-        checkout is still used to LOCATE arm-resume.sh (a separate concern)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/Documents/github/himmel", joined)  # leak-allow: hostname assertion on the scheduled-arm default cwd
-        self.assertNotIn("--cwd", joined)
-
-    def test_scheduled_with_explicit_cwd_includes_cwd_flag(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30", cwd="~/himmel")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/himmel", joined)
-        self.assertIn("--cwd ~/himmel", joined)
-
-    def test_scheduled_arm_failure_raises(self):
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", return_value=(1, "at: no atd running")):
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), when="22:30")
-        self.assertIn("arm-resume", str(cm.exception))
-
-    def test_scheduled_arm_run_exception_wrapped_as_vmerror(self):
-        """A raw exception from self.run (e.g. a
-        socket timeout) during the arm-resume call must surface as a clean
-        VMError, not a raw traceback from the new CLI verb."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", side_effect=socket.timeout("timed out")):
-            with self.assertRaises(vmsdk.VMError):
-                vm.trigger_claude(str(self.local), when="22:30")
 
     def test_missing_handover_raises_vmerror_not_raw_exception(self):
         """Path(...).resolve() does not require
@@ -2590,32 +2500,23 @@ class TestTriggerCLI(unittest.TestCase):
         return mock.patch.dict(os.environ,
                                {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}, clear=False)
 
-    def test_trigger_parses_at_cwd_timeout(self):
+    def test_trigger_parses_cwd_timeout(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
              mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
+                               return_value=(0, "done")) as t:
             rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "22:30", "--cwd", "~/himmel", "--timeout", "60"])
+                             "--cwd", "~/himmel", "--timeout", "60"])
         self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="22:30", cwd="~/himmel", timeout=60)
+        t.assert_called_once_with("h.md", cwd="~/himmel", timeout=60)
 
-    def test_trigger_parses_long_gap(self):
-        """The bare --long-gap flag parses to long_gap=True
-        alongside --at and flows through to trigger_claude."""
+    def test_trigger_timed_flag_exit_2(self):
+        """--at went with the guest's timed resume: a usage error, never a
+        silent immediate run."""
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
-             mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "23:30", "--long-gap"])
-        self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="23:30", long_gap=True)
-
-    def test_trigger_long_gap_without_at_exit_2(self):
-        """Rejection path: --long-gap only modifies a scheduled arm, so without
-        --at it is a usage error (exit 2), not a silent no-op."""
-        with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--long-gap"])
+             mock.patch.object(vmsdk.VM, "trigger_claude") as t:
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at", "22:30"])
         self.assertEqual(rc, 2)
+        t.assert_not_called()
 
     def test_trigger_propagates_drive_rc(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
@@ -2630,7 +2531,7 @@ class TestTriggerCLI(unittest.TestCase):
 
     def test_trigger_missing_flag_value_exit_2(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at"])
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--cwd"])
         self.assertEqual(rc, 2)
 
     def test_trigger_environment_error_exit_1(self):
@@ -2802,6 +2703,36 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.VM, "guest_exec", return_value=(7, "")):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
+
+    def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
+        class _Silent:
+            def __init__(self):
+                self.sent, self.warned = [b"suite 1 ok\n", None, b"suite 2 ok\n"], [b"a warning\n"]
+            def recv(self, size):
+                chunk = self.sent.pop(0) if self.sent else None
+                if chunk is None:
+                    raise socket.timeout()
+                return chunk
+            def recv_stderr_ready(self):
+                return bool(self.warned)
+            def recv_stderr(self, size):
+                return self.warned.pop(0)
+
+        class _Client:
+            def exec_command(self, cmd, get_pty=False, timeout=None):
+                stream = mock.Mock(channel=_Silent())
+                stream.read.side_effect = socket.timeout()
+                return None, stream, stream
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+             mock.patch.object(vmsdk.VM, "_assert_test_vm"), \
+             mock.patch.object(vmsdk.VM, "ssh", return_value=_Client()), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = vmsdk.main(["ubuntu_new", "exec", "--", "bash", "long.sh"])
+        self.assertEqual(out.getvalue(), "suite 1 ok\nsuite 2 ok\na warning\n")
+        self.assertIn("cut off: the command printed nothing for 300 s", err.getvalue())
+        self.assertEqual(rc, 124)
 
     def test_cli_exec_refused_target_exit_1(self):
         with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
@@ -3037,7 +2968,8 @@ case "$1" in
         for f in "$d"/vm.*; do [ -e "$f" ] || continue; n=${f##*/vm.}; case "$n" in *.run) continue;; esac
           r=false; [ -e "$f.run" ] && r=true; printf '%s{"Name":"%s","Running":%s,"Source":"local"}' "$sep" "$n" "$r"; sep=,
         done; printf ']\n' ;;
-  clone) [ -e "$d/vm.$2" ] || { echo "no such VM $2" >&2; exit 1; }; cp "$d/vm.$2" "$d/vm.$3" ;;
+  get) [ -e "$d/vm.$2" ] && [ -e "$d/os.$2" ] || exit 1; printf '{"OS" : "%s", "Running" : false}\n' "$(cat "$d/os.$2")" ;;
+  clone) [ -e "$d/vm.$2" ] || { echo "no such VM $2" >&2; exit 1; }; [ -e "$d/clone.delay" ] && sleep "$(cat "$d/clone.delay")"; cp "$d/vm.$2" "$d/vm.$3" ;;
   set) [ -e "$d/vm.$2" ] || exit 1; shift 2; echo "$*" >>"$d/sets.log" ;;
   run) n=${@: -1}; [ -e "$d/vm.$n" ] || exit 1; : >"$d/vm.$n.run" ;;
   stop) rm -f "$d/vm.$2.run" ;;
@@ -3219,6 +3151,198 @@ class TestTartVM(unittest.TestCase):
             self.vm.run("id", sudo=True)
         r.assert_called_once_with("sudo -n bash -c id", sudo=False, timeout=300)
 
+    def _put_running(self, name, os_name=None):
+        (self.state / f"vm.{name}").write_text("x")
+        (self.state / f"vm.{name}.run").write_text("")
+        if os_name:
+            (self.state / f"os.{name}").write_text(os_name)
+
+    def test_concurrent_up_cannot_both_pass_the_macos_cap(self):
+        self._put_running("m0", "darwin")
+        (self.state / "clone.delay").write_text("0.6")
+        vms = [vmsdk.TartVM(n, {"os": "macos", "image": "tahoe-dev-base-v2"}) for n in ("g1", "g2")]
+        results = []
+
+        def go(vm):
+            try:
+                vm.up()
+                results.append("up")
+            except vmsdk.VMError as e:
+                results.append(str(e))
+
+        ts = [threading.Thread(target=go, args=(v,)) for v in vms]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(60)
+        self.assertEqual(sorted(r if r == "up" else "refused" for r in results),
+                         ["refused", "up"], results)
+        self.assertTrue(any("licence" in r for r in results if r != "up"))
+        self.assertEqual(len(self._running()), 2)
+
+    def test_admission_lock_times_out_with_a_clear_error_while_held(self):
+        with vmsdk._tart_admission_lock():
+            with self.assertRaisesRegex(vmsdk.VMError, "admission lock .* busy"):
+                with vmsdk._tart_admission_lock(timeout=0.3):
+                    pass
+        with vmsdk._tart_admission_lock(timeout=0.3):
+            pass
+
+    def test_running_linux_guest_does_not_count_against_the_macos_cap(self):
+        self._put_running("lin", "linux")
+        self._put_running("mac1", "darwin")
+        self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mac1", "t-mac_tahoe"])
+
+    def test_two_known_macos_still_refuse_even_beside_a_linux_guest(self):
+        self._put_running("lin", "linux")
+        self._put_running("mac1", "darwin")
+        self._put_running("mac2", "darwin")
+        with self.assertRaisesRegex(vmsdk.VMError, "licence"):
+            self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mac1", "mac2"])
+
+    def test_unknown_guest_os_is_counted_conservatively(self):
+        self._put_running("lin", "linux")
+        self._put_running("mystery1")
+        self._put_running("mystery2")
+        with self.assertRaisesRegex(vmsdk.VMError, "licence"):
+            self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mystery1", "mystery2"])
+
+    def test_one_unknown_plus_a_linux_guest_still_allows_a_macos_guest(self):
+        self._put_running("lin", "linux")
+        self._put_running("mystery")
+        self.vm.up()
+        self.assertIn("t-mac_tahoe", self._running())
+
+    def test_a_linux_tart_guest_itself_is_never_capped(self):
+        self._put_running("m1", "darwin")
+        self._put_running("m2", "darwin")
+        lin = vmsdk.TartVM("lin_guest", {"os": "ubuntu", "image": "tahoe-dev-base-v2"})
+        lin.up()
+        self.assertIn(lin.vm, self._running())
+
+    @staticmethod
+    def _keys():
+        import paramiko
+        return paramiko.RSAKey.generate(2048), paramiko.RSAKey.generate(2048)
+
+    def _connect_with(self, key, vm=None):
+        """Drive TartVM.ssh() with a fake paramiko client presenting `key` as the host key."""
+        import paramiko
+
+        class _FakeClient:
+            def set_missing_host_key_policy(self, p):
+                self.policy = p
+
+            def connect(self, hostname, **kw):
+                self.policy.missing_host_key(self, hostname, key)
+
+            def close(self):
+                pass
+
+        vm = vm or self.vm
+        with mock.patch.object(paramiko, "SSHClient", _FakeClient), \
+             mock.patch.object(vmsdk.TartVM, "_ip", return_value="203.0.113.9"):
+            vm._client = None
+            return vm.ssh()
+
+    def test_first_connect_pins_the_host_key_and_later_connects_must_match(self):
+        k1, k2 = self._keys()
+        self._connect_with(k1)
+        kh = self.vm._known_hosts_file()
+        self.assertEqual(kh.stat().st_mode & 0o777, 0o600)
+        self.assertIn(self.vm.vm, kh.read_text())
+        self._connect_with(k1)
+        self.vm._client = None
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(k2)
+        self.assertIsNone(self.vm._client)
+        self.assertNotIn("203.0.113", kh.read_text())
+
+    def test_restore_clears_the_pin_so_the_regenerated_key_is_repinned(self):
+        k1, k2 = self._keys()
+        self.vm.up()
+        self._connect_with(k1)
+        self.vm.snapshot("clean")
+        self.vm.restore("clean")
+        self.assertFalse(self.vm._known_hosts_file().exists())
+        self._connect_with(k2)
+        self._connect_with(k2)
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(k1)
+
+    def test_a_freshly_cloned_guest_drops_a_stale_pin(self):
+        k1, k2 = self._keys()
+        self._connect_with(k1)
+        self.assertTrue(self.vm._known_hosts_file().exists())
+        self.vm.up()
+        self.assertFalse(self.vm._known_hosts_file().exists())
+        self._connect_with(k2)
+
+    def test_pinned_key_of_another_type_is_refused(self):
+        import paramiko
+        k1, _ = self._keys()
+        self._connect_with(k1)
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(paramiko.ECDSAKey.generate())
+
+    def test_a_start_that_never_lists_as_running_fails_and_is_killed(self):
+        proc = mock.Mock(**{"poll.return_value": None})
+        with mock.patch.object(vmsdk.TartVM, "_running", return_value=False):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "not listed as running"):
+                self.vm._await_running(limit=0.2)
+        proc.kill.assert_called_once_with()
+
+    def test_a_run_that_exits_just_after_the_guest_is_marked_running_succeeds(self):
+        proc = mock.Mock(returncode=0, **{"poll.return_value": 0})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=[False, True]):
+            self.vm._proc = proc
+            self.vm._await_running(limit=5)
+        proc.kill.assert_not_called()
+
+    def test_a_run_that_exits_while_the_guest_does_not_run_fails(self):
+        proc = mock.Mock(returncode=1, **{"poll.return_value": 1})
+        with mock.patch.object(vmsdk.TartVM, "_running", return_value=False):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "exited rc 1 before it was running"):
+                self.vm._await_running(limit=5)
+
+    def test_a_failed_status_read_stops_the_started_guest(self):
+        proc = mock.Mock(**{"poll.return_value": None})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=vmsdk.VMError("tart list broke")):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "tart list broke"):
+                self.vm._await_running(limit=5)
+        proc.kill.assert_called_once_with()
+
+    def test_two_first_connects_at_once_cannot_both_pin(self):
+        import paramiko
+        k1, k2 = self._keys()
+        policy = vmsdk._PinnedHostKeyPolicy(self.vm._known_hosts_file(), self.vm.vm)
+        save, errors, second = paramiko.HostKeys.save, [], []
+
+        def other():
+            try:
+                policy.missing_host_key(None, "h", k2)
+            except vmsdk.VMError as e:
+                errors.append(str(e))
+
+        def save_with_a_second_connect(keys, path):
+            if not second:
+                second.append(threading.Thread(target=other))
+                second[0].start()
+                second[0].join(1)
+            save(keys, path)
+
+        with mock.patch.object(paramiko.HostKeys, "save", save_with_a_second_connect):
+            policy.missing_host_key(None, "h", k1)
+            second[0].join(30)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("MISMATCH", errors[0])
+
     def test_missing_tart_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
              mock.patch.object(vmsdk.os, "access", return_value=False):
@@ -3228,6 +3352,77 @@ class TestTartVM(unittest.TestCase):
         self.assertIn("brew trust --formula openai/tools/softnet", hint)
         self.assertIn("brew install openai/tools/tart", hint)
         self.assertNotIn("cirruslabs", hint)
+
+
+class TestDriveClaudeMacGuest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.vm = vmsdk.TartVM("mac_tahoe", {"os": "macos", "image": "golden"})
+        self.bin = Path(self.tmp) / "bin"
+        self.bin.mkdir()
+
+    def _exe(self, path, body):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+        return path
+
+    def _drive(self, claude_path, cwd, timeout=600):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if "command -v claude" in cmd:
+                return 0, claude_path + "\n"
+            if cmd.endswith("&& pwd"):
+                return 0, cwd + "\n"
+            return 0, ""
+
+        with mock.patch.object(self.vm, "run", side_effect=fake_run):
+            self.vm.drive_claude("hello", cwd=cwd, timeout=timeout)
+        return calls
+
+    def _sh(self, cmd):
+        env = {"HOME": self.tmp, "PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+        return subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True, timeout=30)
+
+    def test_probes_with_the_zsh_login_shell_and_never_bash(self):
+        calls = self._drive("/opt/homebrew/bin/claude", self.tmp)
+        self.assertIn("zsh -lc 'command -v claude'", calls[0])
+        self.assertFalse(any("bash -lc" in c for c in calls), calls)
+
+    def test_probe_falls_back_to_the_known_install_paths(self):
+        self._exe(self.bin / "zsh", "exit 1")
+        claude = self._exe(Path(self.tmp) / ".local/bin/claude", "exit 0")
+        r = self._sh(self._drive(str(claude), self.tmp)[0])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(claude)))
+
+    def test_profile_noise_is_dropped_from_the_probed_path(self):
+        calls = self._drive("welcome back\n/opt/homebrew/bin/claude", self.tmp)
+        self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
+        self.assertNotIn("welcome back", calls[-1])
+
+    def test_logout_noise_after_the_probed_path_is_dropped(self):
+        calls = self._drive("/opt/homebrew/bin/claude\nbye", self.tmp)
+        self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
+
+    def test_launch_needs_no_timeout_binary_and_keeps_the_exit_status(self):
+        self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')
+        claude = self._exe(Path(self.tmp) / "claude", 'echo "ran $*"; exit 3')
+        launch = self._drive(str(claude), self.tmp)[-1]
+        self.assertFalse(launch.startswith("timeout "), launch)
+        r = self._sh(launch)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("ran hello --dangerously-skip-permissions", r.stdout)
+
+    def test_launch_kills_the_whole_session_at_the_timeout(self):
+        self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')
+        claude = self._exe(Path(self.tmp) / "claude", "sleep 20")
+        started = time.monotonic()
+        r = self._sh(self._drive(str(claude), self.tmp, timeout=1)[-1])
+        self.assertEqual(r.returncode, 124, r.stderr)
+        self.assertLess(time.monotonic() - started, 10)
 
 
 class TestVboxPowerOffAborted(unittest.TestCase):

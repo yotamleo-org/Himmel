@@ -123,7 +123,10 @@ a command allowed, denied or redacted → a guard-table row (deny row plus its
 allow twin); a rule over the whole tree → a static scan with one planted break; a
 decision or a parse → a table test on the function; two or more scripts or a real
 tool → a flow test; install, update, migration, root, cron → a test-machine stage;
-what a model does after a skill → an eval, which never gates a PR. A single-script
+what a model does after a skill → an eval, which never gates a PR. The unit-suite
+layers are the four kept kinds: a failing-first regression for a bug fix, a guard
+or security table row, a static or registry scan, and a table test on a pure
+decision or parse function. A single-script
 suite with stand-ins around the script proves the stand-in: it is not a layer. A
 new script needs no paired suite; a wired hook keeps its paired suite (checked,
 unchanged).
@@ -143,7 +146,8 @@ or a migration gets as many checks as it needs.
 **A change to a modelled source is replayed before you freeze.** When
 `scripts/qa/qa-select.mjs` answers Q2 for your change, run
 `scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
-confirmed defect; exit 2 is not a pass.
+confirmed defect; exit 2 is not a pass. Not where no test may run on your computer:
+run it on a rented machine there.
 
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing
@@ -161,6 +165,16 @@ needs a `Promise:` line of at least three words in the new file's header or in
 a commit message; a PR that raises the seconds in `scripts/ci/suite-durations.tsv`
 needs it in a commit message. The check reads the table and never edits it; a
 move or a delete never trips it.
+
+**A test that may hang starts through `bash scripts/lib/own-test-run.sh start
+<script> [args...]`**, where you are allowed to run it at all: the script gives
+nobody permission to run a test on a computer. It prints the run's number;
+`end <number>` ends that run with everything it left behind, `list` shows your
+session's runs that still have processes. It ends only a run your own session
+started this way, and leaves a T3, Claude or Codex process in it alone. Where no
+systemd scope is available (macOS), a helper that detached itself is left, and
+once the first process has ended the rest is only listed. A run started without
+it stays the chief's to end.
 
 To restore a tracked file to HEAD use `bash scripts/git/restore-to-head.sh
 <path>` — `git checkout -- <path>` is a settings deny and `git restore`

@@ -84,8 +84,8 @@ function pathRows(c, plans, plain = false) {
   return c.paths.map((p) => {
     const k = `setup|${p.target}`;
     const shown = (plans[k] && plans[k].req && plans[k].req.value) || p.value || "";
-    const det = plain ? (p.value ? "takes effect on the next Claude launch" : "not set yet · himmel uses its default folder")
-      : p.value ? `${esc(p.key)} · takes effect on the next Claude launch` : `not set · default: ${esc(p.fallback)}`;
+    const det = plain ? (p.value ? "takes effect on the next command or session that reads it" : "not set yet · himmel uses its default folder")
+      : p.value ? `${esc(p.key)} · takes effect on the next command or session that reads it` : `not set · default: ${esc(p.fallback)}`;
     return `<div class="srow"><span class="id">${esc(PATH_LABEL[p.target] || p.target)}</span>
       <span class="det">${det}</span>${plain ? `<p class="why">${esc(PATH_WHY[p.target] || "")}</p>` : ""}
       <form class="sform" data-path-form data-target="${esc(p.target)}" autocomplete="off">
@@ -100,7 +100,7 @@ function forgeRow(c, plain = false) {
   if (plain) {
     return `<div class="srow"><span class="id">Source code host</span>
     <span class="det">${f.error ? esc(f.error) : `detected: ${esc(f.value)}`}</span>
-    <p class="why">Where your repository lives: GitHub or Bitbucket. Bitbucket sign-in details are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p>
+    <p class="why">Where your repository lives: GitHub, Bitbucket, local git with no host, or none. Bitbucket sign-in details are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p>
     <span class="ro">Read-only here; <a class="learn" href="${docsHref("/configuration/")}" target="_blank" rel="noopener">learn how to change it</a>.</span></div>`;
   }
   return `<div class="srow"><span class="id">Forge</span>
@@ -114,7 +114,7 @@ function setupChoices(c, plans) {
   return `<h3>Setup choices</h3>
     <p class="sub">Each path is written to <code>~/.himmel/himmel.conf</code> by the path config writer after a dry run you confirm. A path is absolute, with no <code>.</code> or <code>..</code> part, quote, <code>#</code>, <code>$</code> or backslash.</p>
     ${rows}${forge}
-    <p class="sub">Plugin set, Review by a second model and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
+    <p class="sub">Plugin set, Models and tools for handed-out work and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
 }
 
 function telegramGroups(t, msg) {
@@ -159,15 +159,15 @@ function verifyStep(v) {
   return `${head}${summary}${rows || `<p class="sub" role="status">Nothing to fix.</p>`}${run("run again")}`;
 }
 
-const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope" };
-const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶" };
+const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope", remote: "Remote setup" };
+const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶", remote: "↔" };
 const isJira = (s) => s.name.startsWith("JIRA_");
 const jiraShown = (setup, s) => (setup.commit.tracker !== "local" && setup.commit.tracker !== "none") || s.status === "set";
 const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" && (!isJira(s) || jiraShown(setup, s)));
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-function tileValue(id, { setup, state }) {
+function tileValue(id, { setup, state, remote }) {
   const ok = setup && !setup.error;
   if (id === "secrets") {
     const own = ok ? savedHere(setup) : [];
@@ -179,11 +179,16 @@ function tileValue(id, { setup, state }) {
     return d ? d.reviewers.filter((r) => r.enabled !== false).map((r) => `${REVIEWER_NAME[r.slug] || r.slug} ${r.required ? "must pass" : "notes"}`).join(" · ") : "";
   }
   if (id === "tracker") return ok ? TRACKER_NAME[setup.commit.tracker] || "not set" : "";
+  if (id === "remote") {
+    const r = remote;
+    return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
+  }
   const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
   return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
 }
 
-function tileChip(id, { state, setup }) {
+function tileChip(id, { state, setup, remote }) {
+  if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
     const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
     if (t && t.status !== "set") return `<span class="m diff">Telegram not set</span>`;
@@ -377,7 +382,7 @@ function crFold(c) {
 function reviewPanel({ setup, feed, state }) {
   const lanes = feed ? renderSettingsGroups(feed, state, ["review"], 3) : loading("the station report");
   return `${renderReviewGate(state.reviewGate, crFold(setup && setup.coderabbit))}${lanes}
-    <p class="foot"><b>Saved to</b> <code>~/.claude/himmel/critics.local.json</code> and <code>lanes.local.json</code> · takes effect the next time work is handed to a reviewer</p>`;
+    <p class="foot"><b>Saved to</b> <code>~/.claude/himmel/critics.local.json</code> and <code>lanes.local.json</code> · takes effect at the next review, or the next time work is handed out</p>`;
 }
 
 function trackerPanel({ setup, state, msgs }) {
@@ -408,7 +413,7 @@ function scopePanel({ setup, feed, state }) {
     : choices ? `<div class="setgroup"><p class="sub">Each folder change shows a dry run you confirm before it writes. A folder is an absolute path, with no <code>.</code> or <code>..</code> part, quote, <code>#</code>, <code>$</code> or backslash.</p>${pathRows(choices, plans, true)}</div>` : "";
   return `<p class="sub">What himmel does on its own in this install, which plugins and jobs it runs, and where its state lives. Each switch shows a dry run before it writes.</p>
     ${category("automation", "Automation: auto-ship, plugins and scheduled jobs", `${group(["auto-ship"])}${group(["plugins"], 3)}${group(["scheduled-jobs"])}`, true)}
-    ${category("source-host", "Source code host: GitHub or Bitbucket", host)}
+    ${category("source-host", "Source code host", host)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
     ${category("graph", "Code graph: what to graph, who pays and the fallbacks", `<div class="setgroup">${renderGraphChoices(state.graph)}</div>`)}
     ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
@@ -416,7 +421,31 @@ function scopePanel({ setup, feed, state }) {
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }
 
-const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel };
+const REMOTE_CHIP = { ok: ["ok", "ready"], partial: ["warn", "partly set up"], "not set": ["warn", "not set"], off: ["off", "off"], skipped: ["off", "later"], error: ["fail", "unreadable"] };
+const REMOTE_UNAVAILABLE = { spawn: "the status helper could not be started", timeout: "the status helper did not answer in time", exit: "the status helper could not read this station", parse: "the status helper's answer could not be read" };
+const REMOTE_STATUS_CMD = "bash scripts/remote-setup/remote-setup.sh status";
+const guideHref = (g) => { const m = /^docs\/(.+)\.md(#.*)?$/.exec(g || ""); return m ? docsHref(`/${m[1]}/${m[2] || ""}`) : ""; };
+
+function remoteRow(p) {
+  const [cls, label] = REMOTE_CHIP[p.state] || ["warn", p.state];
+  const next = p.command ? copyCommand(p.command, "copy next command") : p.state === "ok" || p.state === "skipped" ? "" : `<span class="ro">Finish part 1 first</span>`;
+  const guide = p.guide ? (guideHref(p.guide) ? `<a class="ro" href="${esc(guideHref(p.guide))}" target="_blank" rel="noopener">${esc(p.guide)}</a>` : `<span class="ro">${esc(p.guide)}</span>`) : "";
+  return `<div class="srow" data-remote-part="${p.part}"><span class="id">${p.part}. ${esc(p.name)}</span>
+    <span class="det"><span class="st ${cls}">${esc(label)}</span> ${esc(p.detail)}${p.command ? ` · next: <code>${esc(p.command)}</code>` : ""}</span>
+    <span class="acts">${next}${guide}</span></div>`;
+}
+
+function remotePanel({ remote }) {
+  const head = `<p class="sub">The remote pieces of this station, read live from <code>${REMOTE_STATUS_CMD}</code>. This page changes nothing: copy a command and run it in your own Terminal. No token or secret is shown here.</p>`;
+  const again = `<button class="btn" type="button" data-act="remote-refresh">check again</button>`;
+  if (!remote) return `${head}${loading("the remote setup status")}`;
+  if (remote.error) return `${head}<div class="nodata" role="alert">${esc(remote.error)}</div>${again}`;
+  if (remote.unavailable) return `${head}<div class="nodata" role="alert">${esc(REMOTE_UNAVAILABLE[remote.unavailable.kind] || "the status helper gave no answer")}. Run ${copyCommand(REMOTE_STATUS_CMD)} in your Terminal.</div>${again}`;
+  return `${head}${remote.parts.map(remoteRow).join("")}${again}
+    <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
+}
+
+const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };
@@ -427,7 +456,7 @@ export function renderConfigure(feed, config) {
     <div class="tiles">${tiles}</div>
     ${panel ? "" : checkStrip(c.verify)}
     ${panel ? `<div class="cpanel" id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
-    <p class="not"><b>Not here, on purpose:</b> the safety hooks (<code>EDIT_ON_MAIN_OK=1</code>, <code>READ_SECRETS_OK=1</code>, <code>DESTRUCTIVE_OK=1</code>, <code>.single-writer</code>). Set one in the shell that starts Claude Code. <b>Moved to Health:</b> Triage and Inventory (<a href="#/health">open Health</a>).</p>`);
+    <p class="not"><b>Not here, on purpose:</b> the safety hooks. They can't be changed on this page. <b>Moved to Health:</b> Triage and Inventory (<a href="#/health">open Health</a>).</p>`);
 }
 
 export function renderSetup(setup, plans, msgs, verify = null) {

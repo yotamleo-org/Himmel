@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
-#
-# Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
-# refresh-graph-map.sh --name luna ...) and HIMMEL-GraphMap-Himmel (daily
-# 13:20 -> refresh-graph-map.sh --name himmel ...). Unlike pipeline-cadence
-# these runners fire a DETERMINISTIC script (bash refresh-graph-map.sh ...),
-# NOT a claude session — so there is no --settings fragment, no NUL stdin, no
-# auto-approve hook to assert.
-#
-# Strategy (hermetic — mirrors test-pipeline-cadence.sh): replace the
-# scheduler with a fake — crontab via the GRAPHMAP_CRONTAB seam (a state-file
-# crontab supporting -l and - install); point GRAPHMAP_BAT_DIR at a temp dir
-# so the runners (.sh) are inspectable; put a fake `bash` first on PATH so arm
-# resolves the stub, never the real interpreter. HOME/USERPROFILE point at the
-# temp dir so nothing touches the real user profile. The POSIX path is forced
-# with an OSTYPE override.
+# It arms, reads and disarms the graph map tasks against a made-up scheduler.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -124,7 +111,11 @@ for _d in $PATH; do
     PATH_NOCLAUDE="${PATH_NOCLAUDE:+$PATH_NOCLAUDE:}$_d"
 done
 IFS=$_oldifs
-PATH_NOCLAUDE="$GRAPHIFY_BIN_DIR_PATH:$PATH_NOCLAUDE"
+NODE_BIN_DIR="$TMP_ROOT/node-bin"
+mkdir -p "$NODE_BIN_DIR"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" > "$NODE_BIN_DIR/node"
+chmod +x "$NODE_BIN_DIR/node"
+PATH_NOCLAUDE="$GRAPHIFY_BIN_DIR_PATH:$NODE_BIN_DIR:$PATH_NOCLAUDE"
 
 export HOME="$TMP_ROOT/home"
 unset HIMMEL_CONFIG_DIR
@@ -220,6 +211,11 @@ assert_contains "cron luna not armed"   "not armed  HIMMEL-GraphMap-Luna"   "$ou
 assert_contains "cron himmel not armed" "not armed  HIMMEL-GraphMap-Himmel" "$out"
 assert_contains "cron ast-luna not armed"   "not armed  HIMMEL-GraphMapAst-Luna"   "$out"
 assert_contains "cron ast-himmel not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
+
+echo "TEST: cron status reads a commented-out line as not armed"
+printf '# 15 * * * * /usr/bin/true # HIMMEL-GraphMapAst-Himmel\n' > "$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "cron a commented-out entry is not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
 
 echo "TEST: cron status ignores an unrelated LunaExtra-suffixed entry"
 printf '5 5 * * * /usr/bin/true # HIMMEL-GraphMapAst-LunaExtra\n' > "$CSTATE/crontab"
@@ -2049,6 +2045,51 @@ rc=0; out=$(run_pm post-merge both --dry-run 2>&1) || rc=$?
 assert_rc "post-merge --dry-run exits 0" 0 "$rc"
 assert_contains "post-merge --dry-run names the row it would add" "# $PM_TASK" "$out"
 if [ "$(pm_tab)" = "$(cat "$PMSTATE/crontab.before")" ] && [ ! -e "$PM_RUNNER" ]; then pass "post-merge --dry-run touches no crontab row and writes no runner"; else fail "post-merge --dry-run changed state" "$(pm_tab)"; fi
+
+echo "TEST: status says how old the code graph and each search collection are"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] || exit 0\nprintf "himmel (qmd://himmel/)\\n  Updated:  10m ago\\nluna (qmd://luna/)\\n  Updated:  17h ago\\n"\n' > "$PMBIN/qmd"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho $(($(date +%%s) - 600))\n' > "$PMBIN/stat"; chmod +x "$PMBIN/stat"
+rc=0; out=$(cd "$PMDIR" && run_pm status 2>&1) || rc=$?
+rm -f "$PMBIN/stat"
+assert_rc "status_freshness: status exits 0" 0 "$rc"
+assert_contains "status_freshness: gives the code graph's age" "code graph 10m ago" "$out"
+assert_contains "status_freshness: names each collection with its age" "search: himmel 10m ago, luna 17h ago" "$out"
+assert_contains "status_freshness: names the code graph" "freshness: himmel code graph" "$out"
+printf '#!/bin/sh\nexit 0\n' > "$PMBIN/qmd"
+
+echo "TEST: arm beside the post-merge tick sets up no hourly himmel rebuild"
+run_pm disarm >/dev/null 2>&1 || true
+rm -f "$PMSTATE/crontab"
+run_pm arm --vault "$VAULT" --ast-only >/dev/null 2>&1 || true
+assert_contains "hourly_covered: the first arm adds the hourly row" "# HIMMEL-GraphMapAst-Himmel" "$(pm_tab)"
+if [ -e "$PMDIR/graphmap-ast-himmel.sh" ]; then pass "hourly_covered: the first arm writes the hourly runner"; else fail "hourly_covered: the first arm writes no hourly runner"; fi
+run_pm post-merge graph >/dev/null 2>&1 || true
+mv "$PM_RUNNER" "$PM_RUNNER.aside"
+rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || rc=$?
+assert_rc "hourly_covered: the dry-run without the tick runner exits 0" 0 "$rc"
+assert_contains "hourly_covered: a tick row without its runner covers nothing" "would write $PMDIR/graphmap-ast-himmel.sh" "$out"
+mv "$PM_RUNNER.aside" "$PM_RUNNER"
+out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || true
+assert_contains "hourly_covered: the dry-run says the hourly run is skipped" "HIMMEL-GraphMapAst-Himmel is skipped" "$out"
+assert_not_contains "hourly_covered: the dry-run writes no hourly runner" "would write $PMDIR/graphmap-ast-himmel.sh" "$out"
+rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force 2>&1) || rc=$?
+assert_rc "hourly_covered: arm exits 0" 0 "$rc"
+assert_not_contains "hourly_covered: the hourly row is removed" "# HIMMEL-GraphMapAst-Himmel" "$(pm_tab)"
+assert_contains "hourly_covered: the tick row stays" "# $PM_TASK" "$(pm_tab)"
+assert_contains "hourly_covered: the banner says why" "not armed: $PM_TASK" "$out"
+if [ ! -e "$PMDIR/graphmap-ast-himmel.sh" ]; then pass "hourly_covered: no hourly runner is left"; else fail "hourly_covered: the hourly runner is left"; fi
+assert_registry "hourly_covered: the hourly flow is no longer expected" 'all(.expected_tasks[]; . != "HIMMEL-GraphMapAst-Himmel")'
+rc=0; out=$(run_pm post-merge off 2>&1) || rc=$?
+assert_contains "hourly_covered: turning the tick off says nothing refreshes the graph" "nothing now refreshes" "$out"
+rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force 2>&1) || rc=$?
+assert_rc "hourly_covered: arming again after the tick is off exits 0" 0 "$rc"
+if [ -e "$PMDIR/graphmap-ast-himmel.sh" ]; then pass "hourly_covered: arming again writes the hourly runner"; else fail "hourly_covered: arming again writes no hourly runner"; fi
+rm -f "$PMDIR/graphmap-ast-himmel.sh"
+out=$(run_pm post-merge off 2>&1) || true
+assert_contains "hourly_covered: an hourly row without its runner still says nothing refreshes" "nothing now refreshes" "$out"
+run_pm disarm >/dev/null 2>&1 || true
 export HIMMEL_OBSERVABILITY_CONFIG="$SAVED_OBS_PM"
 
 

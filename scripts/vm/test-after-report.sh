@@ -12,6 +12,8 @@ PORT_ALLOC="$REPO_ROOT/scripts/vm/port-alloc.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-after-report.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export PR_POLL_STATE_DIR="$WORK/pr-poll"
+export HOME="$WORK/home"
+mkdir -p "$HOME"
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -283,6 +285,7 @@ cat >"$FAKE_SSH" <<'SSHEOF'
 # sends (there are exactly nine) and answers from test-controlled env/files.
 # Never touches a network or a real guest filesystem.
 cmd="${*: -1}"
+[ -z "${FAKE_SSH_ARGV_LOG:-}" ] || printf '%s ' "${@:1:$#-1}" >>"$FAKE_SSH_ARGV_LOG"
 # logs every command string this fake ever receives, when
 # asked, so a test can assert something about the WHOLE sequence (e.g. "no
 # call ever carried a credentialed URL") rather than just one call's rc.
@@ -436,6 +439,40 @@ assert_bun_path_prefix() {
 }
 
 if [ -n "$PYTHON_BIN" ]; then
+    FAKE_VBOX_STATE="$WORK/vbox-t3u"
+    mkdir -p "$FAKE_VBOX_STATE"
+    : > "$FAKE_VBOX_STATE/registered.list"
+    vbox_seed lab_src 2222
+    listener_pid=$(start_ssh_banner_listener 2241)
+    sleep 0.3
+    FAKE_GUEST_LOG="$WORK/t3u-guestfs-log"
+    FAKE_GH_CALLS="$WORK/t3u-gh-calls.log"
+    FAKE_SSH_CALLS_LOG="$WORK/t3u-ssh-calls.log"
+    FAKE_SSH_TOKEN_RECEIVED="$WORK/t3u-token-received"
+    : > "$FAKE_GH_CALLS"
+    : > "$FAKE_SSH_CALLS_LOG"
+    export FAKE_VBOX_STATE FAKE_GUEST_LOG GUEST_LOG_FIXTURE FAKE_GH_CALLS
+    export FAKE_SSH_CALLS_LOG FAKE_SSH_TOKEN_RECEIVED
+    t3u_out=$(PATH="$FAKEBIN:$PATH" VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" \
+        HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER='' \
+        HIMMEL_VM_AR_BASE_PORT=2241 HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t3u" \
+        HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3u" \
+        HIMMEL_VM_AR_SOURCE_VM=lab_src himmel_github_token_vm=faketoken123 \
+        GH_CMD="$FAKE_GH" HIMMEL_VM_AR_RAM_MB=64 \
+        FAKE_SSH_ARGV_LOG="$WORK/t3u-ssh-argv.log" PR_POLL_STATE_DIR="$WORK/t3u-poll" \
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
+    kill "$listener_pid" 2>/dev/null || true
+    wait "$listener_pid" 2>/dev/null || true
+    want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
+    if [ -n "$want_user" ] && grep -qF " $want_user@127.0.0.1 " "$WORK/t3u-ssh-argv.log"; then
+        pass "T3u a vm.pool source without a vms.json row logs in as the ubuntu_new user"
+    else
+        fail_case "T3u guest user of an unlisted source"
+        printf '%s\n' "$t3u_out" | sed 's/^/    /'
+    fi
+fi
+
+if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3"
     mkdir -p "$FAKE_VBOX_STATE"
     : > "$FAKE_VBOX_STATE/registered.list"
@@ -465,10 +502,17 @@ if [ -n "$PYTHON_BIN" ]; then
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
 
-    log_path=$(printf '%s\n' "$t3_out" | grep -oE '/tmp/quiet-run-ar-acme-2623-[0-9]{8}-[0-9]{6}\.log' | head -n1)
+    log_dir="$HOME/.himmel/state/vm-logs/"
+    log_path=""
+    case "$t3_out" in
+        *"$log_dir"quiet-run-ar-*)
+            log_path=$(printf '%s\n' "${t3_out#*"$log_dir"}" | head -n1 | grep -oE '^quiet-run-ar-acme-2623-[0-9]{8}-[0-9]{6}\.log')
+            [ -z "$log_path" ] || log_path="$log_dir$log_path"
+            ;;
+    esac
     if [ "$t3_rc" -eq 0 ] && [ -n "$log_path" ] && [ -f "$log_path" ] \
        && grep -q '^== Summary ==' "$log_path" && grep -q '^GAVE UP' "$log_path"; then
-        pass "T3 log lands at /tmp/quiet-run-ar-acme-2623-<ts>.log with both markers intact"
+        pass "T3 log lands below the state folder with both markers intact"
         rm -f "$log_path"
     else
         fail_case "T3 happy path — rc=$t3_rc log_path='$log_path' out:"
@@ -918,10 +962,13 @@ fi
 snapshot_names_from() {
     local ar_file="$1" drr_file="$2" skill_file="$3"
     local ar_name drr_name skill_name
-    ar_name=$(grep -oE 'SNAPSHOT="\$\{HIMMEL_VM_AR_SNAPSHOT:-[^}]+\}"' "$ar_file" \
-        | head -1 | sed -E 's/.*:-([^}]+)\}"/\1/')
-    drr_name=$(grep -oE 'SNAPSHOT="\$\{2:-\$\{HIMMEL_VM_AR_SNAPSHOT:-[^}]+\}\}"' "$drr_file" \
-        | head -1 | sed -E 's/.*:-([^}]+)\}\}"/\1/')
+    ar_name=$(grep -oE 'VM_POOL_SNAPSHOT=[^ ]+' "$ar_file" \
+        | head -1 | sed -E 's/VM_POOL_SNAPSHOT=//')
+    drr_name=""
+    # shellcheck disable=SC2016
+    if grep -qE 'SNAPSHOT="\$\{2:-\$VM_POOL_SNAPSHOT\}"' "$drr_file" && grep -q '^vm_pool_load$' "$drr_file"; then
+        drr_name="$ar_name"
+    fi
     # shellcheck disable=SC2016  # literal backtick-quoted markdown text to grep/sed for, not a shell expansion
     skill_name=$(grep -oE 'The baseline snapshot is `[^`]+`' "$skill_file" \
         | head -1 | sed -E 's/.*`([^`]+)`/\1/')
@@ -931,7 +978,7 @@ snapshot_names_from() {
 DRR_SCRIPT="$REPO_ROOT/scripts/vm/dry-run-restore.sh"
 VM_SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/vm/SKILL.md"
 
-t10_line=$(snapshot_names_from "$SCRIPT" "$DRR_SCRIPT" "$VM_SKILL")
+t10_line=$(snapshot_names_from "$REPO_ROOT/scripts/lib/vm-mode.sh" "$DRR_SCRIPT" "$VM_SKILL")
 t10_ar=""; t10_drr=""; t10_skill=""; t10_extra=""
 read -r t10_ar t10_drr t10_skill t10_extra <<< "$t10_line"
 if [ -n "$t10_ar" ] && [ -n "$t10_drr" ] && [ -n "$t10_skill" ] && [ -z "$t10_extra" ] \
@@ -945,7 +992,7 @@ fi
 
 T10B_DIR="$WORK/t10b"
 mkdir -p "$T10B_DIR"
-cp "$SCRIPT" "$T10B_DIR/after-report.sh"
+cp "$REPO_ROOT/scripts/lib/vm-mode.sh" "$T10B_DIR/after-report.sh"
 cp "$DRR_SCRIPT" "$T10B_DIR/dry-run-restore.sh"
 # shellcheck disable=SC2016  # literal backtick-quoted markdown text, not a shell expansion
 sed -E 's/(The baseline snapshot is `)[^`]+(`)/\1suite-ready-v99-does-not-exist\2/' \

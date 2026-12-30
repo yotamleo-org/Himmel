@@ -28,13 +28,22 @@ How to read the columns:
 Paths are the defaults. Each row of the manifest also names the setting that
 moves it, for tests and non-default installs.
 
+## Setting up a Himmel checkout
+
+Running `scripts/setup.sh` or `scripts/setup-hooks.sh` in Himmel also installs
+`.git/hooks/post-checkout` when that name is free and Git uses its default
+hooks directory. On initial checkout it tries to record the creator in
+`.git/worktrees/<id>/himmel-owner` locally. A worktree created without a
+checkout can lack a record. An existing hook stays in place. These files belong to the development checkout
+and are outside the starter uninstall manifest.
+
 ## Every starter install
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
 | Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed | `git-hooks` |
 | Any hook of yours the install displaced, saved as `<hook>.himmel-backup` | `.git/hooks/` | project | you | Restored to `<hook>` when that name is free, otherwise kept beside the current hook; never deleted | `git-hook-backups` |
-| himmel's hooks, status line and `env` keys | `.claude/settings.json` | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
+| himmel's hooks and the enabled plugin; this machine's status line, `env` keys, copies of the guard hooks and session-start hook | `.claude/settings.json`; `.claude/settings.local.json` (git-ignored) | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
 | Helper scripts copied into the project (project scope) | `scripts/` | project | himmel | Kept, except the copies the install record lists, which are removed; drop the rest with git | `adopter-scripts` |
 | The Claude Code plugins of your plugin set | recorded in `.claude/settings.json`, or in `~/.claude/settings.json` at user scope | project or user | himmel | Removed, the ones the install record lists | `plugins` |
 | The marketplaces those plugins come from | `~/.claude/plugins/` | user | himmel | Removed once no installed plugin needs them | `marketplaces` |
@@ -49,7 +58,12 @@ moves it, for tests and non-default installs.
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
 
-## Only if `bun` is installed
+## Local search and Bun
+
+When you had no Bun, the starter install adds the pinned release in `~/.bun` and
+a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
+yourself.
+A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
@@ -57,7 +71,7 @@ moves it, for tests and non-default installs.
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-With `bun`, the starter install downloads about 3 GB in all: the qmd clone
+Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
@@ -91,11 +105,19 @@ let setup save your commit rules and other answers.
 | The daily graph job's runner script and its log | `~/.claude/graph-choices-cadence/` | user | himmel | Removed | `cadence-graph-choices-dir` |
 | The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; a re-run rebuilds them | `graph-choices-graphs` |
 | The list of jobs a health check expects to see run | `~/.himmel/observability.json` | user | himmel | Removed | `observability-registry` |
+| Antigravity skill copies | `~/.himmel/cache/agy-skills/` | user | himmel | Removed | `agy-skills-cache` |
+| himmel's own cache files | `~/.himmel/cache/` | user | himmel | Removed; the folder stays while anything else is in it | `himmel-cache` |
+| The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
+| The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
+| himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
+| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
+| The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
+| Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 | Your behaviour settings, such as the commit rules setup writes when you say yes; on a luna install it is a link into the vault | `~/.himmel/himmel.conf` | user | you | Kept; `--purge-state` removes it, and a link loses only the link, never its vault target | `himmel-conf` |
 | Your per-machine overrides of those settings | `~/.himmel/himmel.conf.local` | user | you | Kept; `--purge-state` removes it | `himmel-conf-local` |
 | The answers setup saves, such as the vault path and VM mode, and the shared gate policy | `~/.himmel/config.json` | user | you | Kept; `--purge-state` removes it, and a gate whose policy is gone then refuses | `himmel-config-json` |
-| The backups taken before each config write (each holds a copy of your `.env`) and each time the watcher reads your config healthy (those hold the config files, never `.env`) | `~/.himmel/state/config-audit/backups/` | user | himmel | Removed; the log beside it, which holds key names only, stays | `config-audit-backups` |
+| The backups taken before each config write (each holds a copy of your `.env`, except where `HOME` is not your account's home, or the backup folder is in the temp folder, and the `.env` lies outside `HOME`: a line says so, and `HIMMEL_CONFIG_AUDIT_ENV_FILE=<path>` includes it) and each time the watcher reads your config healthy (those hold the config files, never `.env`) | `~/.himmel/state/config-audit/backups/` | user | himmel | Removed; the log beside it, which holds key names only, stays | `config-audit-backups` |
 
 If you also say yes to the `.salus` marker and the vault folder already
 exists, setup creates an empty `.salus` file in it. If the folder does not
@@ -110,6 +132,9 @@ yourself once the folder exists. Uninstall leaves the marker there.
 | Every `settings.json` key himmel did not add: your MCP servers, your own hooks | `~/.claude/settings.json` | user | you | Never touched | `foreign-settings` |
 | Your handover notes and their registry | `~/.claude/handover/registry.json` and your handover folders | user | you | Never touched | `handover-registry` |
 | Caches other tools wrote while himmel ran: npm, node-gyp, bun, Claude Code's plugin cache, qmd's models | `~/.npm/_cacache`, `~/.cache/node-gyp`, `~/.bun/install/cache`, `~/.claude/plugins/cache` | user | another tool | Never touched: clear them with each tool | `third-party-caches` |
+| uv's download cache | `~/.cache/uv` | user | another tool | Never touched: clear it with `uv cache clean` | `uv-cache` |
+| Tools and Pythons installed with uv, himmel's among them | `~/.local/share/uv` | user | another tool | Never touched: `uv tool list`, then `uv tool uninstall <name>` (`graphifyy` also removes `graphify` and `graphify-mcp` from `~/.local/bin`) | `uv-tools` |
+| pre-commit's hook environments | `~/.cache/pre-commit` | user | another tool | Never touched: clear them with `pre-commit clean` | `pre-commit-cache` |
 
 ## Where to go next
 

@@ -411,14 +411,16 @@ function hardeningChecklistLines(platform) {
   const p = platform || process.platform;
   const lines = [];
   lines.push('');
-  lines.push('── always-on machine hardening — CHECKLIST ONLY, himmelctl ran NONE of this ──');
+  lines.push('── always-on / unattended runs — himmelctl runs NO OS hardening steps ──');
   lines.push('');
-  lines.push('These are machine-wide, need an elevated shell, and `himmelctl uninstall`');
-  lines.push('cannot undo them. Run them by hand once you have read them.');
   const applicable = HARDENING_CHECKLIST.filter((s) => s.platform === p);
   if (applicable.length === 0) {
-    lines.push('');
-    lines.push(`  (no hardening steps are published for platform '${p}' yet)`);
+    lines.push(`No OS-level machine-hardening checklist is published for '${p}'.`);
+    lines.push('What you can configure for unattended runs today:');
+    lines.push('  - scheduler backend (crontab on Linux and macOS): docs/setup/new-machine.md#4c-scheduler-backend');
+    lines.push('  - scheduled cadences (pipeline, qmd, graphmap, …): docs/cadences.md');
+    lines.push('  - AFK shifts, handovers, and unattended workflow rules: docs/handover/afk-mode.md');
+    lines.push('  - Telegram bridge user-unit persistence (Linux systemd --user + linger): docs/setup/new-machine.md#86-telegram-bridge-onboarding');
     lines.push('');
     return lines;
   }
@@ -430,7 +432,6 @@ function hardeningChecklistLines(platform) {
     for (const c of step.commands) lines.push(`         ${c}`);
   }
   lines.push('');
-  lines.push('');
   return lines;
 }
 
@@ -438,7 +439,7 @@ function hardeningPointerLines() {
   return [
     '',
     'always-on hardening: skipped (you answered alwaysOn=no).',
-    '  If you later run this machine unattended, re-run the install and answer yes to the always-on question to print the checklist (docs/setup/new-machine.md).',
+    '  himmel publishes no OS hardening checklist. For unattended runs, configure the scheduler backend (docs/setup/new-machine.md#4c-scheduler-backend), cadences (docs/cadences.md), and AFK mode (docs/handover/afk-mode.md).',
     '',
   ];
 }
@@ -447,7 +448,7 @@ function hardeningNotAskedLines() {
   return [
     '',
     'always-on hardening: not asked (this flow does not ask the always-on question).',
-    '  If this machine runs unattended, re-run the install and answer yes to the always-on question to print the checklist (docs/setup/new-machine.md).',
+    '  himmel publishes no OS hardening checklist. For unattended runs, see docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md.',
     '',
   ];
 }
@@ -602,7 +603,14 @@ function applyBehaviourConfig(values, opts = {}) {
     err.recoverable = true;
     throw err;
   }
-  const legacy = envFile ? persistedConfig(envFile, keys) : {};
+  let legacy = envFile ? persistedConfig(envFile, keys) : {};
+  if (Object.keys(legacy).length) {
+    const scope = require('../../lib/env-copy-scope.cjs');
+    if (scope.leftOut(envFile, path.join(os.homedir(), '.himmel/env-backups'))) {
+      log(scope.note(envFile) + '. No old setting was moved out of it.');
+      legacy = {};
+    }
+  }
   validateBehaviourConfig(legacy);
   const base = persistedConfig(conf, keys);
   const local = persistedConfig(conf + '.local', keys);
@@ -809,9 +817,10 @@ function buildSummary(answers, laneRows, opts) {
       : 'cross-model CR floor — NOT satisfied: no codex/hermes opt-in, so the /pr-check review panel runs Claude-only (opt in via the lanes question, --with-codex, or --with-hermes; see docs/configuration.md CR_REQUIRE_CROSS_MODEL)');
 
   if (answers.alwaysOn) {
-    manual.push({ what: 'always-on machine hardening', how: 'run the checklist printed above (himmelctl executed none of it)', note: '' });
+    manual.push({ what: 'always-on / unattended setup', how: 'no OS hardening checklist is published; configure scheduler, cadences, and AFK mode per docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md', note: '' });
   }
 
+  const retryInstall = 'resolve the issue, then run `himmelctl install` again';
   const configLoadFailed = Boolean(o.configLoadFailed);
   const lunaSupplied = Boolean(answers.luna) && typeof answers.luna.phiDeclared === 'boolean';
   const luna = answers.luna || { cadenceEnabled: false, phiDeclared: false };
@@ -828,7 +837,7 @@ function buildSummary(answers, laneRows, opts) {
   } else {
     const dispositions = resolveCadenceDispositions(answers);
     if (Object.keys(dispositions).length === 0) {
-      skipped.push('luna cadence — left as-is (the profile carries no luna section)');
+      skipped.push('luna cadence — left as-is (the profile omits a cadence choice)');
     } else {
       const armResults = o.cadenceResults || {};
       const disarmResults = o.cadenceDisarmResults || {};
@@ -855,14 +864,14 @@ function buildSummary(answers, laneRows, opts) {
             } else {
               manual.push({
                 what: `${label} — ${scriptBase} arm exited rc=${arm.rc}`,
-                how: `re-run \`himmelctl install --from-profile <cache>\` to retry, or run ${scriptBase} by hand`,
+                how: `${retryInstall} or run ${scriptBase} by hand`,
                 note: arm.argvDisplay,
               });
             }
           } else if (arm) {
             manual.push({
               what: `${label} — the arm step threw before it could run: ${arm.argvDisplay}`,
-              how: 're-run `himmelctl install --from-profile <cache>` once the underlying issue is resolved',
+              how: retryInstall,
               note: '',
             });
           } else if (dryRun) {
@@ -870,7 +879,7 @@ function buildSummary(answers, laneRows, opts) {
           } else {
             manual.push({
               what: `${label} — you answered ${isPipeline ? 'cadence=on' : 'armed'}, but the arm step never ran (see the WARN lines above for why — most likely a config save failure) — treat ${isPipeline ? 'cadence' : label} as NOT armed`,
-              how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+              how: retryInstall,
               note: '',
             });
           }
@@ -886,14 +895,14 @@ function buildSummary(answers, laneRows, opts) {
             } else {
               manual.push({
                 what: `${label} disarm — ${scriptBase} disarm exited rc=${disarm.rc}`,
-                how: `re-run \`himmelctl install --from-profile <cache>\` to retry, or run ${scriptBase} disarm by hand`,
+                how: `${retryInstall} or run ${scriptBase} disarm by hand`,
                 note: disarm.argvDisplay,
               });
             }
           } else if (luna.disarmCadence && disarm) {
             manual.push({
               what: `${label} — the disarm step threw before it could run: ${disarm.argvDisplay}`,
-              how: `re-run \`himmelctl install --from-profile <cache>\` once the underlying issue is resolved, or run ${scriptBase} disarm by hand`,
+              how: `${retryInstall} or run ${scriptBase} disarm by hand`,
               note: '',
             });
           } else if (luna.disarmCadence && dryRun) {
@@ -916,11 +925,11 @@ function buildSummary(answers, laneRows, opts) {
     }
 
     if (!lunaSupplied) {
-      skipped.push('PHI checklist — left as-is (the profile carries no luna section)');
+      skipped.push('PHI checklist — left as-is (the profile omits the PHI declaration)');
     } else if (luna.phiDeclared) {
       manual.push(o.configSaveOk === false ? {
         what: 'PHI declaration requested, but the config save failed — luna.phi.declared may NOT have been recorded (see the WARN lines above)',
-        how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+        how: retryInstall,
         note: '',
       } : {
         what: 'PHI trust markers (.salus / phi-roots / egress-denylist)',
@@ -962,7 +971,7 @@ function buildSummary(answers, laneRows, opts) {
       if (dryRun) {
         actions.push('secrets walk — would show the instruction card + probe for each secret');
       } else {
-        manual.push({ what: 'secrets walk requested, but it reported no results — treat as NOT run', how: 're-run `himmelctl install --from-profile <cache>`', note: '' });
+        manual.push({ what: 'secrets walk requested, but it reported no results — treat as NOT run', how: 'run `himmelctl install` again', note: '' });
       }
     }
   } else {
@@ -978,14 +987,14 @@ function buildSummary(answers, laneRows, opts) {
   } else if (bridge.enabled) {
     if (o.configSaveOk === false) {
       manual.push({
-        what: `telegram bridge config — NOT written (config save failed; see the WARN lines above): envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
-        how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+        what: 'telegram bridge config — NOT written (config save failed; see the WARN lines above): enabled=true',
+        how: retryInstall,
         note: '',
       });
     } else {
       actions.push(did(
-        `telegram bridge config -> envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
-        `telegram bridge config — would write envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
+        'telegram bridge config -> enabled=true',
+        'telegram bridge config — would write enabled=true',
       ));
     }
     const probes = o.bridgeProbes || {};
@@ -995,7 +1004,7 @@ function buildSummary(answers, laneRows, opts) {
       if (r.actual === 'present') {
         skipped.push(`bridge probe ${key} — already ready (${r.detail})`);
       } else {
-        manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: 'resolve, then re-run install/status to re-check', note: '' });
+          manual.push({ what: `bridge probe ${key} — ${r.actual} (${r.detail})`, how: retryInstall, note: '' });
       }
     }
     if (bridge.installPersistence) {
@@ -1009,7 +1018,7 @@ function buildSummary(answers, laneRows, opts) {
         } else if (p.skipped) {
           manual.push({ what: `bridge persistence — SKIPPED: ${p.detail}`, how: 're-run install once the issue above is resolved', note: '' });
         } else if (p.partial) {
-          manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then re-run install/status to confirm', note: '' });
+            manual.push({ what: `bridge persistence PARTIAL — ${p.detail}`, how: 'run the remediation command above, then run `himmelctl install` again to confirm', note: '' });
         } else {
           manual.push({ what: `bridge persistence NOT installed — ${p.detail}`, how: (p.actions || []).join('; ') || 'see docs/setup', note: '' });
         }
@@ -1027,7 +1036,7 @@ function buildSummary(answers, laneRows, opts) {
       } else {
         manual.push({
           what: 'bridge persistence requested, but the install step never ran — treat persistence as NOT installed',
-          how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
+          how: retryInstall,
           note: '',
         });
       }

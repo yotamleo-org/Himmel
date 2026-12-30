@@ -139,6 +139,17 @@ printf '# chief\n\nN1 RETASK token is X-1.\n\n## Results (newest at the bottom)\
 rc=0; bash "$SCRIPT" "$d8chief" "MERGED #12 → abc123" >/dev/null 2>&1 || rc=$?
 check "8: a chief doc takes MERGED rc 0" "$rc" 0
 
+d8new="$tmp/$KP-9-N3-fixture-2026-10-06.md"
+printf '# worker\n\nYour RETASK nonce is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8new"
+rc=0; bash "$SCRIPT" "$d8new" "SHIPPED the thing" >/dev/null 2>&1 || rc=$?
+check "8: a RETASK-nonce worker doc refuses a coined marker rc 6" "$rc" 6
+rc=0; bash "$SCRIPT" "$d8new" "LIVE working" >/dev/null 2>&1 || rc=$?
+check "8: a RETASK-nonce worker doc takes a vocabulary marker rc 0" "$rc" 0
+d8prose="$tmp/prose-notes.md"
+printf '# notes\n\nPer-worker RETASK nonces use the phrase "Your RETASK nonce is".\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d8prose"
+rc=0; bash "$SCRIPT" "$d8prose" "MERGED #12" >/dev/null 2>&1 || rc=$?
+check "8: prose naming RETASK nonces is not a worker doc" "$rc" 0
+
 d9="$tmp/$KP-9-N2-fixture-2026-10-06.md"
 printf '# worker\n\nYour RETASK token is X-1.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d9"
 before_d9="$tmp/d9.before"; cp "$d9" "$before_d9"
@@ -157,12 +168,24 @@ check "9: a one-letter lead is prose, appends" "$rc" 0
 if command -v gitleaks >/dev/null 2>&1; then
     d10="$tmp/d10.md"
     printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10"
-    lock_tok="cachyos-x8664""-pid2124755"
+    lock_tok="cachyos-x8664-pid2124755"
     rc=0; bash "$SCRIPT" "$d10" "LIVE — release-token: \`$lock_tok\`, base 96101f2c32c0ca668ba9e1e5f3415cb14db9572e" >/dev/null 2>&1 || rc=$?
     check "10: a grammar token and a sha append rc 0" "$rc" 0
     cp "$d10" "$tmp/d10.before"
-    key="AKIA""Z4X7Q2M3KDLPW3NB"
-    rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
+    key="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
+    mkdir -p "$tmp/gzname"
+    real_mktemp="$(command -v mktemp)"
+    cat > "$tmp/gzname/mktemp" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+    "-d "*/prim.XXXXXX) d="\${2%XXXXXX}gzgKkc"; : > "$tmp/gzname/forced"; mkdir "\$d" && echo "\$d" ;;
+    */append-results?XXXXXX" ") f="\${1%XXXXXX}gzgKkc"; : > "$tmp/gzname/forced"; : > "\$f"; echo "\$f" ;;
+    *) exec "$real_mktemp" "\$@" ;;
+esac
+SH
+    chmod +x "$tmp/gzname/mktemp"
+    rc=0; err="$(TMPDIR="$tmp/gzname" PATH="$tmp/gzname:$PATH" bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
+    check "10: the scan file got the forced name" "$([ -f "$tmp/gzname/forced" ] && echo forced)" forced
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
     case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
@@ -176,6 +199,10 @@ d10b="$tmp/d10b.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10b"
 rc=0; PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" >/dev/null 2>&1 || rc=$?
 check "10: an unusable gitleaks still appends rc 0" "$rc" 0
+cp "$d10b" "$tmp/d10b.before"
+rc=0; TMPDIR="$tmp/no-such-folder" bash "$SCRIPT" "$d10b" "READY no scan folder" >/dev/null 2>&1 || rc=$?
+check "10: no folder for the scan file refuses rc 13" "$rc" 13
+cmp -s "$d10b" "$tmp/d10b.before" && echo "ok - 10: refused doc unchanged without a scan folder" || { echo "FAIL - 10: doc changed without a scan"; fails=$((fails+1)); }
 
 d11="$tmp/$KP-9-N2-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-2.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d11"
@@ -248,7 +275,7 @@ check "12: a worker with no bus identity runs no re-adopt" "$(cat "$tmp/bus.log"
 anc13="$tmp/anchor13"
 mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
 for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
-cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/prim.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp -r "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 # shellcheck disable=SC2016  # $2 expands in the stub, not here
 printf '#!/bin/sh\necho "adopted: legx chief CON-A-chief -> $2"\n' > "$anc13/marketplace/plugins/himmel-bus/bin/bus"
@@ -292,7 +319,7 @@ WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14b" "LIVE fixture" >/dev/null 2>
 check "14: with a Chief Rulings section after Results the bullet lands at its end, in doc order" "$(sed -n '9,10p' "$d14b" | sed 's/^- [0-9:]* //' | tr '\n' '|')" "ruling|LIVE fixture|"
 
 mkdir -p "$tmp/sep/co/scripts/lib" "$tmp/sep/meta"
-cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/prim.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp -r "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 git init -q --separate-git-dir "$tmp/sep/meta/gitdir" "$tmp/sep/co"
 check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] && [ -d "$tmp/sep/meta/gitdir" ] && echo built)" built
@@ -405,32 +432,39 @@ run16 refuse "$d16chief" "$ready16"
 check "16: a chief doc takes the token unchecked, rc 0" "$rc" 0
 check "16: a chief doc calls nothing" "$(calls16)" ""
 
+left_out=""
 jira_src="$(cd "$HERE/../../jira" && pwd)"
 sha16() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && [ -d "$jira_src/node_modules/commander" ]; then
     printf '#!/bin/sh\nexec bun "%s/src/index.ts" "$@"\n' "$jira_src" > "$tmp/jira-real"
     chmod +x "$tmp/jira-real"
     export OWE_JIRA_CLI="$tmp/jira-real"
-    fx="$tmp/fx16"; mkdir -p "$fx"
+    fx="$tmp/fx16/specs/designs"; mkdir -p "$fx"
+    spec16="$fx/$K1-fixture.md"; plan16="$fx/$K1-fixture-plan.md"
     printf '{"median_seq":1,"sigma":0.5,"dod":{"passed":true}}\n' > "$fx/est.json"
-    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$fx/plan.md" "$K1" > "$fx/spec.md"
-    printf '# plan\n' > "$fx/plan.md"
-    printf 'SPEC CLEAN\n' > "$fx/spec.md.critic-spec-r1.md"
-    printf 'PLAN CLEAN\n' > "$fx/spec.md.critic-plan-r1.md"
-    spec_sha="$(sha16 "$fx/spec.md")"; plan_sha="$(sha16 "$fx/plan.md")"
-    real16="LIVE — READY-TO-SIGN spec=$fx/spec.md plan=$fx/plan.md spec-return=$fx/spec.md.critic-spec-r1.md plan-return=$fx/spec.md.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
+    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$plan16" "$K1" > "$spec16"
+    printf '# plan\n' > "$plan16"
+    printf 'SPEC CLEAN\n' > "$spec16.critic-spec-r1.md"
+    printf 'PLAN CLEAN\n' > "$spec16.critic-plan-r1.md"
+    seed_rc=0; seed_out="$(bun "$HERE/../../telegram/chief-route.ts" round-seed --all "$tmp/fx16/specs" 2>&1)" || seed_rc=$?
+    [ "$seed_rc" -eq 0 ] || printf '%s\n' "$seed_out"
+    check "16: the made-up spec's rounds are in its specs folder's ledger" "$seed_rc" 0
+    spec_sha="$(sha16 "$spec16")"; plan_sha="$(sha16 "$plan16")"
+    real16="LIVE — READY-TO-SIGN spec=$spec16 plan=$plan16 spec-return=$spec16.critic-spec-r1.md plan-return=$spec16.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
     cp "$d16" "$tmp/d16.before"
     run16 unused "$d16" "$real16"
     check "16: the real verb's OK line is read: rc 0" "$rc" 0
     check "16: the bullet quoting the real shas is written" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$real16"
-    grep -v '^Estimate record:' "$fx/spec.md" > "$fx/spec.tmp" && mv "$fx/spec.tmp" "$fx/spec.md"
+    [ "$rc" -eq 0 ] || printf '%s\n' "$err"
+    grep -v '^Estimate record:' "$spec16" > "$fx/spec.tmp" && mv "$fx/spec.tmp" "$spec16"
     cp "$d16" "$tmp/d16.before"
     run16 unused "$d16" "$real16"
     refused16 "the real verb on a spec with no estimate record" 10
     contains "16: the real refusal is printed" "$err" "SIGN-CHECK REFUSED: "
     contains "16: the real refusal names the spec gate" "$err" "minerva-spec-gate"
 else
-    echo "ok - 16: real-verb rows skipped (no bun, sha tool or scripts/jira/node_modules)"
+    left_out=" (7 real-verb rows of check 16 did not run)"
+    echo "SKIP: 16: 7 real-verb rows (no bun, sha tool or scripts/jira/node_modules)"
 fi
 unset OWE_JIRA_CLI STUB_DIR
 
@@ -640,6 +674,16 @@ gate_run "WRAPPED merged"
 check "11532-two-merged-prs-both-checked: an unrun row of the second merged PR blocks" "$rc" 12
 contains "11532-two-merged-prs-both-checked: and names it" "$gout" "BLOCKING o2"
 
+gate_new; gate_row
+K="$GD/kit"; mkdir -p "$K/handover/chief-kit" "$K/lib"
+cp "$SCRIPT" "$HERE/close-facts.sh" "$K/handover/chief-kit/"
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/worker-identity.sh" "$K/lib/"
+printf 'worker_identity() { return 139; }\n' >> "$K/lib/worker-identity.sh"
+real_script="$SCRIPT"; SCRIPT="$K/handover/chief-kit/append-results.sh"
+gate_run "WRAPPED merged"
+SCRIPT="$real_script"
+check "14377-label-exit-13: a worker label that cannot be read is exit 13" "$rc|$(gate_wrote)" "13|0"
+contains "14377-label-exit-13: and says why" "$gout" "cannot derive the worker label"
 
-if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
-echo "$fails FAILED"; exit 1
+if [ "$fails" -eq 0 ]; then echo "ALL PASS$left_out"; exit 0; fi
+echo "$fails FAILED$left_out"; exit 1

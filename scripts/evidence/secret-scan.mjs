@@ -35,7 +35,7 @@ const rules = [
     { c: 'jwt', re: rx(B + 'eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}'), r4: rx('eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}', 'g') },
     { c: 'auth-header', re: rx('authorization:\\s*(?:bearer|basic|token)\\s+["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('authorization:(?:bearer|basic|token)["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
     { c: 'auth-header', re: rx('x-api-key:\\s*["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('x-api-key:["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
-    { c: 'url-credential', behind: 1, re: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
+    { c: 'url-credential', behind: 1, re: rx('(?=:\\/\\/)(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?=:\\/\\/)(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
     { c: 'secret-query', re: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&\\s"\'()<>\\[\\]]{8,}', 'i'), r4: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&"\'()<>\\[\\]]{8,}', 'ig') },
     { c: 'secret-assignment', re: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
     { c: 'secret-assignment', re: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[a-z0-9_]*_(?:key|token|secret|password)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
@@ -49,6 +49,8 @@ const NONURL_EXEMPT = [
 const URL_RE = /https?:\/\/[^\s()<>[\]"'`]+/gi;
 const RUN_RE = /[A-Za-z0-9+/=_.-]{24,}/g;
 const MASK_RE = /(?<![A-Za-z0-9_-])(?:[a-z_]+=[0-9a-f]{40}|evidence-[0-9a-f]{40}|ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}|[0-9a-f]{40,64})(?![A-Za-z0-9_-])/g;
+
+const KEY_STORE_OFF = 'export HIMMEL_SECRETS_KEYRING=off';
 
 const entropy = (s) => {
     const m = new Map();
@@ -125,6 +127,7 @@ function entropyStart(line) {
     return at === Infinity ? -1 : at;
 }
 function maskLine(l) {
+    if (l === KEY_STORE_OFF) return '';
     let out = '', last = 0;
     for (const m of l.matchAll(URL_RE)) {
         out += l.slice(last, m.index).replace(MASK_RE, ' ');
@@ -264,13 +267,14 @@ function scanDriver(lines, add) {
     let bad = ev !== 1 || ns < 1;
     let valid = !bad;
     lines.forEach((l, i) => {
+        if (/EVIDENCE_SIDE/.test(l)) add('side-read', i + 1);
         if (!/^# size:/.test(l)) return;
         const m = /^# size: ([0-9]+)x([0-9]+)\s*$/.exec(l);
         if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
     (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
-        if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
+        if (l !== KEY_STORE_OFF && DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
     });
 }
 

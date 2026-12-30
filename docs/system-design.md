@@ -85,7 +85,7 @@ flowchart TD
 
     subgraph MACH["machinery every session works inside"]
         GR["Guardrail layer<br/>hooks before and after every tool call, git gates<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json<br/>.pre-commit-config.yaml"]
-        HO["Handover system<br/>plain markdown per worker, queue lock, scheduled relaunch<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh<br/>scripts/handover/arm-resume.sh"]
+        HO["Handover system<br/>plain markdown per worker, queue lock<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh"]
         BK["Backends<br/>Jira on the CLI only, MCP for Confluence gaps, delegation lanes, optional Telegram bridge<br/>scripts/backends.json<br/>scripts/lanes/lanes.json"]
     end
 
@@ -106,7 +106,7 @@ flowchart TD
 | **Worker** | One working item: one ticket, one worktree, one brief, one PR. A worker has kinds: a work session, a relay session, a judge session. | Never merges on its own word, and never asks the operator directly. |
 | **Judge** | A clean session spawned for one question, often on a deliberately thin brief. It reads, verifies and writes one verdict. | Advisory only: it rules, the chief acts. It holds no GO and no nonce mint. |
 | **Guardrail layer** | Hooks that run before and after every tool call, plus git gates on every commit and push. | It is not a role and cannot be argued with; it is always in the room. |
-| **Handover system** | Plain-markdown state per worker, a queue lock, and scheduled relaunch so a stopped session resumes. | It is not a memory store that is queried instead of the source. |
+| **Handover system** | Plain-markdown state per worker, a queue lock, and a handover file that a new session picks up where the stopped one ended. | It is not a memory store that is queried instead of the source. |
 | **Backends** | A local Jira CLI preferred over an always-loaded MCP server; lanes for delegated work; an optional Telegram bridge. | They do not change who may write or merge. |
 
 Two further terms matter for fan-out. A **parallel wave** is a set of workers dispatched
@@ -263,9 +263,9 @@ widens the permissions a session was launched with.
 
 **Single writer, enforced.** Many sessions may read; one writes. A worker holds a
 queue lock on its own handover document, the lock is a directory created
-atomically and released only with the token printed when it was taken, and the
-chief collision-checks the files of every queued worker before a parallel wave launches.
-Two workers editing one file is the conflict a merge queue cannot untangle.
+atomically and released only with the token printed when it was taken. Workers
+in separate worktrees may write the same file; the later pull request takes main
+in and names the conflicts it solved.
 
 **The merge is a sanctioned script.** Merging goes through one script that
 verifies the GO file, CI and review state, and a list of trust paths (CI

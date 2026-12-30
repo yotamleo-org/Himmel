@@ -34,6 +34,7 @@ STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 [ -n "${STUB_LOG:-}" ] && echo "$*" >> "$STUB_LOG"
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 scope=""; prev=""
@@ -135,6 +136,7 @@ row() {
 field() { jq -r "$2" <<< "$1" 2>/dev/null; }
 count_rows() { jq -c --arg k "$1" --arg u "$2" 'select(.op == "register" and .kind == $k and .unit == $u)' "$LEDGER" 2>/dev/null | wc -l | tr -d ' '; }
 
+scope_cases() {
 fresh_env user
 seed_operator_state "$HOME/.claude"
 out=$(run_install --scope user); rc=$?
@@ -211,7 +213,9 @@ echo '{ not json' > "$HOME/.claude/settings.json"
 out=$(run_install --scope user); rc=$?
 assert_eq "7 corrupt settings: context7 reads preexisted (unknown = keep)" true \
     "$(field "$(row plugin context7@claude-plugins-official)" .preexisted)"
+}
 
+failure_and_override_cases() {
 fresh_env mktfail
 out=$(STUB_MKT_FAIL="anthropics/claude-plugins-official" run_install --scope user); rc=$?
 assert_eq "8 install rc" 1 "$rc"
@@ -310,7 +314,9 @@ mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": null }' > "$HOME/.claude/settings.json"
 out=$(run_install --scope user); rc=$?
 assert_eq "15 null enabledPlugins is not a wrong shape: install rc" 0 "$rc"
+}
 
+identity_and_ownership_cases() {
 fresh_env wrongshape-registry
 mkdir -p "$HOME/.claude/plugins"
 echo '{ "plugins": "invalid" }' > "$HOME/.claude/plugins/installed_plugins.json"
@@ -371,7 +377,9 @@ assert_eq "20c user context7 preexisted (genuinely operator-owned, control)" tru
     "$(field "$(row plugin context7@claude-plugins-official | tail -n 1)" .preexisted)"
 assert_eq "20c user himmel-ops preexisted (fresh, unaffected by the control plugin)" false \
     "$(field "$(row plugin himmel-ops@himmel | tail -n 1)" .preexisted)"
+}
 
+marketplace_cases() {
 fresh_env marketscope
 mkdir -p "$CASE/himmel"
 out=$(run_install --scope project --himmel-path "$CASE/himmel"); rc=$?
@@ -462,6 +470,34 @@ assert_eq "25 control: no container or entry rows when all pre-existed" "" \
     "$(jrow "$PS" /extraKnownMarketplaces)$(jrow "$PS" /enabledPlugins)$(jrow "$PS" /extraKnownMarketplaces/claude-plugins-official)"
 assert_eq "25 pre-existing project entry left byte-identical" "$pre_entry" \
     "$(jq -c '.extraKnownMarketplaces["claude-plugins-official"]' "$PS")"
+}
+
+groups=(scopes failures ownership marketplaces)
+pids=()
+for group in "${groups[@]}"; do
+    (
+        case "$group" in
+            scopes) scope_cases ;;
+            failures) failure_and_override_cases ;;
+            ownership) identity_and_ownership_cases ;;
+            marketplaces) marketplace_cases ;;
+            *) exit 1 ;;
+        esac
+        printf '%d\n' "$FAILED" > "$TMP/$group.failures"
+    ) > "$TMP/$group.log" 2>&1 &
+    pids+=("$!")
+done
+
+for i in "${!groups[@]}"; do
+    group=${groups[$i]}
+    wait "${pids[$i]}"; rc=$?
+    cat "$TMP/$group.log"
+    if [ "$rc" -eq 0 ] && read -r failures < "$TMP/$group.failures"; then
+        FAILED=$((FAILED + failures))
+    else
+        fail "$group did not finish"
+    fi
+done
 
 if [ "$(real_ledger_sha)" = "$REAL_LEDGER_BEFORE" ]; then
     pass "18 the real ~/.himmel ledger is untouched by this suite"

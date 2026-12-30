@@ -25,29 +25,11 @@ Two allowlist tags worth a note, both permissive:
 - **`PSF-2.0`** — `argparse` (a transitive dependency of `js-yaml` in
   `marketplace/plugins/obsidian-triage/tools`). The PSF License is permissive
   and GPL-compatible.
-- **`Unlicense`** — a public-domain dedication (see the vendored Obsidian plugin
-  below), imposing no conditions.
+- **`Unlicense`** — a public-domain dedication,
+  imposing no conditions.
 
 himmel's own packages are MIT, except `marketplace/plugins/telegram-himmel`, which
 is an Apache-2.0 fork (see Vendored forks).
-
-## Vendored Obsidian plugins
-
-The `templates/luna-second-brain/` template ships a working Obsidian vault that
-includes pre-built community plugins under `.obsidian/plugins/` (enabled by
-default), plus one opt-in plugin vendored under `optional/plugins/`
-(`github-sync`; not installed by default, see
-`.obsidian/PLUGINS-SETUP.md`). Each retains its upstream `LICENSE` file in its
-plugin directory; all are permissive.
-
-| Plugin | Author | License |
-|---|---|---|
-| `calendar` | Liam Cain | MIT (© 2021 Liam Cain) |
-| `dataview` | Michael Brenan | MIT (© 2021 Michael Brenan) |
-| `github-sync` (opt-in) | Kevin Chin | MIT (© 2024 Kevin Chin) |
-| `obsidian-banners` | Danny Hernandez | MIT (© 2021 Danny Hernandez) |
-| `obsidian-local-rest-api` | Adam Coddington | MIT (© 2023 Adam Coddington) |
-| `qmd-as-md-obsidian` | Daniel Borek | Unlicense (public domain) |
 
 ## Vendored forks
 
@@ -60,6 +42,15 @@ under their upstream **Apache-2.0** license:
   himmel: no confidence floor and a verify-before-critical
   rule. See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
   `scripts/cr/NOTICE-floor-reviewer`.
+
+## Vendored clip scanner
+
+`marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/` holds three
+files copied verbatim from [hermes-agent](https://github.com/NousResearch/hermes-agent)
+(**MIT**, (c) 2025 Nous Research) at commit
+`b15b1618534a3ae6ae334320a86e7e1141fc865e`: `tools/skills_guard.py`,
+`tools/skills_guard_credentials.py` and `approval/threat_patterns.py`. Its
+`LICENSE` file is copied beside them.
 
 ## Vendored fonts
 
@@ -78,7 +69,7 @@ verbatim from two MIT-licensed upstreams, each under its own carried-forward
 license file:
 
 - 12 of 15 `skills/` directories from [`obra/superpowers`](https://github.com/obra/superpowers)
-  @ 7.0.2 — `LICENSE.superpowers` (MIT, © 2025 Jesse Vincent).
+  @ 7.1.0 — `LICENSE.superpowers` (MIT, © 2025 Jesse Vincent).
 - `skills/grilling` from [`mattpocock/skills`](https://github.com/mattpocock/skills)
   @ 1.3.2 — `LICENSE.mattpocock-skills` (MIT, © 2026 Matt Pocock).
 

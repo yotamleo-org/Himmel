@@ -1,5 +1,5 @@
 ---
-description: Show where handover state is read and written.
+description: Show where handover state is read and written. Use when handover state looks missing or misrouted.
 argument-hint: [status|doctor]
 ---
 

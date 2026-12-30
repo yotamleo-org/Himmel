@@ -150,6 +150,14 @@ fresh; rm -f "$MEM"/*.md
 out="$(snap take "$SNAPS/E" 2>&1)"; rc=$?
 assert_rc "S14 empty store take" 0 "$rc"
 
+fresh; pass
+cat "$SNAPS/B/a.md" > "$SB/outside.md"
+rm -f "$MEM/a.md"; ln -s "$SB/outside.md" "$MEM/a.md"
+out="$(snap restore "$SNAPS/A" --expect "$SNAPS/B" 2>&1)"; rc=$?
+assert_rc "S15 link in place of a note exits 1" 1 "$rc"
+ok "S15 conflict names the file" has "$out" "conflict: a.md"
+ok "S15 the file outside the store is unchanged" cmp -s "$SB/outside.md" "$SNAPS/B/a.md"
+
 gitfresh() {
     fresh; git -C "$MEM" init -q . && git -C "$MEM" config user.email t@example.invalid && git -C "$MEM" config user.name t
     mkdir -p "$MEM/.git/info" && printf '.capture-log.jsonl\n' > "$MEM/.git/info/exclude"

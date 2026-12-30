@@ -196,37 +196,8 @@ check '7d. still one row' 1 "$(jq '.workers | length' "$m8")"
 
 m9="$tmp/m9.json"
 bash "$SCRIPT" add "$m9" --lane native --arm 400k "$l1" >/dev/null 2>&1; rc=$?
-check '7e. add --arm 400k (rc 0)' 0 "$rc"
-check '7e. the arm is stored' 400k "$(jq -r '.workers[0].arm' "$m9")"
-bash "$SCRIPT" add "$m9" --lane native "$l2" >/dev/null 2>&1
-check '7e. a worker added with no --arm carries no arm key' false "$(jq '.workers[1] | has("arm")' "$m9")"
-bash "$SCRIPT" add "$m9" --lane native --arm 300k "$l3" >/dev/null 2>&1; rc=$?
-check '7e. a bad --arm value is a usage error (rc 2)' 2 "$rc"
-bash "$SCRIPT" add "$m9" --lane native --arm 200k "$l1" >/dev/null 2>&1; rc=$?
-check '7e. re-adding with a different arm is refused (rc 1)' 1 "$rc"
-check '7e. the refused re-add leaves the arm alone' 400k "$(jq -r '.workers[0].arm' "$m9")"
-bash "$SCRIPT" add "$m9" --lane native --arm 400k "$l1" >/dev/null 2>&1; rc=$?
-check '7e. re-adding with the same arm stays a no-op (rc 0)' 0 "$rc"
-
-m7f="$tmp/m7f.json"
-bash "$SCRIPT" add "$m7f" --lane native --pending "$l1" >/dev/null 2>&1
-bash "$SCRIPT" add "$m7f" --lane native --arm 200k "$l1" >/dev/null 2>&1; rc=$?
-check '7f. --arm on a listed row with no arm is accepted (rc 0)' 0 "$rc"
-check '7f. the arm is stored on that row' 200k "$(jq -r '.workers[0].arm' "$m7f")"
-check '7f. the row keeps its lane, label and pending registration, and stays one row' "native N70 pending 1" "$(jq -r '"\(.workers[0].lane) \(.workers[0].label) \(.workers[0].registration) \(.workers | length)"' "$m7f")"
-bash "$SCRIPT" add "$m7f" --lane native --arm 400k "$l1" >/dev/null 2>&1; rc=$?
-check '7f. a different arm on that row is then refused (rc 1)' 1 "$rc"
-check '7f. the refused re-add leaves the stored arm alone' 200k "$(jq -r '.workers[0].arm' "$m7f")"
-m7g="$tmp/m7g.json"
-bash "$SCRIPT" add "$m7g" --lane native "$l1" >/dev/null 2>&1
-bash "$SCRIPT" add "$m7g" --lane claudex --arm 200k "$l1" >/dev/null 2>&1; rc=$?
-check '7f. a different lane with an arm on a row with no arm is refused (rc 1)' 1 "$rc"
-check '7f. the refused re-add stores no arm' false "$(jq '.workers[0] | has("arm")' "$m7g")"
-bash "$SCRIPT" add "$m7g" --lane native --lockless --arm 200k "$l1" >/dev/null 2>&1; rc=$?
-check '7f. --lockless with an arm on a locked row with no arm is refused (rc 1)' 1 "$rc"
-check '7f. that refused re-add stores no arm either' false "$(jq '.workers[0] | has("arm")' "$m7g")"
-bash "$SCRIPT" add "$m7g" --lane native "$l1" >/dev/null 2>&1; rc=$?
-check '7f. a re-add with no --arm leaves a row with no arm alone (rc 0)' "0 false" "$rc $(jq '.workers[0] | has("arm")' "$m7g")"
+check '7e. the removed --arm option is a usage error (rc 2)' 2 "$rc"
+check '7e. it writes no manifest' no "$([ -e "$m9" ] && echo yes || echo no)"
 
 m10="$tmp/m10.json"
 h1=1111111111111111111111111111111111111111
@@ -418,6 +389,34 @@ bash "$SCRIPT" t3 set "$tmp/m11/none.fleet.json" "$t1" --thread x1 >/dev/null 2>
 check '11. t3 set on a missing manifest is refused (rc 1)' 1 "$rc"
 bash "$SCRIPT" add "$m11" --lane t3 --lockless "$t2" >/dev/null 2>&1
 check '11. a repeated add keeps the t3_* fields' 'thr:abc_1-2 ask sent' "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$m11")"
+t3add="$tmp/m11/add.fleet.json"
+bash "$SCRIPT" add "$t3add" "$t2" --lane t3 --lockless --pending --thread 'thr:abc%20_1-2' --kind ask --notice pending:0 >/dev/null 2>&1; rc=$?
+check '11. add with T3 fields succeeds' 0 "$rc"
+check '11. add stores the T3 fields' 'thr:abc%20_1-2 ask pending:0' "$(jq -r '.workers[0] | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$t3add" 2>/dev/null)"
+bash "$SCRIPT" add "$t3add" "$t1" --lane t3 --lockless --pending --thread pending --kind task --notice sent >/dev/null 2>&1; rc=$?
+check '11. add accepts a pending task thread' '0 pending task sent' "$rc $(jq -r '.workers[1] | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$t3add" 2>/dev/null)"
+before="$(cat "$t3add" 2>/dev/null)"
+reject_t3add() {
+    local expected="$1"
+    shift
+    bash "$SCRIPT" add "$t3add" --lane t3 --lockless --pending "$@" >/dev/null 2>&1
+    check "11. add refuses [$*]" "$expected" "$?"
+    check '11. refused add leaves the manifest unchanged' "$before" "$(cat "$t3add" 2>/dev/null)"
+}
+reject_t3add 2 "$t3d" --thread 'bad/id'
+reject_t3add 2 "$t3d" --thread ''
+reject_t3add 2 "$t3d" --kind other
+reject_t3add 2 "$t3d" --notice pending:4
+reject_t3add 2 "$t3d" --notice
+reject_t3add 2 "$t3d" --kind ask --kind task
+reject_t3add 2 "$t3d" "$t1" --kind ask
+reject_t3add 1 "$t3d" --thread 'thr:abc%20_1-2' --kind ask
+bash "$SCRIPT" t3 unbind "$t3add" z1 >/dev/null 2>&1; rc=$?
+check '11. unbind succeeds before trying to add the released thread' 0 "$rc"
+check '11. unbind records the released thread' z1 "$(jq -r '.t3_tombstones[0].thread' "$t3add")"
+before="$(cat "$t3add" 2>/dev/null)"
+reject_t3add 1 "$t3d" --thread z1 --kind ask
+
 mkdir -p "$tmp/shim"
 printf '#!/bin/sh\necho x >> "%s/mv.log"\nexec /bin/mv "$@"\n' "$tmp" > "$tmp/shim/mv"; chmod +x "$tmp/shim/mv"
 : > "$tmp/mv.log"

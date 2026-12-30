@@ -33,6 +33,7 @@ SCRIPT="$HERE/cut-tag.sh"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/cut-tag-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+export HIMMEL_QUOTA_DIR="$tmp/quota"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
@@ -269,6 +270,13 @@ rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_CI_RUNS_JSON='{"workflow
 check "ci-cancelled: rc 4" "$rc" "4"
 contains "ci-cancelled: names the conclusion" "$out" "cancelled"
 not_contains "ci-cancelled: never writes the tag" "$(cat "$CALLS")" "git/refs -f"
+
+for state in success failure; do
+    reset_calls
+    rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_CI_RUNS_JSON='{"workflow_runs":[{"name":"Full","path":".github/workflows/main-full.yml","status":"completed","conclusion":"'$state'","created_at":"2026-12-31T00:00:00Z","run_number":2},{"name":"CI","status":"completed","conclusion":"success","created_at":"2026-12-30T00:00:00Z","run_number":900}]}' run "$CLEAN_VERSION" "$SHA" --dry-run 2>&1) || rc=$?
+    want=0; [ "$state" = success ] || want=4
+    check "full run of main, newest, $state: rc $want" "$rc" "$want"
+done
 
 reset_calls
 rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_CI_RUNS_FAIL=1 run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?

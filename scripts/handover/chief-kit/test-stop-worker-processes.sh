@@ -27,6 +27,7 @@ mkdir -p "$SP" "$OTHER" "$PREFIX"
 for d in "$SP" "$OTHER" "$PREFIX"; do
     cat >"$d/hold.sh" <<'HOLD'
 #!/usr/bin/env bash
+echo ready > "${0%/*}/$$.ready"
 while :; do sleep 1; done
 HOLD
 done
@@ -52,6 +53,17 @@ start() {
     PIDS+=("$STARTED")
 }
 
+await_ready() {
+    local i
+    for ((i=0; i<=50; i++)); do
+        while [ "$#" -gt 0 ] && [ -s "$1" ]; do shift; done
+        [ "$#" -gt 0 ] || return 0
+        [ "$i" -eq 50 ] || sleep 0.02
+    done
+    echo "FAIL fixture did not start: $1" >&2
+    exit 1
+}
+
 run_stop() {
     out=$(env -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG bash "$STOP" "$@" 2>&1)
     rc=$?
@@ -61,10 +73,10 @@ start "$SP"; A1=$STARTED
 start "$SP"; A2=$STARTED
 start "$OTHER"; B1=$STARTED
 start "$PREFIX"; C1=$STARTED
-( cd "$SP" && exec sleep 300 ) &
+( cd "$SP" && echo ready > cwd.ready && exec sleep 300 ) &
 CWD1=$!
 PIDS+=("$CWD1")
-sleep 1
+await_ready "$SP/$A1.ready" "$SP/$A2.ready" "$OTHER/$B1.ready" "$PREFIX/$C1.ready" "$SP/cwd.ready"
 
 echo "== dry run lists and stops nothing =="
 run_stop "$SP"
@@ -88,12 +100,13 @@ echo "== a process that ignores TERM is killed =="
 cat >"$SP/stubborn.sh" <<'STUBBORN'
 #!/usr/bin/env bash
 trap '' TERM
+echo ready > "${0%/*}/$$.ready"
 while :; do sleep 1; done
 STUBBORN
 bash "$SP/stubborn.sh" >/dev/null 2>&1 &
 S1=$!
 PIDS+=("$S1")
-sleep 1
+await_ready "$SP/$S1.ready"
 run_stop "$SP" --live
 case $out in *" killed=0 "*) bad "KILL follows an ignored TERM: $out" ;; *"remaining=0"*) ok "KILL follows an ignored TERM" ;; *) bad "KILL follows an ignored TERM: $out" ;; esac
 down "$S1" "the stubborn process is gone"
@@ -103,14 +116,13 @@ DESC="$TMP/claude-$UID_N/proj-a/sess-c/scratchpad"
 mkdir -p "$DESC"
 cat >"$DESC/spawn.sh" <<'SPAWN'
 #!/usr/bin/env bash
-(cd / && exec sleep 300) &
-echo $! > "$(dirname "$0")/child.pid"
+(cd / && exec sh -c 'echo $$ >&3; exec sleep 300') 3>"${0%/*}/child.pid" &
 wait
 SPAWN
 bash "$DESC/spawn.sh" >/dev/null 2>&1 &
 D1=$!
 PIDS+=("$D1")
-sleep 1
+await_ready "$DESC/child.pid"
 DCHILD=$(cat "$DESC/child.pid")
 PIDS+=("$DCHILD")
 run_stop "$DESC"
@@ -153,6 +165,9 @@ up "$C1" "the refusals stopped nothing (prefix sibling)"
 out=$(HIMMEL_CONSOLE_LEG=1 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
 rc_is 3 "a fleet worker (HIMMEL_CONSOLE_LEG=1, no HIMMEL_WORKER) is refused, exit 3"
 up "$B1" "the fleet worker call stopped nothing"
+out=$(HIMMEL_CONSOLE_LEG=t3 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
+rc_is 3 "a T3 worker (HIMMEL_CONSOLE_LEG=t3) is refused, exit 3"
+
 out=$(HIMMEL_WORKER=1 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
 rc_is 3 "a dispatched worker is refused, exit 3"
 up "$B1" "the refused worker call stopped nothing"

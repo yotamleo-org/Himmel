@@ -4,6 +4,8 @@
 
    `<base>` is step 3.0's `<db_sha>` (carried forward like `<head>`; the script takes the merge-base itself). In the docs-audit lane there is no step 3.0, so the docs-audit base is the PR's base branch as `origin/<base-branch>`, where `<base-branch>` is step 0's `base=` value (never step 0's `branch=`, the head branch: `origin/<head branch>..<head>` is empty once the branch is pushed and the step would pass vacuously) — `origin/main` for himmel. Both halves are 40-hex / a fixed literal, so the range `<base>..<head>` stays unquoted (see the quoting rules above).
 
+   In every command of this step that runs `impacted-suites.sh`, `<himmel_dir>` is the `HIMMEL_REPO` path, not step 0's value. Two exceptions, where it is step 0's value: the PR changes `scripts/cr/impacted-suites.sh` or `scripts/lib/review-default-base.sh`, or those two files in the `HIMMEL_REPO` checkout differ from the ones at `origin/<base>` as last fetched (updating the checkout saves a second run). `pr-check-collect.sh` and `pr-check-finish.sh` choose by the same rule (`scripts/cr/suite-list-dir.sh`), so when neither exception applies, one fast-local run counts for them and for `pr-check-prepublish.sh check`.
+
    ```bash
    bash "<himmel_dir>/scripts/cr/impacted-suites.sh" <base>..<head>
    ```
@@ -32,15 +34,15 @@
    Record exactly one verdict line each:
 
    - `SUITE <path> = PASS` — it ran and passed; for `LOCAL-FAST`, the standing record must say `pass`. A suite that FAILED is a finding, not a verdict: fix it (or the code) and re-run; do not record it as anything else.
-   - `SUITE <path> = CI` — CI runs it; a fast-local deferral also uses this verdict. `--check` accepts it for a suite the PR did not change or add, never under `HIMMEL_SUITES_LOCAL=1`: a `test-*.sh` that `scripts/handover/suite-coverage.sh` says runs in PR CI, or a JS/TS suite `--runner` maps that is not on the CI-skips list and, for a vitest suite, whose `node_suites` gate the diff's `pr-plan.sh` turns on; a refused one prints `CI NOT ACCEPTED <path> (<reason>)`, counts as no verdict, and must run locally. ready-check item 19 ("suite evidence") then needs that suite's exact `ran 0 <path>` line in a manifest of the CI run at the head: a shard manifest for a `test-*.sh`, a `js-suite-manifest-*` artifact for a JS/TS suite.
-   - `SUITE <path> = SKIP <reason>` — it was not run, and the reason names WHY it does not apply to this diff (a host that lacks the tool, a suite that cannot exercise the changed lines). For `LOCAL-FAST` only the ruled form below is accepted. A bare `SKIP` is not a verdict, and a SKIP is no suite evidence at ready-check item 19 unless the chief ruled it (below).
+   - `SUITE <path> = CI` — CI runs it; a fast-local deferral also uses this verdict. `--check` accepts it for a suite the PR did not change or add, never under `HIMMEL_SUITES_LOCAL=1`: a `test-*.sh` that `scripts/handover/suite-coverage.sh` says runs in PR CI, or a JS/TS suite `--runner` maps that is not on the CI-skips list and, for a vitest suite, whose `node_suites` gate the diff's `pr-plan.sh` turns on; a refused one prints `CI NOT ACCEPTED <path> (<reason>)`, counts as no verdict, and must run locally. GitHub's required checks at the head are then its proof.
+   - `SUITE <path> = SKIP <reason>` — it was not run, and the reason names WHY it does not apply to this diff (a host that lacks the tool, a suite that cannot exercise the changed lines). For `LOCAL-FAST` only the ruled form below is accepted. A bare `SKIP` is not a verdict, and a SKIP counts only when the chief ruled it (below).
    - `SUITE <path> = BLOCKED <denial>` — it could not be run, and the denial quotes the refusal (a hook/permission text, a lock wait that expired). Route the BLOCKED to your chief/operator; it is not clean either, only *accounted for*: `--check` exits 3 on it, so the row stays open until the chief/operator rules: re-run the suite, or, for a suite nobody can run (a tool missing on both the CI runner and the station, a `quarantine` suite, no VM route), re-record it in exactly this shape:
 
      ```text
      SUITE <path> = SKIP ruled <chief-session> <reason>
      ```
 
-     `<chief-session>` is the ruling chief's session name; it must contain `chief` and only `[A-Za-z0-9._-]` (the checker records anything else as a bare SKIP, which is no evidence). ready-check item 19 accepts a ruled SKIP and names each one in its PASS line, so the chief sees it again at GO (a hand GO only: `auto-go.sh` does not stop on a ruled SKIP); it never counts as CI or local evidence. Any other SKIP is still no evidence.
+     `<chief-session>` is the ruling chief's session name; it must contain `chief` and only `[A-Za-z0-9._-]` (the checker records anything else as a bare SKIP, which is no evidence). It never counts as CI or local evidence. Any other SKIP is still no evidence.
 
    Then submit them. Write `<path>` and the reason as printed, one line per suite, to a scratch file via the Write tool. **Keep the `<himmel_dir>` anchor spelling exactly as shown below, never a bare relative `bash scripts/cr/impacted-suites.sh`.** The sanctioned shape is `--from-file <path>`: a single literal token naming a scratch file, with no shell metacharacters, quotes, glob or whitespace, and `--check` is required alongside it (why no heredoc or `<` redirect: `scripts/cr/write-verdicts.sh:27-34`; `impacted-suites.sh` refuses `--from-file` without `--check`):
 

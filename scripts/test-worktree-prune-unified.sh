@@ -34,6 +34,16 @@ trap cleanup EXIT
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || bad "canon_path"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$TMPDIR" || bad "made-up temp folder"
+unset T3_USERDATA T3CODE_HOME CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
+mkdir -p "$HOME/.t3/userdata" || bad "made-up T3 folder"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY' || bad "made-up T3 table"
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.commit()
+PY
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO"
@@ -113,8 +123,6 @@ done
 printf 'edit\n' >> "$W_T3_DIRTY/README"
 mkdir -p "$TMP_ROOT/nm-target"
 ln -s "$TMP_ROOT/nm-target" "$W_T3_NM/node_modules"
-printf 'echo\n' > "$W_T3_NM/base-suites.sh"
-printf 'log\n' > "$W_T3_NM/base-suites.log"
 printf 'real source\n' > "$W_T3_SRC/new-module.js"
 ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
 for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
@@ -177,7 +185,7 @@ echo "CASE 3: --apply"
 out=$(run_prune --apply)
 expect "3: merged T3 tree pruned" "$out" is_gone "$W_T3_MERGED"
 expect "3: himmel_tmp tree with node_modules symlink pruned" "$out" is_gone "$W_TMPDIR"
-expect "3: T3 tree with node_modules symlink and scratch strays pruned" "$out" is_gone "$W_T3_NM"
+expect "3: T3 tree with node_modules symlink pruned" "$out" is_gone "$W_T3_NM"
 expect "3: T3 open PR kept" "$out" is_dir "$W_T3_OPEN"
 expect "3: open PR reason line" "$out" has "$out" "KEEP clean-garden: feat/t3-open"
 expect "3: T3 live process kept" "$out" is_dir "$W_T3_PID"

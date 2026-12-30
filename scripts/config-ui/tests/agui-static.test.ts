@@ -1,5 +1,5 @@
 import { test, expect, afterEach, beforeAll } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aguiStaleWarning, rebuildAguiIfStale, startServer } from "../server";
@@ -28,6 +28,29 @@ test("the rendered Fleet distinguishes unavailable, empty and populated T3 count
   expect(empty).toContain("0 live T3 threads.");
   expect(populated).toContain('aria-label="Live T3 threads by provider and role"');
   expect(populated).toContain('<th scope="row">codex</th><td>2</td><td>1</td><td>3</td>');
+});
+
+test("the Fleet header ages the rows from the server's time, and from the build time without one", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { FleetPage } from "./src/Fleet";
+    globalThis.location = { hash: "" };
+    const at = Date.now(), old = at - 40_000;
+    Date.now = () => at;
+    const render = (state) => renderToStaticMarkup(createElement(FleetPage, { token: "fixture", state }));
+    const fleet = (generatedAt) => ({ census: "ok", generatedAt, sessions: [] });
+    console.log(JSON.stringify([
+      render({ fleet: fleet(0), asOf: old, error: null }),
+      render({ fleet: fleet(0), asOf: old, error: "gone" }),
+      render({ fleet: fleet(old), error: null }),
+    ]));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  const [served, stopped, headerless] = JSON.parse(r.stdout.toString());
+  expect(served).toContain("updated 40s ago");
+  expect(stopped).toContain("Showing the snapshot from 40s ago.");
+  expect(headerless).toContain("updated 40s ago");
 });
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -114,6 +137,20 @@ test("agui_missing_names_first_use: the page a failed first-use build lands on s
   const html = await (await fetch(`${base}/agui/`)).text();
   expect(html).toContain("himmelctl ui");
   expect(html).toMatch(/first use|first time/i);
+});
+
+test("agui_missing_read_only_prefix: a missing dist under a read-only prefix names the read-only prefix, not the build step", async () => {
+  const ro = tmp("agui-ro-web-");
+  mkdirSync(join(ro, "src"), { recursive: true });
+  chmodSync(ro, 0o555);
+  cleanup.push(() => chmodSync(ro, 0o755));
+  const base = bootWeb(join(ro, "dist"), ro);
+  const r = await fetch(`${base}/agui/`);
+  expect(r.status).toBe(404);
+  const html = await r.text();
+  expect(html).toMatch(/read-only/i);
+  expect(html).not.toContain("bun run build");
+  expect(html).not.toContain("himmelctl ui");
 });
 
 test("the API stays token-gated", async () => {

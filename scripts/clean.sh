@@ -5,7 +5,7 @@
 # (`/clean`, `/worktree`, `/clean_garden`) maps 1:1 to scripts and the
 # orchestrator (`worktree.sh`) stays the single source of truth for prune logic.
 #
-# Forwards all args (--only <path|branch>, --dry-run, --verbose). --no-install has no effect
+# Forwards --only <path|branch>, --only-allow-unmerged, --dry-run and --verbose. --no-install has no effect
 # in prune-only mode (silently ignored — create phase is skipped before
 # install runs); --no-prune is rejected by the orchestrator as
 # mutually exclusive with --prune-only.

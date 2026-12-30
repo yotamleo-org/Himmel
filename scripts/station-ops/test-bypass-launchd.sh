@@ -66,7 +66,7 @@ setup() {
     : > "$D/bridge/inbound.jsonl"
 }
 start() {
-    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK BYPASSD_TEST_DIR="$D" \
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
         BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
         "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
@@ -91,20 +91,29 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 mk_repo() {
     mkdir -p "$1/scripts/station-ops" "$1/scripts/himmelctl/lib"
-    mkdir -p "$1/scripts/lanes"
+    mkdir -p "$1/scripts/lanes" "$1/scripts/models"
+    cp "$REPO_ROOT/scripts/models/supported-models.json" "$1/scripts/models/supported-models.json"
     cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$1/scripts/lanes/routing-table.json"
     if [ "${2:-}" = shared-helpers ]; then
-        ln -s "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
+        mkdir -p "$1/scripts/lib"
+        ln -s "$REPO_ROOT"/scripts/lib/* "$1/scripts/lib/"
+        rm "$1/scripts/lib/supported-models.cjs" "$1/scripts/lib/resolve-node.sh"
+        cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/resolve-node.sh" "$1/scripts/lib/"
         ln -s "$REPO_ROOT/scripts/handover" "$1/scripts/handover"
     else
         mkdir -p "$1/scripts/lib"
         cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
         cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+        cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/resolve-node.sh" "$1/scripts/lib/"
     fi
     cp "$REPO_ROOT/$DAEMON_REL" "$1/$DAEMON_REL"
     cp "$REPO_ROOT/$REG_REL" "$1/$REG_REL"
     [ -f "$REPO_ROOT/$TIER_REL" ] && cp "$REPO_ROOT/$TIER_REL" "$1/$TIER_REL"
-    g -C "$1" init -q && g -C "$1" add -A && g -C "$1" commit -q -m seed
+    g -C "$1" init -q && g -C "$1" add -A || return 1
+    if [ "${2:-}" = shared-helpers ]; then
+        g -C "$1" rm -r -q --cached scripts/lib && g -C "$1" add scripts/lib/supported-models.cjs scripts/lib/resolve-node.sh || return 1
+    fi
+    g -C "$1" commit -q -m seed
 }
 setup_repo() { setup "$1"; R="$D/repo"; mk_repo "$R"; DAEMON="$R/$DAEMON_REL"; }
 mk_repo "$tmp/fixture" shared-helpers || exit 1
@@ -758,6 +767,38 @@ assert_absent "RED 10717 DoD1: nothing is asked when a file cannot be read" "ASK
 assert_eq "RED 10717 DoD1: the request stays queued when a file cannot be read" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 stop
 
+echo "== 13205: --check takes every listed Claude haiku, sonnet and opus id, nothing else =="
+setup_repo models
+model_check() {
+    printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/m.req"
+    env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1 | head -n 1
+}
+for m in claude-sonnet-5-6 claude-opus-5-6 claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5; do
+    assert_eq "13205: $m is accepted" "accepted" "$(model_check "$m")"
+done
+for m in claude-sonnet-9-9 claude-fable-5-2 gpt-6.3-astra ""; do
+    assert_eq "13205: model '$m' is refused" "refused: malformed: model" "$(model_check "$m")"
+done
+jq '.models |= map(select(.id != "claude-sonnet-5-6"))' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+assert_eq "13205: an uncommitted list edit changes nothing, the list is read at HEAD" "accepted" "$(model_check claude-sonnet-5-6)"
+jq '.models |= [{family: "sonnet"}] + .' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+g -C "$R" commit -q -am noid
+assert_eq "13205: a list the shared reader calls malformed refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
+g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
+assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
+start
+wait_for "$D/daemon.out" "no model list"; assert_eq "RED 13205: a start with no model list says so" 0 $?
+stop
+
+echo "== 13205: an uncommitted node resolver is refused before it runs =="
+setup_repo dirty-node
+printf '\n: > "%s"\n' "$D/ran" >> "$R/scripts/lib/resolve-node.sh"
+printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-6 "chief=$CH" recommend=go > "$D/m.req"
+out=$(env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1); rc=$?
+assert_eq "13205: the dirty resolver stops the daemon" 2 "$rc"
+assert_contains "13205: the dirty resolver is named" "scripts/lib/resolve-node.sh has uncommitted changes" "$out"
+assert_eq "RED 13205: the dirty resolver never ran" no "$([ -e "$D/ran" ] && echo yes || echo no)"
+
 echo "== DoD 4: --check and blocks= =="
 setup_repo check
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$D/ok.req"
@@ -954,7 +995,8 @@ cat > "$tmp/srbin/systemd-notify" <<'STUB'
 STUB
 chmod +x "$tmp/srbin/"*
 SR_FILES=("$DAEMON_REL" "$TIER_REL" "$REG_REL" scripts/hooks/t3-maintainer-lib.sh scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets
-    scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh)
+    scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh
+    scripts/lib/supported-models.cjs scripts/lib/resolve-node.sh scripts/models/supported-models.json)
 sr_repo() {
     local f
     setup_repo "$1"; mkdir -p "$D/home" "$R/scripts/hooks"; touch "$D/sent" "$D/kinds"
@@ -1057,6 +1099,217 @@ assert_eq "10860: the stop file still ends a daemon that waits to restart, exit 
 g init -q "$D/unborn"; mkdir -p "$D/unborn/scripts/station-ops"; cp "$DAEMON" "$D/unborn/$DAEMON_REL"; g -C "$D/unborn" add -A
 out=$(bash "$D/unborn/$DAEMON_REL" --code-ids 2>&1); rc=$?
 assert_eq "RED 10860: --code-ids with no readable HEAD fails, it never reads the index" "2 bypass-launchd: cannot read HEAD of $D/unborn" "$rc $out"
+
+echo "== renewal: --renew auto|tap keeps the 7-day lease and extends it before it ends =="
+start_renew() {
+    local mode=$1; shift
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
+        BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
+        "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" ${mode:+--renew "$mode"} > "$D/daemon.out" 2>&1 &
+    DPID=$!
+}
+expiry_field() { sed -n "s/^$1=//p" "$Q/.expiry" 2>/dev/null | head -n 1; }
+renew_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → renew.*$/\1/p' "$D/sent" | "$@"; }
+until_epoch() { date -u -d "$UNTIL 00:00:00" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' "$UNTIL 00:00:00" +%s; }
+within_week() { [ "${1:-0}" -le $(($(date +%s) + WEEK)) ] && [ "${1:-0}" -ge $(($(date +%s) + WEEK - 120)) ] && echo yes || echo no; }
+WEEK=604800
+WIDE=400000
+
+setup rn-none
+start_renew ""
+wait_for "$Q/daemon.log" "start pid="
+wait_path "$Q/.expiry"
+assert_eq "RN1: a daemon with no --renew still writes its expiry file: renew=none" none "$(expiry_field renew)"
+assert_eq "RN1: the expiry file holds the --until deadline (00:00Z of the date)" "$(until_epoch)" "$(expiry_field expires)"
+assert_eq "RN1: the expiry file holds the daemon pid" "$DPID" "$(expiry_field pid)"
+assert_eq "RN1: the expiry file is private (0600)" 600 "$(stat -c %a "$Q/.expiry" 2>/dev/null || stat -f %Lp "$Q/.expiry")"
+sleep 1
+assert_absent "RN1: no renewal without --renew" "RENEWED" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+
+setup rn-bad
+for bad in "x" "AUTO" ""; do
+    out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$UNTIL" --renew "$bad" 2>&1); rc=$?
+    assert_eq "RN2: --renew '$bad' is refused (exit 2)" "2" "$rc"
+    assert_contains "RN2: --renew '$bad' says what it takes" "--renew wants auto or tap" "$out"
+done
+setup rn-win
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" BYPASSD_RENEW_WINDOW=abc bash "$SUT" --bucket "$B" --until "$UNTIL" --renew auto 2>&1); rc=$?
+assert_eq "RN2: a non-numeric window is refused (exit 2)" "2" "$rc"
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" BYPASSD_RENEW_WINDOW=700000 bash "$SUT" --bucket "$B" --until "$UNTIL" --renew auto 2>&1); rc=$?
+assert_eq "RN2: a window not shorter than the 7-day lease is refused (exit 2)" "2" "$rc"
+assert_contains "RN2: the refusal says why" "must be shorter than the lease" "$out"
+
+setup rn-auto-early
+start_renew auto
+wait_for "$Q/daemon.log" "start pid="
+sleep 1
+assert_eq "RN3: auto outside the window renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+stop
+
+setup rn-auto
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$Q/daemon.log" "RENEWED auto"
+exp=$(expiry_field expires)
+assert_eq "RN4: auto inside the window logs a RENEWED line" 1 "$(n_lines "RENEWED auto" "$Q/daemon.log")"
+assert_eq "RN4: the new deadline is later than the old one" yes "$([ "${exp:-0}" -gt "$(until_epoch)" ] && echo yes || echo no)"
+assert_eq "RN4: the new deadline is 7 days from now, never more (the cap is kept)" yes "$(within_week "$exp")"
+assert_eq "RN4: the expiry file names the renew form" auto "$(expiry_field renew)"
+sleep 1
+assert_eq "RN4: the next pass renews nothing more: the new lease is out of the window" 1 "$(n_lines "RENEWED auto" "$Q/daemon.log")"
+assert_contains "RN4: the operator is told" "renewed automatically" "$(cat "$D/sent" 2>/dev/null)"
+assert_contains "RN4: the notice is a bypass-result" "bypass-result|" "$(cat "$D/kinds" 2>/dev/null)"
+stop
+
+setup rn-cap
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_LEASE=99999999
+wait_for "$Q/daemon.log" "RENEWED auto"
+assert_eq "RN5: a lease seam above 7 days is capped at 7 days" yes "$(within_week "$(expiry_field expires)")"
+stop
+
+setup rn-stop
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$Q/daemon.log" "RENEWED auto"
+touch "$Q/stop"; wait "$DPID" 2>/dev/null; rc=$?; DPID=""
+assert_eq "RN6: the stop file still ends a renewing daemon (exit 0)" 0 "$rc"
+assert_contains "RN6: it logs the stop" "stop file" "$(cat "$Q/daemon.log" 2>/dev/null)"
+
+setup rn-tap
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+ask_text=$(cat "$D/ask" 2>/dev/null)
+RCODE=$(renew_code tail -n 1)
+assert_eq "RN7: tap asks with a six-character code" 6 "${#RCODE}"
+assert_contains "RN7: the ask offers a refusal" "no $RCODE → " "$ask_text"
+assert_contains "RN7: the ask says when the lease ends" "UTC" "$ask_text"
+assert_contains "RN7: the ask says what a missing answer costs" "cannot be restarted" "$ask_text"
+assert_contains "RN7: the ask is a bypass-ask" "bypass-ask|go $RCODE" "$(cat "$D/kinds")"
+sleep 1
+assert_eq "RN7: nothing is renewed before a go" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+reply 999 999 "go $RCODE"; reply "$OPERATOR" "$OPERATOR" "go $RCODE" true; reply "$OPERATOR" "$OPERATOR" "go WRONG2"
+reply 999 "$OPERATOR" "go $RCODE"; reply "$OPERATOR" 999 "go $RCODE"
+printf '{"from": %s, "chat_id": %s, "text": "go %s", "sender_chat": {"id": -1}}\n' "$OPERATOR" "$OPERATOR" "$RCODE" >> "$D/bridge/inbound.jsonl"
+sleep 1
+assert_eq "RN8: a stranger's, another chat's, a forwarded, a sender-chat and a wrong-code go renew nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+reply "$OPERATOR" "$OPERATOR" "  GO   $(printf '%s' "$RCODE" | tr '[:upper:]' '[:lower:]') "
+wait_for "$Q/daemon.log" "RENEWED tap"
+assert_eq "RN9: the operator's go renews for 7 days from now, never more" yes "$(within_week "$(expiry_field expires)")"
+assert_eq "RN9: the expiry file names the tap form" tap "$(expiry_field renew)"
+wait_for "$D/sent" "launches renewed until"
+assert_contains "RN9: the operator is told the new end" "renewed" "$(tail -n 1 "$D/sent")"
+assert_absent "RN9: the go code is in no daemon log line" "$RCODE" "$(cat "$Q/daemon.log")"
+assert_absent "RN9: the go code is not in the expiry file" "$RCODE" "$(cat "$Q/.expiry")"
+stop
+
+mkdir -p "$tmp/clock"
+printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v date)" > "$tmp/clock/date"
+cat >> "$tmp/clock/date" <<'STUB'
+if [ "${1:-}" = +%s ] && [ -f "$BYPASSD_TEST_DIR/clock" ]; then echo $(($("$real" +%s) + $(cat "$BYPASSD_TEST_DIR/clock"))); else exec "$real" "$@"; fi
+STUB
+chmod +x "$tmp/clock/date"
+PAST=345600
+ended() {
+    local _
+    for _ in $(seq 100); do kill -0 "$DPID" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$DPID" 2>/dev/null; then END_RC=running; kill "$DPID"; wait "$DPID" 2>/dev/null; else wait "$DPID"; END_RC=$?; fi
+    DPID=""
+}
+
+setup rn-end
+start_renew "" PATH="$tmp/clock:$PATH"
+wait_for "$Q/daemon.log" "start pid="
+echo "$PAST" > "$D/clock"
+ended
+assert_eq "RN13: without --renew the daemon ends at --until (exit 0)" 0 "$END_RC"
+assert_contains "RN13: and logs that it expired" "expired $UNTIL" "$(cat "$Q/daemon.log")"
+assert_eq "RN13: nothing was renewed" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+setup rn-late
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE PATH="$tmp/clock:$PATH"
+wait_for "$D/sent" "→ renew"
+RCODE=$(renew_code tail -n 1)
+echo "$PAST" > "$D/clock"
+reply "$OPERATOR" "$OPERATOR" "go $RCODE"
+ended
+assert_eq "RN14: a tap daemon ends at its end with the ask still open" 0 "$END_RC"
+assert_eq "RN14: the operator's go after the end renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+mkdir -p "$tmp/jqlate"
+printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)" > "$tmp/jqlate/jq"
+cat >> "$tmp/jqlate/jq" <<'STUB'
+out=$("$real" "$@"); rc=$?
+case "$out" in "go "*) echo 345600 > "$BYPASSD_TEST_DIR/clock" ;; esac
+[ -z "$out" ] || printf '%s\n' "$out"
+exit "$rc"
+STUB
+chmod +x "$tmp/jqlate/jq"
+
+setup rn-race
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE PATH="$tmp/jqlate:$tmp/clock:$PATH"
+wait_for "$D/sent" "→ renew"
+reply "$OPERATOR" "$OPERATOR" "go $(renew_code tail -n 1)"
+ended
+assert_eq "RN17: the end passing while the go is being read ends the daemon" 0 "$END_RC"
+assert_eq "RN17: and that go renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+setup rn-zero
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_LEASE=0604800
+wait_for "$Q/daemon.log" "RENEWED auto"
+assert_eq "RN18: a zero-padded lease is read as decimal" yes "$(within_week "$(expiry_field expires)")"
+stop
+
+setup rn-link
+printf 'keep\n' > "$D/victim"
+start_renew ""
+ln -s "$D/victim" "$Q/.expiry.$DPID"
+wait_path "$Q/.expiry"
+assert_eq "RN19: a planted link at the temporary expiry name is not written through" keep "$(cat "$D/victim")"
+stop
+
+setup rn-tap-stop
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+touch "$Q/stop"
+ended
+assert_eq "RN15: the stop file ends a tap daemon with an open ask (exit 0)" 0 "$END_RC"
+assert_contains "RN15: it logs the stop" "stop file" "$(cat "$Q/daemon.log")"
+
+setup rn-forever
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until forever --renew auto 2>&1); rc=$?
+assert_eq "RN16: --renew with --until forever is refused, so the self-restarting service never renews" "2 yes" "$rc $(grep -qF 'needs a dated --until' <<<"$out" && echo yes || echo no)"
+
+setup rn-tap-no
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_TTL=2
+wait_for "$D/sent" "→ renew"
+reply "$OPERATOR" "$OPERATOR" "no $(renew_code tail -n 1)"
+sleep 3
+assert_eq "RN10: a no renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+assert_eq "RN10: a no ends the asking, even after the ask's own time" 1 "$(grep -c '→ renew' "$D/sent")"
+assert_contains "RN10: a no is logged" "RENEW-DECLINED" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+
+setup rn-tap-reask
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_TTL=2
+wait_for "$D/sent" "→ renew"
+sleep 3
+assert_eq "RN11: an unanswered ask is asked again after its own time" yes "$([ "$(grep -c '→ renew' "$D/sent")" -ge 2 ] && echo yes || echo no)"
+reply "$OPERATOR" "$OPERATOR" "go $(renew_code head -n 1)"
+sleep 1
+assert_eq "RN11: the first code no longer renews" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+stop
+
+setup rn-tap-busy
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+RCODE=$(renew_code tail -n 1)
+printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-13A-roadmap-chief recommend=go > "$Q/busy.req"
+wait_for "$D/sent" " → launch · no "
+reply "$OPERATOR" "$OPERATOR" "go $RCODE"
+wait_for "$Q/daemon.log" "RENEWED tap"
+assert_eq "RN12: a renewal go is taken while a launch waits for its own go" 1 "$(n_lines "RENEWED tap" "$Q/daemon.log")"
+assert_eq "RN12: the renewal go launched nothing" 0 "$(n_lines LAUNCHED "$Q/daemon.log")"
+stop
 
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
@@ -1300,7 +1553,7 @@ BRIEF="$B/ACME-10561-Y10561a-unwire-write-hold-2026-11-22.md"
 printf -- '---\ndescription: "x"\n---\n# brief\n' > "$BRIEF"
 start
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-22AY-recovery-chief effort=xhigh \
-    flags=WORKER_SESSION_CONTEXT_HANDOFF_OK,HIMMEL_HOOK_INTEGRITY_BYPASS_OK,SUBAGENT_PARK_GUARD_DISABLE,HIMMEL_BILLED_OK,SKIP_SECURITY_REVIEW \
+    flags=HERMES_EXTERNAL_WRITES_OK,HIMMEL_HOOK_INTEGRITY_BYPASS_OK,SUBAGENT_PARK_GUARD_DISABLE,HIMMEL_BILLED_OK,SKIP_SECURITY_REVIEW \
     decision=12345 api_account=auto "recommend=no:$(printf 'x%.0s' $(seq 60))" > "$Q/w.req"
 wait_for "$Q/daemon.log" "ASK ACME-10561-Y10561a"
 wait_for "$D/sent" "brief sha"
@@ -1308,7 +1561,7 @@ ASK=$(last_ask)
 n=$(printf '%s' "$ASK" | LC_ALL=C wc -c | tr -d ' ')
 assert_eq "RED 10735: five long flags, a decision, the API lane and a 60-character NO stay at most 400 bytes (it was $n)" "yes" "$([ "$n" -le 400 ] && echo yes)"
 assert_eq "RED 10735: line 1 still leads with the code" "yes" "$(grep -qE '^go [A-Z2-9]{6} → launch' <<<"${ASK%%$'\n'*}" && echo yes)"
-assert_contains "10735: the flag line names all five flags" "WORKER_SESSION_CONTEXT_HANDOFF_OK, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, SUBAGENT_PARK_GUARD_DISABLE, HIMMEL_BILLED_OK, SKIP_SECURITY_REVIEW" "$ASK"
+assert_contains "10735: the flag line names all five flags" "HERMES_EXTERNAL_WRITES_OK, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, SUBAGENT_PARK_GUARD_DISABLE, HIMMEL_BILLED_OK, SKIP_SECURITY_REVIEW" "$ASK"
 assert_contains "10735: the tag line names the decision, the paid run and the API account" "DECISION 12345 · PAID RUN · API account auto" "$ASK"
 stop
 
@@ -1885,6 +2138,54 @@ assert_eq "11031 N4 control: an unmanaged start DOES run the planted git" yes "$
 SVC_BASH=(bash)
 assert_contains "RED 11031 N4: the daemon calls bun by the absolute path under the passwd home" "BUN=\"\$HOMEDIR/.bun/bin/bun\"" "$(cat "$REPO_ROOT/$DAEMON_REL")"
 
+echo "-- 13205: the manager cannot choose the node that reads the model list --"
+setup_repo seam-node
+mkdir -p "$D/nonode" "$D/fake" "$D/nvm/v1/bin" "$D/fnm/node-versions/v1/installation/bin"
+for d in /usr/local/bin /usr/bin /bin; do
+    for f in "$d"/*; do
+        n=${f##*/}
+        [ "$n" = node ] || [ -e "$D/nonode/$n" ] || ln -s "$f" "$D/nonode/$n"
+    done
+done
+cat > "$D/fake/node" <<'STUB'
+#!/bin/sh
+for a; do last=$a; done
+if [ "$last" = path ]; then echo scripts/models/supported-models.json; exit 0; fi
+cat >/dev/null
+printf '%s\n' --dangerous claude-evil claude-sonnet-9-9
+STUB
+chmod +x "$D/fake/node"
+cp "$D/fake/node" "$D/nvm/v1/bin/node"
+cp "$D/fake/node" "$D/fnm/node-versions/v1/installation/bin/node"
+fake_node="$D/fake/node"
+sed "s|then PATH=/usr/local/bin.*fi\$|then PATH=$D/nonode; else PATH=$D/nonode; fi|" "$DAEMON" > "$D/edited" && cp "$D/edited" "$DAEMON"
+sed -e "s|_rn_dirs=\"/opt/homebrew.*\"\$|_rn_dirs=$D/nonode|" -e "s|:-\${HOME:-}/.nvm/versions/node}|:-$D/none}|" "$R/scripts/lib/resolve-node.sh" > "$D/edited" && cp "$D/edited" "$R/scripts/lib/resolve-node.sh"
+g -C "$R" commit -q -am nonode
+seam_req() { printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/s.req"; }
+SVC_BASH=(bash -p)
+for seam in "RESOLVE_NODE_PROBE_DIRS=$D/fake" "RESOLVE_NODE_NVM_ROOT=$D/nvm" "FNM_DIR=$D/fnm"; do
+    seam_req claude-sonnet-9-9
+    out=$(env -u CLAUDECODE PATH="$D/nonode" "$seam" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    assert_eq "13205 control: an unmanaged start runs the node ${seam%%=*} names" accepted "$out"
+    for m in claude-sonnet-9-9 claude-evil; do
+        seam_req "$m"
+        out=$(env -u CLAUDECODE -u NOTIFY_SOCKET BYPASSD_SERVICE=1 INVOCATION_ID=unit-1 HOME="$REALHOME" "$seam" timeout 8 "${SVC_BASH[@]}" "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
+        assert_eq "RED 13205: managed, ${seam%%=*} cannot get $m accepted" "refused: malformed: model" "$out"
+    done
+done
+SVC_BASH=(bash)
+
+echo "-- 13205: an id node prints must have a model's shape --"
+setup_repo shape
+mkdir -p "$D/fake"
+cp "$fake_node" "$D/fake/node"
+for m in claude-sonnet-9-9 --dangerous claude-evil; do
+    printf '%s\n' "brief=$BRIEF" "model=$m" "chief=$CH" recommend=go > "$D/s.req"
+    out=$(env -u CLAUDECODE PATH="$D/fake:$PATH" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    want="refused: malformed: model"; [ "$m" != claude-sonnet-9-9 ] || want=accepted
+    assert_eq "RED 13205: node prints '$m'" "$want" "$out"
+done
+
 echo "-- an ask in flight survives a restart (M3) --"
 setup_repo pending
 clean_session
@@ -2037,7 +2338,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 deep:high" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 
@@ -2681,7 +2982,7 @@ assert_eq "B17: no start call" 0 "$(t3_calls start)"
 stop
 
 managed_unset=$(sed -n '/^    unset POSIXLY_CORRECT/,/^    set +o posix/p' "$REPO_ROOT/$DAEMON_REL")
-for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR; do
+for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR; do
     assert_contains "B18: the managed unset list carries $n" " $n" "$managed_unset"
     assert_contains "B18: the unit's UnsetEnvironment= carries $n" " $n" "$(grep '^UnsetEnvironment=' "$REPO_ROOT/scripts/station-ops/units/himmel-bypass-launchd.service")"
 done

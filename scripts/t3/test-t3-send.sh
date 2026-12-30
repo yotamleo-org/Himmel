@@ -17,14 +17,24 @@ expect_in() { if grep -q -- "$2" "$3"; then ok "$1"; else bad "$1 (missing: $2)"
 
 cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
+echo "$1 $2" >> "${STUB_CALLS:-/dev/null}"
 case "$1 $2" in
   "thread list") [ -z "${STUB_LIST_SLEEP:-}" ] || sleep "$STUB_LIST_SLEEP"; cat "$STUB_LIST" ;;
   "thread send") echo "$*" >> "$STUB_LOG"; cat > "$STUB_STDIN"
                  [ -z "${STUB_SEND_HOOK:-}" ] || bash -c "$STUB_SEND_HOOK"
                  [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
                  [ "${STUB_SEND_RC:-0}" = 0 ] || { echo "send boom ${STUB_SEND_LEAK:-}" >&2; exit "$STUB_SEND_RC"; } ;;
-  "thread show") if [ "$#" -ne 4 ] || [ "$4" != "--json" ] || [ "$3" != "${STUB_SHOW_ID:-id-a}" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
-                 cat "${STUB_SHOW:-/dev/null}" ;; # read-sink-ok: the stub reads a fixture path the test itself sets
+  "thread show") if [ "$#" -ne 6 ] || [ "$4 $5 $6" != "--messages 10 --json" ]; then echo "stub: unexpected thread show args: $*" >&2; exit 64; fi
+                 [ -z "${STUB_LIST_SLEEP:-}" ] || sleep "$STUB_LIST_SLEEP"
+                 if [ -n "${STUB_AFTER:-}" ] && [ -e "$STUB_AFTER" ]; then
+                     [ -z "${STUB_AFTER_SLEEP:-}" ] || sleep "$STUB_AFTER_SLEEP"
+                     echo "read-back boom" >&2; exit 1
+                 fi
+                 [ -z "${STUB_SHOW_ERR:-}" ] || { echo "$STUB_SHOW_ERR" >&2; exit 1; }
+                 row="$(jq -c --arg k "$3" '[.[] | select(.threadId == $k)] | first // empty' "$STUB_LIST")"
+                 [ -n "$row" ] || { echo "Thread $3 is no longer available." >&2; exit 1; }
+                 msgs="$(jq -c '.messages' "${STUB_SHOW:-/dev/null}" 2>/dev/null)"
+                 jq -cn --argjson t "$row" --argjson m "${msgs:-[]}" '{thread: $t, messages: $m}' ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -287,7 +297,7 @@ expect_rc "N2 an explicit T3_SEND_BIN still sends" 0 env T3_ACP_MCP_NODE="$T/fak
 if [ ! -s "$NODE_LOG" ]; then ok "N2 the node runtime was not used"; else bad "N2 node runtime ran despite T3_SEND_BIN"; fi
 rm -f "$T/ledger.jsonl"; : > "$NODE_LOG"
 env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$SEND" id-a "$T/msg" >"$T/out" 2>"$T/err"
-if grep -q "^$T/home/.t3/bin/t3 thread list" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
+if grep -q "^$T/home/.t3/bin/t3 thread show" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
 
 echo "-- the maintainer verdict (S3)"
 mkdir -p "$T/mhome/userdata"
@@ -329,6 +339,101 @@ expect_rc "T6 mutation control: with python3 resolved from PATH the same send go
 expect_eq "T6 mutation control: the fake binary ran" "$([ -e "$T/fake-ran" ] && echo ran || echo absent)" ran
 rm -f "$T/ledger.jsonl"
 expect_rc "T7 a chief-shaped environment gets no allow: still rc 5" 5 env HIMMEL_CONSOLE=1 bash "$SEND" T-maint "$T/wake"
+
+echo "-- fast send (13240)"
+sqlite3 "$T/proj.sqlite" 'CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);' \
+    "INSERT INTO projection_projects VALUES ('p-here','$T',NULL);" || exit 1
+printf '[{"threadId":"id-a","projectId":"p-here","title":"alpha-chief","status":"idle","settled":false}]\n' > "$T/list-here.json"
+export STUB_LIST="$T/list-here.json" T3_SEND_DB="$T/proj.sqlite" T3CODE_HOME="$T/t3home" STUB_CALLS="$T/calls"
+lists() { grep -c '^thread list' "$T/calls"; }
+rm -f "$T/ledger.jsonl"; : > "$T/calls"
+expect_rc "F1 a send to a thread id succeeds" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "F1 it made no thread list call" "$(lists)" 0
+expect_eq "F1 one read before the send, one after" "$(tr '\n' ',' < "$T/calls")" "thread show,thread send,thread show,"
+rm -f "$T/ledger.jsonl"; : > "$T/calls"
+expect_rc "F2 a send by title succeeds" 0 bash "$SEND" alpha-chief "$T/wake"
+expect_eq "F2 the title is looked up with one list" "$(lists)" 1
+
+printf '[{"threadId":"id-a","projectId":"p-here","title":"alpha-chief","status":"idle","settled":true,"latestRunId":"run-1"}]\n' > "$T/list-settled.json"
+export STUB_LIST="$T/list-settled.json"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "S1 --refuse-settled on a settled target exits 6" 6 bash "$SEND" --refuse-settled id-a "$T/wake"
+expect_in "S1 says it is settled" "is settled; nothing sent" "$T/err"
+expect_eq "S1 nothing was sent" "$(count_sends)" 0
+expect_rc "S2 without the flag a settled target is still sent to" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "S2 it sent" "$(count_sends)" 1
+expect_rc "S3 a repeat of a delivered send stays ALREADY_SENT on a settled target" 0 bash "$SEND" --refuse-settled id-a "$T/wake"
+expect_in "S3 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
+export STUB_LIST="$T/list-here.json"
+rm -f "$T/ledger.jsonl"
+expect_rc "S4 --refuse-settled on a live target sends" 0 bash "$SEND" --refuse-settled id-a "$T/wake"
+
+rm -f "$T/ledger.jsonl"; : > "$T/calls"; : > "$T/log"
+expect_rc "F3 a thread read that fails for another reason exits 1" 1 env STUB_SHOW_ERR="server down" bash "$SEND" id-a "$T/wake"
+expect_in "F3 the CLI error passes through" "server down" "$T/err"
+expect_eq "F3 nothing sent, no list" "$(count_sends) $(lists)" "0 0"
+
+rm -f "$T/ledger.jsonl" "$T/after"; : > "$T/log"
+expect_rc "F4 a failed read-back after delivery is still sent, exit 0" 0 env STUB_AFTER="$T/after" STUB_SEND_HOOK="touch $T/after" bash "$SEND" id-a "$T/wake"
+expect_in "F4 prints sent" "^sent id-a (alpha-chief)$" "$T/out"
+rm -f "$T/ledger.jsonl" "$T/after"; : > "$T/log"; start_s=$SECONDS
+expect_rc "F5 a stuck read-back after delivery is cut off, exit 0" 0 env STUB_AFTER="$T/after" STUB_AFTER_SLEEP=30 STUB_SEND_HOOK="touch $T/after" bash "$SEND" id-a "$T/wake"
+if [ $((SECONDS - start_s)) -lt 15 ]; then ok "F5 the read-back is capped at 5 s"; else bad "F5 waited $((SECONDS - start_s))s"; fi
+rm -f "$T/ledger.jsonl" "$T/after"; : > "$T/log"
+STUB_AFTER="$T/after" STUB_AFTER_SLEEP=3 STUB_SEND_HOOK="touch $T/after" bash "$SEND" id-a "$T/wake" >/dev/null 2>&1 &
+bg=$!
+i=0; while [ ! -e "$T/after" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 1
+expect_eq "F6 the ledger row is there while the read-back still runs" "$(grep -c '"thread":"id-a"' "$T/ledger.jsonl" 2>/dev/null)" 1
+wait "$bg"
+
+rm -f "$T/ledger.jsonl"; : > "$T/log"; start_s=$SECONDS
+expect_rc "F7 an inherited CAP does not lift the deadline" 1 env CAP=0 STUB_LIST_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+if [ $((SECONDS - start_s)) -lt 7 ]; then ok "F7 the stuck read was cut off"; else bad "F7 waited $((SECONDS - start_s))s"; fi
+
+# shellcheck disable=SC2016 # the stub expands these when it runs
+printf '#!/bin/sh\necho "$1 $2" >> "%s/calls"\ncase "$1 $2" in\n"thread list") echo "[]" ;;\n"thread show") echo %s ;;\nesac\n' "$T" \
+    "'{\"thread\":{\"threadId\":\"id-x\",\"projectId\":\"p-other\",\"status\":\"idle\"},\"messages\":[]}'" > "$T/t3-other"
+chmod +x "$T/t3-other"
+rm -f "$T/ledger.jsonl"; : > "$T/calls"
+expect_rc "X1 a thread id of another project is refused, rc 4" 4 env T3_SEND_BIN="$T/t3-other" bash "$SEND" id-x "$T/wake"
+expect_eq "X1 nothing was sent" "$(grep -c '^thread send' "$T/calls")" 0
+rm -f "$T/ledger.jsonl"; : > "$T/calls"; : > "$T/log"
+expect_rc "X2 with no readable project table the id is confirmed in the list and sent" 0 env T3_SEND_DB="$T/none.sqlite" bash "$SEND" id-a "$T/wake"
+expect_eq "X2 one list, one send" "$(lists) $(count_sends)" "1 1"
+
+echo "-- an MCP fallback goes through the escalation policy"
+export T3CODE_HOME="$T/t3home" T3_SEND_DB="$T/none.sqlite" STUB_LIST="$T/list-r1.json" HIMMEL_ESCALATION_LEDGER="$T/escalation.jsonl"
+esc_reset() { rm -f "$T/ledger.jsonl" "$T/escalation.jsonl"; : > "$T/log"; }
+esc_last() { tail -n 1 "$T/escalation.jsonl" | jq -r "$1"; }
+fb() { bash "$SEND" --mcp-fallback "$1" --caller "$2" --harness "$3" id-a "$T/$4"; }
+esc_reset
+expect_rc "E1 a chief's fallback with WRITE_STATE none sends" 0 fb none chief claude wake
+expect_eq "E1 it sent once" "$(count_sends)" 1
+expect_eq "E1 the ledger holds the Tier B row for the thread" "$(esc_last '[.threadId, .tier, .ruleId, .from, .to] | join(" ")')" "id-a B B-mcp-send-fallback mcp t3-send.sh"
+expect_rc "E2 a repeat of the same message is ALREADY_SENT" 0 fb none chief claude wake
+expect_eq "E2 it spends no second step" "$(grep -c . "$T/escalation.jsonl")" 1
+expect_rc "E2b a repeat with no caller and no harness is refused, not ALREADY_SENT, rc 7" 7 bash "$SEND" --mcp-fallback none id-a "$T/wake"
+expect_rc "E3 a second fallback on the thread asks, rc 8" 8 fb none chief claude msg
+expect_in "E3 stderr names the rule" "ask C-step-cap-spent" "$T/err"
+expect_eq "E3 nothing more was sent" "$(count_sends)" 1
+esc_reset
+expect_rc "E4 WRITE_STATE unknown asks, rc 8" 8 fb unknown chief claude wake
+expect_rc "E5 a worker is refused, rc 7" 7 fb none worker claude wake
+expect_in "E5 stderr names the rule" "fail_closed A-worker-self-escalation" "$T/err"
+expect_rc "E6 a harness without proven hooks is refused, rc 7" 7 fb none chief cursor wake
+expect_rc "E7 no caller and no harness is refused, rc 7" 7 bash "$SEND" --mcp-fallback none id-a "$T/wake"
+expect_rc "E8 a restricted corpus is refused, rc 7" 7 bash "$SEND" --mcp-fallback none --caller chief --harness claude --touches cross-project,gmail id-a "$T/wake"
+expect_eq "E8 the row names the corpus rule" "$(esc_last .ruleId)" A-restricted-corpus
+expect_rc "E9 --caller without --mcp-fallback is a usage error" 2 bash "$SEND" --caller chief id-a "$T/wake"
+expect_rc "E9 an unknown write state is a usage error" 2 fb maybe chief claude wake
+NL="$T/nolanes"; mkdir -p "$NL/scripts/t3"
+cp "$SEND" "$NL/scripts/t3/t3-send.sh"; ln -s "$REAL_ROOT/scripts/lib" "$NL/scripts/lib"; ln -s "$REAL_ROOT/scripts/hooks" "$NL/scripts/hooks"
+expect_rc "E10 a missing policy script is refused, rc 7" 7 bash "$NL/scripts/t3/t3-send.sh" --mcp-fallback none --caller chief --harness claude id-a "$T/wake"
+expect_eq "E4-E10 nothing was sent" "$(count_sends)" 0
+esc_reset
+expect_rc "E11 a plain send never asks the policy" 0 bash "$SEND" id-a "$T/wake"
+expect_eq "E11 no ledger row" "$([ -e "$T/escalation.jsonl" ] && echo row || echo none)" none
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

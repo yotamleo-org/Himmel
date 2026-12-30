@@ -175,6 +175,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('release engine', () => {
@@ -1325,6 +1326,8 @@ describe('release engine', () => {
   it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
     expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
       .toThrow(/chief-spawned worker/);
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: 't3' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+      .toThrow(/chief-spawned worker/);
     declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
     expect(() => request(ctx(rmEnv), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'rm' }))
       .toThrow(/the chief writes requests/);
@@ -1448,7 +1451,7 @@ describe('release engine', () => {
   });
 
   it('a long async lock holder keeps its lock fresh and never unlinks a successor', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     await withLockAsync(dir, async () => {
       await new Promise((r) => setTimeout(r, 300));
@@ -1460,7 +1463,7 @@ describe('release engine', () => {
   });
 
   it('a second breaker never unlinks the successor\'s fresh lock', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
@@ -1475,7 +1478,7 @@ describe('release engine', () => {
   });
 
   it('a breaker leaves the lock in place while another breaker holds the break mutex', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
@@ -1487,7 +1490,7 @@ describe('release engine', () => {
   });
 
   it('a break removes the stale lock and leaves no mutex or tombstone behind', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
@@ -1923,6 +1926,7 @@ describe('nothing leaves a version (S2)', () => {
     vi.stubEnv('HIMMEL_CONSOLE', '1');
     request(ctx(), { verb: 'REVERSION', key: 'K-4', from_v: 'v2', to_v: 'v1', why: `finish ${r.id}: K-4 holds both v2 and v1`,
       evidence: { chief_placement: { reason: `repair of ${r.id}, interrupted between its add and its remove`, ts: '2026-10-21T10:00:00.000Z' } }, from: 'console' });
+    checked.live.set('K-4', { key: 'K-4', status: 'To Do', statusCategory: 'To Do', type: 'Task', priority: 'Medium', fixVersions: ['v1', 'v2'], resolution: null, sector: 'Planning & tracking', labels: [] });
     await rmRun(ctx(), doorJudge);
     expect(checked.fv.get('K-4')).toEqual(['v1']);
     expect(checked.refusals).toEqual([]);

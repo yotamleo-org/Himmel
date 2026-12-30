@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
-import { registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
+import { chiefDeliveriesIdle, registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
 import { dispatchChiefInbox, dispatchClip, dispatchReplyChat, replyGroupOf, type ClipRun } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
@@ -46,6 +46,7 @@ async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) 
     },
   };
   await routeInbound(m, chatRoutes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, { authorize: gate.authorize, enabledOps: new Set(["arm-resume"]), fire: () => {} }, async () => "spawn-high", (from) => from === OP, undefined, undefined, undefined, gate));
+  await chiefDeliveriesIdle();
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
   return { replies, ran };
 }
@@ -65,14 +66,20 @@ test("a line with no console goes to default_chief, never to the newest chief", 
   await deliver(r, msg("what is blocking the release?"));
   expect(inbox(r, OTHER)).toContain("] what is blocking the release?");
   expect(inbox(r, NAME)).toBe("");
-  const none = bridge();
-  const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
-  expect(inbox(none, NAME) + inbox(none, OTHER)).toBe("");
-  expect(replies.join("\n")).toContain("telegram.default_chief is not set");
 });
 
-test("/go, /push, /halt and /chief in a reply chat do nothing", async () => {
-  for (const text of ["/go N1490", "/push N1490", "/halt", `/chief ${NAME} go`]) {
+test("with no default_chief the plain line goes to routeToConsole, which picks the chief", async () => {
+  const none = bridge();
+  rmSync(join(none, "consoles"), { recursive: true, force: true });
+  const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
+  expect(replies.join("\n")).toBe("⚠️ no live chief — nothing was sent.");
+  const live = bridge();
+  await deliver(live, msg("anyone?"), ROUTES(null));
+  expect(inbox(live, OTHER)).toContain("] anyone?\n");
+});
+
+test("/go, /push, /halt and /chiefs in a reply chat do nothing", async () => {
+  for (const text of ["/go N1490", "/push N1490", "/halt", "/chiefs"]) {
     const r = bridge();
     const { ran, replies } = await deliver(r, msg(text));
     expect(inbox(r, NAME) + inbox(r, OTHER), text).toBe("");
@@ -81,8 +88,8 @@ test("/go, /push, /halt and /chief in a reply chat do nothing", async () => {
   }
 });
 
-test("a non-operator, an anonymous admin, a sent-as-chat post, a forward or a caption in a reply chat is ignored", async () => {
-  for (const extra of [{ from: 999 }, { from: 1087968824 }, { sender_chat: NEEDS }, { forwarded: true }, { caption: true }]) {
+test("a non-operator, an anonymous admin or a sent-as-chat post in a reply chat is ignored", async () => {
+  for (const extra of [{ from: 999 }, { from: 1087968824 }, { sender_chat: NEEDS }]) {
     const r = bridge();
     await rememberSent(r, NEEDS, 500, { console: NAME, text: "held" });
     const { ran, replies } = await deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true, ...extra }));
@@ -109,6 +116,7 @@ async function viaChiefInbox(r: string, m: ReturnType<typeof msg>) {
   const replies: string[] = [];
   const gate: ConsoleRouteGate = { authorize: (from, chat) => from === OP && [OP, NEEDS, GO].includes(chat), reply: (chat, text, name, replyTo) => replyViaOutbox(r, chat, text, name, replyTo) };
   await dispatchChiefInbox({ root: r, access: () => ACCESS, routes: () => ROUTES(), gate, locked: () => false, log: () => {} }, m);
+  await chiefDeliveriesIdle();
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
   return { replies };
 }
@@ -276,15 +284,16 @@ function t3Stub(r: string, fail: boolean | "send" = false): string {
   db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT)");
   db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_chief', '{}', 'p1')", [T3_ID]);
   db.close();
-  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread show") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `echo '{"thread":{"threadId":"${T3_ID}","status":"idle","settled":false,"latestRunId":"run-1"},"messages":[]}'`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
   return dir;
 }
 async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {
   const dir = t3Stub(r, fail);
-  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT", "T3CODE_HOME", "T3M_DB", "HIMMEL_PROFILE_SETTINGS_DIR"] as const;
+  const keys = ["T3_SEND_BIN", "T3_SEND_PROJECT", "T3_SEND_LEDGER", "T3_SEND_LOCKDIR", "T3_SEND_DB", "T3_SEND_TIMEOUT", "T3CODE_HOME", "T3M_DB", "HIMMEL_PROFILE_SETTINGS_DIR", "TELEGRAM_ACCESS_PATH"] as const;
   const saved = keys.map((k) => process.env[k]);
   delete process.env.T3M_DB; delete process.env.HIMMEL_PROFILE_SETTINGS_DIR;
-  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "threads.sqlite"), T3_SEND_TIMEOUT: "20", T3CODE_HOME: join(dir, "home") });
+  Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "threads.sqlite"), T3_SEND_TIMEOUT: "20", T3CODE_HOME: join(dir, "home"), TELEGRAM_ACCESS_PATH: join(dir, "access.json") });
+  writeFileSync(join(dir, "access.json"), JSON.stringify(ACCESS));
   try { return await fn(); } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
 }
 const t3Sent = (r: string) => { const f = join(r, "t3stub", "sent"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
@@ -297,7 +306,7 @@ test("a reply to a T3 chief's line reaches its T3 thread through t3-send.sh, wit
   expect(t3Sent(r)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
   expect(t3Sent(r)).toContain("] take B");
   expect(readFileSync(join(r, "t3stub", "ids"), "utf8").trim()).toBe(T3_ID);
-  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+  expect(replies).toEqual([`→ T3 chief chief-neon`]);
   expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
   expect(ran).toEqual([]);
 });
@@ -315,7 +324,7 @@ test("/chief <t3 chief> <text> in the chief inbox chat delivers to the T3 thread
   await registerT3Chief(r, T3_NAME, T3_ID);
   const { replies } = await withT3(r, false, () => viaChiefInbox(r, msg(`/chief ${T3_NAME} status?`)));
   expect(t3Sent(r)).toContain("] status?");
-  expect(replies.join("\n")).toContain(`→ T3 chief ${T3_NAME}`);
+  expect(replies).toEqual([`→ T3 chief chief-neon`]);
 });
 
 test("the guards still hold on the T3 path: a non-operator, a stale line and a code are never sent to T3", async () => {
@@ -340,14 +349,14 @@ test("the guards still hold on the T3 path: a non-operator, a stale line and a c
   expect(masked.replies.join("\n")).toContain("held");
 });
 
-test("an unreachable T3 server gives the operator a clean notice and sends nothing", async () => {
+test("an unreachable T3 server keeps the line and says nothing yet", async () => {
   const r = bridge();
   await registerT3Chief(r, T3_NAME, T3_ID);
   await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
   const { replies } = await withT3(r, true, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
   expect(t3Sent(r)).toBe("");
-  expect(replies.join("\n")).toContain(`T3 chief "${T3_NAME}" did not take the message`);
-  expect(replies.join("\n")).not.toContain("→ T3 chief");
+  expect(replies).toEqual([]);
+  expect(readdirSync(join(r, "consoles", "held")).length).toBe(1);
 });
 
 test("a T3 send that fails with a long diagnostic still tells the operator the write state is unknown", async () => {
@@ -356,4 +365,89 @@ test("a T3 send that fails with a long diagnostic still tells the operator the w
   await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
   const { replies } = await withT3(r, "send", () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
   expect(replies.join("\n")).toContain("may have arrived");
+});
+
+async function bothChiefChats(extra: Record<string, unknown>, text: string) {
+  const a = bridge();
+  const reply = await deliver(a, msg(text, extra));
+  const b = bridge();
+  const chiefInbox = await viaChiefInbox(b, msg(text, extra));
+  return [
+    { path: "reply-chat", inbox: inbox(a, NAME) + inbox(a, OTHER), replies: reply.replies.join("\n") },
+    { path: "chief-inbox", inbox: inbox(b, NAME) + inbox(b, OTHER), replies: chiefInbox.replies.join("\n") },
+  ];
+}
+
+test("/chief <name> <text> is delivered from every chief chat", async () => {
+  for (const x of await bothChiefChats({}, `/chief ${NAME} take B`)) {
+    expect(x.inbox, x.path).toContain("] take B\n");
+    expect(x.replies, x.path).toContain(`→ chief ${NAME}`);
+  }
+});
+
+test("a voice transcript, a photo and a file reach the chief with their path, message id and reply-to", async () => {
+  const cases: [Record<string, unknown>, string, string][] = [
+    [{ voice_path: "/att/1.oga" }, "[voice transcript] ship it", "[voice message_id=900 path=/att/1.oga] [voice transcript] ship it"],
+    [{ image_path: "/att/2.jpg" }, "look at this", "[photo message_id=900 path=/att/2.jpg] look at this"],
+    [{ document_path: "/att/3.pdf", document_name: "a.pdf" }, "[document: a.pdf]", "[file message_id=900 path=/att/3.pdf] [document: a.pdf]"],
+    [{ document_name: "big.pdf" }, "[document: big.pdf]", "[file message_id=900 not downloaded] [document: big.pdf]"],
+  ];
+  for (const [media, text, line] of cases) {
+    for (const x of await bothChiefChats({ caption: true, reply_to_message_id: 44, ...media }, text)) {
+      expect(x.inbox, x.path).toContain("reply_to=44");
+      expect(x.inbox, x.path).toContain(`] ${line}\n`);
+    }
+  }
+});
+
+test("a forward of the operator's gets one plain line in a chief chat and reaches no chief", async () => {
+  for (const x of await bothChiefChats({ forwarded: true }, "take B")) {
+    expect(x.inbox, x.path).toBe("");
+    expect(x.replies, x.path).toBe("⚠️ a forwarded message is not passed to a chief; nothing was sent. Type it, or record it yourself.");
+  }
+});
+
+test("a code spoken or captioned is masked, and the file path is not", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/123456.jpg" }, "pin is 654321 ok")) {
+    expect(x.inbox, x.path).not.toContain("654321");
+    expect(x.inbox, x.path).toContain("path=/att/123456.jpg] pin is [number held] ok");
+  }
+});
+
+test("an approve line that is a caption is refused out loud and stores nothing", async () => {
+  const r = bridge();
+  const { replies } = await deliver(r, msg("approve 12 abcdef1", { caption: true, image_path: "/att/1.jpg" }));
+  expect(replies.join("\n")).toContain("must be a typed message");
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+});
+
+test("a photo captioned with a path is delivered, and one captioned with a command is still refused", async () => {
+  const media = { caption: true, image_path: "/att/2.jpg" };
+  for (const x of await bothChiefChats(media, "/srv/report.pdf looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv/report.pdf looks wrong\n");
+  }
+  const r = bridge();
+  const { replies } = await deliver(r, msg("/halt", media));
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+  expect(replies.join("\n")).toContain("does not run in a reply group");
+});
+
+test("a photo whose caption quotes a transcript tag is still a photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "why [voice transcript] here?")) {
+    expect(x.inbox, x.path).toContain("[photo message_id=900 path=/att/2.jpg]");
+  }
+});
+
+test("a caption that only looks like a command is delivered with its photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "/srv looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv looks wrong\n");
+  }
+});
+
+test("a transcript tag in a caption never makes an attachment voice; a voice record stays voice", async () => {
+  for (const [media, kind] of [[{}, "photo"], [{ voice: true }, "voice"]] as const) {
+    for (const x of await bothChiefChats({ caption: true, ...media }, "why [voice transcript] here?")) {
+      expect(x.inbox, x.path).toContain(`[${kind} message_id=900 not downloaded]`);
+    }
+  }
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: an agent session is refused operator-only config writes; the operator at a terminal is not.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 GATE="$REPO/scripts/himmelctl/lib/operator-gate.js"
@@ -33,12 +34,20 @@ entry() {
 
 eq "the clean fixture is admitted" ok "$(under "$CLEAN")"
 for m in CLAUDECODE CLAUDE_CODE_ENTRYPOINT HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION \
-    CODEX_THREAD_ID CODEX_SANDBOX_NETWORK_DISABLED ANTIGRAVITY_AGENT AGY_SESSION HERMES_HOME; do
+    CODEX_THREAD_ID CODEX_SANDBOX_NETWORK_DISABLED ANTIGRAVITY_AGENT AGY_SESSION HERMES_UNKNOWN_NAME; do
     fixture; printf '{"%s":"1"}\n' "$m" > "$FX/environ.json"
     has "marker $m refuses" "env marker $m" "$(under "$FX")"
 done
 fixture; printf '{"CLAUDECODE":"","HERMES_HOME":""}\n' > "$FX/environ.json"
 eq "an empty marker does not refuse" ok "$(under "$FX")"
+
+fixture; printf '{"HERMES_HOME":"/x/.hermes","HERMES_DIR":"/x/hermes-agent"}\n' > "$FX/environ.json"
+eq "a terminal with only an installed Hermes's variables is admitted" ok "$(under "$FX")"
+for m in HERMES_AGENT HERMES_TURN_LINEAGE HERMES_SESSION_ID HERMES_RPC_TOKEN HERMES_DELEGATED_CHILD_CONTEXT; do
+    fixture; printf '{"HERMES_HOME":"/x/.hermes","%s":"1"}\n' "$m" > "$FX/environ.json"
+    entry 300 bash 200 bash; entry 200 bash 1 bash
+    has "a shell a Hermes session started, carrying $m, is refused" "env marker $m" "$(under "$FX")"
+done
 
 for h in claude codex agy antigravity gemini hermes t3code; do
     fixture; entry 300 "$h" 200 "$h"
@@ -73,7 +82,7 @@ chain 65; has "a chain over 64 hops refuses" "cannot walk" "$(under "$FX")"
 
 has "requireTty refuses a pipe" "not a terminal" "$(under "$CLEAN" '{"requireTty":true}' </dev/null)"
 if command -v python3 >/dev/null 2>&1; then
-    out=$(HIMMELCTL_OPERATOR_PROC="$CLEAN" python3 -I -c 'import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)' \
+    out=$(HIMMELCTL_OPERATOR_PROC="$CLEAN" python3 -I "$HERE/pty-run.py" 120 \
         node -e "$JS" "$GATE" '{"requireTty":true}' </dev/null 2>/dev/null | tr -d '\r')
     eq "the clean fixture in a pty is admitted with requireTty" ok "$out"
 else
@@ -92,7 +101,7 @@ has "a real CLAUDECODE is refused with the seam unset" "env marker CLAUDECODE" \
     "$(env -i PATH="$PATH" CLAUDECODE=1 node -e 'const r = require(process.argv[1]).check({ env: process.env }); console.log(r.reasons.join("; "))' "$GATE")"
 
 if [ -r /proc/self/stat ]; then
-    cp "$(command -v bash)" "$tmp/claude"; cp "$(command -v bash)" "$tmp/plainsh"
+    stand_in_program "$(command -v bash)" "$tmp/claude"; stand_in_program "$(command -v bash)" "$tmp/plainsh"
     # shellcheck disable=SC2016 # $$, $1 and $2 expand in the copied shell
     live='echo "copy=$$"; node -e "$1" "$2" "{\"env\":{}}"; :'
     out=$("$tmp/claude" -c "$live" _ "$JS" "$GATE")
@@ -154,7 +163,7 @@ cli() {
 marked() { out=$(cli "$MARKED" node "$BIN" config "$@"); rc=$?; }
 last() { printf '%s\n' "$out" | tail -n 1; }
 at_pty() {
-    out=$(cli "$CLEAN" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    out=$(cli "$CLEAN" python3 -I "$HERE/pty-run.py" 120 \
         node "$BIN" config "$@"); rc=$?
     out=${out//$'\r'/}
 }
@@ -168,6 +177,10 @@ reset_cfg
 marked set policy.guards.read-clamp off
 eq "(a) a marked process cannot set a guard" 3 "$rc"
 has "(a) the refusal names the marker" "env marker CODEX_THREAD_ID" "$out"
+eq "(a) and writes nothing" "$before" "$(bytes)"
+
+marked set policy.PREPUBLISH_TESTS_HERE on
+eq "(a) a marked process cannot say whether tests may start here" 3 "$rc"
 eq "(a) and writes nothing" "$before" "$(bytes)"
 
 at_pty set policy.guards.read-clamp off
@@ -261,7 +274,7 @@ fs.renameSync = (a, b) => {
   if (b === process.env.NOPOST_CFG) fs.chmodSync(path.join(process.env.HIMMEL_CONFIG_AUDIT_DIR, 'audit.jsonl'), 0o444);
 };
 JS
-    out=$(cli "$CLEAN" env NOPOST_CFG="$CFG" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    out=$(cli "$CLEAN" env NOPOST_CFG="$CFG" python3 -I "$HERE/pty-run.py" 120 \
         node -r "$tmp/nopost.js" "$BIN" config set policy.limits.fleetCap 2); rc=$?
     eq "(k) a failed audit row exits 4" 4 "$rc"
     has "(k) naming the backup" "committed but unaudited, backup " "$out"

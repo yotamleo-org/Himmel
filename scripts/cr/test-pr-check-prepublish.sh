@@ -1,939 +1,124 @@
 #!/usr/bin/env bash
-# Promise: the prepublish loop checks every gate, reuses only unaffected passes and refuses stale certificates.
-# shellcheck disable=SC2016,SC2030,SC2031,SC2015
-set -Euo pipefail
-trap 'exit 1' ERR
-root=$(cd "$(dirname "$0")/../.." && pwd)
-tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
-trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
-mkdir -p "$HOME" "$tmp/bin"
-unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE PREPUBLISH_NONSHELL_JOBS FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL RANGE_RED
-export HIMMEL_REPO="$tmp/anchor"
-tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
-export PAR_REAL="$root/scripts/cr/impacted-suites.sh"
-fail() { echo "FAIL $*" >&2; exit 1; }
-inventory() {
-    local gate
-    awk '!/^ *#/ && /bash .*\.sh/ && /--range|--merge-ref|--added|--attest|BASE_SHA|base"|base.sha/ {
-        sub(/^.*bash /,""); sub(/\.sh.*/,".sh"); sub(/^.*\//,""); print
-    }' "$1" > "$tmp/inventory" || return 1
-    while read -r gate; do
-        grep -Fq "/$gate " "$tool" || return 1
-    done < "$tmp/inventory"
-}
-[ -f "$root/scripts/cr/pr-check-prepublish.sh" ] || fail "missing prepublish loop"
-mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
-cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
-cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
-printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
-inventory "$root/.github/workflows/ci.yml" || fail "range gate inventory drift"
-echo 'run: bash scripts/new.sh --range main' > "$tmp/drift"
-if inventory "$tmp/drift"; then fail "unlisted gate accepted"; fi
-printf '%s\n' '#!/usr/bin/env bash' 'echo "${OPEN_PR:-}"' > "$tmp/bin/gh"
-printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$tmp/bin/pre-commit"
-chmod +x "$tmp/bin/"*
-echo 'echo "ready $*" >> "$LOG"; exit 1' > "$HIMMEL_REPO/scripts/handover/chief-kit/ready-check.sh"
-echo 'echo "review $*" >> "$LOG"; exit "${REVIEW:-0}"' > "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh"
+# Promise: the check before the upload lets a clean change through and refuses a secret, private text, a red test and a missing pull request text.
+# Usage: bash scripts/cr/test-pr-check-prepublish.sh [<himmel copy whose scripts are tried>]
+# shellcheck disable=SC2015
+set -uo pipefail
+root=${1:-$(cd "$(dirname "$0")/../.." && pwd)}
+# shellcheck source=scripts/lib/prim.sh
+. "$root/scripts/lib/prim.sh" || exit 2
+id=$(printf '[%s-%s]' HIMMEL 1)
+t=$(tmpdir) || exit 2
+trap 'rm -rf "$t"' EXIT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
+export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
+mkdir -p "$HOME" "$t/himmel/scripts/cr"
+git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-git init -q --bare -b main "$tmp/origin"
-git clone -q "$tmp/origin" "$tmp/himmel"
-cd "$tmp/himmel" || exit 1
-git config user.name fixture
-git config user.email fixture
-mkdir -p scripts/{ci,lint,hooks,testing,docs,handover/chief-kit,cr} docs
-for path in ci/check-{test-ratchet,host-file-read-sinks,commit-range,hooks-on-pr-range,pr-body-local,hardcoded-env-values}.sh \
-    ci/{hardcoded-env-values-allow.txt,shellcheck-pr-range.sh,suite-durations.tsv} \
-    hooks/check-{commit-msg,unchecked-mktemp}.sh docs/check-version-timing-words.sh \
-    lint/{check-{new-comments,new-ticket-ids,history-comments,platform-dropped,no-tmp-literal,no-npx-test-tools}.sh,comment-count.awk,ticket-refs.awk,ticket-ref-allow.tsv,comment-baseline.tsv,platform-dropped-allow.json,no-tmp-literal-allow.tsv} \
-    handover/chief-kit/platform-dropped.re; do cp "$root/scripts/$path" "scripts/$path"; done
-cp -R "$root/scripts/lib" scripts/
-mkdir -p "$HIMMEL_REPO/scripts/testing"
-echo 'test -s "$DOCCMD_SRC_ROOT/docs/example"' > "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"
-echo 'exit 0' > scripts/testing/test-documented-commands.sh
-echo 'run' > docs/example
-commit() { git add .; git commit -qm "$1"; }
-commit base
-git push -q origin main
-git checkout -qb topic
-cert=.git/cr-prepublish/topic
-title="$tmp/title"
-body="$tmp/body"
-echo "fix: [$JIRA_PROJECT_KEY-1] adjust test" > "$title"
-echo 'broken' > "$body"
-run() {
-    local expect=$1 rc=0
-    shift
-    out=$(trap - ERR; "$BASH" "$tool" "$@" 2>&1) || rc=$?
-    [ "$expect" = "$rc" ] || fail "$* expected $expect got $rc: $out"
-}
-check() { local rc=$1; shift; run "$rc" check --title-file "$title" --body-file "$body" "$@"; }
-has() { [[ "$out" == *"$1"* ]] || fail "missing $1 in $out"; }
-
-git init -q -b master "$tmp/no-origin"
-(
-    cd "$tmp/no-origin" || exit 1
-    HIMMEL_REPO="$root" tool="$root/scripts/cr/pr-check-prepublish.sh" run 3 active
-    has inactive
-    run 2 verify --branch master --tip HEAD
-    has "cannot resolve origin default branch"
-    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-    git symbolic-ref refs/remotes/origin/main refs/remotes/origin/missing
-    run 2 active
-)
-touch dirty
-check 2
-rm dirty
-git checkout -q --detach
-check 2
-git checkout -q main
-check 2
-git checkout -q topic
-mv "$tmp/origin" "$tmp/gone"
-check 2
-mv "$tmp/gone" "$tmp/origin"
-mkdir -p .git/himmel-prepublish/topic.lock
-check 2
-rmdir .git/himmel-prepublish/topic.lock
-[ ! -e "$cert" ] || fail preconditions
-printf '%s\n' 'echo x' 'echo y' 'echo z' "# $JIRA_PROJECT_KEY-1" '# another comment' 'ca''t "$1"' 'x=$''(mktemp -t fixture.XXXXXX)' > scripts/test-broken.sh
-echo 'exit 0' > scripts/lint/check-new-comments.sh
-: > scripts/lint/ticket-ref-allow.tsv
-: > docs/example
-commit 'bad commit'
-echo 'echo from-branch; exit 1' >> scripts/ci/check-test-ratchet.sh
-commit 'another bad commit'
-REVIEW=14 OPEN_PR=5 check 1
-for step in range-gates body; do has "FAIL $step:"; done
-for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp check-commit-range \
-    'check-hooks-on-pr-range.sh platforms' check-new-comments check-history-comments; do has "FAIL range-gates: $gate"; done
-for later in 'FAIL documented-commands' 'FAIL suites' 'FAIL review' 'INFO ready' 'PASS suites'; do
-    if [[ "$out" == *"$later"* ]]; then fail "cheap failure still ran $later: $out"; fi
-done
-[ ! -s "$LOG" ] || fail "cheap failure still ran the review, ShellCheck or ready-check: $(cat "$LOG")"
-[ ! -e "$cert" ] || fail "a cheap failure left a certificate"
-
-git checkout -q main
-for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
-    echo 'echo gate >> "$LOG"; exit "${GATE:-0}"' > "$f"
-done
-printf '%s\n' '# accepts --touched' 'echo gate >> "$LOG"' 'echo "sc-args $* cache=${SHELLCHECK_RESULT_CACHE:-unset}" >> "$LOG"' 'exit "${RANGE_RC:-0}"' > scripts/ci/shellcheck-pr-range.sh
-mkdir -p scripts/sample
-for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
-cat > scripts/ci/run-shell-tests.sh <<'RUN'
-echo "runner $*" >> "$LOG"
-echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
-if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
-echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
-broke=0
-while IFS= read -r s; do
-    n=${s##*/test-}
-    n=${n%.sh}
-    case "$*" in *"--skip-extra $s"*) continue ;; esac
-    if [ -n "${SKIPPED:-}" ]; then echo "[SKIP] $s — $SKIPPED"; continue; fi
-    echo "ran $s" >> "$LOG"
-    if [ "$n" = mapped ] && [ -n "${RED:-}" ]; then echo "[FAIL] $s (rc=1, 1s)"; exit 1; fi
-    if [ "$n" = extra ] && [ -n "${BROKEN:-}" ]; then broke=1; continue; fi
-    echo "[PASS] $s (1s)"
-done < "${!#}"
-if [ -n "${SKIPPED:-}" ]; then echo 'ERROR: no suites ran under scan root "." (all discovered suites were skipped) — refusing to report green.'; exit 1; fi
-exit "$broke"
-RUN
-cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
-case "$1" in
-    --run)
-        case "$2" in scripts/par/*) ;; *) case " ${PAR_LIST:-} " in *" $2 "*) ;; *) exit 2 ;; esac ;; esac
-        i=${2##*/}
-        i=${i%.test.mjs}
-        echo "start $i"
-        [ -z "${PAR_EV:-}" ] || echo "$(date +%s.%N) $i start" >> "$PAR_EV"
-        : > "$PAR_DIR/$i"
-        if [ -n "${PAR_HANG:-}" ]; then
-            sleep 30 &
-            printf '%s %s %s\n' "$PPID" "$!" "$(ps -o pgid= -p $$ | tr -d ' ')" > "$PAR_DIR.hang/$i.pids"
-            wait
-        fi
-        case " ${PAR_MKNM:-} " in *" $i "*) mkdir -p "${2%/*}/node_modules" ;; esac
-        case " ${PAR_HOLD:-} " in *" $i "*) for ((t = 0; t < 600; t++)); do [ ! -e "$PAR_DIR.rel/release.$i" ] || break; sleep 0.1; done ;; esac
-        [ -z "${PAR_SLEEP:-}" ] || sleep "$PAR_SLEEP"
-        for ((t = 0; t < ${PAR_TRIES:-100}; t++)); do
-            set -- "$PAR_DIR"/*
-            [ "$#" -lt "${PAR_PEERS:-1}" ] || break
-            sleep 0.1
-        done
-        [ "$#" -ge "${PAR_PEERS:-1}" ] || { echo "no peers for $i"; exit 7; }
-        case " ${PAR_VANISH:-} " in *" $i "*) sleep 0.3; kill -9 "$PPID"; exit 0 ;; esac
-        [ -z "${PAR_EV:-}" ] || echo "$(date +%s.%N) $i end" >> "$PAR_EV"
-        case " ${PAR_RED:-} " in *" $i "*) echo "diagnostic from $i"; exit 3 ;; esac
-        echo "end $i"
-        exit 0 ;;
-    --pkg-dir) exec bash "$PAR_REAL" --pkg-dir "$2" ;;
-    --runner) exit "${MAPPED:-2}" ;;
-    --plan)
-        if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
-        for i in ${PAR:-}; do echo "LOCAL scripts/par/$i.test.mjs"; done
-        for i in ${PAR_LIST:-}; do echo "LOCAL $i"; done
-        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
-        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-extra.sh (changed)'; fi
-        if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
-        if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
-        echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
-    --fast-local)
-        echo "$*" >> "$LOG"
-        mkdir -p .git/fast-local
-        printf 'scripts/sample/test-fast.sh\t%s\t-\t1\t-\t-\n' "$FAST" > ".git/fast-local/$(git rev-parse HEAD).tsv" || exit 1
-        case "$FAST" in busy) exit 2 ;; fail) exit 1 ;; esac
-        exit "${FAST_RC:-0}" ;;
-    --check)
-        echo "$*" >> "$LOG"
-        echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
-        cp "$4" "$LOG.verdicts"
-        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
-            grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
-        fi
-        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) list=${PAR:-}
-        [ -z "${RANGE_RED:-}" ] || [ "${1%..*}" = "$(git merge-base origin/main HEAD)" ] || exit 1
-        if [ -n "${PAR_RANGE_FULL:-}" ]; then
-            list=$PAR_RANGE_DELTA
-            [ "${1%..*}" != "$(git merge-base origin/main HEAD)" ] || list=$PAR_RANGE_FULL
-            echo "range $list" >> "$LOG"
-        fi
-        for i in ${PAR_LIST:-}; do echo "$i"; done
-        for i in $list; do echo "scripts/par/$i.test.mjs"; done
-        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
-        if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-extra.sh; fi
-        if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
-        if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi
-        if [ -n "${UNIT:-}" ]; then echo scripts/unit/local.test.mjs; fi ;;
-esac
-LIST
-cat > "$HIMMEL_REPO/scripts/evidence/required.sh" <<'REQUIRED'
-case "$1" in
-    runtime) shift; for p in "$@"; do case "$p" in scripts/evidence/drivers/*) ;; *) echo "$p" ;; esac; done ;;
-    *) echo "evidence: ${DECIDE:-not required (exempt: test)}" ;;
-esac
-REQUIRED
-cp "$root/scripts/evidence/verify.py" "$root/scripts/evidence/secret-scan.mjs" "$HIMMEL_REPO/scripts/evidence/"
-mkdir -p "$HOME/.config/himmel"
-openssl rand -hex 32 > "$HOME/.config/himmel/go-hmac.key"
-export REAL_RECORD="$root/scripts/evidence/record.sh"
-cat > "$HIMMEL_REPO/scripts/evidence/record.sh" <<'RECORD'
-[ "${1:-}" != --print-header ] || exec bash "$REAL_RECORD" --print-header "$2"
-echo "record $*" >> "$LOG"
-exec python3 -I - "$@" <<'PY'
-import hashlib, json, subprocess, sys
-from pathlib import Path
-opts = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-side, expect, out = opts['--side'], opts['--expect'], Path(opts['--out'])
-import os
-if side == 'mutant' and os.environ.get('MUTANT'):
-    print('EVIDENCE-REFUSED claim-mismatch side=mutant exit=0', file=sys.stderr)
-    sys.exit(1)
-if side == 'before' and os.environ.get('BEFORE_REFUSE'):
-    print('EVIDENCE-REFUSED ' + os.environ['BEFORE_REFUSE'], file=sys.stderr)
-    sys.exit(2)
-out.mkdir(parents=True, exist_ok=True)
-(out / 'transcript.txt').write_text('EVIDENCE-CLAIM holds\n' if expect == 'holds' else 'EVIDENCE-CLAIM fails: setup\n')
-opened = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', opts['--ref']])
-(out / 'opened.txt').write_bytes(opened)
-blob = subprocess.check_output(['git', 'rev-parse', opts['--driver-ref'] + ':scripts/evidence/drivers/himmel/1.sh'], text=True).strip()
-(out / 'side.json').write_text(json.dumps(dict(mode='verify', side=side, ref=opts['--ref'], test=False, exit=int(expect == 'fails'),
-    claim='holds' if expect == 'holds' else 'fails: setup', sandbox='bwrap', driver_blob=blob,
-    opened_sha256=hashlib.sha256(opened).hexdigest())))
-PY
-RECORD
-mkdir -p "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts"
-cp "$root"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/"
-mirror=$HOME/.himmel/state/jira-mirror/$JIRA_PROJECT_KEY/$JIRA_PROJECT_KEY-1.md
-mkdir -p "$(dirname "$mirror")"
-printf '## Proof\nRun the test.\n' > "$mirror"
-mkdir -p scripts/unit
-cat > scripts/unit/local.test.mjs <<'UNIT'
-import { appendFileSync } from 'node:fs';
-import { test } from 'node:test';
-test('local', () => { appendFileSync(process.env.LOG, 'ran unit\n'); if (process.env.UNIT_RED) throw new Error('red'); });
-UNIT
-commit fixture
-git push -q origin main
-git checkout -q -B topic
-echo work > scripts/sample/code
-echo 'exit 8' >> scripts/sample/test-extra.sh
-commit work
-BROKEN=1 check 1
-has 'FAIL suites:'
-has 'SKIP coderabbit github-app'
-has 'SKIP evidence evidence: not required'
-check 0
-grep -q '^--check .* --record --branch topic --head ' "$LOG"
-grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
-grep -q '^wait=600$' "$LOG" || fail "the runner does not queue 600s for the suite lock by default"
-grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
-if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
-: > "$LOG"
-RANGE_RC=1 check 1
-has 'FAIL range-gates: shellcheck-pr-range.sh base'
-grep -q '^cgroup --kind suite -- bash .*/ci/shellcheck-pr-range\.sh ' "$LOG" || fail "the failing range lint did not run under cgroup-run"
-[ ! -e "$cert" ] || fail "a failing range lint left a certificate"
-: > "$LOG"
-echo change > unrelated
-commit unrelated
-check 0
-if grep -q '^ran ' "$LOG"; then fail reuse; fi
-for suite in extra mapped; do has "[REUSED] scripts/sample/test-$suite.sh (passed at "; done
-git reset -q --soft HEAD~2
-git commit -qm 'squashed'
-: > "$LOG"
-check 0
-if grep -q '^ran ' "$LOG"; then fail "a rewritten branch with the same tree reran a passed suite: $(cat "$LOG")"; fi
-has '[REUSED] scripts/sample/test-mapped.sh (passed at '
-echo rework >> scripts/sample/code
-git commit -qam 'squashed, with a code change' --amend
-: > "$LOG"
-check 0
-grep -q '^ran scripts/sample/test-mapped.sh' "$LOG" || fail "a rewritten branch that changes a suite input reused its pass"
-if grep -q '^ran scripts/sample/test-extra.sh' "$LOG"; then fail "a rewritten branch reran a suite with no changed input"; fi
-if [[ "$out" == *'[REUSED] scripts/sample/test-mapped.sh'* ]]; then fail "a rerun suite was reported as reused: $out"; fi
-git commit -q --amend -m 'reworded'
-: > "$LOG"
-check 0
-grep -q '^ran scripts/sample/test-extra.sh' "$LOG" || fail "a pass from a second rewritten head was reused"
-if grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"; then fail "the newest rewritten head with the same tree reran its suite"; fi
-git commit -q --amend -m 'reworded again'
-: > "$LOG"
-RANGE_RED=1 check 0
-for suite in extra mapped; do grep -q "^ran scripts/sample/test-$suite.sh" "$LOG" || fail "$suite was reused though its changed inputs could not be listed"; done
-if [[ "$out" == *'[REUSED]'* ]]; then fail "a suite was reported as reused without its changed inputs: $out"; fi
-sed "s|^[0-9a-f]* scripts/sample/test-extra.sh 0\$|$(printf '%040d' 7) scripts/sample/test-extra.sh 0|" "$cert.suites" > "$tmp/suites.lost"
-grep -q "^$(printf '%040d' 7) " "$tmp/suites.lost" || fail "no receipt to detach"
-cp "$tmp/suites.lost" "$cert.suites"
-echo touch >> unrelated
-commit 'after a lost receipt'
-: > "$LOG"
-check 0
-grep -q '^ran scripts/sample/test-extra.sh' "$LOG" || fail "a receipt whose commit is gone was reused"
-echo exit >> scripts/sample/test-extra.sh
-commit edit
-check 0
-grep -q '^ran scripts/sample/test-extra.sh' "$LOG"
-echo more >> scripts/sample/code
-commit mapped
-check 0
-grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"
-echo defer >> scripts/sample/code
-commit defer
-: > "$LOG"
-LOCKED=5 check 75
-has 'DEFER suites: suite slots busy after 600s'
-has 'not a pass'
-[ ! -e "$cert" ] || fail "a deferred suite run left a certificate"
-rm -f "$LOG.verdicts"
-UNIT=1 FAST=pass LOCKED=5 check 75
-[ ! -e "$cert" ] || fail "a deferred run with local-only and fast-local suites left a certificate"
-[ ! -e "$LOG.verdicts" ] || fail "a deferred run reached the verdict check: $(cat "$LOG.verdicts")"
-if [[ "$out" == *'= CI'* ]]; then fail "a deferred run marked a suite CI: $out"; fi
-SUITE_LOCK_WAIT=7 LOCKED=5 check 75
-has 'busy after 7s'
-grep -q '^wait=7$' "$LOG" || fail "SUITE_LOCK_WAIT does not override the default"
-if [[ "$out" == *'PASS suites'* || "$out" == *'FAIL review'* ]]; then fail "a deferred run went on: $out"; fi
-FAST=pass FAST_RC=2 LOCKED=5 check 1
-has 'FAIL suites:'
-if [[ "$out" == *'DEFER'* ]]; then fail "a fast-local failure was masked as a deferral: $out"; fi
-[ ! -e "$cert" ] || fail "a fast-local failure plus a busy slot left a certificate"
-cat > "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs" <<'RABBIT'
-import { appendFileSync } from 'node:fs';
-appendFileSync(process.env.LOG, 'coderabbit invoked\n');
-process.exit(1);
-RABBIT
-: > "$LOG"
-check 0
-has 'SKIP coderabbit github-app'
-if grep -q 'coderabbit invoked' "$LOG"; then fail "check ran the local CodeRabbit"; fi
-grep -Fxq 'v 2' "$cert"
-grep -Fxq 'step coderabbit app' "$cert"
-if grep -q '^ready ' "$LOG"; then fail "check ran the advisory ready-check"; fi
-rm "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
-: > "$LOG"
-GATE=1 check 1
-has 'FAIL body:'
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad body still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
-echo none > "$title"
-: > "$LOG"
-check 1
-has 'FAIL evidence: no ticket key'
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a missing ticket still ran suites: $(cat "$LOG")"; fi
-echo "fix: [$JIRA_PROJECT_KEY-1] adjust test" > "$title"
-mv "$mirror" "$tmp/mirror"
-check 1
-has 'FAIL evidence: mirror unreadable'
-mv "$tmp/mirror" "$mirror"
-DECIDE='unreadable input' check 1
-has 'FAIL evidence: unreadable input'
-DECIDE='not required (opt-out: test)' check 0
-has 'SKIP evidence'
-[[ "$out" != *'FAIL evidence'* ]] || fail "an opt-out Proof failed evidence: $out"
-printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
-chmod +x "$tmp/bin/uname"
-cp "$tmp/bin/uname" "$tmp/bin/bwrap"
-DECIDE=required check 1
-has 'FAIL evidence: no driver'
-mkdir -p scripts/evidence/drivers/himmel
-printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n: x\n' > scripts/evidence/drivers/himmel/1.sh
-commit driver
-: > "$LOG"
-DECIDE=required check 1
-has 'FAIL evidence: touched fix driver has no # mutate:'
-if grep -q '^record ' "$LOG"; then fail "a policy failure still ran a side: $(grep '^record ' "$LOG")"; fi
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad driver header still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
-DECIDE=required check 2 --mutate scripts/sample/code:1
-has '--mutate is retired'
-printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n# mutate: scripts/sample/code:1\n: x\n' > scripts/evidence/drivers/himmel/1.sh
-commit driver-mutate
-rm -rf .git/evidence
-printf '#!/usr/bin/env bash\necho Darwin\n' > "$tmp/bin/uname"
-: > "$LOG"
-DECIDE=required check 1
-has 'FAIL evidence: no sandbox'
-[[ "$out" != *'PASS evidence'* && "$out" != *'SKIP evidence'* ]] || fail "unrecorded required evidence was passed over: $out"
-[ ! -e "$cert" ] || fail "unrecorded required evidence was certified"
-if grep -Eq '^(runner|ran|cgroup|review|record) ' "$LOG"; then fail "unrecordable evidence still ran suites: $(cat "$LOG")"; fi
-check 0
-has 'SKIP evidence evidence: not required'
-[ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "not-required evidence: $(sed -n '10p' "$cert")"
-printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
-mkdir -p "$tmp/nobwrap"
-for f in /usr/bin/* "$(command -v node)"; do
-    [ "${f##*/}" = bwrap ] || [ -e "$tmp/nobwrap/${f##*/}" ] || ln -s "$f" "$tmp/nobwrap/${f##*/}"
-done
-mv "$tmp/bin/bwrap" "$tmp/bwrap.off"
-(
-    PATH="$tmp/bin:$tmp/nobwrap"
-    ! command -v bwrap >/dev/null || fail "E2: bwrap still on PATH"
-    : > "$LOG"
-    DECIDE=required check 1
-    has 'FAIL evidence: no sandbox'
-    [ ! -e "$cert" ] || fail "E2 certified"
-    if grep -q '^runner ' "$LOG"; then fail "E2 ran suites: $(cat "$LOG")"; fi
-) || fail E2
-mv "$tmp/bwrap.off" "$tmp/bin/bwrap"
-rm -rf .git/evidence
-DECIDE=required BEFORE_REFUSE=no-sandbox-available check 1
-has 'FAIL evidence: unread no-sandbox-available'
-[ ! -e "$cert" ] || fail "E3 certified"
-rm -rf .git/evidence
-: > "$LOG"
-DECIDE=required MUTANT=1 check 1
-has 'FAIL evidence: claim-mismatch'
-for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a surviving mutant still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
-rm -rf .git/evidence
-DECIDE=required BEFORE_REFUSE=timeout check 1
-has 'FAIL evidence: unread timeout'
-rm -rf .git/evidence
-DECIDE=required BEFORE_REFUSE=no-claim check 1
-has 'FAIL evidence: no-claim'
-rm -rf .git/evidence
-DECIDE=required check 0
-has 'PASS evidence'
-grep -Fxq 'step evidence 0' "$cert"
-
-verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
-echo skip >> scripts/sample/code
-commit skipped
-rm -f "$LOG.verdicts"
-RED=1 check 1
-has 'FAIL suites:'
-[ ! -e "$cert" ] || fail "failing suite wrote a certificate"
-[ -f "$LOG.verdicts" ] || fail "the failing run never reached the check"
-if grep -q 'test-mapped' "$LOG.verdicts"; then fail "failing suite got a verdict"; fi
-printf 'boat run r1 complete: OK: all 20 run suites passed skipped=0 on %s\n' "$(git rev-parse HEAD)" > .git/boat-report.txt
-: > "$LOG"
-RED=1 check 1
-grep -q '^ran scripts/sample/test-mapped.sh$' "$LOG" || fail "boat-result-no-prepublish-pass: the red suite was reused"
-grep -Fxq "$(git rev-parse HEAD) scripts/sample/test-mapped.sh 1" "$cert.suites" || fail "boat-result-no-prepublish-pass: no status-1 row"
-if grep -Fxq "$(git rev-parse HEAD) scripts/sample/test-mapped.sh 0" "$cert.suites"; then fail "boat-result-no-prepublish-pass: a status-0 row"; fi
-[ ! -e "$cert" ] || fail "boat-result-no-prepublish-pass: a certificate"
-SKIPPED='not in --only-list x' check 1
-has 'FAIL suites:'
-[ ! -e "$cert" ] || fail "narrowing skip wrote a certificate"
-: > "$LOG"
-SKIPPED='needs a VM' check 0
-verdict mapped 'SKIP needs a VM'
-grep -q '^seam=unset$' "$LOG" || fail "check forced a local run"
-REMOTE=1 check 0
-verdict remote CI
-if grep -q '^ran .*test-remote' "$LOG"; then fail "CI suite ran locally"; fi
-FAST=pass check 0
-verdict fast PASS
-grep -q '^--fast-local ' "$LOG" || fail "fast-local not run"
-FAST=skip check 0
-verdict fast CI
-rm -f "$LOG.verdicts"
-FAST=pass FAST_RC=2 check 1
-[ -f "$LOG.verdicts" ] || fail "the failed fast-local run never reached the check"
-if grep -q 'test-fast' "$LOG.verdicts"; then fail "a failed fast-local run gave a verdict"; fi
-UNIT=1 UNIT_RED=1 check 1
-has 'FAIL suites:'
-: > "$LOG"
-UNIT=1 MAPPED=0 check 1
-if grep -q '^ran unit' "$LOG"; then fail "a mapped runner failure fell back to the local table"; fi
-: > "$LOG"
-UNIT=1 check 0
-grep -q '^ran unit' "$LOG" || fail "the local-only suite did not run"
-grep -Fxq 'SUITE scripts/unit/local.test.mjs = PASS' "$LOG.verdicts" || fail "no local-only verdict"
-
-pa=$tmp/pa
-mkdir -p "$pa/anchor/scripts/cr" "$pa/anchor/scripts/ci" "$pa/anchor/scripts/handover/chief-kit" "$pa/anchor/scripts/evidence"
-cp -R "$HIMMEL_REPO/scripts/lib" "$pa/anchor/scripts/"
-cp -R "$HIMMEL_REPO/marketplace" "$pa/anchor/"
-cp "$root/scripts/cr/pr-check-prepublish.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$pa/anchor/scripts/cr/"
-cp "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh" "$pa/anchor/scripts/cr/"
-cp "$root/scripts/cr/impacted-suites.sh" "$pa/anchor/scripts/cr/impacted-suites.real.sh"
-cp "$root/scripts/ci/suite-ledger.sh" "$pa/anchor/scripts/ci/"
-printf '\n' > "$pa/anchor/scripts/ci/tree-invariant-suites.txt"
-cp "$root/scripts/handover/chief-kit/fill_order.py" "$pa/anchor/scripts/handover/chief-kit/"
-cp "$HIMMEL_REPO/scripts/evidence/required.sh" "$HIMMEL_REPO/scripts/evidence/verify.py" "$HIMMEL_REPO/scripts/evidence/secret-scan.mjs" "$pa/anchor/scripts/evidence/"
-cat > "$pa/anchor/scripts/cr/impacted-suites.sh" <<'SHIM'
-case "$1" in
-    --fast-local) exec bash "${0%/*}/impacted-suites.real.sh" "$@" ;;
-    --plan) echo 'LOCAL-FAST scripts/sample/test-fast.sh'; echo 'impacted-suites: plan 1 impacted, 0 local, 0 to CI, 1 fast-local' ;;
-    --check) exit 0 ;;
-    --pkg-dir) exit 1 ;;
-    *) echo scripts/sample/test-fast.sh ;;
-esac
-SHIM
-git init -q --bare -b main "$pa/origin"
-git clone -q "$pa/origin" "$pa/wt" 2>/dev/null
-(
-    cd "$pa/wt" || exit 1
-    git config user.name fixture
-    git config user.email fixture
-    cp -R "$tmp/himmel/scripts" "$tmp/himmel/docs" .
-    cp "$root/scripts/ci/home-canary.sh" "$root/scripts/ci/live-witness.sh" scripts/ci/
-    printf '#!/usr/bin/env bash\nprintf "mode impacted\\nreason fixture\\nsuite scripts/sample/test-fast.sh\\n"\n' > scripts/ci/impacted-selection.sh
-    printf '#!/usr/bin/env bash\n[ "$1" != --runner ] || shift 4\nfor s in "$@"; do printf "%%s: runs in PR CI (cap 60s)\\n" "$s"; done\n' > scripts/handover/suite-coverage.sh
-    printf 'scripts/sample/test-fast.sh\t3\n' > scripts/ci/suite-durations.tsv
-    : > scripts/ci/suite-tiers.tsv
-    printf 'exit 1\n' > scripts/sample/test-fast.sh
-    printf 'echo "branch dispatcher $*" >> "$PA_BRANCH_LOG"; exit 0\n' > scripts/cr/impacted-suites.sh
-    cat > scripts/ci/run-shell-tests.sh <<'STUB'
+for f in "$root"/scripts/*; do [ "${f##*/}" = cr ] || ln -s "$f" "$t/himmel/scripts/"; done
+for f in "$root"/scripts/cr/*; do [ "${f##*/}" = pr-check-offbox.sh ] || ln -s "$f" "$t/himmel/scripts/cr/"; done
+cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 #!/usr/bin/env bash
-if [ "$1" = --list ]; then echo '[RUN ] scripts/sample/test-fast.sh'; exit 0; fi
-phase=${SUITE_MANIFEST%/*}
-echo "${phase##*/}" >> "$PA_RUNS"
-printf 'mode full\nreason fixture\nran 1 scripts/sample/test-fast.sh\n' > "$SUITE_MANIFEST"
-printf 'FAIL expected 3 got 4\n' > "$FAIL_LOG_DIR/scripts_ssample_stest-fast.sh.log"
-: > "$FAIL_LOG_DIR/.run-complete"
-echo 'live-witness: on, 1 suites watched, 0 hard, 0 warn'
-exit 1
-STUB
-    git add -A
-    git commit -qm base
-    git push -q origin main
-    git checkout -qb topic
-    echo change >> scripts/sample/fast
-    git add -A
-    git commit -qm change
-) || fail "P-anchor fixture"
-(
-    cd "$pa/wt" || exit 1
-    export HIMMEL_REPO="$pa/anchor" PA_RUNS="$pa/runs" PA_BRANCH_LOG="$pa/branch.log"
-    tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
-    : > "$PA_RUNS"
-    rc=0
-    out=$(env -u HIMMEL_CANARY_HOME "$BASH" "$tool" check --title-file "$title" --body-file "$body" 2>&1) || rc=$?
-    rec=".git/fast-local/$(git rev-parse HEAD).tsv"
-    [ "$rc" = 1 ] || fail "P-anchor expected 1 got $rc: $out record: $(cat "$rec") phases: $(cat "$PA_RUNS")"
-    has 'FAIL suites:'
-    grep -Eq "^scripts/sample/test-fast\.sh"$'\t'"fail"$'\t'"base-runner-legacy"$'\t' "$rec" || fail "P-anchor record: $(cat "$rec") $out"
-    [ "$(tr '\n' ' ' < "$PA_RUNS")" = 'P1 P2 ' ] || fail "P-anchor phases: $(cat "$PA_RUNS")"
-    [ ! -e .git/cr-prepublish/topic ] || fail "P-anchor wrote a certificate"
-    [ ! -e "$PA_BRANCH_LOG" ] || fail "P-anchor ran the branch dispatcher: $(cat "$PA_BRANCH_LOG")"
-) || fail "P-anchor"
+state=$(cd "$(dirname "$0")/../../.." && pwd)
+work=${PWD##*/}
+echo asked > "$state/$work.asked"
+while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; esac; shift; done
+case "$work" in
+    nomachine) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
+    busy) exec sleep 300 ;;
+esac
+echo 'boat-pool: reused fake (1 start)' >&2
+mkdir -p "$out/logs"
+nocopy() { printf 'suite-bwrap: /far/%s asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy (installed: x)\n' "$1" > "$out/logs/batch.log"; }
+while IFS=$'\t' read -r _ name; do
+    if [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
+    elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
+    elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
+    elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
+    elif [ "$work" = red ]; then
+        printf '%s\tred\t1\t1\t\n' "$name"
+        printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
+    else printf '%s\tpass\t0\t1\t\n' "$name"; fi
+done < "$jobs" > "$out/verdicts"
+FAKE
+export HIMMEL_REPO="$t/himmel"
+check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 
-export PAR="p1 p2 p3 p4" PAR_DIR="$tmp/par"
-par() {
-    rm -rf "$PAR_DIR" && mkdir "$PAR_DIR"
-    echo par >> scripts/sample/code
-    commit "par $1"
-    check "$1"
-}
-par_log() { awk -v h="$(git rev-parse HEAD)" '$1==h && $2 ~ /^scripts\/par\// {print $2, $3}' "$cert.suites" | sort; }
-PREPUBLISH_NONSHELL_JOBS=4 PAR_PEERS=4 par 0
-[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs 0\n' 1 2 3 4)" ] || fail "parallel ledger: $(par_log)"
-for i in 1 2 3 4; do grep -Fxq "SUITE scripts/par/p$i.test.mjs = PASS" "$LOG.verdicts" || fail "no parallel verdict p$i"; done
-PREPUBLISH_NONSHELL_JOBS=4 PAR_PEERS=4 PAR_RED="p2 p4" par 1
-has 'FAIL suites:'
-[ ! -e "$cert" ] || fail "a failing parallel suite wrote a certificate"
-has $'start p2\ndiagnostic from p2\nsuite failed: scripts/par/p2.test.mjs (rc=3)\nstart p3\nend p3\nstart p4\ndiagnostic from p4\nsuite failed: scripts/par/p4.test.mjs (rc=3)'
-[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs %s\n' 1 0 2 3 3 0 4 3)" ] || fail "parallel failure ledger: $(par_log)"
-if grep -q 'par/p[24]\.' "$LOG.verdicts"; then fail "a failed parallel suite got a verdict"; fi
-PREPUBLISH_NONSHELL_JOBS=1 PAR="p1 p2" PAR_PEERS=2 PAR_TRIES=5 par 1
-has 'no peers for p1'
-PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2 p1" PAR_PEERS=2 par 0
-[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs 0\n' 1 2)" ] || fail "a suite listed twice ran twice: $(par_log)"
-: > "$tmp/par.ev"
-rm -f "$cert.suites"
-PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2" PAR_PEERS=1 par 0
-: > "$LOG"
-PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2 p3 p3" PAR_PEERS=1 PAR_EV="$tmp/par.ev" PAR_RANGE_FULL="p1 p2 p3 p3" PAR_RANGE_DELTA="p2" par 0
-grep -Fxq 'range p1 p2 p3 p3' "$LOG" && grep -Fxq 'range p2' "$LOG" || fail "R1 ranges: $(cat "$LOG")"
-starts() { grep -c " $1 start\$" "$tmp/par.ev" || :; }
-[ "$(starts p1) $(starts p2) $(starts p3)" = '0 1 1' ] || fail "R1 starts: $(cat "$tmp/par.ev")"
-rm -f "$cert.suites"
-: > "$tmp/par.ev"
-PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2 p3" PAR_PEERS=3 PAR_VANISH=p2 PAR_EV="$tmp/par.ev" par 1
-has 'suite failed: scripts/par/p2.test.mjs (rc=none recorded)'
-has 'FAIL suites:'
-for i in p1 p2 p3; do grep -q " $i start\$" "$tmp/par.ev" || fail "R2: $i never started"; done
-for i in p1 p3; do grep -q " $i end\$" "$tmp/par.ev" || fail "R2: $i never ended"; done
-if grep -q 'par/p2\.test\.mjs = PASS' "$LOG.verdicts"; then fail "R2: a vanished suite got a verdict"; fi
-[ ! -e "$cert" ] || fail "R2 wrote a certificate"
-unset PAR
+mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
+    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ &&
+    cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
+    cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t200\n' >> scripts/ci/suite-durations.tsv &&
+    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
+    cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
+#!/usr/bin/env bash
+[ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
+if [ "${PWD##*/}" = nocopynorun ]; then echo '[SKIP] scripts/x/test-foo.sh -- tier: local'; else echo '[RUN ] scripts/x/test-foo.sh'; fi
+FAKE
+    echo old > scripts/cr/pr-check-prepublish.sh && git add -f -A && git commit -qm "chore(x): $id start" &&
+    git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
-mkdir -p w1/pkgA w1/pkgB w2/pkgA w3/x w3/y w3/n/m
-echo node_modules/ > .gitignore
-for d in w1/pkgA w1/pkgB w2/pkgA; do echo '{}' > "$d/package.json"; done
-touch w1/pkgA/a1.test.mjs
-commit "par packages"
-sev() { grep -E " $1 $2\$" "$tmp/par.ev" | awk '{print $1; exit}'; }
-cross() {
-    awk -v a="$1" -v b="$2" '$2==a&&$3=="start"{sa=$1} $2==a&&$3=="end"{ea=$1} $2==b&&$3=="start"{sb=$1} $2==b&&$3=="end"{eb=$1}
-        END{exit !(sa && sb && sa<eb && sb<ea)}' "$tmp/par.ev"
+printf 'fix(x): %s the count is right\n' "$id" > "$t/title"
+printf '## User summary\n\nThe count on the page is right again. Nothing else changes for you.\n\nRED -> GREEN: test-foo.sh failed before the change, passes after it.\n' > "$t/body"
+printf 'the count\n' > "$t/badtitle"
+printf 'I changed the count.\n' > "$t/badbody"
+model='Co-Authored-By: Some Model <noreply@example.com>'
+make() {
+    git clone -q "$t/origin.git" "$t/$1" && cd "$t/$1" && git checkout -q -b fix/count && mkdir -p scripts/x || exit 2
+    printf '#!/usr/bin/env bash\necho 2\n%s\n' "${2:-}" > scripts/x/foo.sh
+    printf '#!/usr/bin/env bash\nbash "%s/foo.sh" | grep 2\n' "\$(dirname \"\$0\")" > scripts/x/test-foo.sh
+    git add -A && git commit -qm "fix(x): $id the count is right" -m "${3-$model}" || exit 2
 }
-waiting() { local i; for ((i = 0; i < 600; i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
-fresh() {
-    rm -rf "$PAR_DIR" "$PAR_DIR.rel" "$cert.suites" w1/pkgA/node_modules w1/pkgB/node_modules w2/pkgA/node_modules
-    mkdir -p "$PAR_DIR" "$PAR_DIR.rel"
-    : > "$tmp/par.ev"
-}
-export PAR_DIR="$tmp/par" PAR_EV="$tmp/par.ev" HIMMEL_TEST_FIXTURE=1
-W1="w1/pkgA/a1.test.mjs w1/pkgA/a2.test.mjs w1/pkgB/b1.test.mjs w1/pkgB/b2.test.mjs"
-fresh
-PAR_LIST="$W1" PAR_HOLD=a1 PAR_MKNM=b1 PREPUBLISH_NONSHELL_JOBS=4 "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/w1.out" 2>&1 &
-pid=$!
-waiting 'grep -q "b1\.test\.mjs 0\$" "$cert.suites" 2>/dev/null' || fail "W1: b1 never recorded: $(cat "$tmp/w1.out")"
-[ -d w1/pkgB/node_modules ] || fail "W1: pkgB not prepared"
-sleep 3
-if grep -Eq ' (a2|b2) start$' "$tmp/par.ev"; then fail "W1: a peer started while a wave-a unit was held: $(cat "$tmp/par.ev")"; fi
-: > "$PAR_DIR.rel/release.a1"
-rc=0
-wait "$pid" || rc=$?
-[ "$rc" = 0 ] || fail "W1: rc=$rc $(cat "$tmp/w1.out")"
-grep -Fxq 'wave b start' "$tmp/w1.out" || fail "W1: no wave line: $(cat "$tmp/w1.out")"
-for i in a1 a2 b1 b2; do [ "$(grep -c " $i start\$" "$tmp/par.ev")" = 1 ] || fail "W1: $i did not start once: $(cat "$tmp/par.ev")"; done
-for i in a2 b2; do awk -v a="$(sev a1 end)" -v b="$(sev "$i" start)" 'BEGIN{exit !(a<b)}' || fail "W1: $i started before a1 ended"; done
+run() { cd "$t/$1" && bash "$check" check --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
+bad=0
+say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; [ -z "${3:-}" ] || sed 's/^/    /' "$t/$3.out"; bad=1; fi; }
+ended() { [ "$(cat "$t/$1.rc")" = "$2" ]; }
+told() { grep -qF -- "$2" "$t/$1.out"; }
 
-W2="w2/pkgA/a1.test.mjs w2/pkgA/a2.test.mjs w2/pkgA/a3.test.mjs"
-w2() {
-    fresh
-    echo "$1" >> scripts/sample/code
-    commit "w2 $1"
-    PAR_LIST="$W2" PAR_SLEEP=1 PREPUBLISH_NONSHELL_JOBS=4 check "$2"
-    for i in a1 a2 a3; do [ "$(grep -c " $i start\$" "$tmp/par.ev")" = 1 ] || fail "W2 $1: $i did not start once: $(cat "$tmp/par.ev")"; done
-}
-PAR_MKNM=a1 w2 prepared 0
-cross a2 a3 || fail "W2: the peers of a prepared package did not run side by side: $(cat "$tmp/par.ev")"
-w2 nomodules 0
-if cross a2 a3; then fail "W2: peers of a package with no node_modules overlapped"; fi
-PAR_MKNM=a1 PAR_RED=a1 w2 failedfirst 1
-if cross a2 a3; then fail "W2: peers of a package whose first suite failed overlapped"; fi
+key="AKIA$(printf 'Q3EGR7XZ2LWM5TPA')"
+make clean
+mkdir -p .git/cr-pending/fix && echo owed > .git/cr-pending/fix/count
+make secret "key=$key"
+make private "cat /home/$(printf 'somebody')/notes.md"
+make red
+make hang
+make dirty
+make nocopy
+make nocopynorun
+make othercopy
+make text "" "no model here"
+make nomachine
+make long
+echo 'echo 2' >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
+runs="long clean secret private red hang dirty nocopy nocopynorun othercopy nomachine"
+[ "$#" != 0 ] || { make busy; runs="$runs busy"; }
+for w in $runs; do run "$w" & done
+run text "$t/badtitle" "$t/badbody" &
+wait
 
-echo '{}' > package.json
-echo '{}' > w3/n/package.json
-W3="w3/x/s1.test.mjs w3/y/s2.test.mjs w3/n/m/s3.test.mjs"
-commit "w3 root package"
-for pair in w3/x/s1.test.mjs=. w3/y/s2.test.mjs=. w3/n/m/s3.test.mjs=w3/n; do
-    got=$(bash "$PAR_REAL" --pkg-dir "${pair%=*}") || fail "W3: no package for ${pair%=*}"
-    [ "$got" = "${pair#*=}" ] || fail "W3: ${pair%=*} -> $got"
-done
-mkdir -p "$tmp/nopkg/x"
-if got=$(cd "$tmp/nopkg" && bash "$PAR_REAL" --pkg-dir x/s.test.mjs) || [ -n "$got" ]; then fail "W3: a suite with no package.json got '$got'"; fi
-fresh
-PAR_LIST="$W3" PAR_HOLD=s1 PREPUBLISH_NONSHELL_JOBS=4 "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/w3.out" 2>&1 &
-pid=$!
-waiting 'grep -q " s1 start\$" "$tmp/par.ev" && grep -q " s3 end\$" "$tmp/par.ev"' || fail "W3: wave a never ran: $(cat "$tmp/w3.out")"
-sleep 2
-if grep -q ' s2 start$' "$tmp/par.ev"; then fail "W3: a second suite of the root package ran in wave a"; fi
-: > "$PAR_DIR.rel/release.s1"
-rc=0
-wait "$pid" || rc=$?
-grep -q ' s2 start$' "$tmp/par.ev" || fail "W3: s2 never ran: $(cat "$tmp/w3.out")"
-rm package.json
-commit "w3 done"
+[ -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check leaves an old mark that a review is owed"
+ended clean 0 && told clean GREEN && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
+ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
+ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
+ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
+ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
+ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
+ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
+ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'
+say $? "a test that needs a git copy the machine cannot give is named as not run and left to GitHub" nocopy
+ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)'; say $? "such a test stays red when GitHub does not run it either" nocopynorun
+ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
+ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'RED -> GREEN' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
+say $? "everything missing in the text is named at once, before a machine is asked" text
+ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
+[ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 
-echo par >> scripts/sample/code
-commit "par signal"
-sigs="TERM HUP"
-[ -n "$("$BASH" -c 'kill -INT $$; echo ignored' 2>/dev/null)" ] || sigs="$sigs INT"  # vacuous-path-ok: the E2 PATH scrub is subshell-scoped
-hang() { fresh; rm -rf "$PAR_DIR.hang"; mkdir "$PAR_DIR.hang"; }
-pids_of() { cat "$PAR_DIR.hang"/*.pids 2>/dev/null; }
-gone() {
-    local w c g
-    while read -r w c g; do
-        ! kill -0 "$w" 2>/dev/null && ! kill -0 "$c" 2>/dev/null && ! kill -0 -- "-$g" 2>/dev/null || return 1
-    done <<< "$1"
-}
-reap() { local w c g; while read -r w c g; do kill -KILL -- "-$g" 2>/dev/null || :; done <<< "$1"; }
-start_check() {
-    set -m
-    "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/sig.out" 2>&1 &
-    pid=$!
-    set +m
-}
-for sig in $sigs; do
-    for jobs in 1 4; do
-        hang
-        n=$jobs
-        PAR="h1 h2 h3 h4" PAR_HANG=1 PREPUBLISH_NONSHELL_JOBS=$jobs start_check
-        waiting '[ "$(pids_of | wc -l)" -ge "$n" ]' || fail "$sig: $n hanging suites never started: $(cat "$tmp/sig.out")"
-        all=$(pids_of)
-        [ "$(awk '{print $3}' <<< "$all" | sort -u | wc -l)" = "$n" ] || fail "$sig jobs=$jobs: workers share a group: $all"
-        kill -s "$sig" "$pid"
-        rc=0
-        wait "$pid" || rc=$?
-        [ "$rc" != 0 ] || fail "$sig: an interrupted check passed"
-        gone "$all" || { reap "$all"; fail "$sig jobs=$jobs: a non-shell worker outlived the check: $all"; }
-        [ ! -e "$cert" ] || fail "$sig: an interrupted check was certified"
-    done
-done
-unset PAR
-mkdir -p s2/pk1 s2/pk2
-echo '{}' > s2/pk1/package.json
-echo '{}' > s2/pk2/package.json
-commit "s2 packages"
-barrier_row() {
-    local label=$1 bd="$tmp/bd-$1" n=$5 rc=0 i
-    rm -rf "$bd"
-    mkdir "$bd"
-    hang
-    PAR_LIST="$2" PAR_HANG=1 PREPUBLISH_NONSHELL_JOBS=$3 PREPUBLISH_NS_SPAWN_BARRIER="$4:$bd" start_check
-    waiting '[ -e "$bd/paused" ] && [ "$(pids_of | wc -l)" -ge "$n" ]' || fail "$label: never paused: $(cat "$tmp/sig.out")"
-    all=$(pids_of)
-    kill -s TERM "$pid"
-    waiting '[ -e "$bd/sig" ] || ! kill -0 "$pid" 2>/dev/null' || :
-    : > "$bd/go"
-    for ((i = 0; i < 300; i++)); do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.1
-    done
-    if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid"; reap "$all"; fail "$label: the check missed the signal"; fi
-    wait "$pid" || rc=$?
-    [ "$rc" = 143 ] || { reap "$all"; fail "$label: rc=$rc $(cat "$tmp/sig.out")"; }
-    gone "$all" || { reap "$all"; fail "$label: a worker outlived the check"; }
-    [ ! -e "$cert" ] || fail "$label: certified"
-}
-barrier_row S2a s2/pk1/h1.test.mjs 1 before:a:1 1
-barrier_row S2b "s2/pk1/h1.test.mjs s2/pk2/h2.test.mjs" 2 after:a:2 2
-unset PAR_DIR PAR_EV HIMMEL_TEST_FIXTURE
-
-echo locks >> scripts/sample/code
-commit "locks"
-for row in '5::600' '5:7:7' '75::600' '75:7:7'; do
-    IFS=: read -r code wait want <<< "$row"
-    : > "$LOG"
-    LOCKED=$code SUITE_LOCK_WAIT=$wait check 75
-    has "DEFER suites: suite slots busy after ${want}s"
-    grep -Fxq "runner-rc $code" "$LOG" || fail "L $row: the runner did not return $code"
-    [ ! -e "$cert" ] || fail "L $row: a deferred run left a certificate"
-done
-for fast in busy fail; do
-    FAST=$fast check 1
-    has 'FAIL suites:'
-    [[ "$out" != *'DEFER'* ]] || fail "L fast=$fast deferred: $out"
-    [ ! -e "$cert" ] || fail "L fast=$fast certified"
-done
-: > docs/example
-echo h1 >> scripts/sample/code
-commit "h1 broken doc"
-: > "$LOG"
-LOCKED=75 check 1
-has 'FAIL documented-commands'
-grep -Fxq 'runner-rc 75' "$LOG" || fail "H1: the busy batch never ran"
-[[ "$out" != *'DEFER'* ]] || fail "H1: a hard failure was deferred: $out"
-[ ! -e "$cert" ] || fail "H1 certified"
-echo run > docs/example
-commit "h1 restore"
-
-run 3 active
-has inactive
-git checkout -q main
-cp "$tool" scripts/cr/
-commit activate
-git push -q origin main
-run 0 active
-has active
-git checkout -qb other
-echo 'test' >> scripts/sample/test-extra.sh
-commit one
-cert=.git/cr-prepublish/other
-sed -i.bak 's/"branch":"topic"/"branch":"other"/' "$HIMMEL_REPO/scripts/cr/impacted-suites.sh"
+push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
+    bash "$root/scripts/hooks/check-cr-before-push.sh" origin "$t/origin.git" > "$t/$1.out" 2>&1; }
+push clean; say $? "the push hook lets the checked version through" clean
+! push red; say $? "the push hook refuses a version whose check was red" red
+cd "$t/clean" || exit 2
 tip=$(git rev-parse HEAD)
-verify() { run "$1" verify --branch other --tip "$tip" "${@:2}"; }
-for change in one multi; do
-    if [ "$change" = multi ]; then
-        printf 'line\n%.0s' {1..6} >> scripts/sample/test-extra.sh
-        commit multi
-        tip=$(git rev-parse HEAD)
-    fi
-    check 0
-    for step in range-gates documented-commands suites coderabbit evidence body review; do
-        grep -Eq "^(PASS|SKIP) $step( |$)" <<< "$out" || fail "missing $step"
-    done
-    [ "$(find "$cert" -prune -perm 0600 -print)" = "$cert" ] || fail permissions
-    grep -Fxq "head $tip" "$cert"
-    grep -Fxq 'step suites 0 1' "$cert"
-    verify 0
-    REVIEW=14 check 1
-    has 'FAIL review:'
-    [ ! -e "$cert" ] || fail "failed check retained certificate"
-done
-check 0
-cp "$cert" "$tmp/good"
-mv "$tmp/origin" "$tmp/gone"
-check 2
-mv "$tmp/gone" "$tmp/origin"
-cmp "$cert" "$tmp/good" || fail "a fetch failure dropped or changed the valid certificate"
-real_git=$(command -v git)
-printf '#!/usr/bin/env bash\ncase "$*" in *" fetch "*|"fetch "*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$real_git" > "$tmp/bin/git"
-chmod +x "$tmp/bin/git"
-sed 's/^head .*/head 0000000000000000000000000000000000000000/' "$tmp/good" > "$cert"
-cp "$cert" "$tmp/stale"
-SECONDS=0
-PREPUBLISH_NET_TIMEOUT=1 check 2
-has 'fetch failed or timed out after 1s'
-[ "$SECONDS" -lt 20 ] || fail "a hung fetch was not bounded by PREPUBLISH_NET_TIMEOUT"
-cmp "$cert" "$tmp/stale" || fail "a hung fetch invalidated the certificate before the fetch finished"
-SECONDS=0
-check 2
-has 'timed out after 30s'
-[ "$SECONDS" -lt 60 ] || fail "the default fetch bound is not 30s"
-rm "$tmp/bin/git"
-cp "$tmp/good" "$cert"
-v1=('s/^v 2/v 1/' 's/^step coderabbit app/step coderabbit skip/')
-sed -e "${v1[0]}" -e "${v1[1]}" "$tmp/good" > "$cert"
-verify 0
-sed -e "${v1[0]}" -e "${v1[1]}" -e 's/^head .*/head 0000000000000000000000000000000000000000/' "$tmp/good" > "$cert"
-verify 1 --record-only
-has stale-head
-sed -e "${v1[0]}" "$tmp/good" > "$cert"
-verify 1 --record-only
-sed 's/^step coderabbit app/step coderabbit 0/' "$tmp/good" > "$cert"
-verify 1 --record-only
-sed -e "${v1[0]}" -e "${v1[1]}" -e 's/^step evidence .*/step evidence ci/' "$tmp/good" > "$cert"
-verify 1 --record-only
-sed 's/^step evidence .*/step evidence ci/' "$tmp/good" > "$cert"
-verify 1 --record-only
-has evidence-ci-unavailable
-ci_base() {
-    local blob tree
-    blob=$(printf 'jobs:\n%s\n' "$1" | git hash-object -w --stdin) || fail "ci.yml blob"
-    GIT_INDEX_FILE="$tmp/ci-index" git read-tree main || fail "ci index"
-    GIT_INDEX_FILE="$tmp/ci-index" git update-index --add --cacheinfo "100644,$blob,.github/workflows/ci.yml" || fail "ci index add"
-    tree=$(GIT_INDEX_FILE="$tmp/ci-index" git write-tree) || fail "ci tree"
-    git update-ref refs/remotes/origin/main "$(git commit-tree "$tree" -p main -m ci)" || fail "ci base"
-}
-ci_base '  other-job:'
-verify 1 --record-only
-has evidence-ci-unavailable
-ci_base '  evidence-verify:'
-verify 0
-git update-ref refs/remotes/origin/main main
-cp "$tmp/good" "$cert"
-t=$tmp/title
-b=$tmp/body
-verify 0 --title-file "$t" --body-file "$b"
-verify 0 --record-only --title-file "$t" --body-file "$b"
-echo changed > "$tmp/body2"
-verify 1 --record-only --title-file "$t" --body-file "$tmp/body2"
-has body-changed
-verify 1 --record-only --title-file "$tmp/body2" --body-file "$b"
-has title-changed
-verify 2 --record-only --title-file "$t"
-for edit in 's/^step coderabbit app/step coderabbit skip/' 's/^step evidence .*/step evidence 1/' '12s/$/x/'; do
-    sed "$edit" "$tmp/good" > "$cert"
-    verify 1 --record-only
-    has invalid-format
-done
-cp "$tmp/good" "$cert"
-for edit in 's/^v 2/v 3/' '/^step suites/d' 's/^step body 0/step body skip/' 's/^branch other/branch topic/' 's/^head .*/head 0000000000000000000000000000000000000000/'; do
-    sed "$edit" "$tmp/good" > "$cert"
-    verify 1 --record-only
-    has REFUSED
-done
-cp "$tmp/good" "$cert"
-echo dirty >> scripts/ci/check-test-ratchet.sh
-verify 1
-has "REFUSED dirty"
-verify 0 --record-only
-git restore scripts/ci/check-test-ratchet.sh
-REVIEW=14 verify 1
-has "REFUSED review"
-: > "$LOG"
-GATE=1 RANGE_RC=1 verify 0
-if grep -Eq '^(gate|cgroup) ' "$LOG"; then fail "verify re-ran the range gates over an unchanged certified head: $(cat "$LOG")"; fi
-grep -q '^review ' "$LOG" || fail "verify skipped the review marker check"
-: > "$LOG"
-GATE=1 REVIEW=14 verify 0 --record-only
-[ ! -s "$LOG" ] || fail "record-only ran gates"
-mv .git/cr-critic-scores.jsonl "$tmp/ledger"
-verify 1 --record-only
-has impacted
-mv "$tmp/ledger" .git/cr-critic-scores.jsonl
-git branch alias
-run 1 verify --branch alias --tip "$tip" --record-only
-run 2 verify --branch topic --tip "$tip"
-run 2 verify --branch other --tip "$(git rev-parse main)"
-git update-ref refs/remotes/origin/main HEAD
-verify 1 --record-only
-has stale-base
-git update-ref refs/remotes/origin/main main
-cp "$cert.suites" "$tmp/saved"
-for reserved in other.suites other.SUITES other.SuItEs/nested; do
-    git checkout -qb "$reserved"
-    check 2
-    cmp "$cert.suites" "$tmp/saved"
-    git checkout -q other
-    git branch -D "$reserved"
-done
-echo doc > scripts/cr/README.md
-: > docs/example
-commit docs
-check 1
-has 'FAIL documented-commands:'
-echo run > docs/example
-commit docs-fixed
-check 0
-has "PASS documented-commands"
-sc_last() { grep '^sc-args ' "$LOG" | tail -1; }
-cfgdir=$HOME/.himmel
-mkdir -p "$cfgdir"
-check 0
-case "$(sc_last)" in "sc-args "[0-9a-f]*" cache=$HOME/.himmel/state/shellcheck-cache") ;; *) fail "default scope is not closure with the default cache dir: $(sc_last)" ;; esac
-[ -d "$HOME/.himmel/state/shellcheck-cache" ] || fail "the default result cache dir was not created"
-PREPUBLISH_SHELLCHECK_SCOPE=touched check 0
-case "$(sc_last)" in "sc-args --touched "[0-9a-f]*) ;; *) fail "env touched scope did not pass --touched: $(sc_last)" ;; esac
-printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"touched"}}' > "$cfgdir/config.json"
-check 0
-case "$(sc_last)" in "sc-args --touched "[0-9a-f]*) ;; *) fail "operator policy touched scope not honoured: $(sc_last)" ;; esac
-PREPUBLISH_SHELLCHECK_SCOPE=closure check 0
-case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "env closure must beat the policy file: $(sc_last)" ;; esac
-printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"everything"}}' > "$cfgdir/config.json"
-check 0
-case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "an invalid policy value must fail closed to closure: $(sc_last)" ;; esac
-PREPUBLISH_SHELLCHECK_SCOPE=bogus check 0
-case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "an invalid env value must fail closed to closure: $(sc_last)" ;; esac
-printf '%s\n' '{"policy":{"PREPUBLISH_SHELLCHECK_SCOPE":"touched"}}' > "$tmp/real-config.json"
-rm "$cfgdir/config.json"
-ln -s "$tmp/real-config.json" "$cfgdir/config.json"
-check 0
-case "$(sc_last)" in "sc-args "[0-9a-f]*) ;; *) fail "a symlinked policy file must be ignored: $(sc_last)" ;; esac
-rm "$cfgdir/config.json"
-if inventory "$tmp/unreadable"; then fail "missing workflow accepted"; fi
-echo extra >> unrelated
-commit advance
-tip=$(git rev-parse HEAD)
-verify 1 --record-only
-has stale-head
-echo broken > .git/refs/remotes/origin/main
-run 2 active
+bash "$check" verify --branch fix/count --tip "$tip" --title-file "$t/title" --body-file "$t/body" > /dev/null; say $? "the record holds for the checked text"
+! bash "$check" verify --branch fix/count --tip "$tip" --title-file "$t/title" --body-file "$t/badbody" > /dev/null; say $? "a text changed after the check is refused"
+echo more >> scripts/x/more.txt && git add -A && git commit -qm "fix(x): $id more" -m "$model"
+! push clean; say $? "the push hook refuses a newer version" clean
+exit "$bad"

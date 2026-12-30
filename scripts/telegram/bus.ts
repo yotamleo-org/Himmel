@@ -106,7 +106,7 @@ export async function commitCursor(curFile: string, next: ChainCursor): Promise<
   }
 }
 
-export const defaultRoot = () => process.env.BRIDGE_ROOT ?? join(homedir(), ".claude", "handover", "bridge");
+export const defaultRoot = () => process.env.BRIDGE_ROOT || join(homedir(), ".claude", "handover", "bridge");
 export const bridgeRoot = defaultRoot;
 export const sessionDir = (root: string, s: string) => join(root, "sessions", s);
 

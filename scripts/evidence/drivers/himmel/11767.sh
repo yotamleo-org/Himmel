@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: plugin-refresh makes two claude calls however many linked-worktree entries the registry holds, and the dedupe prune clears the dead and redundant worktree entries.
-# mutate: scripts/himmel-update.sh:3257
+# verify: feature
+# mutate: scripts/himmel-update.sh::[ "$mode" = "check" ] || set -- "$@" --apply
 # not-shown: live ~/.claude registry, real claude CLI behavior and the chief's live apply
 set -uo pipefail
 
@@ -12,6 +13,7 @@ unset CLAUDE_USER_SETTINGS HIMMEL_INSTALLED_PLUGINS_JSON
 repo="$w/repo"
 mkdir -p "$HOME" "$repo/scripts" "$repo/marketplace/.claude-plugin" "$repo/marketplace/plugins/sample/.claude-plugin" || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" || exit 2
+mkdir -p "$repo/scripts/setup" && cp scripts/setup/dedupe-plugin-installs.sh "$repo/scripts/setup/" || exit 2
 ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"sample","source":"./plugins/sample"}]}' > "$repo/marketplace/.claude-plugin/marketplace.json" || exit 2
 printf '%s\n' '{"name":"sample","version":"2.0.0"}' > "$repo/marketplace/plugins/sample/.claude-plugin/plugin.json" || exit 2
@@ -51,7 +53,7 @@ echo "claude plugin update calls during plugin-refresh: $calls"
 [ "$calls" = 2 ] || bad="$bad crawl"
 grep -qF "$w/wts" "$STUB_LOG" && bad="$bad worktree-entered"
 echo "Registry entries after plugin-refresh: $(jq -r '.plugins["sample@himmel"] | length' "$registry")"
-[ "$(jq -r '.plugins["sample@himmel"] | length' "$registry")" = 32 ] || bad="$bad dead-prune"
+[ "$(jq -r '.plugins["sample@himmel"] | length' "$registry")" = 2 ] || bad="$bad prune"
 
 bash scripts/setup/dedupe-plugin-installs.sh --prune-worktrees --apply >/dev/null || bad="$bad dedupe"
 echo "Registry after --prune-worktrees --apply: $(jq -cr '.plugins["sample@himmel"] | map([.scope, (.projectPath // "" | sub("^.*/"; ""))])' "$registry")"

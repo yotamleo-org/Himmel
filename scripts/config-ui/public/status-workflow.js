@@ -1,5 +1,7 @@
 // The Workflow view: the chain of steps in four looks. The page passes the drawing as model.chain and this station's own notes as model.chainNotes.
+import { stageSum } from "./status.js";
 import { btn, fmt, make, many, pick, press, seg, swatch, tint, tip } from "./status-live.js";
+import { unreadMark } from "./status.js";
 
 const LOOKS = [["all", "Whole chain"], ["main", "Main line"], ["lanes", "By short step"], ["built", "How built"]];
 const WHO = { agent: "Assigned agent", critics: "Reviewers (critics)", judge: "Reviewer (judge)", ci: "CI", chief: "Chief", operator: "You", script: "Automatic", hook: "Automatic" };
@@ -87,6 +89,7 @@ function detail(n, read, model, go) {
     d.append(line);
   }
   if (kind !== "rep") label(`${KINDS[kind][0]}. ${KINDS[kind][1]}`);
+  else if (n.id.includes("/") && read.count(n) === null) label("Its record could not be read, so nobody knows how many tickets stand here.");
   const row = make("div", "w21-sdr");
   if (n.key) row.append(btn("w21-chip", "Open the ticket that adds it", () => go({ t: n.key })));
   else if (n.id === "part") row.append(btn("w21-chip", `Open ${read.label(n)} in this step`, () => go({ view: "breakdown", step: "todo/part,todo/last" })));
@@ -157,21 +160,37 @@ function whoDoesWhat() {
   return box;
 }
 
+const took = (m) => (m === null ? "–" : m < 90 ? `${Math.round(m * 10) / 10} min` : `${Math.round(m / 6) / 10} h`);
+
+function stepTimes({ written, note, steps }) {
+  const table = make("table", "w21-times"), head = make("tr");
+  head.append(make("th", "", "Step"), make("th", "", "Before"), make("th", "", "Now"));
+  table.append(head, ...steps.map((s) => {
+    const row = make("tr");
+    row.append(make("td", "", s.name), make("td", "", took(s.before)), make("td", "", took(s.now)));
+    return row;
+  }));
+  const at = new Date(written).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return [make("div", "w21-wfh", "Time for each step"), table, make("div", "w21-wfnote", `${note} Read ${at}.`)];
+}
+
 export function workflow(model, ui, go) {
   const root = make("div", "w21-workflow w21-fv"), strip = make("div", "w21-wfs");
   const inside = (s) => (s.id === "done" ? go({ view: "breakdown", step: "done/merged" }) : go({ view: "live", zoom: s.id, step: "" }));
   const stageCount = (s) => {
     const live = s.steps.filter((x) => x.live && x.id !== "done/dropped");
-    return live.length ? fmt(live.reduce((n, x) => n + x.count, 0)) : "–";
+    return stageSum(s, live.reduce((n, x) => n + x.count, 0));
   };
   for (const s of model.stages) {
     const b = tint(tip(btn("w21-st", "", () => inside(s)), `Open the tickets in “${s.label}”.`), s.id), l = make("span", "w21-l");
     l.append(swatch(s.id), s.label);
     b.dataset.stage = s.id;
-    b.append(l, make("b", "", stageCount(s)));
+    b.append(l, make("b", "", s.unread ? "" : stageCount(s)));
+    if (s.unread) b.lastChild.append(unreadMark());
     strip.append(b, tip(make("span", "w21-gate", s.gate), s.gateWhy));
   }
   root.append(make("div", "w21-wfh", "The short version"), strip);
+  if (model.stepTimes?.steps.length) root.append(...stepTimes(model.stepTimes));
   if (!model.chain) { root.append(make("div", "w21-none", "Reading the chain of steps.")); return root; }
 
   const read = reader(model), { nodes } = read, look = LOOKS.some(([id]) => id === ui.wv) ? ui.wv : "all";
@@ -204,7 +223,7 @@ export function workflow(model, ui, go) {
   const whos = [...new Set(ids.flatMap((k) => read.who(nodes[k])))], places = Object.entries(PLACE).filter(([p]) => ids.some((k) => (nodes[k].where ?? []).includes(p)));
   const field = (label, options, value, fn) => { const f = make("label", "w21-field"); f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn)); return f; };
   legend.append(field("Who does it", [["", "Anyone"], ...whos.map((w) => [w, w])], ui.ww, (v) => go({ ww: v })), field("Where it runs", [["", "Anywhere"], ...places], ui.wp, (v) => go({ wp: v })));
-  root.append(bar, legend, make("div", "w21-wfnote", "Under each name: who does the step and where it runs. No place means it runs on this local machine. A dash: nothing reports the step."));
+  root.append(bar, legend, make("div", "w21-wfnote", "Under each name: who does the step and where it runs. No place means it runs on this local machine. A dash: nothing reports the step, or its record could not be read."));
 
   const stage = make("div", "w21-kw");
   stage.dataset.look = look;

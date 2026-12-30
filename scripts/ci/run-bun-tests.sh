@@ -2,8 +2,8 @@
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
 # Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
-# not be merged, 2 usage or a refused exempt
-# file, 86 the witness found a write into the live himmel state in an attempt (a
+# not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
+# 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
 # A suite directory with several test files runs as up to BUN_TEST_JOBS (default 4,
@@ -20,12 +20,46 @@ fi
 suite="$1"; shift
 # shellcheck source=scripts/lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
+# shellcheck source=scripts/lib/portable-timeout.sh
+. "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
 logs=$(tmpdir) || exit 1
 trap 'rm -rf "$logs"' EXIT
 jobs=${BUN_TEST_JOBS:-4}
 case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
 [ "$jobs" -le 8 ] || jobs=8
 [ "$jobs" -ge 1 ] || jobs=1
+limit=360
+total=650
+[ "$suite" != scripts/telegram ] || { limit=600; total=840; }
+case "${BUN_TEST_LIMIT_S:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) limit=$BUN_TEST_LIMIT_S
+     [ $((limit * 2)) -le "$total" ] || total=$((limit * 2)) ;;
+esac
+case "${BUN_TEST_TOTAL_S:-}" in ''|0*|*[!0-9]*) ;; *) total=$BUN_TEST_TOTAL_S ;; esac
+mark_no_result() {
+  [ -n "${NO_RESULT_DIR:-}" ] || return 0
+  if ! { mkdir -p "$NO_RESULT_DIR" && printf '%s\n' "$suite" >> "$NO_RESULT_DIR/no-result.txt"; }; then
+    printf 'WARN: could not write %s/no-result.txt\n' "$NO_RESULT_DIR" >&2
+  fi
+}
+case "${BUN_JOB_STARTED:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) left=$((BUN_JOB_STARTED + 1500 - $(date +%s)))
+     if [ "$left" -le 0 ]; then
+       printf '[TIMEOUT] %s — the job has used its 25 minutes, no bun process was started\n' "$suite"
+       mark_no_result
+       exit 124
+     fi
+     [ "$left" -ge "$total" ] || total=$left ;;
+esac
+cat > "$logs/trace.ts" <<'TS'
+import { beforeEach } from "bun:test";
+import { writeFileSync } from "node:fs";
+const to = process.env.BUN_TEST_TRACE;
+let last = "";
+beforeEach(() => { if (to && Bun.main !== last) writeFileSync(to, (last = Bun.main)); });
+TS
 nb=1
 dir="" outfile="" junit=0 eligible=1
 flags=()
@@ -56,7 +90,7 @@ if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
       case "$f" in $pat) skip=1 ;; esac
     done
     [ "$skip" -eq 0 ] || continue
-    printf '%s %s\n' "$(wc -c < "$f")" "$f" >> "$logs/sizes"
+    printf '%s %s\n' "$(($(wc -c < "$f")))" "$f" >> "$logs/sizes"
   done < "$logs/found"
   fi
   nfiles=$(wc -l < "$logs/sizes")
@@ -84,16 +118,31 @@ else
   done
 fi
 run_bucket() {
-  local i="$1" a="$2" l rc
+  local i="$1" a="$2" l rc began=$SECONDS lim file said
   local args=()
+  lim=$((total - SECONDS + started))
+  [ "$lim" -le "$limit" ] || lim=$limit
+  [ "$lim" -ge 1 ] || lim=1
+  export BUN_TEST_TRACE="$logs/$i.$a.file"
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
   else
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
     rc=$?
+  fi
+  if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - began)) -ge "$lim" ]; then
+    file="none (no test had started)"
+    [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
+    said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
+    : > "$logs/$i.$a.stopped"
+    if [ "$nb" -eq 1 ]; then
+      printf '\n%s\n' "$said" | tee -a "$logs/$i.$a.log"
+    else
+      printf '\n%s\n' "$said" >> "$logs/$i.$a.log"
+    fi
   fi
   if [ "$rc" -eq 0 ] && ! grep -Eq 'Ran [0-9]+ tests? across [0-9]+ files?' "$logs/$i.$a.log"; then
     printf 'attempt %s: bun exited 0 without a "Ran N tests" line, counted as a failure\n' "$a" >&2
@@ -124,6 +173,17 @@ bucket_rc() {
   fi
   case "$v" in ''|*[!0-9]*) v=1 ;; esac
   printf '%s' "$v"
+}
+only_time() {
+  local i a found
+  for i in "$@"; do
+    [ "$(bucket_rc "$i" 2)" -ne 0 ] || continue
+    for a in 1 2; do
+      [ -e "$logs/$i.$a.stopped" ] || return 1
+      grep -Eq '\(fail\)|^# Unhandled error between tests' "$logs/$i.$a.log"; found=$?
+      [ "$found" -eq 1 ] || return 1
+    done
+  done
 }
 merge_junit() {
   [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
@@ -158,6 +218,7 @@ finish() {
 }
 buckets=()
 for i in $(seq 1 "$nb"); do buckets+=("$i"); done
+started=$SECONDS
 run_round 1 "${buckets[@]}"
 failed=()
 first_rc=0
@@ -192,6 +253,7 @@ done
 for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
+  if only_time "${failed[@]}"; then mark_no_result; fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
 done
@@ -209,7 +271,7 @@ if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
   repo=$(_flake_repo_id "$ROOT")
 fi
 sha=$(git -C "$ROOT" rev-parse HEAD)
-cases=$(awk '/\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {print substr(file,1,300); print substr($0,1,300); if (++n == 3) exit}' "$logs/1.log")
+cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
 if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
   if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
       --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \

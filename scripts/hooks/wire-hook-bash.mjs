@@ -109,6 +109,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
   'record-subagent-state.sh',
+  'remarks-hook.sh',
   'detect-token-in-output.sh',
   'read-clamp-failure.sh',
   'record-subagent-state.sh',
@@ -156,6 +157,12 @@ function hookEntries(settings) {
         if (c.kind === 'malformed-ceiling') {
           fail(`${entryPath} carries --entry-timeout-s outside its one form: --chain --entry-timeout-s=<61..600> right before the members`);
         }
+        if (c.kind === 'malformed-phase') {
+          fail(`${entryPath} calls the phase wrapper outside its one form for an entry of the phase list`);
+        }
+        if (c.phase &&(c.phase.event !== event || c.phase.declared !== hook.timeout)) {
+          fail(`${entryPath} wraps a phase entry under another event or time limit`);
+        }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
         }
@@ -196,8 +203,63 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
+const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
+const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
+const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
+const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_FORMS = [
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`) },
+  { head: '', end: ' || exit 2', re: FIRST_PHASE_RE },
+];
+
+function phaseLines(file) {
+  try {
+    return readFileSync(join(PHASE_DIR, file), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+
+export function readPhaseEntry(command) {
+  if (typeof command !== 'string') return null;
+  const refused = command.startsWith(MISSING_WRAPPER);
+  const rest = refused ? command.slice(MISSING_WRAPPER.length) : command;
+  let m = null;
+  let refusing = false;
+  for (const form of PHASE_FORMS) {
+    const head = refused ? form.head : '';
+    const end = refused ? form.end : '';
+    if (!rest.startsWith(head) || !rest.endsWith(end)) continue;
+    m = rest.slice(head.length, rest.length - end.length).match(form.re);
+    refusing = refused;
+    if (m) break;
+  }
+  if (!m) return null;
+  const [, event, key, limit, body] = m;
+  const before = event === 'PreToolUse' || event === 'PermissionRequest';
+  if (refusing !== before) return null;
+  const single = before && !phaseLines('chain').includes(`${event} ${key}`);
+  if (single && !key.startsWith(`${event}.`)) return null;
+  const name = single ? key.slice(event.length + 1) : key;
+  const parts = body.split("'\\''");
+  if (![...phaseLines('list'), ...phaseLines('chain')].includes(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
+  const today = parts.join("'");
+  const wired = today.match(WIRED_RE);
+  const checks = phaseLines(`${key}.checks`).join();
+  if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
+  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
+  return { event, name, limit: Number(limit), declared: single ? Number(limit) + share + 2 : Number(limit), today };
+}
+
 export function classifyCommand(command) {
   if (typeof command !== 'string') return { kind: 'foreign' };
+
+  const phase = readPhaseEntry(command);
+  if (phase) return { ...classifyCommand(phase.today), phase };
+  if (command.includes('/scripts/himmel/phase-entry.sh')) return { kind: 'malformed-phase' };
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
   if (!match) {
@@ -255,6 +317,7 @@ const INSTALL_MATCHER = Object.freeze({
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',
+  'remarks-hook.sh': 'startup|resume|compact',
 });
 
 function missingOwnedScripts(entries) {

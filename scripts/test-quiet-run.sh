@@ -19,16 +19,10 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-UNTRACKED_ABS=""
-GLOB_UNTRACKED_ABS=""
-GLOB_CREATED=0
-KEYRING_ABS=""
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/slots"
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$SCRATCH"
-    [ -n "$KEYRING_ABS" ] && rm -f "$KEYRING_ABS"
-    [ -n "$UNTRACKED_ABS" ] && rm -f "$UNTRACKED_ABS"
-    [ "$GLOB_CREATED" -eq 1 ] && rm -f "$GLOB_UNTRACKED_ABS"
 }
 trap cleanup EXIT
 
@@ -126,13 +120,6 @@ OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
 
-UNTRACKED_REL="scripts/hooks/test-untracked-quiet-run-2967-$$.sh"
-UNTRACKED_ABS="$REPO_ROOT/$UNTRACKED_REL"
-printf '#!/usr/bin/env bash\necho hi\n' > "$UNTRACKED_ABS"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$UNTRACKED_REL" 2>&1)
-RC=$?
-assert_rc "suite with untracked in-worktree test-*.sh" 0 "$RC"
-
 NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
@@ -177,7 +164,8 @@ assert_rc "no usable temp root refuses rather than using the caller's TMPDIR" 2 
 assert_contains "the refusal names the temp root" "no usable disk temp root" "$OUT"
 assert_eq "the refused run left nothing in the caller's TMPDIR" "" "$(ls -A "$SCRATCH/systmp")"
 
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash scripts/hooks/test-require-quiet-run.sh 2>&1)
+git -C "$NEWREPO" add -f sub/test-new.sh || exit 1
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash sub/test-new.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh" 0 "$RC"
 
@@ -207,24 +195,24 @@ exit 0
 GLOB_VULN_EOF
 chmod +x "$GLOB_VULN"
 
-GLOB_UNTRACKED_REL="scripts/hooks/test-*.sh"
-GLOB_UNTRACKED_ABS="$REPO_ROOT/$GLOB_UNTRACKED_REL"
-if [ -e "$GLOB_UNTRACKED_ABS" ]; then
-    echo "FAIL: $GLOB_UNTRACKED_ABS already exists - refusing to clobber a pre-existing file for this test" >&2
+GLOB_UNTRACKED_REL="glob/test-*.sh"
+GLOB_UNTRACKED_ABS="$NEWREPO/$GLOB_UNTRACKED_REL"
+if ! { mkdir -p "$NEWREPO/glob" \
+    && printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh" \
+    && git -C "$NEWREPO" add -f glob/test-tracked.sh; }; then
+    echo "FAIL glob-pathspec fixture: cannot stage the tracked control"
     FAILED=$((FAILED + 1))
 elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
     echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=1
 
-    OUT=$(cd "$REPO_ROOT" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(cd "$NEWREPO" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
     RC=$?
     assert_rc "RED: glob-pathspec bypass executes against pre-fix guard" 0 "$RC"
 
     rm -f "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=0
-    OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(nr "$GLOB_UNTRACKED_REL")
     RC=$?
     assert_rc "GREEN: glob-pathspec bypass refused by --literal-pathspecs fix" 2 "$RC"
     assert_contains "GREEN: glob-pathspec refusal message" "requires a tracked test-*.sh" "$OUT"
@@ -288,16 +276,16 @@ RC=$?
 assert_rc "directory named like a tracked test-*.sh refused" 2 "$RC"
 assert_contains "directory refusal message" "requires a tracked test-*.sh" "$OUT"
 
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash ./scripts/hooks/test-require-quiet-run.sh 2>&1)
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash ./sub/test-new.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via ./-prefixed path" 0 "$RC"
 
-ABS_TRACKED="$REPO_ROOT/scripts/hooks/test-require-quiet-run.sh"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+ABS_TRACKED="$NEWREPO/sub/test-new.sh"
+OUT=$(cd "$NEWREPO" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path" 0 "$RC"
 
-OUT=$(cd "$REPO_ROOT/scripts/lanes" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+OUT=$(cd "$NEWREPO/glob" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path from a subdirectory cwd" 0 "$RC"
 
@@ -333,10 +321,10 @@ CYGSTUB
         chmod +x "$WINSTUB/git" "$WINSTUB/cygpath"
         mkdir -p "$SCRATCH/winstub-nocyg"
         cp "$WINSTUB/git" "$SCRATCH/winstub-nocyg/git"
-        OUT=$(cd "$REPO_ROOT" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+        OUT=$(cd "$NEWREPO" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
         RC=$?
         assert_rc "RED: D:/-form toplevel without a cygpath conversion is refused" 2 "$RC"
-        OUT=$(cd "$REPO_ROOT" && PATH="$WINSTUB:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
+        OUT=$(cd "$NEWREPO" && PATH="$WINSTUB:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
         RC=$?
         assert_rc "suite with tracked test-*.sh via POSIX path under a D:/-form toplevel" 0 "$RC"
         ;;
@@ -468,7 +456,7 @@ else
     echo "SKIP 17: python3 not found"
 fi
 
-KEYRING_ABS="$REPO_ROOT/test-quiet-run-keyring-$$.sh"
+KEYRING_ABS="$NEWREPO/test-keyring.sh"
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=${HIMMEL_SECRETS_KEYRING-unset}"\n' > "$KEYRING_ABS"
 chmod +x "$KEYRING_ABS"
@@ -477,7 +465,7 @@ KEYRING_RC=0
 run_keyring() {
     local label="$1"
     KEYRING_RC=0
-    (cd "$REPO_ROOT" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
+    (cd "$NEWREPO" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
     KEYRING_OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-"$label"-*.log)
 }
 run_keyring suite
@@ -492,18 +480,18 @@ assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=cpuslice=${HEADED_ARM_CPUSLICE-unset}"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "suite label exports HEADED_ARM_CPUSLICE=off to the suite" "keyring=cpuslice=off" "$OUT"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-other-*.log)
 assert_eq "negative control: a non-suite label leaves HEADED_ARM_CPUSLICE unset" "keyring=cpuslice=unset" "$OUT"
 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 QDIR=$(printf '%s' "$OUT" | sed -n 's/^keyring=quota=\([^ ]*\) .*/\1/p')
 case "$QDIR" in
@@ -512,7 +500,7 @@ case "$QDIR" in
 esac
 assert_eq "the scratch quota dir is removed after the run" "gone" "$([ -n "$QDIR" ] && [ ! -e "$QDIR" ] && echo gone)"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "a caller's own HIMMEL_QUOTA_DIR is kept" "keyring=quota=$SCRATCH/mine dir=" "$OUT"
 

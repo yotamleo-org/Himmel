@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bad=0
 t() { local n="$1"; shift; if "$@"; then echo "ok $n"; else echo "bad $n"; bad=1; fi; }
 
-key="boat""_0123456789abcdefghijklmnop"
+key="boat_$(printf %s {0..9} {a..p})"
 printf '{"account_id":"acct_1","key_sha256":"%s"}' "$(printf %s "$key" | sha256sum | cut -d' ' -f1)" >"$CASE/fake.json"
 node "$HERE/fake-boat-api.mjs" "$CASE" &
 FAKE=$!
@@ -33,7 +33,7 @@ opts=(-F none -i "$SSH_DIR/job" -o IdentitiesOnly=yes -o IdentityAgent=none -o B
     -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -p 2222)
 good=(-o "UserKnownHostsFile=$SSH_DIR/known_hosts")
 t ssh-job-key test "$(ssh "${opts[@]}" "${good[@]}" user@127.0.0.1 id -u 2>"$CASE/ssh.err")" = 1000
-got="$(ssh "${opts[@]}" "${good[@]}" -R 127.0.0.1:3901:127.0.0.1:3900 user@127.0.0.1 'sleep 0.3; exec 3<>/dev/tcp/127.0.0.1/3901; cat <&3' 2>>"$CASE/ssh.err")"
+got="$(ssh "${opts[@]}" "${good[@]}" -R 127.0.0.1:3901:127.0.0.1:3900 user@127.0.0.1 'bash -c "sleep 0.3; exec 3<>/dev/tcp/127.0.0.1/3901; cat <&3"' 2>>"$CASE/ssh.err")"
 t ssh-reverse-forward test "$got" = nonce-7f31
 ssh "${opts[@]}" "${good[@]}" -R 127.0.0.1:3999:127.0.0.1:3900 -N user@127.0.0.1 2>"$CASE/refused.err"
 t ssh-forward-refused test "$?" -eq 255

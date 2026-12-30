@@ -77,7 +77,7 @@
 #   `graphify update` itself ran and exited non-zero (its real exit code is
 #   logged to stderr, NEVER reused as this script's own exit status, and the
 #   graph it failed on is kept as graph.refused.<UTC>.json, newest three), or the
-#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted,
+#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted or its size recorded,
 #   have its restored semantic nodes set aside before the rebuild, or get them
 #   back after it, or the snapshot left by an interrupted rebuild could not be
 #   restored (that snapshot is kept, and every later run exits 5 until it
@@ -261,6 +261,19 @@ if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 
   echo "ast-update: FAILED -- could not snapshot $OUT_DIR/graph.json before the rebuild (unreadable or disk full), so the semantic nodes it would drop could not be restored; nothing run. Exiting 5" >&2
   exit 5
 fi
+_size_skip=""
+if [ -f "$_pre_ast" ]; then
+  _size_rc=0
+  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --raise-only >&2 || _size_rc=$?
+  if [ "$_size_rc" -eq 3 ]; then
+    _size_skip=1
+    echo "ast-update: WARN $OUT_DIR/graph.json has no readable node count; this run records no size" >&2
+  elif [ "$_size_rc" -ne 0 ]; then
+    rm -f "$_pre_ast"
+    echo "ast-update: FAILED -- could not record the graph size in $OUT_DIR before the rebuild; nothing run. Exiting 5" >&2
+    exit 5
+  fi
+fi
 if [ -f "$_pre_ast" ] \
    && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" unrestore --out "$OUT_DIR"; then
   _put_back="graph.json left as it was"
@@ -300,19 +313,25 @@ _extract="null"; _changed="null"; _scanned="null"; _reason="null"
 if grep -qF 'JS/TS resolution inputs changed' "$_gout"; then
   _reason='"js-resolution-inputs"'
 fi
+_cache=$(sed -En 's/.*AST cache: [0-9]+\/([0-9]+) files served from cache .*; ([0-9]+) to extract.*/\2 \1/p' "$_gout" | tail -n 1)
 if _inc=$(sed -En 's/.*Incremental: re-extracting ([0-9]+) of ([0-9]+) scanned.*/\1 \2/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 elif _inc=$(sed -En 's/.*Incremental: none of the ([0-9]+) scanned.*/\1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract=0; _changed=0; _scanned="$_inc"
 elif grep -qF '[graphify watch] No relevant changes; graphify-out left untouched.' "$_gout"; then
   _extract=0; _changed=0
-elif _inc=$(sed -En 's/.*AST cache: [0-9]+\/([0-9]+) files served from cache .*; ([0-9]+) to extract.*/\2 \1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
+elif [ -n "$_cache" ]; then
+  _inc="$_cache"
   _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 fi
+_read="${_cache% *}"
+if [ -z "$_read" ]; then
+  if [ "$_extract" = 0 ]; then _read=0; else _read="null"; fi
+fi
 rm -f "$_gout"
-printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"reason":%s}\n' \
+printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"read":%s,"reason":%s}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_graphify_rc" "$([ "${#_force_args[@]}" -gt 0 ] && echo true || echo false)" \
-  "$_extract" "$_changed" "$_scanned" "$_reason" >> "$OUT_DIR/ast-update-runs.jsonl" 2>/dev/null \
+  "$_extract" "$_changed" "$_scanned" "$_read" "$_reason" >> "$OUT_DIR/ast-update-runs.jsonl" 2>/dev/null \
   || echo "ast-update: WARN could not append to $OUT_DIR/ast-update-runs.jsonl" >&2
 if [ -f "$_pre_ast" ]; then
   _kept="$OUT_DIR/graph.pre-ast.kept.json"
@@ -345,6 +364,11 @@ fi
 if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
   python3 "$(dirname "${BASH_SOURCE[0]}")/harden-graph.py" --out "$OUT_DIR" --root "$CORPUS_ROOT" >&2 \
     || echo "ast-update: WARN harden-graph.py failed; the rebuilt graph stands, the next refresh re-hardens it" >&2
+  [ -n "$_size_skip" ] \
+    || python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 \
+    || echo "ast-update: WARN could not record the graph size in $OUT_DIR" >&2
+  python3 -I "$(dirname "${BASH_SOURCE[0]}")/map-index.py" start "$OUT_DIR/graph.json" "$(command -v "$_graphify_bin")" \
+    || echo "ast-update: WARN could not start the explain index; the first explain starts it" >&2
 fi
 if [ "$_graphify_rc" -eq 0 ]; then
   if [ "${#_force_args[@]}" -gt 0 ] && [ -d "$OUT_DIR" ]; then

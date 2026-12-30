@@ -16,18 +16,24 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 - The paths come from `scripts/lanes/profile-settings.sh`: content-addressed, so a
   path stays valid after the registry changes. Re-run the script after a registry
   change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
+- A T3 thread gets no message bus server. Where a profile's server list names `himmel-bus`, the script writes
+  its own list without it, at `mcp-<sha256-12 of that file>/<profile>.mcp.json` beside the resolver's
+  (folder 700, file 600); a list that becomes empty stays strict. The resolver's file, which terminal
+  launches use, is unchanged. `claudeAgent_t3-relay` keeps the bus. The generated Antigravity profiles name
+  no bus server either (`scripts/lanes/profile-matrix.mjs`). The Antigravity `chief` profile keeps the bus:
+  it is the one T3 thread that can register itself (`bus agy-chief`, `t3-antigravity-profiles.md`).
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
-- `operator` resolves to no settings file, so its `claudeAgent_operator` instance gets a
-  settings file holding only the resolver's default for a profile that sets nothing: the
-  Artifact tool denied. The built-in default instance, `providerInstances.claudeAgent`
-  (created when absent, its other `config` kept), gets the same file, so a T3 thread on
-  either writes local HTML like a terminal session. A `launchArgs` the user set on
+- `operator` resolves to no settings file, and the script writes no instance for it. The built-in
+  default instance, `providerInstances.claudeAgent` (created when absent, its other
+  `config` kept), gets a settings file holding only the resolver's default for a profile
+  that sets nothing: the Artifact tool denied. So a T3 thread on it writes local HTML like
+  a terminal session. A `launchArgs` the user set on
   `claudeAgent` is left alone with a warning (only a `--settings .../<12 hex>/artifact-deny.json`
   of the shape the script writes is refreshed), and that entry never counts as covering a profile. A profile
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  Existing instances are never removed, and none is edited except a
+  No instance is removed except a retired one (below), and none is edited except a
   `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
   default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
@@ -42,13 +48,45 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Retired entries
+
+A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
+`antigravity-profiles.json`, `codex-profiles.json`) gets no instance. The terminal
+launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
+takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
+
+- The Claude or Antigravity instance the script wrote for such a profile, and its `_relay`
+  copy, is removed. Codex instances are never removed, and neither is `operator`'s. The
+  removal happens only while it is exactly what the script writes: enabled, its generated name, no
+  further key, no environment entry of your own, and a config holding only the generated
+  launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
+  `config`). Anything else under that id is named and left alone.
+- An entry with a thread that is neither settled nor archived is kept, whatever
+  `--close-working-sessions` says, and the threads are named (rc 5). When T3's state
+  cannot be read, none is removed. `--only` looks at the named entries. The threads are
+  read again just before the write; a thread opened meanwhile writes nothing (rc 2).
+- A thread on a removed entry can be read, but not sent to until it is moved to another
+  entry, and T3 then says the instance is "disabled for project". Move it to the
+  replacement first. It keeps its own session only if it was moved and sent a message
+  while the old entry still existed; otherwise it starts from a text summary of itself.
+- Back: delete `t3Entry` and `replacedBy` together, then run the update. For a generated
+  Antigravity or Codex profile change `scripts/lanes/profile-matrix.json` and generate
+  again instead of editing the registry by hand.
+- `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
+  retired Claude profile lacks: settings, tool servers, the worker mark, and the tool
+  servers, hooks and skill-header grants of every enabled plugin, and that it loses no
+  hook or deny rule. For Antigravity it compares tool-server settings and the guard scope
+  only. It reads each plugin's user-scope install, else the first. `--before <registry>`
+  also holds each surviving profile to its older self, with today's worker-mark list on
+  both sides.
+
 ## Display names
 
 An instance this script writes is named `<harness> (<profile> — <purpose>)`, for example
 `Claude (design — <the design purpose>)`; the three examples below show the bare form.
 The purposes come from each registry through `plugin-profiles.mjs --purposes`,
 `antigravity-profiles.sh --purposes` and `codex-profiles.sh --purposes`. A profile with no
-purpose (`operator`) keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
+purpose keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
 nothing is written (rc 2).
 
 A later run refreshes a display name, on an existing entry too, when it still has the
@@ -76,14 +114,42 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   the form `<listed or current root>/session.t3-<some id>` counts as generated and is rewritten to the
   instance's own directory, so moving the root or restoring a backup needs no hand edit.
 - `--apply` creates the directories with mode 700, including missing ones when nothing else changes.
-  A dry run creates none.
+  A dry run creates none. On btrfs a directory it newly creates is a file tree of its own
+  (`scripts/lib/own-tree.sh`, see [config-layers](config-layers.md)).
 - The maintainer instance gets these entries only from a `--maintainer-hooks` run.
 - The script's own scratch folder, `<temp root>/t3pi.<random>`, sits under the same root and is removed
   when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when
   no usable disk temp root exists. A dry run prints `dry run scratch folder <path>` and one
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
-- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
+- `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
+  without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
+  a file in it open or names it in its command line, and while the entry holds a registered worktree.
+- There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
+  open PR has that number, or when that cannot be read.
+
+## Worker mark
+
+Every himmel profile instance is a worker unless its profile is exempt. A worker instance gets one `environment` entry,
+`HIMMEL_CONSOLE_LEG`: `t3` on `claudeAgent` and `codex`, `1` on `antigravity`.
+
+- **What it does.** The GO writer, `merge-on-green.sh`, the merge hook and the grant scripts treat a thread with any
+  `HIMMEL_CONSOLE_LEG` value as a worker. The worker write fence, the station load guard,
+  `jira release operator` and `stop-worker-processes.sh` also read `t3`.
+  The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
+- **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
+  in the vault would lose every shell call.
+- **Which instances.** The profile is the settings file named in `launchArgs`, the old folder under `codex-profiles` in
+  `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
+  ids that run no himmel profile get no mark.
+- **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
+  `signer`, `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
+  script and a test pins it. Only the operator adds a name: an exempt thread can sign a GO and merge without one.
+  `auditor` is on it because judges run there and the verdict writer refuses a worker.
+- **Codex.** On a marked Codex thread `go.sh`, `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96, also
+  with a valid GO. This is intended. A chief on Codex uses the built-in `codex` instance, which has no mark.
+- A running thread keeps its old environment until its provider session restarts.
+- An `environment` that is not a list gets no mark, and a warning names the instance.
 
 ## Antigravity profile instances
 
@@ -112,14 +178,14 @@ the Claude entries go ahead.
   profile change waits until the operator fixes the Antigravity cause the report names.
 - **Environments.** `antigravity_chief` is written with
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
-  Antigravity instance, an existing one included, gets `[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]` when it
-  has no environment; that is the only edit an existing entry receives. An existing `antigravity_chief`
+  Antigravity instance, an existing one with no `environment` key (or `null`) included, gets the entry of "Worker mark" when it is missing; that and
+  its `TMPDIR` are the only edits an existing entry receives. An existing Antigravity worker carrying `environment: []` or only `TMPDIR` is refused (rc 3). An existing `antigravity_chief`
   whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
   `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
   compares the set of `{name, value}` pairs in any order and ignores a boolean `sensitive`. Any other key, a
-  duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
-  other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
+  duplicate name, a `HIMMEL_CONSOLE_LEG` on an instance that is no worker, a value other than `1` on an Antigravity
+  worker or other than `t3` on a Claude or Codex one, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
   `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written. A `TMPDIR`
   is accepted only when it is that instance's own directory (for a relay id, its base's is accepted too).
 - **Himmel-only instances.** `antigravity_chief` (`HIMMEL_CONSOLE=1`) and `antigravity_worker` run the himmel
@@ -140,13 +206,12 @@ the Claude entries go ahead.
   environment above.
 - No `_relay` copy is made of any `antigravity_*` id, even one whose profile left the registry (the relay
   rule below): its `<id>_relay` home would be one no check ever passed. Each is skipped with a warning.
-- Seam: `T3_PI_AGY_PROFILES` replaces the `antigravity-profiles.sh` path (tests).
-- The test seams are registered in scripts/chokepoints.json: `T3_PI_RESOLVER`, `T3_PI_PROFILES`,
-  `T3_PI_EMPTY_OK`, `T3_PI_AGY_PROFILES`, `HIMMEL_PROFILE_SETTINGS_DIR`, and the unregistered children's
-  `HIMMEL_PROFILE_REPO` (`profile-settings.sh`), `PLUGIN_PROFILES_REGISTRY` and `PLUGIN_PROFILES_ADAPTERS`
-  (`plugin-profiles.mjs`). The script sources `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor
-  checkout, in a session with a Claude ancestor, one that differs from the session's launch environment
-  exits 96. `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
+- The script path is not a choice: it is the primary checkout's own `antigravity-profiles.sh`
+  (see "Inputs it takes only from the primary checkout").
+- Its seams are registered in scripts/chokepoints.json, and the script sources
+  `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor checkout, in a session with a Claude
+  ancestor, one that differs from the session's launch environment exits 96, before the check below.
+  `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
   `T3_PI_BUILTIN_RELAY` are not registered; the threat model and the accepted ceiling are in
   `docs/internals/t3-antigravity-profiles.md` ("The seams are fenced").
 - Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
@@ -154,19 +219,22 @@ the Claude entries go ahead.
 
 ## Codex profile instances
 
-One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/codex-profiles.sh --list`
-names, only when `--check --profile <p>` prints exactly `OK codex_<p>` with rc 0. The entry is
-`{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"shadowHomePath":...,"launchArgs":...}}`,
-the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, the profile's MCP
-servers). Under `--apply`, an installed profile home that reads `NOT OK` is refreshed with
-`bash scripts/codex/codex-profiles.sh --apply --profile <p>` and checked again (never a home that was not
-installed, never from a Codex thread's own `CODEX_HOME`). The outcome table is otherwise the Antigravity one:
-`NOT OK` adds nothing and says to run that command; any other outcome, or a failed `--list` or
-`--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
-never gets an entry, and a `codex_<p>` that `--list` names gets no `_relay` copy (a standalone `codex_*` instance keeps its relay copy). Any instance's `launchArgs`
-carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
-`sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. Seam:
-`T3_PI_CODEX_PROFILES`. See `docs/internals/codex-profiles.md`.
+Each role listed by `scripts/codex/codex-profiles.sh --list` can get an entry named
+`codex_<role>`. The installer adds it when `--check --profile <role>` prints `OK codex_<role>`
+with exit code 0. The entry uses the `codex` driver and the `launchArgs` from
+`codex-profiles.sh --instance <role>`. Plain Codex and these roles share a home and sign-in. Each role enables its copies by `SKILL.md` path.
+
+Under `--apply`, the provider installer refreshes an existing shared skills installation
+once if it is stale and then checks it again. Initial installation is a separate operator
+step. A stale role gets no new entry. Existing shared entries get updated launch arguments.
+Operator sandbox and approval options stay in place. A registry requirement for a read-only
+sandbox takes precedence over any operator sandbox option.
+The installer reports an entry with its own or shadow home and preserves its config. Its worker
+mark, temp directory and label follow the usual rules. The worker mark uses the instance ID.
+The built-in `codex` gets no entry, and registered roles get no relay copy.
+
+An unexpected check result or a failed `--list` or `--instance` exits 2. Bypass flags in
+launch arguments still cause refusal with exit code 3. See `docs/internals/codex-profiles.md`.
 
 ## Relay copies (`.t3.relay_instances`)
 
@@ -179,8 +247,9 @@ beside `.t3.instance_narrow`:
 ```
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
-  same run (same driver and `config`), `enabled: true`, named `<base displayName> + chief relay`.
+  same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
   A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
+- A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
   `antigravity` id still does.
@@ -211,7 +280,8 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   backstops every Claude instance gets and the two entries of "Temp directories".
 - **Plain runs never touch it.** A run without `--maintainer-hooks` creates no maintainer entry and leaves an
   existing one (any id starting `claudeAgent_maintainer-`, or any instance whose `--settings` file is
-  `maintainer-*.json`) byte-identical. Its absence is not reported as a missing profile.
+  `maintainer-*.json`) byte-identical, with one exception: a `CLAUDE_CODE_AUTO_COMPACT_WINDOW` of
+  400000 is removed from it too ("No compaction size"). Its absence is not reported as a missing profile.
 - **No relay copies.** The relay plan skips such an instance with `skip relay copy of denied role`, by id or by
   settings file name, so listing it in `.t3.relay_instances` makes no `_relay` copy. It is never printed in the
   `.t3.instance_narrow` list.
@@ -278,7 +348,8 @@ pattern or are symlinks are never touched. A symlinked settings file is refused 
 link path named on stderr, nothing written): the script fails closed rather than follow or
 replace the link, so point `--settings-file` at the real file. `himmel-update`'s
 `t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
-`T3_PI_EMPTY_OK` unset, so test values exported in the caller's shell never reach the live sync. The live T3 settings file is fenced by `block-edit-live-settings`, so
+`T3_PI_EMPTY_OK` unset, so those three, exported in the caller's shell, never reach the live sync.
+Every other variable in the table below is refused there when it holds any other value. The live T3 settings file is fenced by `block-edit-live-settings`, so
 an agent applies it only through the update step:
 
 ```bash
@@ -288,9 +359,123 @@ bash scripts/himmel-update.sh --only t3_providers
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
 idempotent, and also runs at the end of every full `himmel-update.sh`.
 
+## Inputs it takes only from the primary checkout
+
+The script writes what the primary checkout's files define, whatever the caller exports in the
+variables of the table below; those under "Read as given" still count. It finds
+that checkout from its own tree: a tree with no `.git` (a release install) is its own; otherwise it
+is the parent of the git common directory, read with no caller environment. From a linked worktree
+it then runs the primary checkout's resolver, registry, Antigravity, Codex and thread list scripts,
+never the worktree's. A tree that is not a worktree the primary lists is refused (rc 2).
+
+Each variable here must be unset, empty, or hold exactly the value shown (`<P>` is the primary
+checkout). Anything else is refused with `provider-instances: REFUSED - <NAME> is set, ...`, one
+line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
+
+| Variable | Expected value |
+|---|---|
+| `HIMMEL_REPO` | `<P>`, any spelling of that directory |
+| `T3_PI_RESOLVER` | `<P>/scripts/lanes/profile-settings.sh` |
+| `T3_PI_AGY_PROFILES` | `<P>/scripts/t3/antigravity-profiles.sh` |
+| `T3_PI_CODEX_PROFILES` | `<P>/scripts/codex/codex-profiles.sh` |
+| `T3_PI_EMPTY_OK` | `operator` |
+| `PLUGIN_PROFILES_REGISTRY` | `<P>/scripts/lanes/plugin-profiles.json` |
+| `PLUGIN_PROFILES_ADAPTERS` | `<P>/scripts/guardrails/himmel-adapters.json` |
+| `HIMMEL_PROFILE_REPO` | `<P>` |
+| `HIMMEL_PROFILE_SETTINGS_DIR` | `$HOME/.himmel/launch-profiles` |
+| `T3_AP_REGISTRY` | `<P>/scripts/t3/antigravity-profiles.json` |
+| `T3_AP_PLUGIN_PROFILES` | `<P>/scripts/lanes/plugin-profiles.json` |
+| `T3_AP_ADAPTER` | `<P>/scripts/hooks/antigravity-hook-adapter.sh` |
+| `T3_AP_BACKSTOP` | `<P>/scripts/antigravity/install-antigravity-backstop.sh` |
+| `HIMMEL_AGY_SKILL_CACHE` | `$HOME/.himmel/cache/agy-skills` |
+| `T3_CP_REGISTRY` | `<P>/scripts/codex/codex-profiles.json` |
+| `T3_CP_AGY_PROFILES` | `<P>/scripts/t3/antigravity-profiles.sh` |
+| `HIMMEL_CODEX_PROFILE_ROOT` | `$HOME/.himmel/codex-profiles` |
+| `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
+| `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
+| `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
+| `HIMMELCTL_CACHE_DIR` | `$HOME/.claude/himmel` |
+| `HIMMEL_PROFILE` | unset; `himmel.conf.local` still names the profile |
+| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: `$HOME/.himmel/codex-profiles` or a folder under it, or one named `userdata/providers/codex/codex_*` or below it (no home is then refreshed under it, and no child sees it) |
+
+`$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
+dropped before any child runs, and no child reads a global or system git config file.
+
+Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
+`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR` and `HIMMEL_TMP_ROOT`
+(where instance temp folders go). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
+`T3_USERDATA`, `T3_PROC`, `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`, `T3_LIST_SHOW_TIMEOUT` and
+`THREAD_LIST_SHOW_JOBS`; its `--working` answer, the only one this script asks for, uses none of them
+and takes the userdata folder from `--settings-file`.
+
+An account that moved its Codex home, its himmel config folder or its himmelctl cache folder, or that
+selects its profile with `HIMMEL_PROFILE`, gets rc 2 from this script, so the `t3_providers` step
+cannot run there.
+
+Not covered: a caller that edits the code it runs, or sets a variable that makes bash, node or the
+loader run other code (`PATH`, `NODE_OPTIONS`, `BASH_ENV`).
+
+## A profile waits while a T3 session on it works
+
+When the environment or the start arguments of a profile change, T3 closes that profile with every session on
+it. The other profiles and their sessions stay as they are. So `--apply` looks for working sessions right before
+it writes, and decides for each profile by itself:
+
+- A profile that would change or be removed and has a working session **waits**: its old entry stays as it is.
+- Every other change is written, with one backup. Temp directories are not made for the profiles that wait.
+- A profile that is new in the file has no session yet, so it is written. The exception is a built-in profile such as
+  `claudeAgent`: T3 runs it without an entry, so its first entry waits like any other change.
+- A `_relay` copy is a profile of its own.
+
+One line names the profiles that were written and those that wait, each with the number of its working sessions.
+It ends with the command that applies the rest now. That command names only the waiting profiles (`--only`).
+
+**Exit code.** 5 when at least one profile waits, also when others were written. 0 when none waits. A dry run says the
+same with "would" and exits 0.
+
+- **Working** means, in any project: a run that is queued, starting, running or waiting, or a thread with a
+  background run or a child that has not ended. A thread that only watches a pull request does not count, because
+  T3's server keeps that watch. A settled or archived thread counts while a run of it is open.
+- **Which profile a session belongs to.** The one chosen in the thread, and the one its open run, its current
+  provider thread or its background run uses. They differ after somebody changed the model during a turn; then the
+  session counts for both. A child counts for its own profile, and its parent for the parent's. A child on another
+  computer counts for no profile here.
+- **A working session that does not say which profile it uses** could belong to any, so every changed profile waits.
+  New profiles are still written.
+- **Where this comes from.** `scripts/t3/thread-list.sh --working <userdata folder>` reads `statev2.sqlite`
+  beside the settings file, opened read-only, with the same code as `--census`. It prints the number of working
+  sessions, how many of them name no profile, and the number for each profile.
+- **Is T3 running?** A T3 server holds an exclusive lock on `server-owner.sqlite` in that folder, and the
+  operating system drops the lock when the process ends, even after a crash. A T3 from before that lock is found
+  by `server-runtime.json`: its process is alive and did not start after the record was written. If T3 does not run, old
+  rows that still say "running" are ignored and every change is applied.
+- T3 runs and the state cannot be read, or neither the lock nor the record tells whether T3 runs: nothing is written,
+  also no new profile, and the line gives the reason. No
+  `statev2.sqlite` beside the settings file: every change is applied.
+- When nothing would change, the script does not look and says "no change".
+- Every kind of change waits, also a new name that T3 would take over without closing anything. A pure change of
+  order does not wait.
+- A session that starts between the check and the write is not seen. Only the profiles' temp directories and the
+  backup are made in between.
+- A run from inside a T3 session always sees at least that session, so that session's own profile waits.
+
+**On purpose.** `--apply --close-working-sessions` applies everything it is asked for although sessions work, and T3
+closes the sessions of the changed profiles. No environment variable does this, and `himmel-update.sh` never uses the
+option.
+
+**In the update.** The `t3_providers` row of the status table reads `waiting` when at least one profile waits, and
+names what was written, what waits and the command. It is not a failure: the update's exit code is the one of a skipped
+step, and the next update tries again.
+
+## No compaction size
+
+The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says.
+Every apply removes 400000, the size earlier runs wrote, from the listed profiles, whoever set it; any
+other number stays.
+
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`).
+`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN18`, `C1` and `C2`).
 
 The chief-thread scripts (`t3-send.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests

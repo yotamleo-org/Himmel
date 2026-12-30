@@ -3,7 +3,7 @@
 # sandbox that holds a honeytoken .env, and fail when a suite touches it.
 #
 # A suite that reads the real $HOME/.env (the PR 2883 shape) is caught only by
-# judge luck today. Here HOME and USERPROFILE point at a mktemp -d directory
+# judge luck today. Here HOME points at a mktemp -d directory
 # whose .env carries a unique random token, so:
 #   1. the token reaching the captured output is a leak           (log scan)
 #   2. the .env being read at all is a leak, even a silent one    (atime check)
@@ -88,8 +88,6 @@ chmod 600 "$FAKE_HOME/.env"
 atime_of() { stat -c %X "$1" 2>/dev/null || stat -f %a "$1"; }
 age() { TZ=UTC touch -m -t 197001010016.40 "$1" && TZ=UTC touch -a -t 197001010000.00 "$1"; }
 
-age "$FAKE_HOME/.env" || { echo "home-canary: cannot age the honeytoken .env" >&2; exit 2; }
-
 probe="$SANDBOX/atime-probe"
 { : > "$probe" && age "$probe" && cat "$probe" > /dev/null; } || { echo "home-canary: cannot create the atime probe" >&2; exit 2; }
 probe_atime="$(atime_of "$probe")"
@@ -104,7 +102,8 @@ if [ "$probe_atime" = 0 ]; then
 else
   ATIME_TRACKED=1
 fi
-env_atime_before="$(atime_of "$FAKE_HOME/.env")"
+age "$FAKE_HOME/.env" || { echo "home-canary: cannot age the honeytoken .env" >&2; exit 2; }
+env_atime_before=0
 
 USER_BASE="${PYTHONUSERBASE:-}"
 if [ -z "$USER_BASE" ] && command -v python3 >/dev/null 2>&1; then
@@ -124,7 +123,7 @@ else
 fi
 live_witness_account_begin "$SANDBOX" home-canary || { echo "home-canary: cannot start the account-home watch" >&2; exit 2; }
 
-timeout -k 30 "$TIMEOUT_S" env HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
+timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
 rc=$?
 sed "s/$TOKEN/<honeytoken>/g" "$LOG"
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: himmelctl uninstall no longer warns that wiring-pretooluse is left over when only the himmel checkout's own project hooks wire the guards; install --scope user --with-codex selects the codex lane with no terminal instead of exiting 2; himmelctl bridge disable undoes bridge enable (unit or LaunchAgent removed, bridge.enabled back to false) and a second disable changes nothing.
-# not-shown: macOS itself and its stock BSD tools (the launchd leg runs against a launchctl stub; the real Mac run is in the PR body) and a live systemd user manager or launchd
-# not-shown: the real uninstall.sh teardown (a stub stands in for it so the sandbox cannot touch the station) and linger, which bridge disable leaves alone
+# verify: fix
+# mutate: scripts/himmelctl/bin.js::cfg.doc.bridge.enabled = false;
+# not-shown: macOS itself and its stock BSD tools (the launchd leg runs against a launchctl stub), a live systemd user manager or launchd, the real uninstall.sh teardown (a stub stands in) and linger, which bridge disable leaves alone (https://github.com/yotamleo-org/Himmel)
 set -u
 umask 077
 
@@ -15,8 +16,9 @@ repo="$PWD"
 bin="$repo/scripts/himmelctl/bin.js"
 [ -f "$bin" ] || fail "run this from the repo root"
 fh="$w/fh"
-cfg="$fh/.him""mel/config.json"
-unset "HIMMEL_""LUNA_CONFIG_PATH"
+cfg="$fh/cfg/config.json"
+export HOME="$fh" HIMMEL_LUNA_CONFIG_PATH="$cfg" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+    HIMMEL_CONFIG_DIR="${cfg%/*}" HIMMEL_CONFIG_AUDIT_DIR="$w/audit" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-audit-env"
 stubs="$w/stubs"
 mkdir -p "$fh/.claude" "$fh/.local/bin" "$fh/units" "$fh/agents" "$stubs" || fail "fixture folders"
 printf '{}\n' >"$fh/.claude/settings.json"
@@ -52,7 +54,7 @@ printf '{"plugins":[]}\n' >"$fix/scripts/machine-setup/full-plugin-enable.json"
 printf '#!/bin/sh\nexit 0\n' >"$fix/scripts/adopt.sh"
 chmod +x "$fix/scripts/adopt.sh"
 out7="$(HOME="$fh" HIMMELCTL_CACHE_DIR="$fh/cache7" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$fix" node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
+    HIMMELCTL_REPO_ROOT="$fix" HIMMEL_USER_SCOPE_INSTALL=1 node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
 rc7=$?
 echo "rc=$rc7"
 echo "$out7" | grep -e 'cannot be combined' -e 'lane codex' | head -3 | scrub
