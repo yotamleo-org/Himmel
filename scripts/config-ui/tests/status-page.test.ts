@@ -226,6 +226,26 @@ test("a remount with a pending read cancels its retry and still asks for what th
   });
 });
 
+test("13711: in Live the header bar and the column heads count the same tickets, also with a filter on", async () => {
+  const seen: number[] = [];
+  for (const hash of ["#/status?view=live&v=v0.9.1", "#/status?view=live&v=v0.9.1&q=PROJ-4"]) {
+    await onPage(hash, async () => Response.json(fixture.model), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.stage, Number(h.tags("b")[0].textContent)] as const);
+        const bar = new Map(host.tags("button").filter((b) => b.dataset.stage).map((b) => [b.dataset.stage, Number(b.attrs["aria-label"].split(": ")[1])]));
+        expect(heads.length).toBeGreaterThan(0);
+        for (const [stage, n] of heads) expect([stage, bar.get(stage!) ?? 0]).toEqual([stage, n]);
+        seen.push([...bar.values()].reduce((a, b) => a + b, 0));
+      } finally { unmount(); }
+    });
+  }
+  expect(seen[1]).toBeGreaterThan(0);
+  expect(seen[1]).toBeLessThan(seen[0]);
+});
+
 test("the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
   const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
   await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, ...good }), async (host, serve) => {

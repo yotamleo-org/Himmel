@@ -3,7 +3,8 @@ import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, l
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
-import { live } from "./status-live.js";
+import { columns, kept, live } from "./status-live.js";
+import { weigh, withItems } from "./status-items.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
@@ -128,10 +129,16 @@ export function statusPage(page) {
     }
     return box;
   }
+  function inColumns(m) {
+    const table = withItems(m), zoom = table.stages.find((s) => s.id === ui.zoom && s.id !== "done");
+    const cols = zoom ? [zoom] : columns(table, ui), rows = kept(table, ui);
+    return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
+  }
   function countLine(m) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
-      const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      const all = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      const live = ui.view === "live" ? inColumns(m) : all;
       const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
       if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
       return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
