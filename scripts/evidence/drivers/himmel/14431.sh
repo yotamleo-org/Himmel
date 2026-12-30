@@ -47,5 +47,12 @@ run red-beside-a-real-test 0 can-fail test-a-red.sh "$red" test-b-real.sh "$real
 run test-that-asserts-nothing 1 cannot-fail test-empty.sh "$empty"
 run red-beside-an-empty-test 4 none test-a-red.sh "$red" test-b-empty.sh "$empty"
 
+mkdir "$tmp/bin" || fail "stub folder"
+printf '#!/usr/bin/env bash\n' >"$tmp/bin/gh" || fail "gh stub"
+chmod +x "$tmp/bin/gh" || fail "gh stub mode"
+PATH="$tmp/bin:$PATH" bash "$repo/scripts/measurements/knockout-share.sh" >"$tmp/share.log" 2>&1
+tail -n 3 "$tmp/share.log"
+grep -q '0 of 0 changes that changed a test got a verdict' "$tmp/share.log" || bad="$bad [weekly-count]"
+
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
