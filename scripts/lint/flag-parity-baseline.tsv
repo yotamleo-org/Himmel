@@ -7,4 +7,3 @@ docs/handover/afk-mode.md	scripts/check-ci.sh	--match-head-commit
 docs/internals/enforcement.md	scripts/hooks/trigger-cr-on-push.sh	--paginate
 docs/internals/enforcement.md	scripts/lib/forge.sh	--head
 docs/internals/enforcement.md	scripts/lib/forge.sh	--state
-marketplace/plugins/himmel-ops/skills/vm/SKILL.md	scripts/handover/arm-resume.sh	--at

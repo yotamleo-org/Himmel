@@ -296,6 +296,72 @@ assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real pro
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
 
+mkdir -p "$tmp/gitshim"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/gitshim/git"
+chmod +x "$tmp/gitshim/git"
+agreed_row() {
+    printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"stub","finding_id":"%s","severity":"imp","file":"f.txt","line":"1","verdict":"agreed","artifact":"diff","perspective":"off","fingerprint":"fp-%s"}\n' \
+        "$1" "$2" "$3" "$3" >> "$ledger"
+}
+count_starts() {
+    local i c
+    for ((i = $2; i > 0; i--)); do
+        c="$(mint "$1-$i" "$head_a")"
+        ok_row "$1-other" "$c"
+        agreed_row "$1" "$c" "ct-$i"
+    done
+    git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
+    : > "$tmp/git-starts"
+    out="$(cd "$repo" && PATH="$tmp/gitshim:$PATH" bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
+    starts=$(($(wc -l < "$tmp/git-starts")))
+}
+count_starts rr-few 2
+few=$starts
+assert_eq "$rc" "3" "13744 few commits: the open findings are still refused"
+count_starts rr-many 12
+assert_eq "$rc" "3" "13744 many commits: the open findings are still refused"
+assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
+assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
+assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
+git -C "$repo" checkout -q main 2>/dev/null
+gap_root="$(GIT_COMMITTER_DATE='@1000000000 +0000' git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
+gap_found="$(GIT_COMMITTER_DATE='@1000000001 +0000' mint gap-1 "$gap_root")"
+gap_found="$(GIT_COMMITTER_DATE='@1000000002 +0000' mint gap-2 "$gap_found")"
+gap_head="$(GIT_COMMITTER_DATE='@1000000003 +0000' mint gap-3 "$gap_found")"
+gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
+agreed_row rr-gap "$gap_found" gap-1
+git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-gap
+mv "$gap_obj" "$tmp/gap-obj" || fail "13744 fixture: the oldest commit is not a loose object"
+out="$(cd "$repo" && bash "$RR" promote --check --branch rr-gap --head "$gap_head" 2>&1)"
+assert_has "$out" "would-promote gap-1@" "13744 an unreadable older commit does not stop the ancestor answer"
+mv "$tmp/gap-obj" "$gap_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+bad="$(mint bad-object "$head_a")"
+bad_obj="$git_dir/objects/${bad:0:2}/${bad:2}"
+cp "$bad_obj" "$tmp/bad-obj" || fail "13744 fixture: the damaged commit is not a loose object"
+chmod u+w "$bad_obj"
+printf 'damaged' > "$bad_obj"
+ok_row rr-bad-other "$bad"
+agreed_row rr-bad "$head_a" bad-1
+git -C "$repo" branch -f rr-bad "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-bad
+ok_row rr-bad "$head_b" claude
+out="$(cd "$repo" && bash "$RR" promote --branch rr-bad --head "$head_b" 2>&1)"
+assert_has "$out" "promoted bad-1@" "13744 a damaged object named elsewhere in the ledger does not stop promote"
+cp -f "$tmp/bad-obj" "$bad_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+agreed_row rr-names "${head_a:0:10}" short-1
+agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
+git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-names
+promote_check rr-names
+assert_eq "$rc" "3" "13744 an unknown commit is still refused"
+assert_has "$out" "would-promote short-1@" "13744 a shortened commit still resolves"
+assert_has "$out" "still-open ghost-1@" "13744 an unknown commit stays open"
+
 git -C "$repo" checkout -q main 2>/dev/null
 h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
 promote_at rr-7835-r1 --head "$h"

@@ -55,7 +55,6 @@ changed=(
     scripts/handover/chief-kit/test-go.sh
     scripts/handover/chief-kit/test-headed-arm-worker-e.sh
     scripts/handover/chief-kit/test-write-verdict.sh
-    scripts/handover/test-arm-resume-bus-rebind.sh
     scripts/handover/test-merge-on-green.sh
     scripts/himmelctl/test/test-operator-gate.sh
     scripts/hooks/test-block-unresolved-cr-merge.sh

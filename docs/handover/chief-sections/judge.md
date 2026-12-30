@@ -30,22 +30,21 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   refused write.
 - **A judge says whether GitHub may test a change to protected files**: with
   `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
-  record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
-  exactly that head, before the full suite list has run elsewhere. "Protected" is a changed
-  path, old or new name, on `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or
-  `core-paths.txt` of `origin/main`. The chief puts the question into the brief, and the
-  judge passes the option only when both hold:
+  record's header, for exactly that head. "Protected" is a changed path, old or new name, on
+  `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt` of
+  `origin/main`. The chief puts the question into the brief, and the judge passes the option
+  only when both hold:
   - the change is no INTERNAL repair, whether or not its ticket carries that mark;
   - it changes nothing that chooses, runs or counts GitHub's tests: `.github/workflows/`,
     `scripts/ci/`, `scripts/cr/impacted-suites.sh`, `scripts/handover/suite-coverage.sh`,
     `scripts/check-ci.sh`.
 
-  In doubt the judge leaves it out: the change then runs its whole list first, as before.
+  In doubt the judge leaves the option out and names the tests with the highest risk for this
+  change, each with its reason; they run first on a rented machine, how many depends on the
+  case; GitHub runs the other affected tests before the merge.
+  A change to what chooses, runs or counts GitHub's tests gets no option either, and its
+  affected tests all run first on a rented machine, as before.
   The option needs `--route-id`; a new head needs a new GO.
-  Run the jobs due here on Boat alone with
-  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
-  This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
-  and stops without running tests here if Boat cannot take the change.
 - **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
   for each test that no machine runs signs `suite-skip: <test>` into the header. The last
   check then takes the test as a skip, never as a pass, and the pull request's text says
@@ -55,8 +54,6 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
@@ -103,9 +100,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
   A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
-  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
-  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
-  it. `queue-lock` and `succession-tracker` still report without a replay.
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. Neither the
+  check before the upload nor the ready check asks for that run. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
@@ -128,7 +124,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent). A closure check goes to `closure-critic` (minerva, Closure round recipe).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
   hunted as findings. A spelling that still does the very operation the ticket
@@ -159,8 +155,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
   design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
   of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
-  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
-  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  hooks file, and for a finding re-judge of such a change; everything else, and a lane verdict that names a
+  provider or comes from a T3 thread, needs high. A helper judge's record, and any other lane verdict, count at
+  medium when the change can be read and touches none of those files. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier
@@ -355,10 +352,5 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - **The chief still records** `fix-here`, and a follow-up for an Important off a trust
     path, with `bash scripts/handover/chief-kit/cr-disposition.sh record <pr> <head> <fid>@<finding head> fix-here|follow-up:<KEY> --source chief [--attest ci-green --attest no-data-loss --attest no-weakened-guard]`
     (a follow-up needs all three attests or it is refused).
-  - **Coverage only:** when `ready-check.sh` item 7 refuses a deferral's key because its
-    carry rule does not reach it (an earlier-head finding with a finding row at a later
-    head), record a `--source chief` follow-up row with the three attests. Item 7 reads it
-    for the key. It is coverage, not the disposition: it never clears a Critical or a
-    trust-path Important by itself, and it does not block a judge's ruling.
   A `WAKE ready … disposition=open:<n>` already ran that same check at the
   READY head (`ok` = it passes): open findings need their disposition before GO.

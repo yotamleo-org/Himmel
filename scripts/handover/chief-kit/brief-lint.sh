@@ -4,14 +4,14 @@
 # and that a brief naming a core ticket has a signed minerva spec behind it.
 #
 # The chief fills the field at dispatch from one qmd query (jira-himmel +
-# luna) and, when code structure matters, one graphify query, so the retrieval
+# luna), so the retrieval
 # runs once and every worker inherits it. This is the structural half: a brief
 # whose field is missing, empty, an unfilled `<placeholder>`, or a bare `none`
 # fails. `none found (<query>)` passes - it names the query that came up empty.
 # A worker brief (a `> **Contract:**` line; not --judge, not a doc that has run) must also carry the
-# search directive in that field: the qmd-bounded.sh query over jira-himmel and luna, the worker-graph.sh
-# lookup, both named, and the `graph-qmd:` Results bullet ("no Jira mirror" and "no graph lookup" stand in for
-# the first and the second where the repo or the leg has none). A ticket key or #PR does not replace it.
+# search directive in that field: the qmd-bounded.sh query over jira-himmel and luna, and the `graph-qmd:`
+# Results bullet ("no Jira mirror" stands in for the jira-himmel query where the repo has none). A ticket key
+# or #PR does not replace it.
 #
 # The field is the `> **Prior art:**` line plus any directly following `> `
 # continuation lines (up to the next `> **Field:**`, a non-blockquote line, or
@@ -412,7 +412,7 @@ for k in keys:
                 refusals.append('relaunch exemption for %s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, e))
         else:
             if why:
-                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; arm-resume.sh --tier worker skips this gate, '
+                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; start the worker as a T3 thread instead, '
                             'so use it only after confirming by hand that this doc has run and an open PR names %s '
                             '(gh pr list -R %s --state open --search "%s in:title"), never for a fresh brief'
                             % (why, k, (NWO_RE.match(origin).group(1) if NWO_RE.match(origin) else '<owner>/<repo>'), k))
@@ -811,7 +811,7 @@ if [ -n "$cwd" ]; then
     [ "$rc" -eq 0 ] && is_salus=1
 fi
 if [ "$is_salus" -eq 1 ] && grep -Eq -- 'qmd-bounded|worker-graph|graphify|-c[[:space:]]+(luna|jira-himmel)' "$doc"; then
-    echo "brief-lint: $doc: resume_cwd '$cwd' is salus-marked: this brief must search nothing (a query would send text off this machine). Remove every notes-search and graph-lookup command and say 'no notes search and no graph lookup' instead" >&2
+    echo "brief-lint: $doc: resume_cwd '$cwd' is salus-marked: this brief must search nothing (a query would send text off this machine). Remove every notes-search and graph-lookup command and say 'no notes search' instead" >&2
     exit 3
 fi
 
@@ -955,7 +955,7 @@ if [ "$core_only" -eq 1 ]; then
     exit 0
 fi
 
-grep -Eq '^> \*\*Prior art( \([^)]*\))?:\*\*' "$doc" || fail "no '> **Prior art:**' line (required: related tickets, prior fixes, graph neighbours with their source, or 'none found (<query>)')"
+grep -Eq '^> \*\*Prior art( \([^)]*\))?:\*\*' "$doc" || fail "no '> **Prior art:**' line (required: related tickets and prior fixes with their source, or 'none found (<query>)')"
 [ -n "$flat" ] || fail "'> **Prior art:**' is empty"
 
 lower="$(printf '%s' "$flat" | tr '[:upper:]' '[:lower:]')"
@@ -1033,42 +1033,38 @@ if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_
 fi
 
 if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_has_run "$doc"; then
-    [ "${cwd#/}" != "$cwd" ] || fail "no absolute front-matter 'resume_cwd:' line (got '${cwd:-nothing}'): a fresh worker brief names the directory its worker starts in, which decides whether it searches the notes and the graph"
-    is_adapter=0; none_named=0
+    [ "${cwd#/}" != "$cwd" ] || fail "no absolute front-matter 'resume_cwd:' line (got '${cwd:-nothing}'): a fresh worker brief names the directory its worker starts in, which decides whether it searches the notes"
+    is_adapter=0
     rc=0; classify adapter "$cwd" || rc=$?
     [ "$rc" -eq 0 ] && is_adapter=1
-    grep -Eiq '^> \*\*Writes:\*\*.*none named' "$doc" && none_named=1
     has_directive=1
     if [ "$is_salus" -eq 1 ]; then
-        [[ "$flat" == *"no notes search"* ]] || fail "resume_cwd '$cwd' is salus-marked: this brief must search nothing, because a query would send text off this machine. Say 'no notes search and no graph lookup' in the '> **Prior art:**' field and report 'graph-qmd: n/a, salus-marked repo' in Results"
+        [[ "$flat" == *"no notes search"* ]] || fail "resume_cwd '$cwd' is salus-marked: this brief must search nothing, because a query would send text off this machine. Say 'no notes search' in the '> **Prior art:**' field and report 'graph-qmd: n/a, salus-marked repo' in Results"
     else
         [[ "$flat" == *"no notes search"* ]] && fail "'> **Prior art:**' says 'no notes search' but resume_cwd is not a salus-marked directory: a brief searches the notes unless the repo is salus-marked"
         for token in qmd-bounded.sh 'graph-qmd:' '-c luna'; do
             case "$flat" in *"$token"*) ;; *) has_directive=0 ;; esac
         done
-        jira_ok=0; graph_ok=0
+        jira_ok=0
         { [ "$is_adapter" -eq 1 ] && [[ "$flat" == *"no Jira mirror"* ]]; } && jira_ok=1
-        { { [ "$is_adapter" -eq 1 ] || [ "$none_named" -eq 1 ]; } && [[ "$flat" == *"no graph lookup"* ]]; } && graph_ok=1
         case "$flat" in *"-c jira-himmel"*) ;; *) [ "$jira_ok" -eq 1 ] || has_directive=0 ;; esac
-        case "$flat" in *worker-graph.sh*) ;; *) [ "$graph_ok" -eq 1 ] || has_directive=0 ;; esac
         if [ "$has_directive" -eq 0 ]; then
-            fail "'> **Prior art:**' lacks the search directive (a ticket key or #PR does not replace it): add it as a continuation line naming the query and symbol: run 'bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel \"<topic>\"' and the same with '-c luna', and 'bash scripts/graphify/worker-graph.sh explain \"<symbol>\"' before designing, and report 'graph-qmd: <what each returned and whether used>' (or 'graph-qmd: n/a, shipping' on a resume that only ships) in Results; a salus-marked repo says 'no notes search and no graph lookup' instead, an adopted repo 'no Jira mirror' and 'no graph lookup', and the words count only where true; see docs/handover/worker-brief-template.md"
+            fail "'> **Prior art:**' lacks the search directive (a ticket key or #PR does not replace it): add it as a continuation line naming the query: run 'bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel \"<topic>\"' and the same with '-c luna' before designing, and report 'graph-qmd: <what each returned and whether used>' (or 'graph-qmd: n/a, shipping' on a resume that only ships) in Results; a salus-marked repo says 'no notes search' instead, an adopted repo 'no Jira mirror', and the words count only where true; see docs/handover/worker-brief-template.md"
         fi
         chk="$(sed -E 's/graph-qmd: <[^>]*>//g' <<< "$flat")"
         case "$chk" in *"Before you design"*) chk="${chk#*Before you design}" ;; esac
         if [[ "$chk" =~ \<[^\>]*\> ]]; then
-            fail "'> **Prior art:**' directive still carries an angle-bracket placeholder (${BASH_REMATCH[0]}): name the query and the graph symbol this worker should search, and write the primary checkout path out"
+            fail "'> **Prior art:**' directive still carries an angle-bracket placeholder (${BASH_REMATCH[0]}): name the query this worker should search, and write the primary checkout path out"
         fi
         # shellcheck disable=SC2016
         if grep -Eo -- '(-c (luna|jira-himmel)|explain) "[^"]*"' <<< "$flat" | grep -Eq '[`$\\!]'; then
-            fail "'> **Prior art:**' directive has a quoted query or symbol with a shell expansion character (backtick, dollar sign, backslash or exclamation mark): use plain words and paths"
+            fail "'> **Prior art:**' directive has a quoted query with a shell expansion character (backtick, dollar sign, backslash or exclamation mark): use plain words and paths"
         fi
         arg='"[^"[:space:]][^"]*"'
         bad_arg=0
         grep -Eq -- "-c luna $arg" <<< "$flat" || bad_arg=1
         case "$flat" in *"-c jira-himmel"*) grep -Eq -- "-c jira-himmel $arg" <<< "$flat" || bad_arg=1 ;; esac
-        case "$flat" in *worker-graph.sh*) grep -Eq -- "worker-graph\.sh explain $arg" <<< "$flat" || bad_arg=1 ;; esac
-        [ "$bad_arg" -eq 0 ] || fail "'> **Prior art:**' directive has an empty or blank quoted query or symbol: name the query and the graph symbol this worker should search"
+        [ "$bad_arg" -eq 0 ] || fail "'> **Prior art:**' directive has an empty or blank quoted query: name the query this worker should search"
     fi
 fi
 

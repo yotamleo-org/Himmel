@@ -106,6 +106,12 @@ if [ -n "$sc_rev" ] && [ "$sc_req" = "$sc_rev" ] && grep -qF -- '-r /tmp/require
   ok "Dockerfile installs shellcheck-py $sc_rev from the hashed requirements-shellcheck.txt"
 else bad "Dockerfile does not install shellcheck-py==${sc_rev:-?} from requirements-shellcheck.txt (file pins ${sc_req:-none})"; fi
 
+ruff_req="$(grep -oE '^ruff==[0-9.]+' "$ROOT/.github/ci-image/requirements-ruff.txt" 2>/dev/null)"
+ruff_hashes="$(grep -cE -- '--hash=sha256:[0-9a-f]{64}' "$ROOT/.github/ci-image/requirements-ruff.txt" 2>/dev/null)"
+if [ -n "$ruff_req" ] && [ "${ruff_hashes:-0}" -gt 0 ] && grep -qE -- '-r [^ ]*requirements-ruff\.txt' <<< "$df_text"; then
+  ok "Dockerfile installs $ruff_req from the hashed requirements-ruff.txt"
+else bad "Dockerfile does not install ruff from requirements-ruff.txt (file pins ${ruff_req:-none})"; fi
+
 shard_setup="$(awk '
   /^  [a-z][a-z0-9-]*:/ { shard = ($1 == "shell-unit-shard:") }
   shard && /- run: bash scripts\/ci\/home-canary.sh/ { exit }
@@ -170,6 +176,20 @@ if grep -Eq '^ARG JQ_VERSION=(1\.([89]|[1-9][0-9])|[2-9]|[1-9][0-9]+)(\.[0-9]+)*
 else bad "Dockerfile pins no jq 1.8 or later (the bash-ast jq programs do not compile on 1.7)"; fi
 if grep -Fq "jq -n '{a: [1] + [2]}'" <<< "$df_text"; then ok "Dockerfile build compiles a bare binary-expression object value with jq"
 else bad "Dockerfile build does not check that jq compiles {a: [1] + [2]}"; fi
+want_sha="$(sed -n 's/^BASH32_SHA256=//p' "$ROOT/scripts/ci/check-bash32-parse.sh")"
+if [ -n "$want_sha" ] && grep -qx "ARG BASH32_SHA256=$want_sha" <<< "$df_text"; then
+  ok "the image's bash 3.2 source hash is check-bash32-parse.sh's"
+else
+  bad "Dockerfile BASH32_SHA256 does not match check-bash32-parse.sh"
+fi
+tgz=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+if grep -qF "tgz=$tgz" <<< "$df_text" && grep -qF -- "-o \"\$tgz\" https://" <<< "$df_text" \
+  && grep -qF "echo \"\${BASH32_SHA256}  \$tgz\" | sha256sum -c -" <<< "$df_text" \
+  && grep -qF "tarball=$tgz" "$CI_YML" && grep -qF "cp \"\$tarball\" \"\$RUNNER_TEMP/bash32/\"" "$CI_YML"; then
+  ok "the image fetches and checks the bash 3.2 source, and ci.yml copies it from that path"
+else
+  bad "the bash 3.2 source in the image and ci.yml's copy of it do not agree"
+fi
 for v in SHFMT UV JQ; do
   if grep -Eq "^ARG ${v}_VERSION=[0-9.]+$" <<< "$df_text" && grep -Eq "^ARG ${v}_SHA256=[0-9a-f]{64}$" <<< "$df_text"; then
     ok "Dockerfile pins ${v}_VERSION with a sha256"

@@ -21,6 +21,7 @@ scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3
 scripts/ci/test-nightly-catch.sh	run	1
+scripts/ci/test-pick-tests.sh	run	1
 scripts/ci/test-plan-shards.sh	run	5
 scripts/ci/test-pr-plan.sh	long	6	over 5 seconds
 scripts/ci/test-run-shell-tests-cap-alert.sh	long	120	over 5 seconds
@@ -122,6 +123,7 @@ scripts/models/test-supported-models.sh	long	53	over 5 seconds
 scripts/models/test-wording-sites.sh	long	18	over 5 seconds
 scripts/observability/test-exit-codes.sh	run	2
 scripts/observability/test-ledgers-registry.sh	run	2
+scripts/parity/test-hook-inventory.sh	run	4
 scripts/parity/test-ws5-invariants.sh	run	5
 scripts/release/test-audience.sh	run	1
 scripts/setup/test-worktree-plugin-install-lint.sh	long	44	over 5 seconds

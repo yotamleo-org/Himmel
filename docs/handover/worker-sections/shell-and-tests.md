@@ -147,8 +147,7 @@ or a migration gets as many checks as it needs.
 `scripts/qa/qa-select.mjs` answers Q2 for your change, run
 `scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
 confirmed defect; exit 2 is not a pass. Not where no test may run on your computer:
-there `check --tests github` sends the run to Boat (`PREPUBLISH_LEFT_OUT` on `boat`), and
-the merge waits for its result.
+run it on a rented machine there.
 
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing
@@ -166,6 +165,16 @@ needs a `Promise:` line of at least three words in the new file's header or in
 a commit message; a PR that raises the seconds in `scripts/ci/suite-durations.tsv`
 needs it in a commit message. The check reads the table and never edits it; a
 move or a delete never trips it.
+
+**A test that may hang starts through `bash scripts/lib/own-test-run.sh start
+<script> [args...]`**, where you are allowed to run it at all: the script gives
+nobody permission to run a test on a computer. It prints the run's number;
+`end <number>` ends that run with everything it left behind, `list` shows your
+session's runs that still have processes. It ends only a run your own session
+started this way, and leaves a T3, Claude or Codex process in it alone. Where no
+systemd scope is available (macOS), a helper that detached itself is left, and
+once the first process has ended the rest is only listed. A run started without
+it stays the chief's to end.
 
 To restore a tracked file to HEAD use `bash scripts/git/restore-to-head.sh
 <path>` — `git checkout -- <path>` is a settings deny and `git restore`

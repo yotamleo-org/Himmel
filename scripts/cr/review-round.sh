@@ -488,6 +488,7 @@ growth_excluded_p() {
     test_path_p "$1" && return 0
     case "$1" in
         fixtures/*|*/fixtures/*|testdata/*|*/testdata/*) return 0 ;;
+        scripts/evidence/drivers/*) return 0 ;;
     esac
     return 1
 }
@@ -3125,7 +3126,7 @@ EOF_R8
                         --stop growth --size0 "$size0_s0" --size "$start_size" --ratio "$growth_ratio" --floor "$growth_floor" >/dev/null \
                         || echo "review-round: NOTE: loop-stop row not recorded" >&2
                     start_unlock
-                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests and fixtures excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
+                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests, fixtures and proof scripts excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
                         "$branch" "$start_size" "$size0_s0" "${size0_h0:0:12}" "$growth_ratio" "$growth_floor" >&2
                     echo "Revert the out-of-scope additions or split the PR. If a judge rules the growth in scope, the chief re-baselines with grant-round.sh --rebaseline." >&2
                     exit 8
@@ -3322,34 +3323,37 @@ if (malformed !== 0) {
   process.stdout.write(JSON.stringify({malformed}));
   process.exit(0);
 }
-const commitCache = new Map();
-function isCommit(value) {
-  const h = String(value || "");
-  if (!commitCache.has(h)) {
-    let ok = false;
+const HEX_NAME = /^[0-9a-f]{7,64}$/i;
+const commitNames = new Map(), ambiguousNames = new Set();
+function commitOf(h) {
+  if (!commitNames.has(h)) {
+    const named = rows.flatMap((o) => [o.head, o.set && o.set.head]).map((v) => String(v || ""));
+    const list = [...new Set([h, ...named])].filter((v) => HEX_NAME.test(v) && !commitNames.has(v));
+    let out;
     try {
-      cp.execFileSync("git", ["rev-parse", "--verify", "--quiet", h + "^{commit}"], {stdio: "ignore"});
-      ok = true;
-    } catch { ok = false; }
-    commitCache.set(h, ok);
+      out = cp.execFileSync("git", ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        {input: list.map((v) => v + "\n" + v + "^{commit}\n").join(""), encoding: "utf8",
+          maxBuffer: Infinity, stdio: ["pipe", "pipe", "ignore"]}).split("\n");
+    } catch { headHistory = null; }
+    list.forEach((v, i) => {
+      if (!out) {
+        const one = cp.spawnSync("git", ["rev-parse", "--verify", "--quiet", v + "^{commit}"], {encoding: "utf8"});
+        commitNames.set(v, one.status === 0 ? one.stdout.trim() : "");
+        return;
+      }
+      if (out[2 * i].endsWith(" ambiguous")) ambiguousNames.add(v);
+      const found = /^([0-9a-f]+) commit$/.exec(out[2 * i + 1]);
+      commitNames.set(v, found ? found[1] : "");
+    });
   }
-  return commitCache.get(h);
+  return commitNames.get(h);
 }
-const resolveCache = new Map();
 function resolveCommit(value) {
   const h = String(value || "");
   if (h === e.FULL_HEAD) return h;
-  if (!/^[0-9a-f]{7,64}$/i.test(h)) return "";
-  if (!resolveCache.has(h)) {
-    let resolved = "";
-    try {
-      resolved = cp.execFileSync("git", ["rev-parse", "--verify", "--quiet", h + "^{commit}"],
-        {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]}).trim();
-    } catch { resolved = ""; }
-    resolveCache.set(h, resolved);
-  }
-  return resolveCache.get(h);
+  return HEX_NAME.test(h) ? commitOf(h) : "";
 }
+const isCommit = (value) => resolveCommit(value) !== "";
 const resolvesToHead = (value) => resolveCommit(value) === e.FULL_HEAD;
 // "not re-raised at --head" is only
 // meaningful evidence of a fix when --head actually descends from the
@@ -3357,10 +3361,23 @@ const resolvesToHead = (value) => resolveCommit(value) === e.FULL_HEAD;
 // (a stale/incomparable --head) would let a later, never-reviewed commit
 // findings get marked fixed with no real evidence either way.
 const ancestorCache = new Map();
+let headHistory;
 function isAncestorOfHead(commit, head = e.FULL_HEAD) {
   const h = String(commit || "");
   if (!h) return false;
   if (h === head) return true;
+  if (head === e.FULL_HEAD && HEX_NAME.test(h)) {
+    const found = commitOf(h);
+    if (headHistory === undefined) {
+      try {
+        headHistory = new Set(cp.execFileSync("git", ["rev-list", head],
+          {encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "ignore"]}).split("\n").filter(Boolean));
+      } catch { headHistory = null; }
+    }
+    if (headHistory) {
+      return !ambiguousNames.has(h) && headHistory.has(found);
+    }
+  }
   const key = [h, head].join(SEP);
   if (!ancestorCache.has(key)) {
     let ok = false;
@@ -3853,7 +3870,7 @@ if [ "$explicit_defer" -eq 1 ]; then
     own_keys="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep "^$own_proj-" | sed -n '1p')" || own_keys=""
     own_keys="$own_keys"$'\n'"$(printf '%s\n' "$branch" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]')"
     if printf '%s\n' "$own_keys" | grep -E "^$own_proj-0*$own_num\$" >/dev/null; then
-        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); ready-check item 7 refuses a coverage line that defers to it. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
+        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); a ticket cannot be deferred to itself. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
         exit 6
     fi
 fi

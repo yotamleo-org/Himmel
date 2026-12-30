@@ -207,6 +207,16 @@ out=$(run_env PRE_COMMIT=1 PRE_COMMIT_LOCAL_BRANCH="$SHA_LOCAL_ONLY" \
     PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/new PRE_COMMIT_REMOTE_NAME=origin PRE_COMMIT_REMOTE_URL="$BARE") || rc=$?
 assert_rc "whole-tree new branch rc=0" "0" "$rc"
 
+echo "TEST: relative call with CDPATH exported, force-push to main -> exit 1"
+mkdir -p "$REPO/rel/hooks" "$REPO/rel/guardrails"
+cp "$HOOK" "$REPO/rel/hooks/"
+cp "$SCRIPT_DIR/../guardrails/lib.sh" "$REPO/rel/guardrails/"
+rc=0
+out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_DIVERGENT refs/heads/main $SHA_C3" \
+    | CDPATH=. bash rel/hooks/check-no-force-push.sh 2>&1) || rc=$?
+assert_rc "relative call, CDPATH exported, force-main rc=1" "1" "$rc"
+assert_contains "relative call, CDPATH exported, explains force-main" "Force-push to 'main' is not allowed" "$out"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

@@ -30,10 +30,10 @@ function journal(h: string, slug: string, run: string, body: string): string {
   writeFileSync(p, body);
   return p;
 }
-type Extra = { aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
+type Extra = { root?: string; now?: () => number; aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
 function boot(h: string, extra: Extra = {}) {
   const s = startServer({
-    port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
+    port: 0, token: TOKEN, root: extra.root, now: extra.now, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
     aguiPollMs: extra.aguiPollMs ?? 20, aguiIdleMs: extra.aguiIdleMs ?? 200, aguiMaxMs: extra.aguiMaxMs ?? 10_000, onIdle: extra.onIdle ?? (() => {}),
   });
   cleanup.push(() => s.stop());
@@ -122,6 +122,42 @@ test("a run link to a custom config session opens with no Fleet poll first", asy
 test("a run id outside every live root still 404s after the census retry", async () => {
   const s = customRoot(true);
   expect((await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5c")).status).toBe(404);
+});
+
+test("a failing fleet census returns 503 instead of no such run for an undiscovered run", async () => {
+  const s = customRoot(true);
+  const originalPgrep = readFileSync(s.pgrep, "utf8");
+  writeFileSync(s.pgrep, "#!/bin/sh\nexit 2\n");
+  chmodSync(s.pgrep, 0o755);
+  const failed = await get(s.port, FLEET.worker.run);
+  expect(failed.status).toBe(503);
+  const body = await failed.text();
+  expect(body).toContain("census");
+  expect(body).not.toContain("no such run");
+  writeFileSync(s.pgrep, originalPgrep);
+  chmodSync(s.pgrep, 0o755);
+  const recovered = await get(s.port, FLEET.worker.run);
+  expect(recovered.status).toBe(200);
+  await recovered.body?.cancel();
+});
+
+test("a degraded fleet census returns 503 for an undiscovered run while a confirmed miss stays 404", async () => {
+  const s = customRoot(true);
+  const cmdline = join(s.dir, "proc", String(FLEET.worker.pid), "cmdline");
+  chmodSync(cmdline, 0o000);
+  cleanup.push(() => chmodSync(cmdline, 0o644));
+  const degraded = await get(s.port, FLEET.worker.run);
+  expect(degraded.status).toBe(503);
+  const body = await degraded.text();
+  expect(body).toContain("degraded");
+  expect(body).not.toContain("no such run");
+  const nativeRun = await get(s.port, FLEET.console.run);
+  expect(nativeRun.status).toBe(200);
+  await nativeRun.body?.cancel();
+  chmodSync(cmdline, 0o644);
+  const miss = await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5d");
+  expect(miss.status).toBe(404);
+  expect(await miss.text()).toBe("no such run");
 });
 
 test("a custom config projects symlink escaping the root is not served on the retry either", async () => {
@@ -357,6 +393,100 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
   expect(text).not.toContain(kr);
+});
+
+async function readOn(reader: ReadableStreamDefaultReader<Uint8Array>, dec: TextDecoder, sofar: string): Promise<string> {
+  const { value, done } = await reader.read();
+  if (done) throw new Error(`the stream ended early: ${sofar}`);
+  return sofar + dec.decode(value, { stream: true });
+}
+
+function keyed(secretTool: string) {
+  const h = home(), kr = "kr-only-" + "q7x2".repeat(2), k = stubKeyring(h), bin = join(h, "kbin");
+  k.put("FIRECRAWL_API_KEY", kr);
+  renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
+  writeFileSync(join(bin, "secret-tool"), `#!/usr/bin/env bash\n${secretTool}\nexec "$(dirname "$0")/secret-tool.real" "$@"\n`);
+  chmodSync(join(bin, "secret-tool"), 0o755);
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
+  const path = journal(h, "-proj", RUN, body);
+  const env = { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" };
+  return { h, kr, k, path, env };
+}
+const NOT_CURRENT = "the key list could not be read again; nothing is sent";
+const lateRecord = (content: string) => JSON.stringify({ parentUuid: null, isSidechain: false, promptId: "p-late", type: "user", message: { role: "user", content },
+  uuid: "u-late", timestamp: "2026-10-06T11:00:00.000Z", sessionId: "sess-happy" }) + "\n";
+
+async function openRun(port: number) {
+  const open = await get(port, RUN);
+  expect(open.status).toBe(200);
+  const reader = open.body!.getReader(), dec = new TextDecoder();
+  let text = "";
+  while (!text.includes("TOOL_CALL_START")) text = await readOn(reader, dec, text);
+  return { reader, dec, text };
+}
+
+test("after a later read fails the live view sends nothing, and answers again once the list is read", async () => {
+  const s = keyed('[ "$1" = lookup ] && [ -e "$KSTUB_STORE.broken" ] && { echo "the store failed" >&2; exit 1; }');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  writeFileSync(`${s.env.KSTUB_STORE}.broken`, "");
+  t += 10_000;
+  const refused = await get(port, RUN);
+  expect(refused.status).toBe(503);
+  expect(await refused.json()).toEqual({ error: NOT_CURRENT });
+  expect((await get(port, "fleet")).status).toBe(503);
+  appendFileSync(s.path, lateRecord("after-the-change"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-change")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-change");
+  rmSync(`${s.env.KSTUB_STORE}.broken`);
+  t += 10_000;
+  expect((await get(port, "fleet")).status).toBe(200);
+});
+
+test("a key changed while the list is being read again is masked in an open stream", async () => {
+  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  appendFileSync(s.path, lateRecord(`after ${next} end`));
+  let text = run.text;
+  while (!text.includes(" end")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(text).not.toContain(next);
+  expect(text).toContain("after ‹redacted› end");
+});
+
+test("a new live view waits for a slow later read before it sends", async () => {
+  const s = keyed('if [ "$1" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 3; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t });
+  await (await get(port, RUN)).text();
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(s.path, readFileSync(s.path, "utf8").replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  const text = await (await get(port, RUN)).text();
+  expect(text).not.toContain(next);
+  expect(text).toContain("List ‹redacted› files.");
+});
+
+test("a machine with no keyring: the live view answers and nothing is called unread", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("read");
+  expect(parse(await r.text()).at(-1)?.type).toBe("RUN_FINISHED");
 });
 
 test("a keyring value holding a quote and a backslash is masked in a tool call's arguments", async () => {
