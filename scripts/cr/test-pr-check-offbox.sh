@@ -2446,11 +2446,12 @@ case_key_guest() {
     swap "$CLIENT" '-- bash -l guest.sh' '-- env OPENROUTER_TEST_API_KEY=ibsec_made bash guest.sh'
     publish "$CASE_NAME"
     write "$T/test-keyed.sh" '[ "$OPENROUTER_TEST_API_KEY" = ibsec_made ] && [ -z "${HIMMEL_TMP_ROOT:-}" ] && echo seen'
-    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" >"$CASE/jobs"
+    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" "$T/test-skip.sh" >"$CASE/jobs"
     ask google
     check "key-guest: the key suites run at InstaBox's turn" ran_at instabox
     check "key-guest: the suite gets the placeholder and passes" says keyed pass 0
     check "key-guest: a red suite is red" says red red 7
+    check "key-guest: a suite that skips itself is red" says skip red 77
     check "key-guest: the output comes back" grep -qx seen "$OUT/logs/scripts_t_test-keyed.sh.log"
 }
 case_install_fails() {

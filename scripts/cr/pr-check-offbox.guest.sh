@@ -109,7 +109,9 @@ if [ "$mode" = key ]; then
     : >"$run/rows"
     while IFS= read -r suite; do
         "${key_env[@]}" timeout -k 5 900 bash "$suite" </dev/null >"$run/one.log" 2>&1
-        jq -cn --arg suite "$suite" --argjson rc "$?" --rawfile log "$run/one.log" '{suite: $suite, rc: $rc, log: $log[-60000:]}' >>"$run/rows" ||
+        code=$?
+        [ "$code" != 0 ] || ! awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ || /SKIPPED (—|-) 0 cases ran/ { found = 1 } END { exit !found }' "$run/one.log" || code=77
+        jq -cn --arg suite "$suite" --argjson rc "$code" --rawfile log "$run/one.log" '{suite: $suite, rc: $rc, log: $log[-60000:]}' >>"$run/rows" ||
             die "cannot collect the result"
     done <"$payload/list"
     after=$(tree_on_disk after) || die "cannot hash the checkout after the suites"
