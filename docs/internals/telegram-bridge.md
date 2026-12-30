@@ -298,7 +298,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |
 
-Every `monitor` kind goes to the alerts chat, which is the monitoring chat (`TELEGRAM_MONITOR_BOT_TOKEN` / `TELEGRAM_MONITOR_CHAT_ID` in the bridge env). An `escalate` line is not copied there: a message stands in one chat. Only a warning that the DM refuses goes there instead, with the prefix `(the private chat did not take this)`; codes, sign-ins, chief replies and lines that name salus never do.
+Every `monitor` kind goes to the alerts chat, which is the monitoring chat (`TELEGRAM_MONITOR_BOT_TOKEN` / `TELEGRAM_MONITOR_CHAT_ID` in the bridge env). An `escalate` line is not copied there: a message stands in one chat. When the DM does not confirm a warning, that chat hears its kind and never its words, because they may hold a code or something private; when that cannot be queued either, the warning is sent to the DM again.
 
 The chats come from the `telegram` section of `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR` moves it), which only the operator writes:
 

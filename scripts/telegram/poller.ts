@@ -800,12 +800,11 @@ async function queueGroupFallback(root: string, out: { text?: string; kind?: unk
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true, undefined, typeof out.kind === "string" ? out.kind : undefined);
 }
 
-// A warning the operator's own chat refuses would reach nobody, so it goes to the monitoring chat instead. Codes, sign-ins and chief replies stay out of it.
-async function monitorInstead(root: string, chat: number, out: { text?: string; kind?: unknown; fallback_chat?: unknown }): Promise<void> {
-  if (typeof out.kind !== "string" || out.fallback_chat !== undefined || ["chief-reply", "monitor-chat-down"].includes(out.kind) || /salus/i.test(out.text ?? "")) return;
-  const row = resolveKind(await loadClassTable(), out.kind);
-  if (row?.class !== "escalate" || row.group === "go-grants" || row.group === "sign-in" || chat !== operatorChatId(await loadAccess())) return;
-  await spoolMonitor(root, `(the private chat did not take this) ${out.text ?? ""}`, out.kind);
+// A warning the operator's own chat does not take would reach nobody, so the monitoring chat hears that there is one. Its words stay out: they may hold a code or something private.
+async function monitorInstead(root: string, chat: number, out: { kind?: unknown; fallback_chat?: unknown }): Promise<void> {
+  if (typeof out.kind !== "string" || out.fallback_chat !== undefined || ["chief-reply", "monitor-chat-down"].includes(out.kind)) return;
+  if (resolveKind(await loadClassTable(), out.kind)?.class !== "escalate" || chat !== operatorChatId(await loadAccess())) return;
+  await spoolMonitor(root, `The private chat did not confirm a message of the kind ${out.kind}. Its text is in the bridge's outbox on the computer.`, out.kind);
 }
 
 const GROUP_SEND_TRIES = 3;
@@ -924,7 +923,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep, react);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId, react);
-            if (typeof messageId !== "number") await monitorInstead(root, meta.chat_id, out).catch((e) => logRedacted("[poller] a refused warning was not handed to the monitoring chat: " + e));
+            if (typeof messageId !== "number") await monitorInstead(root, meta.chat_id, out);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
           }
