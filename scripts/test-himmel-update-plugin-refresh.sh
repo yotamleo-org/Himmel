@@ -106,8 +106,9 @@ make_claude_reinstall_stub() {
 #!/bin/sh
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
+case "\$*" in "plugin install "*|"plugin uninstall "*) pwd >> "$2.cwd" ;; esac
 case "\$*" in
-  "plugin install "*@himmel)
+  "plugin install "*@himmel|"plugin install "*"@himmel --scope "*)
     n="\${3%@himmel}"
     cp -R "\$DRIFT_STUB_TREE/\$n/." "\$HOME/.claude/plugins/cache/himmel/\$n/1.0.0/" ;;
 esac
@@ -885,6 +886,86 @@ record_home unrecorded
 out_rec=$(enable_run "$TMP/stub-ok")
 assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
 if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
+
+echo "Test: (14495) at an equal number a one-project entry is reinstalled in its project"
+project_new() {
+    drift_new "$1"
+    PROJ="$TMP/proj-$1"
+    mkdir -p "$PROJ/.claude"
+    printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.json"
+    jq -n --arg c "$p1c" --arg p "$PROJ" --arg s "${2:-project}" \
+        '{version:2,plugins:{"p1@himmel":[{scope:$s,projectPath:$p,installPath:$c,version:"1.0.0"}]}}' \
+        > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+}
+project_new u1
+: > "$log_drift.cwd"
+drift_run
+assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-data p1@himmel --scope project" "$log_d"
+assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
+if [ "$rc_d" -eq 0 ]; then assert_pass "(U1) the refresh ends with 0"; else assert_fail "(U1) rc=$rc_d — out: $out_d"; fi
+if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) the kept copy equals the checkout"; else assert_fail "(U1) the kept copy is still old"; fi
+if [ "$(grep -c 'proj-u1$' "$log_drift.cwd")" -eq 2 ] && [ "$(grep -c . "$log_drift.cwd")" -eq 2 ]; then assert_pass "(U1) both calls run in the project's folder"; else assert_fail "(U1) calls ran in: $(cat "$log_drift.cwd")"; fi
+project_new u1gone
+mv "$p1c" "$TMP/u1gone-copy"
+drift_run
+assert_contains "(U1) a missing kept copy is installed again" "plugin install p1@himmel --scope project" "$log_d"
+if [ "$rc_d" -eq 0 ] && cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) and it is back"; else assert_fail "(U1) rc=$rc_d, no copy — out: $out_d"; fi
+project_new u1fail
+cat > "$TMP/claude-install-fails" <<'EOF'
+#!/bin/sh
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
+case "$*" in "plugin install "*) exit 1 ;; esac
+exit 0
+EOF
+chmod +x "$TMP/claude-install-fails"
+stub_keep="$claude_stub_drift"; claude_stub_drift="$TMP/claude-install-fails"
+drift_run
+claude_stub_drift="$stub_keep"
+if [ "$rc_d" -ne 0 ]; then assert_pass "(U1) a failed reinstall fails the run"; else assert_fail "(U1) failed reinstall ended with 0 — out: $out_d"; fi
+assert_contains "(U1) and names the command and the folder" "run in $PROJ: claude plugin install p1@himmel --scope project" "$out_d"
+project_new u1local local
+drift_run
+assert_contains "(U1) a local entry keeps its scope" "plugin install p1@himmel --scope local" "$log_d"
+project_new u1off
+printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.local.json"
+drift_run
+assert_not_contains "(U1) switched off in the local settings: no call" "p1@himmel" "$log_d"
+
+project_new u1shared
+printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.json"
+printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.local.json"
+drift_run
+assert_not_contains "(U1) off in the shared settings: a project entry gets no call" "p1@himmel" "$log_d"
+project_new u1string
+printf '{ "enabledPlugins": { "p1@himmel": "true" } }\n' > "$PROJ/.claude/settings.json"
+drift_run
+assert_not_contains "(U1) a string is not switched on: no call" "p1@himmel" "$log_d"
+
+echo "Test: (14495) with an entry for the user the project gets no call"
+project_new u2
+cp -R "$p1c" "$TMP/u2-project-copy"
+jq --arg c "$p1c" --arg o "$TMP/u2-project-copy" '.plugins["p1@himmel"][0].installPath = $o | .plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
+    "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u2.json" && cp "$TMP/u2.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+drift_run
+assert_not_contains "(U2) no call with a project scope" "scope project" "$log_d"
+
+echo "Test: (14495) a failed Codex installer ends the update with 1, after the later steps"
+make_drift_scenario u3
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$CHECKOUT_DIR/.git/info" "$DRIFT_HOME/.codex/plugins/cache"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":0,\"unnamed\":0,\"instances\":{}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\nexit 1\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/codex-u3"; chmod +x "$TMP/codex-u3"
+: > "$log_drift"
+rc=0
+out_u3=$(USERPROFILE='' HOME="$DRIFT_HOME" CODEX_HOME="$DRIFT_HOME/.codex" CODEX_BIN="$TMP/codex-u3" \
+      HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+if [ "$rc" -eq 1 ]; then assert_pass "(U3) the update ends with 1"; else assert_fail "(U3) rc=$rc — out: $out_u3"; fi
+assert_contains "(U3) the warning says to update Codex" "Update Codex if the lines above say it is too old" "$out_u3"
+assert_contains "(U3) and to run the installer again" "then run bash scripts/codex/install-himmel-codex.sh once more" "$out_u3"
+assert_contains "(U3) a later step still ran" "@himmel plugin version + cache refresh" "$out_u3"
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"

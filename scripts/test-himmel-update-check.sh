@@ -911,6 +911,9 @@ run_cui() {
     cui_log=$(cat "$CUI_LOG")
 }
 
+assert_contains "config_ui lock file: format 1, because Bun 1.3 refuses format 2 and the page is built with the Bun the user has" '"lockfileVersion": 1,' \
+    "$(cat "$(dirname "$SCRIPT")/config-ui/agui-web/bun.lock")"
+
 make_cui_repo scripts/config-ui/agui-web/index.html
 run_cui apply
 assert_eq "config_ui changed: rc 0" "0" "$cui_rc"

@@ -105,7 +105,6 @@ scripts/ci/test-run-shell-tests-rotation-guards.sh
 scripts/ci/test-run-shell-tests-rotation.sh
 scripts/ci/test-run-shell-tests-scanroot.sh
 scripts/ci/test-run-shell-tests.sh
-scripts/ci/test-shell-unit-dispatch-name.sh
 scripts/ci/test-suite-concurrency.sh
 scripts/ci/test-suite-lock-brand-gap.sh
 scripts/ci/test-suite-lock-orphan-reaper.sh

@@ -32,8 +32,8 @@ applicable and is not counted; a run that left no record counts as no verdict.
 
 ## Trigger
 
-A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`, and
-`tests`, one job that runs what `scripts/ci/pick-tests.sh` names for the changed files.
+A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`,
+`lint` (the lints of the changed lines, `scripts/ci/lint-changed.sh`), and `tests`, one job that runs what `scripts/ci/pick-tests.sh` names for the changed files.
 
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
@@ -53,7 +53,7 @@ jobs into one result.
 |-----|-------------|
 | `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
-| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
+| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over every tracked file (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. The lints of the changed lines run in the `lint` job of `pr.yml`. They are one list, `scripts/ci/lint-changed.sh`, which the check before the upload runs too; it shows every finding at once. The list itself and the lints that a change must not weaken (history comments, ticket ids, new comments, Go comments, fixed values, dropped platforms, scratch folder, test tools, pip hashes) come from the base; the others run from the change, as before. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
 | `bun-suites` / `bun-suites-result` | Two Bun parts: telegram; config-ui + luna-vitals, vault, luna-correlate, telegram-himmel and observability. Each part first runs the sandbox witness. The aggregate preserves the required `bun-suites (ubuntu-latest)` check. |
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |

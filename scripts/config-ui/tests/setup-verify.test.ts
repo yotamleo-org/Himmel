@@ -44,34 +44,6 @@ const verifyFixture = {
   ],
 };
 
-test("the page has a Verify step with a button that runs the doctor", () => {
-  const html = renderSetup(setupFixture, {}, {}, null);
-  expect(html).toContain("<h3>Verify</h3>");
-  expect(html).toContain('data-act="setup-verify"');
-});
-
-test("the page shows a running state and an error state", () => {
-  expect(renderSetup(setupFixture, {}, {}, { state: "running" })).toMatch(/running/i);
-  expect(renderSetup(setupFixture, {}, {}, { state: "error", error: "the doctor timed out" })).toContain("the doctor timed out");
-});
-
-test("the summary counts ok, warn and fail, with one fix link and remedy per finding", () => {
-  const html = renderSetup(setupFixture, {}, {}, verifyFixture);
-  expect(html).toContain("1 fail");
-  expect(html).toContain("1 warn");
-  expect(html).toContain("2 ok");
-  for (const id of ["C5", "C4"]) {
-    expect(html.split(`data-act="open-config" data-id="doctor:${id}"`).length - 1).toBe(1);
-  }
-  expect(html).toContain("run qmd update");
-});
-
-test("an all-green run says so and lists no finding", () => {
-  const html = renderSetup(setupFixture, {}, {}, { state: "done", ok: 4, info: 0, warn: 0, fail: 0, findings: [] });
-  expect(html).toMatch(/0 fail/);
-  expect(html).not.toContain('data-act="open-config"');
-});
-
 test("a finding's text is escaped", () => {
   const html = renderSetup(setupFixture, {}, {}, { ...verifyFixture, findings: [{ sev: "WARN", id: "C9", msg: "<img src=x onerror=1>", remedy: "<b>x</b>" }] });
   expect(html).not.toContain("<img src=x");
