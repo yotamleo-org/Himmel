@@ -4577,7 +4577,7 @@ async function cmdEnsure(args) {
     if (args.items && args.items.indexOf(item.id) === -1) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
-    if (probe.actual !== 'absent') {
+    if (probe.actual !== 'absent' && !probe.ownStatusLine) {
       towardDisabled.push(item);
       towardDisabledProbes.set(item.id, probe);
     }
