@@ -266,6 +266,7 @@ case "${SANDBOX_RUN_SETUP_SECS:-}" in
 esac
 kill_tree() {
     local child children=()
+    kill -STOP "$1" 2>/dev/null
     read -r -a children 2>/dev/null < "/proc/$1/task/$1/children"
     for child in "${children[@]}"; do
         kill_tree "$child"
