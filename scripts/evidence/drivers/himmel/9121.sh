@@ -17,14 +17,17 @@ printf '# successor\n\n## Results\n\n- 10:30 LIVE - resumed\n' > "$next"
 
 named() {
     printf '# worker\n\n## Results\n\n- 10:00 WRAPPED - %s %s\n' "$1" "$next" > "$doc"
-    out=$(bash -c '. "$1"; worker_named_successor "$2"' _ "$lib" "$doc")
+    out=$(bash -c '. "$1"; worker_named_successor "$2"' _ "$lib" "$doc") || bad="$bad reader-failed"
     echo "-- \"$1 <doc>\" names: ${out##*/}"
 }
 bad=""
 named "PR not merged yet, hand-off to"
 [ "$out" = "$next" ] || bad="$bad real-hand-off-hidden"
+bash -c '. "$1"; worker_handoff_tail "$2"' _ "$lib" "$doc" || bad="$bad real-hand-off-no-tail"
 named "no hand-off to"
 [ -z "$out" ] || bad="$bad negated-hand-off-named"
+named "this is not, in fact, a hand-off to"
+[ -z "$out" ] || bad="$bad aside-negation-named"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
