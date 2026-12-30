@@ -57,7 +57,7 @@ CREATE UNIQUE INDEX {N}runs_thread_ordinal_idx ON {N}runs(thread_id, ordinal);
 CREATE TABLE {N}provider_sessions (provider_session_id TEXT PRIMARY KEY, status TEXT);
 CREATE TABLE {N}provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT, driver TEXT, provider_session_id TEXT, payload_json TEXT);
 CREATE INDEX {N}provider_threads_thread_idx ON {N}provider_threads(thread_id);
-CREATE TABLE {N}runtime_requests (thread_id TEXT, kind TEXT, status TEXT, created_at TEXT);
+CREATE TABLE {N}runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT, kind TEXT, status TEXT, created_at TEXT);
 CREATE INDEX {N}runtime_requests_thread_status_idx ON {N}runtime_requests(thread_id, status);
 CREATE TABLE {N}turn_items (thread_id TEXT, run_id TEXT, ordinal INTEGER, type TEXT, status TEXT, payload_json TEXT);
 CREATE INDEX {N}turn_items_thread_type_idx ON {N}turn_items(thread_id, type, status);
@@ -82,7 +82,7 @@ else:
     turn("t3-wakes", "completed", restartCancelledBackgroundWork=[{"id": "job", "kind": "shell", "awaited": True}])
     for tid in ("cut-off", "finished", "lost", "question", "t3-wakes"):
         roster(tid, "stopped")
-    db.execute(f"INSERT INTO {N}runtime_requests VALUES ('question', 'user_input', 'pending', ?)", (ago(1),))
+    db.execute(f"INSERT INTO {N}runtime_requests VALUES ('request', 'question', 'user_input', 'pending', ?)", (ago(1),))
 db.commit()
 PY
 cat > "$base/t3" <<'SH'
