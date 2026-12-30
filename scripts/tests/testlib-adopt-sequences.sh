@@ -293,9 +293,12 @@ only_named_kept_remains() {
   local d="$1" ids p pre now before
   ids="$(sed -n 's/^  note: \([^ ]*\) — installed from .* but no ledger row claims it; left installed$/\1/p' "$d/un.out" | jq -Rnc '[inputs]')"
   [ "$ids" != '[]' ] || return 1
+  jq -es --argjson ids "$ids" 'all(.[]; .kind != "plugin" or .preexisted == true or (.unit as $u | $ids | index($u) == null))' \
+    "$d/before-un/provenance.jsonl" >/dev/null || return 1
   while IFS= read -r p; do
     case "$p" in
-      home/.claude/settings.json) pre="$(norm_settings "$d/pre/home-settings.json")" ;;
+      home/.claude/settings.json) pre="$(norm_settings "$d/pre/home-settings.json")"
+        [ "$(stat -c %a "$d/$p" 2>/dev/null || stat -f %Lp "$d/$p")" = "$(stat -c %a "$d/pre/home-settings.json" 2>/dev/null || stat -f %Lp "$d/pre/home-settings.json")" ] || return 1 ;;
       home/proj/.claude/settings.local.json) pre='{}' ;;
       *) return 1 ;;
     esac
@@ -317,7 +320,7 @@ only_named_kept_remains() {
 v_uninstall() {
   local label="$1" rc left n f; shift
   rm -rf "$X/before-un"; mkdir -p "$X/before-un"
-  for f in home/.claude/settings.json home/proj/.claude/settings.local.json; do
+  for f in home/.claude/settings.json home/proj/.claude/settings.local.json home/.himmel/provenance.jsonl; do
     if [ -f "$X/$f" ]; then cp -p "$X/$f" "$X/before-un/"; fi
   done
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
