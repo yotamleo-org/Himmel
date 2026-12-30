@@ -1,6 +1,6 @@
 # pstack@himmel
 
-Twelve opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/plugins)
+Thirteen opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/plugins)
 `pstack/` at `0b46ec399d55f2829e88822998f53b84944837d3` (0.15.46, MIT,
 (c) 2026 Lauren Tan); reframe is pinned separately at
 `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`.
@@ -8,6 +8,7 @@ Inventory and deviations: [`VENDORED.md`](VENDORED.md).
 
 | Skill | Use |
 |---|---|
+| `/arena` | several models try the same task, a judge from another family scores them, the best parts are merged |
 | `/correct` | prevent repeated adjudicated mistakes through the known-findings correction ladder |
 | `/reframe` | teach expert terms for an unclear goal and rewrite it before intake |
 | `/sharpen` | deepen an underspecified task without enlarging it; rewrite the prompt |
