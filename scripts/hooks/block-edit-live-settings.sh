@@ -2172,6 +2172,12 @@ _py_body_readonly() {
             wp=$(canon "$wp") || return 1
             case "$wp" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
             case "$wp" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
+            fence_paths
+            _fence_match "$T3_FILES" "$wp" && return 1
+            _fence_match "$T3_DIRS" "$wp" && return 1
+            _fence_match "$REG_DIRS" "$wp" under && return 1
+            _fence_match "$AGY_DIRS" "$wp" under && return 1
+            _fence_match "$HRN_DIRS" "$wp" under && return 1
             ob=${ob/"$wm"/ x }
         done
         ob=$(printf '%s' "$ob" | sed -E 's/\.[[:space:]]*write(lines)?[[:space:]]*\(/.append(/g')

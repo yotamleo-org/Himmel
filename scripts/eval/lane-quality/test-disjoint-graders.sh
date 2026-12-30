@@ -137,6 +137,9 @@ bash "$RUN" calibration "$d" --judge1-model gpt-x --judge1-lane openai-api --jud
 check "a grader of a named --subject's vendor exits 64" '[ "$rc" -eq 64 ] && grep -qF "disjoint-graders" "$TMP/o3.err" && grep -qF "same vendor (openai)" "$TMP/o3.err" && [ ! -s "$TMP/fake.log" ]'
 bash "$RUN" calibration "$d" --auto-graders --judge2-model gpt-y --json --no-ledger >/dev/null 2>"$TMP/o4.err"; rc=$?
 check "--auto-graders with an explicit grader is refused" '[ "$rc" -eq 64 ] && grep -qF "picks the graders" "$TMP/o4.err"'
+: >"$TMP/fake.log"
+env -u HIMMEL_BILLED_OK bash "$RUN" calibration "$d" --auto-graders --subject claude --json --no-ledger >/dev/null 2>"$TMP/o6.err"; rc=$?
+check "--auto-graders without HIMMEL_BILLED_OK is refused before any grader call" '[ "$rc" -ne 0 ] && grep -qF "HIMMEL_BILLED_OK" "$TMP/o6.err" && [ ! -s "$TMP/fake.log" ]'
 bash "$RUN" calibration "$d" --judge1-model gpt-x --judge1-lane openai-api --judge2-model gemini-x --judge2-lane gemini-api --json --no-ledger >/dev/null 2>"$TMP/o5.err"; rc=$?
 check "disjoint explicit api graders run" '[ "$rc" -eq 0 ] && grep -qF "openai-api gpt-x" "$TMP/fake.log" && grep -qF "gemini-api gemini-x" "$TMP/fake.log"'
 

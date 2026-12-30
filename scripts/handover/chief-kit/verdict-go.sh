@@ -33,7 +33,7 @@
 # before step 1, exit 2, exactly as write-verdict.sh refuses it.
 # Each step runs as a subprocess from this directory; none is modified here.
 # The script stops at the first failure, names the step on stderr and exits
-# with that step's own exit code (go.sh's 3, 4, 5 and write-verdict.sh's 2 to 5
+# with that step's own exit code (go.sh's 3 to 13 and write-verdict.sh's 2 to 5
 # pass through unchanged). Its own usage errors exit 2, before anything runs.
 #
 # Run it as the chief, from any directory: the steps run in the gated checkout

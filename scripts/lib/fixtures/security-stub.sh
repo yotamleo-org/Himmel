@@ -37,6 +37,21 @@ case "$verb" in
     find-generic-password)
         [ "$SSTUB_LOCKED" != true ] || exit 36
         find_item "$@"; exit $? ;;
+    delete-generic-password)
+        [ "$SSTUB_LOCKED" != true ] || exit 36
+        find_item "$@" || exit $?
+        svc="" acct=""
+        shift
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -s) svc="$2"; shift 2 ;;
+                -a) acct="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        grep -v "^$svc	$acct	" "$SSTUB_STORE" >"$SSTUB_STORE.n"
+        mv "$SSTUB_STORE.n" "$SSTUB_STORE"
+        exit 0 ;;
     dump-keychain)
         while IFS="$(printf '\t')" read -r s a v; do
             printf 'class: "genp"\nattributes:\n    "acct"<blob>="%s"\n    "svce"<blob>="%s"\n' "$a" "$s"

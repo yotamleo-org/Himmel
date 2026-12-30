@@ -177,6 +177,27 @@ for dep in jq git; do
     fi
 done
 
+if [ -z "${CLAUDE_END_SESSION_WIKI:-}" ]; then
+    esw_loader="${BASH_SOURCE[0]%/*}/../lib/load-dotenv.sh"
+    esw_unread="$esw_loader"
+    # shellcheck source=../lib/load-dotenv.sh
+    if [ -r "$esw_loader" ] && . "$esw_loader" && load_dotenv --root "${BASH_SOURCE[0]%/*}/../.." CLAUDE_END_SESSION_WIKI; then
+        esw_unread=""
+        esw_conf="${HIMMEL_CONFIG_DIR:-$HOME/.himmel}"
+        if { [ -d "$esw_conf" ] || [ -L "$esw_conf" ]; } && [ ! -x "$esw_conf" ]; then esw_unread="$esw_conf"; fi
+        for esw_file in "$esw_conf/himmel.conf.local" "$esw_conf/himmel.conf" "$(_himmel_profile_conf)" "${BASH_SOURCE[0]%/*}/../../.env"; do
+            { [ ! -e "$esw_file" ] && [ ! -L "$esw_file" ]; } || { [ -f "$esw_file" ] && [ -r "$esw_file" ]; } || esw_unread="$esw_file"
+        done
+    fi
+    if [ -n "$esw_unread" ]; then
+        unknown="nothing captured: the capture setting could not be read from $esw_unread"
+        log_msg "skipped: $unknown"
+        echo "end-session-wiki: $unknown" >&2
+        HOOK_OK=1
+        exit 0
+    fi
+fi
+
 OPT_IN=0
 if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
     env_lower="$(printf '%s' "$CLAUDE_END_SESSION_WIKI" | tr '[:upper:]' '[:lower:]')"
@@ -188,19 +209,30 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
             exit 0
             ;;
         opt-in|opt_in|optin|"opt in")
-            if ! (
+            verdict="$( (
                 CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
-                jq -es --arg project "$PWD" '
-                    length == 1 and (.[0].opt_in |
-                        type == "array" and all(.[]; type == "string" and startswith("/"))
-                        and index($project) != null)
+                project="$PWD"
+                CDPATH='' cd -P -- "$HOME" || exit 1
+                jq -rs --arg project "$project" --arg home "$PWD" '
+                    if length != 1 or (.[0].opt_in | type) != "array" then "no opt_in list"
+                    else .[0].opt_in
+                        | map(if type == "string" and test("[^~/]/+$") then sub("/+$"; "") else . end)
+                        | map(if type == "string" and startswith("~/") then $home + .[1:] else . end)
+                        | if all(.[]; type == "string" and startswith("/")) | not
+                          then "an opt_in entry is not an absolute or ~/ path"
+                          else map(select((. + "/") as $e | ($project + "/") | startswith($e))) | min_by(length) // ""
+                          end
+                    end
                 ' "$HOME/.claude/luna-vaults.json"
-            ) >/dev/null 2>&1; then
-                log_msg "skipped: opt-in mode, project not selected"
-                HOOK_OK=1
-                exit 0
-            fi
-            OPT_IN=1
+            ) 2>/dev/null )"
+            case "$verdict" in
+                /*) OPT_IN=1; OPT_IN_ROOT="$verdict" ;;
+                *)
+                    log_msg "skipped: opt-in mode, project not selected${verdict:+: $verdict}"
+                    HOOK_OK=1
+                    exit 0
+                    ;;
+            esac
             ;;
         *)
             unknown="nothing captured: CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI is not a known value; use 1, true, 0, false or opt-in, or leave it unset"
@@ -210,6 +242,31 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
             exit 0
             ;;
     esac
+fi
+
+if [ "$OPT_IN" = "1" ]; then
+    dir="$(CDPATH='' cd -P -- "$PROJECT_DIR" && pwd)"
+    found=""
+    stop="$OPT_IN_ROOT"
+    top="$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null)"
+    if [ -n "$top" ]; then
+        case "$stop/" in "$top"/*) stop="$top" ;; esac
+    fi
+    while [ -n "$dir" ]; do
+        candidate="$dir/.claude/end-session-wiki.json"
+        if [ -r "$candidate" ]; then
+            if [ -z "$found" ]; then
+                case "$dir/" in "$top"/*) found="$candidate" ;; esac
+            fi
+            if jq -e '(.enabled | tostring) == "false"' "$candidate" >/dev/null 2>&1; then
+                found="$candidate"
+                break
+            fi
+        fi
+        [ "$dir" = "$stop" ] && break
+        dir="${dir%/*}"
+    done
+    [ -z "$found" ] || CONFIG_PATH="$found"
 fi
 
 CFG_ENABLED="true"
