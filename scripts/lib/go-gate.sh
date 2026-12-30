@@ -905,7 +905,7 @@ go_judge_reading() {
            printf 'judge %s has no verdict yet for head %s\n' "$q" "${h:0:8}"
            return 3 ;;
     esac
-    printf 'whether a judge is still running is unknown: %s\n' "$why"
+    printf 'whether a judge is still running is unknown (the chief removes a broken or misnamed marker): %s\n' "$why"
     return 2
 }
 

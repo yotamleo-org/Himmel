@@ -325,6 +325,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 - **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
   same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
   misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
+- **A judge with no verdict also holds a merge**: a worker's direct merge is refused, and
+  `merge-on-green.sh` with a GO exits 28 and can be pressed again after the verdict.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

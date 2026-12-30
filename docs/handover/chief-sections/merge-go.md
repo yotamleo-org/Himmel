@@ -55,7 +55,7 @@ The stop holds `merge-on-green.sh` and the merge runner. It does not hold `depen
 
 To merge a held PR, remove the hold, then press. Lift another chief's hold only on that chief's word.
 
-`merge-on-green.sh` exits 28 when it merged nothing because a stop file stands, another press holds the PR's lock, GitHub auto-merge is armed or cannot be read, or the stop-file check did not load. Clear the cause, then press again.
+`merge-on-green.sh` exits 28 when it merged nothing because a stop file stands, another press holds the PR's lock, GitHub auto-merge is armed or cannot be read, the stop-file check did not load, or a judge is still reading the pull request (its pending marker has no verdict yet; a judge GO at the head clears a marker at an earlier head). Clear the cause, then press again.
 
 **Arming** (once; merging the timer arms nothing):
 

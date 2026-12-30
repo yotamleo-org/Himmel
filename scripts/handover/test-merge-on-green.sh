@@ -2989,6 +2989,7 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" MERGE_O
     ct_run 0 "ct-i: a contract GO is unaffected by the sunset" -- --go "$CT_GO"
 go_write "$GO_ROOT" 77 "$GO_SHA"
 
+MOG_PENDING="" MOG_PENDING_BROKEN=""
 mog_nogo_setup() {
     local rec q v t vf vroot
     MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
@@ -3005,8 +3006,13 @@ mog_nogo_setup() {
             "$GO_SHA" "${MOG_NOGO_AT:-$GO_X}" "$1" "$1" "$MOG_NOGO_SHIM" "$vroot" "$(command -v git)" > "$1/bin/git" && chmod +x "$1/bin/git" || return 1
     fi
     if [ -n "${MOG_PENDING:-}" ]; then
-        mkdir -p "$GO_ROOT/$MOG_NOGO_SCOPE/judge-pending"
-        printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-11-02T00:00:00Z\ndispatched-epoch: 1793577600\nspec: /s/%s.json\n' "$MOG_PENDING" "$GO_SHA" "$MOG_PENDING" > "$GO_ROOT/$MOG_NOGO_SCOPE/judge-pending/77.$GO_SHA.$MOG_PENDING"
+        local pdir="$GO_ROOT/$MOG_NOGO_SCOPE/judge-pending" spec="spec: /s/$MOG_PENDING.json"
+        if [ -n "${MOG_NOGO_LATE:-}" ]; then
+            export STUB_LAND_TO="$pdir"; pdir=$vroot
+        fi
+        [ -z "${MOG_PENDING_BROKEN:-}" ] || spec=""
+        mkdir -p "$pdir"
+        printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-11-02T00:00:00Z\ndispatched-epoch: 1793577600\n%s\n' "$MOG_PENDING" "$GO_SHA" "$spec" > "$pdir/77.$GO_SHA.$MOG_PENDING"
     fi
     for rec in $MOG_NOGO; do
         IFS=, read -r q v t x h p <<< "$rec"
@@ -3036,10 +3042,19 @@ assert_err_has "11770-a: stderr names the NO-GO" "verdict K holds a NO-GO for he
 assert_err_has "11770-a: a real NO-GO asks for a new judge round" "for a new judge round"
 assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-nogo"
 no_merge_call "11770-a: no merge call"
-MOG_PENDING=P MOG_NOGO="" mog_nogo_run 17 "13632: a judge still reading refuses the merge on a valid GO → exit 17"
+MOG_PENDING=P MOG_NOGO="" mog_nogo_run 28 "13632: a judge still reading holds the merge on a valid GO → exit 28"
 assert_err_has "13632: stderr names the judge" "judge P has no verdict yet for head ${GO_SHA:0:8}"
 assert_err_has "13632: stderr says to wait" "wait for its verdict"
+assert_err_lacks "13632: held at the first read" "checked again just before the merge"
+assert_audit_has "13632: audited as a skip" "SKIPPED reason=judge-reading"
 no_merge_call "13632: no merge call"
+MOG_PENDING=P MOG_NOGO_LATE=1 MOG_NOGO="" mog_nogo_run 28 "13632 late: a judge sent out after the first read holds the merge → exit 28"
+assert_err_has "13632 late: held at the second read" "checked again just before the merge"
+assert_audit_lacks "13632 late: no MERGING intent recorded" "MERGING"
+no_merge_call "13632 late: no merge call"
+MOG_PENDING=P MOG_PENDING_BROKEN=1 MOG_NOGO="" mog_nogo_run 17 "13632 broken: an unreadable marker refuses the merge → exit 17"
+assert_err_has "13632 broken: stderr says why" "whether a judge is still running is unknown"
+no_merge_call "13632 broken: no merge call"
 MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
 no_merge_call "11770-b: no merge call"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after K's ci NO-GO and naming it supersedes it → merged"

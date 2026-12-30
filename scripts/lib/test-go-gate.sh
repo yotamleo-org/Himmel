@@ -2217,6 +2217,13 @@ ng_rec "$HSCOPE" P GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
 allowed "10i: the judge's own verdict did not clear the direct merge"
 
 ng_reset
+mkdir -p "$LN_G/$HSCOPE/judge-pending"
+allowed "10j: an empty judge-pending folder refused"
+ng_mark P "$NH"
+grep -v '^spec: ' "$LN_G/$HSCOPE/judge-pending/7.$NH.P" > "$ROOT/ng-cut"; mv "$ROOT/ng-cut" "$LN_G/$HSCOPE/judge-pending/7.$NH.P"
+refused "10k: a broken judge-pending marker did not refuse" "whether a judge is still running is unknown"
+
+ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NH" 8 "$T1" "nogo-cause: defect"
 allowed "10e: another pull request's NO-GO refused"
 
