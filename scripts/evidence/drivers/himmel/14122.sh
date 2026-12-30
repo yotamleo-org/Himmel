@@ -31,7 +31,7 @@ find "$HIMMEL_TMP_ROOT" -mindepth 1 -exec touch -t 200001010000 {} + || fail "ca
 for d in "${fresh[@]}"; do touch "$HIMMEL_TMP_ROOT/$d/f" || fail "cannot refresh $d"; done
 
 export TMP_REAP_GO_FILE="$work/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
-bash "$root/scripts/tmp-reap.sh" --allow >/dev/null || fail "--allow failed"
+echo test-machine > "$TMP_REAP_GO_FILE" || fail "no permission mark"
 bash "$root/scripts/tmp-reap.sh" --apply >"$work/out" 2>&1 || { sed 's/^/   /' "$work/out"; fail "the reaper failed"; }
 
 left=""

@@ -19,7 +19,8 @@ export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/none" TMP_R
 export TMP_REAP_CRONTAB="$T/none" TMP_REAP_ATQ="$T/none" TMP_REAP_AT="$T/none" TMP_REAP_SCOPE_REAPER="$T/noop.sh"
 : > "$T/noop.sh"
 export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
-bash "$SCRIPT" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
+bash "$SCRIPT" --allow </dev/null > /dev/null 2>&1 && { echo "FAIL: --allow without a terminal allowed the clean-up" >&2; exit 1; }
+echo test-machine > "$TMP_REAP_GO_FILE"
 echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 
 fails=0
@@ -298,6 +299,22 @@ exists "6. a dead shim with another file in it stays" "$DK/codex-shim-555/other"
 exists "6. a shim folder without a number stays" "$DK/codex-shim-name"
 exists "6. a link with a shim's name stays" "$DK/codex-shim-666"
 
+say_yes() {
+    PATH="$BIN:$PATH" python3 -I - "$SCRIPT" "$1" <<'PY'
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1], "--allow"])
+os.write(fd, (sys.argv[2] + "\n").encode())
+try:
+    while os.read(fd, 1024):
+        pass
+except OSError:
+    pass
+status = os.waitpid(pid, 0)[1]
+sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+PY
+}
 echo "== 7. nothing is deleted before a person allows it on this computer =="
 unset TMP_REAP_MACHINE_ID
 export TMP_REAP_GO_FILE="$T/state-go/tmp-reap.go"
@@ -318,7 +335,10 @@ out="$(TMP_REAP_MACHINE_ID="" reap --allow)"; check "7. no computer number: allo
 TMP_REAP_MACHINE_ID="" reap --apply > /dev/null
 exists "7. no computer number deletes nothing" "$DK/prim.gOa1b2"
 reap --allowed; check "7. asked: not allowed" "$?" 1
-reap --allow > /dev/null; check "7. allow rc 0" "$?" 0
+reap --allow </dev/null > /dev/null; check "7. allow without a terminal says no" "$?" 2
+say_yes no > /dev/null; check "7. any other answer says no" "$?" 1
+reap --allowed; check "7. asked: still not allowed" "$?" 1
+say_yes yes > /dev/null; check "7. allow rc 0" "$?" 0
 reap --allowed; check "7. asked: allowed" "$?" 0
 echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 reap --apply > /dev/null; check "7. apply with the go rc 0" "$?" 0
@@ -329,7 +349,7 @@ export TMP_REAP_GO_FILE="$T/state-aside/tmp-reap.go"
 PASSES="$T/state-aside/tmp-reap.passes"
 fresh
 R="$TMP_REAP_TMP_ROOT"
-reap --allow > /dev/null
+say_yes yes > /dev/null
 for i in 01 02 03 04 05 06 07 08 09 10 11 12; do mk "prim.aQ${i}xy"; chmod 700 "$DK/prim.aQ${i}xy"; done
 mkdir -p "$R/mog-run.old"; echo x > "$R/mog-run.old/f"
 aged 4320 "$DK" "$R"
@@ -339,9 +359,9 @@ left() { find "$DK" -mindepth 1 -maxdepth 1 -name 'prim.*' | wc -l | tr -d ' '; 
 check "8. ten entries are moved aside" "$(moved)" 10
 check "8. each move is printed" "$(printf '%s\n' "$out" | grep -c "^MOVED .* -> .*/tmp-reap-aside-$(id -u)/")" 10
 check "8. the rest stays where it was" "$(left)" 3
-check "8. a moved folder keeps its file" "$(cat "$DK"/tmp-reap-aside-$(id -u)/*/prim.aQ01xy/f "$DK"/tmp-reap-aside-$(id -u)/*/prim.aQ12xy/f 2>/dev/null | head -1)" x
+check "8. a moved folder keeps its file" "$(cat "$DK"/tmp-reap-aside-"$(id -u)"/*/prim.aQ01xy/f "$DK"/tmp-reap-aside-"$(id -u)"/*/prim.aQ12xy/f 2>/dev/null | head -1)" x
 absent "8. the fixture folder left the temp root" "$R/mog-run.old"
-check "8. ... and stands aside on the same root" "$(cat "$R"/tmp-reap-aside-$(id -u)/*/mog-run.old/f 2>/dev/null)" x
+check "8. ... and stands aside on the same root" "$(cat "$R"/tmp-reap-aside-"$(id -u)"/*/mog-run.old/f 2>/dev/null)" x
 check "8. the pass is counted" "$(cat "$PASSES" 2>/dev/null)" 1
 echo 9 > "$PASSES"
 reap --apply > /dev/null
@@ -350,10 +370,10 @@ mk prim.aQ13xy; chmod 700 "$DK/prim.aQ13xy"; aged 4320 "$DK/prim.aQ13xy"
 out="$(reap --apply)"
 check "8. after ten passes nothing more is moved aside" "$(moved)" 13
 absent "8. ... and the old folder is deleted" "$DK/prim.aQ13xy"
-reap --allow > /dev/null
+say_yes yes > /dev/null
 absent "8. a new allow starts the ten passes again" "$PASSES"
 
-reap --allow > /dev/null
+say_yes yes > /dev/null
 fresh
 reap --apply > /dev/null
 absent "8. a pass with nothing to move is not counted" "$PASSES"

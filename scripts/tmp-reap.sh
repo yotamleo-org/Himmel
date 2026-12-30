@@ -25,6 +25,10 @@ while [ "$#" -gt 0 ]; do
         --allowed) allowed; exit ;;
         --allow) id="$(machine_number)"
                  [ -n "$id" ] || { echo "tmp-reap: this computer's own number cannot be read, so the clean-up stays off" >&2; exit 2; }
+                 [ -t 0 ] || { echo "tmp-reap: only a person at a terminal can allow the clean-up, so it stays off" >&2; exit 2; }
+                 printf 'Let the clean-up delete old temporary files on this computer? Type yes: '
+                 IFS= read -r answer || answer=""
+                 [ "$answer" = yes ] || { echo; echo "tmp-reap: not allowed, the clean-up stays off" >&2; exit 1; }
                  if ! { mkdir -p "$(dirname "$GO_FILE")" && rm -f "$PASS_FILE" && printf '%s\n' "$id" > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
                  echo "tmp-reap: this computer now allows the clean-up; the first $ASIDE_PASSES passes only move entries aside; to take the permission back, remove $GO_FILE"
                  exit 0 ;;

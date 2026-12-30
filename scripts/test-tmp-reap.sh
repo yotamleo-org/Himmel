@@ -19,7 +19,8 @@ REAL="$(cd "$T" && pwd -P)" || exit 1
 T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
 export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
-bash "$HERE/tmp-reap.sh" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
+bash "$HERE/tmp-reap.sh" --allow </dev/null > /dev/null 2>&1 && { echo "FAIL: --allow without a terminal allowed the clean-up" >&2; exit 1; }
+echo test-machine > "$TMP_REAP_GO_FILE"
 echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""

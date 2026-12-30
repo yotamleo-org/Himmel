@@ -29,7 +29,7 @@ mkdir "$X/account-standin" || { echo "setup: no stand-in account"; exit 2; }
 printf '#!/bin/sh\necho "u:x:0:0::%s:/bin/sh"\n' "$HOME" > "$X/account-standin/getent" || { echo "setup: no stand-in account"; exit 2; }
 chmod +x "$X/account-standin/getent" || { echo "setup: no stand-in account"; exit 2; }
 export TMP_REAP_MACHINE_ID=test-machine
-bash "$R/scripts/tmp-reap.sh" --allow > /dev/null || { echo "setup: --allow failed"; exit 2; }
+{ mkdir -p "$HOME/.himmel/state" && echo test-machine > "$HOME/.himmel/state/tmp-reap.go"; } || { echo "setup: no permission mark"; exit 2; }
 { PATH=$real_path mkdir -p "$X/no-tmp/mog-run.old" && PATH=$real_path touch -t 200001010000 "$X/no-tmp/mog-run.old"; } || { echo "setup: no old entry"; exit 2; }
 HIMMEL_TMP_ROOT="$HOME/himmel_tmp" TMP_REAP_TMP_ROOT="$X/no-tmp" PATH="$X/account-standin:$real_path" TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
   || { tail -n 3 "$X/reap.out"; echo "setup: the temp reaper failed"; exit 2; }
