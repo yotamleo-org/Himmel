@@ -23,8 +23,8 @@ export const EXPECTED_HOOKS = Object.freeze([
     entryTimeoutS: 400,
     each: [
       { script: 'guard-readiness-tools.sh', failClosedWhen: 'HIMMEL_READINESS=1', himmelScope: true },
-      { script: 'block-docker-privesc.sh', himmelScope: true },
-      { script: 'block-infra-destroy.sh', himmelScope: true },
+      { script: 'block-docker-privesc.sh', himmelScope: true, unlessProjectRuns: true },
+      { script: 'block-infra-destroy.sh', himmelScope: true, unlessProjectRuns: true },
       { script: 'block-merged-pr-commit.sh', himmelScope: true, windowS: 60 },
       { script: 'block-unresolved-cr-merge.sh', himmelScope: true, windowS: 60 },
       { script: 'block-worker-write-fence.sh', failClosedWhen: 'HIMMEL_WORKER=1', himmelScope: true },
@@ -232,7 +232,7 @@ function ungatedWiredCommand(expected) {
 
 function eachMemberWords(member) {
   const window = member.windowS ? `--window-s=${member.windowS} ` : '';
-  return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${launchWords(member)}`;
+  return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${member.unlessProjectRuns ? '--unless-project-runs ' : ''}${launchWords(member)}`;
 }
 
 export function wiredCommand(expected) {

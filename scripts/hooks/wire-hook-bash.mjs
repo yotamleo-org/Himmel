@@ -52,6 +52,8 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'guard-outside-issue-create.sh',
   'allow-thread-resolve.sh',
   'approval-grant-check.sh',
+  'block-docker-privesc.sh',
+  'block-infra-destroy.sh',
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
   'block-git-stash.sh',
