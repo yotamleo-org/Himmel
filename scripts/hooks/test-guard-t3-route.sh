@@ -506,8 +506,14 @@ for k in build implement ship-only-resume proof-run spec design plan-writing doc
     run "P1: bare claudeAgent is refused for $k, naming $inst" 2 "$inst" "$(thread claudeAgent "$m" "$e" "$(msg "$k")" effort)"
     run "P2: $inst is allowed for $k" 0 - "$(thread "$inst" "$m" "$e" "$(msg "$k")" effort)"
 done
-for pair in 'build claudeAgent_lane-impl' 'build claudeAgent_worker-vm' 'build claudeAgent_worker-e2e' 'build claudeAgent_worker-gcp' \
-    'build claudeAgent_worker-bus' 'build claudeAgent_maintainer-hooks' 'build claudeAgent_worker-eval' \
+for name in worker-gcp worker-bus; do
+    run "P2: the retired claudeAgent_$name is refused, naming its replacement" 2 "no T3 entry any more. Set the instance to claudeAgent_worker-impl" \
+        "$(thread "claudeAgent_$name" claude-sonnet-5-6 high "$(msg build)" effort)"
+done
+run "P2: a retired entry nothing replaces is refused" 2 "none replaces it" \
+    "$(thread claudeAgent_telegram claude-sonnet-5-6 high "$(msg build)" effort)"
+for pair in 'build claudeAgent_lane-impl' 'build claudeAgent_worker-vm' 'build claudeAgent_worker-e2e' \
+    'build claudeAgent_maintainer-hooks' 'build claudeAgent_worker-eval' \
     'build claudeAgent_worker-impl_relay' 'judge claudeAgent_auditor' 'review claudeAgent_auditor'; do
     read -r k inst <<<"$pair"
     read -r _ m e <<<"$(want "$k")"

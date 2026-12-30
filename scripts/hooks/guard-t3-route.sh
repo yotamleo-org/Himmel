@@ -338,6 +338,21 @@ roles_for_kind() {
 
 profile_map=$(jq -c '{map: (.claude_instances // empty), kinds: [.rows[].kinds[]]}' "$repo/scripts/lanes/routing-table.json" 2>/dev/null) || profile_map=""  # swallow-ok: an unreadable map refuses the bare instance below
 
+retired_map=$(jq -nr --slurpfile c "$repo/scripts/lanes/plugin-profiles.json" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" '({claudeAgent: $c[0], antigravity: $a[0]} | to_entries[]) | .key as $h | .value.profiles | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | "\($h)_\(.key)=\(if .value.replacedBy then "\($h)_\(.value.replacedBy)" else "" end)"' 2>/dev/null) || retired_map=""  # swallow-ok: an unreadable registry names no retired entry, T3 itself refuses a launch on a removed one
+
+check_retired() {
+    local row
+    retired_hard=""
+    for row in $retired_map; do
+        [ "${row%%=*}" = "${raw_inst%_relay}" ] || continue
+        if [ -n "${row#*=}" ]; then
+            retired_hard="names $raw_inst, which has no T3 entry any more. Set the instance to ${row#*=}."
+        else
+            retired_hard="names $raw_inst, which has no T3 entry any more and none replaces it: start that profile from a terminal."
+        fi
+    done
+}
+
 check_profile() {
     local named="${raw_inst%_relay}" bare=0 allowed need
     profile_hard="" profile_soft=""
@@ -431,6 +446,12 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
     if is_claude_model "$model_lc" && [ -n "$pfam" ] && [ "$pfam" != "claude" ] && [ "$pfam" != "antigravity" ]; then
         denials="$denials- $label selects $model on ${instance:-$pfam}: Claude models run on Claude (instanceId \"claudeAgent\" with effort), not $pfam."$'\n'
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" provider-model-mismatch
+        continue
+    fi
+    check_retired
+    if [ -n "$retired_hard" ]; then
+        denials="$denials- $label $retired_hard"$'\n'
+        record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" wrong-profile
         continue
     fi
     check_profile

@@ -74,6 +74,12 @@ A chief is a session that leads others: it hands out work and merges it. You sta
 The `worker-…` profiles for Claude have no tools for asking you questions or for scheduling jobs, because
 nobody sits in front of them.
 
+Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
+`worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
+`worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `telegram`
+and `readiness` profiles, Antigravity's three `design-…` add-ons and the add-on profiles generated for
+Codex have no entry either. In a terminal every Claude profile works as before.
+
 ### Used by Himmel itself
 
 You don't need to choose these. They are listed so that you know a name when you see it.

@@ -1881,6 +1881,46 @@ out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T
 w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 t3_stop
 
+RT="$T/retired"; mkdir -p "$RT"
+rt_seed() {
+    jq -n '{providerInstances:{
+        "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
+        "claudeAgent_telegram":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/telegram.json"}},
+        "antigravity_lane-impl":{driver:"antigravity",enabled:true,environment:[{name:"HIMMEL_CONSOLE_LEG",value:"1"}]}}}' > "$RT/settings.json"
+}
+rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"; }
+rt_seed
+out="$(bash "$GEN" --apply --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt apply with no open thread exits 0" "$rc" 0
+for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; do
+    expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
+done
+expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has claudeAgent_telegram)" true
+expect_ok "Rt the hand-made entry is named" grep -q 'claudeAgent_telegram is not an entry this program wrote' <<<"$out"
+
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-done', 'done', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\",\"settledOverride\":\"settled\"}', NULL, NULL)")
+con.commit()
+PY
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt an open thread ends the run with rc 5" "$rc" 5
+expect_eq "Rt the entry with the open thread stays" "$(rt_has claudeAgent_worker-bus)" true
+expect_eq "Rt the entry with only a settled thread is removed" "$(rt_has claudeAgent_worker-gcp)" false
+expect_ok "Rt the open thread is named" grep -q 'claudeAgent_worker-bus is kept.*still open (t-open)' <<<"$out"
+
+printf 'not a database' > "$RT/statev2.sqlite"
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt unreadable thread state removes nothing" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt unreadable thread state is said" grep -q 'cannot be told which threads are open' <<<"$out"
+
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

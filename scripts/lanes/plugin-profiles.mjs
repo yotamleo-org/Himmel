@@ -312,6 +312,14 @@ function validatePickerSpec(errors, name, spec) {
   }
 }
 
+function validateT3Entry(errors, name, spec, profiles) {
+  if (spec.t3Entry !== undefined && typeof spec.t3Entry !== 'boolean') errors.push(`profile "${name}" t3Entry must be a boolean`);
+  if (spec.replacedBy === undefined) return;
+  const to = Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
+  if (spec.t3Entry !== false) errors.push(`profile "${name}" replacedBy needs t3Entry false`);
+  if (to === undefined || to?.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
+}
+
 function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   if (spec === null) {
     if (name !== 'operator') errors.push(`profile "${name}" must be { enable: [...] } — only "operator" may be null (the never-injected sentinel)`);
@@ -458,6 +466,7 @@ function validateProfiles(errors, registry, profiles, catalogSet, floorSet) {
   if (!Object.hasOwn(profiles, 'operator') || profiles.operator !== null) errors.push('profile "operator" must be present and null (the never-injected sentinel)');
   for (const [name, spec] of Object.entries(profiles)) {
     validateProfileSpec(errors, name, spec, catalogSet, floorSet);
+    if (spec !== null && typeof spec === 'object') validateT3Entry(errors, name, spec, profiles);
     if (spec?.gateAllow === true && registry.gateAllow === undefined) {
       errors.push(`profile "${name}" gateAllow requires the registry gateAllow list`);
     }

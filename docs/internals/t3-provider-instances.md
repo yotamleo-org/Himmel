@@ -27,7 +27,7 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  Existing instances are never removed, and none is edited except a
+  No instance is removed except a retired one (below), and none is edited except a
   `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
   default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
@@ -41,6 +41,28 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   whose `launchArgs` are neither empty nor exactly this script's resolved-profile line (see
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
+
+## Retired entries
+
+A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
+`antigravity-profiles.json`, `codex-profiles.json`) gets no instance. The terminal
+launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
+takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
+
+- The instance the script wrote for such a profile, and its `_relay` copy, is removed:
+  a Claude one whose config holds only the generated launch line and `usageLimits`, an
+  Antigravity one with no `config`. Anything else under that id is named and left alone.
+- An entry with a thread that is not settled is kept, whatever `--close-working-sessions`
+  says, and the threads are named (rc 5). When T3's state cannot be read, none is removed.
+- A thread on a removed entry can be read, but not sent to until it is moved to another
+  entry, and T3 then says the instance is "disabled for project". Move it to the
+  replacement first. A thread moved after the removal gets a text summary of itself
+  instead of its own session.
+- Back: delete the flag and run the update.
+- `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
+  retired profile lacks: settings, tool servers, the worker mark, and the tool servers,
+  hooks and skill-header grants of every enabled plugin. `--before <registry>` also
+  holds each surviving profile to its older self.
 
 ## Display names
 

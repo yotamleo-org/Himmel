@@ -112,7 +112,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-trial | antigravity | - | - | fromProfiles: design-trial | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-trial` |
 | lane-content | antigravity | - | - | fromProfiles: lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-content` |
 | lane-impl | antigravity | - | - | fromProfiles: lane-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-impl` |
-| worker | antigravity | - | - | fromProfiles: worker-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
+| worker | antigravity | - | - | fromProfiles: worker-impl, lane-impl, lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
 | worker-bus | antigravity | - | - | fromProfiles: worker-bus | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-bus` |
 | worker-docs | antigravity | - | - | fromProfiles: worker-docs | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-docs` |
 | worker-e2e | antigravity | - | - | fromProfiles: worker-e2e | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-e2e` |
