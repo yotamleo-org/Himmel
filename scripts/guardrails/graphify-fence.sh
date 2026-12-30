@@ -392,12 +392,16 @@ _gf_deny_on_endpoint_override() {
 
 _lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+_strip_to_st() {
+    st="${1%\"}"; st="${st#\"}"
+    st="${st%\'}"; st="${st#\'}"
+    st="${st%\`}"; st="${st#\`}"
+}
+
 _strip_wrap() {
-    local p="$1"
-    p="${p%\"}"; p="${p#\"}"
-    p="${p%\'}"; p="${p#\'}"
-    p="${p%\`}"; p="${p#\`}"
-    printf '%s' "$p"
+    local st
+    _strip_to_st "$1"
+    printf '%s' "$st"
 }
 
 _record_backend() {
@@ -584,7 +588,7 @@ _views_differ() {
     done
     for tok in "$TOOL_CWD" "$@"; do
         case "$tok" in -*) continue ;; esac
-        st="${tok%\"}"; st="${st#\"}"; st="${st%\'}"; st="${st#\'}"; st="${st%\`}"; st="${st#\`}"
+        _strip_to_st "$tok"
         [ "$tok" = "$TOOL_CWD" ] || is_path_like "$st" || _exists_under_cwd "$st" || continue
         a="$(_abs "$tok")"
         r="$(_resolve "$a")" || return 0
@@ -1141,13 +1145,13 @@ _evaluate_view() {
             -*) continue ;;
         esac
         if [ "$have_sub" = 0 ]; then
-            st="$(_strip_wrap "$tok")"
+            _strip_to_st "$tok"
             if ! is_path_like "$st" && ! _exists_under_cwd "$st"; then
                 subcmd="$(_lc "$st")"; have_sub=1; continue
             fi
             have_sub=1
         fi
-        st="$(_strip_wrap "$tok")"
+        _strip_to_st "$tok"
         [ -n "$st" ] || continue
         is_path_like "$st" || _exists_under_cwd "$st" || continue
         if [ "$CD_SEEN" = 1 ] && ! _is_abs_target "$st"; then
