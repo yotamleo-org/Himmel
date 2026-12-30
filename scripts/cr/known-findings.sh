@@ -436,7 +436,7 @@ if (MODE === "diff") {
         const docs = walkDocs(d.doc_roots || ["docs"]);
         for (const [t, stems] of Object.entries(removedFlags)) for (const doc of docs) {
           let txt; try { txt = fs.readFileSync(doc, "utf8"); } catch { continue; }
-          if (txt.includes(t) && [...stems].some(s => txt.includes(s))) where.push(`${t} still in ${path.relative(ROOT, doc).replace(/\\/g, "/")}`);
+          if (txt.includes(t) && [...stems].some(s => txt.includes(s))) where.push(`${t} still in ${path.relative(ROOT, doc)}`);
         }
       }
     } else if (d.type === "md-fence-no-lang") {
