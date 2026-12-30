@@ -88,7 +88,7 @@ mounted() {
 mounted || unfit "cannot read the mounts of this machine"
 for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
 first=("${places[@]}")
-still() { local at; for at in "${first[@]}"; do printf '%s\n' "${places[@]}" | grep -qxF -- "$at" || return 1; done; }
+still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
