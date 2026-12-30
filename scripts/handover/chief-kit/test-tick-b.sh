@@ -571,6 +571,13 @@ STUB
     [ "$(cat "$p4051_out/.last-run" 2>/dev/null)" = 5 ] && [ ! -d "$p4051_out/.launch" ] && pass 'the wrapper records rc and releases .launch' || fail 'wrapper did not record rc / release .launch'
     rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
 
+    mkdir "$p4051_out/.lock" "$p4051_out/.launch"; touch -t 202001010000 "$p4051_out/.lock" "$p4051_out/.launch"
+    contains 'locks left by a killed run: the tick starts a refresh' "$(TICK_PLAN_INDEX_MIN_SECS=0 t4051)" ' plan-index=REFRESHING'
+    wait4051
+    [ ! -d "$p4051_out/.lock" ] || fail 'the old lock is still there after the refresh'
+    not_contains 'and that refresh makes the index healthy' "$(t4051)" ' plan-index='
+    rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
+
     echo refused >> "$p4051_mir/${KP}-111.md"
     # shellcheck disable=SC2016  # $1 expands in the child bash
     bash "$wrap4059" "$p4051_out" bash -c 'echo "$1"; exit 1' _ 'a real failure line'

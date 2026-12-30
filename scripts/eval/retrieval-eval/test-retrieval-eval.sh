@@ -925,6 +925,9 @@ r = [json.loads(x) for x in open(sys.argv[1])]; l = json.loads(open(sys.argv[2])
 print(",".join(r[0]["files"]), ",".join(r[1]["files"]), l["metrics"]["grep.hit@5"], l["config"]["collection"])' "$W/lout-copy/results.jsonl" "$W/ledger-copy.jsonl")"
 lr "copy-none" -- --arms grep
 eq "luna_grep_on_copy: without --copy it is a usage error" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
+mkdir -p "$W/copy-bare"
+lr "copy-none" -- --arms grep --copy "$W/copy-bare"
+eq "luna_grep_on_copy: a copy without the collection's folder is a usage error, not a run of misses" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
 mkdir -p "$W/vault/.obsidian" "$W/vault/luna" "$W/vault/sub/luna" "$R/luna"; ln -s "$W/vault/sub" "$W/copylink"
 for c in "$W/vault" "$W/vault/sub" "$W/copylink" "$R"; do
     lr "copy-live" -- --arms grep --copy "$c"

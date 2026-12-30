@@ -279,8 +279,8 @@ check "a second run leaves the file byte-identical" 0 "$(cmp -s "$CFG" "$W/io1.o
 V="$W/io2"; make_vault "$V"; CFG="$W/io2.yml"; write_cfg "$CFG" "$V"
 hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
 check "a collection with no ignore list gains all four lines" "$IO_ALL" "$(luna_ignores "$CFG")"
-check "a review round leaves the search, a file that only names critics stays" "handovers/a/critic-round-1.md" \
-  "$(python3 -I "$helper" --config "$CFG" luna handovers/a/x-critic-r2.md handovers/a/critic-round-1.md)"
+check "a review round leaves the search, a file that only names critics stays" "handovers/a/critic-round-1.md handovers/a/api-criticism-rules.md chats/a.md 50-Journal/b.md" \
+  "$(python3 -I "$helper" --config "$CFG" luna handovers/a/x-critic-r2.md handovers/a/critic-round-1.md handovers/a/api-criticism-rules.md chats/a.md 50-Journal/b.md | paste -sd' ' -)"
 check "and still no membership key" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
 
 V="$W/io3"; make_vault "$V"; CFG="$W/io3.yml"; write_cfg "$CFG" "$V"

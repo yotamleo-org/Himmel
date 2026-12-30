@@ -226,8 +226,8 @@ bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on    # remove the fla
 While the flag file `~/.himmel/state/qmd-daemon.off` exists (override the path
 with `QMD_DAEMON_OFF_FLAG`), or `QMD_DAEMON_DISABLED=1` is set in one shell,
 `ensure-qmd-daemon.sh` prints one INFO line and exits 0 without probing or
-launching, and `qmd-bounded.sh` and `qmd-reindex.sh` run nothing, so no paid
-embedding is sent either. `himmel-doctor.sh` check `C40-qmd-vec` reads INFO "qmd off by
+launching. The flag file, not the variable, also stops `qmd-bounded.sh` and
+`qmd-reindex.sh`, so no paid embedding is sent. `himmel-doctor.sh` check `C40-qmd-vec` reads INFO "qmd off by
 operator" in that state.
 
 ## Upstream watch
