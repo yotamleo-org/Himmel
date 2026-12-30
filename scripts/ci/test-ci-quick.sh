@@ -279,7 +279,7 @@ q8_check() {
     if [ "$kind" = p ]; then pglob="$glob"; else nglob="$glob"; fi
   done
   [ -n "$pglob" ] && [ -n "$nglob" ] || echo "FAIL - Q8b: no -p / -name glob read from ci-fail-record"
-  shard_job="$(job_block_f "$f" shell-unit-shard | sed -e 's/\${{ matrix\.os }}/ubuntu-latest/g' -e 's/\${{ matrix\.shard }}/1/g')"
+  shard_job="$(job_block_f "$f" shell-unit-shard | sed -e "s/\\\${{ matrix\\.os }}/ubuntu-latest/g" -e "s/\\\${{ matrix\\.shard }}/1/g")"
   shard_art="$(sed -n 's/^          name: \(shell-unit-manifest-.*\)$/\1/p' <<< "$shard_job")"
   shard_file="$(sed -n 's/^          SUITE_MANIFEST: .*\/\([^/]*\)$/\1/p' <<< "$shard_job")"
   # shellcheck disable=SC2254
