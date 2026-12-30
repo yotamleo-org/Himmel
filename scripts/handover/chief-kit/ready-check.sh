@@ -193,7 +193,7 @@
 # 25. Proof: when scripts/evidence/required.sh decide asks for it (changed paths), the PR body shows it under `## Proof`: before and
 #      after, or one sentence that names the check that fits (scripts/lib/pr_user_summary.py --proof, which also takes the older
 #      RED -> GREEN line). A trusted before-and-after comment for the paper head is as good. Whether the proof is the real thing and
-#      fits is the judge's answer, not this row's. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
+#      fits is the judge's answer, or the chief's where no judge is owed, not this row's. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
 # 25e. Journeys: when the jira mirror Proof of a title key or a changed path asks for a browser or machine journey (scripts/evidence/required.sh e2e), it must have passed at <head>. Not part of `--only 7`.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
@@ -1317,7 +1317,7 @@ if [ "$ONLY7" -eq 0 ]; then
             "evidence: not required ("*) ev_out="PASS ${ev_need#evidence: }" ;;
             "evidence: required")
                 if [ "$ev_brc" -eq 0 ]; then
-                    ev_out="PASS the body shows one; the judge says whether it fits"
+                    ev_out="PASS the body shows one; the judge says whether it fits, or the chief where no judge is owed"
                 elif [ "$ev_brc" -ne 1 ]; then
                     ev_out="FAIL unread (cannot run $us_helper --proof, exit $ev_brc)"
                 elif ! ev_read_comments; then

@@ -178,7 +178,7 @@ Earlier bundles used the first 12 characters of the head commit. Use their origi
 
 `required.sh decide` reads the changed paths alone, both names of a rename: a PR that changes only docs, tests or chore files needs no proof, every other PR does. No line in a ticket changes that, and there are no classes to opt out with.
 
-The proof stands in the PR body under `## Proof`: before and after, or one sentence that names the check that fits. The upload check and ready-check check 25 ask whether that part is filled in, with one reader (`scripts/lib/pr_user_summary.py --proof`). It also takes the older `RED -> GREEN` line, and check 25 takes a recording at the head instead. Whether the proof is the real thing and fits is the judge's question; the kinds are in [`shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md#tests).
+The proof stands in the PR body under `## Proof`: before and after, or one sentence that names the check that fits. The upload check and ready-check check 25 ask whether that part is filled in, with one reader (`scripts/lib/pr_user_summary.py --proof`). It also takes the older `RED -> GREEN` line, and check 25 takes a recording at the head instead. Whether the proof is the real thing and fits is the judge's question, or the chief's before a GO where no judge is owed; the kinds are in [`shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md#tests).
 
 `required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash.
 

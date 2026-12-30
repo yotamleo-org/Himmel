@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: ready-check.sh keeps a lane paper of an earlier head only over clean merges of main, and refuses every other head.
+# Promise: ready-check.sh keeps a recording and a lane paper of an earlier head only over clean merges of main, and refuses every other head.
 # shellcheck disable=SC2059  # the key prefix is spliced into printf format strings on purpose
 # shellcheck disable=SC2015,SC2030,SC2031,SC2034,SC2153,SC2154
 KP=HIMMEL
@@ -39,6 +39,22 @@ SIDE=$(mk -m "feat(x): [$KP-1] another branch" -p "$M0" "$(tree_with "$M0" docs/
 Q=$(mk -m "feat(x): [$KP-1] own commit" -p "$P" "$(tree_with "$P" docs/own.md o)")
 OWN=$(join "$Q" "$M1")
 
+mirror="$tmp/ev-mirror"; mkdir -p "$mirror" "$tmp/evbin"
+printf '## Proof\n\nRun the suite and read the output.\n' > "$mirror/$KP-100.md"
+EV_COMMENTS="$tmp/ev-comments.json"
+cat > "$tmp/evbin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "api repos/"*"/issues/"*"/comments"*) cat "$EV_COMMENTS"; exit 0 ;;
+esac
+exec "$EV_NEXT" "$@"
+STUB
+chmod +x "$tmp/evbin/gh"
+recorded() {
+    jq -n --arg b "$(printf 'before and after\n[manifest.json](u) sha256 \140%064d\140\n\n<!-- himmel:evidence-%s -->\n' 7 "$1")" \
+        '[{author_association:"MEMBER",html_url:"https://example.invalid/c/1",body:$b}]' > "$EV_COMMENTS"
+}
+
 L_CACHE="$tmp/l22-cache"; L_LOGS="$L_CACHE/launch-logs"
 L_ROOT="$tmp/l22-root"
 L_BR=feat/"$kp"-100-thing
@@ -59,9 +75,12 @@ lane_paper() {
 }
 
 go() {
+    local next
+    next="$tmp/bin/gh"
     : > "$GH_LOG"
     rc=0
-    out="$(export HANDOVER_DIR="$L_ROOT" USER_SLUG=tester; SHA="$HEAD"; RUN_HOME="$DISP_HOME" RUN_LAUNCH_CACHE="$L_CACHE" run 2>&1)" || rc=$?
+    out="$(export HANDOVER_DIR="$L_ROOT" USER_SLUG=tester STUB_RED="" EV_COMMENTS EV_NEXT="$next" PATH="$tmp/evbin:$PATH"; SHA="$HEAD"; RUN_HOME="$DISP_HOME" RUN_LAUNCH_CACHE="$L_CACHE" RUN_JIRA_MIRROR="$mirror" run 2>&1)" || rc=$?
+    ev_line=$(grep -F ' 25. ' <<< "$out" || true)
     lane_line=$(grep -F ' 22. ' <<< "$out" || true)
 }
 both() {
@@ -69,14 +88,17 @@ both() {
     onto_main "${MAIN:-$M2}"
     export STUB_OR_BASE_SHA="${BASE:-${MAIN:-$M2}}"
     HEAD="$1"
+    recorded "$2"
     lane_reset
     lane_paper lane GO "$2"
     go
 }
 kept() {
+    contains "$1: point 25 passes" "$ev_line" "[PASS] 25. proof: ok https://example.invalid/c/1 (recorded at $2, only clean merges of main since)"
     contains "$1: point 22 passes and names the paper head" "$lane_line" "lane verdict GO for $2 (only clean merges of main since), model claude-opus-5-5"
 }
 refused() {
+    contains "$1: point 25 fails as for this head" "$ev_line" "[FAIL] 25. proof: none: write under"
     contains "$1: point 22 fails" "$lane_line" "[FAIL] 22."
 }
 
@@ -84,10 +106,13 @@ MAIN="$M1"; both "$ONE" "$P"; kept "J1 one clean merge" "$P"
 MAIN="$M2"; both "$TWO" "$P"; kept "J1 two clean merges" "$P"
 
 both "$P" "$P"
+contains "I2 paper at the head: point 25 passes" "$ev_line" "[PASS] 25. proof: ok https://example.invalid/c/1"
+notcontains "I2 paper at the head: point 25 names no other head" "$ev_line" "recorded at"
 contains "I2 paper at the head: point 22 passes" "$lane_line" "lane verdict GO for $P, model"
 STUB_OR_BASE_FAIL=1; export STUB_OR_BASE_FAIL
 both "$P" "$P"
 unset STUB_OR_BASE_FAIL
+contains "I2 an unreadable base: point 25 still passes at the head" "$ev_line" "[PASS] 25. proof: ok"
 contains "I2 an unreadable base: point 22 still passes at the head" "$lane_line" "lane verdict GO for $P, model"
 
 MAIN="$M1"; both "$BYTE" "$P"; refused "J2 one altered byte in the merge"
@@ -108,7 +133,7 @@ git -C "$REPO" symbolic-ref -d refs/remotes/origin/HEAD
 refused "J5 the proof cannot be read"
 
 reset_stubs; onto_main "$M2"; export STUB_OR_BASE_SHA="$M2"
-HEAD="$TWO"; lane_reset; lane_paper lane GO "$P"; lane_paper later NO-GO "$ONE"
+HEAD="$TWO"; recorded "$P"; lane_reset; lane_paper lane GO "$P"; lane_paper later NO-GO "$ONE"
 go
 contains "J7 a NO-GO between the paper and the head" "$lane_line" "[FAIL] 22."
 contains "J7 ...is named for its head" "$lane_line" "is NO-GO for head $ONE"

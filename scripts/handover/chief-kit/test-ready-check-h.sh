@@ -769,7 +769,7 @@ check "25 (a): code without a proof FAILs" "$ev25_line" "$EV25_NONE"
 contains "25 (a): and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "25 (a): one comment read" "$(ev25_reads)" "1"
 EV25_RED='\n## Proof\nBefore: it failed. After: it works.\n' ev25
-check "25 (a): a Proof part in the body passes" "$ev25_line" "[PASS] 25. proof: the body shows one; the judge says whether it fits"
+check "25 (a): a Proof part in the body passes" "$ev25_line" "[PASS] 25. proof: the body shows one; the judge says whether it fits, or the chief where no judge is owed"
 check "25 (a): and no comment read" "$(ev25_reads)" "0"
 ev25_comments MEMBER
 ev25

@@ -108,7 +108,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 NOTE 4. recorded for this head: codex
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
-[PASS] 25. proof: the body shows one; the judge says whether it fits
+[PASS] 25. proof: the body shows one; the judge says whether it fits, or the chief where no judge is owed
 [PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
 [PASS] 9. no plugin files touched — version bump not applicable
