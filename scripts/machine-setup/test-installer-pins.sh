@@ -52,6 +52,17 @@ if [ -f "$pins" ]; then
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
   check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"
   check "bun sha256 (1.5.0)"   test "$(bun_sha256 1.5.0 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
+  while read -r asset digest; do
+    check "Bun 1.5.0 $asset" test "$(bun_sha256 1.5.0 "$asset")" = "$digest"
+  done <<'PINS'
+bun-darwin-aarch64 f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67
+bun-darwin-x64 02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5
+bun-linux-aarch64 24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159
+bun-linux-x64-baseline 95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d
+bun-linux-x64 a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+PINS
+  if bun_sha256 1.5.0 bun-unknown 2>/dev/null; then bad "unknown target accepted"; else ok "unknown target refused"; fi
+  check "Bun has no checksum download" no_match 'SHASUMS|curl ' "$repo_root/scripts/lib/bun-install.sh"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
   check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
   check "node binary sha256"   test "${NODE_BIN_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64/bin/node" = "$FIXTURE_NODE_BIN"
@@ -84,6 +95,8 @@ if [ -f "$pins" ]; then
   cat > "$stubs/curl" <<'EOF'
 #!/usr/bin/env bash
 out=""
+if [ -n "${PIN_TEST_MARKER:-}" ]; then touch "$PIN_TEST_MARKER"; fi
+[[ " $* " == *" --tlsv1.2 "* ]] || exit 1
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
@@ -101,6 +114,10 @@ EOF
   rm -f "$work/dest"
   check "genuine bytes accepted"          run_fetch "$work/genuine"
   check "genuine bytes left at dest"      test -s "$work/dest"
+  if PATH="$stubs:$PATH" PIN_TEST_MARKER="$work/fetched" PIN_TEST_SRC="$work/genuine" pin_fetch https://example.invalid/x "$want"$'\n'"$want" "$work/bad" 2>/dev/null; then
+    bad "multiple digests accepted"
+  fi
+  check "invalid digest rejected before download" test ! -e "$work/fetched"
   rm -f "$work/dest"
   if run_fetch "$work/tampered"; then bad "tampered bytes rejected (pin_fetch returned 0)"; else ok "tampered bytes rejected (non-zero)"; fi
   check "tampered bytes removed from dest" test ! -e "$work/dest"

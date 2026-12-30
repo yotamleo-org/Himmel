@@ -28,11 +28,16 @@ GIT_PPA_DEB_SHA256="393c26f55ca46ac58b8bdc193f254c0922ea690a98ebe96b3811295f7a10
 GIT_PPA_MAN_DEB_SHA256="783ac5f4cd3d9d01aa309441b6b1706eb311f73f840c4db24fbf1bb9fae5e2b8"
 
 bun_sha256() {
-  case "$1" in
-    1.4.4) echo "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c" ;;
-    1.5.0) echo "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" ;;
-    1.4.5) echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" ;;
-    *) echo "ERROR: no pinned sha256 for bun $1 — add it to installer-pins.sh after verifying the release on a VM" >&2; return 1 ;;
+  case "$1:${2-bun-linux-x64}" in
+    1.4.4:bun-linux-x64) echo "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c" ;;
+    1.4.5:bun-linux-x64) echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" ;;
+    # https://github.com/oven-sh/bun/releases/expanded_assets/bun-v1.5.0
+    1.5.0:bun-darwin-aarch64) echo "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67" ;;
+    1.5.0:bun-darwin-x64) echo "02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5" ;;
+    1.5.0:bun-linux-aarch64) echo "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159" ;;
+    1.5.0:bun-linux-x64-baseline) echo "95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d" ;;
+    1.5.0:bun-linux-x64) echo "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" ;;
+    *) echo "ERROR: no pinned sha256 for bun $1 (${2-bun-linux-x64})" >&2; return 1 ;;
   esac
 }
 
@@ -42,6 +47,10 @@ _sha256_check() {
 
 pin_fetch() {
   local url="$1" sha="$2" dest="$3"
+  if ! [[ "$sha" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "ERROR: invalid sha256 for $url" >&2
+    return 1
+  fi
   rm -f "$dest"
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$dest" "$url"; then
     rm -f "$dest"

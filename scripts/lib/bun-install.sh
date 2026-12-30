@@ -17,16 +17,12 @@ install_pinned_bun() {
     # shellcheck source=scripts/lib/prim.sh
     # shellcheck disable=SC1091
     . "$root/scripts/lib/prim.sh" || return 1
+    sha="$(bun_sha256 "$want" "$asset")" || return 1
     base="https://github.com/oven-sh/bun/releases/download/bun-v$want"
     echo "  Installing Bun $want into ${dest%/bin/bun} ..."
     mkdir -p "${dest%/*}" || return 1
     tmp="$(TMPDIR="${dest%/*}" tmpdir)" || return 1
-    sha=""
-    if [ "$asset" = bun-linux-x64 ]; then sha="$(bun_sha256 "$want" 2>/dev/null)" || sha=""; fi
-    if [ -z "$sha" ] && curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$tmp/sums" "$base/SHASUMS256.txt"; then
-      sha="$(awk -v f="$asset.zip" '$2 == f || $2 == "*" f { print $1 }' "$tmp/sums")"
-    fi
-    if [ -n "$sha" ] && pin_fetch "$base/$asset.zip" "$sha" "$tmp/bun.zip" \
+    if pin_fetch "$base/$asset.zip" "$sha" "$tmp/bun.zip" \
         && python3 -I -m zipfile -e "$tmp/bun.zip" "$tmp/x" \
         && chmod 755 "$tmp/x/$asset/bun" \
         && mv -f "$tmp/x/$asset/bun" "$dest"; then  # prim-ok: tmp sits beside dest, so this is a rename
