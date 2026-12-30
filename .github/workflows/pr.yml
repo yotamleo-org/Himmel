@@ -237,7 +237,7 @@ jobs:
                 ) || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
               *.mjs | *.js | *.ts | *.tsx)
-                if [[ "$t" = *.ts* ]] || grep -q '"bun:test"' "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"

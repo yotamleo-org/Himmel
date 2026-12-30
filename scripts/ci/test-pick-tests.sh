@@ -105,14 +105,14 @@ cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
 echo "shell $(cat "$2")" >> "$CALLS"
 STUB
 cp "$here/suite-reasons.tsv" "$here/suite-tiers.tsv" "$fx/scripts/ci/"
-echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
+echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 starts() {
     local label="$1" expected="$2" got
     shift 2
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
     if ( cd "$fx" && CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
-starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|node --test n.test.mjs|' b.test.mjs n.test.mjs
+starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 starts "a suite that never runs on GitHub, alone, is green" '' packaging/aur/test-pkgbuild.sh
 if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/log"; then pass "and the log names it with its reason"; else fail "the log does not name it"; fi
