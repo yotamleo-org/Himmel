@@ -269,13 +269,29 @@ describe("landing", () => {
     } finally {
       process.env["PATH"] = path;
     }
-    await r.run();
+    await assert.rejects(r.run(), /the alert failed/);
     r.deps.alert = sends;
     await r.run();
     assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
     assert.match(r.alerts[0] as string, /stopped half way/);
     await r.run();
     assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
+  });
+
+  it("alerts for a landing that a dead run left behind, unless it is in main", async (t) => {
+    const r = await rig(t);
+    const mark = join(r.v.land, "half-way");
+    await r.run();
+    await writeFile(mark, r.v.git("rev-parse", "main").trim());
+    await r.run();
+    assert.deepEqual(r.alerts, []);
+    await writeFile(mark, "1".repeat(40));
+    await runOnce(r.deps, { dryRun: true });
+    assert.deepEqual(r.alerts, []);
+    await r.run();
+    await r.run();
+    assert.equal(r.alerts.length, 1, r.alerts.join("\n"));
+    await assert.rejects(readFile(mark), { code: "ENOENT" });
   });
 
   it("lets a create wait on an uncommitted file while a clean path lands", async (t) => {

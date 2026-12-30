@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # land-merge.sh <vault> <land-repo> <commit>: fast-forwards the vault to a landing under its writer lock.
 # Exit: 0 landed, 2 bad call or fault, 3 not now (busy lock, other branch, unsaved or clashing files, main moved), 4 main is not the landing,
-# 5 the merge stopped half way and left changed files.
+# 5 the merge stopped half way and left changed files, or git cannot tell.
 set -uo pipefail
 
 [ "$#" -eq 3 ] || exit 2
@@ -67,7 +67,7 @@ esac
 
 before="$(state)" || exit 2
 if ! git merge -q --ff-only --no-overwrite-ignore "$commit" 9>&-; then
-    after="$(state)" || exit 2
+    after="$(state)" || exit 5
     [ "$before" = "$after" ] || exit 5
     exit 3
 fi
