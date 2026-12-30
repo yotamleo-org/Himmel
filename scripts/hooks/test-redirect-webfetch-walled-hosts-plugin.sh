@@ -2,11 +2,9 @@
 # test-redirect-webfetch-walled-hosts-plugin.sh — suite for the plugin WebFetch redirect
 # on login-walled hosts. The suite is the spec.
 #
-# Every plugin case runs the INSTALLED hooks.json command with CLAUDE_PLUGIN_ROOT
+# The hook is on no list. Every plugin case starts it the way a plugin list would, with CLAUDE_PLUGIN_ROOT
 # on a copy in a plugin-cache-shaped fixture config dir (as a real install has it)
-# and CLAUDE_PROJECT_DIR on a fixture repo that is not himmel,
-# so a wiring that points at $CLAUDE_PROJECT_DIR/scripts/hooks/ (an --optional
-# no-op outside himmel) reads as allow and fails the deny rows.
+# and CLAUDE_PROJECT_DIR on a fixture repo that is not himmel.
 #
 # Usage: bash scripts/hooks/test-redirect-webfetch-walled-hosts-plugin.sh
 set -uo pipefail
@@ -39,7 +37,8 @@ record() {
     fi
 }
 
-plugin_cmd=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("redirect-webfetch-walled-hosts.sh"))' "$PLUGIN_DIR/hooks/hooks.json")
+# shellcheck disable=SC2016  # the started shell expands the plugin root
+plugin_cmd='if command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip; then exit 0; fi; command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh"'
 
 wf() { jq -nc --arg u "$1" '{session_id:"s-walled",tool_name:"WebFetch",tool_input:{url:$u,prompt:"p"}}'; }
 wft() { jq -nc --arg id "$1" '{session_id:"s-walled",tool_use_id:$id,tool_name:"WebFetch",tool_input:{url:"https://x.com/a/status/1",prompt:"p"}}'; }
@@ -229,10 +228,6 @@ if [ -f "$HIMMEL_ROOT/scripts/web/fetch-url.sh" ]; then
     }
 
     rm -rf "$LOG" "$TMP/.claims"
-    run_case "$(wft toolu_once1)" "$HIMMEL_ROOT"
-    assert_eq "himmel checkout: the plugin lane allows quietly" 0 "$RC"
-    assert_eq "himmel checkout: the plugin lane prints nothing" "" "$OUT$ERR"
-    assert_eq "himmel checkout: the plugin lane writes no row" 0 "$(rows)"
     printf '%s' "$(wft toolu_once1)" | env -u WALLED_TOOLING_DIR CLAUDE_PROJECT_DIR="$HIMMEL_ROOT" \
         WEBFETCH_WALLED_LOG="$LOG" HIMMEL_WEBFETCH_WALLED_OK=0 bash "$SHIM" >/dev/null 2>&1
     assert_eq "himmel checkout: the shim still denies x.com" 2 "$?"

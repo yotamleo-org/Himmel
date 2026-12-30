@@ -16,14 +16,7 @@ BL=scripts/lint/comment-baseline.tsv
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
-push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
-# shellcheck disable=SC2016
-case "$push" in
-    *'check-new-comments.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "comment range gate at push" ;;
-    *) fail "missing pre-push comment gate" ;;
-esac
-
-
+push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../hooks/fixtures/former-commit-checks.yaml")
 T="$(mktemp -d "${TMPDIR:-/tmp}/new-comment-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 

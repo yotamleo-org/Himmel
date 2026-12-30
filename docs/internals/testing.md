@@ -61,7 +61,9 @@ create and delete files there while a launch runs) are masked with null-device
 overlays, so a read of one fails; unreadable runtime directories become read-only
 empty tmpfs. A scan error refuses execution with find's own words, except an entry
 that vanished mid-walk (find exit 1 and only "No such file or directory" lines), which
-is a race. Every refusal prints its reason on stderr. There is no wholesale host-root
+is a race. On Linux, once bubblewrap is started, a command that has not begun
+within 30 seconds is ended and refused; the scans before the start and the
+command's own run time have no such bound. Every refusal prints its reason on stderr. There is no wholesale host-root
 bind: read-only socket inodes would still permit IPC. Missing
 bubblewrap, prlimit, or namespace support refuses execution, never falls back to
 the host.
@@ -403,6 +405,12 @@ In each `shell-unit-shard`, `scripts/ci/shard-has-work.sh` asks
 same selection env and skips the apt/bun/ffmpeg/gitleaks/pre-commit setup when
 it has not. The run step and manifest upload stay unconditional, so the
 aggregator's manifest verification is unchanged.
+
+On a pull request of this repository, the repository variables `CI_PLAN_RUNNER` and
+`CI_GATE_RUNNER` name the machine label for `plan` and `ci-gate`. Name only a label
+that starts a fresh machine for each job. When its jobs fail or stay queued, clear the
+variable (`gh variable delete CI_GATE_RUNNER`): the next run takes `ubuntu-24.04`, as
+forks and all other runs always do.
 
 The plan also sizes the matrix, on a pull request and on a main-sweep, nightly or
 manual run (those over the full sweep).

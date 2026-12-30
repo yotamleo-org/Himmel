@@ -64,6 +64,21 @@ const chain = { ...base, nodes: { h1: node("Agents reviewing", "built/local"), h
 const model = (over: object = {}) => ({ ...structuredClone(fixture.model), closed: fixture.closed.tickets, chain, chainNotes: null, ...over }) as any;
 const text = (el: El | null) => el?.textContent ?? "";
 
+test("desk warnings use the snapshot time and strict thresholds", () => {
+  const now = Date.parse("2026-01-01T10:00:00Z");
+  const m = model({ generatedAt: new Date(now).toISOString(), desks: [
+    { title: "Empty", queue: { count: 0, oldest: null } },
+    { title: "<lead>", queue: { count: 20, oldest: now - 1_800_000 } },
+    { title: "Review", queue: { count: 21, oldest: now - 60_000 } },
+    { title: "Build", queue: { count: 1, oldest: now - 1_800_001 } },
+    { title: "Intake", queue: null },
+  ] });
+  const root: El = live(m, {}, () => {}) as any;
+  const rows = root.querySelector(".w21-desks")!.querySelectorAll("li");
+  expect(rows.map(text)).toEqual(["<lead> · 20 waiting · oldest 30 min", "⚠ Review · 21 waiting · oldest 1 min", "⚠ Build · 1 waiting · oldest 30 min", "Intake · not known"]);
+  expect(rows.filter((r) => r.className === "w21-warn")).toEqual(rows.slice(1, 3));
+});
+
 test("a hollow step is a dash in Live and in all four Workflow looks", () => {
   const m = model();
   m.stages.find((s: any) => s.id === "built").steps.forEach((x: any) => Object.assign(x, { live: false, count: null }));
