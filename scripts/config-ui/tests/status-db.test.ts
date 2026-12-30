@@ -141,6 +141,8 @@ test("14220: a ticket is partly merged only while its newest recorded merge says
   addEvents(dir, () => [merge("PROJ-1", 31, "no"), merge("PROJ-1", 32, "yes"), merge("PROJ-2", 33, "yes"), merge("PROJ-2", 34, "no")]);
   addEvents(dir, () => [merge("PROJ-1", 30, "no")], new Date(Date.now() - 86_400_000));
   expect([...readDbFacts(s.env).partial]).toEqual(["PROJ-2"]);
+  for (const [ts, number, contract] of [["2030-01-01T12:00:00.250Z", 36, "yes"], ["2030-01-01T12:00:00Z", 35, "no"]] as const) addEvents(dir, () => [merge("PROJ-3", number, contract)], { toISOString: () => ts } as Date);
+  expect([...readDbFacts(s.env).partial]).toEqual(["PROJ-2"]);
 });
 
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
