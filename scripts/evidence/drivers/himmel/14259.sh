@@ -54,13 +54,16 @@ unmount();
 retries.length = 0;
 const first = reads;
 unmount = status.mount();
+const remounted = reads; // counted before any load() of this script
+console.log(`reads before the remount: ${first}, after it: ${remounted}`);
+if (remounted === first) process.exit(1);
 await status.load();
-console.log(`reads before the remount: ${first}, after it: ${reads}, retries set: ${retries.length}`);
 const scheduled = retries.length;
+console.log(`retries set: ${scheduled}`);
 if (scheduled) retries.pop()();
 console.log(`reads after the retry ran: ${reads}`);
 unmount();
-process.exit(reads > first && scheduled === 1 ? 0 : 1);
+process.exit(scheduled === 1 && reads > remounted ? 0 : 1);
 EOF
 
 SCENE_ROOT="$tree" bun "$w/scene.mjs" || fail "a remount with a pending answer did not ask again and retry"
