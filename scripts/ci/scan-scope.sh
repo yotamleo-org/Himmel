@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # What the scans of a pull request read: its changed files, or the whole tree when a scan's own rules change or the change cannot be worked out.
 # Usage: scan-scope.sh <out dir>, from the top of a checkout of GitHub's merge commit with its parents.
-# Prints three lines for GITHUB_OUTPUT: secrets= and shell= all | files | none, packages= true | false.
-# With files, <out dir>/tree is a git repository that holds the changed files alone, under their own paths.
+# Prints for GITHUB_OUTPUT: secrets= and shell= all | files | none, packages= true | false. For files, <out dir>/tree is a git repository of the changed files alone.
 set -uo pipefail
 [ "$#" = 1 ] || { echo "usage: scan-scope.sh <out dir>" >&2; exit 2; }
 case "$1" in /*) out=$1 ;; *) out=$PWD/$1 ;; esac

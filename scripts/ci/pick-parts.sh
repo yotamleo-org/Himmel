@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Splits the picked tests of a pull request over runners, sized by plan-shards.sh.
 # Usage: pick-parts.sh <picked list> <number of changed files>, from the top of a checkout
-# Prints for GITHUB_OUTPUT: picked= (JSON list without Go), parts= (JSON list: "<k>/<n>" for shell tests, "others" for the rest),
-# go= (picked Go modules), go_here= (those of them whose own workflow GitHub may not start). Exit 1: a picked module has no workflow of its own.
+# Prints for GITHUB_OUTPUT: picked= and parts= (JSON; "<k>/<n>" for shell tests, "others" for the rest), go= (picked modules), go_here= (those GitHub may start no workflow for).
 set -uo pipefail
 [ "$#" = 2 ] || { echo "usage: pick-parts.sh <picked list> <number of changed files>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
