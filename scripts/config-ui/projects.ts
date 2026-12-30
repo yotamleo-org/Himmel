@@ -31,7 +31,6 @@ function givenPaths(env: Env): string[] {
   if (hit?.stamp === stamp) return hit.paths;
   try {
     const out = execFileSync("node", [STATE_JS, "list-targets", "--json"], { env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
-    // oldest first: a project added later never takes the name an earlier one has
     const paths = (JSON.parse(out) as { path: string; adoptedAt?: string }[]).sort((a, b) => (a.adoptedAt ?? "").localeCompare(b.adoptedAt ?? "")).map((r) => r.path);
     listed.set(dir, { stamp, paths });
     return paths;
@@ -60,7 +59,6 @@ export function readProjects(env: Env, currentPath: string): { current: string; 
   return { current: name, list };
 }
 
-// The launch guard judges a himmel tree by its wiring alone, so the pill also asks whether that wiring can run.
 function canRun(env: Env, path: string): boolean {
   if (!himmelTree(path)) return true;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return "{}"; } };

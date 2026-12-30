@@ -21,13 +21,11 @@ atomic_settings_write() {
   atomic_settings_commit "$tmp" "$1"
 }
 
-# The second half of atomic_settings_stage: renames the staged file <1> onto <2>.
 atomic_settings_commit() {
   # prim-ok: the staged file sits beside its target and already carries the mode, so the rename is atomic
   mv -f -- "$1" "$2" || { rm -f -- "$1"; echo "settings-write: $2 could not be written; the file is unchanged" >&2; return 1; }
 }
 
-# Writes and checks the new content beside <target> and prints the staged file's name.
 atomic_settings_stage() {
   local target="${1:-}" content mode tmp
   [ -n "$target" ] || return 2

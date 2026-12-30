@@ -1603,7 +1603,6 @@ const lib = require(libPath);
   if (!fs.readFileSync(file, 'utf8').includes('prior')) fail('restore must still write the prior bytes');
   const mode = (fs.statSync(file).mode & 0o777).toString(8);
   if (mode !== '666') fail('restore must keep the file mode, got ' + mode);
-  // the install's own write, then its rollback, keep a private file private
   fs.writeFileSync(file, '{"lanes":[]}\n');
   fs.chmodSync(file, 0o600);
   fs.symlinkSync(victim, `${file}.tmp.${process.pid}`);

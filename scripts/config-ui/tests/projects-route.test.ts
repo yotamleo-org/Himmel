@@ -230,7 +230,7 @@ test("a himmel checkout with its hooks disabled or a hook script gone is not pro
   expect(await isProtected({ ...env, CLAUDE_CONFIG_DIR: "~/tilde" }, tree)).toBe(false);
   rmSync(join(tree, "scripts", "hooks", "block-read-secrets.sh"));
   expect(await isProtected(env, tree)).toBe(false);
-}, 30000);
+});
 
 test("a project added later does not take an earlier one's name", () => {
   const dir = mkdtempSync(join(tmpdir(), "projects-names-"));
