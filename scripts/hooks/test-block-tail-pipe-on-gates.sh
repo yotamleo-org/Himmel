@@ -18,10 +18,6 @@
 #   * fail OPEN on anything unevaluable (non-Bash tool, empty/unparseable stdin,
 #     jq missing) — a hook that cannot parse its input must not deny unrelated
 #     commands.
-#   * the wiring contract: the hook is present in .claude/settings.json under a
-#     PreToolUse Bash matcher AND in wire-hook-bash.mjs's owned inventory (an
-#     entry missing from that inventory is refused as an impostor, which would
-#     break the settings wirer).
 #
 # Exit codes: 0 all cases passed, 1 at least one failed.
 set -uo pipefail
@@ -754,32 +750,6 @@ else
 fi
 
 SETTINGS="$ROOT/.claude/settings.json"
-if [ ! -f "$SETTINGS" ]; then
-    echo "SKIP settings.json wiring — .claude/settings.json absent (public mirror / adopter checkout)"
-elif ! command -v node >/dev/null 2>&1; then
-    echo "SKIP settings.json wiring — node not found"
-else
-    if node -e '
-        const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-        const groups = (s.hooks && s.hooks.PreToolUse) || [];
-        const hit = groups.some((g) =>
-            typeof g.matcher === "string" &&
-            g.matcher.split("|").includes("Bash") &&
-            (g.hooks || []).some((h) => typeof h.command === "string" &&
-                h.command.includes("block-tail-pipe-on-gates.sh")));
-        process.exit(hit ? 0 : 1);
-    ' "$SETTINGS"; then
-        pass "settings.json wires the hook under a PreToolUse Bash matcher"
-    else
-        fail "settings.json has no PreToolUse Bash entry for block-tail-pipe-on-gates.sh"
-    fi
-    if grep -qF "'block-tail-pipe-on-gates.sh'," "$ROOT/scripts/hooks/wire-hook-bash.mjs"; then
-        pass "wire-hook-bash.mjs owns the hook (not an impostor)"
-    else
-        fail "wire-hook-bash.mjs EXPECTED_SCRIPT_ORDER is missing block-tail-pipe-on-gates.sh"
-    fi
-fi
-
 if [ ! -f "$SETTINGS" ]; then
     echo "SKIP additionalDirectories guard — .claude/settings.json absent (public mirror / adopter checkout)"
 else

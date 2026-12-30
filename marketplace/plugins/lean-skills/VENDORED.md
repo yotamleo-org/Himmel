@@ -175,7 +175,9 @@ deviation=skills/finishing-a-development-branch/SKILL.md marker=--ignored
 Deviation: upstream removes a worktree without listing its ignored files. Step 2 now
 lists every ignored entry and keeps the worktree unless it is released; Step 6
 lists them again, as the row above says. Both listings show every file, because `status.showUntrackedFiles=no` would
-otherwise leave them empty. A re-vendor copies upstream over it: redo it.
+otherwise leave them empty. The never-committed section names ignored files too,
+and a move into the main repo root never goes onto an existing file. A re-vendor
+copies upstream over it: redo it.
 
 The grilling completion line also takes "every fact looked up" from
 `mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194`.

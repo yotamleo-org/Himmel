@@ -9,7 +9,9 @@
 # Darwin confines writes to private scratch; outputs use stdout/stderr only.
 set -uo pipefail
 
+setup_marker=''
 closed_fds_exec() (
+    [ -z "$setup_marker" ] || exec 2>&4
     [ -d /dev/fd ] && [ -r /dev/fd ] || { printf 'sandbox-run: /dev/fd is unreadable; cannot close caller descriptors\n' >&2; exit 125; }
     for fd in /dev/fd/*; do
         fd=${fd##*/}
@@ -19,6 +21,10 @@ closed_fds_exec() (
         esac
         eval "exec ${fd}>&-" || { printf 'sandbox-run: cannot close caller descriptor %s\n' "$fd" >&2; exit 125; }
     done
+    if [ -n "$setup_marker" ]; then
+        printf '%s\n' "$BASHPID" > "$setup_marker.pid" || { printf 'sandbox-run: cannot write the launch pid\n' >&2; exit 125; }
+        exec 3> "$setup_marker" || { printf 'sandbox-run: cannot open the setup marker\n' >&2; exit 125; }
+    fi
     exec "$@"
 )
 
@@ -230,6 +236,36 @@ for input in "${inputs[@]}"; do
     binds+=(--ro-bind "$input" "$input")
 done
 
+case "${SANDBOX_RUN_SETUP_SECS:-}" in
+    [1-9]|[12][0-9]|30) setup_secs=$SANDBOX_RUN_SETUP_SECS ;;
+    *) setup_secs=30 ;;
+esac
+tree=()
+stop_tree() {
+    local child children=()
+    kill -STOP "$1" 2>/dev/null
+    tree+=("$1")
+    read -r -a children 2>/dev/null < "/proc/$1/task/$1/children"
+    for child in "${children[@]}"; do
+        stop_tree "$child"
+    done
+}
+end_stuck_setup() {
+    local deadline=$((SECONDS + setup_secs))
+    while [ "$SECONDS" -le "$deadline" ]; do
+        [ ! -s "$setup_marker" ] && [ ! -e "$setup_marker.done" ] || return 0
+        sleep 0.1
+    done
+    [ -s "$setup_marker.pid" ] && [ ! -e "$setup_marker.done" ] || return 0
+    stop_tree "$(cat "$setup_marker.pid")"
+    if [ -s "$setup_marker" ]; then kill -CONT "${tree[@]}" 2>/dev/null; return 0; fi
+    : > "$setup_marker.expired"
+    kill -KILL "${tree[@]}" 2>/dev/null
+}
+setup_marker="$scratch_root/setup-marker"
+end_stuck_setup </dev/null >/dev/null 2>&1 &
+watch_pid=$!
+exec 4>&2
 closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
     --die-with-parent --new-session --cap-drop ALL --disable-userns \
@@ -240,8 +276,15 @@ closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
     --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
     --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
-    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- "$@"
+    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
 rc=$?
+exec 4>&-
+: > "$setup_marker.done"
+wait "$watch_pid" 2>/dev/null
+if [ -e "$setup_marker.expired" ]; then
+    printf 'sandbox-run: the sandbox was not set up within %ss; refusing execution\n' "$setup_secs" >&2
+    rc=125
+fi
 if [ -e "$canary" ] || [ -L "$canary" ]; then
     printf 'sandbox-run: CANARY CHANGED; replay escaped containment\n' >&2
     exit 125

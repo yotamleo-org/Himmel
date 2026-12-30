@@ -71,6 +71,17 @@ are in the header comment of its script.
 The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
+**Install and update on your own machine.**
+`bash scripts/vm/install-update-e2e.sh [--from <old ref>] [<commit>]` runs a fresh
+project-scope install and uninstall, then `git pull` and `himmel update` on an
+install of an older release and an uninstall that must leave no Himmel command or
+plugin. The install runs in the machine's own home folder, the update in a second
+one. The listings of what changed compare file names only, so a change inside a
+file that stays does not show. It runs over ssh on the `ssh` entry of
+[`vm.places`](vm-mode.md#test-places), a throwaway Linux machine or Mac VM with
+git, node, jq, python3 and claude; it refuses a machine that already has Himmel
+or Claude settings, and starts nothing when no place is set. It makes no model call.
+
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
 the first run records the model's artifact (one call), later runs with the same
@@ -891,6 +902,22 @@ build `tahoe-dev-base-v2` in step 5 below:
    The guest shuts down only if every tool installed. If it keeps running, fix the install and run
    the block again. Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
    after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
+
+**Refresh a golden.** On the Mac, one command brings a golden up to date:
+
+```bash
+bash scripts/vm/tart-refresh.sh tahoe-dev-base-v2
+```
+
+It updates a copy (the newest macOS of the same major version, then Homebrew's packages), boots a
+clone of that copy and reads its version. Only when the clone reports the expected version does the
+copy take the golden's name, and the old golden is then deleted. Otherwise the golden stays as it
+was, and the updated copy stays beside it as `<image>--refresh-new` for you to look at and delete.
+The golden must be stopped, and the Mac needs room for the copy.
+
+A guest that already exists keeps its old disk. To make `mac_tahoe` again from the refreshed
+golden, delete its working VM (`tart delete himmel-mac_tahoe`, which drops what is in it) and run
+`up`.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over

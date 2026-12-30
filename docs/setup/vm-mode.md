@@ -86,7 +86,7 @@ that gap, until it gains a remote route.
 
 ## Test places
 
-`vm.places` says where your tests may run, in the order to try; today only the Boat test pool and its proof recording read it. Without the key every
+`vm.places` says where your tests may run, in the order to try; today the Boat test pool, its proof recording and `scripts/vm/install-update-e2e.sh` read it. Without the key every
 program does what its own setting says. With `[]` the test pool rents nothing and sends nothing. Only you
 change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 

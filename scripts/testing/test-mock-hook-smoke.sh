@@ -12,6 +12,9 @@ REPO="$(cd "$HERE/../.." && pwd)"
 for need in node jq git claude; do
   command -v "$need" >/dev/null 2>&1 || { echo "SKIP: no $need on PATH"; exit 77; }
 done
+if ! type -P bun >/dev/null 2>&1 && ! { [ -n "${HOME:-}" ] && [ -f "$HOME/.bun/bin/bun" ] && [ -x "$HOME/.bun/bin/bun" ]; }; then
+  echo "SKIP: no bun on PATH or in ~/.bun/bin"; exit 77
+fi
 fakekey_sandbox_available || { echo "FAIL: unshare -rn with loopback unavailable; refusing to run unsandboxed"; exit 1; }
 
 failures=0

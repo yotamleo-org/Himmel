@@ -1,0 +1,148 @@
+# Commit and push entries that Himmel's own .pre-commit-config.yaml no longer holds; the suites of their programs read them here.
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: cr-best-effort
+        name: CodeRabbit is best effort - no tracked text schedules or waits on it
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/hooks/check-cr-best-effort.sh --staged --
+        language: system
+        files: ^(docs/.*\.md|\.claude/commands/.*\.md|\.agents/skills/.*\.md|scripts/.*\.(sh|md)|CLAUDE\.md|README\.md|\.pre-commit-config\.yaml)$
+        pass_filenames: true
+        require_serial: true
+
+      - id: hud-drift
+        name: vendored claude-hud drift guard (himmel-dev only)
+        language: system
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/statusline/check-hud-drift.sh --staged --
+        pass_filenames: true
+        require_serial: true
+        always_run: true
+        files: ^(scripts/statusline/check-hud-drift\.sh|marketplace/plugins/claude-hud/VENDORED\.md)$
+        stages: [pre-commit]
+
+      - id: no-push-to-main
+        name: Block direct push to main
+        language: system
+        entry: bash scripts/hooks/check-push-target.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: write-hold-commit
+        name: single-writer barrier (staged files)
+        language: system
+        entry: >-
+          bash -c 'if [ -e "${HOME:-}/.himmel/state/holds/OFF" ]; then exit 0; fi;
+          err=$(python3 -I scripts/handover/chief-kit/holds.py git-check --staged 2>&1 >/dev/null); rc=$?;
+          if [ "$rc" = 1 ] && printf "%s\n" "$err" | grep -q "^holds:"; then printf "%s\n" "$err" >&2; exit 1; fi;
+          exit 0'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      - id: write-hold-push
+        name: single-writer barrier (pushed files)
+        language: system
+        entry: >-
+          bash -c 'if [ -e "${HOME:-}/.himmel/state/holds/OFF" ]; then exit 0; fi;
+          err=$(python3 -I scripts/handover/chief-kit/holds.py git-check --push 2>&1 >/dev/null); rc=$?;
+          if [ "$rc" = 1 ] && printf "%s\n" "$err" | grep -q "^holds:"; then printf "%s\n" "$err" >&2; exit 1; fi;
+          exit 0'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: no-tmp-literal
+        name: no-tmp-literal
+        language: system
+        entry: bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip "${PRE_COMMIT_TO_REF:-HEAD}"'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: comment-gates-push
+        name: check new comments and ticket references before push
+        language: system
+        entry: >-
+          bash -c 'tip="${PRE_COMMIT_TO_REF:-HEAD}";
+          if [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = refs/heads/graph-data ] &&
+          [ "$(git --no-replace-objects rev-parse --is-shallow-repository)" = false ] &&
+          git --no-replace-objects rev-parse --verify -q "${tip}^{commit}" >/dev/null &&
+          obj=$(git --no-replace-objects cat-file commit "$tip") && hdr=$(sed "/^$/q" <<< "$obj") && [ -n "$hdr" ] &&
+          { grep -q "^parent " <<< "$hdr"; [ $? = 1 ]; }; then
+          mb_rc=0; git --no-replace-objects merge-base origin/main "$tip" >/dev/null 2>&1 || mb_rc=$?;
+          [ "$mb_rc" != 1 ] || exit 0;
+          fi;
+          base=$(git merge-base origin/main "$tip") &&
+          bash scripts/lint/check-history-comments.sh --range "$base" --tip "$tip" &&
+          bash scripts/lint/check-new-ticket-ids.sh --range "$base" --tip "$tip" &&
+          bash scripts/lint/check-new-comments.sh --range "$base" --tip "$tip"'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: test-ratchet-push
+        name: a new test file or more suite seconds names its promise (same gate as CI)
+        language: system
+        entry: bash scripts/ci/check-test-ratchet.sh --range origin/main
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: host-file-read-sinks-push
+        name: no host-file read sink added without an allowlist (same gate as CI)
+        language: system
+        entry: bash scripts/ci/check-host-file-read-sinks.sh --range origin/main
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: added-unwired-check
+        name: A file this branch adds must be wired (ready-check item 11)
+        language: system
+        entry: bash scripts/testing/check-added-unwired.sh --branch-diff
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: platforms-tested
+        name: Cross-platform attestation for shell/script changes
+        language: system
+        entry: bash scripts/hooks/check-platforms-tested.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: security-reviewed
+        name: Security-review attestation for non-docs code changes
+        language: system
+        entry: bash scripts/hooks/check-security-reviewed.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: conventional-commit-msg
+        name: Conventional commit message + ticket ID (TICKET_ID_REQUIRED=0 opts out)
+        language: system
+        entry: bash scripts/hooks/check-commit-msg.sh --attest-refuse
+        always_run: true
+        stages: [commit-msg]
+
+      - id: uv-lock-integrity
+        name: uv lock integrity (python)
+        language: system
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/hooks/check-uv-lock.sh --staged --
+        pass_filenames: true
+        require_serial: true
+        always_run: true
+        files: '(^|/)(pyproject\.toml|uv\.lock)$|^scripts/hooks/check-uv-lock\.sh$'
+        stages: [pre-commit]
+
+      - id: shell-lint
+        name: shell portability lint (mktemp template, GNU flags, errexit leak, POSIX ERE, bash 3.2; baseline-first)
+        language: system
+        entry: env SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --staged --baseline scripts/lint/shell-lint-baseline.tsv
+        pass_filenames: false
+        files: '\.sh$'
+        stages: [pre-commit]

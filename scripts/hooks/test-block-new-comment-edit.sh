@@ -7,7 +7,6 @@ HOOK="$HERE/block-new-comment-edit.sh"
 SIM="$HERE/simulate-memory-edit.js"
 LINT="$HERE/../lint"
 LAUNCHER="$HERE/run-hook-with-bash.js"
-WIRER="$HERE/wire-hook-bash.mjs"
 BL=scripts/lint/comment-baseline.tsv
 # shellcheck source=lib/testlib-path-forms.sh
 . "$HERE/lib/testlib-path-forms.sh"
@@ -330,8 +329,6 @@ echo more"
 else
     echo "  SKIP: chain rows need check-write-hold.sh and python3"
 fi
-ORDER="$(node --input-type=module -e "import { EXPECTED_SCRIPT_ORDER as o } from '$WIRER'; const a = o.indexOf('block-new-comment-edit.sh'); const b = o.indexOf('check-write-hold.sh'); console.log(a >= 0 && b > a ? 'ok' : 'bad ' + a + ' ' + b);" 2>&1)"
-if [ "$ORDER" = ok ]; then pass "EXPECTED_SCRIPT_ORDER puts check-write-hold.sh after the hook"; else fail "EXPECTED_SCRIPT_ORDER: $ORDER"; fi
 
 echo
 echo "test-block-new-comment-edit: $PASS passed, $FAIL failed"

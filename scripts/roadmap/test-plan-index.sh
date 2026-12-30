@@ -169,8 +169,8 @@ r="$(grun --refresh 2>&1)"; contains "generator changed: refresh rebuilds" "$r" 
 mkdir "$out/.lock"; echo seven >> "$mir/ACME-111.md"
 r="$(run --refresh 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "held lock: refresh non-zero" || fail "refresh ran under a held lock"
-rmdir "$out/.lock"
-r="$(run --refresh 2>&1)"; contains "released lock: refresh proceeds" "$r" "rebuilt"
+touch -t 202001010000 "$out/.lock"
+r="$(run --refresh 2>&1)"; contains "a lock left by a killed run: refresh proceeds" "$r" "rebuilt"
 [ ! -e "$out/.lock" ] && pass "lock released after refresh" || fail "lock left behind"
 
 if [ "$fails" = 0 ]; then echo "all passed"; exit 0; fi
