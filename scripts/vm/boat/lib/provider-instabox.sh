@@ -2,7 +2,7 @@
 # provider-instabox.sh — sourced by boat-pool.sh when vm.places names InstaBox.
 # Each lease is a new machine. Only a refusal before create returns to Boat.
 instabox_cli() {
-    timeout -k 2 "${INSTA_CLI_SECS:-360}" env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
+    timeout --foreground -k 2 "${INSTA_CLI_SECS:-360}" env -i HOME="$HOME" PATH="$PATH" LANG=C INSTABOX_NO_UPDATE_CHECK=1 INSTABOX_NO_TELEMETRY=1 instabox "$@" 2>/dev/null
 }
 
 instabox_room() {

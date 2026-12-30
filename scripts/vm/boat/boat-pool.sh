@@ -109,16 +109,15 @@ wait_change() {
 
 boat_cli() {
     set -- env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
-    if [ -z "${CLI_SECS:-}" ]; then
-        "$@"
-    elif command -v timeout >/dev/null 2>&1; then
-        timeout -k 2 "$CLI_SECS" "$@"
+    local secs=${CLI_SECS:-600}
+    if command -v timeout >/dev/null 2>&1; then
+        timeout --foreground -k 2 "$secs" "$@"
     else
         python3 -I -c 'import subprocess, sys
 try:
     sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
 except subprocess.TimeoutExpired:
-    sys.exit(124)' "$CLI_SECS" "$@"
+    sys.exit(124)' "$secs" "$@"
     fi
 }
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
@@ -473,7 +472,7 @@ reuse_one() {
         refused_start "$(jq -r . <<<"$booked")"
         return 4
     fi
-    CLI_SECS=600 boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
+    boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
     rc=$?
     grant_done "$slot"
     if [ "$rc" != 0 ]; then
@@ -931,7 +930,7 @@ send_payload() {
     keep_list "$1" "$SCRATCH/payload.list" || return 2
     may_send || return 1
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
-    CLI_SECS=600 boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
+    boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
 }
 prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }

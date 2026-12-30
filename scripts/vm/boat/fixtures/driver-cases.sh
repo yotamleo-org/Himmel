@@ -38,10 +38,11 @@ limits() {
 fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "$CASE/fake.json"; }
 
 setup() {
-    mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/stubs" "$CASE/keyring" "$CASE/state"
+    mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/keyring" "$CASE/state"
     echo '{"trial":{"share":1,"active":3},"plan_mid":{"share":1,"active":7},"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' | jq -c 'map_values(.usd_hour = 0.1)' >"$CASE/boat-limits.json"
     export HOME="$CASE/home-root" TMPDIR="$CASE/home-root/himmel_tmp/run.case"
-    mkdir -p "$TMPDIR"
+    # himmel-secrets lets a test store a key only through a stand-in in a temporary folder.
+    mkdir -p "$TMPDIR/stubs" && ln -s "$TMPDIR/stubs" "$CASE/stubs" || exit 97
     printf '#!/bin/sh\necho "b false"\n' >"$CASE/stubs/busctl"
     cat >"$CASE/stubs/secret-tool" <<EOF
 #!/bin/bash

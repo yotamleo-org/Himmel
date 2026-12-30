@@ -38,7 +38,6 @@ while IFS=$'\t' read -r _ name; do
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
-    elif [ "$work" = cut ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
         printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
@@ -91,12 +90,11 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
-make cut
 make silent
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
-runs="long clean secret private red hang dirty nocopy nocopynorun othercopy nomachine cut"
+runs="long clean secret private red hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -118,7 +116,6 @@ ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say
 ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'the body shows no proof' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
-ended cut 0 && told cut 'no result there for scripts/x/test-foo.sh' && told cut 'TESTS NOT RUN' && ! told cut GREEN; say $? "a test the time limit cut is left to GitHub" cut
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 

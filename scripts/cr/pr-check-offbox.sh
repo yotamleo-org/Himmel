@@ -228,7 +228,7 @@ judge_shell() {
         return
     fi
     : >"$to/${prefix}manifest" && : >"$to/${prefix}skip-passes.txt" && file_of_run "${prefix}manifest" "$to/${prefix}manifest" && file_of_run "${prefix}skips" "$to/${prefix}skip-passes.txt" || whole="the list of finished suites is not readable"
-    awk -v code="$log_rc" -v whole="$whole" -v partial="$partial" '
+    awk -v code="$log_rc" -v whole="$whole" -v partial="${partial:+OFFBOX-OVER $(sent_value nonce)}" '
         function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
         FILENAME == ARGV[1] { order[++total] = $0; next }
         FILENAME == ARGV[2] { split($0, f, "\t"); if (f[1] == "skip") may[f[2]] = f[3]; next }
@@ -238,6 +238,7 @@ judge_shell() {
             else if ($1 == "skip" || $1 == "unrun" || $1 == "notfound") { rows[name($2)]++; state[name($2)] = $1 }
             next
         }
+        partial != "" && $0 == partial { exit }
         /^== Summary ==$/ { summaries++ }
         summaries && /^ PASS: [0-9]+$/ { counts++; want = $2 }
         summaries && /^ skipped=[0-9]+ / { skip_counts++; want_parts = substr($1, 9) }
@@ -254,16 +255,15 @@ judge_shell() {
                 if (rest ~ /^[^ ]+ \(rc=[0-9]+, [0-9]+s\)$/) { seconds[suite] = rest; rc[suite] = rest; sub(/.*\(rc=/, "", rc[suite]); sub(/,.*/, "", rc[suite]) }
             }
             else if (tag == "SKIP") { skip[suite]++; sub(/^[^ ]+ +(— +)?/, "", rest); said[suite] = rest }
-            else if (tag == "RETRY") { again[suite] = 1; if (match(rest, /[(]rc=[0-9]+[)]/)) again[suite] = substr(rest, RSTART + 4, RLENGTH - 5) }
             else if (tag == "FLAKE") flake[suite]++
             else if (tag == "QUARANTINE" || tag ~ /^CAP[ -]/) note[suite] = "the runner says " tag
         }
         END {
-            if (partial) code = 0
+            if (partial != "") code = 0
             if (whole == "" && code != 0 && code != 1) whole = "the runner ended with exit " code
-            if (whole == "" && !partial && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
-            if (whole == "" && !partial && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
-            if (whole == "" && !partial && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
+            if (whole == "" && partial == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
+            if (whole == "" && partial == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
+            if (whole == "" && partial == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
             for (i = 1; i <= total; i++) if (fail[order[i]] || flake[order[i]] || order[i] in note || state[order[i]] == "unrun") told = 1
             if (whole == "" && code == 1 && got && !told) whole = "the runner ended with exit 1, and no suite line says why"
             for (i = 1; i <= total; i++) {
@@ -272,8 +272,6 @@ judge_shell() {
                 if (seconds[s] == "") seconds[s] = "-"
                 verdict = "red"; number = 125; reason = ""
                 if (whole != "") reason = whole
-                # 137 is the kill of the limit itself, not a result of the suite.
-                else if (partial && (rc[s] == 137 || (!fail[s] && again[s] == 137))) { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
                 else if (fail[s]) { if (rc[s] + 0 > 0) number = rc[s] }
                 else if (flake[s]) reason = "it passed only at the second try"
                 else if (pass[s] == 1 && !skip[s] && rows[s] == 1 && ran[s] == "0") { verdict = "pass"; number = 0; if (s in part) reason = "skipped cases" }
@@ -281,8 +279,9 @@ judge_shell() {
                 else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
                 else if (skip[s]) reason = "it was skipped there: " said[s]
                 else if (s in note) reason = note[s]
-                else if (partial && again[s]) { number = again[s]; reason = "it failed once, and its second try was cut" }
-                else if (partial || state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
+                # The list has no mark where the kill began, and the kill itself is exit 137.
+                else if (partial != "" && s in ran && ran[s] != "0" && ran[s] != "137") number = ran[s]
+                else if (partial != "" || state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
                 else reason = "no line of the log names it"
                 printf "%s\t%s\t%s\t%s\t%s\n", s, verdict, number, seconds[s], reason
             }

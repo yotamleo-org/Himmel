@@ -953,10 +953,11 @@ check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id
 
 new_case hung-cli
 mkdir "$CASE/tools"
-printf '#!/bin/sh\necho "$3" >>"%s"\nshift 3\nexec "$@"\n' "$CASE/limits.log" >"$CASE/tools/timeout" && chmod +x "$CASE/tools/timeout"
+printf '#!/bin/sh\necho "$4" >>"%s"\nshift 4\nexec "$@"\n' "$CASE/limits.log" >"$CASE/tools/timeout" && chmod +x "$CASE/tools/timeout"
 PATH="$CASE/tools:$PATH" run --timeout 77 -- true
 check "hung CLI: the command runs" rc_is 0
 check "hung CLI: the remote command also has a limit on this computer" grep -qx 137 "$CASE/limits.log"
+check "hung CLI: every other call has one too" grep -qx 600 "$CASE/limits.log"
 
 new_case wake-lost
 pool acquire --billed
