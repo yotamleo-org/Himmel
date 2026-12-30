@@ -232,8 +232,8 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .srow{display:grid;grid-template-columns:minmax(160px,240px) minmax(0,1fr) auto auto;gap:12px;align-items:center;min-height:30px;padding:4px;border-bottom:1px solid var(--line)}
 .sform{display:flex;gap:6px;align-items:center;margin:0}
 .sform input{background:var(--bg);color:var(--fg);border:1px solid var(--line);font:12px var(--mono);padding:4px 6px;width:min(260px,100%)}
-/* Configure page: four group tiles (one open), the Check this install strip, the open panel. Shared tokens.css tokens; the group colour rides --gc. */
-.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}
+/* Configure page: five group tiles (one open), the Check this install strip, the open panel. Shared tokens.css tokens; the group colour rides --gc. */
+.g-secrets,#tile-secrets{--gc:var(--note)}.g-review,#tile-review{--gc:var(--road)}.g-tracker,#tile-tracker{--gc:var(--camp)}.g-scope,#tile-scope{--gc:var(--accent)}.g-remote,#tile-remote{--gc:var(--ok)}.tiles:has(.g-remote){grid-template-columns:repeat(5,minmax(0,1fr))}
 #h-configure{font:600 var(--fs-lg)/1.25 var(--font-ui);letter-spacing:0;text-transform:none;margin:0}
 #h-configure+.sub{font:var(--fs-sm)/1.5 var(--font-ui);margin:2px 0 var(--s3)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);margin:0 0 var(--s3);font-family:var(--font-ui)}
@@ -299,8 +299,8 @@ details.more{margin:6px 0}details.more>summary{cursor:pointer;color:var(--dim);p
 .cpanel details.cat>:last-child{margin-bottom:var(--s2)}
 .cpanel details.cat>summary+*{margin-top:var(--s2)}
 .cpanel .why{margin:2px 0;color:var(--muted);font-size:var(--fs-sm);grid-column:1/-1;overflow-wrap:anywhere}
-@media (max-width:900px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:440px){.tiles{grid-template-columns:minmax(0,1fr)}.cpanel{padding:var(--s3)}}
+@media (max-width:900px){.tiles,.tiles:has(.g-remote){grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:440px){.tiles,.tiles:has(.g-remote){grid-template-columns:minmax(0,1fr)}.cpanel{padding:var(--s3)}}
 /* Report page: five tiles on one line, two columns at 760px and under; the failure review table right-aligns Rows and Workers */
 .tiles.t5{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:760px){.tiles.t5{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -387,6 +387,9 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .rp-tl .cseg{font-weight:600}
 @media (max-width:520px){.rp-tlr{grid-template-columns:minmax(0,1fr)}.rp-tlr>.rp-tll:empty{display:none}}
 .tw{overflow-x:auto;max-width:100%}
+.tw th,.tw td{overflow-wrap:normal}
+.tw th{white-space:nowrap}
+.tw .data.wide td{white-space:nowrap}
 [data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
 [data-credit-card] .tbl td:nth-child(2){white-space:normal}
 table.wide{min-width:760px}
