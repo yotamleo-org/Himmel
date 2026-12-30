@@ -334,7 +334,7 @@ unset -f go_pr_hold _go_pr_hold go_judge_pending go_judge_pending_holds 2>/dev/n
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same go_branch_records go_import_branch_nogos 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same go_branch_records go_import_branch_nogos _go_branch_candidates 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -1088,16 +1088,11 @@ if [ "$FIX_SET" -eq 0 ]; then
                 exit 11
             fi
             if [ "${BHEAD%% *}" = false ]; then
-                BNAME=${BHEAD#* } BMINE=""
-                while IFS= read -r bf; do
-                    [ -n "$bf" ] || continue
-                    BRC=0; grep -qxF -e "branch: $BNAME" -e "branch: $BNAME"$'\r' "$bf" || BRC=$?
-                    case "$BRC" in
-                        0) BMINE="$BMINE$bf"$'\n' ;;
-                        1) ;;
-                        *) _go_branch_refuse "the branch record $bf cannot be read" ;;
-                    esac
-                done <<< "$BRECS"
+                BNAME=${BHEAD#* }
+                # shellcheck disable=SC2016
+                BMINE=$(set -o pipefail; printf '%s\n' "$BRECS" | tr '\n' '\0' \
+                    | xargs -0 sh -c 'cr=$1; shift; grep -lxF -e "$0" -e "$cr" -- "$@"; [ "$?" -le 1 ]' "branch: $BNAME" "branch: $BNAME"$'\r') \
+                    || _go_branch_refuse "a branch record cannot be read"
                 if [ -n "$BMINE" ] && ! go_import_branch_nogos "$BVD" "$PR" "$BNAME" "$HSCOPE" "" "$BMINE"; then
                     _go_branch_refuse "a record of branch $BNAME cannot be read, has no valid signature or cannot be copied to the PR"
                 fi

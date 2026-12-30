@@ -93,6 +93,45 @@ function pullRequests(model, t) {
   return p;
 }
 
+function runVerdict(r) {
+  if (r.proven) return ["Proven green", ""];
+  if (r.state === "green") return ["Green (not proven)", "w21-warn"];
+  if (r.state === "red") return ["Red", "w21-stop"];
+  if (r.state === "running") return ["Running", ""];
+  if (r.state === "waiting") return ["Waiting", ""];
+  if (r.state === "stopped") return [r.signal ? `Stopped (${r.signal})` : "Stopped", "w21-warn"];
+  return ["No result", "w21-warn"];
+}
+
+function runsPane(model, more, now) {
+  const p = pane("Test runs"), src = model.sources.db, runs = more?.runs;
+  p.dataset.pane = "runs";
+  if (!more) p.append(line("Reading test runs…"));
+  else if (!runs || (!runs.total && src.state !== "ok")) p.append(line(`Test runs cannot be read${src.reason ? `: ${src.reason}` : ""}.`, "w21-fact w21-warn"));
+  else if (!runs.total) p.append(line("No test runs recorded — not proven."));
+  for (const r of runs?.list ?? []) {
+    const row = make("div", "w21-rel");
+    row.dataset.run = r.runId;
+    row.dataset.state = r.state;
+    row.dataset.proven = r.proven ? "true" : "false";
+    const [label, cls] = runVerdict(r);
+    const ts = Date.parse(r.ended || r.started);
+    const parts = [
+      r.commit ? r.commit.slice(0, 8) : "no commit",
+      r.dirty ? "uncommitted or patch" : "",
+      r.place,
+      r.total ? `${r.passed}/${r.total} passed` : "",
+      r.log ? `log ${r.log}` : "no log",
+      Number.isFinite(ts) ? `${span(now - ts)} ago` : "",
+    ].filter(Boolean);
+    row.append(make("b", cls, label), r.purpose ? make("span", "", ` · ${r.purpose}`) : "", make("small", cls, parts.join(" · ")));
+    p.append(row);
+  }
+  const older = runs ? runs.total - runs.list.length : 0;
+  if (older > 0) p.append(line(`${many(older, "older run")} not shown.`));
+  return p;
+}
+
 const KIND = { build: "Building", review: "Reviewing", design: "Designing", chief: "Directing", other: "Session running" };
 function sessions(model, t, now) {
   const p = pane("Who is working on it"), src = model.sources.t3;
@@ -218,6 +257,7 @@ function awayPage(model, ui, go, now) {
     prs.append(row);
   }
   three.append(prs);
+  if (info === more) three.append(runsPane(model, more, now));
   el.append(three, ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
   return el;
 }
@@ -229,7 +269,7 @@ export function ticketPage(model, ui, go) {
   if (ui.sub && picked) return subtaskPage(model, t, picked, now);
   const el = make("div", "w21-ticket"), three = make("div", "w21-three"), c = connections(model, t.key);
   three.append(sessions(model, t, now), pullRequests(model, t), relations(model, t.key, c, go));
-  el.append(ladder(model, t.step), means(model, t.step, t.note), three, subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
+  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, readMore(model, t.key), now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
   return el;
 }
 
