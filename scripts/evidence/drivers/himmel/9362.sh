@@ -63,6 +63,7 @@ JS
 cat > "$work/bin/graphify" <<EOF
 #!/usr/bin/env bash
 [ "\$1" = extract ] || exit 0
+# launch-profile-ok: claude here is the proof's own stand-in in its scratch folder
 printf '%b' "\${EV_PROMPT:-extract a.md}" | claude -p --output-format json --no-session-persistence --model sonnet --json-schema '{}' >/dev/null 2>&1 || rc=\$?
 python3 - "\$2" "\${rc:-0}" <<'PY'
 import json, os, sys
