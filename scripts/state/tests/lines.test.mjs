@@ -161,7 +161,8 @@ test('the dispatcher ranks and holds by the lines only while the database owns t
   fs.writeFileSync(fleet, '{"schema":1,"workers":[]}\n');
   const env = {
     ...s.env,
-    NEXT_DISPATCH_GH_CMD: stub('gh', 'case "$1 $2" in "pr list") exit 0 ;; esac\nexit 64'),
+    NEXT_DISPATCH_JIRA_CLI: stub('jira.js', "const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);"),
+    NEXT_DISPATCH_GH_CMD: stub('gh','case "$1 $2" in "pr list") exit 0 ;; esac\nexit 64'),
     NEXT_DISPATCH_CLASSIFY_CMD: stub('classify', 'for k in "$@"; do printf \'%s\\tLOCAL-NATIVE\\tstub\\n\' "$k"; done'),
     NEXT_DISPATCH_GIT_DIR: repo, NEXT_DISPATCH_MAIN_REF: 'main', NEXT_DISPATCH_MIRROR: mirror, NEXT_DISPATCH_PR_SNAPSHOT: 'off',
     NEXT_DISPATCH_BODY_CACHE: 'off', HIMMEL_CORE_CHECK_BATCH: 'off', TICKET_STATUS_STATE_DIR: path.join(s.root, 'none'),

@@ -65,9 +65,16 @@ for key in DEMO-1 DEMO-2 DEMO-3; do
 done
 git -C "$w/git" init -q -b main || fail "no fixture main"
 git -C "$w/git" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init || fail "no fixture main"
-printf '#!/bin/sh\necho "[]"\n' >"$w/gh" || fail "no stubs"
+cat >"$w/gh" <<'EOF' || fail "no stubs"
+#!/bin/sh
+case "$1 $2" in "pr list") exit 0 ;; esac
+exit 64
+EOF
 printf '#!/bin/sh\nexit 0\n' >"$w/classify" || fail "no stubs"
 chmod +x "$w/gh" "$w/classify" || fail "no stubs"
+printf 'const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf("--key") + 1)) console.log("NOT-CORE " + k);\n' >"$w/jira.js" || fail "no stubs"
+export NEXT_DISPATCH_JIRA_CLI="$w/jira.js"
+printf 'v1.0.1\tfalse\t\n' >"$m.versions.tsv" || fail "no version list"
 printf '{"order":"order.md","needs":"needs.md"}' >"$lists/work-import.json"
 printf '### In front\n| What | Tickets |\n|---|---|\n| Bind | DEMO-1 |\n| Print | DEMO-2 |\n\n### Behind\n| What | Tickets |\n|---|---|\n| File | DEMO-3 |\n' >"$lists/order.md"
 order cutover "$lists" --by first --owner desk >"$w/taken" || fail "cannot switch to lines"
