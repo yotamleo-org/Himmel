@@ -84,8 +84,7 @@ antigravity() {
     ask deny "is held by $first" "the second worker writes the same file" write_file "$(file "$wt/shared.txt")" \
         HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$second" HIMMEL_HOLD_DOC="$w/doc.md"
 
-    local t3d="$w/user/.t3"
-    t3d="$t3d/userdata"
+    local t3d="$w/user/.t3/userdata"
     mkdir -p "$t3d" || fail "fixture settings folder"
     printf '{"providerInstances":{}}\n' >"$t3d/settings.json"
     export BUSY_LOOP_LOG="$w/busy.jsonl"

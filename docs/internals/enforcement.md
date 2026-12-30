@@ -5540,8 +5540,9 @@ as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 (once per UTC day for the three classes with no usable session id: no `jq`, a bad
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:
-`RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
-Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+`RETASK_GUARD_OK=1` in the launching shell (no row is written). The Antigravity adapter runs the same guard on a T3
+`delegate_task` call. Not covered, owned by a follow-up ticket: the Codex T3 chains,
+Antigravity `invoke_subagent`, `t3_thread_launch` and `t3_thread_send`, Hermes,
 `brief-lint.sh` and the skill templates.
 Suite: `scripts/hooks/test-guard-retask-channel.sh`.
 
