@@ -920,6 +920,19 @@ assert_not_contains "(14561 a) the unparsable one is not uninstalled" "uninstall
 assert_contains "(14561 a) the control is still reinstalled" "uninstall --keep-data fine@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(14561 a) it says why" "cannot be read" "$out_x"
 
+echo "Test: (14561 a2) a manifest whose options cannot be counted, or whose folder cannot be searched, stops the reinstall"
+wnew x2
+wmanifest '[{"name":"odd","source":{"source":"url","url":"https://example.invalid/x.git","sha":"'"$SHA_B"'"}},{"name":"shut","source":{"source":"url","url":"https://example.invalid/y.git","sha":"'"$SHA_B"'"}}]'
+mkdir -p "$W_HOME/inst/odd/.claude-plugin" "$W_HOME/inst/shut/.claude-plugin"
+printf '{"name":"odd","userConfig":{"token":{"sensitive":true}},"channels":[true]}\n' > "$W_HOME/inst/odd/.claude-plugin/plugin.json"
+printf '{"name":"shut","userConfig":{"token":{"sensitive":true}}}\n' > "$W_HOME/inst/shut/.claude-plugin/plugin.json"
+printf '{"enabledPlugins":{"odd@himmel":true,"shut@himmel":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"odd@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"shut@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/odd" "$SHA_A" "$W_HOME/inst/shut" > "$W_REG"
+chmod 600 "$W_HOME/inst/shut/.claude-plugin"
+wrun >/dev/null
+chmod 700 "$W_HOME/inst/shut/.claude-plugin"
+assert_not_contains "(14561 a2) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+
 echo "Test: (14561 b) a retry record that cannot be read is not replaced"
 wnew y
 wmanifest '[]'

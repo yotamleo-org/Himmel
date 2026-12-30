@@ -3880,14 +3880,16 @@ EOF
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        local man="$b_ip/.claude-plugin/plugin.json"
-        if [ "$here" = 1 ] && [ -e "$man" ] && ! jq -e 'type == "object"' "$man" >/dev/null 2>&1; then
+        local man="$b_ip/.claude-plugin/plugin.json" opts=0
+        if [ "$here" = 1 ] && [ -n "$b_ip" ] \
+            && { [ -e "$man" ] || [ -L "$man" ] || [ ! -x "$b_ip" ] || { [ -d "${man%/*}" ] && [ ! -x "${man%/*}" ]; }; } \
+            && ! opts=$(jq -e 'if type == "object" then [.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add else false end' "$man" 2>/dev/null); then
             n_behind=$((n_behind + 1))
             echo "    still behind: $man cannot be read, so $spec is not reinstalled"
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        if [ "$here" = 1 ] && jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$man" >/dev/null 2>&1; then
+        if [ "$opts" != 0 ]; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec takes options of yours, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (a saved secret is dropped)"
             _ext_set "$spec" "$fpin" stale
