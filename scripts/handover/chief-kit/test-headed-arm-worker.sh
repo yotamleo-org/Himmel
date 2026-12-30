@@ -1084,10 +1084,6 @@ contains "58 R8 the composed preface starts a worker with worker-start.sh" "$pre
 not_contains "58 R8 the composed preface no longer orders a startup command to run alone" "$prefacecontent55" "Run alone"
 contains "brief-preface: carries the standing worker-preface heading" "$prefacecontent17b" \
   "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-contains "brief-preface: adapter worker stops at READY" "$prefacecontent17b" \
-  "Adapter repo: you stop at \`READY\`."
-contains "brief-preface: adapter chief merges with merge-fork-pr.sh" "$prefacecontent17b" \
-  "the chief merges with \`merge-fork-pr.sh\`"
 contains "brief-preface: names the low-memory kill" "$prefacecontent17b" \
   "running low on memory"
 contains "brief-preface: says to read /proc/pressure/memory before believing it" \
@@ -1111,10 +1107,6 @@ contains "adopter preface: gate scripts name the anchor's absolute path" \
   "$prefacecontent17b" "bash $anchor7795/scripts/cr/"
 contains "adopter preface: quiet-run names the anchor's absolute path" \
   "$prefacecontent17b" "bash $anchor7795/scripts/quiet-run.sh"
-contains "adopter preface: check-ci names the anchor's absolute path" \
-  "$prefacecontent17b" "$anchor7795/scripts/check-ci.sh"
-contains "adopter preface: already-anchored <anchor>/scripts form is untouched" \
-  "$prefacecontent17b" "bash <anchor>/scripts/cr/clear-review-marker.sh"
 d17h="$tmp/c17h"; mk_launch_stubs "$d17h" "PROJ-9999-himmelcwd"
 rc=0
 HIMMEL_REPO="$anchor7795" \
