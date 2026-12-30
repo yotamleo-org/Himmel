@@ -94,6 +94,11 @@ test("a named suite list counts a pass only for an asked suite", () => {
   expect([run.passed, run.total, run.proven]).toEqual([1, 2, false]);
 });
 
+test("a result nobody asked for counts neither as passed nor in the total", () => {
+  const run = one("green", { ...good, suites: ["a.sh"], results: { "a.sh": "PASS", "c.sh": "PASS" } });
+  expect([run.passed, run.total]).toEqual([1, 1]);
+});
+
 test("only a green run of a clean commit with exit code 0, a log and no failure is proven", () => {
   expect([
     one("green", good),
