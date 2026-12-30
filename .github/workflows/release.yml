@@ -51,23 +51,24 @@ jobs:
           # The notes path is built from the tag only after it matches a strict version shape.
           printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
             || { echo "unexpected tag shape: $TAG" >&2; exit 1; }
-          # A tag with a `-` (v0.3.0-pre.4) is a prerelease, matching the existing releases.
-          flags=()
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          # The newest version is the Latest release, a pre-release too: an install without git asks for that one.
+          # The checkout is shallow, so fetch the history and the tags. versionsort.suffix sorts pre-releases below their release.
+          git fetch --unshallow --tags --force --quiet origin
+          versions="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname)"
+          latest=false
+          [ "$(head -n 1 <<<"$versions")" != "$TAG" ] || latest=true
           notes="docs/release/${TAG}-notes.md"
           if [ -s "$notes" ]; then
-            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" "${flags[@]}"
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" "--latest=$latest"
           else
-            # Previous tag = the next one down in version order (prereleases sort below
-            # their release via versionsort.suffix). The checkout is shallow, so fetch the history and the tags.
-            git fetch --unshallow --tags --force --quiet origin
-            prev="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname | awk -v t="$TAG" 'f && !p{print;p=1} $0==t{f=1}')"
+            # Previous tag = the next one down in version order.
+            prev="$(awk -v t="$TAG" 'f && !p{print;p=1} $0==t{f=1}' <<<"$versions")"
             if [ -n "$prev" ]; then
               bash scripts/release/gen-release-notes.sh --range "$prev" "$TAG" > "$RUNNER_TEMP/notes.md"
-              gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+              gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "--latest=$latest"
             else
               # Very first tag: no predecessor, so the whole history IS the first release's range.
-              gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
+              gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "--latest=$latest"
             fi
           fi
 

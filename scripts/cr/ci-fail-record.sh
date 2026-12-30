@@ -5,9 +5,7 @@
 # row for every earlier failed head of that PR. The run's shell shard manifests and
 # its JS suite manifests are downloaded apart, so a JS red in a run with no shell
 # artifact still gets its row. check-ci.sh calls it the moment a red is known (the
-# step every worker passes at final CI); ready-check's item 19 writes the same rows,
-# keyed alike, for a shell suite only, so a row is never doubled; a JS row comes only
-# from this script.
+# step every worker passes at final CI).
 #
 # Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
 # (append-only, dir 700, file 600). Row shapes are scripts/cr/suite-fail-ledger.sh's.

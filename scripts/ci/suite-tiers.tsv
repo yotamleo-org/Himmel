@@ -374,7 +374,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-resume.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-scratch.sh	pr	guard
 scripts/graphify/test-refresh-graph-map.sh	pr	guard
-scripts/graphify/test-repo-map.sh	pr	guard
 scripts/graphify/test-seed-claude-config.sh	pr	guard
 scripts/graphify/test-semantic-seeds.sh	local	new since the audit, behaviour suite
 scripts/graphify/test-semantic-update.sh	pr	guard
@@ -473,8 +472,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path

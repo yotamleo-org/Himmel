@@ -36,12 +36,11 @@ in place of `manual`). A paraphrase the worker copies faithfully is how a
 non-conforming trailer reaches the pre-push gate.
 
 **Search before you write the brief's Prior art line.** Workers and
-judges inherit that line, and chiefs searched the notes in 19 % of sessions and
-the graph in 7 % (the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
-(tickets and PRs), the same with -c luna (specs, audits, decisions) and
-`bash <primary checkout>/scripts/graphify/worker-graph.sh explain "worker-graph.sh"` (structure). Those quoted words are an
-example: put this ticket's topic and symbol there. A bare
-`qmd` search is refused and a bare `graphify` call fails in a worktree. Cite
+judges inherit that line, and chiefs searched the notes in 19 % of sessions
+(the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
+(tickets and PRs) and the same with -c luna (specs, audits, decisions). Those quoted words are an
+example: put this ticket's topic there. A bare
+`qmd` search is refused. Cite
 pointers with their source, never your conclusion; nothing found is
 `none found (<the query you ran>)`, and a miss is unproven. `chief-template.md` names the
 search under Dispatching a worker. Name the same route in the brief of any
@@ -513,17 +512,6 @@ pasted into the brief. Detail:
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
-
-**Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
-a profiled worker's system prompt starts with a repo map: the files of
-the worker's repo ranked by PageRank over its primary checkout's
-`graphify-out/graph.json`, each with its most-referenced symbols, capped at
-`WORKER_SESSION_REPO_MAP_TOKENS` (default 2000) tokens. It is built by
-`scripts/graphify/repo-map.py`; with no graph, or a generator still running after
-`WORKER_SESSION_REPO_MAP_TIMEOUT` (default 30) seconds, or on a host with no GNU `timeout` to bound
-it, the worker launches without it and the launch log says so. It stays off because the A/B on the K7 questions
-showed no gain: 15/15 answers found with and without it, at the
-same token cost.
 
 `headed-arm-worker.sh` exports `HIMMEL_CONSOLE_LEG=1`, which
 `block-worker-askuserquestion.sh` uses to structurally deny
