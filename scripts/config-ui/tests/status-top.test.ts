@@ -35,6 +35,10 @@ test("the last change is the last write that moved a line, not a new sentence", 
   expect(top([line("a", "front", 1)], log.slice(0, 1)).changed).toEqual({ at: ago(9), why: "first order" });
 });
 
+test("without the history of the order, what moved back is not known", () => {
+  expect(topOf([line("a", "behind", 1)], null, (s) => s, NOW)!.moved).toBeNull();
+});
+
 test("every text of the top goes through the page's filter for paths and secrets", () => {
   const rows = [heading("raw goal"), line("a", "front", 1, { what: "raw name", sentence: "raw state" }), line("b", "behind", 1, { what: "raw back" }), line("c", "parked", 1, { what: "raw parked" })];
   const t = top(rows, [moved(1, "b", ["front", 1], ["behind", 1], "raw reason")], (s) => s.replace("raw", "clean"));

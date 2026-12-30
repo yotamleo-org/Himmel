@@ -283,8 +283,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (step === "done/merged") return "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
-    if (step === "todo/part" || db?.partial.has(key)) return "part on main";
-    return step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
+    if (step === "todo/part" || db?.partial.has(key) || f.git?.get(key)?.length) return "part on main";
+    return (step === "todo/waits" || i.blockedBy.some(isOpenKey)) && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
   /** The state of the open rest; the tickets that are on main are counted beside it. */
   const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined => {
@@ -375,7 +375,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
   const model: StatusModel = {
-    top: topOf(db?.rows ?? [], db?.orderLog ?? [], plain, now),
+    top: topOf(db?.rows ?? [], db?.orderLog === null ? null : db?.orderLog ?? [], plain, now),
     desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,

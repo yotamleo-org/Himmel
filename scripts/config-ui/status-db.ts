@@ -12,7 +12,8 @@ type Placed = { place: string; rank: number };
 /** One write of the order of work: when, why, and each line it changed. */
 export type OrderWrite = { ts: string; why: string; changes: { id: string; before: Placed | null; after: Placed }[] };
 export type DbFacts = {
-  orderLog?: OrderWrite[];
+  /** null = a file owns the order, so what moved is not in the database. */
+  orderLog?: OrderWrite[] | null;
   enabled: boolean; lastIngest: string | null;
   tickets: { key: string; state: string; malformed: boolean }[];
   prs: { repo: string; number: number; ticket: string | null; branch: string; author: string; head: string; draft: boolean }[];
@@ -71,9 +72,9 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
 }
 
 /** The writes of the database's lines. While a file owns the order they describe an order that is no longer the live one. */
-function movesOf(db: Db): OrderWrite[] {
+function movesOf(db: Db): OrderWrite[] | null {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
-  if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) return [];
+  if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) return null;
   return rowLog(db, { type: "line" }) as OrderWrite[];
 }
 
