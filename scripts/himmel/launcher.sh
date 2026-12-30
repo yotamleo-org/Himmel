@@ -42,14 +42,25 @@ home=${HIMMEL_RUNTIME_HOME:-${HOME:-}/.himmel/runtime}
 home=$(cd -P "$home" 2>/dev/null && pwd) || fault "no runtime home"
 [ -L "$home/active" ] || fault "no active runtime"
 target=$(readlink "$home/active") || fault "no active runtime"
-sha=${target%/himmel}; sha=${sha##*/}
-case "$sha" in ''|*[!0-9a-f]*) fault "active link names no digest" ;; esac
-[ "${#sha}" -eq 64 ] && [ "$target" = "$home/store/$sha/himmel" ] || fault "active link leaves the store"
-{ [ -f "$target" ] && [ -x "$target" ]; } || fault "runtime file is missing"
-[ "$(sha256_of "$target")" = "$sha" ] || fault "runtime file does not match its digest"
+key=${target%/himmel}; key=${key##*/}
+case "$key" in ''|*[!0-9a-f]*) fault "active link names no digest" ;; esac
+[ "${#key}" -eq 64 ] && [ "$target" = "$home/store/$key/himmel" ] || fault "active link leaves the store"
+{ [ -f "$target" ] && [ -x "$target" ] && [ ! -L "$target" ] && [ ! -L "$home/store/$key" ] && [ ! -L "$home/store" ]; } || fault "runtime file is missing"
 triple=$(host_triple) || fault "unsupported platform"
-prov="$home/provenance/$sha"
-{ [ -f "$prov" ] && grep -qxF "sha256=$sha" "$prov" && grep -qxF "triple=$triple" "$prov"; } || fault "no provenance for this runtime"
+prov="$home/provenance/$key"
+{ [ -f "$prov" ] && grep -qxF "triple=$triple" "$prov"; } || fault "no provenance for this runtime"
+manifest="$home/store/$key/manifest.json"
+sha=$(sha256_of "$target")
+if [ "$key" != "$sha" ] || grep -q '^manifest=' "$prov" || [ -e "$manifest" ] || [ -L "$manifest" ]; then
+    { [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ "$(sha256_of "$manifest")" = "$key" ]; } || fault "manifest digest mismatch"
+    if command -v jq >/dev/null 2>&1; then
+        pinned=$(jq -er '.files.himmel' "$manifest") || fault "missing binary digest"
+    else
+        pinned=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).files.himmel)' "$manifest") || fault "missing binary digest"
+    fi
+    [ "$sha" = "$pinned" ] || fault "runtime file does not match the manifest digest"
+fi
+{ [ "${#sha}" -eq 64 ] && grep -qxF "sha256=$sha" "$prov"; } || fault "runtime file does not match its digest"
 
 work=$(mktemp -d "$home/.launch.XXXXXX") || fault "no scratch directory" # prim-ok: scratch must sit under the runtime home, on its filesystem
 trap 'rm -rf "$work"' EXIT
