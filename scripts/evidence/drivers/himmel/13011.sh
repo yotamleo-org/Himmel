@@ -108,11 +108,13 @@ chain=(
     "wrapper file missing: refused, with the file and the restoring command in one line"
     "wrapper killed by a signal: refused"
 )
-if [ "$(uname -s)" = Linux ]; then
-    chain+=("no bash on the path: refused")
-else
-    echo "   left out: no bash on the path: refused (the suite runs it on Linux only)"
-fi
+chain+=(
+    "a wrapper that ends 0 without the checks-ran ending (''): refused and said"
+    "an ordinary call with the checks-ran ending: allowed"
+    "a bash of the project does not answer (proj/bin)"
+    "a bash of the project does not answer (linked)"
+    "no bash on the path: the standard folders' bash answers"
+)
 if [ "$(id -u)" = 0 ]; then
     echo "   left out: wrapper not readable: refused (root reads any file)"
 else
