@@ -2213,6 +2213,9 @@ expect_eq "Cm an empty list of parts is refused: rc 2" "$rc" 2
 expect_ok "Cm an update after a part lost it runs" env T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --settings-file "$CM"
 expect_eq "Cm the made entry lost it too" "$(cm_plays)" false
 cp "$T/cm-registry.saved" "$REALREPO/scripts/lanes/plugin-profiles.json"
+jq --arg i "$CM_ID" 'del(.providerInstances[$i])' "$CM" > "$CM.new" && mv "$CM.new" "$CM"
+bash "$RGEN" --apply --compose worker-impl,design-motion --reason "$why" --settings-file "$CM" >/dev/null 2>&1; rc=$?
+expect_eq "Cm asked for while only an alias names its file, it is still written" "$rc|$(jq -r --arg i "$CM_ID" '.providerInstances | has($i)' "$CM")" "0|true"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

@@ -607,7 +607,7 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | reduce ($gen | keys_unsorted[]) as $p (.;
       ("claudeAgent_" + $p) as $id
       | (($pi | to_entries | map(select(.key != $id and .key != "claudeAgent" and (.key | endswith("_relay") | not)) | .value | basenames | index($p + ".json")) | any)) as $covered
-      | if $covered and (($p | startswith("x-") | not) or $pi[$id] == null) then .
+      | if $covered and ($p | startswith("x-") | not) then .
         else .providerInstances[$id] = (($pi[$id] // {"driver":"claudeAgent","displayName":("Claude (" + $p + ")"),"enabled":true})
               | .config = ((.config // {}) + {launchArgs: $gen[$p]}))
         end)

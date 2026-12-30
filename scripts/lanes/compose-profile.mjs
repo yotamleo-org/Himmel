@@ -11,7 +11,7 @@ import { reasonProblem } from './route.mjs';
 import { isMain } from '../lib/is-main.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const NEVER_PARTS = [...NON_ADDITIVE_PROFILES, 'signer', 'auditor', 'user', 't3-relay', 'telegram'];
+export const NEVER_PARTS = [...NON_ADDITIVE_PROFILES, 'signer', 'auditor', 'user', 't3-relay', 'telegram', 'worker-vm'];
 const LISTING_ONLY = new Set(['skillListingBudgetFraction', 'skillOverrides']);
 
 export function renderProfile(name) {
@@ -84,7 +84,7 @@ export function compose({ parts, reason, render = renderProfile, home = homedir(
   const log = logFile(home);
   const record = (row) => {
     mkdirSync(dirname(log), { recursive: true });
-    appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), by, parts, reason, ...row })}\n`);
+    appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), by, parts, reason, ...row })}\n`, { mode: 0o600 });
   };
   const refuse = (why) => {
     record({ refused: why });

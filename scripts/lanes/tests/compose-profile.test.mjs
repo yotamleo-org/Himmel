@@ -26,6 +26,7 @@ test('two reviewed parts make a settings file that keeps their limits, with the 
   assert.equal(settings.disableWorkflows, true);
   assert.ok(settings.permissions.deny.includes('AskUserQuestion'));
   assert.equal(logged(h)[0].reason, REASON);
+  assert.equal(fs.statSync(path.join(h, '.himmel/log/composed-profiles.jsonl')).mode & 0o777, 0o600);
   assert.match(done.name, /^x-[A-Za-z0-9_-]{1,50}$/);
 });
 
@@ -55,7 +56,7 @@ test("a part's switched-off plugin may not be dropped, unless another part has i
 });
 
 test('a chief, judge or maintainer part is refused', () => {
-  for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks']) {
+  for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks', 'worker-vm']) {
     assert.equal(compose({ parts: ['worker-impl', part], reason: REASON, home: home() }).refused, `${part} is never a part`);
   }
 });
