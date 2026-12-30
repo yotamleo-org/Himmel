@@ -1057,8 +1057,6 @@ jobs:
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       - name: lints of the changed lines (PR range)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          SHELL_LINT_REUSE_SHELLCHECK: '1'
         run: |
           git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
           sc_ver="$(shellcheck --version)"
@@ -1069,7 +1067,7 @@ jobs:
             git show "HEAD^1:$lint" > "$RUNNER_TEMP/lint-changed.sh"
             lint="$RUNNER_TEMP/lint-changed.sh"
           fi
-          bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+          SHELL_LINT_REUSE_SHELLCHECK=1 bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
       # the rules table's shape. The review itself is the judge's skill run (no model
