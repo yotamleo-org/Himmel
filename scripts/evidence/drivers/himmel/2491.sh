@@ -28,7 +28,7 @@ echo "2. the handover commit"
 echo "3. what the commit holds, and what is still staged"
 held="$(git -C "$vault" show --name-only --pretty=format: HEAD)"
 staged="$(git -C "$vault" diff --cached --name-only)"
-printf '   commit: %s\n   staged: %s\n' "$(tr '\n' ' ' <<< "$held")" "$staged"
+printf '   commit holds [ %s ]\n   still staged [ %s ]\n' "$(tr '\n' ' ' <<< "$held")" "$(tr '\n' ' ' <<< "$staged")"
 [ "$held" = notes/mine.md ] || { echo "EVIDENCE-CLAIM fails: the commit holds more than the handover file"; exit 1; }
 [ "$staged" = other.md ] || { echo "EVIDENCE-CLAIM fails: the other session's file is no longer staged"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
