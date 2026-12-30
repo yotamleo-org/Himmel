@@ -79,7 +79,7 @@ if [ -n "$PUSHED" ]; then
   found=""
   for _ in 1 2 3 4 5 6; do
     if ! found="$(gh api "repos/$REPO/actions/runs?head_sha=$PUSHED&event=push&per_page=100" \
-        --jq ".workflow_runs[] | select(.path == \"$CI_FILE\") | \"\(.id) \(.name)\"")"; then
+        --jq ".workflow_runs[] | select((.path | split(\"@\")[0]) == \"$CI_FILE\") | \"\(.id) \(.name)\"")"; then
       echo "main-sweep-red-issue: could not read the runs of $PUSHED (gh api failed)" >&2
       exit 1
     fi

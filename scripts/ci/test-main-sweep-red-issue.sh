@@ -719,6 +719,12 @@ if command -v jq >/dev/null 2>&1; then
   hasnt "gh issue create" "$log" "refused never opens a second issue"
   has "failed: lint" "$out" "the other red job stays on the issue"
 
+  newcase refused-ref-path
+  printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml@main","name":".github/workflows/ci.yml"}]}' > "$STUB/pushed.json"
+  : > "$STUB/jobs.tsv"
+  refused
+  has "gh issue create" "$log" "a run path carrying @ref is still the refused ci.yml"
+
   newcase refused-accepted
   printf '%s\n' '{"workflow_runs":[{"id":900,"path":".github/workflows/ci.yml","name":"CI"}]}' > "$STUB/pushed.json"
   refused
