@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { quickly } from "./helpers.js";
-import { appendText, applyEdits, decodeUtf8, EditError, readStamp, replaceSection, setFrontmatter, stamp, toLf, type Stamp } from "../src/note-edit.js";
+import { appendText, applyEdits, decodeUtf8, EditError, readStamp, replaceSection, sectionsReadDifferentlyBefore, setFrontmatter, stamp, toLf, type Stamp } from "../src/note-edit.js";
+
+describe("table delimiter lines", () => {
+  const unclear = "## One\nold\n\n\u00a0---|---\u00a0\nNext\n---\nkeep\n";
+
+  it("trims only spaces and tabs", () => {
+    assert.equal(replaceSection(unclear, "## One", "new\n"), "## One\nnew\n\n\u00a0---|---\u00a0\nNext\n---\nkeep\n");
+    assert.equal(replaceSection("## One\nold\n\n \t---|--- \nNext\n---\n", "## One", "new\n"), "## One\nnew\n");
+  });
+
+  it("tells where the earlier rule read other sections", () => {
+    assert.equal(sectionsReadDifferentlyBefore(unclear), true);
+    assert.equal(sectionsReadDifferentlyBefore("## One\n\n---|---\nNext\n---\n"), false);
+    assert.equal(sectionsReadDifferentlyBefore("plain\ntext\n"), false);
+  });
+});
 
 const fails = (run: () => unknown, kind: EditError["kind"], count?: number): void => {
   assert.throws(run, (e: unknown) => e instanceof EditError && e.kind === kind && (count === undefined || e.count === count));

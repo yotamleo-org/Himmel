@@ -2046,7 +2046,8 @@ rt_seed() {
     jq -n '{providerInstances:{
         "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
         "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
-        "claudeAgent_telegram":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/telegram.json"}},
+        "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
+        "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
         "antigravity_lane-impl":{driver:"antigravity",enabled:true,environment:[{name:"HIMMEL_CONSOLE_LEG",value:"1"}]}}}' > "$RT/settings.json"
 }
 rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"; }
@@ -2056,8 +2057,10 @@ expect_eq "Rt apply with no open thread exits 0" "$rc" 0
 for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; do
     expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
 done
-expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has claudeAgent_telegram)" true
-expect_ok "Rt the hand-made entry is named" grep -q 'claudeAgent_telegram is not an entry this program wrote' <<<"$out"
+expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true
+expect_ok "Rt the hand-made entry is named" grep -q 'antigravity_design-a11y is not an entry this program wrote' <<<"$out"
+expect_eq "Rt a hand-written launch line on a retired name stays" "$(rt_has claudeAgent_worker-eval)" true
+expect_ok "Rt the hand-written launch line is named" grep -q 'claudeAgent_worker-eval is not an entry this program wrote' <<<"$out"
 
 python3 -I - "$RT/statev2.sqlite" <<'PY'
 import sqlite3
@@ -2094,19 +2097,38 @@ jq -n '
     "antigravity_worker-vm":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
     "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp)",config:{launchArgs:args("worker-gcp")}},
     "claudeAgent_worker-gcp_relay":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp) + chief relay",config:{launchArgs:args("worker-gcp")}},
-    "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,displayName:"my eval",config:{launchArgs:args("worker-eval")}},
-    "claudeAgent_readiness":{driver:"claudeAgent",enabled:false,config:{launchArgs:args("readiness")}},
-    "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}},
-    "claudeAgent_telegram":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("telegram")},environment:[{name:"GCLOUD",value:"x"}]}}}' > "$RT/settings.json"
+    "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("worker-eval")},environment:[{name:"GCLOUD",value:"x"}]},
+    "antigravity_design-a11y":{driver:"antigravity",enabled:false},
+    "antigravity_design-trial":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}}}}' > "$RT/settings.json"
 out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
 expect_eq "Rt hand-changed entries do not fail the run" "$rc" 0
-for id in codex_worker-impl antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
+for id in antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
     expect_eq "Rt the generated entry $id is removed" "$(rt_has "$id")" false
 done
-for id in codex_worker-bus codex_worker-vm antigravity_worker-vm claudeAgent_worker-eval claudeAgent_readiness claudeAgent_worker-bus claudeAgent_telegram; do
+for id in antigravity_worker-vm antigravity_design-a11y antigravity_design-trial claudeAgent_worker-bus claudeAgent_worker-eval; do
     expect_eq "Rt the hand-changed entry $id stays" "$(rt_has "$id")" true
     expect_ok "Rt the hand-changed entry $id is named" grep -q "$id is not an entry this program wrote" <<<"$out"
 done
+for id in codex_worker-impl codex_worker-bus codex_worker-vm; do
+    expect_eq "Rt the Codex entry $id is never removed" "$(rt_has "$id")" true
+done
+
+jq -n --slurpfile c "$REPO/scripts/lanes/plugin-profiles.json" --slurpfile a "$REPO/scripts/t3/antigravity-profiles.json" --slurpfile x "$REPO/scripts/codex/codex-profiles.json" '
+  def names($r): ($r[0].profiles | keys_unsorted[]);
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances: ([
+    (names($c) | {key:("claudeAgent_" + .), value:{driver:"claudeAgent",enabled:true,
+        config:{launchArgs:("--settings /x/0123456789ab/" + (if . == "operator" then "artifact-deny" else . end) + ".json")}}}),
+    (names($a) | {key:("antigravity_" + .), value:({driver:"antigravity",enabled:true} + (if . == "chief" then {} else {environment:mark("1")} end))}),
+    (names($x) | {key:("codex_" + .), value:{driver:"codex",enabled:true,config:{launchArgs:"-c \u0027skills.config=[]\u0027"}}})
+  ] | from_entries)}' > "$RT/settings.json"
+cp "$RT/settings.json" "$RT/seeded.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt every profile seeded: rc 0" "$rc" 0
+expect_eq "Rt the update removes exactly these" \
+    "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
+    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-eval claudeAgent_worker-gcp "
 
 rt_seed
 python3 -I - "$RT/statev2.sqlite" <<'PY'

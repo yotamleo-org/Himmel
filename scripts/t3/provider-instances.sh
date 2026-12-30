@@ -190,11 +190,15 @@ else
 fi
 
 NOENTRY='{}'
+RETIRED='{}'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+    [ "${pair%%:*}" != codex ] || continue
+    RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
@@ -757,7 +761,7 @@ DROP_JQ='def config_written($h; $p):
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
     || die 2 "cannot list the environment a Claude entry gets"
-FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
 KEPT=0

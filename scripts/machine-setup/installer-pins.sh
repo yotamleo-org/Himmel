@@ -11,6 +11,9 @@ NODE_VERSION="26.15.1"
 NODE_TARBALL_SHA256="382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae"
 NODE_BIN_SHA256="6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a33"
 
+GO_VERSION="1.27.5"
+GO_LINUX_X64_SHA256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+
 UV_VERSION="0.14.0"
 UV_SHA256="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
 
@@ -19,6 +22,9 @@ CLAUDE_LINUX_X64_SHA256="b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08e
 
 RTK_VERSION="1.4.0"
 RTK_DEB_SHA256="3dcbde4faf990e725cbfc2407351eac682fa8d65f2580f426d7de1509b8e0a5e"
+
+GH_VERSION="2.108.0"
+GH_LINUX_AMD64_SHA256="09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e"
 
 TLA2TOOLS_VERSION="1.7.4"
 TLA2TOOLS_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
@@ -41,13 +47,17 @@ _sha256_check() {
 }
 
 pin_fetch() {
-  local url="$1" sha="$2" dest="$3"
+  local url="$1" sha="$2" dest="$3" try=1
   rm -f "$dest"
-  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$dest" "$url"; then
+  until curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$dest" "$url"; do
     rm -f "$dest"
-    echo "ERROR: download failed: $url" >&2
-    return 1
-  fi
+    if [ "$try" -ge 3 ]; then
+      echo "ERROR: download failed: $url" >&2
+      return 1
+    fi
+    sleep $((try * 2))
+    try=$((try + 1))
+  done
   if ! printf '%s  %s\n' "$sha" "$dest" | _sha256_check >/dev/null 2>&1; then
     rm -f "$dest"
     echo "ERROR: sha256 mismatch for $url (expected $sha) — refusing to install" >&2

@@ -1712,6 +1712,14 @@ describe("write tools", () => {
     assert.deepEqual(await w.requests(), []);
   });
 
+  it("a name of more bytes than the disk holds is refused in a new folder", async (t) => {
+    const w = await writer(t);
+    const path = `30-Resources/new/${"\u05d0".repeat(200)}.md`;
+    assert.equal((await w.call("create_note", { path, content: "x\n" })).status, 403);
+    assert.equal((await w.call("move_note", { from: DOC, to: path, expectedSha256: sha(DOC_TEXT) })).status, 403);
+    assert.deepEqual(await w.requests(), []);
+  });
+
   it("write on himmel and salus is refused", async (t) => {
     const w = await writer(t, { salus: true, over: { collections: ["luna", "himmel", "salus"] } });
     for (const collection of ["himmel", "salus"]) {
@@ -1731,7 +1739,7 @@ describe("write tools", () => {
     }
     assert.equal((await w.call("create_note", { path: "30-resources/other.md", content: "x\n" })).status, 403);
     assert.equal((await w.call("create_note", { path: "30-Resources/Fresh/n.md", content: "x\n" })).status, 200);
-    for (const path of ["30-Resources/Fresh/n.md", "30-Resources/fresh/other.md", "30-Resources/Fresh/N.md"]) {
+    for (const path of ["30-Resources/Fresh/n.md", "30-Resources/fresh/other.md", "30-Resources/Fre\u017fh/other.md", "30-Resources/Fresh/N.md"]) {
       assert.equal((await w.call("create_note", { path, content: "x\n" })).status, 409, path);
     }
     assert.equal((await w.requests()).length, 1);
