@@ -63,7 +63,7 @@ head 15, and agent-session refusal 19. Enabling delta grants is an operator
 step after security review; adding the name to the dispatch table does not
 enable it. The launch op always returns 19 with station migration instructions.
 Slash chief requests, staleness refusal, emergency `/lockdown` and its
-station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#slash-chief-requests-and-emergency-lockdown).
+station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#emergency-lockdown).
 
 ### Break-glass ops
 

@@ -4113,9 +4113,9 @@ test("a short direct reply still goes out as one unmarked message", async () => 
   expect(bodies).toEqual(["hello"]);
 });
 
-import { makeHeartbeatAlert, makeRepeatedFailureAlert } from "./poller";
+import { makeHeartbeatAlert, makeRepeatedFailureAlert, sendSpecDay } from "./poller";
 import { appendOutboxLine } from "./bus";
-import { kindChat } from "./chief-route";
+import { chiefDeliveriesIdle, kindChat, routeToConsole } from "./chief-route";
 
 const KG_ALERTS = -1001111;
 const kgRows = (r: string, session: string): { text: string; console?: string; fallback_chat?: number; fallback_group?: string }[] => {
@@ -4371,6 +4371,27 @@ test("the outbox timer hands the flush its allowlist: the operator's DM gets the
   expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([7]);
 });
 
+test("the poller's timers send a line T3 did not take once T3 is back", async () => {
+  const r = root(), thread = "11111111-1111-4111-8111-111111111111", sent: string[] = [], said: string[] = [];
+  const saved = process.env.TELEGRAM_T3_RETRY_MS;
+  process.env.TELEGRAM_T3_RETRY_MS = "20";
+  let up = false, tries = 0, triedAgain = () => {}, arrived = () => {};
+  const third = new Promise<void>((done) => { triedAgain = done; });
+  const back = new Promise<void>((done) => { arrived = done; });
+  const stop = startFlushTimers({ root: r, send: async () => 77, flushMs: 10, monitorMs: 10, monitor: () => null });
+  try {
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: thread, text: "status please", thread: true }, async (_c, text) => { said.push(text); },
+      async (_to, text) => { if (++tries === 3) triedAgain(); if (!up) return { ok: false, detail: "thread show failed", down: true }; sent.push(text); arrived(); return { ok: true, detail: "" }; },
+      { t3: async (args) => JSON.stringify(args[1] === "list" ? [] : { messages: [] }) });
+    await third;
+    expect(said).toEqual([]);
+    up = true;
+    await back;
+    await chiefDeliveriesIdle();
+    expect(sent).toEqual(["[telegram from=7 chat=7 msg=41] status please"]);
+  } finally { stop(); if (saved === undefined) delete process.env.TELEGRAM_T3_RETRY_MS; else process.env.TELEGRAM_T3_RETRY_MS = saved; }
+});
+
 const markFixture = () => {
   const reacted: [number, number, string][] = [], said: string[] = [];
   const mark = makeMark({
@@ -4562,4 +4583,47 @@ test("the drain never overlaps itself, and a kick during a pass runs one more pa
   release();
   await drained;
   expect([passes, most, drain.busy()]).toEqual([2, 1, false]);
+});
+
+const specDay = async (rows: [Date, string, string][], at: Date[], group?: number) => {
+  const dir = mk("spec-day-");
+  if (group) writeFileSync(join(dir, "config.json"), JSON.stringify({ vm: { mode: "none" }, telegram: { chats: { "spec-copy": { id: group, state: "out" } } } }));
+  const access = join(dir, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  const saved = process.env.TELEGRAM_ACCESS_PATH, savedConf = process.env.HIMMEL_CONFIG_DIR;
+  process.env.TELEGRAM_ACCESS_PATH = access; process.env.HIMMEL_CONFIG_DIR = dir;
+  try {
+    const r = root();
+    mkdirSync(join(r, "consoles"), { recursive: true });
+    writeFileSync(join(r, "consoles", "spec-day.tsv"), rows.map(([t, title, keys]) => `${Math.floor(t.getTime() / 1000)}\t${title}\t${keys}\n`).join(""));
+    for (const now of at) await sendSpecDay(r, 7, now);
+    return { dm: kgRows(r, "__chat__").map((x) => x.text), group: group ? kgRows(r, `group_${group}`).map((x) => x.text) : [] };
+  } finally {
+    if (saved === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = saved;
+    if (savedConf === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = savedConf;
+  }
+};
+const day = (d: number, h: number) => new Date(2026, 0, d, h, 0, 0);
+
+test("spec day: ten specs signed in a day give one message, once", async () => {
+  const rows = Array.from({ length: 10 }, (_, i): [Date, string, string] => [day(5, 9), `Spec number ${i}`, `K-${i}`]);
+  const { dm } = await specDay(rows, [day(5, 18), day(5, 19), day(6, 19)]);
+  expect(dm).toHaveLength(1);
+  expect(dm[0]).toContain("no action needed (10):");
+  for (let i = 0; i < 10; i++) expect(dm[0]).toContain(`- Spec number ${i} (K-${i})`);
+});
+
+test("spec day: nothing goes before the evening, and a spec signed after it waits for the next one", async () => {
+  const rows: [Date, string, string][] = [[day(5, 9), "Morning", "K-1"], [day(5, 20), "Night", "K-2"]];
+  expect((await specDay(rows, [day(5, 17)])).dm).toEqual([]);
+  const { dm } = await specDay(rows, [day(5, 21), day(6, 18)]);
+  expect(dm).toHaveLength(2);
+  expect(dm[0]).toContain("Morning"); expect(dm[0]).not.toContain("Night");
+  expect(dm[1]).toContain("Night"); expect(dm[1]).not.toContain("Morning");
+});
+
+test("spec day: a spec signed twice is listed once, and the list goes to the spec copy group when set", async () => {
+  const got = await specDay([[day(5, 9), "Same", "K-1"], [day(5, 10), "Same", "K-1"]], [day(5, 18)], -1004005);
+  expect(got.dm).toEqual([]);
+  expect(got.group).toHaveLength(1);
+  expect(got.group[0]).toContain("(1):");
 });

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
-# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
+# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--halt-if-exists <path>] [--halt-if-newer <path>] [--repeat-of <iso-time>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
 # A threadId of this project is read alone, with no `thread list`; else the id or title must match one listed thread of it
 # (after trimming). Sends with `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
 # rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
+# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 9 right before the send the --halt-if-exists path is there, or the --halt-if-newer file changed after this call began (nothing sent); rc 10 --repeat-of, a send begun then, and the thread's messages since cannot be read (nothing sent; when they hold this message it is ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
@@ -73,12 +73,15 @@ warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
 die() { warn "t3-send: $2"; exit "$1"; }
 
 IDEM=""; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
-REFUSE_SETTLED=0
+REFUSE_SETTLED=0; HALT_EXISTS=""; HALT_NEWER=""; REPEAT_OF=""
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
         --refuse-settled) REFUSE_SETTLED=1; shift ;;
+        --halt-if-exists) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-exists needs a path"; HALT_EXISTS="$2"; shift 2 ;;
+        --halt-if-newer) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-newer needs a path"; HALT_NEWER="$2"; shift 2 ;;
+        --repeat-of) case "${2:-}" in ''|*[!0-9TZ:.-]*) die 2 "--repeat-of needs an ISO time" ;; *) REPEAT_OF="$2"; shift 2 ;; esac ;;
         --mcp-fallback) case "${2:-}" in none|unknown) FB_STATE="$2"; shift 2 ;; *) die 2 "--mcp-fallback needs none or unknown" ;; esac ;;
         --caller) [ $# -ge 2 ] || die 2 "--caller needs a value"; FB_CALLER="$2"; shift 2 ;;
         --harness) [ $# -ge 2 ] || die 2 "--harness needs a value"; FB_HARNESS="$2"; shift 2 ;;
@@ -101,6 +104,7 @@ sha256_stdin() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else s
 
 TMP="$(tmpdir)" || die 1 "mktemp failed"
 trap 'rm -rf "$TMP"' EXIT
+: > "$TMP/started" || die 1 "cannot write under $TMP"
 if [ "$MSG" = "-" ]; then cat > "$TMP/msg" || die 2 "cannot read the message"; else cp "$MSG" "$TMP/msg" || die 2 "cannot read the message"; fi
 
 capped() {
@@ -232,6 +236,30 @@ warn_if_retired() {
     esac
 }
 
+holds_message() {
+    local n i=0 text
+    n="$(printf '%s' "$1" | jq -r 'length' 2>/dev/null)" || return 2
+    while [ "$i" -lt "$n" ]; do
+        text="$(printf '%s' "$1" | jq -j --argjson i "$i" '.[$i].text // ""')"
+        [ "$(printf '%s' "$text" | sha256_stdin)" != "$MSGSHA" ] || return 0
+        i=$((i + 1))
+    done
+    return 1
+}
+
+arrived_since_repeat() {
+    local rows
+    [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1 || return 2
+    rows="$(PRE_TS="$REPEAT_OF" user_messages)" || return 2
+    [ -n "$rows" ] || rows="[]"
+    holds_message "$rows"
+}
+
+halted() {
+    if [ -n "$HALT_EXISTS" ] && { [ -e "$HALT_EXISTS" ] || [ -L "$HALT_EXISTS" ]; }; then return 0; fi
+    [ -n "$HALT_NEWER" ] && [ -e "$HALT_NEWER" ] && ! [ "$TMP/started" -nt "$HALT_NEWER" ]
+}
+
 write_state() {
     local rows n i text hit=0 post
     if read_thread && parse_run_only; then post="$RUN"; else post="?"; fi
@@ -288,11 +316,20 @@ locked_send() {
         say "ALREADY_SENT $ID ($TITLE)"
         return 0
     fi
+    if [ -n "$REPEAT_OF" ]; then
+        arrived_since_repeat
+        case $? in
+            0) ledger_row "$PRE_RUN" ""; say "ALREADY_SENT $ID ($TITLE)"; return 0 ;;
+            1) ;;
+            *) die 10 "the thread's messages cannot be read, so this repeat is not sent" ;;
+        esac
+    fi
     if [ "$REFUSE_SETTLED" = 1 ] && [ "$SETTLED" = true ]; then
         die 6 "thread $ID ($TITLE) is settled; nothing sent"
     fi
     [ -z "$FB_STATE" ] || fallback_allowed
     warn_if_retired
+    halted && die 9 "halted; nothing sent"
     capped "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
     rc=$?
     if [ "$rc" -eq 0 ]; then
