@@ -531,14 +531,14 @@ scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/resolve-active-item-report.sh scripts/handover/chief-kit/cr-disposition.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
-scripts/handover/merge-on-green.sh scripts/handover/queue-lock.sh
+scripts/handover/merge-on-green.sh scripts/handover/take-back.sh scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
 scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
 scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/guardrails/phi-list-paths.cjs
-scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
+scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
 scripts/statusline/usage-cache-producer.sh
 scripts/handover/chief-kit/priority.sh scripts/handover/chief-kit/fill_order.py
 scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh
@@ -551,10 +551,10 @@ scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
 scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
-scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
+scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/process-mark.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
 scripts/jira/src/release/admits.ts scripts/jira/src/release/core.ts scripts/jira/src/release/filing-rules.ts scripts/jira/src/release/judge-input.ts scripts/jira/src/release/ledger.ts scripts/jira/src/release/lines.ts scripts/jira/src/release/operator-acts.ts scripts/jira/src/release/operator-work.ts scripts/jira/src/release/pin-seal.ts scripts/jira/src/release/reducer.ts scripts/jira/src/release/types.ts scripts/jira/src/release/version-writes.ts
 scripts/jira/src/commands/admissions-ledger.ts scripts/jira/src/live-test-guard.ts scripts/jira/src/mirror-cursor.ts
-scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
+scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/process-mark.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
 scripts/jira/src/release/spec-sign.js scripts/jira/src/release/admits.js scripts/jira/src/release/core.js scripts/jira/src/release/filing-rules.js scripts/jira/src/release/judge-input.js scripts/jira/src/release/ledger.js scripts/jira/src/release/lines.js scripts/jira/src/release/operator-acts.js scripts/jira/src/release/operator-work.js
 scripts/jira/src/release/pin-seal.js scripts/jira/src/release/reducer.js scripts/jira/src/release/types.js scripts/jira/src/release/version-writes.js scripts/jira/src/commands/admissions-ledger.js scripts/jira/src/live-test-guard.js scripts/jira/src/mirror-cursor.js
 scripts/telegram/triage.ts scripts/telegram/transcribe.ts
@@ -578,14 +578,14 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/handover/resolve-active-item.sh'
     ':(top)scripts/handover/resolve-active-item-report.sh' ':(top)scripts/handover/chief-kit/cr-disposition.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
-    ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/queue-lock.sh'
+    ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/take-back.sh' ':(top)scripts/handover/queue-lock.sh'
     ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
     ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh' ':(top)scripts/setup/dedupe-plugin-installs.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
     ':(top)scripts/hermes/invoke.sh' ':(top)scripts/hermes/egress-gate.sh' ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
     ':(top)scripts/guardrails/egress-matrix-eval.mjs' ':(top)scripts/guardrails/egress-matrix.json' ':(top)scripts/guardrails/phi-list-paths.cjs'
-    ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
+    ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
     ':(top)scripts/handover/chief-kit/priority.sh' ':(top)scripts/handover/chief-kit/fill_order.py'
     ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh' ':(top)scripts/t3/chief-send.sh' ':(top)scripts/t3/t3-send.sh' ':(top)scripts/hooks/t3-maintainer-lib.sh'
@@ -608,7 +608,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'
     ':(top)scripts/jira/src/env-file.ts'
     ':(top)scripts/jira/src/handover-root.ts'
-    ':(top)scripts/jira/src/release/paths.ts'
+    ':(top)scripts/jira/src/release/paths.ts' ':(top)scripts/jira/src/release/process-mark.ts'
     ':(top)scripts/jira/src/release/sign-lint.ts'
     ':(top)scripts/jira/src/release/engine-core.ts'
     ':(top)scripts/jira/src/release/signer.ts'
@@ -619,7 +619,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/jira/src/release/reducer.ts' ':(top)scripts/jira/src/release/types.ts' ':(top)scripts/jira/src/release/version-writes.ts'
     ':(top)scripts/jira/src/commands/admissions-ledger.ts' ':(top)scripts/jira/src/live-test-guard.ts' ':(top)scripts/jira/src/mirror-cursor.ts'
     ':(top)scripts/jira/src/release/pinned.js' ':(top)scripts/jira/src/release/verbatim.js' ':(top)scripts/jira/src/release/fence-ancestry.js'
-    ':(top)scripts/jira/src/env-file.js' ':(top)scripts/jira/src/handover-root.js' ':(top)scripts/jira/src/release/paths.js'
+    ':(top)scripts/jira/src/env-file.js' ':(top)scripts/jira/src/handover-root.js' ':(top)scripts/jira/src/release/paths.js' ':(top)scripts/jira/src/release/process-mark.js'
     ':(top)scripts/jira/src/release/sign-lint.js' ':(top)scripts/jira/src/release/engine-core.js' ':(top)scripts/jira/src/release/signer.js'
     ':(top)scripts/jira/src/release/spec-sign.js' ':(top)scripts/jira/src/release/admits.js' ':(top)scripts/jira/src/release/core.js'
     ':(top)scripts/jira/src/release/filing-rules.js' ':(top)scripts/jira/src/release/judge-input.js' ':(top)scripts/jira/src/release/ledger.js'

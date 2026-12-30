@@ -727,7 +727,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\neffort: high\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
@@ -1623,7 +1623,7 @@ pw_refused "no route number" pw3d "--tests-by-github needs --route-id" GO "$SHA_
 PW_PR="--bind --pr 9845"
 pw_refused "--bind" pw3e "--tests-by-github goes with a judge's own GO only" GO "$SHA_A"
 
-rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/handover/test-arm-resume.sh
+rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/luna/test-pipeline-cadence.sh
 rw_note() { printf 'seen\n'; [ "$#" = 0 ] || printf 'note: suite-skip %s: %s\n' "$@"; }
 rw_ran="ran at $SHA_A on boat, green, log 0123abcd" rw_owed="not run at this version, owed before the merge: a green run at the head"
 rw_note "$rw_hop" "$rw_owed" "$rw_arm" "$rw_ran" > "$evd/rw1.md"
@@ -1656,6 +1656,14 @@ done
 { rw_note "$rw_hop" "$rw_ran" && printf 'suite-skip: %s\n' "$rw_hop"; } > "$evd/rw2.md"
 rw_refused "evidence that carries the header line" "the evidence carries a suite-skip: line" --tests-by-github --suite-skip "$rw_hop"
 rw_refused "evidence that carries the header line, without the options" "the evidence carries a suite-skip: line"
+
+mkdir -p "$root/lane/$scope/verdicts" "$tmp/lane-elsewhere"
+mv "$root/lane/$scope/verdicts" "$tmp/lane-real"
+ln -s "$tmp/lane-elsewhere" "$root/lane/$scope/verdicts"
+rc=0; out=$(wv qlinked GO "$SHA_A" --evidence-file "$evd/rr-own.md" 2>&1) || rc=$?
+check "a linked lane verdict folder refuses a GO for a pull request" "$rc" 7
+contains "...saying why" "$out" "unreadable branch verdicts"
+check "...and writes nothing" "$([ -e "$scope_dir/qlinked" ] && echo written || echo none)" none
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

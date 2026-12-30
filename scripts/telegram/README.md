@@ -63,7 +63,7 @@ head 15, and agent-session refusal 19. Enabling delta grants is an operator
 step after security review; adding the name to the dispatch table does not
 enable it. The launch op always returns 19 with station migration instructions.
 Slash chief requests, staleness refusal, emergency `/lockdown` and its
-station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#slash-chief-requests-and-emergency-lockdown).
+station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#emergency-lockdown).
 
 ### Break-glass ops
 
@@ -393,13 +393,10 @@ that `run.ts` builds from the descriptor at spawn:
   `telegram.bridgeEgress` maps a chat id to the extra hosts its Bash may reach,
   e.g. `{"-100123": ["ha.lan"]}`; unset, no chat gets an extra host.
 - On a granted spawn (the operator's DM, every delivered line the operator's),
-  two commands run outside the sandbox, each with one allow rule and no env
-  prefix: `bash <primary>/scripts/handover/arm-resume.sh …` (DM `/arm`) and
+  one command runs outside the sandbox, with one allow rule and no env prefix:
   `node <primary>/scripts/jira/dist/index.js create …`, the only way the
-  release folder is written. `arm-resume.sh` writes `export
-  HIMMEL_BRIDGE_SESSION=1` into the session it schedules, so the operator fence
-  refuses that session's honest operator verbs. Every other `jira` verb stays
-  sandboxed. `headed-arm-worker.sh` is not excluded.
+  release folder is written. Every other `jira` verb stays sandboxed.
+  `headed-arm-worker.sh` is not excluded.
 
 Every root is realpathed at spawn and a symlinked root refuses the spawn.
 `scripts/telegram/smoke-bridge-sandbox.sh` (billed, `HIMMEL_BILLED_OK=1`) is the
@@ -415,8 +412,7 @@ array of chat ids, or `"*"` for every chat) spawns as it did before the envelope
 - unsandboxed Bash and full network.
 
 It keeps `HIMMEL_BRIDGE_SESSION=1`. The poller adds `HIMMEL_BRIDGE_LEGACY=1` beside the
-marker, so `arm-resume.sh` does not carry the marker into the session the chat
-arms. A marked ancestor without that flag still marks the arm.
+marker.
 
 A session with no stamped chat is never legacy. An absent key leaves every chat in
 the envelope. A malformed key, or a config that does not parse, logs a
@@ -896,8 +892,9 @@ For long notes (>90s of audio), medium on CPU can approach the 120s
 `claude --model <m> …` with an explicit model, it never inherits the
 operator's default model (which may be Fable, whose time-limited quota is
 reserved for interactive work). `TELEGRAM_CLAUDE_MODEL` (poller env)
-overrides the model; blank/unset falls back to the baked-in default
-(`claude-opus-5-6`, a full id so it survives the alias moving). A `model:opus` /
+overrides the model; blank/unset takes the model and effort `scripts/lanes/route.mjs`
+gives for kind `telegram-run` (row O8 of `scripts/lanes/routing-table.json`). With no
+model from either, no session starts and the message is tried again. A `model:opus` /
 `model:sonnet` / `model:haiku` / `model:fable` tag is pinned to the id the `alias` map of
 `scripts/lanes/routing-table.json` names, the same way. Channel-mode (`claude --channels`, operator-launched in a
 terminal) inherits that terminal's model and is intentionally NOT pinned.

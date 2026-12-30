@@ -2125,13 +2125,13 @@ SHEOF
                 holder_cmd=$(tr '\0' ' ' < "/proc/$HOLDER_PID/cmdline" 2>/dev/null || printf '')
                 holder_cwd=$(readlink -f "/proc/$HOLDER_PID/cwd" 2>/dev/null || printf '')
                 case "$holder_cmd" in
-                    *run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
+                    "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
                 esac
                 sleep 0.1
                 tries=$((tries + 1))
             done
             case "$holder_cmd" in
-                *run-shell-tests.sh*) holder_named=1 ;;
+                "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) holder_named=1 ;;
                 *) holder_named=0 ;;
             esac
             if [ "$holder_named" -ne 1 ] || [ "$holder_cwd" != "$(cd "$P_WT" && pwd -P)" ]; then
@@ -2921,10 +2921,11 @@ no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
 go_write_ct() {
-    local ct="$1" root="$2" head
+    local ct="$1" root="$2" head rem=""
     shift 2
+    [ "$ct" = yes ] || rem='Remaining: slice 2\n\n'
     for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY="## Ticket coverage\n- ask: done\n\n${rem}RED then GREEN: the new row failed before the change\n" HANDOVER_DIR="$root" \
         PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
 }
 ct_run() {
@@ -2947,8 +2948,8 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
 go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
 if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 26 "ct-d: a contract=no GO still enforces the Remaining: line" -- --go "$CT_GO"
-assert_audit_has "ct-d: audited as a missing remainder" "REFUSED reason=partial-remainder-missing"
+    ct_run 0 "ct-d: a contract=no GO without a Remaining: line merges with a note" -- --go "$CT_GO"
+assert_err_has "ct-d: the note names the open ticket" "note: ACME-374 stays open"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
     ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \

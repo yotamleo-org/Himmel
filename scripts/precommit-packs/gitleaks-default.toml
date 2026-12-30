@@ -1,0 +1,15 @@
+# himmel adopter pack: default gitleaks config, used ONLY when the repo has
+# neither .gitleaks.toml nor .himmel/gitleaks.toml. Full built-in ruleset plus
+# an ANCHORED allowlist (^...$ on the matched secret): a bare git SHA-1 or
+# sha256 is not flagged, a secret merely containing one still is. Scoped to the
+# generic rule, so a named rule matching an exact 40/64-hex secret still fires.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "git SHA-1 and sha256 digests, exact match only"
+targetRules = ["generic-api-key"]
+regexes = [
+  '''^[0-9a-f]{40}$''',
+  '''^[0-9a-f]{64}$''',
+]

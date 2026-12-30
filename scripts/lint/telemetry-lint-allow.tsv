@@ -36,6 +36,7 @@ gate-edge	scripts/cr/clear-review-marker.sh	. "$GHB_LIB"	scripts/lib/gh-graphql-
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_ah_d/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_fca_lib"	scripts/lib/merge-block-alert.sh	unresolved word
+gate-edge	scripts/cr/clear-review-marker.sh	. "$1/../lib/critics-config.sh"	scripts/lib/critics-config.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$CHECK_CI"	scripts/check-ci.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$LOCK_LIB"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$_anchor/scripts/lint/check-history-comments.sh"	scripts/lint/check-history-comments.sh	unresolved word
@@ -108,6 +109,7 @@ gate-edge	scripts/handover/chief-kit/go.sh	. "$_ah_d/../../cr/anchor-handoff.sh"
 gate-edge	scripts/handover/chief-kit/go.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/go.sh	bash "$0"	scripts/handover/chief-kit/go.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/go.sh	bash "$PRED_CHECK"	scripts/handover/chief-kit/chain-plan-core.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/go.sh	python3 -I "$reader"	scripts/lib/pr_remainder.py	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$GH"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src/index.ts	variable or substitution in command position
@@ -238,6 +240,8 @@ gate-edge	scripts/handover/merge-on-green.sh	bash "$clearer"	scripts/cr/clear-re
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/cr/cr-thread-recorder.sh"	scripts/cr/cr-thread-recorder.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover/chief-kit/worker-jira-status.sh"	scripts/handover/chief-kit/worker-jira-status.sh	unresolved word
+gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover/take-back.sh"	scripts/handover/take-back.sh	unresolved word
+gate-edge	scripts/handover/take-back.sh	"$GH_READ"	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	bash "$script"	scripts/testing/test-unwired-hooks.sh,scripts/observability/test-ledgers-registry.sh,scripts/ci/check-host-file-read-sinks.sh,scripts/ci/check-doc-byte-budgets.sh,scripts/ci/check-claude-md-budget.sh,scripts/lint/shell-lint.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node "$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node scripts/jira/dist/index.js	scripts/jira/src/index.ts	missing or untracked target
@@ -551,3 +555,5 @@ gate-edge	scripts/lib/go-step-record.sh	node "$cli"	-	unresolved word, runs the 
 gate-edge	scripts/handover/chief-kit/cr-disposition.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$CRD_T"}	-	variable or substitution in command position
 gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤for (const row of findingRows) {␤  const effective = effectiveFinding(r ... sha256:22fa96d8753b1e69	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh"	scripts/handover/chief-kit/cr-disposition.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$REPO_ROOT/scripts/lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced from the computed repository root
+gate-edge	scripts/vm/lib/vm-clone.sh	. "$(dirname "${BASH_SOURCE[0]}")/../../lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced beside this library

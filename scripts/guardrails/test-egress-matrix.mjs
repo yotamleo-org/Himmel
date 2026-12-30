@@ -696,8 +696,24 @@ const mcpReadProviders = ["openai-chatgpt", "xai-grokbot"];
 const mcpReadCorpora = ["luna-clippings", "luna-personal", "himmel-code", "operator-repos", "jira-mirror", "roadmap-plan", "skill-index"];
 for (const p of mcpReadProviders) assert(providers.includes(p), `provider ${p} must be declared`);
 assert(purposes.includes("luna-mcp-read"), "purpose luna-mcp-read must be declared");
-assert(!purposes.includes("luna-mcp-write"), "purpose luna-mcp-write must not be declared yet");
-assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name luna-mcp-write yet");
+assert(purposes.includes("luna-mcp-write"), "purpose luna-mcp-write must be declared");
+const mcpWriteCorpora = ["luna-clippings", "luna-personal"];
+const isMcpWrite = (c, p, u) => mcpWriteCorpora.includes(c) && p === "xai-grokbot" && u === "luna-mcp-write";
+{
+  const writeRules = m.rules.filter(r => r.purpose === "luna-mcp-write");
+  assert(writeRules.length === 2, `exactly 2 rules may name luna-mcp-write, got ${writeRules.length}`);
+  for (const c of mcpWriteCorpora) {
+    const { effective, rule } = evaluate(c, "xai-grokbot", "luna-mcp-write");
+    assert(effective === "allow" && rule && rule.verdict === "allow+log" && rule.corpus === c && rule.provider === "xai-grokbot" &&
+      rule.purpose === "luna-mcp-write" && rule.hard === undefined && typeof rule.why === "string" && rule.why.length > 0,
+      `${c} x xai-grokbot x luna-mcp-write must be allow+log via its OWN non-hard row, got ${effective}`);
+  }
+  for (const c of corpora) {
+    for (const p of ["openai-chatgpt", "xai-grokbot"].filter(x => !isMcpWrite(c, x, "luna-mcp-write"))) {
+      assert(evaluate(c, p, "luna-mcp-write").effective === "deny", `${c} x ${p} x luna-mcp-write must deny`);
+    }
+  }
+}
 {
   const readRules = m.rules.filter(r => r.purpose === "luna-mcp-read");
   assert(readRules.length === 16, `exactly 16 rules may name luna-mcp-read, got ${readRules.length}`);
@@ -713,9 +729,9 @@ assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name lun
       assert(typeof rule?.why === "string" && rule.why.length > 0, `${c} x ${p} x luna-mcp-read row must carry a why`);
     }
     for (const c of mcpReadCorpora) {
-      for (const u of purposes.filter(x => x !== "luna-mcp-read").concat(["luna-mcp-write"])) {
+      for (const u of purposes.filter(x => x !== "luna-mcp-read" && !isMcpWrite(c, p, x))) {
         const { effective, rule } = evaluate(c, p, u);
-        assert(effective === "deny", `${c} x ${p} x ${u} must deny (luna-mcp-read is the only open purpose), got ${effective}`);
+        assert(effective === "deny", `${c} x ${p} x ${u} must deny (luna-mcp-read is the only open purpose outside the two write rows), got ${effective}`);
         if (c === "himmel-code")
           assert(rule && rule.verdict === "deny" && rule.corpus === "himmel-code" && rule.provider === p && rule.purpose === "*",
             `himmel-code x ${p} x ${u} must deny via the EXPLICIT himmel-code x ${p} x * deny row, not the himmel-code wildcard allow, got ${rule ? `${rule.corpus} x ${rule.provider} x ${rule.purpose} = ${rule.verdict}` : "default"}`);

@@ -30,8 +30,8 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
-certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+tests, has it read and judged, passes the check before the
+upload (`pr-check-prepublish.sh check`; no push or PR without it), then
 pushes and opens the PR. It reports to the chief at each milestone: live, a
 question, ready, blocked, wrapped. When the chief gives it a GO it merges and
 ends. The merge closes the ticket only when the PR's completion contract is yes
@@ -58,9 +58,8 @@ waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
 checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
-check and `go.sh` reads no hold, so before signing with `go.sh` the chief checks
-the holds itself (a held or operator label, a `merge-hold:` line) and holds the
-PR while one stands. A brief that keeps the merge for the chief is no hold: the
+check, and `go.sh` reads the holds again itself (a held or operator label, a
+`merge-hold:` line) and refuses the GO while one stands (not for a `--fix-main-red`, `--take-back` or `--repo` GO, where the chief checks them itself). A brief that keeps the merge for the chief is no hold: the
 chief signs and merges that PR itself.
 A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
@@ -212,13 +211,6 @@ newer: a scheduled launch on an older CLI refuses and names `claude update`
 A chief wants a real TTY. A session launched without one exits at the first
 idle cross-session message.
 
-<!-- mem:8d69de351916 -->
-A chief scheduled with `arm-resume.sh` to survive a reboot is itself launched by
-`at`: its stdin is the deleted at spool file (`ls -l /proc/<pid>/fd/0` shows
-it). Its first job is to hand off to a headed chief via
-`scripts/handover/headed-arm.sh`, before it launches any worker; otherwise the
-first worker `LIVE` or `READY` message is the idle message that ends it.
-
 ## ACTION ZERO
 
 The template's first section. The chief runs it before anything else and
@@ -293,6 +285,7 @@ The chief's own helper subagents (`Agent` dispatches inside the chief session)
 follow the same policy: raise *effort* before tier, and name the model per
 helper kind.
 
+<!-- helper-table:start -->
 | Helper kind | Agent | Model | Effort |
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
@@ -306,6 +299,10 @@ helper kind.
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
 | The one hard call | `general-purpose` | `fable` | `high` |
+<!-- helper-table:end -->
+
+The table is the output of `node scripts/lanes/route.mjs table --helper-doc`: write it again when an agent file or a
+router row changes.
 
 ## See also
 

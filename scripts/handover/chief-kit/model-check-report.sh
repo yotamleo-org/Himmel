@@ -59,7 +59,7 @@ touches_source() {
     grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
-    open_way='the suites of the change run with pr-check-prepublish.sh check --tests github'
+    open_way='GitHub runs the suites of the change on its pull request'
     here="$(bash "$HERE/../../cr/pr-check-offbox.sh" tests-here)" || error "not run; cannot tell whether a test may start on this computer: repair the settings named above, or $open_way"
     [ -z "$here" ] || { echo "model-check-report: not run; a model id runs the suites of the change, and no test may start on this computer (PREPUBLISH_TESTS_HERE is $here): $open_way" >&2; exit 3; }
     place="$(bash "$HERE/../../cr/pr-check-offbox.sh" place)" || error 'cannot read where the tests of this computer run'
@@ -98,7 +98,7 @@ runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinn
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383 ;;
+        approved_tree=aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'

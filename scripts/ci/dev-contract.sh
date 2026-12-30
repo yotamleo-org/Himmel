@@ -141,11 +141,11 @@ def snapshot():
                 if decisions[key]['decision'] != 'required':
                     raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
     required = [metadata, remainder, *ranges, *slow]
-    tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
+    tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py', 'lib/release_note.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',
                         'lib/review-default-base.sh', 'lib/attest-trailers.sh', 'lib/load-dotenv.sh',
                         'lib/project-mode.sh']
-    policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh']
+    policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh', 'release/audience.json']
     policy.append('evidence/required.sh')
     if evidence in slow:
         tools.extend(['evidence/record.sh', 'evidence/verify.py', 'verify/paths.tsv', 'lib/go-gate.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
@@ -233,8 +233,6 @@ def checks(inputs, content, tmp, storage):
         slow = name in inputs['triggers']
         if name == metadata:
             cmd += [tmp / 'title', tmp / 'body']
-            if 'ticket' in content:
-                cmd += ['--ticket-file', tmp / 'ticket']
         elif name == remainder:
             cmd = ['python3', '-I', anchor / name, '--full-units', ','.join(inputs['keys'])]
             stdin = content['body']

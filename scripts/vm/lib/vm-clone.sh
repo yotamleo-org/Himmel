@@ -4,6 +4,8 @@
 # A clone slot is held on fd 201 (state folder) and fd 202 (old place, vm_ar_old_lock_file); llm-slim-vm.sh closes both for its child.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+# shellcheck source=scripts/lib/vm-mode.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/vm-mode.sh"
 
 _vm_fail() {
     if declare -F fail >/dev/null 2>&1; then
@@ -86,7 +88,10 @@ vm_ar_old_lock_file() {
 }
 
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" slot_wait deadline i lockfile old
+    local max="" slot_wait deadline i lockfile old rc held
+    vm_pool_load
+    [ -z "$VM_POOL_ERROR" ] || _vm_fail "vm.pool config error: $VM_POOL_NOTE (fix ~/.himmel/config.json, docs/setup/vms.md)"
+    max="$VM_POOL_MAX"
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
@@ -103,13 +108,17 @@ vm_slot_acquire() {
             old=$(vm_ar_old_lock_file "himmel-vm-ar-$i.lock") || _vm_fail "cannot use the old lock file of clone slot $i"
             { exec 201>"$lockfile"; } 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
             [ -z "$old" ] || { exec 202>"$old"; } 2>/dev/null || _vm_fail "cannot open lock file $old"
+            held="$lockfile"
             # prim-ok: nonblocking multi-slot probe retains the winning fds in the caller; with_lock blocks inside a subshell.
-            if flock -n 201 && { [ -z "$old" ] || flock -n 202; }; then
+            if flock -n 201 && { [ -z "$old" ] || { held="$old"; flock -n 202; }; }; then
                 CLONE_IDX=$i
                 CLONE_FD=201
                 [ -z "$old" ] || CLONE_OLD_FD=202
                 break
+            else
+                rc=$?
             fi
+            [ "$rc" -eq 1 ] || _vm_fail "cannot lock $held (lock call exit $rc)"
             [ -z "$old" ] || exec 202>&-
             exec 201>&-
             i=$((i + 1))
@@ -120,7 +129,7 @@ vm_slot_acquire() {
         [ "$(date +%s)" -lt "$deadline" ] || _vm_fail "all $max clone slot(s) busy after ${slot_wait}s (HIMMEL_VM_AR_MAX=$max)"
         sleep 5
     done
-    CLONE_NAME="himmel-ar-$CLONE_IDX"
+    CLONE_NAME="$VM_POOL_PREFIX$CLONE_IDX"
 }
 
 vm_slot_release() {
@@ -251,7 +260,7 @@ print(vbox.wait_for_ssh("127.0.0.1", int(sys.argv[2]), timeout=int(sys.argv[3]))
 ' "$CLONE_NAME" "$PORT" "$ssh_wait" >/dev/null || _vm_fail "$CLONE_NAME did not answer ssh on 127.0.0.1:$PORT after boot (waited ${ssh_wait}s)"
 }
 
-# shellcheck disable=SC2029 # deliberate: the remote command string is built
+# shellcheck disable=SC2029,SC2153 # deliberate: the remote command string is built
 vm_ssh() {
     ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$PORT" \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \

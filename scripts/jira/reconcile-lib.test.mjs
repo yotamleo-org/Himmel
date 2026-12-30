@@ -124,6 +124,10 @@ describe('hasOutcomeAcceptance — a commit proves worker scope, not ticket acce
     expect(hasOutcomeAcceptance(HIMMEL_2875_DESCRIPTION)).toBe(true);
   });
 
+  it.each(['Done when the live URL shows the new page.', 'Acceptance: the package is published on npm.'])('is true for an outcome outside the repo: %s', (d) => {
+    expect(hasOutcomeAcceptance(d)).toBe(true);
+  });
+
   it('is false for a description that only mentions a URL in passing (known-negative)', () => {
     const description = `See https://github.io/example for background on the format we're adopting.
 This ticket is just about renaming the internal config field to match it.`;

@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
-import { BREAK, needRows, orderRows } from '../import-work.mjs';
+import { apply, BREAK, needRows, orderRows } from '../import-work.mjs';
+import { exportLine } from '../ledger.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
@@ -54,7 +56,8 @@ function sandbox(files) {
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists, home, node };
+  const order = (...args) => node('lines.mjs', ...args);
+  return { put, run, cli, rows, events, lists, home, order, env, node, dbDir };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
 
@@ -205,6 +208,421 @@ test('a wake that is not a text is unknown for its row and the report goes on', 
   assert.match(r.stdout, /^ALL L2 /m);
 });
 
+test('the work scan sees the exact export before any work is written', () => {
+  const s = sandbox({});
+  s.cli('enable');
+  const db = D.openWriter(path.join(s.dbDir, 'himmel-state.db'));
+  try {
+    const list = ['running', 'open'].map((state) => ({ type: 'work', state, data: { src: state, text: state } }));
+    const count = () => db.prepare("SELECT count(*) n FROM rows WHERE type='work'").get().n;
+    const refused = apply({}, db, list, () => {
+      assert.equal(count(), 0);
+      throw new D.StateDbError('secret-found');
+    });
+    assert.deepEqual(refused, ['running', 'open']);
+    let scanned;
+    apply({}, db, list, (_, text) => { assert.equal(count(), 0); scanned = text; });
+    assert.equal(count(), 2);
+    const events = db.prepare("SELECT * FROM events WHERE actor='import-work' ORDER BY id").all();
+    assert.equal(events.length, 3);
+    assert.equal(scanned, events.map((e) => exportLine(e, D.SCHEMA_MAX)).join(''));
+  } finally { db.close(); }
+});
+
+
+const TABLES = `# Keep this introduction
+### In front
+| # | What | Tickets | State, 02:59 | Owner | In front since |
+|---|---|---|---|---|---|
+| 1 | Same | PROJ-1 | first | team | Monday |
+
+### Behind, in this order
+| What | Tickets | State | Runs or waits |
+|---|---|---|---|
+| Same | PROJ-2 | second | waits for review |
+| Read \\| write | | third | beside |
+
+### Parked (old notes)
+- Keep this sentence.
+`;
+function pilot(text = TABLES) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md', needs: 'needs.md' }), 'order.md': text, 'needs.md': NEEDS });
+  s.cli('enable');
+  const file = path.join(s.lists, 'order.md');
+  const change = (verb) => s.order(verb, s.lists, '--by', 'first', '--owner', 'desk');
+  return { ...s, file, change };
+}
+
+test('two front tables and a continuously numbered backlog survive a move and export', () => {
+  const block = (start, count) => [
+    '| # | What | Tickets | Jira, 27.12. | On main | State: next step | Runs / waits for | Owner |',
+    '|---|---|---|---|---|---|---|---|',
+    ...Array.from({ length: count }, (_, i) => {
+      const n = start + i;
+      return `| ${n} | Card ${n} | PROJ-${n} | Open | No | Print ${n} | waits for paper | team ${n} |`;
+    }),
+  ].join('\n');
+  const text = `## In front: morning
+
+Print these cards first.
+
+${block(1, 19)}
+
+## In front: afternoon
+
+${block(20, 12)}
+
+## Behind: tomorrow
+
+${block(32, 21)}
+
+### Parked (old notes)
+Keep this sentence.
+`;
+  const s = pilot(text);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  const rows = JSON.parse(take.stdout);
+  assert.equal(rows.length, 52);
+  assert.equal(rows[30].rank, 31);
+  assert.equal(rows[31].rank, 1);
+  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready', '--runs', 'word:ink');
+  assert.equal(move.status, 0, move.stderr);
+  const update = s.order('state', rows[0].id, 'Print it', '--by', 'second', '--owner', 'mcp:printer', '--runs', 'now');
+  assert.equal(update.status, 0, update.stderr);
+  const moved = JSON.parse(s.order('show').stdout);
+  assert.equal(moved[31].rank, 32);
+  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready', runs: 'word:ink' });
+  assert.deepEqual([moved[1].id, moved[1].rank, moved[1].owner, moved[1].runs], [rows[0].id, 2, 'mcp:printer', 'now']);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), text);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), moved);
+  const out = fs.readFileSync(s.file, 'utf8');
+  assert.ok(out.includes('Print these cards first.') && out.includes('Keep this sentence.'));
+  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 | team 32 | word:ink |'));
+  assert.ok(out.includes('| 2 | Card 1 | PROJ-1 | Open | No | Print it | mcp:printer | now |'));
+  assert.match(out, /## In front: afternoon\n\n[^#]*#.*\n.*\n\| 20 \| Card 19 /);
+  assert.ok(out.includes('| 33 | Card 33 |'));
+  fs.writeFileSync(s.file, out.replace('| 33 | Card 33 |', '| 34 | Card 33 |'));
+  assert.match(s.order('show').stderr, /rank differs/);
+});
+
+const WRITTEN = `## In front since Monday
+
+- Drain first.
+
+## In front: cards
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 1 | One | PROJ-1 | team |
+| 4 | Four | PROJ-4 | team |
+
+**Done since Monday**
+- 2. Two.
+
+## Behind: the rest
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 32 | Later | PROJ-32 | team |
+| 36 | Last | PROJ-36 | team |
+`;
+
+test('an order with skipped numbers, a note under a table and a heading without one survives the switch and back', () => {
+  const text = WRITTEN;
+  const s = pilot(text);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  assert.deepEqual(JSON.parse(take.stdout).map((l) => [l.place, l.rank]), [['front', 1], ['front', 2], ['behind', 1], ['behind', 2]]);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  const out = fs.readFileSync(s.file, 'utf8');
+  assert.ok(out.includes('- Drain first.') && out.includes('**Done since Monday**\n- 2. Two.'));
+  assert.ok(out.includes('| 2 | Four |') && out.includes('| 4 | Last |'));
+
+  const split = pilot(text.replace('| 4 | Four', '\n| 4 | Four')).change('cutover');
+  assert.match(split.stderr, /row out of reach/);
+
+  const more = text.replace('## Behind', `## In front: more
+
+#merged: the older rows.
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 9 | More | PROJ-9 | team |
+
+## Behind`);
+  const noted = pilot(more).change('cutover');
+  assert.equal(noted.status, 0, noted.stderr);
+  assert.equal(JSON.parse(noted.stdout).filter((l) => l.place === 'front').length, 3);
+
+  const under = pilot(more.replace('## In front: more\n', '## In front: more\n\n### today\n')).change('cutover');
+  assert.match(under.stderr, /out of reach/);
+});
+
+test('a typed wait written back into the order is fed as waiting', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md' }),
+    'order.md': '## In front\n\n| What | Runs / waits for |\n|---|---|\n| One | word:ink |\n| Two | merged:PROJ-1 |\n\n## Behind\n\n| What | Runs / waits for |\n|---|---|\n| Three | now |\n' });
+  s.cli('enable');
+  const fed = s.run();
+  assert.equal(fed.status, 0, fed.stderr);
+  assert.deepEqual(s.rows('work').map((r) => [r.state, r.body.waits]), [['waiting', 'word:ink'], ['waiting', 'merged:PROJ-1'], ['running', '']]);
+});
+
+test('a numbered point without a row is refused by its line', () => {
+  const point = pilot(WRITTEN.replace('- Drain first.', '1. Drain first.')).change('cutover');
+  assert.match(point.stderr, /numbered point without a row at line 3/);
+});
+
+test('a last row without its leading pipe is refused', () => {
+  const bare = pilot(WRITTEN.replace('| 4 | Four | PROJ-4 | team |', '4 | Four | PROJ-4 | team')).change('cutover');
+  assert.match(bare.stderr, /row out of reach/);
+});
+
+test('a second table under a smaller heading below a table is refused', () => {
+  const added = pilot(WRITTEN.replace('**Done since Monday**\n- 2. Two.', `A note.
+
+### Added today
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 9 | Nine | PROJ-9 | team |`)).change('cutover');
+  assert.match(added.stderr, /row out of reach/);
+});
+
+test('a table behind a smaller order heading is not left out', () => {
+  const later = pilot(`${WRITTEN}
+### Parked lines
+
+| What | Owner |
+|---|---|
+| Kept | team |
+
+### Added today
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 40 | Lost | PROJ-40 | team |
+`).change('cutover');
+  assert.match(later.stderr, /row out of reach/);
+});
+
+test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  assert.match(merged(s).stdout, /1 row of the order list waits/);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(merged(s).stdout, 'waits: none\n');
+});
+
+test('only the ranked order changes hands and the second chief gets every line back in the file', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  const before = fs.statSync(s.file);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  assert.deepEqual(JSON.parse(take.stdout).map((l) => [l.rank, l.why]), [1, 1, 2].map((rank) => [rank, 'imported from the chief order']));
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+  const [, second] = s.rows('line');
+  assert.equal(second.body.tickets, 'PROJ-2');
+  const shift = (role) => s.order('shift', '--front', second.id, '--owner', 'mcp:new-desk', '--by', 'first', '--why', 'unblock release', '--role', role);
+  assert.notEqual(shift('worker').status, 0);
+  assert.equal(shift('chief').status, 0);
+  s.put('needs.md', NEEDS.replace('Swap the account', 'Try again'));
+  assert.equal(s.run().status, 0);
+  assert.match(s.run().stdout, /0 written/);
+  assert.ok(s.rows('need').some((r) => r.body.text === 'Try again'));
+  assert.equal(fs.statSync(s.file).mtimeMs, before.mtimeMs);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  const read = () => JSON.parse(s.order('show').stdout);
+  const moved = read();
+  assert.deepEqual(moved.map((l) => [l.what, l.place, l.rank, l.owner, l.why]), [
+    ['Same', 'front', 1, 'mcp:new-desk', 'unblock release'], ['Same', 'front', 2, 'team', 'unblock release'],
+    ['Read | write', 'behind', 1, 'desk', 'unblock release'],
+  ]);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(read(), moved);
+  assert.equal(fs.statSync(s.file).mode, before.mode);
+  assert.notEqual(shift('chief').status, 0);
+  const exported = fs.readFileSync(s.file, 'utf8');
+  for (const word of ['Keep this introduction', 'Keep this sentence', 'waits for review', 'Monday']) assert.ok(exported.includes(word));
+  s.put('order.md', exported.replace('second', 'changed by hand'));
+  assert.equal(read()[0].sentence, 'changed by hand');
+  assert.equal(s.run().status, 0);
+  assert.ok(s.rows('work').some((r) => r.body.next === 'changed by hand'));
+  assert.match(s.cli('verify'), /chain ok/);
+});
+
+test('two competing chiefs import the order only once, including equal titles', async () => {
+  const s = pilot();
+  const take = (by) => once(spawn(process.execPath, [path.join(STATE, 'lines.mjs'), 'cutover', s.lists, '--by', by, '--owner', 'desk'],
+    { env: s.env, stdio: 'ignore' }), 'exit').then(([code]) => code);
+  assert.deepEqual((await Promise.all([take('a'), take('b')])).sort(), [0, 4]);
+  assert.deepEqual(s.rows('line').map((r) => r.body.tickets), ['PROJ-1', 'PROJ-2', undefined]);
+});
+
+test('a new dropped table follows existing parked lines on rollback', () => {
+  const s = pilot(TABLES + '\n### Parked lines\n| What | Owner |\n|---|---|\n| Later | team |\n');
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(s.order('shift', '--drop', s.rows('line')[0].id, '--by', 'chief', '--why', 'done').status, 0);
+  const result = s.change('rollback');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).map(l => l.place), ['behind', 'behind', 'parked', 'dropped']);
+});
+
+test('a writable original refuses rollback without freezing the database', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.chmodSync(s.file, 0o600);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+});
+
+test('a replaced read-only original refuses rollback and still permits moves', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(s.file + '.save', TABLES + '\n', { mode: 0o400 });
+  fs.renameSync(s.file + '.save', s.file);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+  assert.equal(s.order('shift', '--front', 'New', '--owner', 'mcp:desk', '--why', 'ready', '--by', 'next').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES + '\n');
+});
+
+test('a save at the export rename survives and keeps the writer fenced', () => {
+  const s = pilot(), inject = path.join(s.lists, 'save.cjs');
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      if (from === file || to === file) {
+        fs.writeFileSync(file + '.save', 'editor save');
+        rename(file + '.save', file);
+      }
+      rename(from, to);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('rollback').status, 0);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'editor save');
+  assert.equal(s.rows('chieforder')[0].state, 'exporting');
+});
+
+test('a failed pointer write leaves cutover retryable', () => {
+  const s = pilot(), inject = path.join(s.lists, 'short.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), write = fs.writeFileSync;
+    fs.writeFileSync = (p, data, opts) => {
+      if (String(p).includes('chief-order.json')) { write(p, '{', opts); throw Error('short write'); }
+      write(p, data, opts);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.match(s.change('cutover').stderr, /short write/);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(s.change('cutover').status, 0);
+});
+
+test('a private replacement at cutover keeps its contents and permissions', () => {
+  const s = pilot(), inject = path.join(s.lists, 'replace.cjs');
+  fs.chmodSync(s.file, 0o644);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (String(to).endsWith('chief-order.json')) {
+        fs.writeFileSync(file + '.save', 'private edit', { mode: 0o600 });
+        rename(file + '.save', file);
+      }
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'private edit');
+  assert.equal(fs.statSync(s.file).mode & 0o777, 0o600);
+  assert.deepEqual(s.rows('line'), []);
+});
+
+test('a pending pointer fences a feed that already read the old order', () => {
+  const s = pilot(), root = s.env.HIMMEL_STATE_DB_DIR;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  const db = D.openWriter(path.join(root, 'himmel-state.db'));
+  try {
+    apply({ root }, db, [{ type: 'work', state: 'open', data: { src: 'order:old', text: 'old' } }], () => {});
+  } finally { db.close(); }
+  assert.deepEqual(s.rows('work'), []);
+});
+
+test('the export keeps parked lines, dropped lines, state changes and branch names', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  const [a, b, c] = s.rows('line');
+  assert.equal(s.order('state', b.id, 'Talk | later', '--by', 'chief', '--branch', 'feat/talk').status, 0);
+  assert.equal(s.order('shift', '--park', b.id, '--by', 'chief', '--why', 'wait', '--runs', 'word:ink').status, 0);
+  assert.equal(s.order('shift', '--drop', a.id, '--by', 'chief', '--why', 'done').status, 0);
+  assert.equal(s.order('shift', '--park', c.id, '--by', 'chief', '--why', 'later', '--runs', 'word:ink').status, 0);
+  const lines = JSON.parse(s.order('show').stdout);
+  assert.deepEqual(lines.map((l) => l.place), ['parked', 'parked', 'dropped']);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), lines);
+  assert.equal(s.run().status, 0);
+});
+
+test('a crash at either boundary leaves moves fenced until the retry', () => {
+  const s = pilot();
+  const shift = () => s.order('shift', '--front', 'New', '--owner', 'mcp:desk', '--why', 'ready', '--by', 'next');
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.deepEqual(s.rows('line'), []);
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(shift().status, 0);
+  const moved = s.order('show').stdout;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'after-commit';
+  assert.equal(s.change('rollback').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('rollback').status, 0);
+  assert.deepEqual(JSON.parse(s.order('show').stdout), JSON.parse(moved));
+});
+
+test('the frozen file is never read by the feed and never used as outage recovery', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.renameSync(s.file, s.file + '.away');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('work').length, 0);
+  assert.ok(s.rows('need').length > 0);
+  fs.renameSync(s.file + '.away', s.file);
+  s.cli('disable');
+  assert.notEqual(s.order('show').status, 0);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+});
+
+test('the switch refuses a partial table, a changed projection or an existing line', () => {
+  for (const text of [TABLES.replace('| Same | PROJ-2', '| Same'), TABLES.replace('third', 'x'.repeat(1025)),
+    TABLES + '\n## In front now\n| What |\n|---|\n| Keep me |\n']) {
+    const s = pilot(text);
+    assert.notEqual(s.change('cutover').status, 0);
+    assert.deepEqual(s.rows('line'), []);
+    assert.ok(fs.statSync(s.file).mode & 0o200);
+  }
+  const s = pilot();
+  assert.equal(s.order('shift', '--front', 'Same', '--owner', 'mcp:lead', '--by', 'chief', '--why', 'manual').status, 0);
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(s.rows('line').length, 1);
+});
+
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
   const s = sandbox({});
   assert.deepEqual([s.run().status, s.run().stdout], [0, '']);
@@ -259,6 +677,49 @@ test('a list that cannot be read keeps its rows and fails the run', () => {
   }
 });
 
+test('a list that could not be read says since when, until it is read again', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const ledger = () => s.rows('list').find((r) => r.body.text === 'ledger').body;
+  const written = ledger().written;
+  s.put('ledger.jsonl', '{"id":');
+  s.run();
+  const since = ledger().failed, events = s.events();
+  assert.ok(Date.parse(since) > 0);
+  assert.equal(ledger().written, written);
+  s.run();
+  assert.equal(s.events(), events);
+  s.put('ledger.jsonl', [piece('L1')]);
+  s.run();
+  assert.equal(ledger().failed, '');
+});
+
+test('a damaged file that names the lists marks every list it had read, and a good one clears the marks', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const marks = () => s.rows('list').map((r) => [r.body.text, Date.parse(r.body.failed) > 0]).sort();
+  for (const damaged of ['{"ledger":', 'null']) {
+    s.put('work-import.json', damaged);
+    assert.equal(s.run().status, 1);
+    assert.deepEqual(marks(), [['ledger', true], ['needs', true]]);
+    s.put('work-import.json', CONF);
+    assert.equal(s.run().status, 0);
+    assert.deepEqual(marks(), [['ledger', false], ['needs', false]]);
+  }
+});
+
+test('an empty list for you whose import then fails is marked', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': '# List\n\n## Done\n- the first step\n' });
+  s.cli('enable');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('need').length, 0);
+  s.put('needs.md', '# List\n\n## Now\nSwap the account\n\n## Done\n- the first step\n');
+  assert.equal(s.run().status, 1);
+  assert.ok(Date.parse(s.rows('list')[0].body.failed) > 0);
+});
+
 test('a list of needs with everything done closes its rows, one that lost its shape keeps them', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;
@@ -277,7 +738,7 @@ test('a list of needs that lost its shape above Done keeps its rows, Windows lin
   s.run();
   s.put('needs.md', NEEDS.replaceAll('\n', '\r\n'));
   assert.deepEqual([s.run().status, open()], [0, 4]);
-  const events = s.events();
+  const events = s.events() + 1;
   for (const point of ['1) **Swap the account**', '- **Swap the account**', ' 1. **Swap the account**', 'Swap the account']) {
     s.put('needs.md', `# List\n\nWritten today.\n\n## Now\n${point}\n\n## Done\n- the first step\n`);
     const r = s.run();
@@ -337,6 +798,19 @@ test('the order of work gives its two tables, first things first', () => {
   const rows = orderRows('### In front\n| # | What | Tickets | State, 02:59 | Owner | Since |\n|---|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | lead | 1 Jan |\n\n### Behind, in this order\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| Fewer messages | 14 | signed | beside |\n| One \\| approval | 15 | ready | waits for line 1 |\n\n### Parked\n| What |\n|---|\n| Nothing |\n');
   assert.deepEqual(rows.map((r) => [r.data.text, r.state, r.data.who, r.data.waits, r.data.next, r.data.place]), [
     ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One | approval', 'waiting', '', 'line 1', 'ready', '3']]);
+});
+
+test("the word in front of a line's state sentence is its state, and nobody means no owner", () => {
+  const lines = ['MERGING: up', 'BEING BUILT: red', 'WAITING: held', 'NOBODY: unsent', 'plain'].map((said, i) => `| Line ${i} | ${said} | ${i === 2 ? 'waits for a paper' : 'now'} | lead |`);
+  const rows = orderRows(`### In front\n| What | State: next step | Runs or waits | Owner |\n|---|---|---|---|\n${lines.join('\n')}\n`);
+  assert.deepEqual(rows.map((r) => [r.data.stage, r.state, r.data.who, r.data.waits, r.data.next]), [
+    ['merging', 'running', 'lead', '', 'up'], ['being built', 'running', 'lead', '', 'red'], ['waiting', 'waiting', 'lead', 'a paper', 'held'],
+    ['nobody', 'open', '', '', 'unsent'], [undefined, 'running', 'lead', '', 'plain']]);
+});
+
+test('a bare word needs no colon, and a line keeps what it waits for whatever its word', () => {
+  const rows = orderRows('### In front\n| What | State | Runs or waits | Owner |\n|---|---|---|---|\n| A | NOBODY | now | lead |\n| B | MERGING: queued | waits for a paper | lead |\n');
+  assert.deepEqual(rows.map((r) => [r.data.stage, r.state, r.data.who, r.data.waits, r.data.next]), [['nobody', 'open', '', '', ''], ['merging', 'running', 'lead', 'a paper', 'queued']]);
 });
 
 test('a line that cannot be read or has an unknown state is counted, and the rest is taken in', () => {
@@ -421,6 +895,20 @@ test('a version column assigns a piece, and a piece without one carries none', (
   s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], ''], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
   assert.equal(s.run().status, 0);
   assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', ''], ['made-up branch', undefined]]);
+});
+
+test('an audit that cannot be read is marked until it is read again, also when the file that names the lists is damaged', () => {
+  const s = audited([piece('L1')], ...LINES);
+  const mark = () => Date.parse(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.failed) > 0;
+  const conf = fs.readFileSync(path.join(s.lists, 'work-import.json'), 'utf8');
+  for (const [name, bad, good] of [[`${AUDIT}/all.tsv`, '', tsv(...LINES)], ['work-import.json', 'null', conf]]) {
+    s.put(name, bad);
+    assert.equal(s.run().status, 1);
+    assert.ok(mark(), name);
+    s.put(name, good);
+    assert.equal(s.run().status, 0);
+    assert.ok(!mark(), name);
+  }
 });
 
 test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {

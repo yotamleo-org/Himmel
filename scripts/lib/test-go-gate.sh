@@ -647,7 +647,7 @@ cp "$HERE/../ci/ci-trust-paths.txt" "$TL/scripts/ci/ci-trust-paths.txt"
 lg -C "$TL" add -A && lg -C "$TL" commit -q -m list
 TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
-for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh \
+for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh scripts/hooks/t3-maintainer-lib.sh \
     scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
     .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
     marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js; do
@@ -665,7 +665,8 @@ lg -C "$TL" add -A && lg -C "$TL" commit -q -m miss
 got=$(tpc "$TLID" br-feat-tpmiss "$(lg -C "$TL" rev-parse HEAD)" "$TL")
 [ "$got" = "0:none" ] || fail "11: unlisted files are not none: $got"
 m=0
-for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketplace/plugins/himmel-ops/hooks/hook-integrity.js.bak; do
+for mp in marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh marketplace/plugins/himmel-ops/hooks/hook-integrity.js.bak \
+    scripts/hooks/t3-maintainer-lib.sh.bak; do
     m=$((m + 1))
     lg -C "$TL" checkout -q -b "feat/tpmiss-$m" main
     mkdir -p "$TL/$(dirname "$mp")"; printf 'x\n' > "$TL/$mp"
@@ -990,7 +991,7 @@ carry12() {
     local v="$1/$SC12/verdicts" ks
     rec12h "$v" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$v" K judge "$SC12"
     ks=$(sha12 "$v/K/judge.md")
-    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-5"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
+    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-5"$'\n'"effort: high"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
     rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'"delta-class: none"$'\n'"delta-main: $M12" "no-op"
     sign12 "$v" J "delta-noop-$B12" "$SC12"
 }
@@ -1005,7 +1006,7 @@ got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts
 [ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
 brgo12() {
     local v="$1" rf="$1/J/other.md"
-    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\nmodel: claude-opus-5-5\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
+    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
     sign12 "$v" J other "$SC12"
 }
 carry12 "$ROOT/cy12p" "pr-note: none"
@@ -1152,7 +1153,7 @@ got=$(gg12 go_pr_qids "$DQ13" 93 "$A12")
 TV13="$ROOT/tv13"; SC13=$(sc_scope "$SCP" "$SCC")
 [ "$SC13" = "envuser/scoperepo" ] || fail "13 row 12 setup: the scope fixture resolves '$SC13'"
 for q13 in dsk6139a J; do
-    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93 "model: claude-opus-5-5"; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
+    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93 "model: claude-opus-5-5"$'\n'"effort: high"; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
 done
 # shellcheck disable=SC2016  # $1.. expand in the inner bash
 tv13() { ( cd "$SCC" && env -i HOME="$PINHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
@@ -1900,7 +1901,21 @@ me_refused() {
     out=$(gg go_trust_verdict "$HR" "me-$1" "$head" "$REAL" "$PRN" "" "$CHK"); rc=$?
     d_no "ME-$1: a medium judge is refused" "$rc" "$out"; d_has "ME-$1: reason" "$out" "below the required high effort"
 }
+nr_check() {
+    local text
+    text="$(printf '# VERDICT J - judge\n\nwriter-session: native\n\n## Verdict\n\n**GO** for head %s.\n\nmodel: claude-opus-5-5\neffort: medium\nreason\n' "$1")"
+    gg go_check_verdict_route "$text" "$REAL" "$1" nr-j "" "$CHK"
+}
 HO=$(me_head plain app.sh)
+out=$(nr_check "$HO"); rc=$?
+d_ok "NR-plain: a medium record with no route of an ordinary change is accepted" "$rc" "$out"
+out=$(gg go_effort_counts medium "$CHK" "$REAL" "$HO"); rc=$?
+d_ok "NR-lane: the lane rule counts medium on an ordinary change" "$rc" "$out"
+HNR=$(me_head core core/x.sh) || dfail "fixture: nr core"
+out=$(nr_check "$HNR"); rc=$?
+d_no "NR-core: a medium record with no route of a core change" "$rc" "$out"; d_has "NR-core: reason" "$out" "below the effort"
+out=$(gg go_effort_counts medium "$CHK" "$REAL" "$HNR"); rc=$?
+[ "$rc" -eq 1 ] || dfail "NR-lane-core: the lane rule on a core change (rc $rc where 1 was due: $out)"
 me_judge me-plain "$HO" || dfail "fixture: judge me-plain"
 out=$(gg go_trust_verdict "$HR" me-plain "$HO" "$REAL" "$PRN" "" "$CHK"); rc=$?
 d_ok "ME-plain: a medium judge of an ordinary change is accepted" "$rc" "$out"
@@ -2031,6 +2046,7 @@ case "$rc:$out" in "0:$SFH/.himmel/state cannot be searched") ;; *) fail "sf2: a
 PH="$ROOT/ph"; mkdir -p "$PH"
 cat > "$PH/gh" <<'EOF'
 #!/usr/bin/env bash
+[ -z "${PH_GH_FAIL:-}" ] || exit 1
 printf '%s\n' "${PH_TITLE-fix(x): ACME-1 thing}"
 EOF
 cat > "$PH/jira" <<'EOF'
@@ -2059,6 +2075,28 @@ PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
 PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
+PH_GH_FAIL=1 ph_held "a title GitHub did not give" "cannot read PR 7's title from GitHub"
+rc=0; out=$(PH_GH_FAIL=1 ph) || rc=$?
+case "$out" in *"ticket key"*) fail "ph1: a failed title read blames the key (out=$out)" ;; esac
+rc=0; out=$(GH="$PH/gh" JIRA_CMD="$PH/jira" go_pr_hold o/r 7 "$PH") || rc=$?
+case "$rc:$out" in "0:"*"is not a regular file"*) ;; *) fail "ph2: the ordinary hold check still requires a document (rc=$rc out=$out)" ;; esac
+ph3() { GH="$PH/gh" JIRA_CMD="$PH/jira" _go_pr_hold o/r 7 "$PH" "$@"; }
+rc=0; out=$(ph3) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph2: a call with no doc argument is not clear on the labels alone (rc=$rc out=$out)"
+rc=0; out=$(PH_LABELS=held ph3) || rc=$?
+case "$rc:$out" in "0:"*"carries the label held"*) ;; *) fail "ph2: a call with no doc argument skips the labels (rc=$rc out=$out)" ;; esac
+rc=0; out=$(ph3 "") || rc=$?
+case "$rc:$out" in "0:"*"is not a regular file"*) ;; *) fail "ph2: an empty doc argument reads as no doc (rc=$rc out=$out)" ;; esac
+phk() { GH="$PH/gh" JIRA_CMD="$PH/jira" _go_pr_hold --keyless-ok o/r 7 "$PH" "$PH/doc.md"; }
+# shellcheck disable=SC2254
+phk_is() { local rc=0 out; out=$(phk) || rc=$?; case "$rc:$out" in $2) ;; *) fail "ph3: $1 (rc=$rc out=$out)" ;; esac; }
+PH_TITLE='bump x' PH_JIRA_FAIL=1 phk_is "a keyless title is not clear with --keyless-ok" '1:'
+PH_LABELS=held phk_is "--keyless-ok skips the label of a keyed title" '0:*carries the label held*'
+PH_GH_FAIL=1 phk_is "--keyless-ok takes an unread title as keyless" "0:*cannot read PR 7's title from GitHub*"
+for t in 7 all; do
+    ph_doc "- merge-hold: $t"
+    PH_TITLE='bump x' phk_is "--keyless-ok skips merge-hold: $t" '0:*Live state holds*'
+done
 
 PC="$ROOT/pc"; mkdir -p "$PC/anchor" "$PC/bin"
 cat > "$PC/bin/gh" <<'STUB'

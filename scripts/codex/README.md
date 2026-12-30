@@ -54,12 +54,6 @@ line endings). It is **idempotent** and **non-destructive**:
    `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
    `~/Library/LaunchAgents/org.himmel.qmd-signin.plist`.
 
-4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
-   itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old
-   entry; claude-obsidian is served `@himmel`. The installer runs `codex plugin
-   marketplace remove claude-obsidian-marketplace` when no Codex plugin comes from
-   it, and otherwise prints a WARN with the remove commands and changes nothing.
-
 The installer does **not** touch external plugins' `hooks.json`. A few of them
 (warp, hookify, ralph-loop, security-guidance) ship a top-level `description`
 that Codex versions **before `rust-v0.143.0`** reject ("unknown field
@@ -67,8 +61,7 @@ description"); upstream fixed that in codex PR #30229, so the fix is to upgrade
 codex. Installs pinned below it can run the manual sanitizer (see Usage).
 
 For himmel plugin enablement it only ever *adds* — it never removes or disables a
-himmel plugin (the removals are upstream's `qmd@qmd`, step 3, and the stale
-claude-obsidian marketplace, step 4), and a re-run on a provisioned machine is a
+himmel plugin (the only removal is upstream's `qmd@qmd`, step 3), and a re-run on a provisioned machine is a
 no-op.
 
 Codex passes the Telegram plugin's `${CLAUDE_PLUGIN_ROOT}` launcher path
@@ -77,6 +70,17 @@ machine that already has the plugin enabled, set `enabled = false` under
 `[plugins."telegram-himmel@himmel"]` in `~/.codex/config.toml` and restart
 Codex. Himmel updates preserve that setting. The standalone Telegram bridge
 uses its own service.
+
+## Retired entries (`scripts/machine-setup/clear-retired-harness-entries.sh`)
+
+`himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file it rewrites or deletes.
+The update waits to apply it while a Codex session is working, or when that cannot be told.
+- Codex `config.toml`: hook records (a `trusted_hash` and nothing else) under a retired script folder of a himmel checkout.
+- Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path; the rest of the file keeps its text.
+- Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
+  links into `.agents/skills/`, and a `.gemini/settings.json` holding exactly the one Windows graphify hook.
+- Approval rules (`rules/default.rules`), backup copies and your other entries are never touched; what stays
+  and still names a retired tool is listed as kept.
 
 ## Usage
 

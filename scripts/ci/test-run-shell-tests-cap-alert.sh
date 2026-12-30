@@ -183,7 +183,7 @@ sb15="$sb/prrepo"
 mkdir -p "$sb15/scripts/ci" "$sb15/scripts/lib" "$sb15/scripts/cr"
 git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15" config user.name t
 cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
-cp "$src15/scripts/ci/suite-ledger.sh" "$sb15/scripts/ci/"
+cp "$src15/scripts/ci/suite-ledger.sh" "$src15/scripts/ci/parallel-deny.txt" "$sb15/scripts/ci/" || exit 1
 cp "$src15/scripts/cr/impacted-suites.sh" "$src15/scripts/cr/anchor-handoff.sh" "$sb15/scripts/cr/"
 for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh; do
   cp "$src15/scripts/lib/$lib15" "$sb15/scripts/lib/$lib15"
@@ -197,7 +197,7 @@ base15=$(git -C "$sb15" rev-parse HEAD)
 printf 'echo changed\n' >> "$sb15/scripts/lib/thing.sh"
 git -C "$sb15" commit -q -am "fix: thing"
 run15() {
-  out=$(cd "$sb15" && env FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
+  out=$(cd "$sb15" && env SUITE_JOBS=2 FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
   rc=$?
 }
 run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE="$base15"

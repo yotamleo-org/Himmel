@@ -15,7 +15,7 @@
 #       python fetch-health.py
 #   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
 #       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
+#   HIMMEL-Pipeline-Synthesize  daily   (default 03:05, model: routed)
 #       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
 #   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
 #       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
@@ -32,20 +32,20 @@
 # runner's rc or stops the next step. The two writers also run on a night the
 # worker is skipped, and hold the vault's git index lock while they write so a
 # git-based sync cannot commit a half-applied state (a lock someone else holds
-# makes both steps skip with `vault sync busy`). Their ledgers are the tools' own
+# is waited for up to 120 s, then both steps skip with `vault sync busy`). Their ledgers are the tools' own
 # (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
 #
 # Defaults:
 # harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
 # keeps the Clippings/ inbox flowing and drains pending Instagram media
-# across nights); synthesize+archive DAILY at 03:00 — synthesis is now
+# across nights); synthesize+archive DAILY at 03:05 (off the vault sweep's */10 minute) — synthesis is now
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
 # health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
 # week; --health-day daily runs it every night); machine assumed awake. Every worker
-# launches with an explicit --model from route.mjs (draft for harvest/synth,
-# extract for health) so the cadence never inherits the operator's saved
+# launches with an explicit --model from route.mjs (kinds pipeline-harvest,
+# pipeline-synthesize and pipeline-health) so the cadence never inherits the operator's saved
 # default (the scarcest tier) — the cheap pins are what make the higher
 # frequencies affordable. All overridable via flags.
 #
@@ -135,7 +135,7 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
-SYNTH_TIME="03:00"
+SYNTH_TIME="03:05"
 HEALTH_TIME="04:00"
 HEALTH_DAY="SUN"
 FEED_CAP="2"
@@ -147,10 +147,15 @@ HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
 HARVEST_MODEL="@route"
 SYNTH_MODEL="@route"
 HEALTH_MODEL="@route"
+HARVEST_EFFORT=""
+SYNTH_EFFORT=""
+HEALTH_EFFORT=""
 
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
 RETRY_BACKOFF_2=180
+NIGHTLY_LOCK_TRIES=24
+NIGHTLY_LOCK_WAIT=5
 
 VAULT="$(default_vault)"
 FORCE=0
@@ -160,7 +165,9 @@ DAILY_CHAIN="/harvest-clips + /triage-clips + /ig-media-enrich + /x-media-enrich
 WORKER_SESSION_DONE_MARKER="PIPELINE-WORKER-DONE"
 COMPLETION_INSTRUCTIONS="Run every command in the foreground. Never background a command or wait for a notification. Only if this cadence worker genuinely completed all of its work, print exactly PIPELINE-WORKER-DONE as the final line of your output, on its own line with no prefix, suffix, or punctuation. If it was blocked, parked, or bailed early, do not print the marker."
 HARVEST_PROMPT=""
-X_MEDIA_LIMIT=10
+X_MEDIA_LIMIT=40
+X_MEDIA_BUDGET_S=1200
+X_MEDIA_TOOL_TIMEOUT_MS=1500000
 X_MEDIA_DONE_LINE="X-MEDIA-ENRICH done:"
 X_MEDIA_ALERT_KEY="pipeline-harvest-x-media"
 SYNTH_PROMPT="Run /synthesize-clips to completion, then run /archive-clips. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means both skills ran to completion and wrote their own output. When archive-clips reports clips as (stuck) in the inbox, those are structural backlog that triage owns and re-running cannot clear: report the stuck count and still print the marker. Withhold the marker when a step itself failed or aborted (a non-zero exit, a crash, a refused write) or the worker was blocked, parked, or bailed early; do not withhold it only because stuck clips remain. $COMPLETION_INSTRUCTIONS"
@@ -194,18 +201,18 @@ Flags (arm only, except --dry-run):
                          24h local (default 02:00)
   --ig-limit <N>         Daily /ig-media-enrich --limit N (default 10;
                          0 = unlimited)
-  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:00)
+  --synth-time <HH:MM>   Daily synthesize time, 24h local (default 03:05)
   --health-time <HH:MM>  Health fire time, 24h local (default 04:00)
   --health-day <DOW>     Health day: MON..SUN, or DAILY (default SUN —
                          demoted from daily by the 2026-08-23 cadence
                          audit; the finding count barely moves week to
                          week and nobody reads a nightly report)
-  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind draft)
-  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind draft)
-  --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
+  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind pipeline-harvest)
+  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind pipeline-synthesize)
+  --health-model <m>     claude --model for the health worker (default: route.mjs, kind pipeline-health)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
-  --x-media-limit <N>    Nightly /x-media-enrich --limit N (default 10)
+  --x-media-limit <N>    Nightly /x-media-enrich --limit N (default 40)
   --promote-limit <N>    Subject pages created or extended per night after the
                          synthesis (default 5)
   --actions-limit <N>    Daily-note fold/archive actions applied per night
@@ -289,7 +296,7 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
 fi
 
-HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to 600000 (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its 420 s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
+HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to $X_MEDIA_TOOL_TIMEOUT_MS (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its $X_MEDIA_BUDGET_S s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts, plus its held count. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
 
 case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
     linux*|Linux*)               PLATFORM=linux ;;
@@ -444,17 +451,20 @@ validate_model_name() {
     esac
 }
 
-route_model() {
-    local out model
-    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes)" \
-        || ! model="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)"; then
+route_worker() {
+    local out routed
+    local -a record=(--record)
+    [ "$DRY_RUN" -eq 0 ] || record=()
+    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes ${record[@]+"${record[@]}"})" \
+        || ! routed="$(printf '%s' "$out" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")),m=r[process.argv[1]];if(!m)process.exit(1);process.stdout.write([m,r.effort_sent].filter(Boolean).join(" "))' model)"; then
         echo "ERR pipeline-cadence: route.mjs gave no model for kind $1; nothing armed" >&2
         return 1
     fi
-    printf '%s\n' "$model"
+    printf '%s\n' "$routed"
 }
 
 validate_arm_inputs() {
+    local routed
     if ! [[ "$FETCH_HEALTH_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR pipeline-cadence: --fetch-health-time must be HH:MM (24h), got: $FETCH_HEALTH_TIME" >&2
         exit 1
@@ -494,9 +504,9 @@ validate_arm_inputs() {
         echo "ERR pipeline-cadence: --health-time must be HH:MM (24h), got: $HEALTH_TIME" >&2
         exit 1
     fi
-    [ "$HARVEST_MODEL" != "@route" ] || HARVEST_MODEL="$(route_model draft)" || exit 1
-    [ "$SYNTH_MODEL" != "@route" ] || SYNTH_MODEL="$(route_model draft)" || exit 1
-    [ "$HEALTH_MODEL" != "@route" ] || HEALTH_MODEL="$(route_model extract)" || exit 1
+    [ "$HARVEST_MODEL" != "@route" ] || { routed="$(route_worker pipeline-harvest)" && read -r HARVEST_MODEL HARVEST_EFFORT <<< "$routed"; } || exit 1
+    [ "$SYNTH_MODEL" != "@route" ] || { routed="$(route_worker pipeline-synthesize)" && read -r SYNTH_MODEL SYNTH_EFFORT <<< "$routed"; } || exit 1
+    [ "$HEALTH_MODEL" != "@route" ] || { routed="$(route_worker pipeline-health)" && read -r HEALTH_MODEL HEALTH_EFFORT <<< "$routed"; } || exit 1
     validate_model_name "--harvest-model" "$HARVEST_MODEL" || exit 1
     validate_model_name "--synth-model"  "$SYNTH_MODEL"  || exit 1
     validate_model_name "--health-model" "$HEALTH_MODEL" || exit 1
@@ -603,11 +613,20 @@ emit_nightly_writers() {
         kill -0 "$_nl_pid" 2>/dev/null || _nl_stale=$_nl_pid
         return 1
     }
+    _nightly_lock_wait() {
+        _nl_try=0
+        until _nightly_lock_take "$1"; do
+SH
+    printf '            if [ -n "$_nl_stale" ] || [ "$_nl_try" -ge %s ]; then return 1; fi\n' "$NIGHTLY_LOCK_TRIES"
+    printf '            _nl_try=$((_nl_try + 1)); ${PIPELINE_CADENCE_SLEEP_CMD:-sleep} %s\n' "$NIGHTLY_LOCK_WAIT"
+    cat <<'SH'
+        done
+    }
     _nightly_writers() {
         _nw_hold=$(git rev-parse --git-path index.lock 2>/dev/null) || _nw_hold=
         _nw_held=0; _nl_stale=
         if [ -n "$_nw_hold" ]; then
-            if _nightly_lock_take "$_nw_hold"; then
+            if _nightly_lock_wait "$_nw_hold"; then
                 _nw_held=1
                 trap 'rm -f "$_nw_hold"' EXIT
                 trap 'exit 1' INT TERM
@@ -647,7 +666,7 @@ emit_day_note_refresh() {
 
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh to expand at fire time
 emit_runner() {
-    local name="$1" q_vault="$2" q_claude="$3" q_prompt="$4" q_log="$5" q_settings="$6" q_path="${7:-}" q_model="${8:-}" flow="${9:-}" q_flow_lib="${10:-}" q_bank_lib="${11:-}" q_gate_lib="${12:-}" q_alert_lib="${13:-}" q_timeline="${14:-}"
+    local name="$1" q_vault="$2" q_claude="$3" q_prompt="$4" q_log="$5" q_settings="$6" q_path="${7:-}" q_model="${8:-}" flow="${9:-}" q_flow_lib="${10:-}" q_bank_lib="${11:-}" q_gate_lib="${12:-}" q_alert_lib="${13:-}" q_timeline="${14:-}" effort="${15:-}"
     local q_task q_flow
     q_task=$(printf '%q' "$name")
     q_flow=$(printf '%q' "$flow")
@@ -656,6 +675,9 @@ emit_runner() {
     printf '# %s %s\n' "$CADENCE_FORMAT_MARKER" "$CADENCE_RUNNER_FORMAT_VERSION"
     printf 'PATH=%s; export PATH\n' "$q_path"
     printf 'export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1\n'
+    if [ "$flow" = pipeline-harvest ]; then
+        printf 'export X_MEDIA_BUDGET_S=%s BASH_MAX_TIMEOUT_MS=%s\n' "$X_MEDIA_BUDGET_S" "$X_MEDIA_TOOL_TIMEOUT_MS"
+    fi
     cadence_oauth_token_lines
     printf 'log=%s\n' "$q_log"
     printf '# Test log existence BEFORE the capture redirect opens $log.\n'
@@ -718,7 +740,7 @@ emit_runner() {
     printf '        _flow_run_id=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _flow_run_id=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
     local q_caps=""
     [ -z "${SUBAGENT_CAPS_ENV[0]:-}" ] || q_caps="env ${SUBAGENT_CAPS_ENV[*]} "
-    printf '        _rc=0; %s%s --model %s --permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_caps" "$q_claude" "$q_model" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
+    printf '        _rc=0; %s%s --model %s%s --permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_caps" "$q_claude" "$q_model" "${effort:+ --effort $(printf '%q' "$effort")}" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
     printf '        _flow_outcome=$(%s --classify "$_rc" "$log" "" %s 2>/dev/null) || _flow_outcome=\n' "$q_flow_lib" "$WORKER_SESSION_DONE_MARKER"
     printf '        if [ "$_flow_outcome" = "" ]; then if [ "$_rc" = 0 ]; then _flow_outcome=parked; else _flow_outcome=error; fi; fi\n'
     printf '        test "$_flow_run_id" != "" && %s --append-end %s "$_flow_run_id" "" "$_rc" "$_flow_outcome" "" "attempt=$_attempt/%s" >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow" "$RETRY_MAX_ATTEMPTS"
@@ -946,11 +968,11 @@ cmd_arm() {
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_FETCH_HEALTH:"
         emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_HARVEST:"
-        emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" | sed 's/^/    /'
+        emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" "$HARVEST_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_SYNTH:"
-        emit_runner "$TASK_SYNTH" "$q_vault" "$q_claude" "$q_synth_prompt" "$q_log_synth" "$q_settings" "$q_runner_path" "$q_synth_model" "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" | sed 's/^/    /'
+        emit_runner "$TASK_SYNTH" "$q_vault" "$q_claude" "$q_synth_prompt" "$q_log_synth" "$q_settings" "$q_runner_path" "$q_synth_model" "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" "$SYNTH_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_HEALTH:"
-        emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model" "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" | sed 's/^/    /'
+        emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model" "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "" "$HEALTH_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would add crontab entries:"
         echo "    $entry_fetch_health"
         echo "    $entry_harvest"
@@ -965,9 +987,9 @@ cmd_arm() {
     local tmp_settings="$SETTINGS_FRAGMENT.tmp.$$"
     emit_settings_fragment "$AUTO_APPROVE_HOOK" > "$tmp_settings"
     emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" > "$tmp_fetch_health"
-    emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" > "$tmp_harvest"
-    emit_runner "$TASK_SYNTH"  "$q_vault" "$q_claude" "$q_synth_prompt"  "$q_log_synth"  "$q_settings" "$q_runner_path" "$q_synth_model"   "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" > "$tmp_synth"
-    emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model"  "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" > "$tmp_health"
+    emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" "$HARVEST_EFFORT" > "$tmp_harvest"
+    emit_runner "$TASK_SYNTH"  "$q_vault" "$q_claude" "$q_synth_prompt"  "$q_log_synth"  "$q_settings" "$q_runner_path" "$q_synth_model"   "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" "$SYNTH_EFFORT" > "$tmp_synth"
+    emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model"  "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "" "$HEALTH_EFFORT" > "$tmp_health"
     chmod +x "$tmp_fetch_health" "$tmp_harvest" "$tmp_synth" "$tmp_health"
 
     local newtab

@@ -75,12 +75,12 @@
 # Vendored single-file forks (telegram-himmel) still
 # require a manual file-level delta judgment when their UPSTREAM_PIN changes.
 #
-# Exit codes (a cadence keys its alert on these):
+# Exit codes (a cadence keys its alert on these; --only <name>: 64 without a name, 3 unknown name or no usable gh):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
-#   2  DRIFT — at least one plugin is behind/changed upstream.
+#   2  DRIFT — a plugin is behind/changed upstream, a model id is new, or a model guide page changed.
 #   3  INCOMPLETE — gh is present but one or more checks could not complete
-#      (network blip, rate-limit, python3 missing). We never report "all current"
+#      (network blip, rate-limit, python3 missing, a guide page not fetched). We never report "all current"
 #      when a check silently failed — that would be a dangerous false-negative.
 #
 # Lean-invoke: run `bash scripts/check-plugin-drift.sh` on demand, or arm it on a
@@ -170,6 +170,15 @@ if [ "${1:-}" = "--manifest-only" ]; then
   exit $?
 fi
 
+ONLY=""
+if [ "${1:-}" = "--only" ]; then
+  ONLY="${2:-}"
+  if [ -z "$ONLY" ]; then
+    echo "check-plugin-drift --only: needs the name of a scripts/upstreams.json entry" >&2
+    exit 64
+  fi
+fi
+
 check_harness_plugins() {
   if ! command -v python3 >/dev/null 2>&1; then
     echo "  ? python3 not available — harness plugin pins UNCHECKED."
@@ -249,6 +258,146 @@ PY
 
 if [ "${1:-}" = "--harness-plugins" ]; then
   check_harness_plugins
+  exit $?
+fi
+
+check_model_wording() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  ? python3 not available — model wording UNCHECKED."
+    return 3
+  fi
+  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
+
+reg_path, root = sys.argv[1], sys.argv[2]
+ID = re.compile(r'claude-(?:(haiku|sonnet|opus|fable)(?:-\d+)+|(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?)(?:-latest)?'
+                r'|(gpt)-\d+[a-z]*(?:\.\d+)?(?:-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+
+try:
+    conf = None
+    if os.path.getsize(reg_path):
+        with open(reg_path, encoding='utf-8') as fh:
+            conf = json.load(fh).get('model_wording')
+    if conf is None:
+        print('  model-wording: not configured in this registry')
+        sys.exit(0)
+    known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
+    if not isinstance(pages, list) or not all(
+        isinstance(page, dict) and isinstance(page.get('url'), str) and page['url'].startswith('https://')
+        and isinstance(page.get('families'), list) and all(isinstance(f, str) for f in page['families'])
+        for page in pages
+    ):
+        raise ValueError('invalid guide entry')
+    with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
+        sites = [(s['id'], s['file'], s['families']) for s in json.load(fh)['sites']]
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    print('  model-wording: ? registry or wording inventory unreadable — UNCHECKED')
+    sys.exit(3)
+
+def model_values(registry):
+    for lane in registry.get('lanes', []):
+        if 'profileDefaultModel' in lane:
+            yield lane['profileDefaultModel']
+        for model in lane.get('models', []):
+            yield model['id']
+    for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
+        if 'model' in critic:
+            yield critic['model']
+    yield from registry.get('alias', {}).values()
+
+def model_id(text):
+    name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
+    if name.startswith('claude-'):
+        name = name.replace('.', '-')
+    found = ID.fullmatch(name)
+    if not found:
+        return None
+    return name, next(family for family in found.groups() if family)
+
+def listing(families):
+    rows = [(i, f) for i, f, fams in sites if set(fams) & set(families)]
+    return len(rows), ''.join(f'\n      - {i} {f}' for i, f in rows)
+
+drift = incomplete = False
+new = {}
+for rel in registries:
+    try:
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            if rel.endswith('.tsv'):
+                words = [l.split('\t')[0] for l in fh if l.strip() and not l.startswith('#')]
+            else:
+                words = list(model_values(json.load(fh)))
+                if not all(isinstance(word, str) for word in words):
+                    raise ValueError('invalid model id')
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print(f'  {rel}: ? model list unreadable — UNCHECKED')
+        incomplete = True
+        continue
+    for word in words:
+        found = model_id(word)
+        if found and found[0] not in known:
+            new.setdefault(found, set()).add(rel)
+for (name, family), where in sorted(new.items()):
+    count, rows = listing([family])
+    print(f'  {name}: DRIFT    (new model id in {", ".join(sorted(where))}; family {family}; {count} wording sites to re-check, '
+          f'then add the id to model_wording.known_ids in scripts/upstreams.json){rows}')
+    drift = True
+
+def fetch(url):
+    with tempfile.TemporaryDirectory() as tmp:
+        body_path = os.path.join(tmp, 'page')
+        try:
+            res = subprocess.run(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
+                                  '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            return False, None
+        status = res.stdout.rsplit(' ', 1)[-1]
+        if status in ('301', '308', '404', '410'):
+            return True, b''
+        if res.returncode or status.startswith('3'):
+            return False, None
+        media_type = res.stdout.rsplit(' ', 1)[0].split(';', 1)[0].strip().lower()
+        if media_type not in ('text/markdown', 'text/plain'):
+            return True, b''
+        try:
+            with open(body_path, 'rb') as fh:
+                return False, fh.read()
+        except OSError:
+            return False, None
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    fetched = list(pool.map(lambda page: fetch(page.get('url', '')), pages))
+
+unchanged = 0
+for page, (gone, body) in zip(pages, fetched):
+    name, url = page.get('name', '?'), page.get('url', '')
+    if gone:
+        count, rows = listing(page.get('families', []))
+        print(f'  {name}: DRIFT    (page gone or moved: {url}; find its new address, re-check {count} wording sites, '
+              f'then set this page\'s url and sha256 in scripts/upstreams.json){rows}')
+        drift = True
+        continue
+    if body is None or not page.get('sha256'):
+        print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
+        incomplete = True
+        continue
+    got = hashlib.sha256(body).hexdigest()
+    if got == page['sha256']:
+        unchanged += 1
+        continue
+    count, rows = listing(page.get('families', []))
+    print(f'  {name}: DRIFT    (page changed: {url}; {count} wording sites to re-check, then set this page\'s '
+          f'sha256 to {got} in scripts/upstreams.json){rows}')
+    drift = True
+
+if not drift and not incomplete:
+    print(f'  model-wording: CURRENT  (no new model id; {unchanged} pages unchanged)')
+sys.exit(2 if drift else 3 if incomplete else 0)
+PY
+}
+
+if [ "${1:-}" = "--model-wording" ]; then
+  check_model_wording
   exit $?
 fi
 
@@ -501,14 +650,17 @@ print("" if h is None else (h.get("reason") or "-")+("" if not r else "; release
 
 if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
   echo "drift-check: gh CLI not available/authenticated — skipping (fail-open)."
+  [ -z "$ONLY" ] || exit 3
   exit 0
 fi
 
 drift=0
 incomplete=0
 
-echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
-if ! command -v python3 >/dev/null 2>&1; then
+[ -n "$ONLY" ] || echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
+if [ -n "$ONLY" ]; then
+  :
+elif ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — cannot parse marketplace.json; pinned-remote class UNCHECKED."
   incomplete=1
 else
@@ -631,9 +783,9 @@ PY
   fi
 fi
 
-echo ""
-echo "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
+[ -n "$ONLY" ] || printf '\n%s\n' "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
 for pin in "$ROOT"/marketplace/plugins/*/UPSTREAM_PIN; do
+  [ -z "$ONLY" ] || break
   [ -f "$pin" ] || continue
   plug="$(basename "$(dirname "$pin")")"
   urepo="$(sed -n 's/^upstream_repo=//p' "$pin" | head -1)"
@@ -692,7 +844,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 else
   IFS= read -r -d '' _reg_py <<'PY' || true
 import json, os, re, sys
-reg_path, mkt_path = sys.argv[1], sys.argv[2]
+reg_path, mkt_path, only = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def expand(p):
     # Cross-platform env expansion ($VAR / ${VAR} / ${VAR:-default} / %VAR%) so
@@ -719,6 +871,8 @@ def expand(p):
     return os.path.expanduser(p).replace('\\', '/')
 
 def line(name, kind, repo, mode, v1, v2, tier, extra='', prefix=''):
+    if only and name != only:
+        return
     # \x1f (ASCII unit separator), not '|': version_regex (v2, probe mode) can
     # legitimately contain '|' for regex alternation, which would misalign a
     # pipe-delimited record. `extra` (8th field) carries the tag_release
@@ -749,7 +903,7 @@ if os.path.exists(reg_path) and os.path.getsize(reg_path) > 0:
             # "unknown kind"). Empty kind -> 'unknown' for a stable message.
             line(e.get('name', '?'), kind or 'unknown', repo, mode, '', '', tier)
 
-if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
+if not only and os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
     km = json.load(open(mkt_path))   # malformed -> raises -> class UNCHECKED
     for mname, info in km.items():
         src = info.get('source', {}) or {}
@@ -767,7 +921,7 @@ if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
                 line('mkt:' + mname, 'commit_head', src['repo'], 'checkout',
                      expand(loc), '', tier)
 PY
-  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" 2>/dev/null | tr -d '\r')"
+  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"
   reg_rc=$?
   if [ "$reg_rc" -ne 0 ]; then
     echo "  ? upstreams.json / known_marketplaces.json parse failed (python3 error) — carried-upstreams class UNCHECKED."
@@ -956,7 +1110,17 @@ PY
           ;;
       esac
     done <<< "$reg_out"
+    if [ -n "$ONLY" ] && [ -z "$reg_out" ]; then
+      echo "  $ONLY: ? not in the upstream registry — UNCHECKED"
+      incomplete=1
+    fi
   fi
+fi
+
+if [ -n "$ONLY" ]; then
+  [ "$drift" -eq 0 ] || exit 2
+  [ "$incomplete" -eq 0 ] || exit 3
+  exit 0
 fi
 
 echo ""
@@ -1166,8 +1330,18 @@ case $? in
 esac
 
 echo ""
+echo "== model wording (registry ids and prompting guides) =="
+wording=$(check_model_wording)
+case $? in
+  0) ;;
+  2) drift=1; if [[ "$wording" == *UNCHECKED* ]]; then incomplete=1; fi ;;
+  *) incomplete=1 ;;
+esac
+printf '%s\n' "$wording"
+
+echo ""
 if [ "$drift" -ne 0 ]; then
-  echo "DRIFT DETECTED — one or more plugins are behind upstream (see above)."
+  echo "DRIFT DETECTED — see the BEHIND and DRIFT rows above."
   if [ "$incomplete" -ne 0 ]; then
     echo "NOTE: some checks were also INCOMPLETE (see '? … UNCHECKED' above) — exit 2 takes precedence over exit 3."
   fi

@@ -96,6 +96,8 @@ case "$*" in
             '{state: $s, headRefOid: $h, baseRefName: $b, body: $body, title: $title}'; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*) jq -c '. + {title: "chore: keyless"}' "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;
     "pr view "*"--json headRefOid,state"*) cat "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;  # read-sink-ok: the stub reads its own fixture dir
+    "pr view "*"--json title,body"*)
+        jq -nc --arg t "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}" --arg b "$(printf '%b' "${READY_STUB_BODY-}")" '{title: $t, body: $b}'; exit 0 ;;
     "pr view "*"--json title"*)
         [ "${STUB_TITLE_NEEDS_R:-0}" = 1 ] && case "$*" in "pr view 77 -R o/r --json title"*) ;; *) echo "no git remotes found" >&2; exit 1 ;; esac
         printf '%s\n' "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}"; exit 0 ;;
@@ -378,8 +380,8 @@ check    "a second run appends a second row" "$(audit_rows)" "2"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
-esc      "contract no, no remainder" 3
-contains "contract no, no remainder: the escalation names item 17" "$OUT" "17."
+check    "contract no, no remainder: exit 0" "$RC" "0"
+check    "contract no, no remainder: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 check    "contract no, no remainder: no verdict record written" "$(find "$VDIR" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 export READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 run --dry-run 77 "$SHA"
@@ -462,9 +464,8 @@ contains "10828 a failed repo-name read: the ESCALATE line carries gh's error" "
 reset
 
 git -C "$READY_REPO" rev-parse --git-common-dir >/dev/null
-THIRD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-STUB_PR_HEAD=$THIRD READY_STUB_HEAD=$THIRD run --dry-run 77 "$THIRD";  esc "check 3 ready-check FAIL (no CR-ledger row)" 3
-contains "check 3 names the failing line" "$OUT" "[FAIL] 4."
+READY_STUB_MSS=DIRTY run --dry-run 77 "$SHA";  esc "check 3 ready-check FAIL (the merge state is not clean)" 3
+contains "check 3 names the failing line" "$OUT" "[FAIL] 1."
 reset
 
 STUB_LABELS_HIMMEL_1="ui, held" run --dry-run 77 "$SHA";  esc "check 4 held label" 4
@@ -641,8 +642,8 @@ contains "C1 body no over brief yes: the GO message names why" "$(cat "$tmp/busd
 contains "C1 body no over brief yes: the GO message names the GO file" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--go $GOF"
 check    "C6 body no over brief yes: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'completes-ticket: no\n## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
-esc      "C8 body no over brief yes, no Remaining line: ready-go runs under contract no" 3
-contains "C8 body no over brief yes, no Remaining line: the escalation names item 17" "$OUT" "17."
+check    "C8 body no over brief yes, no Remaining line: exit 0" "$RC" "0"
+check    "C8 body no over brief yes, no Remaining line: ready-go runs under contract no" "$(q '.checks[] | select(.n == 3) | .reason')" "contract no from the PR body, brief says yes"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_CLEAN" run 77 "$SHA"
 contains "C2 body yes, brief yes, no remainder: the GO message carries --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 check    "C2 body yes, brief yes: no check 3 reason" "$(q '.checks[] | select(.n == 3) | .reason // "none"')" "none"
@@ -667,8 +668,8 @@ lacks    "A5 no contract on record: the merge line has no --jira-transition" "$(
 contains "A5 no contract on record: the message says so" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: no contract on record; merge without --jira-transition"
 check    "A5 no contract on record: check 3 audit reason" "$(q '.checks[] | select(.n == 3) | .reason')" "no contract on record"
 gofresh; printf '# worker\n\n## Results\n' > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run --dry-run 77 "$SHA"
-esc      "A5 no contract on record, a clean body: ready-go runs under contract no" 3
-contains "A5 no contract on record, a clean body: the escalation names why" "$OUT" "no contract on record"
+check    "A5 no contract on record, a clean body: exit 0" "$RC" "0"
+check    "A5 no contract on record, a clean body: ready-go runs under contract no" "$(q '.checks[] | select(.n == 3) | .reason')" "no contract on record"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_REST" run --dry-run 77 "$SHA"
 esc      "A6 body yes plus a Remaining line, brief yes" 3
 contains "A6 body yes plus a Remaining line: says so" "$OUT" "the PR body says completes-ticket: yes but leaves a remainder (remaining)"
@@ -685,12 +686,10 @@ for variant in 'completes-ticket: maybe' '  completes-ticket: no' $'```\ncomplet
     contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 done
 gofresh; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n%s\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
-esc      "B1 brief no, a yes under Results, a clean body" 3
-contains "B1 a yes under Results: the escalation names item 17" "$OUT" "17."
+check    "B1 brief no, a yes under Results, a clean body: exit 0" "$RC" "0"
 lacks    "B1 a yes under Results: no merge line with --jira-transition" "$(mline)" "--jira-transition"
 gofresh; printf '# worker\n\n%s\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
-esc      "B2 a brief with a yes and a no line, a clean body" 3
-contains "B2 a brief with a yes and a no line: the escalation names item 17" "$OUT" "17."
+check    "B2 a brief with a yes and a no line, a clean body: exit 0" "$RC" "0"
 lacks    "B2 a brief with a yes and a no line: no merge line with --jira-transition" "$(mline)" "--jira-transition"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_CLEAN"$'\n## Remaining\n- the docs follow\n' run 77 "$SHA"
 check    "B3 brief yes, a list under a Remaining heading: exit 0" "$RC" "0"
@@ -1242,7 +1241,7 @@ ln -s "$REALTREE/marketplace" "$AGT/marketplace"
 for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nbash "%s" "$@"\nrc=$?\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexit "$rc"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
 fi
 if _part d; then
 gofresh

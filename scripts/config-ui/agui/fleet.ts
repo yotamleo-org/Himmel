@@ -24,6 +24,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { open, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
+import { openReadOnly } from "../../state/open-readonly.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { readActiveChief } from "../shift.ts";
@@ -74,7 +75,7 @@ export type FleetRow = {
 };
 export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kind: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
-  threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
+  threadId: string; title: string; state: "running" | "waiting" | "blocked" | "finished" | "settled"; waitingOn: "thread" | "reply" | null;
   provider: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; pullRequests: number; backgroundTasks: number; pids: number[];
   sharedPids?: number[];
 };
@@ -331,7 +332,7 @@ const COUNTS_QUERY = `SELECT t.title AS title, COALESCE(pth.driver, pth.provider
   WHERE t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%' AND t.archived_at IS NULL AND ${UNSETTLED} AND ${IN_PROJECT}`;
 type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null };
 type CountRow = { title: string | null; driver: string | null; instance: string | null; model: string };
-const RUNNING_RUN = new Set(["running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
+const RUNNING_RUN = new Set(["preparing", "running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
 
 function t3RoleOf(r: { title: string; instance: string; depth: number; kids: boolean }): T3Role {
   if (r.depth === 0 && (r.kids || /chief/i.test(r.instance))) return "chief";
@@ -394,7 +395,40 @@ function linksOf(db: Database): ProviderLinks {
   const all = <T>(sql: string): T[] => { try { return db.query(sql).all() as T[]; } catch { return []; } };
   return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY) };
 }
-type StoreRead = { rows: LineageRow[]; counts: T3Counts | null; links: ProviderLinks };
+const OF_THESE = "thread_id IN (SELECT value FROM json_each(?))";
+const ASKS = ["secret_request", "link_request", "handoff_request", "feedback_request", "user_input_request", "approval_request"];
+const QUESTIONS_QUERY = `SELECT thread_id AS id FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND kind NOT IN ('dynamic_tool_call', 'auth_refresh') AND ${OF_THESE}`;
+const LATER_RUN = "SELECT 1 FROM orchestration_v2_projection_runs own JOIN orchestration_v2_projection_runs later ON later.thread_id = own.thread_id AND later.ordinal > own.ordinal AND later.status = 'completed' WHERE own.run_id =";
+const ITEMS_QUERY = `SELECT thread_id AS id, type, payload_json AS payload, EXISTS (${LATER_RUN} i.run_id) AS earlier FROM orchestration_v2_projection_turn_items i WHERE status IN ('pending', 'running', 'waiting') AND ${OF_THESE}
+  AND COALESCE(run_id, '') NOT IN (SELECT run_id FROM orchestration_v2_projection_runs WHERE status = 'rolled_back')`;
+const TASKS_QUERY = `SELECT p.thread_id AS id, json_extract(p.payload_json, '$.pendingBackgroundTasks') AS tasks FROM orchestration_v2_projection_provider_threads p
+  JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id
+  WHERE p.${OF_THESE} AND (t.active_provider_thread_id IS NULL OR t.active_provider_thread_id = p.provider_thread_id)`;
+type Waits = { of: Map<string, string>; unread: Set<string>; blind: boolean };
+function waitsOf(db: Database, ids: string): Waits {
+  const of = new Map<string, string>(), unread = new Set<string>();
+  let blind = false;
+  const all = <T>(sql: string): T[] => { try { return db.query(sql).all(ids) as T[]; } catch { blind = true; return []; } };
+  const parsed = (s: string | null): any => { try { return JSON.parse(s ?? "null"); } catch { blind = true; return null; } };
+  const set = (id: string, what: string) => { if (!of.has(id)) of.set(id, what); };
+  const items = all<{ id: string; type: string; payload: string; earlier: number }>(ITEMS_QUERY);
+  for (const q of all<{ id: string }>(QUESTIONS_QUERY)) set(q.id, "answer");
+  for (const i of items) if (ASKS.includes(i.type) && !i.earlier) set(i.id, "answer");
+  for (const i of items) {
+    const p = parsed(i.payload) ?? {};
+    if (i.type === "subagent") set(i.id, "subagent");
+    else if (i.type === "command_execution") set(i.id, p.monitor === true ? "monitor" : "command");
+    else if (i.type === "dynamic_tool" && p.input?.persistent !== true) set(i.id, "background task");
+  }
+  for (const r of all<{ id: string; tasks: string | null }>(TASKS_QUERY)) {
+    let list: unknown;
+    try { list = JSON.parse(r.tasks ?? "[]") ?? []; } catch { list = null; }
+    if (!Array.isArray(list)) unread.add(r.id);
+    else for (const t of list) set(r.id, String(t?.kind ?? "background_task").replaceAll("_", " "));
+  }
+  return { of, unread, blind };
+}
+type StoreRead = { rows: LineageRow[]; counts: T3Counts | null; links: ProviderLinks; waits: Waits };
 type Store = { db: Database; ino: number; at: number; version: number | null; read: StoreRead | null; reads: number };
 const stores = new Map<string, Store>();
 function dropStore(file: string) {
@@ -426,7 +460,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
   if (s && s.ino !== ino) { dropStore(file); s = undefined; }
   try {
     if (!s) {
-      const db = new Database(file, { readonly: true });
+      const db = openReadOnly(Database, file) as Database;
       db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`);
       s = { db, ino, at: 0, version: null, read: null, reads: 0 };
       stores.set(file, s);
@@ -439,7 +473,8 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
       const version = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
       if (!s.read || version !== s.version) {
         const scope = projectScope(db, projectOf(opts));
-        s.read = { rows: db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[], counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db) };
+        const rows = db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[];
+        s.read = { rows, counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db), waits: waitsOf(db, JSON.stringify(rows.map((r) => r.id))) };
         s.version = version;
         s.reads++;
       }
@@ -451,7 +486,19 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
   } catch { dropStore(file); return null; }
 }
 
-function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, redact: (s: string) => string): T3Tree | null {
+const awaited = (p: any) => !!p?.watch && p.source !== "stack-dismissed" && (p.watch.checksPending !== false || p.watch.until === "merged" || p.snapshot?.state === "merged");
+function waitsOnPrs(list: any[]): string | undefined {
+  const open = list.filter((p) => p?.snapshot?.state === "open"), at = (checks: string, ready = false) => open.some((p) => Number.isSafeInteger(p.number) && p.snapshot.checksState === checks && (!ready || p.snapshot.isDraft === false));
+  return at("passing", true) ? "GO" : at("pending") ? "CI" : open.length ? "unknown" : undefined;
+}
+function stateOfRun(id: string, run: string, prs: any[], waits: Waits): Pick<T3Node, "state" | "waits"> {
+  if (RUNNING_RUN.has(run)) return waits.of.get(id) === "answer" ? { state: "waiting", waits: "answer" } : { state: "running" };
+  if (BLOCKED_RUN.has(run)) return { state: "blocked" };
+  const on = waits.of.get(id) ?? (prs.some(awaited) ? "monitor" : waitsOnPrs(prs) ?? (waits.blind || waits.unread.has(id) || run === "waiting" ? "unknown" : undefined));
+  return on ? { state: "waiting", waits: on } : { state: "finished" };
+}
+
+function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undefined>, redact: (s: string) => string): T3Tree | null {
   try {
     const ids = new Set(rows.map((r) => r.id));
     const parentOf = new Map(rows.map((r) => [r.id, r.parent && ids.has(r.parent) && r.parent !== r.id ? r.parent : null]));
@@ -462,16 +509,17 @@ function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, r
     const within = (id: string) => { for (let p: string | null | undefined = id, n = 0; p && n < 16; p = parentOf.get(p), n++) if (p === chiefThread) return true; return false; };
     const roleDepth = (id: string) => chiefThread && within(id) ? depthOf(id) - depthOf(chiefThread) : depthOf(id);
     const nodes = rows.map((r): T3Node => {
-      let prs: T3Node["prs"] = [];
+      let prs: T3Node["prs"] = [], links: any[] = [];
       try {
         const list = r.prs ? JSON.parse(r.prs) : [];
+        links = Array.isArray(list) ? list : [];
         prs = Array.isArray(list) ? list.flatMap((p: any) => Number.isSafeInteger(p?.number) ? [{ number: p.number as number, url: typeof p.url === "string" && p.url.startsWith("https://") ? p.url : null, open: p.snapshot?.state === "open" }] : []) : [];
       } catch { }
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
         role: r.id === chiefThread ? "chief" : t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
-        state: RUNNING_RUN.has(r.run ?? "") ? "running" : BLOCKED_RUN.has(r.run ?? "") ? "blocked" : "waiting",
+        ...stateOfRun(r.id, r.run ?? "", links, waits),
         createdAt: timeOf(r.createdAt), updatedAt: timeOf(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,
       };
     });
@@ -481,12 +529,32 @@ function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, r
 
 export function readT3Tree(opts: { script: string; env: Record<string, string | undefined>; redact: (s: string) => string }): T3Tree | null {
   const store = t3StoreOf(opts);
-  return store ? t3TreeOf(store.rows, opts.env, opts.redact) : null;
+  return store ? t3TreeOf(store, opts.env, opts.redact) : null;
 }
 
 export function t3Nodes(opts: { script: string; env: Record<string, string | undefined> }, redact: (s: string) => string): T3Node[] | null {
   const read = t3StoreOf(opts);
-  return read ? t3TreeOf(read.rows, opts.env, redact)?.nodes ?? null : null;
+  return read ? t3TreeOf(read, opts.env, redact)?.nodes ?? null : null;
+}
+
+/** For one ticket: each thread's Claude session id, and when the last thread whose title names the ticket ended a run, settled threads too. */
+export function t3TicketRuns(opts: { script: string; env: Record<string, string | undefined> }, key: string, threads: string[]): { runs: Map<string, string>; since: number | null } | null {
+  if (!t3StoreOf(opts)) return null;
+  const db = stores.get(t3StoreFile(opts.env))!.db, scope = projectScope(db, projectOf(opts));
+  const bound = db.query(`SELECT t.thread_id AS id, json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS run
+    FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id = t.active_provider_thread_id
+    WHERE p.driver = 'claudeAgent' AND t.thread_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(threads)) as { id: string; run: string | null }[];
+  const ended = db.query(`SELECT t.title AS title, MAX(r.completed_at) AS at FROM orchestration_v2_projection_threads t
+    JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id
+    WHERE t.deleted_at IS NULL AND instr(t.title, ?) > 0 AND ${IN_PROJECT} GROUP BY t.thread_id`).all(key, scope, scope) as { title: string; at: string | null }[];
+  const named = new RegExp(`\\b${key}\\b`), ends = ended.filter((r) => named.test(r.title)).map((r) => timeOf(r.at)).filter((t): t is number => t !== null);
+  return { runs: new Map(bound.flatMap((r) => (r.run ? [[r.id, r.run] as const] : []))), since: ends.length ? Math.max(...ends) : null };
+}
+
+export async function t3Owners(opts: { script: string; env: Record<string, string | undefined> } & OwnedSeams, redact: (s: string) => string): Promise<Pick<Fleet, "t3Tree" | "t3Threads">> {
+  const store = t3StoreOf(opts);
+  const tree = store ? t3TreeOf(store, opts.env, redact) : null;
+  return { t3Tree: tree, t3Threads: store && tree ? t3ThreadsOfTree(tree, await ownedOf(opts, store)) : null };
 }
 
 const pidsOf = (owned: OwnedPid[]) => {
@@ -795,6 +863,14 @@ async function ownedOf(opts: { env: Record<string, string | undefined> } & Owned
   return { threads: [], owned: value };
 }
 
+type OwnerNames = { sessions: Map<number, string>; threads: Map<string, string> };
+function ownerNamesOf(threads: T3Thread[] | null, sessions: Pick<FleetRow, "pid" | "name">[]): OwnerNames {
+  return {
+    sessions: new Map(sessions.flatMap((r): [number, string][] => (r.pid === null || r.name === "orphan" ? [] : [[r.pid, r.name]]))),
+    threads: new Map((threads ?? []).flatMap((t): [string, string][] => (t.title === "orphan" ? [] : [[t.threadId, t.title]]))),
+  };
+}
+
 const orphanStarts = new WeakMap<object, Map<number, number>>();
 function startedAtOf(env: object, pid: number, ageMin: number, now: number): number {
   const known = orphanStarts.get(env) ?? new Map<number, number>();
@@ -804,17 +880,21 @@ function startedAtOf(env: object, pid: number, ageMin: number, now: number): num
   known.set(pid, at);
   return at;
 }
-async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, live: Set<string> = new Set(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
+async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, names: OwnerNames = ownerNamesOf(null, []), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
   const listed = await listing;
   if (listed === null) return null;
   return Promise.all(listed.split("\n").flatMap((l) => {
-    const m = /^pid=(\d+) owner=(\S+) age=(\d+)m$/.exec(l.trim());
+    const m = /^pid=(\d+) owner=(\S+) age=(\d+)m(?: session=(\d+))?$/.exec(l.trim());
     const owner = m && plain(m[2]);
-    return m && owner ? [{ pid: Number(m[1]), owner, startedAt: startedAtOf(opts.env, Number(m[1]), Number(m[3]), opts.now) }] : [];
-  }).map(async (p): Promise<ProcessOrphan> => {
+    return m && owner ? [{ session: m[4] ? Number(m[4]) : null, row: { pid: Number(m[1]), owner, startedAt: startedAtOf(opts.env, Number(m[1]), Number(m[3]), opts.now) } }] : [];
+  }).map(async ({ session, row }): Promise<ProcessOrphan> => {
+    const thread = owned.get(row.pid);
+    const named = session === null ? undefined : names.sessions.get(session) ?? (thread ? names.threads.get(thread) : undefined);
+    const p = { ...row, owner: named ?? row.owner };
     if (await selfMatches(p.pid, opts.env, opts.platform)) return { ...p, kind: "stuck" };
-    if (owned.has(p.pid)) return { ...p, kind: "t3", thread: owned.get(p.pid) ?? null };
-    return { ...p, kind: live.has(p.owner) ? "wait" : "orphan" };
+    if (p.owner !== "orphan") return { ...p, kind: "wait", ...(thread ? { thread } : {}) };
+    if (thread !== undefined) return { ...p, kind: "t3", thread };
+    return { ...p, kind: "orphan" };
   }));
 }
 
@@ -1101,7 +1181,7 @@ export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
 export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string } & OwnedSeams): Promise<Fleet> {
   const store = t3StoreOf(opts);
-  const tree = store ? t3TreeOf(store.rows, opts.env, opts.redact) : null;
+  const tree = store ? t3TreeOf(store, opts.env, opts.redact) : null;
   const t3P = startEarly(store ? ownedOf(opts, store) : t3Of(opts));
   const t3List = (read: T3Read | null) => (tree ? t3ThreadsOfTree(tree, read) : t3ThreadsOf(read, opts.now, opts.redact));
   const t3CountsP = startEarly(store ? Promise.resolve(store.counts) : t3CountsOf(opts));
@@ -1114,8 +1194,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   } catch { }
   const banks = { codex };
   if (census.census === "unavailable") {
-    const t3 = await t3Read();
-    return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+    const t3 = await t3Read(), t3Threads = t3List(t3.read);
+    return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, []), undefined, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
@@ -1167,6 +1247,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const seen = new Set<string>();
   const procRoot = procRootOf(opts.env, opts.platform);
   const inTurn = atMost(SESSIONS_AT_ONCE);
+  const heard: { pid: number; name: string }[] = [];
   const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
     let launch: Record<string, string> = {};
     if (procRoot) try {
@@ -1181,6 +1262,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     for (const config of configs) {
       try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { }
     }
+    const name = c.name || (typeof rec.name === "string" ? rec.name : "") || `pid ${c.pid}`;
+    heard.push({ pid: Number(c.pid), name });
     const run = typeof rec.sessionId === "string" ? rec.sessionId : null;
     const found = run ? await resolveJournal(opts.home, run) : null;
     const journal = found && "path" in found ? found.path : null;
@@ -1194,7 +1277,6 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     }
     let doc = "", docAt = opts.now;
     if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { }
-    const name = c.name || (typeof rec.name === "string" ? rec.name : "") || `pid ${c.pid}`;
     const role = roleOf(name, c.doc);
     const { lane, laneFrom } = laneOf(launch, role === "console" ? "" : doc);
     const backendModel = backendModelOf(lane, launch, c.model || null);
@@ -1245,7 +1327,6 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const sessions = [...rows.filter((r): r is FleetRow => r !== null), ...cloud];
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); }
-  const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
-  const t3 = await t3Read();
-  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+  const t3 = await t3Read(), t3Threads = t3List(t3.read);
+  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, heard), orphanListP, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
 }

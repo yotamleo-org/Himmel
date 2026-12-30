@@ -160,12 +160,16 @@ already use: `.salus` root markers and the
 (`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
 plus vault/state roots from env or config — never hardcoded absolute paths.
 The matrix defines *policy*; membership resolution stays with the guards.
+`graphify-fence.sh` judges a folder as written and as the filesystem resolves
+it, and every answer must allow.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
-until a later change re-points them. No PHI list leaves the old path, and no action
+until a later change re-points them. The two graph passes
+(`scripts/graphify/semantic-merge.py`) read the lists of every dir.
+No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
-guard. A root listed only under the neutral dir is **not enforced**, so
+guard. A root listed only under the neutral dir is **not enforced** by any guard, so
 `himmel-doctor` C27 reports it as a FAIL, with a count and never the entries.
 `_guard_phi_decision` in `scripts/guardrails/phi-egress-lib.sh` is a union where
 a list under either dir counts and an unreadable dir denies, but only its own
@@ -271,9 +275,11 @@ graphify-classify.sh <abs-target>           -> the same, read against the config
   names `luna-personal`.
 - **Below the root:** a `.salus` or `.obsidian` anywhere under it, an entry of
   `phi-roots` or `egress-denylist` under it, the configured vault under it, or the
-  himmel checkout under it. A
-  subtree holding PHI would otherwise pass, because the semantic pass has no PHI
-  skip. An inline `handovers/` folder below the root is **not** a class (A8).
+  himmel checkout under it. The two graph passes on their own leave out only the
+  folders marked `.salus`, `.salus-profile` or `salus` in `.graphify-corpus`, and
+  the listed ones; adding a mark to a folder already in a graph removes its nodes
+  at the next semantic pass. An inline `handovers/` folder below the root is
+  **not** a class (A8).
 - **Fail-closed:** an unreadable PHI list, a bad marker or a subtree that cannot
   be read through exits 2, and the caller treats any non-zero exit as a refusal.
 - **The wrapper** clears the caller's `LUNA_VAULT`, `LUNA_VAULT_PATH` and
@@ -390,7 +396,7 @@ or `false` denies all 15 cells):
 | the peer bridge's pairing card gate (`checkCardOutbound`) | the `peer-pairing` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is our own two-line pairing card, which the poller builds from `self.stationName` and the current public station key. The gate rebuilds those exact bytes, checks the station name for a host and runs `redact_check` with no waiver, at queue time and again just before the send. No free text can pass it, the fingerprint is never in it, every other provider and purpose is denied for `peer-pairing` by its own row, and `test-egress-matrix.mjs` pins both rows |
 | the peer bridge's envelope policy (`checkEnvelopeOutbound`, slice B) | the `peer-jobs` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is the typed envelopes `jobs.ts`, the poller and `runner.ts` build from resolved values; every field is a closed enum, a bounded integer, a resolved SHA, a hex value the receiver compares or a suite path on a public repo, so no free text can leave through it. The policy re-validates the envelope with the receiver's schema and canonical encoder, runs the slice A content rules on line 3 alone, and passes line 4 only when it verifies as our own station key's signature over lines 2 and 3. No other corpus reaches `peer-telegram` through this row and no other purpose is allowed for `peer-jobs` to it; `test-egress-matrix.mjs` pins the cell |
 | Atlassian MCP catalog capture (a one-off station script, not a shipped consumer) | the `mcp-tool-catalog` × `atlassian-mcp` × `catalog-fetch` row (allow, operator ruling 2026-10-08): an auth-only `initialize` + `tools/list` call to `https://mcp.atlassian.com/v1/mcp`, no ticket, vault or corpus content. Every `tools/call`, other purpose and other corpus stays default-deny; `test-egress-matrix.mjs` 6 pins the scope |
-| `scripts/cr/pr-check-offbox.sh` (the prepublish check, only when the operator sets `PREPUBLISH_OFFBOX` or `PREPUBLISH_LEFT_OUT`) | no row: it does not read the matrix. It sends Boat one git pack with the changes of a commit against its public base, before a push, plus the names of the suites to run. The commit it makes carries no message, author or earlier commit of the branch. Before packing, it checks added and changed blobs for recorded sessions and keeps their names in the shared git directory under `offbox-copies/` for at least 14 days. A recorded session, an unreadable blob, a list it cannot write, a diff with a path that `secret_path` in `scripts/vm/boat/lib/boat-fence.sh` fences, or an origin that is not a plain `github.com` URL, stops it before a pack exists or anything is sent. With the value `google` or `boat-google` the same payload also goes to our own test machines at Google, over SSH through `scripts/vm/google/google-pool.sh`, only to a machine that shows the host key of the setting; a change whose ticket is on the never-to-Boat list goes only there. With `PREPUBLISH_LEFT_OUT=boat` in the active and account configurations, `check --tests github` sends the changed tree to Boat for the tests that GitHub leaves out and, at every such check of a branch with `scripts/ci/final-check-scans.txt`, for its `run` rows. Without that setting, the values `google` and `boat-google` send the listed rows to our own test machines under the rules of the sentence before. For one call, `check --tests boat` and its non-certifying trial `check --trial boat` send the same tree to Boat alone with the shell, JavaScript, TypeScript and fast tests due here and the documented commands. A fenced path or a ticket barred from Boat stops the request. Neither option sends a job to Google or starts a test here when Boat cannot answer. The machines have no service account, and no key or login goes along |
+| `scripts/cr/pr-check-offbox.sh` (the prepublish check, only when the operator sets `PREPUBLISH_OFFBOX` or `PREPUBLISH_LEFT_OUT`) | no row: it does not read the matrix. It sends Boat one git pack with the changes of a commit against its public base, before a push, plus the names of the suites to run. The commit it makes carries no message, author or earlier commit of the branch. Before packing, it checks added and changed blobs for recorded sessions and keeps their names in the shared git directory under `offbox-copies/` for at least 14 days. A recorded session, an unreadable blob, a list it cannot write, a diff with a path that `secret_path` in `scripts/vm/boat/lib/boat-fence.sh` fences, or an origin that is not a plain `github.com` URL, stops it before a pack exists or anything is sent. With the value `google` or `boat-google` the same payload also goes to our own test machines at Google, over SSH through `scripts/vm/google/google-pool.sh`, only to a machine that shows the host key of the setting; a change whose ticket is on the never-to-Boat list goes only there. With `PREPUBLISH_LEFT_OUT=boat` in the active and account configurations, `check --tests github` sends the changed tree to the test pool for the tests that GitHub leaves out and, at every such check of a branch with `scripts/ci/final-check-scans.txt`, for its `run` rows. Without that setting, the values `google` and `boat-google` send the listed rows to our own test machines under the rules of the sentence before. For one call, `check --tests boat` and its non-certifying trial `check --trial boat` send the same tree to the test pool alone with the shell, JavaScript, TypeScript and fast tests due here and the documented commands. A fenced path or a ticket barred from Boat stops the request. Neither option sends a job to Google or starts a test here when Boat cannot answer. When `vm.places` lists InstaBox, the test pool (`scripts/vm/boat/boat-pool.sh`) may send a run or this payload to InstaBox instead of Boat, under the checks in `docs/setup/vms.md`. The machines have no service account, and no key or login goes along |
 | `scripts/vm/boat/boat-pool.sh` (a copy to a warm Boat sandbox, started by hand or by the row above) | no row: it does not read the matrix. It sends Boat the files of a worktree that git does not ignore, or the plain files of one folder. A path that `secret_path` fences is left out of a worktree copy and refuses a folder. Recorded sessions don't belong in a copy: a file with that shape, or one that cannot be read, refuses the whole copy, unless it equals the commit where the branch left origin's default branch. The check reads whole files and looks inside gzip, ZIP and tar files; a file packed as Zstandard, LZ4 frame, xz, bzip2, 7z or RAR counts as one that cannot be read, and so does a file that holds a 7z or RAR archive behind other bytes, as a self-extracting one does. The file names of each copy, without contents, are written to `~/.himmel/vm/boat-pool/<pool>/copy-*.txt` before the copy starts, also when it then fails; the next copy of that pool removes the lists older than 14 days |
 
 For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` also sends Boat, never Google, the covering models' files that are kept in the private state repo (corpus `handover-state`): only the files that main's registry names, each only with its registered sum and after a clean secret scan.
@@ -468,14 +474,19 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   bypasses it: salus is protected by living in its own local-only index.
 - `openai-chatgpt` (Dots) and `xai-grokbot` (Grokbot), the operator's external
   personal assistants, may read through the audited qmd MCP read service for the
-  purpose `luna-mcp-read`, and for nothing else. Each of the seven non-salus qmd
+  purpose `luna-mcp-read`; the only other purpose open to either is the Grokbot
+  write rows below. Each of the seven non-salus qmd
   corpora (`luna-clippings`, `luna-personal`, `himmel-code`, `operator-repos`,
   `jira-mirror`, `roadmap-plan`, `skill-index`) has its own literal `allow+log`
   row per provider, 14 in all (the `gmail` corpus below adds a fifteenth and
   `salus` a sixteenth, both for Grokbot only), so the service must append a
   ledger line per call.
-  The purpose is read only: no write purpose is declared, and a write row waits
-  for the stage that exercises it. `himmel-code × <provider> × *` is an explicit
+  That purpose is read only. Writing has its own purpose, `luna-mcp-write`, with
+  two literal `allow+log` rows, `luna-personal` and `luna-clippings`, both for
+  `xai-grokbot` only: the assistant may write notes, each write is logged and
+  lands only through the landing job. Every other corpus, `openai-chatgpt` on
+  every corpus and `salus` on its hard row stay denied for it, and the service
+  accepts a literal row only. `himmel-code × <provider> × *` is an explicit
   deny placed right after that provider's `luna-mcp-read` allow and ahead of the
   `himmel-code × * × *` wildcard allow, the same shape as the `jina` rows, so the
   wildcard cannot open `inference`, `extraction` or any other purpose for them.
