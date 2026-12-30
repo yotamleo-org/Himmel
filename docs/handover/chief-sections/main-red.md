@@ -44,8 +44,8 @@ not bound to a thread. Its whole prompt:
 Red run of main: {{body.workflow_run.id}}. You are its short dispatcher: you repair nothing and read no log.
 In this repository's checkout run `bash scripts/handover/chief-kit/red-main.sh event <that run id>`
 and carry out exactly the orders it prints: ORDER delegate (delegate_task, then `started`),
-ORDER send and ORDER chief (t3_thread_send, mode queue: the MESSAGE line, to the thread named; after
-ORDER chief, run the command printed below it). Then end.
+ORDER send and ORDER chief (t3_thread_send, mode queue: the MESSAGE line, to the thread named; then
+run the command printed below it). If delegate_task fails, run the `failed` command the order names. Then end.
 ```
 
 ## Triage
