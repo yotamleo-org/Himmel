@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: luna
 # evidence: resuming a stopped index rebuild whose working copy was closed cleanly in WAL mode keeps the finished vectors, passes the model check and removes its marker, where a read-only read of that copy cannot open it.
 # verify: fix
 # mutate: scripts/luna/qmd-embed-model.sh::local uri_path=
