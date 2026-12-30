@@ -784,10 +784,11 @@ function observed(snap, live) {
 }
 const ALERTED_DRIFT = path.join(STATE, "alerted-drift"), LAST_PASS = path.join(STATE, "last-pass");
 const mark = (file, text) => { try { mkdir(STATE); fs.writeFileSync(file, text + "\n", { mode: 0o600 }); } catch { /* the next pass writes it */ } };
+const keyNames = (d) => ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
 const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was about to be changed by a himmel writer, and that change never arrived"
   : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
-  + ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
-let lossTold = false, oldLosses = [], beside = null, unsure = false;
+  + keyNames(d);
+let lossTold = false, oldLosses = [], beside = null, unsure = false, stateless = false;
 function recordDrift(live, snap) {
   const first = observed(snap, live);
   let r = stateDb("compare", { files: first });
@@ -797,8 +798,9 @@ function recordDrift(live, snap) {
       .map((f) => Object.assign(f, { event: at.get(f.path) }));
     unsure = files.length < r.differ.length;
     if (files.length) r = stateDb("drift", { files });
+    if (r.passed) unsure = true;
   }
-  if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  if (r.status !== "ok") { stateless = noState(r); if (!stateless) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
   let told = 0;
   try {
     const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
@@ -807,8 +809,7 @@ function recordDrift(live, snap) {
   const fresh = r.open.filter((d) => d.id > told);
   if (!fresh.length) return true;
   const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? lossesOf(snap, live).map((p) => path.resolve(p.path)) : []);
-  // the loss alert names the lost keys only, so a file that also gained or changed a key is told as well
-  const tell = fresh.filter((d) => !covered.has(d.path) || d.added || d.changed);
+  const tell = fresh.filter((d) => !covered.has(d.path));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
   if (lossTold) {
     const allCovered = [...covered].every((p) => fresh.some((d) => d.path === p));
@@ -839,6 +840,12 @@ function sayRenamed(all) {
   const rn = all.filter((p) => p.kind === "renamed");
   if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
 }
+// What the same save added and changed in a file that lost a key: the loss alert is the only one for that save.
+function besideLoss(p, was, is) {
+  if (p.kind !== "lost keys" || !was.digests) return "";
+  const d = diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))), to = p.renames.map((r) => r[1]);
+  return keyNames(eventNames(p.file, { ...d, keys_added: d.keys_added.filter((k) => !to.includes(k)), keys_removed: [] }));
+}
 function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (!snap) { if (!readOnly) { saveWatch(live); keepHealthy(); } return []; }
   const all = problems(snap, live), ps = all.filter(isLoss);
@@ -849,7 +856,7 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
     return [];
   }
   for (const p of ps) p.backup = goodBackup(p);
-  const text = "⚠️ himmel station config: " + ps.map((p) => describe(p) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)")).join("; ")
+  const text = "⚠️ himmel station config: " + ps.map((p) => describe(p) + besideLoss(p, snap[p.file], live[p.file]) + (p.backup ? ` (newest good backup ${p.backup})` : " (no backup holds them)")).join("; ")
     + ". List: /config backups. Restore: /config restore <id> <code>";
   const fp = sha(Buffer.from(JSON.stringify(ps)));
   let was = null;
@@ -922,11 +929,10 @@ try {
     try {
       const live = snapshot(), snap = loadWatch();
       watch(false, live, snap);
-      if (recordDrift(live, snap)) {
-        // beside a loss, a change counts as known only when it is on record with its names
-        if (beside && !unsure) { saveWatch(beside.set); sayRenamed(beside.all); }
-        mark(LAST_PASS, new Date().toISOString());
-      }
+      const done = recordDrift(live, snap);
+      // beside a loss, a change counts as known only when it is on record with its names, where a record is kept
+      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set); sayRenamed(beside.all); }
+      if (done) mark(LAST_PASS, new Date().toISOString());
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
   }
   else if (verb === "week") week();

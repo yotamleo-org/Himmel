@@ -773,7 +773,7 @@ test('CE35 beside a key that stays lost, each later change is told once and by i
   assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
 });
 
-test('CE36 a key lost and another one changed in the same save are both told', () => {
+test('CE36 a key lost and another one changed in the same save are both told, in one alert', () => {
   const s = written();
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\n');
   ok(s.ca('watch'));
@@ -782,9 +782,30 @@ test('CE36 a key lost and another one changed in the same save are both told', (
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=b\n');
   for (let i = 0; i < 3; i++) ok(s.ca('watch'));
   const told = s.alerts().slice(before).join('\n');
-  assert.match(told, /HANDOVER_DIR/);
-  assert.match(told, /changed: JIRA_EMAIL\)/);
-  assert.equal(s.alerts().length, before + 2);
+  assert.match(told, /lost keys: HANDOVER_DIR \(changed: JIRA_EMAIL\)/);
+  assert.equal(s.alerts().length, before + 1);
+});
+
+test('CE37 without a database a rename beside a lost key is said once, and the key stays lost', () => {
+  const s = station({ enable: false });
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.json, '{"policy":{"ONE":"1"}}\n');
+  ok(s.ca('watch'));
+  fs.writeFileSync(s.json, '{"policy":{"TWO":"1"}}\n');
+  assert.match(ok(s.ca('watch')).stderr, /config\.json renamed: policy\.ONE to policy\.TWO/);
+  assert.doesNotMatch(ok(s.ca('watch')).stderr, /renamed/);
+  assert.match(s.ca('check').stdout, /^LOSS\thimmel\.conf\tlost keys\tHANDOVER_DIR\t/m);
+  assert.equal(s.alerts().length, 1);
+});
+
+test('CE38 a change whose record moved on in the meantime is not written, and the answer says so', () => {
+  const s = written();
+  const f = { path: s.json, file: 'config.json', sha: 'f'.repeat(64), seen: null, event: -1 };
+  assert.equal(s.lib('drift', { files: [f] }).passed, 1);
+  assert.equal(s.drifts().length, 0);
 });
 
 test('CE30 a save after a key loss reread is checked against a fresh snapshot', () => {
