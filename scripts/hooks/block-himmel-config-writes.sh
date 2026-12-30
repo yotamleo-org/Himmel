@@ -451,11 +451,16 @@ resolve_operands() {
 
 names_guarded_physically() {
     local text="$1" cwd="$2" w o res cfgr fcfg r n n_slash=0 n_plain=0 long=0 cdir="" cd_next=0 abs alt
-    local -a phys
+    local -a phys whole
     phys=()
+    whole=()
     set -f
-    local IFS=$' \t\n;&|<>'
+    local IFS=$' \t\n'
     for w in $text; do
+        case "$w" in *[\<\>]*) whole[${#whole[@]}]="$w" ;; esac
+    done
+    IFS=$' \t\n;&|<>'
+    for w in $text ${whole[@]+"${whole[@]}"}; do
         operand_clean "$w"; o="$OPERAND"
         case "$o" in of=*|--output=*) operand_clean "${o#*=}"; o="$OPERAND" ;; esac
         case "$o" in ""|-*) continue ;; esac
@@ -1169,7 +1174,7 @@ abs_operand() {
 }
 
 payload_merge() {
-    local dest="$1" merge="$2" r home_r s n=0 count="${#mv_args[@]}"
+    local dest="$1" merge="$2" r home_r s b n=0 count="${#mv_args[@]}"
     [ -n "$tdir" ] || count=$((count - 1))
     [ "$count" -gt 0 ] || return 1
     abs_operand "$dest"
@@ -1181,6 +1186,11 @@ payload_merge() {
     while [ "$n" -lt "$count" ]; do
         s="${mv_args[$n]}"; n=$((n + 1))
         abs_operand "$s"
+        if [ "$seg_verb" != rsync ]; then
+            b="$s"
+            while [[ "$b" == */ ]]; do b="${b%/}"; done
+            case "$b" in .himmel|*/.himmel) return 0 ;; esac
+        fi
         case "$s" in
             */|*/.|.) [ ! -e "$ABS/.himmel" ] || return 0 ;;
             .himmel|*/.himmel) return 0 ;;
@@ -1325,7 +1335,14 @@ config_dir_mutation() {
                         if config_dir_at "$tar_at" dest; then tar_hit=1; fi ;;
                     --*) ;;
                     -*)
-                        case "$o" in *x*) tar_x=1 ;; esac
+                        v="${o%%C*}"
+                        if [[ "$o" == -*C?* && "$v" != *[fbgKTXLNHVI]* ]]; then
+                            operand_clean "${o#*C}"; tar_at="$OPERAND"
+                            if config_dir_at "$tar_at" dest; then tar_hit=1; fi
+                        else
+                            v="$o"
+                        fi
+                        case "$v" in *x*) tar_x=1 ;; esac
                         case "$o" in *C) tar_c=1 ;; esac ;;
                     *x*) [ "$tar_n" != 1 ] || tar_x=1 ;;
                 esac
