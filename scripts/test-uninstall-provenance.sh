@@ -34,6 +34,28 @@ himmelops_removed=$(jq -r '[.[] | select(.id=="himmel-ops@himmel")] | length==0'
 check "RED3 uninstall: ledger-preexisted plugin kept, himmel-installed plugin removed" \
   "$context7_kept $himmelops_removed" "true true"
 
+echo "==== RED3c: a project plugin recorded for another project ===="
+for where in other here; do
+  new_case "red3c-$where"
+  here3c=$(cd "$CASE_DIR/cwd" && pwd -P)
+  recorded3c=$here3c
+  [ "$where" = here ] || recorded3c="$CASE_DIR/project-a"
+  mkdir -p "$recorded3c"
+  ( prov_begin --writer install-plugins.sh -- seed-red3c >/dev/null
+    prov_record register plugin - --unit himmel-ops@himmel --scope project --class code \
+      --writer install-plugins.sh --row plugins --field 'cli_scope="project"' --field preexisted=false \
+      --field "project_path=\"$recorded3c\"" >/dev/null
+    prov_end ok >/dev/null )
+  jq -n --arg p "$here3c" '[{id:"himmel-ops@himmel",scope:"project",projectPath:$p}]' > "$CASE_PLUGINS_JSON"
+  out3c=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-hooks --skip-settings); rc3c=$?
+  left3c=$(jq 'length' "$CASE_PLUGINS_JSON")
+  want3c=1
+  [ "$where" = other ] || want3c=0
+  check "RED3c $where: uninstall finishes" "$rc3c" "0"
+  check "RED3c $where: plugins left in this project" "$left3c" "$want3c"
+  printf '%s\n' "$out3c" | grep -F 'himmel-ops@himmel' | sed 's/^/    | /'
+done
+
 echo "==== RED4: adopter-scripts file restore with backup+mode ===="
 new_case red4
 mkdir -p "$CASE_DIR/cwd/scripts"
