@@ -141,9 +141,9 @@ Details and limits:
 ### Design and creative profiles in T3 Code
 
 T3 Code can start a Codex thread on `codex_design` or `codex_creative`, with the design, motion, 3D,
-diagram, slide and video skills of the Antigravity profiles. Each profile is its own Codex home under
-`~/.himmel/codex-profiles/<profile>/`; the default `codex` thread does not see these skills. Setup,
-modes and the first sign-in: [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
+diagram, slide and video skills of the Antigravity profiles. Plain Codex and both roles
+share one home and sign-in. A role enables its managed copies by their `SKILL.md` paths.
+See the setup and commands in [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
 
 ## 7. Known Claude-only / degraded surfaces under Codex
 

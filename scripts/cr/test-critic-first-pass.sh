@@ -428,6 +428,14 @@ check "grok artifact-mode → no diff or context wording"           "$(printf '%
 pp_grok_art_nc="$(bash "$CFP" --artifact-mode --model grok-4.7 --slug s --print-prompt < "$ART" 2>/dev/null)"
 check "grok artifact-mode, no charter → intro names the artifact"  "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the artifact in <artifact></artifact>')" "1"
 check "grok artifact-mode, no charter → no diff-only intro"        "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the unified diff')" "0"
+for m in gemini-4-neon claude-opus-4-8 gpt-5.5 some/unknown-model; do
+    pp_nc="$(bash "$CFP" --artifact-mode --model "$m" --slug s --print-prompt < "$ART" 2>/dev/null)"
+    check "$m artifact-mode, no charter → intro names the artifact" "$(printf '%s\n' "$pp_nc" | grep -c 'Review ONLY the artifact')" "1"
+    check "$m artifact-mode, no charter → no diff-only intro"       "$(printf '%s\n' "$pp_nc" | grep -c 'Review ONLY the unified diff')" "0"
+done
+check "gemini does not say to report only defects"       "$(PP gemini-4-neon | grep -c 'Report only defects')" "0"
+check "gemini has no off-format say-so instruction"      "$(PP gemini-4-neon | grep -c 'say so instead of guessing')" "0"
+check "gemini routes weak evidence into a Suggestion"    "$(PP gemini-4-neon | grep -c 'as a Suggestion that names what is unconfirmed, unless the rules above keep its severity (security, data loss, a removed or weakened guard)')" "1"
 check "grok diff-mode keeps the diff intro"                        "$(PP grok-4.7 | grep -c 'Review ONLY the unified diff in <diff></diff>')" "1"
 check "grok diff-mode → cite check names diff or context"         "$(PP grok-4.7 | grep -c 'exists in the diff or the supplied context')" "1"
 check "d2: prompt drops diff-line citation clause" "$(printf '%s\n' "$pp_art" | grep -c 'new-file line numbers')" "0"
@@ -1613,6 +1621,15 @@ check "T11 a prompt line repeated after the echo is dropped from the tail" \
 { printf '%s\n' "dispatch-codex-exec.sh: WARN codex-variant model 'gpt-6.2-codex' may return 400 on ChatGPT auth"; cat "$CX/f5.err"; } > "$CX/warn.err"
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/warn.err" --
 check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-variant'):$(cls "$CX/err")" "0:generic-rc-1"
+
+f5 | sed "s/^ERROR: stream disconnected\$/ERROR: You've hit your usage limit. Try again later./" > "$CX/dead.err"
+printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/clean"
+cx STUB_RC=1 STUB_OUT="$CX/clean" STUB_ERR="$CX/dead.err" --
+check "T52 a run that dies on the empty quota is no result, not the clean review it had begun" \
+    "$cx_rc:$(calls):$(wc -c < "$CX/out" | tr -d ' '):$(has "$CX/err" "codex: ERROR: You've hit your usage limit")" "1:3:0:yes"
+printf '%s\n' "You've hit your usage limit. Try again later." > "$CX/limit-only"
+cx STUB_OUT="$CX/limit-only" --
+check "T53 a zero exit that only says the quota is gone is no result either" "$cx_rc:$(wc -c < "$CX/out" | tr -d ' ')" "1:0"
 
 jwt="eyJ$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'b%.0s' 1 2 3 4 5 6 7 8 9 0 1 2).$(printf 'c%.0s' 1 2 3 4 5 6 7 8 9 0 1 2)"
 ghp="ghp_$(printf 'Z%.0s' $(seq 1 36))"

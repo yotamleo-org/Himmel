@@ -56,7 +56,7 @@ machine. himmel also protects your local checkout and the merge step itself:
   exact PR and commit.
 - **Keeps parallel agents out of each other's way.** Hand a queue of tickets to
   one *chief* session. It dispatches isolated *workers* into separate folders
-  (git worktrees) so each file keeps one writer at a time, checks test and
+  (git worktrees) so each worktree keeps one writer at a time, checks test and
   review evidence on every PR, sends guardrail or CI edits to an independent
   judge, and interrupts you only when a human decision is needed. When a later
   PR merges the latest `main` in, its description records which conflicts it
@@ -247,12 +247,12 @@ what `uninstall` does with it.
 |---|---|---|---|
 | Worktree & secret-file guards | Yes | Yes (+ attestation & secret gates) | — |
 | Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
-| Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
+| Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
-| Handovers & usage-cap auto-relaunch* | Setup & resume | Full write, ship & relaunch | Stored & indexed in vault |
+| Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, `graphify` map, auto-capture) | Optional | Code graph & search | Cross-project Obsidian vault |
 
-*\*Usage-cap auto-relaunch requires an OS scheduler backend ([`docs/setup/new-machine.md`](docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume)). The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
+*\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
 
 ### Support matrix
 

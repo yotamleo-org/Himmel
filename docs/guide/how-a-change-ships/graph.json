@@ -55,10 +55,10 @@
         230,
         52
       ],
-      "what": "The chief, a long-running session you talk to, turns tickets into work. Tickets that touch different files start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.",
+      "what": "The chief, a long-running session you talk to, turns tickets into work. Ready tickets start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.",
       "loop": [
         "Pick the next ticket",
-        "Check it collides with no running worker",
+        "See which files it shares with running workers",
         "Write the brief and the worktree",
         "Start the worker"
       ],
@@ -1120,18 +1120,18 @@
           "title": "Handing over the chief",
           "rows": [
             {
-              "k": "fill",
-              "q": "Is the chief's context 45 % full?",
-              "by": "the chief start",
+              "k": "budget",
+              "q": "Is the chief's turn or cache budget spent?",
+              "by": "the chief budget check",
               "outcome": {
                 "kind": "allow",
                 "text": "Hand over"
               },
               "next": "It starts its successor and writes a handoff note.",
               "source": {
-                "file": "scripts/handover/chief/chief.sh",
-                "line": 1005,
-                "text": "fill_percent=\"${CHIEF_FILL_PERCENT:-45}\""
+                "file": "scripts/handover/chief-kit/chief-budget.sh",
+                "line": 33,
+                "text": "TURN_BUDGET=\"$(num_env CHIEF_TURN_BUDGET 400)\""
               },
               "reach": {
                 "kind": "clone",

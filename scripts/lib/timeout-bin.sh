@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # scripts/lib/timeout-bin.sh — SOURCED. Resolve a GNU-semantics `timeout` ONCE.
 #
-# `timeout` is a GNU coreutil: stock macOS ships neither it nor `gtimeout`
-# (brew's coreutils installs the latter). Sourcing this sets:
+# A Mac may have only BSD timeout, which lacks the GNU interface.
+# Sourcing this sets:
 #
 #   _TIMEOUT_BIN  absolute path of the first of `timeout`, `gtimeout` that answers
 #                 `--version` (rejects a non-GNU `timeout` that is not a
-#                 command wrapper); EMPTY when neither does.
+#                 command wrapper), else the portable shims/timeout; EMPTY if neither.
 #
 # and prints ONE stderr line when it is empty. Resolved to an absolute path on
 # purpose: a call that overrides PATH (`PATH=$stub:$PATH cmd`) looks a bare name
@@ -21,7 +21,7 @@
 # bash 3.2-safe. Sourcing is idempotent: it re-resolves against the current PATH.
 
 _timeout_bin_resolve() {
-    local _c _p
+    local CDPATH='' _c _p _s _reason="bundled watchdog unavailable"
     _TIMEOUT_BIN=""
     for _c in timeout gtimeout; do
         _p="$(command -v "$_c" 2>/dev/null)" || continue
@@ -36,7 +36,20 @@ _timeout_bin_resolve() {
             return 0
         fi
     done
-    echo "timeout-bin: no GNU 'timeout'/'gtimeout' on PATH (macOS: brew install coreutils) -- bounded calls run UNBOUNDED and hang-guard rows SKIP" >&2
+    _s="${BASH_SOURCE[0]}"
+    case "$_s" in */*) ;; *) _s="./$_s" ;; esac
+    _s="$(cd -P "${_s%/*}" 2>/dev/null && pwd -P)/shims/timeout" || _s=""
+    if [ -z "$_TIMEOUT_BIN" ] && [ -x "$_s" ]; then
+        _reason=""
+        for _c in bash mktemp sleep cat rm; do
+            command -v "$_c" >/dev/null 2>&1 || _reason="${_reason:-bundled watchdog needs} $_c"
+        done
+        if [ -z "$_reason" ]; then
+            _TIMEOUT_BIN="$_s"
+            return 0
+        fi
+    fi
+    echo "timeout-bin: no GNU 'timeout'/'gtimeout' on PATH, $_reason (macOS: brew install coreutils) -- bounded calls run UNBOUNDED and hang-guard rows SKIP" >&2
     return 1
 }
 _timeout_bin_resolve || true

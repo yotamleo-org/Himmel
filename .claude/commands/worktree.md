@@ -1,5 +1,5 @@
 ---
-description: Create a .claude/worktrees/ worktree.
+description: Create a .claude/worktrees/ worktree. Use when starting work that must not touch main.
 argument-hint: <branch-name> [--no-install] [--verbose] [--dry-run]
 ---
 

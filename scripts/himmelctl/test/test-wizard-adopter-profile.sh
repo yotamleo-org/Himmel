@@ -1333,7 +1333,7 @@ cp.spawnSync = function (cmd, args, opts) {
 if (process.env.AB3_SIGNAL_AFTER_STAGE === '1') {
   const realLog = console.log;
   console.log = function (msg) {
-    const r = realLog.apply(chief, arguments);
+    const r = realLog.apply(console, arguments);
     if (String(msg).startsWith('lane profile: allowlisted')) process.kill(process.pid, 'SIGTERM');
     return r;
   };
@@ -1744,6 +1744,10 @@ argvProbeOut=$(probe_slug "$asArgv") || fail "caseAS2: probe failed on the argv-
 capturedArgv=$(cat "$asArgv/argv-capture" 2>/dev/null || echo "")
 grep -q -F <<<"$capturedArgv" -- "--dotenv-root" \
   || fail "caseAS2: the probe did not pass --dotenv-root, argv was [$capturedArgv]"
+case "$(grep -A1 -x -F <<<"$capturedArgv" -- "--dotenv-root" | tail -n 1)" in
+  */as-argv) ;;
+  *) fail "caseAS2: --dotenv-root must be followed by the repo root, argv was [$capturedArgv]" ;;
+esac
 echo "ok: caseAS the USER_SLUG step is reported from a replay of its own check — resolved/unresolved/unverified/dry-run all distinct"
 
 # shellcheck disable=SC2016

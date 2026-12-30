@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Unit test for .codex/run-hook.sh + .codex/codex-hook-adapter.sh — the Codex
-# hook wrapper + decision adapter. Tests the UNIX (bash) branch of
-# the Unix wrapper.
-#
-# Sets up an ISOLATED temp tree (<T>/.codex/{run-hook.sh,codex-hook-adapter.sh}
-# + <T>/scripts/hooks/...) so the test proves the wrapper derives the repo root
-# from its OWN location, independent of the real repo.
+# Promise: Codex checks receive the project and input for this call and return the right decision.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -21,11 +15,13 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 [ -f "$WRAPPER" ] || { echo "wrapper not found: $WRAPPER" >&2; exit 1; }
 [ -f "$ADAPTER" ] || { echo "adapter not found: $ADAPTER" >&2; exit 1; }
 
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/.codex" "$T/scripts/hooks"
-cp "$WRAPPER" "$T/.codex/run-hook.sh"
-cp "$ADAPTER" "$T/.codex/codex-hook-adapter.sh"
-TC="$(cd "$T" && pwd)"
+. "$HOOKS/../lib/prim.sh"
+scratch="$(tmpdir)" || exit 1
+trap 'rm -rf "$scratch"' EXIT
+T="$scratch/project with spaces"
+mkdir -p "$T/.codex" "$T/scripts/hooks" || exit 1
+cp "$WRAPPER" "$ADAPTER" "$T/.codex/" || exit 1
+TC="$(cd "$T" && pwd)" || exit 1
 
 cat > "$T/scripts/hooks/dummy.sh" <<'EOF'
 read -r line || true
@@ -45,6 +41,11 @@ case "$out" in
   *"STDIN=[fromstdin]"*) ok "stdin forwarded to the guardrail (advisory stderr)";;
   *) bad "stdin forwarded ($out)";;
 esac
+
+relative="$(cd "$scratch" && bash 'project with spaces/.codex/run-hook.sh' --sandbox dummy.sh <<<'{}' 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$relative" = "PROJDIR=[$TC]"$'\n''STDIN=[{"himmel_lane":"codex"}]' ]; then
+  ok "a relative wrapper path with spaces finds its own project"
+else bad "relative wrapper path with spaces (rc=$rc, out=$relative)"; fi
 
 fout="$(printf 'fromstdin\n' | bash "$T/.codex/run-hook.sh" --sandbox dummy.sh 2>&1)"; frc=$?
 if [ "$frc" -eq 0 ]; then ok "explicit --sandbox flag -> adapter exits 0 (proceeds cleanly)"; else bad "explicit --sandbox flag -> adapter exits 0 (got $frc)"; fi
@@ -194,7 +195,7 @@ mk_member() {
   local f="$T/scripts/hooks/$1"; shift
   {
     printf 'cat >/dev/null\n'
-    # shellcheck disable=SC2016  # $CHAIN_LOG is expanded when the FIXTURE runs,
+    # shellcheck disable=SC2016
     printf 'printf %%s%%s "%s" " " >> "$CHAIN_LOG"\n' "${f##*/}"
     printf '%s\n' "$@"
   } > "$f"
@@ -204,6 +205,7 @@ mk_member c2.sh 'exit 0'
 mk_member c3.sh 'exit 0'
 mk_member cdeny.sh 'echo "chain-deny-reason-xyz" >&2' 'exit 2'
 mk_member cdenyjson.sh 'printf %s "{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}"' 'exit 0'
+mk_member cblanks.sh 'printf "{\"hookSpecificOutput\":{\"permissionDecision\" \t: \t\"deny\"}}\n"'
 mk_member callow.sh 'printf %s "{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}"' 'exit 0'
 mk_member cinfo.sh 'echo "informational" >&2' 'exit 7'
 mk_member cctxa.sh 'echo CTX-A' 'exit 0'
@@ -234,6 +236,13 @@ run_chain 'c1.sh+cdenyjson.sh+c3.sh'
 if [ "$crc" -eq 0 ] && grepq "$cout" '"permissionDecision":"deny"' && [ "$clog" = "c1.sh cdenyjson.sh " ]; then
   ok "chain stdout-deny member short-circuits like exit 2"
 else bad "chain stdout-deny member short-circuits like exit 2 (rc=$crc, log='$clog', out=$cout)"; fi
+
+run_chain 'c1.sh+cblanks.sh+c3.sh'
+if [ "$crc" -eq 0 ] && [ "$clog" = "c1.sh cblanks.sh " ] &&
+   jq -e '.hookSpecificOutput | .permissionDecision == "deny" and
+     .permissionDecisionReason == "{\"hookSpecificOutput\":{\"permissionDecision\" \t: \t\"deny\"}}"' <<< "$cout" >/dev/null; then
+  ok "a JSON refusal with blanks on both sides of the colon keeps its text and stops the chain"
+else bad "JSON refusal with blanks on both sides (rc=$crc, log='$clog', out=$cout)"; fi
 
 run_chain 'callow.sh+c2.sh'
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "callow.sh c2.sh " ]; then
@@ -280,6 +289,24 @@ CHAIN_STDIN='payload-xyz' run_chain 'cstdin1.sh+cstdin2.sh'
 if grepq "$clog" -F -e 'S1=[payload-xyz]' && grepq "$clog" -F -e 'S2=[payload-xyz]'; then
   ok "chain replays the hook payload to every member"
 else bad "chain replays the hook payload to every member (log='$clog')"; fi
+
+cat > "$T/scripts/hooks/bytes.sh" <<'MEMBER'
+cat >> "$CHAIN_LOG" || exit 3
+printf '|' >> "$CHAIN_LOG" || exit 3
+exit 1
+MEMBER
+check_default_event() {
+  local title="$1" payload="$2" expected="$3"
+  CHAIN_STDIN="$payload" run_chain 'bytes.sh+bytes.sh'
+  if [ "$crc" -eq 0 ] && [ "$clog" = "$expected|$expected|" ] &&
+     jq -e '.hookSpecificOutput == {hookEventName:"PreToolUse",permissionDecision:"deny",
+       permissionDecisionReason:"no verdict from bytes.sh (exit 1), bytes.sh (exit 1); the call was not run. Try it once more, then tell the chief"}' <<< "$cout" >/dev/null; then
+    ok "$title reaches both checks byte for byte and an exit 1 refuses the call"
+  else bad "$title (rc=$crc, log='$clog', out=$cout)"; fi
+}
+broken=$'  unreadable\t{\n"hook_event_name":"PostToolUse"  '
+check_default_event "unreadable input" "$broken" "$broken"
+check_default_event "input without an event" '{ "tool_name": "Bash", "himmel_lane":"old" }' '{"tool_name":"Bash","himmel_lane":"codex"}'
 
 : > "$CHAIN_LOG"
 lcout="$(printf '%s' '{"hook_event_name":"SessionStart"}' | bash "$T/.codex/run-hook.sh" --sandbox --lifecycle 'cctxa.sh+cctxb.sh' 2>/dev/null)"; lcrc=$?
@@ -338,6 +365,86 @@ done
 CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain 'cfail.sh+c2.sh'
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cfail.sh c2.sh " ]; then ok "a check that fails after a call refuses nothing"
 else bad "a check that fails after a call refuses nothing (rc=$crc, log='$clog', out=$cout)"; fi
+
+mk_member csilent.sh 'exit 2'
+mk_member cblank.sh 'printf "  \n\t\n" >&2' 'exit 2'
+mk_member cblock.sh 'printf "%s\n" "{\"decision\":\"block\",\"reason\":\"one-line-reason-xyz\"}"'
+mk_member cwarnblock.sh 'echo "a warning first" >&2' 'printf "%s\n" "{\"decision\": \"block\", \"reason\": \"behind-text-reason-xyz\"}"'
+mk_member clines.sh 'printf "%s\n" "{" "  \"decision\": \"block\"," "  \"reason\": \"four-lines-reason-xyz\"" "}"'
+mk_member cwarnlines.sh 'echo "a warning first" >&2' 'printf "%s\n" "{" "  \"decision\": \"block\"," "  \"reason\": \"behind-text-lines-reason-xyz\"" "}"'
+mk_member csplit.sh 'printf "%s\n" "{" "\"decision\"" ":" "\"block\"," "\"reason\": \"split-reason-xyz\"" "}"'
+mk_member cescape.sh 'printf "%s\n" "{\"decision\":\"\\u0062lock\",\"reason\":\"escaped-reason-xyz\"}"'
+
+deny_reason() {
+  printf '%s' "$cout" | jq -r --arg ev "$1" '.hookSpecificOutput | select(.permissionDecision == "deny" and .hookEventName == $ev) | .permissionDecisionReason' 2>/dev/null
+}
+for ev in PreToolUse PermissionRequest; do
+  for row in 'csilent.sh|csilent.sh|alone' 'c1.sh+csilent.sh|csilent.sh|behind a check that passes' 'cblank.sh|cblank.sh|with blanks only'; do
+    IFS='|' read -r chain member what <<< "$row"
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$chain"
+    if [ "$(deny_reason "$ev")" = "$member refused this call and gave no reason. Tell the chief." ]; then
+      ok "R1: exit 2 without a text, $what, refuses a $ev and names the check"
+    else bad "R1: exit 2 without a text, $what, refuses a $ev and names the check (out=$cout)"; fi
+  done
+  for row in 'R2|cblock.sh|one-line-reason-xyz|on one line' 'R2|cwarnblock.sh|behind-text-reason-xyz|on one line behind a text' \
+    'R3|clines.sh|four-lines-reason-xyz|over four lines' 'R3|cwarnlines.sh|behind-text-lines-reason-xyz|over four lines behind a text' \
+    'R3|csplit.sh|split-reason-xyz|with each part on its own line' 'R3|cescape.sh|escaped-reason-xyz|with an escaped letter'; do
+    IFS='|' read -r id member want what <<< "$row"
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member"
+    if grepq "$(deny_reason "$ev")" -F -e "$want"; then ok "$id: the block form $what refuses a $ev with its reason"
+    else bad "$id: the block form $what refuses a $ev with its reason (out=$cout)"; fi
+  done
+done
+CHAIN_STDIN="$PRE_EV" PATH="$T/badjq:$PATH" run_chain cblock.sh
+if grepq "$cout" -F -e '"permissionDecision":"deny"'; then ok "R2: the block form on one line refuses when jq fails"
+else bad "R2: the block form on one line refuses when jq fails (out=$cout)"; fi
+
+for member in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  for row in 'exit 2|prints nothing' 'printf "  \n\t\n" >&2; exit 2|prints blanks only'; do
+    IFS='|' read -r body what <<< "$row"
+    mk_member "$member" "$body"
+    CHAIN_STDIN="$PRE_EV" run_chain "$member"
+    if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R4: $member that ends with 2 and $what lets the call run"
+    else bad "R4: $member that ends with 2 and $what lets the call run (rc=$crc, out=$cout)"; fi
+  done
+  mk_member "$member" 'echo "watcher-reason-xyz" >&2' 'exit 2'
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$(deny_reason PreToolUse)" = watcher-reason-xyz ]; then ok "R5: $member that ends with 2 and gives a reason refuses the call"
+  else bad "R5: $member that ends with 2 and gives a reason refuses the call (out=$cout)"; fi
+  mk_member "$member" 'kill -KILL $$'
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R5: a killed $member lets the call run"
+  else bad "R5: a killed $member lets the call run (rc=$crc, out=$cout)"; fi
+done
+
+if [ "$(id -u)" != 0 ]; then
+  mk_member cnoread.sh 'exit 0'
+  chmod 000 "$T/scripts/hooks/cnoread.sh"
+  CHAIN_STDIN="$PRE_EV" run_chain cnoread.sh
+  if grepq "$(deny_reason PreToolUse)" -F -e 'no verdict from cnoread.sh'; then ok "R6: a check file that cannot be read refuses the call and is named"
+  else bad "R6: a check file that cannot be read refuses the call and is named (out=$cout)"; fi
+else printf '  left out R6: root reads every file\n'; fi
+
+mk_member cquote.sh 'printf "%s\n" "a check may answer {\"decision\":\"block\"} as well"'
+mk_member cquotejson.sh 'printf "%s\n" "{" "  \"systemMessage\": \"the older form is \\\"decision\\\":\\\"block\\\"\"," "  \"words\": {\"decision\": \"block\"}" "}"'
+mk_member cbrace.sh 'printf "%s\n" "{ this is no JSON" "it quotes \"decision\": \"block\" here"'
+mk_member cother.sh 'printf "%s\n" "{\"decision\":\"none\",\"words\":[\"block\",\"\\u0062lock\"]}"'
+for row in 'cquote.sh|a notice that quotes the block form' 'cquotejson.sh|a JSON message over several lines that quotes it' \
+  'cbrace.sh|a text that begins with a brace and quotes it later' 'callow.sh|an allow in JSON' 'cother.sh|another decision in JSON'; do
+  IFS='|' read -r member what <<< "$row"
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R7: $what refuses nothing"
+  else bad "R7: $what refuses nothing (rc=$crc, out=$cout)"; fi
+done
+
+CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain csilent.sh
+if grepq "$cout" -F -e '"additionalContext"' && ! grepq "$cout" -F -e 'permissionDecision'; then ok "R8: exit 2 without a text after a call is a remark, no refusal"
+else bad "R8: exit 2 without a text after a call is a remark, no refusal (out=$cout)"; fi
+for member in cblock.sh clines.sh; do
+  CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ]; then ok "R8: the block form after a call sends nothing ($member)"
+  else bad "R8: the block form after a call sends nothing ($member) (rc=$crc, out=$cout)"; fi
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
