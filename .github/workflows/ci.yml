@@ -893,6 +893,13 @@ jobs:
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Restore shellcheck result cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-
       # shellcheck resolves `source` across the files of ONE invocation, so its
       # SC2034 verdicts depend on the input set: a split by file count changes them.
       - name: shellcheck (PR range)
@@ -900,6 +907,7 @@ jobs:
         env:
           PREPUBLISH_SHELLCHECK_SCOPE: closure
           SHELLCHECK_RANGE_JOBS: ${{ vars.SHELLCHECK_RANGE_JOBS }}
+          SHELLCHECK_RESULT_CACHE: ${{ runner.temp }}/shellcheck-result-cache
         # The narrowing decision comes from the BASE copy of the script, never the
         # PR's own edited one (a PR could otherwise weaken the check that gates it).
         # Absent or unreadable at base -> the full sweep, never the head copy.
@@ -911,14 +919,6 @@ jobs:
             echo "shellcheck-pr-range: script absent at base, ALL FILES" >&2
             pre-commit run shellcheck --all-files --show-diff-on-failure
           fi
-      - name: Restore shellcheck result cache
-        if: github.event_name != 'pull_request'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/shellcheck-result-cache
-          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-
       - name: shellcheck (all files)
         if: github.event_name != 'pull_request'
         env:

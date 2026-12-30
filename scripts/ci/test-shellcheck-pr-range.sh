@@ -1051,6 +1051,24 @@ want_linted cache_fixed scripts/zzc/f.sh
 csweep
 want_skipped cache_fixed_warm scripts/zzc/f.sh scripts/zzc/a.sh
 
+psweep() {
+  : > "$T/stub.log"
+  STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$1" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
+}
+cache_fixture; csweep
+w scripts/zzc/g.sh '#!/usr/bin/env bash
+. "${D}x.sh"
+'; w scripts/zzc/f.sh '#!/usr/bin/env bash
+echo FAILME
+'; commit_case cache_all_files
+psweep ""; rc=$?
+grep -q 'ALL FILES' "$T/sweep.err" && [ "$rc" -ne 0 ] && ok "cache_all_files: without a stored result the fallback is red" || bad "cache_all_files: without the cache want an ALL FILES failure, got rc $rc"
+want_linted cache_all_files_cold "${ALLSH[@]}" scripts/zzc/f.sh
+psweep "$CACHE"; rc2=$?
+[ "$rc2" -eq "$rc" ] && ok "cache_all_files: the stored results give the same rc" || bad "cache_all_files: rc $rc2 with the cache, $rc without"
+want_skipped cache_all_files_warm "${ALLSH[@]}"
+want_linted cache_all_files_new scripts/zzc/f.sh scripts/zzc/g.sh
+
 corrupt_case() {
   local name=$1
   cache_fixture; csweep

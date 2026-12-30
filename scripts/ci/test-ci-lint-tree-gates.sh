@@ -160,6 +160,11 @@ case "$LINT_CACHE" in *"key: "*"job.container.id"*"hashFiles("*) pass "pre-commi
 lint_cache_line="$(job_block lint | grep -n -F -- 'name: Cache pre-commit environments' | head -n 1 | cut -d: -f1)"
 lint_sc_line="$(job_block lint | grep -n -F -- '- name: shellcheck (PR range)' | head -n 1 | cut -d: -f1)"
 if [ -n "$lint_cache_line" ] && [ -n "$lint_sc_line" ] && [ "$lint_cache_line" -lt "$lint_sc_line" ]; then pass "pre-commit cache restores before the first shellcheck step"; else fail "cache step ($lint_cache_line) is not before the shellcheck step ($lint_sc_line)"; fi
+restore_line="$(job_block lint | grep -n -F -- '- name: Restore shellcheck result cache' | head -n 1 | cut -d: -f1)"
+if [ -n "$restore_line" ] && [ -n "$lint_sc_line" ] && [ "$restore_line" -lt "$lint_sc_line" ]; then pass "stored shellcheck results restore before the PR range step"; else fail "result restore ($restore_line) is not before the PR range step ($lint_sc_line)"; fi
+case "$(step_block lint 'Restore shellcheck result cache')" in *' if: '*) fail "the result restore is gated, a pull request may skip it" ;; *'actions/cache/restore@'*) pass "every event restores the stored results, read only" ;; *) fail "no restore-only step for the stored results" ;; esac
+case "$(step_block lint 'shellcheck (PR range)')" in *"SHELLCHECK_RESULT_CACHE: \${{ runner.temp }}/shellcheck-result-cache"*) pass "the PR range step reads the stored results" ;; *) fail "the PR range step has no SHELLCHECK_RESULT_CACHE" ;; esac
+case "$(step_block lint 'Save shellcheck result cache')" in *"github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"*) pass "only main saves the stored results" ;; *) fail "the result save is not limited to main" ;; esac
 LINT_INFRA="$(step_block lint 'Name a shellcheck release-host outage')"
 case "$LINT_INFRA" in *"failure()"*"cache-hit"*) pass "outage line runs only on a failure with no cache hit" ;; *) fail "outage step missing or ungated: $LINT_INFRA" ;; esac
 case "$(step_run lint 'Name a shellcheck release-host outage')" in *'github.com/koalaman/shellcheck/releases/download/'*'infra:'*) pass "outage line names the word infra and the release URL" ;; *) fail "outage line lacks infra or the URL" ;; esac
