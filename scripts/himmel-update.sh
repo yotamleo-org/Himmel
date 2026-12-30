@@ -5367,7 +5367,7 @@ UPD_MIGRATE=(
     "soft|-|run_cron_runner_migration apply|scheduled job runner path migration"
 )
 UPD_TAIL=(
-    "hard|codex|clear_retired_harness_entries apply|retired Codex and Antigravity entries|retired entries"
+    "hard|codex|clear_retired_harness_entries apply|removal of retired harness entries|retired entries"
     "hard|codex|update_codex apply|codex plugin re-sync of the default set, hooks.json sanitize|codex plugin"
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
@@ -5382,7 +5382,7 @@ UPD_TAIL=(
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
-    "hard|-|plugin_prune apply|dead project entries in the installed plugin list"
+    "hard|-|plugin_prune apply|prune of stale himmel plugin entries"
     "hard|-|install_missing_himmel_plugins apply|install of enabled himmel plugins that are missing|missing plugins"
     "hard|-|update_installed_plugins apply|installed plugin version catch-up|plugin versions"
     "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh|plugin caches"
@@ -5398,7 +5398,7 @@ UPD_TAIL=(
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
     "hard|-|ensure_bus_state_dirs|message bus state folders"
-    "hard|-|report_qmd_daemon_restart|qmd daemon restart after a new build" # t13b-ok: names the existing step, starts nothing
+    "hard|-|restart_qmd_after_build|qmd server restart after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
@@ -5410,8 +5410,12 @@ update_station_facts() {
     [ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 }
 
+restart_qmd_after_build() {
+    report_qmd_daemon_restart
+}
+
 upd_run_step() {
-    local how id cmd
+    local how id cmd label
     IFS='|' read -r how id cmd _ label <<<"$1"
     [ -z "$label" ] || upd_step "$label"
     skipped "$id" && return 0
