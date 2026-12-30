@@ -127,9 +127,8 @@ that exits with anything but 0 or 1 warns once, and the run goes on without one.
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
 
-Note: this command never uses `git worktree remove --force`. For force
-removal (e.g., orphaned admin record, stuck lock), run
-`git worktree remove --force <path>` manually.'
+This command never forces past a refusal. If it refuses, leave the worktree in place
+and check the reason with its owner.'
 
 usage_err() {
     printf '%s\n' "$USAGE_TEXT" >&2
@@ -639,7 +638,6 @@ EOF
 
 NON_GITHUB_PRUNE_DEGRADED_WARNED=0
 WORKER_SESSION_SCRATCH_OK=1
-MERGED_SCRATCH_OK=0
 is_branch_mergeable_for_prune() {
     local branch="$1" tip
     WORKER_SESSION_SCRATCH_OK=1
@@ -755,7 +753,6 @@ is_ignorable_stray() {
     case "$rc" in
         0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
-        7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -862,7 +859,8 @@ classify_worktree() {
     exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
+        if is_ignorable_stray "$u" || empty_marker "$wt" "$u" \
+            || { [ "$u" = .claude/settings.local.json ] && seeded_settings_only "$wt"; } || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             sn=$((sn+1))
             [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
             printf '%s\tstray\t%s\n' "$wt" "$u" >&7
@@ -1010,6 +1008,13 @@ keep_class() {
 
 keep_by_rule() {
     local wt="$1" label="$2"
+    case "$WORKTREE_KEEP_REASON" in
+        "owned by T3 thread "*|"the T3 threads "*)
+            case "$T3_KEPT_PATHS" in
+                *$'\n'"$wt"$'\n'*) ;;
+                *) T3_KEPT_PATHS="${T3_KEPT_PATHS}${wt}"$'\n'; T3_KEPT=$((T3_KEPT+1)) ;;
+            esac ;;
+    esac
     case "$WORKTREE_KEEP_REASON" in
         "owned by "*) keep_class "$wt" live ;;
         "the T3 threads "*) keep_class "$wt" live; note_stuck "$wt" "$WORKTREE_KEEP_REASON" ;;
@@ -1966,6 +1971,8 @@ PRUNED=0
 PARTIAL=0
 SKIPPED=0
 FAILED=0
+T3_KEPT=0
+T3_KEPT_PATHS=$'\n'
 ONLY_MATCHED=0
 if [ -n "$ONLY_TARGET" ]; then
     only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
@@ -1990,7 +1997,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
-        MERGED_SCRATCH_OK=0
         tree_release
 
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
@@ -2084,8 +2090,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             continue
         fi
 
-        MERGED_SCRATCH_OK=0
-        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && tier_a_proven; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2267,8 +2271,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
-    MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    echo "clean-garden: kept for T3 threads: $T3_KEPT; worktrees removed: $((PRUNED + PARTIAL))"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"
     dedupe_tmp="${dedupe_tmp%/}"
@@ -2575,15 +2579,21 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             local drop_cmds drop_log=""
             drop_cmds="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
                 [ -n "$branch" ] || continue
-                [ -n "$wt" ] && printf 'git worktree remove %q\n' "$wt"
-                printf 'git branch -D %q\n' "$branch"
+                if [ -n "$wt" ]; then
+                    printf 'git -C %q status --short --ignored --untracked-files=all\n' "$wt"
+                    printf '# Save any files you need. Run cleanup from the parent checkout. Stop on failure.\n'
+                    printf '# Refused because the branch was never pushed? Push it, then run cleanup again.\n'
+                    printf '# bash scripts/clean.sh --only %q --only-allow-unmerged\n' "$wt"
+                else
+                    printf 'git branch -D %q\n' "$branch"
+                fi
             done)"
             if [ "$(wt_detail_sink)" != /dev/null ]; then
                 drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
                 printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
             fi
-            echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
-            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^git branch/ { if (++c >= n) done = 1 }'
+            echo "  LANDED-ELSEWHERE drop commands ($n_landed branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^(git branch|# bash scripts\/clean\.sh )/ { if (++c >= n) done = 1 }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."

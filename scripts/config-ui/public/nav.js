@@ -33,6 +33,7 @@ const LANDS = ["status", "shift", "report", "config", "health", "toolhealth", "a
 export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
 
+export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
 export const DOCS_URL = "https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself
 export const DOCS_PATHS = ["/", "/himmelctl/", "/setup/codex/", "/configuration/", "/cadences/", "/internals/enforcement/", "/setup/profiles/"];
 export const docsHref = (path) => DOCS_URL + path.replace(/^\//, "");
@@ -102,9 +103,10 @@ export function barTools({ open, asks, panel = null, here = "console", token }) 
 }
 
 const NEEDS_MS = 60_000;
+const today = () => Math.floor(Date.now() / 86_400_000);
 
 export function barControls({ icons, tools, pop, storage, here = "console", token, notes, onStatus = () => false }) {
-  let needs = null, panel = null, drawn = null, stopped = false;
+  let needs = null, panel = null, drawn = null, shownOn = null, stopped = false;
   const counts = () => {
     if (!needs || needs.owed.state === "absent") return { open: null, asks: null };
     if (needs.owed.state === "failed") return { open: "?", asks: "?" };
@@ -118,19 +120,23 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
     tools.innerHTML = html;
     if (focused) document.getElementById(focused)?.focus();
   };
-  const content = () => (panel === "w21-view" ? notes.settingsPanel(storage, draw) : notes.bellPanel(needs, storage, draw));
+  const focusSeen = (ask) => ([...pop.querySelectorAll("[data-seen]")].find((b) => b.dataset.seen === ask) ?? document.getElementById("w21-bell"))?.focus();
+  const content = () => (panel === "w21-view" ? notes.settingsPanel(storage, draw) : notes.bellPanel(needs, storage, (ask) => { draw(); focusSeen(ask); }));
   const show = (id) => {
     if (!id && !panel) return;
+    const held = document.activeElement?.dataset?.seen;
     panel = id;
+    shownOn = today();
     draw();
     pop.replaceChildren(...(panel ? [content()] : []));
+    if (held && panel) focusSeen(held);
   };
   const set = (given) => {
     const next = given.owed.state === "failed" && !given.asks.length && needs?.asks.length ? { ...needs, owed: given.owed } : given;
     const changed = JSON.stringify(next) !== JSON.stringify(needs), before = drawn;
     needs = next;
     draw();
-    if ((changed || drawn !== before) && panel === "w21-bell") show(panel);
+    if ((changed || drawn !== before || today() !== shownOn) && panel === "w21-bell") show(panel);
   };
   const read = async () => {
     if (document.visibilityState !== "visible" || onStatus()) return;

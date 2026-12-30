@@ -411,5 +411,20 @@ env -i HOME="$KH" PATH="$PATH" HIMMEL_CONFIG_DIR="$KC" HIMMELCTL_CACHE_DIR="$KCA
     node "$SUT" --json --registry "$tmp/registry.json" --mirror "$KH/.himmel/state/jira-mirror/CONFKEY" --state "$S" --version v1 --now "$NOW" > "$tmp/out" 2>"$tmp/err"
 check "default mirror: --mirror still wins" "$(tk $K2 .state)" "waits on step 1"
 
+reset
+issue ${KP}-1 "To Do"
+issue ${KP}-2 "To Do"
+issue ${KP}-3 "To Do" bb='["'"$KP"'-4"]'
+cl "{\"ts\":\"2026-11-02T00:00:00Z\",\"change\":\"hold\",\"key\":\"$KP-3\",\"on\":\"$KP-2\"}"
+rm "$M/${KP}-1.md"; mkdir "$M/${KP}-1.md" "$M/${KP}-4.md"
+holds() { node "$SUT" --holds "$1" --mirror "$M" --state "$S" --now "$NOW" 2>"$tmp/err"; }
+out="$(holds "$KP-3")"; rc=$?
+check "13888 --holds: an unreadable ticket outside the holds does not stop it" "$rc $(printf '%s' "$out" | jq -r --arg k "$KP-3" '.[$k][0] | "\(.on) \(.status)"')" "0 $KP-2 open"
+holds "$KP-1" >/dev/null; rc=$?
+check "13888 --holds: an unreadable asked ticket still exits 2" "$rc" 2
+rm "$M/${KP}-2.md"; mkdir "$M/${KP}-2.md"
+holds "$KP-3" >/dev/null; rc=$?
+check "13888 --holds: an unreadable waited-for ticket still exits 2" "$rc" 2
+
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }

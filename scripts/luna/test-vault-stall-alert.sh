@@ -6,6 +6,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/scripts/lib/portable-time.sh" || exit 1
 SINK="$ROOT/scripts/luna/vault-stall-alert.sh"
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -96,7 +97,7 @@ send_with sender.sh "$(stall a/one.md 62)"
 assert_eq "V13 a send the test guard refused is not recorded either" "77 1" "$r1 $(sent_count)"
 rm -f "$TMP/sent.log" "$VAULT_STALL_ALERT_STATE"
 send_with sender.sh "$(stall a/one.md 31)"
-touch -d '8 days ago' "$VAULT_STALL_ALERT_STATE"
+portable_touch_ago "$((8 * 24 * 60))" "$VAULT_STALL_ALERT_STATE" || exit 1
 send_with sender.sh "$(stall a/one.md 62)"
 assert_eq "V15 a finding recorded more than 7 days ago is sent again" "2" "$(sent_count)"
 send_with sender.sh "$(stall a/one.md 93)"

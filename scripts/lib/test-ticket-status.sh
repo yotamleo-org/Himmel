@@ -3,6 +3,7 @@
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2034  # TS_OWNER_HELD is read by ts_owner in the sourced lib
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/ticket-status.sh
@@ -818,6 +819,7 @@ printf '{"fields":{"status":{"name":"In Progress"},"issuetype":{"name":"Task"}}}
 EOF
 cat > "$tmp/qbin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 printf '%s\n' "$*" >> "$QGH_LOG"
 printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$QGH_LOG.tok"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${QGH_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi
@@ -892,6 +894,7 @@ check "9479 T11: and no read went out" "$(wc -l < "$tmp/qgh.log" | tr -d ' ')" 0
 check "9479 T11 RED control: with no read token configured the derive reads on main, as today" "$(qderive "$tmp/q-rok")" "In Progress///D5"
 check "9479 T11 RED control: the PR list goes out on main" "$(grep -c '^main pr list$' "$tmp/qgh.log.tok")" 1
 
+export HIMMEL_QUOTA_DIR="$tmp/quota-mr"
 mkdir -p "$tmp/mrbin"
 cat > "$tmp/mrbin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -929,6 +932,24 @@ check "9479 T11: ticket-status's merge-rows read, rate-limited on the read token
     "$(env -u MERGE_ROWS_GH -u himmel_github_token_vm2 PATH="$tmp/mrbin:$PATH" GH_READ_ENV_ROOT="$tmp/qroot" MR_TOK_LOG="$tmp/mrtok.log" MR_READ_RL=1 \
         bash "$tmp/mrts.sh" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"')" 0
 check "9479 T11: and is not retried on main" "$(grep -c '^main ' "$tmp/mrtok.log")" 0
+
+mrow() { printf '{"event":"merge","key":"ACME-1","pr":"%s","head":"%s","n":%s,%s}\n' "$1" "$2" "$3" "$4"; }
+pre='"result":"pending","stage":"pre-merge"' no='"result":"not-merged"' yes='"contract":"yes","result":"moved"'
+{
+    mrow 1 a 1 "$pre"; mrow 2 a 2 "$pre"; mrow 1 a 3 "$no"; mrow 1 a 4 "$pre"; mrow 2 a 5 "$yes"
+    mrow 1 a 6 '"result":"moved"'; mrow 1 a 7 "$pre"; mrow 1 b 8 "$yes"
+    mrow 3 a 9 "$pre"; mrow 3 a 10 "$no"; mrow 3 a 11 "$yes"
+    mrow 4 a 12 "$pre"; mrow 4 a 13 "$yes"; mrow 4 a 14 "$no"
+} > "$tmp/mrnear.jsonl"
+check "13888: each pre-merge row is settled by the nearest later row of its own ticket, PR and head" \
+    "$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrnear.jsonl" 2>/dev/null | grep -o '"n":[0-9]*' | cut -d: -f2 | paste -sd' ')" \
+    "2 3 5 6 8 10 11 12 13 14"
+
+{ mrow 5 a 15 "$pre"; mrow 5 a 16 '"result":"moved"'; mrow 6 a 17 "$pre"; } > "$tmp/mrunread.jsonl"
+got=$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrunread.jsonl" 2>"$tmp/mrunread.err")
+check "14337: an unreadable PR exits 0, keeps the other rows and warns with its key" \
+    "$? $(grep -o '"n":[0-9]*' <<<"$got" | cut -d: -f2 | paste -sd' ') $(grep -c 'warn: PR 6 unreadable.* key=ACME-1$' "$tmp/mrunread.err")" \
+    "0 16 1"
 
 u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
 printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"
@@ -1104,7 +1125,7 @@ live_doc="$tmp/live-doc.md"
 if [ ! -d /proc/self ]; then
     _ts_no_live_session_on "$live_doc"; check "live sessions: without /proc a doc is never reported free" "$?" 1
 else
-cp "$(command -v sleep)" "$tmp/claude"
+stand_in_program "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do

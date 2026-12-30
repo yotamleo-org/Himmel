@@ -41,6 +41,9 @@ const ownTime = 9500 * time.Millisecond
 // fault the grant is left for the chain that runs next.
 const grantCheck = "approval-grant-check.sh"
 
+// RunEntry runs the checks of an entry's index in order. All are compared
+// before the first one starts, so none runs from a damaged chain; runCheck
+// looks again from the record's kept reading.
 func RunEntry(o Options, payload []byte) (Entry, error) {
 	if o.Start.IsZero() {
 		o.Start = time.Now()
@@ -62,6 +65,14 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		r.unroll()
 	}
 	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
+	if err := r.onceRules(members); err != nil {
+		return Entry{}, err
+	}
+	for i := range members {
+		if _, err := r.record.VerifyCheck(members[i].script); err != nil {
+			return Entry{}, fmt.Errorf("%s: the file check failed: %w", members[i].base, err)
+		}
+	}
 	var e Entry
 	var said held
 	var fault error
@@ -69,6 +80,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		m := &members[i]
 		if fault != nil && m.base == grantCheck {
 			continue
+		}
+		if m.index.LookForApproval {
+			if err := r.lookForApproval(); err != nil {
+				return Entry{}, err
+			}
 		}
 		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
@@ -141,7 +157,7 @@ func newEntry(o Options, payload []byte) (*run, error) {
 		k, _, _ := strings.Cut(kv, "=")
 		r.envNames[k] = true
 	}
-	if r.bash = chain.ResolveBash(envValue(o.Env, "PATH")); r.bash == "" {
+	if r.bash = bashFor(o.Env); r.bash == "" {
 		return nil, errors.New("no usable Bash interpreter found")
 	}
 	payload, err := h.translate(payload)
@@ -285,7 +301,15 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	if bound <= 0 {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
-	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
+	stop := time.Now().Add(bound)
+	out, compared, answered := r.answerInGo(m, bound)
+	files = append(files, compared...)
+	if !answered {
+		if changed, ok := integrity.Unchanged(files); !ok {
+			return chain.Result{}, fmt.Errorf("%s: %s changed before its file ran", m.base, changed)
+		}
+		out = chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), time.Until(stop))
+	}
 	if out.Held {
 		out.Kind = chain.Timeout
 		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())

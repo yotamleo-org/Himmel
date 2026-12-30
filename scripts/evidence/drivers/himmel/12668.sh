@@ -16,8 +16,8 @@ repo="$PWD"
 bin="$repo/scripts/himmelctl/bin.js"
 [ -f "$bin" ] || fail "run this from the repo root"
 fh="$w/fh"
-cfg="$fh/.him""mel/config.json"
-export HOME="$fh" "HIMMEL_""LUNA_CONFIG_PATH"="$cfg" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+cfg="$fh/cfg/config.json"
+export HOME="$fh" HIMMEL_LUNA_CONFIG_PATH="$cfg" HIMMEL_POLICY_FOLLOWS_HOME=1 \
     HIMMEL_CONFIG_DIR="${cfg%/*}" HIMMEL_CONFIG_AUDIT_DIR="$w/audit" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-audit-env"
 stubs="$w/stubs"
 mkdir -p "$fh/.claude" "$fh/.local/bin" "$fh/units" "$fh/agents" "$stubs" || fail "fixture folders"
@@ -54,7 +54,7 @@ printf '{"plugins":[]}\n' >"$fix/scripts/machine-setup/full-plugin-enable.json"
 printf '#!/bin/sh\nexit 0\n' >"$fix/scripts/adopt.sh"
 chmod +x "$fix/scripts/adopt.sh"
 out7="$(HOME="$fh" HIMMELCTL_CACHE_DIR="$fh/cache7" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$fix" node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
+    HIMMELCTL_REPO_ROOT="$fix" HIMMEL_USER_SCOPE_INSTALL=1 node "$bin" install --dry-run --scope user --with-codex </dev/null 2>&1)"
 rc7=$?
 echo "rc=$rc7"
 echo "$out7" | grep -e 'cannot be combined' -e 'lane codex' | head -3 | scrub

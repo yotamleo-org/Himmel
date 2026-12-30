@@ -17,17 +17,17 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   path stays valid after the registry changes. Re-run the script after a registry
   change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
-- `operator` resolves to no settings file, so its `claudeAgent_operator` instance gets a
-  settings file holding only the resolver's default for a profile that sets nothing: the
-  Artifact tool denied. The built-in default instance, `providerInstances.claudeAgent`
-  (created when absent, its other `config` kept), gets the same file, so a T3 thread on
-  either writes local HTML like a terminal session. A `launchArgs` the user set on
+- `operator` resolves to no settings file and has no instance of its own. The built-in
+  default instance, `providerInstances.claudeAgent` (created when absent, its other
+  `config` kept), gets a settings file holding only the resolver's default for a profile
+  that sets nothing: the Artifact tool denied. So a T3 thread on it writes local HTML like
+  a terminal session. A `launchArgs` the user set on
   `claudeAgent` is left alone with a warning (only a `--settings .../<12 hex>/artifact-deny.json`
   of the shape the script writes is refreshed), and that entry never counts as covering a profile. A profile
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  Existing instances are never removed, and none is edited except a
+  No instance is removed except a retired one (below), and none is edited except a
   `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
   default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
@@ -42,13 +42,44 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Retired entries
+
+A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
+`antigravity-profiles.json`, `codex-profiles.json`) gets no instance. The terminal
+launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
+takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
+
+- The instance the script wrote for such a profile, and its `_relay` copy, is removed,
+  and only while it is exactly what the script writes: enabled, its generated name, no
+  further key, no environment entry of your own, and a config holding only the generated
+  launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
+  `config`). Anything else under that id is named and left alone.
+- An entry with a thread that is neither settled nor archived is kept, whatever
+  `--close-working-sessions` says, and the threads are named (rc 5). When T3's state
+  cannot be read, none is removed. `--only` looks at the named entries. The threads are
+  read again just before the write; a thread opened meanwhile writes nothing (rc 2).
+- A thread on a removed entry can be read, but not sent to until it is moved to another
+  entry, and T3 then says the instance is "disabled for project". Move it to the
+  replacement first. It keeps its own session only if it was moved and sent a message
+  while the old entry still existed; otherwise it starts from a text summary of itself.
+- Back: delete `t3Entry` and `replacedBy` together, then run the update. For a generated
+  Antigravity or Codex profile change `scripts/lanes/profile-matrix.json` and generate
+  again instead of editing the registry by hand.
+- `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
+  retired Claude profile lacks: settings, tool servers, the worker mark, and the tool
+  servers, hooks and skill-header grants of every enabled plugin, and that it loses no
+  hook or deny rule. For Antigravity it compares tool-server settings and the guard scope
+  only. It reads each plugin's user-scope install, else the first. `--before <registry>`
+  also holds each surviving profile to its older self, with today's worker-mark list on
+  both sides.
+
 ## Display names
 
 An instance this script writes is named `<harness> (<profile> — <purpose>)`, for example
 `Claude (design — <the design purpose>)`; the three examples below show the bare form.
 The purposes come from each registry through `plugin-profiles.mjs --purposes`,
 `antigravity-profiles.sh --purposes` and `codex-profiles.sh --purposes`. A profile with no
-purpose (`operator`) keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
+purpose keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
 nothing is written (rc 2).
 
 A later run refreshes a display name, on an existing entry too, when it still has the
@@ -76,7 +107,8 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   the form `<listed or current root>/session.t3-<some id>` counts as generated and is rewritten to the
   instance's own directory, so moving the root or restoring a backup needs no hand edit.
 - `--apply` creates the directories with mode 700, including missing ones when nothing else changes.
-  A dry run creates none.
+  A dry run creates none. On btrfs a directory it newly creates is a file tree of its own
+  (`scripts/lib/own-tree.sh`, see [config-layers](config-layers.md)).
 - The maintainer instance gets these entries only from a `--maintainer-hooks` run.
 - The script's own scratch folder, `<temp root>/t3pi.<random>`, sits under the same root and is removed
   when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when
@@ -100,7 +132,7 @@ Every himmel profile instance is a worker unless its profile is exempt. A worker
   The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
 - **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
   in the vault would lose every shell call.
-- **Which instances.** The profile is the settings file named in `launchArgs`, the folder under `codex-profiles` in
+- **Which instances.** The profile is the settings file named in `launchArgs`, the old folder under `codex-profiles` in
   `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
   ids that run no himmel profile get no mark.
 - **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
@@ -139,8 +171,8 @@ the Claude entries go ahead.
   profile change waits until the operator fixes the Antigravity cause the report names.
 - **Environments.** `antigravity_chief` is written with
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
-  Antigravity instance, an existing one included, gets the entry of "Worker mark" when it is missing; that and
-  its `TMPDIR` are the only edits an existing entry receives. An existing `antigravity_chief`
+  Antigravity instance, an existing one with no `environment` key (or `null`) included, gets the entry of "Worker mark" when it is missing; that and
+  its `TMPDIR` are the only edits an existing entry receives. An existing Antigravity worker carrying `environment: []` or only `TMPDIR` is refused (rc 3). An existing `antigravity_chief`
   whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
   `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
@@ -180,19 +212,22 @@ the Claude entries go ahead.
 
 ## Codex profile instances
 
-One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/codex-profiles.sh --list`
-names, only when `--check --profile <p>` prints exactly `OK codex_<p>` with rc 0. The entry is
-`{"driver":"codex","displayName":"Codex (<p>)","enabled":true,"config":{"homePath":...,"shadowHomePath":...,"launchArgs":...}}`,
-the two fields taken from `codex-profiles.sh --instance <p>` (the profile home, the profile's MCP
-servers). Under `--apply`, an installed profile home that reads `NOT OK` is refreshed with
-`bash scripts/codex/codex-profiles.sh --apply --profile <p>` and checked again (never a home that was not
-installed, never from a Codex thread's own `CODEX_HOME`). The outcome table is otherwise the Antigravity one:
-`NOT OK` adds nothing and says to run that command; any other outcome, or a failed `--list` or
-`--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
-never gets an entry, and a `codex_<p>` that `--list` names gets no `_relay` copy (a standalone `codex_*` instance keeps its relay copy). Any instance's `launchArgs`
-carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
-`sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. See
-`docs/internals/codex-profiles.md`.
+Each role listed by `scripts/codex/codex-profiles.sh --list` can get an entry named
+`codex_<role>`. The installer adds it when `--check --profile <role>` prints `OK codex_<role>`
+with exit code 0. The entry uses the `codex` driver and the `launchArgs` from
+`codex-profiles.sh --instance <role>`. Plain Codex and these roles share a home and sign-in. Each role enables its copies by `SKILL.md` path.
+
+Under `--apply`, the provider installer refreshes an existing shared skills installation
+once if it is stale and then checks it again. Initial installation is a separate operator
+step. A stale role gets no new entry. Existing shared entries get updated launch arguments.
+Operator sandbox and approval options stay in place. A registry requirement for a read-only
+sandbox takes precedence over any operator sandbox option.
+The installer reports an entry with its own or shadow home and preserves its config. Its worker
+mark, temp directory and label follow the usual rules. The worker mark uses the instance ID.
+The built-in `codex` gets no entry, and registered roles get no relay copy.
+
+An unexpected check result or a failed `--list` or `--instance` exits 2. Bypass flags in
+launch arguments still cause refusal with exit code 3. See `docs/internals/codex-profiles.md`.
 
 ## Relay copies (`.t3.relay_instances`)
 
@@ -237,7 +272,8 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   backstops every Claude instance gets and the two entries of "Temp directories".
 - **Plain runs never touch it.** A run without `--maintainer-hooks` creates no maintainer entry and leaves an
   existing one (any id starting `claudeAgent_maintainer-`, or any instance whose `--settings` file is
-  `maintainer-*.json`) byte-identical. Its absence is not reported as a missing profile.
+  `maintainer-*.json`) byte-identical, with one exception: a `CLAUDE_CODE_AUTO_COMPACT_WINDOW` of
+  400000 is removed from it too ("No compaction size"). Its absence is not reported as a missing profile.
 - **No relay copies.** The relay plan skips such an instance with `skip relay copy of denied role`, by id or by
   settings file name, so listing it in `.t3.relay_instances` makes no `_relay` copy. It is never printed in the
   `.t3.instance_narrow` list.
@@ -358,9 +394,8 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 dropped before any child runs, and no child reads a global or system git config file.
 
 Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
-`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
-(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; see "Where the
-compaction limit's switch is read"). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
+`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR` and `HIMMEL_TMP_ROOT`
+(where instance temp folders go). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
 `T3_USERDATA`, `T3_PROC`, `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`, `T3_LIST_SHOW_TIMEOUT` and
 `THREAD_LIST_SHOW_JOBS`; its `--working` answer, the only one this script asks for, uses none of them
 and takes the userdata folder from `--settings-file`.
@@ -424,23 +459,11 @@ option.
 names what was written, what waits and the command. It is not a failure: the update's exit code is the one of a skipped
 step, and the next update tries again.
 
-## Where the compaction limit's switch is read
+## No compaction size
 
-The 400K compaction limit (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) is off while `.context-defaults-off` lies in the
-handover folder. A run from cron does not have `HANDOVER_DIR` in its environment, so the script loads it from the
-himmel configuration or `.env` first, from the primary checkout, whatever the current folder is. A
-relative `HANDOVER_DIR` is read from the primary checkout too.
-
-- The folder is known when `HANDOVER_DIR` names an existing folder.
-- With no `HANDOVER_DIR`, the primary checkout's own `handovers/` counts only when somebody recorded that choice: an empty
-  `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
-  answers. The folder must exist, and no `settings.json` of Claude may name another `HANDOVER_DIR` or be
-  unreadable: neither the one in `~/.claude` nor the one in `CLAUDE_CONFIG_DIR`.
-- In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
-  neither added nor removed.
-- A release install with no `.git` is different with no `HANDOVER_DIR`: its own `handovers/` must exist for
-  the recorded choice to count, but the switch is then looked for in the `handovers/` of a git checkout that
-  holds the tree, not in its own. With no such folder the limit is off.
+The script sets no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: each model summarises where its provider says.
+Every apply removes 400000, the size earlier runs wrote, from the listed profiles, whoever set it; any
+other number stays.
 
 ## Test
 

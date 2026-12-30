@@ -114,17 +114,28 @@ A="$tmp/handovers/doc-A.md"; B="$tmp/handovers/doc-B.md"
 mkdir -p "$tmp/ledgers"
 
 stack() {
-    local sid="$1" L="${2:-$tmp/ledgers}/$1.json"
-    mk "$L" "$A" K1 K2 || { echo "FAIL: fixture ledger $sid"; exit 1; }
-    sn start --ledger "$L" --doc "$A" K1
-    wcommit "$(wtp "$sid" K1)" "shared-$sid.txt" 'l1\nl2\nl3\n' "K1 adds shared"
-    wcommit "$(wtp "$sid" K1)" "k1-$sid.txt" 'k1\n' "K1 adds k1"
-    sn commit --ledger "$L" --doc "$A" K1
-    sn pass --ledger "$L" --doc "$A" "$B"
-    sn start --ledger "$L" --doc "$B" K2
-    wcommit "$(wtp "$sid" K2)" "shared-$sid.txt" 'l1\nK2 line\nl3\n' "K2 edits shared"
-    wcommit "$(wtp "$sid" K2)" "k2-$sid.txt" 'k2\n' "K2 adds k2"
-    sn commit --ledger "$L" --doc "$B" K2
+    local sid="$1" L="${2:-$tmp/ledgers}/$1.json" key wt cut wip
+    sl create --ledger "$L" --sid "$sid" --completes-ticket no --writer "$A" || exit 1
+    git -C "$REPO" fetch -q origin main || exit 1
+    cut="$(git -C "$REPO" rev-parse origin/main)" || exit 1
+    for key in K1 K2; do
+        wt="$(wtp "$sid" "$key")"
+        git -C "$REPO" worktree add -q --lock -b "series/$sid/$key" "$wt" "$cut" || exit 1
+        if [ "$key" = K1 ]; then
+            wcommit "$wt" "shared-$sid.txt" 'l1\nl2\nl3\n' "K1 adds shared"
+            wcommit "$wt" "k1-$sid.txt" 'k1\n' "K1 adds k1"
+        else
+            wcommit "$wt" "shared-$sid.txt" 'l1\nK2 line\nl3\n' "K2 edits shared"
+            wcommit "$wt" "k2-$sid.txt" 'k2\n' "K2 adds k2"
+        fi
+        wip="$(git -C "$wt" rev-parse HEAD)" || exit 1
+        sl add-item --ledger "$L" --key "$key" --writes "f-$key.txt" --state committed \
+            --branch "series/$sid/$key" --worktree "$wt" --cut-from "$cut" --wip "$wip" || exit 1
+        if [ "$key" = K1 ]; then
+            sl pass --ledger "$L" --from "$A" --to "$B" || exit 1
+            cut="$wip"
+        fi
+    done
 }
 land_k1() {
     local w; w="$(git -C "$(wtp "$1" K1)" rev-parse HEAD)"
