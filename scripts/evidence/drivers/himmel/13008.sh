@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a core-profile project install into an adopter repo plans the starter plugin set and status does not report the rest of the floor as missing, while the himmel clone itself and another profile keep the whole floor.
 # not-shown: a real claude plugin install or reconcile (only the planned installer arguments and the status read are shown), and the non-POSIX drive-letter path anchor
-# mutate: scripts/himmelctl/lib/probes.js:388
+# mutate: scripts/himmelctl/lib/probes.js::return !sameProjectPath(real(ctx.targetPath || ctx.repoRoot), real(ctx.repoRoot));
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

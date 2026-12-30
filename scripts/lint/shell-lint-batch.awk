@@ -508,6 +508,7 @@ FNR == 1 {
     prev = ""
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
+    testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
 }
 {
     previous = prev
@@ -522,6 +523,7 @@ FNR == 1 {
     code = strip_prim_messages($0)
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
+    if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
     if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)

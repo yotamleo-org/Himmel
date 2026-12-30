@@ -24,8 +24,8 @@ case "${1:-}" in
         [ -f "$2" ] || die "no file at $2"
         pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
         [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
-        grep -q '^PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
-        grep -qx "PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
+        grep -q '^export PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
+        grep -qx "export PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"

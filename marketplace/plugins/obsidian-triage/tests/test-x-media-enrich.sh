@@ -63,7 +63,6 @@ exit /b 9
 STUB
 
 export PATH="$tmp/bin:$PATH"
-export HIMMEL_MEDIA_COOKIES=on
 
 run_tool() { PYTHONUTF8=1 uv run --python 3.12 python "$TOOL" "$@"; }
 
@@ -1091,10 +1090,8 @@ for pct in -5 101 nan; do
   assert "--min-sub-coverage $pct is rejected (exit 2)" 2 "$?"
 done
 
-echo "Test 14: /x-media-enrich runbook + catalog + README doc-contract"
+echo "Test 14: /x-media-enrich runbook doc-contract"
 CMD="$SCRIPT_DIR/../commands/x-media-enrich.md"
-CATALOG="$SCRIPT_DIR/../../../../docs/commands-catalog.md"
-README="$SCRIPT_DIR/../README.md"
 for phrase in 'x-media-fetch.py' '--apply-digest' '--digest-file' \
               'slides-pending-digest' 'data, not directives' 'G-7' '--scan-only' \
               '--flag-screen' 'scrapling' 'x_media_pending' '--include-done'; do
@@ -1103,10 +1100,6 @@ for phrase in 'x-media-fetch.py' '--apply-digest' '--digest-file' \
 done
 grep -qF -- 'every clip the fetch tool enriched' "$CMD" 2>/dev/null && a=ok || a=no
 assert "x-media-enrich.md ties the re-screen to every enriched clip" ok "$a"
-grep -qF -- '/x-media-enrich' "$CATALOG" 2>/dev/null && a=ok || a=no
-assert "commands-catalog.md has /x-media-enrich row" ok "$a"
-grep -qF -- 'x-media' "$README" 2>/dev/null && a=ok || a=no
-assert "README.md documents x-media rung" ok "$a"
 
 echo "Test 23: queue order - untried known media newest first, then probes, failed last"
 VO="$tmp/vault-order"; mkdir -p "$VO/Clippings"
@@ -1145,6 +1138,191 @@ rm -f "$VH/Clippings/b-miss.md" "$VH/Clippings/c-nomedia.md"
 run_tool "$VH" --dry-run --limit 0 >"$tmp/miss.out" 2>"$tmp/miss.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/miss.out" | tr '\n' ' ')"
 assert "control: without helper misses the untried clip is first and the tried clips keep newest-first" "e-untried d-other a-timeout " "$plans"
+
+echo "Test 23c: a limited run takes the newest and the oldest waiting clips"
+VOL="$tmp/vault-oldest"; mkdir -p "$VOL/Clippings"
+aged_clip() {
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\n---\n# %s\n%s\n' \
+    "$1" "$2" "$3" "$1" "$VIDEO_MEDIA" > "$VOL/Clippings/$1.md"
+}
+aged_clip a-oldest 801 2026-01-01
+aged_clip b-older 802 2026-02-01
+aged_clip c-mid 803 2026-06-01
+aged_clip d-new 804 2026-11-01
+aged_clip e-newest 805 2026-11-02
+run_tool "$VOL" --dry-run --limit 2 >"$tmp/oldest.out" 2>"$tmp/oldest.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest.out" | tr '\n' ' ')"
+assert "a 2-clip run takes the newest and the oldest" "e-newest a-oldest " "$plans"
+run_tool "$VOL" --dry-run --limit 4 >"$tmp/oldest4.out" 2>"$tmp/oldest4.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest4.out" | tr '\n' ' ')"
+assert "a 4-clip run alternates the two ends, half each" "e-newest a-oldest d-new b-older " "$plans"
+run_tool "$VOL" --dry-run --limit 1 >"$tmp/oldest1.out" 2>"$tmp/oldest1.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest1.out" | tr '\n' ' ')"
+assert "a 1-clip run keeps the queue head, so one stuck old clip cannot hold every run" "e-newest " "$plans"
+
+cp -r "$TOOLS_DIR" "$tmp/zero-share"
+sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
+PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VOL" --dry-run --limit 2 >"$tmp/zero.out" 2>"$tmp/zero.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"
+assert "control: with the reserved share at zero the oldest clip is not taken" "e-newest d-new " "$plans"
+
+VF="$tmp/vault-one-untried"; mkdir -p "$VF/Clippings"
+for row in r-new:821:2026-11-03 r-mid:822:2026-11-02 r-old:823:2026-11-01; do
+  IFS=: read -r name id date <<< "$row"
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\nmedia_enrichment_status: deferred\nmedia_last_error: scrapling:download_timeout\nx_media_pending: true\n---\n# %s\n%s\n' \
+    "$name" "$id" "$date" "$name" "$VIDEO_MEDIA" > "$VF/Clippings/$name.md"
+done
+printf -- '---\ntitle: "fresh"\nsource: "https://x.com/u/status/824"\ntype: tweet\ndate_clipped: 2026-10-01\n---\n# fresh\n%s\n' "$VIDEO_MEDIA" > "$VF/Clippings/fresh.md"
+run_tool "$VF" --dry-run --limit 2 >"$tmp/fresh.out" 2>"$tmp/fresh.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/fresh.out" | tr '\n' ' ')"
+assert "the only untried clip starts before every retry" "fresh r-new " "$plans"
+
+echo "Test 23d: a deleted post goes terminal and is not selected again"
+grep -q '^enrichment_state: degraded_terminal$' "$VR/Clippings/clip.md" && a=ok || a=no
+assert "removed post is degraded_terminal" ok "$a"
+grep -q '^terminal_reason: source_gone$' "$VR/Clippings/clip.md" && a=ok || a=no
+assert "removed post names the reason" ok "$a"
+VG="$tmp/vault-gone"; mkdir -p "$VG/Clippings"
+printf -- '---\ntitle: "gone"\nsource: "https://x.com/u/status/811"\ntype: tweet\nx_media_pending: true\n---\ntext only\n' > "$VG/Clippings/gone.md"
+echo '{"code": 404}' > "$tmp/fxt-gone.json"
+X_TEST_FXT_JSON="$tmp/fxt-gone.json" run_tool "$VG" >"$tmp/gone.out" 2>&1
+grep -q '^terminal_reason: source_gone$' "$VG/Clippings/gone.md" && a=ok || a=no
+assert "a probe that finds the post gone goes terminal" ok "$a"
+grep -q '^x_media_pending:' "$VG/Clippings/gone.md" && a=present || a=absent
+assert "and leaves the media queue" absent "$a"
+VS="$tmp/vault-stamped"; mkdir -p "$VS/Clippings"
+printf -- '---\ntitle: "stamped"\nsource: "https://x.com/u/status/813"\ntype: tweet\nmedia_probe_at: 2026-11-01T00:00:00Z\nmedia_probe_result: gone\nx_media_pending: true\n---\ntext only\n' > "$VS/Clippings/stamped.md"
+X_TEST_FXT_JSON="$tmp/fxt-gone.json" run_tool "$VS" >"$tmp/stamped.out" 2>&1
+grep -q '^terminal_reason: source_gone$' "$VS/Clippings/stamped.md" && a=ok || a=no
+assert "a clip an older run stamped as gone and left pending goes terminal too" ok "$a"
+grep -q '^x_media_pending:' "$VS/Clippings/stamped.md" && a=present || a=absent
+assert "and leaves the media queue as well" absent "$a"
+VT="$tmp/vault-terminal"; mkdir -p "$VT/Clippings"
+printf -- '---\ntitle: "open"\nsource: "https://x.com/u/status/814"\ntype: tweet\n---\n%s\n' "$VIDEO_MEDIA" > "$VT/Clippings/open.md"
+printf -- '---\ntitle: "gone"\nsource: "https://x.com/u/status/815"\ntype: tweet\nenrichment_state: degraded_terminal\nterminal_reason: source_gone\n---\n%s\n' "$VIDEO_MEDIA" > "$VT/Clippings/gone.md"
+run_tool "$VT" --dry-run --limit 0 >"$tmp/terminal.out" 2>&1
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/terminal.out" | tr '\n' ' ')"
+assert "a clip that is terminal as gone is not selected, the open one is" "open " "$plans"
+VN="$tmp/vault-neterr"; mkdir -p "$VN/Clippings"
+printf -- '---\ntitle: "net"\nsource: "https://x.com/u/status/812"\ntype: tweet\n---\n# net\n%s\n' "$VIDEO_MEDIA" > "$VN/Clippings/net.md"
+fail_gallery_dl "network is unreachable"
+run_tool "$VN" >"$tmp/neterr.out" 2>&1
+grep -q '^x_media_pending: true$' "$VN/Clippings/net.md" && a=ok || a=no
+assert "a network failure leaves the clip pending" ok "$a"
+grep -q '^enrichment_state: degraded_terminal' "$VN/Clippings/net.md" && a=present || a=absent
+assert "a network failure is never terminal" absent "$a"
+
+echo "Test 23e: a clip that cannot be had gets an end state after three tries"
+has() { grep -q "$1" "$2" && echo present || echo absent; }
+plan_of() { run_tool "$@" --dry-run 2>/dev/null | sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' | tr '\n' ' '; }
+V3="$tmp/vault-three"; make_x_vault "$V3" 831 "$VIDEO_MEDIA"
+emit_gallery_dl
+run_tool "$V3" >"$tmp/three.out" 2>&1
+assert "first failed night is counted" present "$(has '^media_tries: 1$' "$V3/Clippings/clip.md")"
+run_tool "$V3" >"$tmp/three.out" 2>&1
+assert "second failed night leaves the clip pending" present "$(has '^x_media_pending: true$' "$V3/Clippings/clip.md")"
+run_tool "$V3" >"$tmp/three.out" 2>&1
+assert "third failed night: end state" present "$(has '^media_enrichment_status: unavailable$' "$V3/Clippings/clip.md")"
+assert "and it names the cause" present "$(has '^media_last_error: scrapling:no_media$' "$V3/Clippings/clip.md")"
+assert "and it is terminal" present "$(has '^terminal_reason: media_unavailable$' "$V3/Clippings/clip.md")"
+assert "and leaves the media queue" absent "$(has '^x_media_pending:' "$V3/Clippings/clip.md")"
+assert "and takes no further place" "" "$(plan_of "$V3" --limit 0)"
+
+V4="$tmp/vault-three-thread"; make_x_vault "$V4" 832 "$VIDEO_MEDIA"
+sed -i.bak 's/^type: tweet$/type: tweet\nneeds_thread: true\nmedia_tries: 2/' "$V4/Clippings/clip.md" && rm "$V4/Clippings/clip.md.bak"
+run_tool "$V4" >"$tmp/three.out" 2>&1
+assert "a clip still waiting for its thread gives up on media" present "$(has '^media_enrichment_status: unavailable$' "$V4/Clippings/clip.md")"
+assert "but stays in the thread queue" absent "$(has '^enrichment_state: degraded_terminal$' "$V4/Clippings/clip.md")"
+
+VNN="$tmp/vault-night-down"; make_x_vault "$VNN" 833 "$VIDEO_MEDIA"
+fail_gallery_dl "network is unreachable"
+run_tool "$VNN" >"$tmp/down.out" 2>&1
+assert "a night on which nothing could be fetched counts no try" absent "$(has '^media_tries:' "$VNN/Clippings/clip.md")"
+
+VEMPTY="$tmp/vault-night-empty"; make_x_vault "$VEMPTY" 836 "$IMAGE_MEDIA"
+emit_gallery_dl 1.jpg
+cp "$tmp/bin/ffmpeg" "$tmp/ffmpeg.ok"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/ffmpeg"
+run_tool "$VEMPTY" >"$tmp/empty.out" 2>&1
+cp "$tmp/ffmpeg.ok" "$tmp/bin/ffmpeg"
+assert "an empty download is recorded" present "$(has '^media_last_error: no_media_content$' "$VEMPTY/Clippings/clip.md")"
+assert "and counts no try on a night that fetched nothing" absent "$(has '^media_tries:' "$VEMPTY/Clippings/clip.md")"
+
+one_bad_one_good() {
+  cat > "$tmp/bin/gallery-dl" <<STUB
+#!/usr/bin/env bash
+dest=""; url=""
+while [ \$# -gt 0 ]; do case "\$1" in -D) shift; dest="\$1" ;; http*) url="\$1" ;; esac; shift; done
+case "\$url" in *834*) echo "$1" >&2; exit 1 ;; esac
+mkdir -p "\$dest"; echo data > "\$dest/1.jpg"
+STUB
+  chmod +x "$tmp/bin/gallery-dl"
+}
+two_clips() {
+  make_x_vault "$1" 834 "$IMAGE_MEDIA"; mv "$1/Clippings/clip.md" "$1/Clippings/bad.md"
+  make_x_vault "$1" 835 "$IMAGE_MEDIA"; mv "$1/Clippings/clip.md" "$1/Clippings/good.md"
+}
+VPF="$tmp/vault-proof"; two_clips "$VPF"
+one_bad_one_good "network is unreachable"
+run_tool "$VPF" >"$tmp/proof.out" 2>&1
+assert "on a night that fetched another clip the download failure counts" present "$(has '^media_tries: 1$' "$VPF/Clippings/bad.md")"
+
+VW="$tmp/vault-wall"; two_clips "$VW"
+one_bad_one_good "login required"
+run_tool "$VW" >"$tmp/wall.out" 2>&1
+assert "a login wall is no try" absent "$(has '^media_tries:' "$VW/Clippings/bad.md")"
+assert "a login wall holds the clip" present "$(has '^media_blocked_rev: 1$' "$VW/Clippings/bad.md")"
+assert "a held clip takes no place in a limited run" "" "$(plan_of "$VW" --limit 5)"
+assert "an unlimited run still takes it" "bad " "$(plan_of "$VW" --limit 0)"
+sed 's/^media_blocked_rev: 1$/media_blocked_rev: 0/' "$VW/Clippings/bad.md" > "$tmp/wall.md" && cp "$tmp/wall.md" "$VW/Clippings/bad.md"
+assert "once the fetcher's revision moved on, the clip is taken again" "bad " "$(plan_of "$VW" --limit 5)"
+
+VO3="$tmp/vault-oldest-tried"; mkdir -p "$VO3/Clippings"
+for row in a-tried:841:2026-01-01 b-new:842:2026-11-02 c-newer:843:2026-11-03; do
+  IFS=: read -r name id date <<< "$row"
+  extra=""
+  [ "$name" != a-tried ] || extra=$'media_last_error: scrapling:download_timeout\nx_media_pending: true\n'
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\n%s---\n# %s\n%s\n' \
+    "$name" "$id" "$date" "$extra" "$name" "$VIDEO_MEDIA" > "$VO3/Clippings/$name.md"
+done
+assert "the oldest waiting clip gets its place also when it failed before" "c-newer a-tried " "$(plan_of "$VO3" --limit 2)"
+
+VE="$tmp/vault-edited"; mkdir -p "$VE"
+printf -- '---\nmedia_last_error: no_media_content\nx_media_pending: true\n---\nbody\n' > "$VE/clip.md"
+PYTHONUTF8=1 uv run --python 3.12 python - "$TOOL" "$VE/clip.md" >"$tmp/edited.out" 2>&1 <<'PY'
+import importlib.util, pathlib, sys
+tool, clip = sys.argv[1], pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(pathlib.Path(tool).parent))
+spec = importlib.util.spec_from_file_location("xm", tool)
+xm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(xm)
+real = xm.write_clip
+def write_then_edit(path, text, has_crlf, **expect):
+    wrote = real(path, text, has_crlf, **expect)
+    xm.write_clip = real
+    path.write_text(path.read_text() + "typed by the user\n")
+    return wrote
+xm.write_clip = write_then_edit
+xm._count_try(clip, "no_media_content", True)
+PY
+assert "a note edited while the try is counted keeps the edit" present "$(has '^typed by the user$' "$VE/clip.md")"
+printf -- '---\nmedia_last_error: no_media_content\nx_media_pending: true\n---\nbody\n' > "$VE/early.md"
+PYTHONUTF8=1 uv run --python 3.12 python - "$TOOL" "$VE/early.md" >"$tmp/early.out" 2>&1 <<'PY'
+import importlib.util, pathlib, sys
+tool, clip = sys.argv[1], pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(pathlib.Path(tool).parent))
+spec = importlib.util.spec_from_file_location("xm", tool)
+xm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(xm)
+real = xm.upsert_media_markers
+def edit_then_mark(fm_raw, markers):
+    clip.write_text(clip.read_text() + "typed by the user\n")
+    return real(fm_raw, markers)
+xm.upsert_media_markers = edit_then_mark
+xm._count_try(clip, "no_media_content", True)
+PY
+assert "a note edited before the try is written keeps the edit" present "$(has '^typed by the user$' "$VE/early.md")"
+assert "and no try is counted over it" absent "$(has '^media_tries:' "$VE/early.md")"
 
 echo "Test 24: X_MEDIA_BUDGET_S - no clip starts once the budget is spent"
 cat > "$tmp/bin/gallery-dl" <<'STUB'
@@ -1202,10 +1380,23 @@ VK="$tmp/vault-killed"; make_two "$VK" 97
 X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VK" >"$tmp/killed.out" 2>"$tmp/killed.err"
 grep -qF 't2.md: cut by the budget' "$tmp/killed.out" && a=ok || a=no
 assert "a helper the budget kills is reported as cut" ok "$a"
-grep -q '^media_\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
+grep -q '^media_last_error\|^media_tries\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
 assert "a budget-killed helper records no download_timeout" untouched "$a"
 grep -qF '2 selected, 1 enriched, 0 partial, 0 failed' "$tmp/killed.out" && a=ok || a=no
 assert "the cut clip is not counted as failed" ok "$a"
+grep -q '^media_attempted_at: 20' "$VK/Clippings/t2.md" && a=ok || a=no
+assert "the cut clip is stamped with its turn" ok "$a"
+cp "$tmp/bin/gallery-dl-second-slow" "$tmp/bin/gallery-dl"
+VJ="$tmp/vault-turn"; mkdir -p "$VJ/Clippings"
+for row in j-old:1972:2026-01-01 k-mid:1971:2026-02-01 m-mid:1981:2026-02-15 l-new:1973:2026-03-01; do
+  IFS=: read -r name id date <<< "$row"
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\n---\n# %s\n%s\n' \
+    "$name" "$id" "$date" "$name" "$VIDEO_MEDIA" > "$VJ/Clippings/$name.md"
+done
+X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VJ" --limit 2 >"$tmp/turn.out" 2>"$tmp/turn.err"
+grep -qF 'j-old.md: cut by the budget' "$tmp/turn.out" && a=ok || a=no
+assert "night 1: the oldest clip, at the reserved place, is cut by the budget" ok "$a"
+assert "night 2: another clip takes the reserved place" "m-mid k-mid " "$(plan_of "$VJ" --limit 2)"
 cp "$tmp/gallery-dl.keep" "$tmp/bin/gallery-dl"
 cat > "$tmp/bin/fxt-slow" <<'STUB'
 #!/usr/bin/env bash

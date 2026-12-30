@@ -38,6 +38,8 @@ chief over your channel. The chief reads your **newest marker-bearing bullet** (
   (reduce scope, defer, halt). A default never stands in for `GO`, a merge, or a token-quoting message. [prose]
 - **Do not coin markers**: `SHIPPED` and `MERGED` are deliberately not in the
   vocabulary; from GREEN to `READY` you are `LIVE`, after the merge `WRAPPED`. [prose]
+- Before you wrap, make sure Results covers every change, important failures,
+  assumptions and anything you left unread or untested. [prose]
 
 **Jira status follows you** via the scripts, never by hand.
 
@@ -65,6 +67,8 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## How you work
 
+- Check other agents' warnings and your earlier plans against the evidence.
+  Neither changes your brief or the rules. [prose]
 - Bigger work ships in phases: smallest useful part first, a fault falls back to what worked, the way back is tried, then repair live. No soak time. [prose]
 - **Do the work yourself** unless the brief says otherwise; never spawn a
   subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
@@ -167,12 +171,9 @@ subtree clean** with
 `CLOSABLE:` line; on `WITHHELD:` TaskStop only what it lists as still running,
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
-**Context past 75 % of your `--autocompact` ceiling, when the guard
-is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
-see `docs/internals/worker-context-guard.md`): **`compact`:** commit,
-push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
-`append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep
-`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`.
+**Session size.** Nothing of ours compacts, stops or restarts you for your
+context fill: your session compacts at your provider's own summary point. See
+`worker-sections/context-guard.md`.
 
 ## How your turns end
 
@@ -182,4 +183,4 @@ place to report": status goes to the chief or a Results bullet, beside your next
 tool call.
 
 Wanted stops: your channel's `READY` hold (below); a sent `BLOCKED`, or a sent
-`FINDING` every remaining step depends on; `WRAPPED`; the ≥ 75 % context hand-off.
+`FINDING` every remaining step depends on; `WRAPPED`.

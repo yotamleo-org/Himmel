@@ -178,6 +178,7 @@ RB="$WORK/routerbin"; mkdir -p "$RB" "$WORK/envroot" "$WORK/rhome" "$WORK/rcfg"
 printf 'himmel_github_token_vm2=dummyreadtoken\n' > "$WORK/envroot/.env"
 cat > "$RB/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 printf '%s TOKEN=%s\n' "$*" "${GH_TOKEN:-}" >> "$PS_ROUTER_LOG"
 printf '{"data":{"repository":{"p999777":null}},"errors":[{"type":"NOT_FOUND"}]}\n'
 if [ -n "${PS_ROUTER_PRSHAPE:-}" ]; then

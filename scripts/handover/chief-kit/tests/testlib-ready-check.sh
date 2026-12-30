@@ -130,7 +130,28 @@ if [ -n "${STUB_OR_GQL:-}" ]; then
             exit 0 ;;
     esac
 fi
+stub_short() { if [ -n "${STUB_FILES_SHORT:-}" ]; then sed '$d'; else cat; fi; }
+stub_files_json() {
+    local patch=""
+    [ ! -f "${STUB_WF_PATCH_FILE:-}" ] || patch=$(cat "$STUB_WF_PATCH_FILE")
+    jq -cn --arg f "${STUB_FILES:-README.md}" --arg r "${STUB_RENAMES:-}" --arg s "${STUB_FILE_STATUS:-}" --arg p "$patch" '
+        def rows($x): $x | split("\n") | map(select(length > 0));
+        (rows($r) | map(split(" ") | {key: .[0], value: .[1]}) | from_entries) as $old
+        | (rows($s) | map(split(" ") | {key: .[1], value: .[0]}) | from_entries) as $st
+        | reduce (rows($f) + ($old | keys_unsorted) + ($st | keys_unsorted))[] as $n ([]; if index($n) then . else . + [$n] end)
+        | .[] | {filename: ., previous_filename: $old[.], status: ($st[.] // (if $old[.] then "renamed" else "modified" end)), patch: (if $p == "" then null else $p end)}'
+}
 case "$args" in
+    "api repos/"*"/pulls/"*' --jq "\(.head.sha)|\(.changed_files)"')
+        h="${STUB_HEAD:-}"
+        [ -z "${STUB_HEAD_AFTER:-}" ] || [ "$(grep -c 'changed_files)"$' "$GH_LOG")" -lt 2 ] || h="$STUB_HEAD_AFTER"
+        n=$(stub_files_json | wc -l | tr -d ' ')
+        printf '%s|%s\n' "$h" "$n"; exit 0 ;;
+    "api --paginate repos/"*"/pulls/"*"/files --jq .[] | {filename"*)
+        [ -z "${STUB_FILES_FAIL:-}${STUB_RENAMES_FAIL:-}${STUB_FILES16_FAIL:-}" ] || exit 1
+        [ -n "${STUB_FILES16_EMPTY:-}" ] || stub_files_json | stub_short
+        [ -z "${STUB_FILES_PARTIAL:-}" ] || exit 1
+        exit 0 ;;
     "repo view --json owner,name"*)
         if [ -n "${STUB_NWO_BY_CWD:-}" ]; then
             pwd -P >> "${STUB_CWD_LOG:-/dev/null}"
@@ -302,7 +323,7 @@ success|shell-unit (ubuntu-latest)}" \
         cat "$STUB_WF_PATCH_FILE" ;;
     *"api --paginate"*"/files"*"filename"*)
         [ -n "${STUB_FILES_FAIL:-}" ] && exit 1
-        printf '%s\n' "${STUB_FILES:-README.md}"
+        printf '%s\n' "${STUB_FILES:-README.md}" | stub_short
         [ -z "${STUB_FILES_PARTIAL:-}" ] || exit 1  # a --paginate that died after its first page
         ;;
     "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/statuses"*)
@@ -490,7 +511,7 @@ run() {
         STUB_COMMITS="${STUB_COMMITS:-$GREEN_COMMITS}" \
         STUB_MERGE_OIDS="${STUB_MERGE_OIDS:-}" \
         STUB_FILES="${STUB_FILES:-$GREEN_FILES}" \
-        STUB_FILES_FAIL="${STUB_FILES_FAIL:-}" STUB_FILES_PARTIAL="${STUB_FILES_PARTIAL:-}" \
+        STUB_HEAD_AFTER="${STUB_HEAD_AFTER:-}" STUB_FILES_FAIL="${STUB_FILES_FAIL:-}" STUB_FILES_PARTIAL="${STUB_FILES_PARTIAL:-}" STUB_FILES_SHORT="${STUB_FILES_SHORT:-}" \
         STUB_RENAMES="${STUB_RENAMES:-}" STUB_RENAMES_FAIL="${STUB_RENAMES_FAIL:-}" \
         STUB_FILE_STATUS="${STUB_FILE_STATUS:-}" STUB_WF_DIR="${STUB_WF_DIR:-}" \
         STUB_RUNS_DIR="${STUB_RUNS_DIR:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_WF_PATCH_FILE="${STUB_WF_PATCH_FILE:-}" \
@@ -531,7 +552,7 @@ opt_read() {
 
 reset_stubs() {
     unset STUB_TRUST_LIST_FAIL STUB_DEFAULT_BRANCH_FAIL
-    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
+    unset STUB_HEAD STUB_MSS STUB_ROLLUP STUB_UNRESOLVED STUB_COMMITS STUB_MERGE_OIDS STUB_FILES STUB_FILES_FAIL STUB_FILES_PARTIAL STUB_FILES_SHORT STUB_HEAD_AFTER STUB_RENAMES STUB_RENAMES_FAIL STUB_SUMMARY STUB_BODY STUB_RED STUB_JIRA_DOWN STUB_LINKS_DB STUB_LINKS_FAIL STUB_SNAPSHOT_FAIL STUB_FILE_STATUS STUB_WF_DIR STUB_WF_PATCH_FILE STUB_RUNS_DIR STUB_RUNS_FAIL STUB_PR_TITLE STUB_PR_BRANCH STUB_AUTHOR
     unset STUB_THREADS_JSON STUB_FORK STUB_FORK_JSON STUB_AUTHOR_ID STUB_AUTHOR_TYPE STUB_RESOLVED_BY STUB_ROLLUP_NULL STUB_FILES16_FAIL STUB_FILES16_EMPTY
     unset STUB_JS_MANIFEST_DIR STUB_JS_DL_FAIL STUB_JOBS STUB_JOBS_FAIL
     unset STUB_CORE_LIST STUB_CORE_ANSWERS STUB_SPEC_ANSWERS STUB_CORE_FAIL STUB_CORE_LOG STUB_SPEC_RC

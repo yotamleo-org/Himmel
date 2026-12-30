@@ -28,16 +28,12 @@ name a file the pinned guards run unless hook is true; default false), judge (tr
 chief runs an opus judge before GO; default false), env (true: the ticket touches CI, infra or the
 environment, so the RED-first contract requires a fixture copied from the real environment; default
 false), extra (appended to the
-RED-first contract line), ab_arm (200k|400k: the autocompact A/B arm;
-the brief gets the `> **Context:** ab-<arm>` operator-ruling line, the
-launcher exports WORKER_SESSION_AUTOCOMPACT_AB, the printed manifest add line passes --arm),
+RED-first contract line),
 platform_removal (true: the worker removes Windows/WSL code and its title says remove/drop/delete/retire/sweep/clean; without
 it a title, desc, why or scope naming a dropped platform, per platform-dropped.re, is refused),
 profile (the --profile the launcher arms; default worker-impl, worker-e2e when the scope's
 Writes name scripts/config-ui/ (adds the Playwright MCP server and a brief line on running himmelctl ui), or
-worker-docs when every Write is under docs/ or is a *.md file; worker-eval is only ever an explicit key. A profile
-with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 400000, so ab_arm needs another profile
-there (worker-docs)),
+worker-docs when every Write is under docs/ or is a *.md file; worker-eval is only ever an explicit key),
 model (default claude-sonnet-5-6; a non-native lane needs a model key; an opus or fable model is
 refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
 fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
@@ -72,7 +68,7 @@ inherited: a resumed ORPHAN PR or a takeover of another author's PR: {pr: intege
 authors: non-empty list of single-line strings, mode: resume|takeover}. The brief gets the template's
 Inherited PR block with those values filled in, after the Contract. Any other shape is refused.
 No inherited key, no block.
-series, series_grant, context_guard (read only with the stacked_series flag on, else all three are
+series, series_grant (read only with the stacked_series flag on, else both are
 ignored and every output is byte-identical to a file without them): `series` on ONE worker (the series writer) is a non-empty
 list of other workers' labels whose tickets run as its follow-on items, in order; every ticket key of the writer and then of each
 named worker is one item, at most 4 items in all. The named workers get NO brief or launcher; the writer's Writes line is the
@@ -83,8 +79,7 @@ Each follow-on item's add-item also carries its worker's own text: --scope (its 
 one --do-not per "Do not|Never touch|edit|change" sentence of it, and --commit-text (its commit); series-next.sh start prints them.
 series_grant is {family, decision}: family is non-blank single-line text, decision a positive integer (the operator decision that
 granted the family); a series without both is refused. A series is also refused when the items state different completes-ticket
-values, when a worker's context_guard is compact (its unlock needs a pushed checkpoint
-an unpublished item never has; the values are compact|handoff), when a label is unknown, repeated or already a series writer, when
+values, when a label is unknown, repeated or already a series writer, when
 a ticket key appears twice, when --manifest is not in the bucket (next-dispatchable.sh reads series/ beside the manifest), and
 when a ledger for the sid already exists. Every refusal comes before anything is written.
 The core gate: for every worker, after
@@ -177,9 +172,8 @@ overlap_ok: {"<live label>": "<ruling>"} (an object of non-blank single-line rul
 any other shape, or a stale label, is refused). A ruled clash is briefed: its Overlaps line reads
 `live worker N<k> also writes <paths> (ruled: <ruling>)`, and stdout prints the holds.py grant the launch barrier still needs.
 
-context_1m (a non-blank one-line reason; native lane only, never with ab_arm): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
-headed-arm-worker.sh requires for WORKER_SESSION_CONTEXT=1m, and the launcher exports WORKER_SESSION_CONTEXT=1m. Without the key neither is written
-(an Opus worker runs at its profile ceiling).
+context_1m (a non-blank one-line reason; native lane only): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
+headed-arm-worker.sh requires for WORKER_SESSION_CONTEXT=1m, and the launcher exports WORKER_SESSION_CONTEXT=1m. Without the key neither is written.
 The worker's session name (the doc stem) must fit the bus limit of 128 characters with room left for its -RESUME form: a slug that is too long is
 trimmed at a word boundary (the key, label and date stay) and the trim is printed. A name that still exceeds the limit is refused before anything is written.
 A ticket whose mirror row lacks a DoD or Proof is read again after one incremental `jira mirror` (it may be edited since the last sync).
@@ -505,7 +499,7 @@ def validate_rm(worker, i):
     if worker.get('lane', 'native') != 'native':
         die('rm worker %s: lane %r is refused; the release manager is native-lane only' % (label, worker['lane']))
     if worker.get('ab_arm') is not None:
-        die('rm worker %s: ab_arm is refused; the release manager launcher does not apply an A/B arm' % label)
+        die('rm worker %s: ab_arm was removed with the compaction size experiment; drop the key' % label)
     if worker.get('model') is not None and (not isinstance(worker['model'], str) or tier_gate(worker['model']) != 'opus'):
         die('rm worker %s: model %r must be an opus model (the release manager runs at opus; the brief carries an opus Tier line)' % (label, worker['model']))
     if worker.get('effort') not in (None,) + EFFORTS:
@@ -661,8 +655,8 @@ def validate(worker, i, repo):
         die('worker %s: branch %r must be type/slug' % (worker['label'], worker['branch']))
     if not re.match(r'^[a-z0-9][a-z0-9-]*$', worker['slug']):
         die('worker %s: slug %r must be kebab-case' % (worker['label'], worker['slug']))
-    if worker.get('ab_arm') not in (None, '200k', '400k'):
-        die('worker %s: ab_arm %r must be 200k or 400k' % (worker['label'], worker['ab_arm']))
+    if worker.get('ab_arm') is not None:
+        die('worker %s: ab_arm was removed with the compaction size experiment; drop the key' % worker['label'])
     if worker.get('profile') is not None and (not isinstance(worker['profile'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', worker['profile'])):
         die('worker %s: profile %r must be a lowercase profile name (worker-impl, worker-e2e, ...)' % (worker['label'], worker['profile']))
     lane = worker.get('lane', 'native')
@@ -679,8 +673,6 @@ def validate(worker, i, repo):
             die("worker %s: context_1m must be a non-blank one-line reason with no backtick or control character (it is the brief's Context ruling line)" % worker['label'])
         if lane != 'native':
             die('worker %s: context_1m is native-lane only (lane %s has no 1m context)' % (worker['label'], lane))
-        if worker.get('ab_arm'):
-            die('worker %s: context_1m and ab_arm cannot both be set (headed-arm-worker.sh refuses an A/B arm alongside 1m context)' % worker['label'])
     if worker.get('effort') not in (None,) + EFFORTS:
         die('worker %s: effort %r must be one of %s' % (worker['label'], worker.get('effort'), '|'.join(EFFORTS)))
     if 'live_test' in worker:
@@ -1481,12 +1473,6 @@ def plan_series(workers):
         values = {completes_of(m) for m in members}
         if len(values) > 1:
             die('worker %s: the series mixes completes-ticket values (%s); a series carries one, so run the ticket whose value differs outside it' % (label, ', '.join(sorted(values))))
-        for m in members:
-            cg = m.get('context_guard')
-            if cg == 'compact':
-                die('worker %s: context_guard compact is refused for a series worker: compact mode unlocks only on a pushed checkpoint, which an unpublished item never has; use handoff' % m['label'])
-            if cg not in (None, 'handoff'):
-                die('worker %s: context_guard %r must be compact or handoff' % (m['label'], cg))
         g = w.get('series_grant')
         if not isinstance(g, dict) or set(g) != {'family', 'decision'}:
             die('worker %s: a series needs series_grant {family, decision}; a grant line with no operator decision number is refused' % label)
@@ -1534,16 +1520,6 @@ def docs_only(scope):
     if not toks or not any(t.startswith('docs/') or t.endswith('.md') for t in toks):
         return False
     return all(t.startswith('docs/') or t.endswith('.md') or t.lower() in _DOCS_FILLER for t in toks)
-
-
-def sonnet_ceiling_profile(profile):
-    reg = os.environ.get('PLUGIN_PROFILES_REGISTRY') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes', 'plugin-profiles.json')
-    try:
-        with open(reg) as f:
-            spec = (json.load(f).get('profiles') or {}).get(profile)
-    except (OSError, ValueError):
-        return False
-    return isinstance(spec, dict) and spec.get('sonnetAutocompact') is not None
 
 
 def completes_line(worker):
@@ -2695,7 +2671,7 @@ template_version: 3
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
-{abline}{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
+{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
 > **Why ({whyhead}: {gets}):** {why}
 
 {handoffblock}> **Prior art:** {prior}
@@ -2745,8 +2721,7 @@ template_version: 3
            vmline=(VM_LINE + '\n') if VM_RE.search(' '.join(str(l.get(k, '')) for k in ('title', 'desc', 'why', 'prior', 'scope', 'extra'))) else '',
            uiline=(UI_LINE + '\n') if l['profile'] == UI_PROFILE else '',
            maintline=(HOOK_PROFILE_LINES % (HOOK_PROFILE, keys[0])) if l['hook'] else '',
-           ctx1mline=('\n> **Context:** 1m — operator-ruling: %s\n' % l['context_1m'].strip()) if l.get('context_1m') else '',
-           abline=('\n> **Context:** ab-%s — operator-ruling: the operator sanctioned this A/B arm\n' % l['ab_arm']) if l.get('ab_arm') else '')
+           ctx1mline=('\n> **Context:** 1m — operator-ruling: %s\n' % l['context_1m'].strip()) if l.get('context_1m') else '')
     if l.get('kind') == 'proof':
         vals = dict(start=kw['start'], doc=kw['doc'], keys=', '.join(keys), extra=kw['extra'], envline=kw['envline'])
         woken = l.get('proof_rows')
@@ -2909,9 +2884,8 @@ def manifest_add_lines(l, ctx, doc):
     if not ctx.get('manifest'):
         return []
     q = shlex.quote
-    arm = (' --arm ' + q(l['ab_arm'])) if l.get('ab_arm') else ''
-    return ['bash %s add %s %s --lane %s%s --pending || exit 1' % (
-        q(ctx['kit'] + '/scripts/handover/chief-kit/fleet-manifest.sh'), q(ctx['manifest']), q(doc), q(l.get('lane', 'native')), arm)]
+    return ['bash %s add %s %s --lane %s --pending || exit 1' % (
+        q(ctx['kit'] + '/scripts/handover/chief-kit/fleet-manifest.sh'), q(ctx['manifest']), q(doc), q(l.get('lane', 'native')))]
 
 
 def render_rm_launcher(l, ctx, doc):
@@ -2953,8 +2927,6 @@ def render_launcher(l, ctx, doc):
     model_label = l['model'] if model_arg else 'lane default'
     lines = ['#!/usr/bin/env bash',
              '# Chief launch: %s %s (%s). Generated by gen-briefs.py; it prints, you run it.' % (n, ' '.join(l['keys']), model_label)]
-    if l.get('ab_arm'):
-        lines.append('export WORKER_SESSION_AUTOCOMPACT_AB=%s  # A/B arm %s' % ('400000' if l['ab_arm'] == '400k' else '200000', l['ab_arm']))
     lines.append('export WORKER_SESSION_EFFORT=%s' % l['effort'] if l.get('effort') else 'unset WORKER_SESSION_EFFORT')
     if l.get('context_1m'):
         lines.append('export WORKER_SESSION_CONTEXT=1m')
@@ -3105,8 +3077,6 @@ def main():
             l['profile'] = HOOK_PROFILE if l['hook'] else l.get('profile') or (UI_PROFILE if UI_PATH_RE.search(write_paths(l.get('writes', ''))) else DOCS_PROFILE if docs_only(l['writes_folded']) else 'worker-impl')
         rm = l.get('kind') == 'rm'
         l['model'] = l.get('model') or (RM_MODEL if rm else DEFAULT_MODEL)
-        if l.get('ab_arm') and l.get('lane', 'native') == 'native' and l['model'].startswith('claude-sonnet-5') and sonnet_ceiling_profile(l['profile']):
-            die('worker %s: ab_arm %s needs the plain 200000 ceiling, but profile %s gives a claude-sonnet-5 launch its Sonnet ceiling; set "profile": "worker-docs" for the A/B arm' % (l['label'], l['ab_arm'], l['profile']))
         if rm:
             l['stem'] = '%s-%s-rm-%s-%s' % (l['keys'][0], l['label'], l['release'], a.date)
         else:
@@ -3228,8 +3198,7 @@ def main():
         print('%s %s %s' % (l['label'], l['nonce'], doc))
     if a.manifest:
         for l in workers:
-            arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
-            print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
+            print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native'))))
         for l in workers:
             print('launch with: bash %s' % shlex.quote(launchers[l['label']]))
         print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote(launchers[l['label']]) for l in workers)))

@@ -30,14 +30,24 @@ check "17s launch: the generated settings are exactly the four allowed keys, no 
 check "17s launch: the strict MCP config is exactly the one readiness adapter bound to the private startup config" \
   "$(jq -c . "$rs_mcp" 2>/dev/null || true)" \
   "$(jq -cn --arg a "$(cd "$HERE" && pwd -P)/readiness-tools.mjs" --arg s "$RS_A/startup.json" '{mcpServers:{readiness:{command:"node",args:[$a,"--startup-config",$s]}}}')"
+rs_modes() {
+  python3 -I -c 'import os, stat, sys
+for p in sys.argv[1:]:
+    print(format(stat.S_IMODE(os.lstat(p).st_mode), "o"))' "$@"
+}
+rs_layout() {
+  printf '%s:%s:%s' "$(rs_modes "$RS_A")" \
+    "$(find "$RS_A" -mindepth 1 | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' ')" \
+    "$(rs_modes "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json | tr '\n' ' ')"
+}
 check "17s launch: the private attempt directory is mode 0700 and holds four files at mode 0600" \
-  "$(stat -c '%a' "$RS_A" 2>/dev/null):$(find "$RS_A" -mindepth 1 -printf '%f\n' 2>/dev/null | sort | tr '\n' ' '):$(stat -c '%a' "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json 2>/dev/null | tr '\n' ' ')" "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 "  # gnu-ok: this suite is Linux-only (konsole), where GNU stat is the platform tool
+  "$(rs_layout)" "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 "
 check "17s launch: the startup config carries the minted id as its immutable session scope, the canonical doc and no token" \
   "$(jq -c '[.schema, .session_scope, .version, .doc, .lane, .model, .port, .queue_lock, .runtime_dir, .handover_dir, (.attempt_id | length > 0), (keys | join(","))]' "$RS_A/startup.json" 2>/dev/null || true)" \
   "$(jq -cn --arg sid "$RS_SID" --arg ver "v1.$rs_n.0" --arg doc "$RS_DOC" --arg ql "$RS_QL" --arg xdg "$RS_D/xdg" --arg hd "$RS/hdir" '["readiness-startup-v1",$sid,$ver,$doc,"native","claude-sonnet-5-5",{kind:"copy"},$ql,$xdg,$hd,true,"attempt_id,doc,handover_dir,lane,model,port,queue_lock,runtime_dir,schema,session_scope,version"]')"
 rs_render="$(env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rs_set" WORKER_SESSION_PROFILE_MCP_CONFIG="$rs_mcp" WORKER_SESSION_ID="$RS_SID" \
-  bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
+  bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
 contains "17s launch: the REAL launcher render accepts the generated files and binds exactly the minted id" "$rs_render" "[--session-id][$RS_SID]"
 check "17s launch: the lock is held on behalf (a fresh holder exists, nobody registered)" "$(rs_status)" "status: FRESH"
 check "17s launch: the lock owner is the transported token" "$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "$rs_tok"
@@ -53,7 +63,7 @@ check "17s preface: the readiness role writes no generic worker preface or brief
 rs_render_env="$(grep -E '^WORKER_SESSION_PROFILE_PREFACE=' "$RS_D/env-record" 2>/dev/null || true)"
 rs_render3="$(env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rs_set" WORKER_SESSION_PROFILE_MCP_CONFIG="$rs_mcp" WORKER_SESSION_ID="$RS_SID" ${rs_render_env:+"$rs_render_env"} \
-  bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
+  bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$RS_NAME" "load $RS_DOC and continue" 2>/dev/null | rs_decode)"
 contains "17s preface: the rendered final argv still binds the minted id and the strict MCP config" "$rs_render3" "[--session-id][$RS_SID]"
 not_contains "17s preface: the rendered final argv carries no --append-system-prompt-file" "$rs_render3" "[--append-system-prompt-file]"
 
@@ -77,7 +87,7 @@ rs_shared_name=PROJ-9999-rs-shared
 rs_case_render() {
   env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
     WORKER_SESSION_PROFILE_SETTINGS="$1" WORKER_SESSION_PROFILE_MCP_CONFIG="$2" WORKER_SESSION_ID="$RS_SID" \
-    bash "$SHIM" --model claude-sonnet-5-5 --autocompact 200000 -n "$rs_shared_name" "load $3 and continue" 2>/dev/null | rs_decode
+    bash "$SHIM" --model claude-sonnet-5-5 --autocompact auto -n "$rs_shared_name" "load $3 and continue" 2>/dev/null | rs_decode
 }
 rs_hold_rc=0
 RS_NAME_FIXED="$rs_shared_name" RS_LOG_DIR="$RS/shared" RS_BG_UNTIL="$RS/held" rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/hold-preflight.sh" || rs_hold_rc=$?
@@ -101,7 +111,7 @@ check "17s-10351 T1: A launches and renders with its own immutable id" \
   "$RS_RC:$(grep -cF 'the launcher refused the generated argv' "$RS_D/out" || true):$rs_a_bound" "0:0:yes"
 
 rs_launch
-rs_t2_layout="$(stat -c '%a' "$RS_A" 2>/dev/null):$(find "$RS_A" -mindepth 1 -printf '%f\n' | sort | tr '\n' ' '):$(stat -c '%a' "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json 2>/dev/null | tr '\n' ' ')"  # gnu-ok: this suite is Linux-only
+rs_t2_layout="$(rs_layout)"
 check "17s-10351 T2: readiness files are private and absent from the log directory" \
   "$rs_t2_layout:$(find "$RS_D" -maxdepth 1 -name "$RS_NAME.leg-*.json" -type f | wc -l | tr -d ' ')" \
   "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 :0"
@@ -143,7 +153,7 @@ RS_HOME="$RS/home"
 
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary/scripts/jira/dist/index.js"
 check "17s jira port: exit 0 and the credentials file is a private mode-0600 file in the 0700 attempt directory" \
-  "$RS_RC:$(stat -c '%a' "$RS_A" "$RS_A/credentials.json" 2>/dev/null | tr '\n' ' ')" "0:700 600 "  # gnu-ok: this suite is Linux-only (konsole), where GNU stat is the platform tool
+  "$RS_RC:$(rs_modes "$RS_A" "$RS_A/credentials.json" | tr '\n' ' ')" "0:700 600 "
 check "17s jira port: the credentials file holds exactly the four resolved fields" \
   "$(jq -c '[keys, .base_url, .project, .email, .api_token]' "$RS_A/credentials.json" 2>/dev/null || true)" \
   "$(jq -cn --arg t "$RS_SECRET" '[["api_token","base_url","email","project"],"http://127.0.0.1:9","FIXT","fixture@example.invalid",$t]')"
@@ -182,7 +192,7 @@ check "17s catalog: the startup config holds the existing keys plus exactly sour
   "$(jq -c 'keys | join(",")' "$RS_A/startup.json" 2>/dev/null || true)" '"attempt_id,catalog,doc,handover_dir,lane,model,port,queue_lock,roots,runtime_dir,schema,session_scope,source_head,version"'
 check "17s catalog: the three fields are the host file's, byte for byte" \
   "$(jq -cS '[.source_head,.roots,.catalog]' "$RS_A/startup.json" 2>/dev/null || true)" "$(jq -cS '[.source_head,.roots,.catalog]' "$RS/catalog-ok.json")"
-check "17s catalog: the startup config stays a private mode-0600 file" "$(stat -c '%a' "$RS_A/startup.json" 2>/dev/null || true)" "600"  # gnu-ok: the readiness rows above assert the same Linux-only GNU stat
+check "17s catalog: the startup config stays a private mode-0600 file" "$(rs_modes "$RS_A/startup.json")" "600"
 check "17s catalog: the seam is never handed to the worker's environment" "$(grep -c '^WORKER_SESSION_READINESS_CATALOG=' "$RS_D/env-record" 2>/dev/null || true)" "0"
 rs_launch
 check "17s catalog: with no seam the startup config carries no catalog fields (unchanged)" \
@@ -379,66 +389,62 @@ chmod 755 "$RS/pause-preflight.sh"
 # shellcheck disable=SC2016  # written literally, expanded when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' 'trap "" TERM HUP INT' ': > "$RS_TARGET_MARK"' 'exit 0' > "$RS/deaf-target.sh"; chmod 755 "$RS/deaf-target.sh"
 rs_pyenv=(PATH="$RS/pyshim:$RS/bin:$RS_OUT/canary-bin:$PATH" RS_REAL_PY3="$RS_REAL_PY3" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh")
-if command -v flock >/dev/null 2>&1; then
-  RS_MANAGED=1
-  cat > "$RS/l1m-target.sh" <<'L1M_TARGET'
+RS_MANAGED=1
+cat > "$RS/l1m-target.sh" <<'L1M_TARGET'
 #!/usr/bin/env bash
 printf '%s\n' scan-indeterminate > "$HEADED_ARM_OUTCOME_FILE"
 exit 9
 L1M_TARGET
-  chmod 755 "$RS/l1m-target.sh"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/l1m-target.sh"
-  check "17s-11271 L1m: the managed target returns 9" "$RS_RC" "9"
-  check "17s-11271 L1m: konsole was never reached" "$([ ! -e "$RS_D/record" ] && echo yes)" "yes"
-  check "17s-11271 L1m: the lease is free" "$(rs_status)" "free"
-  check "17s-11271 L1m: the attempt is removed" "$(rs_attempts)" "0"
+chmod 755 "$RS/l1m-target.sh"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/l1m-target.sh"
+check "17s-11271 L1m: the managed target returns 9" "$RS_RC" "9"
+check "17s-11271 L1m: konsole was never reached" "$([ ! -e "$RS_D/record" ] && echo yes)" "yes"
+check "17s-11271 L1m: the lease is free" "$(rs_status)" "free"
+check "17s-11271 L1m: the attempt is removed" "$(rs_attempts)" "0"
 
-  rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/pause-preflight.sh" RS_PAUSE_ANCHOR="$RS/hdir/m$((rs_n + 1))/fleet-control.json" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-pause"
-  check "17s managed pause: the wrapper refuses with 10 (fleet paused)" "$RS_RC" "10"
-  contains "17s managed pause: the refusal is the fleet-paused one" "$(cat "$RS_D/out")" "fleet-paused"
-  rs_free_and_gone "managed pause"
-  rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=successor-refuse RS_TARGET_MARK="$RS/target-mark-succ"
-  check "17s managed refusal with a successor: the wrapper refuses with 10" "$RS_RC" "10"
-  check "17s managed refusal with a successor: the successor still holds the lock" \
-    "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
-  check "17s managed refusal with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
-  rm -f "$RS/shim-mark-s1" "$RS/target-mark-s1"
-  RS_SIGNAL_AFTER="$RS/shim-mark-s1" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block RS_SHIM_MARK="$RS/shim-mark-s1" RS_TARGET_MARK="$RS/target-mark-s1"
-  check "17s signal before the hand-off: the wrapper ends with 143" "$RS_RC" "143"
-  rs_free_and_gone "signal before the hand-off"
-  check "17s signal before the hand-off: the exec target was never started (the launch ends before the child exists)" "$([ -e "$RS/target-mark-s1" ] && echo started || echo never)" "never"
-  rm -f "$RS/shim-mark-s2" "$RS/target-mark-s2"
-  RS_SIGNAL_AFTER="$RS/shim-mark-s2" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block-successor RS_SHIM_MARK="$RS/shim-mark-s2" RS_TARGET_MARK="$RS/target-mark-s2"
-  check "17s signal before the hand-off with a successor: the wrapper ends with 143" "$RS_RC" "143"
-  check "17s signal before the hand-off with a successor: the successor still holds the lock" \
-    "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
-  check "17s signal before the hand-off with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
-  check "17s signal before the hand-off with a successor: the exec target was never started" "$([ -e "$RS/target-mark-s2" ] && echo started || echo never)" "never"
-  mkdir -p "$RS_OUT"; printf '%s\n' '#!/usr/bin/env bash' 'echo outside-target-ran' > "$RS_OUT/managed-target.sh"; chmod 755 "$RS_OUT/managed-target.sh"
-  for rs_tgt in "$HEADED_ARM" "" "$RS_OUT/managed-target.sh"; do
-    rs_cn="$(rs_canary)"
-    rs_launch HEADED_ARM_WORKER_TARGET="$rs_tgt"
-    rs_refused "a managed doc with the exec target [${rs_tgt##*/}]"
-    rs_msg "managed target [${rs_tgt##*/}]: refused by name" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
-    check "17s managed target [${rs_tgt##*/}]: the usage preflight was never reached (no bank-preflight, no fleet census, no outside command)" \
-      "$(grep -rlE 'bank-preflight|outside-target-ran' "$RS_D" 2>/dev/null | wc -l | tr -d ' '):$(( $(rs_canary) - rs_cn ))" "0:0"
-  done
-  rm -f "$RS/target-mark-ok"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-ok"
-  check "17s managed target: a target inside the fixture root launches" "$RS_RC:$([ -e "$RS/target-mark-ok" ] && echo started || echo never)" "0:started"
-  RS_FLAGS=(--dry-run)
-  rs_launch
-  check "17s-10351 T6: managed dry run refuses the in-repo target without a lease or attempt" \
-    "$RS_RC:$(rs_status):$(rs_attempts)" "2:free:0"
-  rs_msg "10351 T6: managed dry-run target reason" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/dry-target-mark"
-  check "17s-10351 T6 control: managed dry run accepts an in-root target without writing" \
-    "$RS_RC:$(rs_status):$(rs_attempts):$([ -e "$RS/dry-target-mark" ] && echo launched || echo none):$(find "$RS_D" -name 'leg-*.json' -o -name '*.leg-*.json' | wc -l | tr -d ' ')" "0:free:0:none:0"
-  RS_FLAGS=()
-  RS_MANAGED=0
-else
-  echo "SKIP - 17s managed hand-off rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/pause-preflight.sh" RS_PAUSE_ANCHOR="$RS/hdir/m$((rs_n + 1))/fleet-control.json" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-pause"
+check "17s managed pause: the wrapper refuses with 10 (fleet paused)" "$RS_RC" "10"
+contains "17s managed pause: the refusal is the fleet-paused one" "$(cat "$RS_D/out")" "fleet-paused"
+rs_free_and_gone "managed pause"
+rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=successor-refuse RS_TARGET_MARK="$RS/target-mark-succ"
+check "17s managed refusal with a successor: the wrapper refuses with 10" "$RS_RC" "10"
+check "17s managed refusal with a successor: the successor still holds the lock" \
+  "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
+check "17s managed refusal with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
+rm -f "$RS/shim-mark-s1" "$RS/target-mark-s1"
+RS_SIGNAL_AFTER="$RS/shim-mark-s1" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block RS_SHIM_MARK="$RS/shim-mark-s1" RS_TARGET_MARK="$RS/target-mark-s1"
+check "17s signal before the hand-off: the wrapper ends with 143" "$RS_RC" "143"
+rs_free_and_gone "signal before the hand-off"
+check "17s signal before the hand-off: the exec target was never started (the launch ends before the child exists)" "$([ -e "$RS/target-mark-s1" ] && echo started || echo never)" "never"
+rm -f "$RS/shim-mark-s2" "$RS/target-mark-s2"
+RS_SIGNAL_AFTER="$RS/shim-mark-s2" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block-successor RS_SHIM_MARK="$RS/shim-mark-s2" RS_TARGET_MARK="$RS/target-mark-s2"
+check "17s signal before the hand-off with a successor: the wrapper ends with 143" "$RS_RC" "143"
+check "17s signal before the hand-off with a successor: the successor still holds the lock" \
+  "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
+check "17s signal before the hand-off with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
+check "17s signal before the hand-off with a successor: the exec target was never started" "$([ -e "$RS/target-mark-s2" ] && echo started || echo never)" "never"
+mkdir -p "$RS_OUT"; printf '%s\n' '#!/usr/bin/env bash' 'echo outside-target-ran' > "$RS_OUT/managed-target.sh"; chmod 755 "$RS_OUT/managed-target.sh"
+for rs_tgt in "$HEADED_ARM" "" "$RS_OUT/managed-target.sh"; do
+  rs_cn="$(rs_canary)"
+  rs_launch HEADED_ARM_WORKER_TARGET="$rs_tgt"
+  rs_refused "a managed doc with the exec target [${rs_tgt##*/}]"
+  rs_msg "managed target [${rs_tgt##*/}]: refused by name" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
+  check "17s managed target [${rs_tgt##*/}]: the usage preflight was never reached (no bank-preflight, no fleet census, no outside command)" \
+    "$(grep -rlE 'bank-preflight|outside-target-ran' "$RS_D" 2>/dev/null | wc -l | tr -d ' '):$(( $(rs_canary) - rs_cn ))" "0:0"
+done
+rm -f "$RS/target-mark-ok"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-ok"
+check "17s managed target: a target inside the fixture root launches" "$RS_RC:$([ -e "$RS/target-mark-ok" ] && echo started || echo never)" "0:started"
+RS_FLAGS=(--dry-run)
+rs_launch
+check "17s-10351 T6: managed dry run refuses the in-repo target without a lease or attempt" \
+  "$RS_RC:$(rs_status):$(rs_attempts)" "2:free:0"
+rs_msg "10351 T6: managed dry-run target reason" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/dry-target-mark"
+check "17s-10351 T6 control: managed dry run accepts an in-root target without writing" \
+  "$RS_RC:$(rs_status):$(rs_attempts):$([ -e "$RS/dry-target-mark" ] && echo launched || echo none):$(find "$RS_D" -name 'leg-*.json' -o -name '*.leg-*.json' | wc -l | tr -d ' ')" "0:free:0:none:0"
+RS_FLAGS=()
+RS_MANAGED=0
 
 rs_before="$(rs_init_calls)"
 rs_launch WORKER_SESSION_READINESS_FIXTURE=
@@ -537,18 +543,23 @@ check "17s launch floor: ... the outside command was never executed (the seam is
 check "17s launch floor: ... the floor gate ran the contained binary instead" "$(sort -u "$RS_LOGGED_LOG" | tr '\n' ' ')" "--version "
 
 mkfifo "$RS/acquire-hold" || exit 1
-cat > "$RS/hold-acquire.sh" <<'HOLD_ACQUIRE'
-if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$0" = "$RS_QL" ]; then
+mkdir -p "$RS/hold-acquire"
+cat > "$RS/hold-acquire/bash" <<'HOLD_ACQUIRE'
+#!/bin/bash
+if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$1" = "$RS_QL" ] && [ "$2" = acquire ]; then
   [ "$IGNORE_TERM" != 1 ] || trap '' TERM
   echo "$$" > "$SLOW_MARK"
   read -r -t 7 _ <>"$ACQUIRE_HOLD" || :
   : > "$SLOW_MARK.finished"
 fi
+exec "$RS_REAL_BASH" "$@"
 HOLD_ACQUIRE
+chmod 755 "$RS/hold-acquire/bash"
 rs_held_acquire() {
   local mark="$RS/slow-mark" pid
   rm -f "$mark" "$mark.finished"
-  RS_SIGNAL_AFTER="$mark" rs_launch BASH_ENV="$RS/hold-acquire.sh" SLOW_MARK="$mark" \
+  RS_SIGNAL_AFTER="$mark" rs_launch PATH="$RS/hold-acquire:$RS/bin:$RS_OUT/canary-bin:$PATH" \
+    RS_REAL_BASH="$(command -v bash)" SLOW_MARK="$mark" \
     ACQUIRE_HOLD="$RS/acquire-hold" IGNORE_TERM="$1" WORKER_SESSION_READINESS_REAP_SECS=1
   rs_stop="acquire never started"
   if read -r pid < "$mark"; then

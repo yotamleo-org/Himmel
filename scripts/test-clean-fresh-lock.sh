@@ -39,6 +39,7 @@ rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 rc_nonzero() { [ "$(rc_of "$1")" != "0" ]; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-fresh-lock.XXXXXX")
+[ -d "$TMP_ROOT" ] || { echo "setup: mktemp -d failed" >&2; exit 1; }
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
@@ -47,6 +48,9 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-fresh-lock.XXXXXX")
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 cd "$TMP_ROOT" || exit 1
 
 REPO="$TMP_ROOT/repo"
