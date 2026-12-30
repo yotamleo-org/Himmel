@@ -87,6 +87,7 @@ STUB_DIR="$work/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
   echo "himmel-ops@himmel"
   echo "some-other@mp"

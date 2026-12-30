@@ -28,9 +28,29 @@ function questionText(i: OwedItem): string {
 
 export const isOutsideAsk = (i: OwedItem) => i.actor === "operator" && i.source !== "owed ledger" && i.source !== "pool hold";
 
+const NOT_SPECS = /^(?:handoff items|chief doc .*|owed ledger|pool holds)$/;
+export const specsRead = (unread: string[], failed: string[]) => !unread.includes("unsigned specs") && !unread.includes("round ledger") && failed.every((f) => NOT_SPECS.test(f));
+
 const keyOf = (v: unknown) => (typeof v === "string" && IS_KEY.test(v) ? v : null);
 const wordsOf = (r: LedgerRow) => plainNeed(String(r.text ?? r.id)).text;
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+
+export function liveRows(rows: LedgerRow[], closed: (key: string) => boolean): { rows: LedgerRow[]; noCause: string[] } {
+  const names = new Map(rows.flatMap((r) => [r.id, ...(r.was ?? [])].map((id) => [id, r] as const)));
+  const answered = new Set(rows.filter((r) => { const k = keyOf(r.key); return k !== null && !closed(k); }).map((r) => names.get(String(r.answers))?.id));
+  const noCause: string[] = [];
+  const live = rows.filter((r) => {
+    if (r.actor !== "operator") return true;
+    const source = typeof r.source_id === "string" ? r.source_id : null;
+    const causes = [keyOf(r.key), keyOf(source), keyOf(names.get(source ?? "")?.key)].filter((k) => k !== null);
+    const answerers = rows.filter((a) => names.get(String(a.answers))?.id === r.id).map((a) => keyOf(a.key)).filter((k) => k !== null);
+    if (causes.some(closed) || (!causes.length && answerers.length > 0 && answerers.every(closed))) return false;
+    if (causes.length || source !== null || r.answers != null || answered.has(r.id)) return true;
+    noCause.push(r.id);
+    return false;
+  });
+  return { rows: live, noCause };
+}
 
 export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, titleOf: (key: string) => string | undefined): { ready: Ask[]; notReady: NotReady[] } {
   const names = new Map(rows.flatMap((r) => [r.id, ...(r.was ?? [])].map((id) => [id, r] as const)));
@@ -95,7 +115,7 @@ export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, t
     for (const key of keys) if (items.has(key)) cover(key);
     for (const q of outside.values()) if (q.key && keys.has(q.key) && cover(q.id)) also.push(q.text);
     const key = keyOf(card.key), title = key ? titleOf(key) : undefined;
-    return { id: card.id, key, ...(title ? { title } : {}), text: wordsOf(card), due: String(card.due), todo: String(card.next_action),
+    return { id: card.id, key, ...(title ? { title } : {}), text: wordsOf(card), due: String(card.due), todo: String(card.next_action), ...(card.mark ? { mark: card.mark } : {}),
       why: (REASONS as Record<string, string>)[String(card.capability)], covers, also };
   });
   return { ready: asks, notReady: [...items.values(), ...outside.values()].filter((i) => !placed.has(i.id)) };
@@ -104,5 +124,5 @@ export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, t
 if (import.meta.main) {
   const owed = readOwed(process.env);
   if (owed.state !== "ok") { console.error(owed.reason); process.exit(1); }
-  console.log(JSON.stringify({ items: owed.items.filter(isOutsideAsk), missing: owed.failed }));
+  console.log(JSON.stringify({ items: owed.items.filter(isOutsideAsk), missing: owed.failed, specs: specsRead(owed.unread, owed.failed) }));
 }

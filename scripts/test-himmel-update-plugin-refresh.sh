@@ -17,6 +17,9 @@ fi
 
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
@@ -79,6 +82,10 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
+    mkdir -p "$clone/scripts/setup"
+    cp "$src_scripts/setup/dedupe-plugin-installs.sh"  "$clone/scripts/setup/dedupe-plugin-installs.sh"
+    cp "$src_scripts/lib/prim.sh"                      "$clone/scripts/lib/prim.sh"
+    cp "$src_scripts/lib/provenance.sh" "$src_scripts/lib/provenance-identity.sh" "$src_scripts/lib/canon-path.sh" "$clone/scripts/lib/"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
@@ -404,6 +411,7 @@ printf 'gitdir: %s\n' "$wt_primary/.git/modules/worktrees/sub" > "$wt_sub/.git"
 for i in $(seq 1 40); do
     mkdir -p "$wt_root/t3-$i" "$wt_primary/.git/worktrees/t3-$i"
     printf '%s\n' "$wt_root/t3-$i/.git" > "$wt_primary/.git/worktrees/t3-$i/gitdir"
+    printf '../..\n' > "$wt_primary/.git/worktrees/t3-$i/commondir"
     printf 'gitdir: %s\n' "$wt_primary/.git/worktrees/t3-$i" > "$wt_root/t3-$i/.git"
 done
 wt_cache="$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0"
@@ -415,6 +423,9 @@ log_wt="$TMP/claude-invocations-wt.log"
 : > "$log_wt"
 claude_stub_wt="$TMP/claude-wt-stub"
 make_claude_bump_stub "$claude_stub_wt" "$log_wt" 1.0.1
+out_wt_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 rc=0
 out_wt=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
@@ -426,11 +437,16 @@ assert_contains "(11767) the primary checkout's project entry is updated" "$wt_p
 assert_not_contains "(11767) no linked worktree is entered" "$wt_root" "$log_wt_content"
 assert_contains "(11767) a submodule checkout (its .git file is no linked worktree) is still updated" "$wt_sub|plugin update p1@himmel --scope project" "$log_wt_content"
 if [ "$(wc -l < "$log_wt" | tr -d ' ')" = 3 ]; then assert_pass "(11767) exactly three claude calls (user, primary, submodule), not one per worktree"; else assert_fail "(11767) claude calls: $(wc -l < "$log_wt")"; fi
-assert_contains "(11767) the skipped worktree entries are counted and the prune command is named" "skipped 40 behind project entries of linked worktrees" "$out_wt"
-assert_contains "(11767) the prune command is named" "dedupe-plugin-installs.sh --prune-worktrees --apply" "$out_wt"
-out_wt_check=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
+if [ "$(printf '%s\n' "$out_wt" | grep -c 'prune @himmel plugin entries for linked worktree')" = 40 ]; then assert_pass "(12969) apply mode prunes the 40 linked-worktree entries before the refresh loop"; else assert_fail "(12969) the 40 linked-worktree prune lines are missing — out: $out_wt"; fi
+assert_not_contains "(12969) nothing is left to skip after the prune" "skipped 40 behind project entries" "$out_wt"
+if [ "$(jq '[.plugins["p1@himmel"][]] | length' "$DRIFT_HOME/.claude/plugins/installed_plugins.json")" = 3 ]; then assert_pass "(12969) the registry keeps the user, primary and submodule entries"; else assert_fail "(12969) registry after the prune: $(cat "$DRIFT_HOME/.claude/plugins/installed_plugins.json")"; fi
+assert_contains "(11767) check mode still names the prune command" "dedupe-plugin-installs.sh --prune-worktrees --apply" "$out_wt_check"
+n_bak_wt="$(find "$DRIFT_HOME/.claude/plugins" -name '*.bak-*' | wc -l | tr -d ' ')"
+out_wt2=$(USERPROFILE='' HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_wt" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || true
+assert_not_contains "(12969 n) a second run has nothing to prune" "prune @himmel plugin entries" "$out_wt2"
+if [ "$(find "$DRIFT_HOME/.claude/plugins" -name '*.bak-*' | wc -l | tr -d ' ')" = "$n_bak_wt" ]; then assert_pass "(12969 n) and writes no further backup"; else assert_fail "(12969 n) a second run wrote a backup"; fi
 assert_contains "(11767) check mode reaches plugin-refresh and counts the skipped worktree entries" "skipped 40 behind project entries of linked worktrees" "$out_wt_check"
 assert_not_contains "(11767) skipped-only behind entries suppress the everything-is-current line" "every @himmel plugin is current" "$out_wt_check"
 assert_not_contains "(11767) check mode lists no per-worktree update" "$wt_root" "$(printf '%s\n' "$out_wt_check" | grep 'would update' || true)"
@@ -831,6 +847,44 @@ if jq -e '.enabledPlugins == {"p-one@himmel": false} and .userEdit == "kept" and
 else
     assert_fail "(12777) concurrent edit lost: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
 fi
+
+echo "Test: (14389) a plugin the update installs is one the uninstall removes"
+record_lib="$(dirname "$SCRIPT")/lib"
+record_home() {
+    enable_home "$1"
+    printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/x/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
+}
+record_verdicts() {
+    # shellcheck disable=SC2016
+    HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && . "$1/provenance-identity.sh" && . "$1/provenance-read.sh" || exit 1
+        prov_read_load >/dev/null
+        prov_read_units --kind plugin | while IFS= read -r u; do printf "%s=%s\n" "$(printf "%s" "$u" | jq -r .unit)" "$(prov_read_verdict "$u")"; done
+        prov_read_cleanup' _ "$record_lib"
+}
+record_home recorded
+# shellcheck disable=SC2016
+HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
+IFS= read -r declare_p_two <<'EOF'
+[ "$3" != p-one@himmel ] || { jq '.enabledPlugins["p-two@himmel"] = true' "$s" > "$s.new" && mv "$s.new" "$s"; }
+EOF
+make_enabling_stub "$TMP/stub-user-declares-p-two" "$declare_p_two"
+out_rec=$(enable_run "$TMP/stub-user-declares-p-two")
+verdicts=$(record_verdicts)
+assert_contains "(14389) an installed plugin is recorded as himmel's" "p-one@himmel=remove ours" "$verdicts"
+assert_contains "(14389) a plugin the user had declared stays theirs" "p-two@himmel=keep preexisted" "$verdicts"
+printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/elsewhere/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
+assert_contains "(14389) a marketplace the user repointed is left alone" "p-one@himmel=keep user-modified" "$(record_verdicts)"
+record_home unread
+# shellcheck disable=SC2016
+HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
+: > "$EN_HOME/.claude/settings.json"
+out_rec=$(enable_run "$TMP/stub-ok")
+assert_contains "(14389) with an empty settings file no plugin is claimed" "p-one@himmel=keep preexisted" "$(record_verdicts)"
+assert_contains "(14389) and the run says so" "not claiming it as himmel's" "$out_rec"
+record_home unrecorded
+out_rec=$(enable_run "$TMP/stub-ok")
+assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
+if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"

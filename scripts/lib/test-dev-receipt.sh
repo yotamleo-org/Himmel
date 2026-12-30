@@ -23,7 +23,7 @@ echo '{}' >docs/receipt.json
 git add .
 git commit -qm spoof
 echo "feat: [$key] test proof" >.git/title
-printf '## User summary\nPeople can check their work before review.\n## Ticket coverage\n- check: done\n## RED -> GREEN\nProof failed before the fix.\n' >.git/body
+printf '## User summary\nPeople can check their work before review.\n## Release note\n- new: people can check their work before review\n## Ticket coverage\n- check: done\n## RED -> GREEN\nProof failed before the fix.\n' >.git/body
 run() {
     local tool=ci/dev-contract.sh
     if [ "${1:-}" = --verify ]; then

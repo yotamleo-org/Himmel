@@ -15,7 +15,6 @@
 #
 # Output, one section per line:
 #   the ready-check.sh output, verbatim, then READY-GO PASS|FAIL
-#   COVERAGE: the ready-check item 7 line
 #   TRUST: none | not-adopted | hit <path> | refused <phase> <reason>
 #   TICKET: <KEY> <status> | <KEY> UNKNOWN | none  (the first key of the PR title)
 #   NEXT: ...  the go.sh command to run, then
@@ -89,7 +88,6 @@ if [ "$rc" -ne 0 ]; then
     exit 4
 fi
 echo "READY-GO PASS"
-printf 'COVERAGE: %s\n' "$(printf '%s\n' "$READY_OUT" | grep -E '^\[[A-Z]+\] 7\.' | head -n 1)"
 
 TRUST_RC=0
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
@@ -144,12 +142,18 @@ fi
 
 IN_NEXT=$(printf '%s\n' "$READY_OUT" | sed -n 's/^ *INTERACTION-NEXT: //p' | head -n 1)
 IN_WHY=$(printf '%s\n' "$READY_OUT" | sed -n 's/^\[[A-Z]*\] 19\. interaction[^:]*: //p' | head -n 1)
-[ -z "$IN_NEXT" ] || printf 'NEXT: interaction with main (%s) - run: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
+[ -z "$IN_NEXT" ] || printf 'ADVICE: interaction with main (%s) - no step before the merge; optional: %s\n' "${IN_WHY:-unknown}" "$IN_NEXT"
 
+RPROOF=$(printf '%s\n' "$READY_OUT" | grep '^REFACTOR-PROOF:') || RPROOF=""
+JUDGE_WHY=""
 case "$TRUST_OUT" in
-    "hit "*)
-        printf 'NEXT: trust-path hit (%s) - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \
-            "${TRUST_OUT#hit }" "$CONTRACT_ARG" "$PR" "$SHA" ;;
+    "hit "*) JUDGE_WHY="trust-path hit (${TRUST_OUT#hit })" ;;
+    *) [ "$RPROOF" = "REFACTOR-PROOF: no" ] || JUDGE_WHY="refactoring proof, or none could be ruled out" ;;
+esac
+case "$JUDGE_WHY" in
+    ?*)
+        printf 'NEXT: %s - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \
+            "$JUDGE_WHY" "$CONTRACT_ARG" "$PR" "$SHA" ;;
     *)
         printf 'NEXT: bash scripts/handover/chief-kit/go.sh%s %s %s\n' "$CONTRACT_ARG" "$PR" "$SHA"
         if [ -n "$TO" ]; then

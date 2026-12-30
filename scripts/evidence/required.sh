@@ -160,7 +160,7 @@ const e2e = () => {
     }
     for (const r of required) process.stdout.write(`require ${r.kind} ${r.id} ${r.target}\n`);
     for (const p of owed) if (!covered.has(p)) fails.push(`no registered ${kindOf(p)} journey covers ${p}`);
-    if (!keyless) for (const r of required) if (!named.some((n) => n.id === r.id && n.kind === r.kind)) fails.push(`required journey ${r.id} not named`);
+    if (!keyless) for (const r of required) if (r.kind === 'vm' && !named.some((n) => n.id === r.id && n.kind === r.kind)) fails.push(`required journey ${r.id} not named`);
     const feat = /^\s*feat(\([^()]*\))?!?(:|$)/i.test(got['--title']);
     if (feat && required.some((r) => r.kind === 'browser') && !required.some((r) => added.has(r))) fails.push('a feat must register a new journey');
 

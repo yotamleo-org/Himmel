@@ -2,33 +2,6 @@
 # test-himmel-update-chain.sh — hermetic tests for the six-item update chain
 # dirty-tree pre-check, per-item status table, and abort-on-
 # first-failure semantics in scripts/himmel-update.sh.
-#
-# Same mock-clone technique as test-himmel-update.sh (himmel-update.sh
-# resolves its own repo root via BASH_SOURCE/.. and cd's there, so it's
-# tested by copying it into a throwaway clone and running it from inside
-# that clone) — extended to COMMIT the copied scaffolding files so the mock
-# clone's working tree starts clean (otherwise every apply-mode run would
-# trip the new dirty-tree guard on the test harness's own untracked files,
-# not a real dirty tree). No real npm/bun/claude/network interaction: the
-# mock clone carries no scripts/jira, no scripts/lib/qmd-bin.sh, and no
-# HERMES_HOME/LUNA_VAULT_PATH checkout, so those three items skip cleanly by
-# construction; the one non-git external tool touched (claude) is replaced
-# via HIMMEL_UPDATE_CLAUDE_BIN with a local stub — never the real CLI.
-#
-# Covers:
-#   1. dirty-tree guard fires before any pull, exits non-zero.
-#   2. a clean apply run prints the six-item status table (skip/update/
-#      up-to-date, never "not-attempted" when nothing failed).
-#   3. mid-chain failure (a failing claude stub -> marketplace step) aborts:
-#      later items report not-attempted, script exits non-zero.
-#   4. --check mode also prints the status table, mutates nothing — verified
-#      hermetically (fake HOME + Claude/hermes overrides) via a full HEAD +
-#      tracked/untracked working-tree snapshot, not HEAD alone.
-#   7. inside Claude (CLAUDECODE set), a pull that changes a hook-pinned path
-#      closes on a restart warning; an unpinned-only pull or a run outside
-#      Claude does not (#2591).
-#
-# Bash 3.2 compatible.
 
 set -euo pipefail
 export HIMMEL_UPDATE_VERBOSE=1 npm_config_fetch_retries=0
@@ -44,6 +17,9 @@ fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 
 pass=0
 fail=0
@@ -180,6 +156,7 @@ out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" H
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[29/29\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -190,6 +167,73 @@ assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd
 assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
 assert_not_contains "clean run: no not-attempted items" "not-attempted" "$out"
+
+echo "Test 2b: a program the station has but the run cannot find -> the last line names it"
+fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b/.codex/plugins/cache" "$fake_home_2b/.claude/plugins"
+printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
+run_2b() {
+    rc=0
+    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+          CODEX_HOME="$fake_home_2b/.codex" \
+          CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+    last_2b=$(printf '%s\n' "$out" | tail -n 1)
+}
+run_2b "$TMP/no-such-claude" "$TMP/no-such-codex"
+assert_eq "missing programs: rc stays 0" "0" "$rc"
+assert_contains "missing programs: last line says not complete" "himmel update is NOT complete" "$last_2b"
+assert_contains "missing programs: last line names Claude and why" "Claude plugins (claude CLI not on PATH)" "$last_2b"
+assert_contains "missing programs: last line names Codex and why" "Codex (CODEX_BIN set but not executable)" "$last_2b"
+assert_not_contains "missing programs: the run does not call itself updated" "himmel updated" "$out"
+codex_ok_2b="$TMP/codex-ok-test2b"; make_claude_stub "$codex_ok_2b" 0
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "programs found: the run says updated" "himmel updated" "$out"
+assert_not_contains "programs found: nothing is reported skipped" "is NOT complete" "$out"
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$CHECKOUT_DIR/.git/info"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":1,\"unnamed\":0,\"instances\":{\"codex\":1}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\necho "stand-in installer ran"\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "codex waiting: last line names Codex and why" "Codex (a session works: codex)" "$last_2b"
+assert_not_contains "codex waiting: the run does not call itself updated" "himmel updated" "$out"
+rm -f "$CHECKOUT_DIR/scripts/t3/thread-list.sh" "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+
+echo "Test 2c: a second update right after the first says current, a moved source updates again"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/marketplace" "$CHECKOUT_DIR/scripts/jira/src"
+printf 'one\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
+printf '{}\n' > "$CHECKOUT_DIR/scripts/jira/package.json"
+printf 'one\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
+printf 'scripts/jira/node_modules/\nscripts/jira/dist/\n' > "$CHECKOUT_DIR/.gitignore"
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "marketplace and jira"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+claude_2c="$TMP/claude-2c"; make_claude_stub "$claude_2c" 0
+fake_home_2c="$TMP/fake-home-test2c"; mkdir -p "$fake_home_2c" "$TMP/npm-2c"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nmkdir -p node_modules dist && : > dist/index.js\n' > "$TMP/npm-2c/npm"
+chmod +x "$TMP/npm-2c/npm"
+run_2c() {
+    rc=0
+    out=$(PATH="$TMP/npm-2c:$PATH" USERPROFILE='' HOME="$fake_home_2c" HIMMEL_UPDATE_CLAUDE_BIN="$claude_2c" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$fake_home_2c/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2c/.claude" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+}
+run_2c
+assert_eq "first run: rc 0" "0" "$rc"
+assert_contains "first run: marketplace updated" "marketplace  *updated" "$out"
+assert_contains "first run: jira_cli updated" "jira_cli  *updated" "$out"
+run_2c
+assert_eq "second run: rc 0" "0" "$rc"
+assert_contains "second run: marketplace current" "marketplace  *current" "$out"
+assert_contains "second run: jira_cli current" "jira_cli  *current" "$out"
+printf 'two\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
+printf 'two\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
+git -C "$CHECKOUT_DIR" commit --quiet -am "both sources move"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+run_2c
+assert_contains "moved source: marketplace updated again" "marketplace  *updated" "$out"
+assert_contains "moved source: jira_cli updated again" "jira_cli  *updated" "$out"
 
 echo "Test 3: marketplace step fails -> later items not-attempted, rc non-zero"
 claude_fail="$TMP/claude-fail"; make_claude_stub "$claude_fail" 3
@@ -203,6 +247,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
+assert_contains "abort: the step count still reaches its total" "\\[29/29\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
@@ -238,7 +283,28 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
+assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
+for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
+    "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
+    "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
+    "handover fleet manifest renames"; do
+    assert_contains "check: preview names $part" "    - $part" "$out"
+done
+
+stray=$(awk '
+    NR == FNR { if ($0 ~ /^[a-z_0-9]+\(\)/) { n = $0; sub(/\(.*/, "", n); fn[n] = 1 }; next }
+    /^[a-z_0-9]+\(\) *\{.*\}[ \t]*(#.*)?$/ { next }
+    /^[a-z_0-9]+\(\) *\{/ { body = 1; next }
+    body { if ($0 ~ /^}/) body = 0; next }
+    /^chain_rc=0$/ { run = 1; next }
+    run {
+        l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+    }
+' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
+assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
+
+echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
 bare5="$TMP/bare5/NousResearch/hermes-agent.git"
@@ -265,8 +331,8 @@ out=$(USERPROFILE='' HOME="$fake_home_5" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_5"
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "hermes fail: rc non-zero" "1" "$rc"
 assert_contains "hermes fail: hermes reported failed" "hermes  *failed" "$out"
-assert_contains "hermes fail: luna_template not-attempted" "luna_template  *not-attempted" "$out"
-assert_not_contains "hermes fail: never reached step [6/6]" "\\[6/6\\]" "$out"
+assert_contains "hermes fail: the luna_template step still ran" "luna_template  *skipped" "$out"
+assert_contains "hermes fail: the error names hermes" "update: the hermes step failed" "$out"
 assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
@@ -582,6 +648,19 @@ assert_contains "luna_mcp failed build: the build ran" "luna-mcp|run build" "$ca
 assert_not_contains "luna_mcp failed build: never restarts" "try-restart" "$calls_11"
 assert_contains "luna_mcp failed build: the row says failed" "luna_mcp  *failed  *build failed" "$out_11"
 
+push_change_11 marketplace/plugins/luna-mcp/src/server.ts
+: > "$TMP/lm11/calls"; rc_11=0
+out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" LM11_UNIT=yes LM11_NPM_RC=0 \
+        HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" HERMES_HOME="$TMP/no-hermes" \
+        CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --skip luna_mcp,codex 2>&1) || rc_11=$?
+assert_eq "--skip luna_mcp,codex: rc 0" "0" "$rc_11"
+assert_contains "--skip luna_mcp,codex: the pull landed" "pull  *updated" "$out_11"
+assert_eq "--skip luna_mcp: neither build nor restart" "" "$(grep 'luna-mcp' "$TMP/lm11/calls" || true)"
+assert_contains "--skip luna_mcp: the row says left out" "luna_mcp  *left out" "$out_11"
+assert_not_contains "--skip codex: the Codex step does not start" "codex plugin re-sync" "$out_11"
+assert_contains "--skip codex: the row says left out" "codex  *left out" "$out_11"
+
 rm "$fake_home_11/.local/share/himmel/luna-mcp"
 mkdir -p "$TMP/elsewhere-11" && ln -s "$TMP/elsewhere-11" "$fake_home_11/.local/share/himmel/luna-mcp"
 push_change_11 marketplace/plugins/luna-mcp/src/server.ts
@@ -636,6 +715,183 @@ assert_contains "statechart --only: the status row says updated" "statechart  *u
 run_12 --only statechart
 assert_contains "statechart --only on a matching install: current" "statechart  *current" "$out_12"
 assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
+
+if [ "$(uname -s)" = Linux ]; then
+echo "Test 13: cgroup_watch — a running watcher whose code changed after it started is restarted once, any other is left alone"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui/agui"
+fleet_13="$CHECKOUT_DIR/scripts/config-ui/agui/fleet.ts"; printf 'fleet\n' > "$fleet_13"
+shared_13=("$CHECKOUT_DIR/scripts/himmelctl/lib/cgroup.js" "$CHECKOUT_DIR/scripts/config-ui/station-pressure.ts" "$CHECKOUT_DIR/scripts/config-ui/token-file.ts")
+for f in "${shared_13[@]}"; do printf 'shared\n' > "$f"; done
+warden_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-warden.ts"; sampler_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-sampler.ts"
+printf 'warden\n' > "$warden_13"; printf 'sampler\n' > "$sampler_13"
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "cgroup scripts"
+git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
+touch -t 202001010000 "$warden_13" "$sampler_13" "$fleet_13" "${shared_13[@]}"
+fake_home_13="$TMP/fake-home-test13"; mkdir -p "$fake_home_13/.himmel/state" "$TMP/cw13"
+claude_ok_13="$TMP/claude-ok-test13"; make_claude_stub "$claude_ok_13" 0
+bin_13="$TMP/bin-test13"; mkdir -p "$bin_13"
+user_units_13="$fake_home_13/.config/systemd/user"; mkdir -p "$user_units_13"
+real_git_13=$(command -v git)
+cat > "$bin_13/git" <<'STUB'
+#!/bin/sh
+case "$*" in *--absolute-git-dir*|*--git-common-dir*) [ ! -f "$CW13/git-error" ] || exit 128 ;; esac
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$bin_13/git"
+cat > "$bin_13/busctl" <<'STUB'
+#!/bin/sh
+case "$4" in
+    /org/freedesktop/systemd1/unit/himmel_2dcgroup_2dwarden_2eservice) u=warden ;;
+    /org/freedesktop/systemd1/unit/himmel_2dcgroup_2dsampler_2eservice) u=sampler ;;
+    *) exit 64 ;;
+esac
+[ "$5 $6" = 'org.freedesktop.systemd1.Service ExecMainStartTimestamp' ] || exit 64
+cat "$CW13/himmel-cgroup-$u.service.start"
+STUB
+chmod +x "$bin_13/busctl"
+cat > "$bin_13/systemctl" <<'STUB'
+#!/bin/sh
+[ ! -f "$CW13/bus-error" ] || exit 1
+case "$*" in
+    "--user is-active himmel-cgroup-"*) cat "$CW13/$3.state" 2>/dev/null || { echo inactive; exit 3; }; grep -qx active "$CW13/$3.state" ;;
+    "--user show himmel-cgroup-"*" -p ExecStart --value") cat "$CW13/$3.command" ;;
+    "--user try-restart himmel-cgroup-"*)
+        printf '%s\n' "$3" >> "$CW13/calls"
+        printf 't %s\n' "$(date +%s%6N)" > "$CW13/$3.start"
+        [ ! -f "$CW13/crash" ] || echo activating > "$CW13/$3.state" ;;
+    *himmel-cgroup-*) echo "stub: unexpected call: $*" >> "$CW13/calls"; exit 64 ;;
+    *) echo inactive; exit 3 ;;
+esac
+STUB
+chmod +x "$bin_13/systemctl"
+units_13() {
+    local u
+    for u in warden sampler; do
+        printf 'ExecStart=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts\n' "$CHECKOUT_DIR" "$u" > "$user_units_13/himmel-cgroup-$u.service"
+        printf 'active\n' > "$TMP/cw13/himmel-cgroup-$u.service.state"
+        printf 't 1700000000000000\n' > "$TMP/cw13/himmel-cgroup-$u.service.start"
+        printf '{ path=/usr/bin/env ; argv[]=/usr/bin/env bun %s/scripts/station-ops/cgroup-%s.ts ; ignore_errors=no ; }\n' "$CHECKOUT_DIR" "$u" > "$TMP/cw13/himmel-cgroup-$u.service.command"
+    done
+}
+run_13() {
+    : > "$TMP/cw13/calls"; rc_13=0
+    out_13=$(USERPROFILE='' HOME="$fake_home_13" XDG_CONFIG_HOME="$fake_home_13/.config" REAL_GIT="$real_git_13" PATH="$bin_13:$PATH" CW13="$TMP/cw13" HIMMEL_CGROUP_CONFIRM_SECS=0 \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_13" HERMES_HOME="$TMP/no-hermes" \
+            CLAUDE_USER_SETTINGS="$fake_home_13/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_13/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_13=$?
+    calls_13=$(cat "$TMP/cw13/calls")
+}
+
+units_13
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, scripts older than the start: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, scripts older than the start: nothing restarted" "" "$calls_13"
+assert_not_contains "cgroup_watch, scripts older than the start: no row" "cgroup_watch  " "$out_13"
+
+touch -t 202401010000 "$warden_13"
+run_13 --check
+assert_eq "cgroup_watch --check: restarts nothing" "" "$calls_13"
+assert_contains "cgroup_watch --check: the row says what apply would do" "cgroup_watch  *skipped  *check mode.*himmel-cgroup-warden.service" "$out_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, one script changed: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, one script changed: only its unit is restarted, once" "himmel-cgroup-warden.service" "$calls_13"
+assert_contains "cgroup_watch, one script changed: the row says updated" "cgroup_watch  *updated" "$out_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, the next update: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, the next update: nothing restarted again" "" "$calls_13"
+
+printf 't %s\n' "$(date -r "$warden_13" +%s%6N)" > "$TMP/cw13/himmel-cgroup-warden.service.start"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, same second: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, same second: no duplicate restart" "" "$calls_13"
+
+units_13
+for fault in git-error bus-error; do
+    : > "$TMP/cw13/$fault"
+    run_13 --only cgroup_watch
+    assert_eq "cgroup_watch, $fault: rc 1" "1" "$rc_13"
+    assert_contains "cgroup_watch, $fault: failed row" "cgroup_watch  *failed" "$out_13"
+    assert_eq "cgroup_watch, $fault: nothing restarted" "" "$calls_13"
+    rm -f "$TMP/cw13/$fault"
+done
+printf 'ExecStart=/usr/bin/env bun /other/scripts/station-ops/cgroup-warden.ts\n' > "$user_units_13/himmel-cgroup-warden.service"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, unit from another checkout: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, unit from another checkout: nothing restarted" "" "$calls_13"
+
+for f in "${shared_13[@]}"; do
+    units_13
+    touch -t 202401010000 "$f"
+    run_13 --only cgroup_watch
+    assert_eq "cgroup_watch, ${f##*/} changed: both units load it and are restarted once" "himmel-cgroup-warden.service himmel-cgroup-sampler.service" "$(printf '%s' "$calls_13" | tr '\n' ' ')"
+    touch -t 202001010000 "$f"
+done
+units_13
+touch -t 202001010000 "$warden_13"; touch -t 202401010000 "$fleet_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, fleet.ts changed: only the warden loads it and is restarted" "himmel-cgroup-warden.service" "$calls_13"
+touch -t 202001010000 "$fleet_13"; touch -t 202401010000 "$warden_13"
+loads_13=$(cd "$(dirname "$SCRIPT")/station-ops" && sed -n 's/^import .* from "\(\.[^"]*\)";$/\1/p' cgroup-warden.ts cgroup-sampler.ts ../config-ui/station-pressure.ts ../config-ui/token-file.ts | sed 's|^\./||; s|\.js$||' | LC_ALL=C sort -u | tr '\n' ' ')
+assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/agui/fleet ../config-ui/station-pressure ../config-ui/token-file ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
+
+units_13
+printf 't 1700000000000001\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"
+touch -d '@1700000000.500000' "$warden_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, edit later in the start second: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, edit later in the start second: restart" "himmel-cgroup-warden.service" "$calls_13"
+touch -t 202401010000 "$warden_13"
+units_13
+echo '{ path=/usr/bin/env ; argv[]=/usr/bin/env bun /other/scripts/station-ops/cgroup-warden.ts ; }' > "$TMP/cw13/himmel-cgroup-warden.service.command"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, a drop-in points elsewhere: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, a drop-in points elsewhere: no restart" "" "$calls_13"
+
+units_13
+linked_13="$TMP/linked-test13"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b linked-13 --track "$linked_13" "origin/$(git -C "$CHECKOUT_DIR" branch --show-current)"
+main_13="$CHECKOUT_DIR"; CHECKOUT_DIR="$linked_13"
+units_13
+run_13 --check
+assert_contains "cgroup_watch --check in a linked worktree: the check itself ran" "update chain status" "$out_13"
+assert_not_contains "cgroup_watch --check in a linked worktree: no row, it would restart nothing" "cgroup_watch  " "$out_13"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch in a linked worktree: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch in a linked worktree: no restart" "" "$calls_13"
+CHECKOUT_DIR="$main_13"
+
+units_13
+touch -t 202401010000 "$sampler_13"
+run_13
+assert_eq "cgroup_watch full update: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch full update, both scripts changed: each unit restarted once" "himmel-cgroup-warden.service himmel-cgroup-sampler.service" "$(printf '%s' "$calls_13" | tr '\n' ' ')"
+assert_contains "cgroup_watch full update: the row is in the table" "cgroup_watch  *updated" "$out_13"
+
+rm -f "$TMP/cw13"/himmel-cgroup-*
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, stopped units: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, stopped units: no restart" "" "$calls_13"
+rm -f "$user_units_13"/himmel-cgroup-*.service
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, units not installed: rc 0" "0" "$rc_13"
+assert_eq "cgroup_watch, units not installed: nothing restarted" "" "$calls_13"
+assert_not_contains "cgroup_watch, units not installed: no row" "cgroup_watch  " "$out_13"
+
+units_13
+: > "$TMP/cw13/crash"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, a watcher that does not come back: rc 1" "1" "$rc_13"
+assert_contains "cgroup_watch, a watcher that does not come back: the row says failed" "cgroup_watch  *failed  *himmel-cgroup-warden.service (not active" "$out_13"
+echo failed > "$TMP/cw13/himmel-cgroup-warden.service.state"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, healing a failed watcher: keeps the failure" "1" "$rc_13"
+assert_contains "cgroup_watch, failed service named" "himmel-cgroup-warden.service (not active: failed)" "$out_13"
+assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
+else
+    echo "Test 13: cgroup_watch — skipped (Linux only)"
+fi
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

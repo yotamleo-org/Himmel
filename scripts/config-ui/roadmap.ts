@@ -3,7 +3,7 @@
 // writes or executes anything. Semantics are a port of
 // scripts/handover/chief-kit/tracker.py (read_mirror, read_versions, bucket, jira_view, drift_log), which stays the
 // CLI/offline renderer and the drift log's only writer. legSync only PLANS Jira CLI argv: the chief kit is the one writer.
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Section } from "./health-sources";
 import type { GhIssue } from "./tracker-sources";
@@ -43,7 +43,7 @@ export type Roadmap = {
   mirror: { dir: string; count: number; newest: string };
   projects: string[];
   projectThemes?: Record<string, number[]>;
-  releaseUnknown: boolean; versions: Version[]; tickets: Ticket[]; themes: string[];
+  releaseUnknown: boolean; versions: Version[]; tickets: Ticket[]; themes: string[]; areas?: string[];
   planThemes: string[];
   plan: { state: "ok" | "absent"; reason?: string; dir?: string };
   cur: number; next: number;
@@ -52,7 +52,7 @@ export type Roadmap = {
   librarian: { staleInProgress: Proposal[]; drift: Proposal[]; unthemed: Proposal[]; releasedOpen: Proposal[]; duplicates: DupProposal[] };
 };
 type Opts = { mirrorDir: string; versionsFile?: string; projects?: { key: string; dir: string }[]; planDir?: string; driftLog?: string; workers: Section; github?: GhIssue[]; local?: LocalItem[]; none?: boolean;
-  noVersion?: boolean };
+  noVersion?: boolean; areas?: string[] };
 export type M = { k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string; body: string; id?: string; epic?: string; blockedBy?: string[];
   type?: string; priority?: string; parent?: string | null; created?: string };
 export type Parsed = M & Required<Pick<M, "blockedBy" | "type" | "priority" | "parent" | "created">>;
@@ -78,9 +78,11 @@ function verKey(v: string): [number, number, string] {
 const verCmp = (a: string, b: string) => { const x = verKey(a), y = verKey(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
 
 const word = (s: string | undefined) => { const v = json<unknown>(s, ""); return typeof v === "string" ? v : ""; };
+const detached = (s: string) => Buffer.from(s).toString();
 export function parseIssue(text: string, project: string): Parsed | null {
   const parts = text.split("---");
   if (parts.length < 3) return null;
+  parts[1] = detached(parts[1]);
   const fm: Record<string, string> = {};
   for (const l of parts[1].split("\n")) { const i = l.indexOf(":"); if (i > 0 && !l.startsWith(" ")) fm[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   const key = keyNum(unq(fm.key));
@@ -89,7 +91,7 @@ export function parseIssue(text: string, project: string): Parsed | null {
   const category = json<unknown>(fm.statusCategory, fm.statusCategory ?? "");
   const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []);
   return { k: key.n, p: project, blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String) : [], sn: word(fm.status), cat: typeof category === "string" ? category.trim() : "", res: word(fm.resolution), fv: json<string[]>(fm.fixVersions, []).map(String), labels: json<string[]>(fm.labels, []).map(String),
-    sector: word(fm.sector).trim(), upd: unq(fm.updated), title: /^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? "", body,
+    sector: word(fm.sector).trim(), upd: unq(fm.updated), title: detached(/^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? ""), body,
     type: word(fm.type), priority: word(fm.priority), parent: word(fm.parent) || null, created: unq(fm.created) };
 }
 
@@ -99,11 +101,28 @@ function readMirror(dir: string, project: string): M[] {
   try { names = readdirSync(dir).filter((f) => mirrorFile(f, project)); } catch { return []; }
   const out: M[] = [];
   for (const f of names) {
-    const m = parseIssue(text(join(dir, f)), project);
-    if (m) out.push(m);
+    let e: MirrorEntry;
+    try { e = mirrorEntry(join(dir, f), project); } catch { continue; }
+    if (e.parsed) out.push(e.parsed);
   }
   return out;
 }
+
+type MirrorEntry = { stamp: string; head: string; parsed: Parsed | null };
+const mirrorCache = new Map<string, MirrorEntry>();
+function mirrorEntry(file: string, project: string): MirrorEntry {
+  const s = statSync(file, { bigint: true });
+  const stamp = `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`, id = `${project}\u0000${file}`;
+  const hit = mirrorCache.get(id);
+  if (hit?.stamp === stamp) return hit;
+  const raw = readFileSync(file, "utf8");
+  const parsed = parseIssue(raw, project);
+  if (parsed) parsed.body = detached((parsed.body.match(/\[worker-sync\] [^\n]*/g) ?? []).join("\n"));
+  const made = { stamp, head: detached(raw.split("\n---")[0]), parsed };
+  mirrorCache.set(id, made);
+  return made;
+}
+export const mirrorHead = (file: string, project: string) => mirrorEntry(file, project).head;
 
 const NO_MILESTONE = "(no milestone)";
 const GH_STATUS: Record<string, string> = { "in-progress": "In Progress", "in-review": "In Review", ci: "IN CI", "in-ci": "IN CI" };
@@ -207,6 +226,13 @@ function readTrend(f: string): [string, number, number, number][] {
     .map((r) => [r[0], Number(r[1]), Number(r[2]), Number(r[3])] as [string, number, number, number]).slice(-TREND_ROWS);
 }
 
+export function userAreas(home: string): string[] | undefined {
+  try {
+    const v = JSON.parse(readFileSync(join(home, ".himmel", "config.json"), "utf8"))?.jira?.sectorAreas;
+    return Array.isArray(v) && v.length && v.every((a) => typeof a === "string") ? v : undefined;
+  } catch { return undefined; }
+}
+
 const normTitle = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export function readRoadmap(o: Opts): Roadmap {
@@ -220,7 +246,8 @@ export function readRoadmap(o: Opts): Roadmap {
   }).filter((g) => g.mir.length);
   const multi = jiraGroups.length > 1;
   const mir: M[] = o.none ? [] : gh ? fromIssues(gh) : local ? fromLocal(local) : jiraGroups.flatMap((g) => g.mir);
-  const empty: Roadmap = { state: "absent", source: o.none ? "none" : source, mirror: { dir: o.mirrorDir, count: 0, newest: "" }, projects: [], releaseUnknown: false, versions: [], tickets: [], themes: [NO_SECTOR], planThemes: [NO_THEME], noVersionCount: 0,
+  const areasPart = o.areas ? { areas: o.areas } : {};
+  const empty: Roadmap = { ...areasPart, state: "absent", source: o.none ? "none" : source, mirror: { dir: o.mirrorDir, count: 0, newest: "" }, projects: [], releaseUnknown: false, versions: [], tickets: [], themes: [NO_SECTOR], planThemes: [NO_THEME], noVersionCount: 0,
     plan: { state: "absent" }, cur: -1, next: -1, drift: { now: { drift: 0, unplanned: 0, unthemed: 0 }, trend: [] },
     librarian: { staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] } };
   if (o.none) return { ...empty, reason: "no tracker is configured (TRACKER=none)" };
@@ -251,7 +278,7 @@ export function readRoadmap(o: Opts): Roadmap {
     if (m.sector) themeOf.set(pk, m.sector);
     else if (lab) themeOf.set(pk, planOf.get(pk)!);
   }
-  const themes = [...new Set([NO_SECTOR, ...themeOf.values()])].sort();
+  const themes = [...new Set([NO_SECTOR, ...(o.areas ?? []), ...themeOf.values()])].sort();
   const planThemes = [...new Set([NO_THEME, ...planOf.values()])].sort();
 
   const workers = new Map<string, Worker>();
@@ -281,7 +308,7 @@ export function readRoadmap(o: Opts): Roadmap {
   all.sort((a, b) => (a.project ?? "").localeCompare(b.project ?? "") || a.k - b.k);
   const noVersionCount = all.filter((t) => t.noVersion).length;
   const projects = jiraGroups.map((g) => g.p);
-  const projectThemes = multi ? { projectThemes: Object.fromEntries(projects.map((p) => [p, [...new Set(all.filter((t) => t.project === p).map((t) => t.theme))]])) } : {};
+  const projectThemes = multi ? { projectThemes: Object.fromEntries(jiraGroups.map((g) => [g.p, [...new Set(g.mir.map((m) => themes.indexOf(themeOf.get(planKey(m)) ?? NO_SECTOR)))]])) } : {};
   if (o.noVersion) {
     return { ...empty, state: "ok", source, mirror: { dir: o.mirrorDir, count: mir.length, newest: mir.reduce((a, m) => (m.upd > a ? m.upd : a), "") },
       projects, ...projectThemes, releaseUnknown: unknown, tickets: all.filter((t) => t.noVersion), themes, planThemes, noVersionCount,
@@ -328,7 +355,7 @@ export function readRoadmap(o: Opts): Roadmap {
 
   return {
     state: "ok", source, mirror: { dir: o.mirrorDir, count: mir.length, newest: mir.reduce((a, m) => (m.upd > a ? m.upd : a), "") },
-    projects, ...projectThemes, releaseUnknown: unknown, versions, tickets, themes, planThemes, noVersionCount,
+    projects, ...areasPart, ...projectThemes, releaseUnknown: unknown, versions, tickets, themes, planThemes, noVersionCount,
     plan: place ? { state: "ok", dir: o.planDir } : { state: "absent", reason: planReason },
     cur, next, drift: { now, trend: o.driftLog ? readTrend(o.driftLog) : [] }, librarian,
   };

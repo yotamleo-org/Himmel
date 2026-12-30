@@ -77,13 +77,12 @@ forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
 | graphify | v8 | Python | `.pre-commit-config.yaml` | `pyproject.toml` | yes |
 | home-assistant.io | current | HTML | none | `.editorconfig` | yes |
 | hermes-agent | main | Python | none | eslint, prettier | yes |
-| codex-plugin-cc, claude-obsidian | main | JS / Python | none | none | yes |
+| codex-plugin-cc | main | JS / Python | none | none | yes |
 | caveman | main | Go | none | `.editorconfig` | yes |
 | codex | main | Rust | none | prettier | yes |
-| effective-html, obsidian-skills | main | HTML / none | none | none | none |
+| effective-html | main | HTML / none | none | none | none |
 
-Archived forks (`claude-statusline`, `claude-squad`) and the de-forked
-`claude-obsidian` need no hooks.
+Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
 
 ## Adopting a fork
 

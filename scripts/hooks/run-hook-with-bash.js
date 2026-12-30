@@ -201,13 +201,21 @@ function isUsable(candidate) {
   }
 }
 
+function outsideProject(dir, env) {
+  if (!path.posix.isAbsolute(dir)) return false;
+  const under = (child, parent) => `${path.posix.resolve(child)}/`.startsWith(`${path.posix.resolve(parent)}/`);
+  const project = env.CLAUDE_PROJECT_DIR;
+  if (!project || path.posix.resolve(project) === '/' || (env.HOME && under(env.HOME, project))) return true;
+  return !under(dir, project);
+}
+
 function posixCandidates(env) {
-  const candidates = [];
+  const first = [];
+  const last = [];
   for (const dir of String(env.PATH || '').split(path.posix.delimiter).filter(Boolean)) {
-    candidates.push(path.posix.join(dir, 'bash'));
+    (outsideProject(dir, env) ? first : last).push(path.posix.join(dir, 'bash'));
   }
-  candidates.push('/bin/bash', '/usr/bin/bash');
-  return candidates;
+  return [...first, '/bin/bash', '/usr/bin/bash', ...last];
 }
 
 function resolveBash(options = {}) {
@@ -553,6 +561,39 @@ function chainOrigin() {
   return process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG ? 'test' : 'production';
 }
 
+function bashParseFailure(script, stderr) {
+  if (typeof stderr !== 'string') return false;
+  for (const [, file] of stderr.matchAll(/^(.+): line [0-9]+: (?:syntax error|unexpected EOF)\b/gm)) {
+    if (file === script) return true;
+  }
+  return false;
+}
+
+function recordHookFault(input, script, result) {
+  const timedOut = result.error && result.error.code === 'ETIMEDOUT';
+  if (!timedOut && result.status === 0) return;
+  if (!timedOut && result.status === 2 && !bashParseFailure(script, result.stderr)) return;
+  if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
+  const { event, callId } = callIdentity(input);
+  if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
+  try {
+    const file = process.env.HIMMEL_AGENT_FAULTS_FILE || path.join(os.homedir(), '.himmel', 'state', 'agent-faults.jsonl');
+    const name = path.basename(script);
+    const row = {
+      ts: Math.floor(Date.now() / 1000), v: 1, host: os.hostname(), source: 'run-hook-with-bash',
+      kind: timedOut ? 'hook-timeout' : 'hook-crash',
+      surface: /^[a-zA-Z0-9._-]{1,120}\.sh$/.test(name) ? name : 'hook',
+    };
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const { O_APPEND, O_CREAT, O_WRONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, {
+      mode: 0o600, flag: O_APPEND | O_CREAT | O_WRONLY | O_NONBLOCK | O_NOFOLLOW,
+    });
+  } catch (_e) {
+    return;
+  }
+}
+
 function rowIdentity(hookInput, invocation, occurrence) {
   const { callId, tool, event } = callIdentity(hookInput);
   return { callId, tool, event, invocation, occurrence, origin: chainOrigin() };
@@ -692,7 +733,7 @@ function mergeHookOutputs(items, onDrop = () => {}) {
 
 function readAllStdin() {
   try {
-    return fs.readFileSync(0, 'utf8');
+    return fs.readFileSync(0).toString('utf8');
   } catch (_e) {
     return '';
   }
@@ -738,7 +779,7 @@ function chainRefusal(members) {
 
 function hookChildEnv() {
   const env = { ...process.env, LC_COLLATE: 'C' };
-  if (Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
+  if (process.platform === 'darwin' || Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
   return env;
 }
 
@@ -1098,6 +1139,7 @@ function runChainMember(member, ctx, st) {
   const memberStart = Date.now();
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
+  recordHookFault(ctx.hookInput, member, result);
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
@@ -1646,7 +1688,9 @@ async function runEachMember(spec, ctx, st) {
   const bound = spec.windowMs;
   const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
-  return judgeEach(await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv), script, { mustRun, bound, bash: ctx.bash }, st);
+  const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
+  recordHookFault(ctx.hookInput, script, result);
+  return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 
 async function readCall() {
@@ -1860,19 +1904,25 @@ function himmelScopeGate(optional, failClosedActive, preRead) {
 }
 
 function main() {
+  const verdicts = process.env.RUN_NODE_VERDICT === '1';
+  delete process.env.RUN_NODE_VERDICT;
+  const verdict = (code) => {
+    if (!verdicts) return code;
+    if (code === 0) return 90;
+    return code === 2 ? 92 : 91;
+  };
+
   let parsed;
   try {
     parsed = parseHookArgs(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(`run-hook-with-bash: ${error.message}\n`);
-    process.exit(2);
+    process.exit(verdict(2));
   }
 
   const { hookArgs, optional, failClosedWhen, chain, each, lifecycle, entryTimeoutS, himmelScope } = parsed;
   if (each) {
-    process.exitCode = 2;
-    const verdict = process.env.RUN_NODE_VERDICT === '1' ? { 0: 90, 2: 92 } : { 0: 0, 2: 2 };
-    delete process.env.RUN_NODE_VERDICT;
+    process.exitCode = verdict(2);
     const end = (why) => {
       eachEnded = true;
       const print = () => fs.writeSync(2, `run-hook-with-bash: the runner failed: ${why}; failing closed\n`);
@@ -1883,24 +1933,24 @@ function main() {
           continue;
         }
       }
-      process.exit(verdict[2]);
+      process.exit(verdict(2));
     };
     process.on('uncaughtException', (error) => end(error && error.message));
     for (const signal of ['TERM', 'INT', 'HUP', 'QUIT', 'ABRT', 'ALRM', 'USR1', 'USR2', 'XCPU', 'VTALRM'].map((s) => `SIG${s}`)) process.on(signal, () => end(`it got ${signal}`));
     process.on('exit', () => {
       if (!eachEnded) end('it ended without a verdict');
     });
-    runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict[code]; });
+    runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict(code); });
     return;
   }
   if (chain) {
-    process.exitCode = runChain(hookArgs, lifecycle, entryTimeoutS);
+    process.exitCode = verdict(runChain(hookArgs, lifecycle, entryTimeoutS));
     return;
   }
 
   const failClosedActive = failClosedIsActive(failClosedWhen);
   const resolved = resolveMember({ script: hookArgs[0], optional, failClosedWhen, himmelScope }, null);
-  if (resolved.exit !== undefined) process.exit(resolved.exit);
+  if (resolved.exit !== undefined) process.exit(verdict(resolved.exit));
   const hookScript = resolved.script;
   let input = resolved.input;
 
@@ -1909,7 +1959,7 @@ function main() {
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
   const translated = translatedInput(input, sessionId, undefined, hookScript, hookInput);
-  if (translated.refuse) process.exit(2);
+  if (translated.refuse) process.exit(verdict(2));
   const integrity = verifyProjectHookIntegrity(hookScript, sessionId);
   if (!integrity.ok) {
     if (watchdogSkip(hookScript, integrity)) {
@@ -1917,22 +1967,22 @@ function main() {
       process.stderr.write(`${text}\n`);
       const once = takeWatchdogSkipNotice(sessionId, text);
       if (once) process.stdout.write(`${JSON.stringify({ systemMessage: once })}\n`);
-      process.exitCode = 0;
+      process.exitCode = verdict(0);
       return;
     }
     const report = reportPass(hookScript, integrity, hookInput);
     if (report && report.kind) {
       process.stderr.write(`${reportNotice(report.kind, integrity)}\n`);
-      process.exitCode = 0;
+      process.exitCode = verdict(0);
       return;
     }
     if (repairSkip(hookScript, integrity, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
       process.stderr.write(`${repairLine(hookScript, hookInput)}\n`);
-      process.exitCode = 0;
+      process.exitCode = verdict(0);
       return;
     }
     denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
-    process.exitCode = skipOnNonGatingEvent(hookInput, hookScript, integrity) ? 0 : 2;
+    process.exitCode = verdict(skipOnNonGatingEvent(hookInput, hookScript, integrity) ? 0 : 2);
     if (report) {
       try {
         process.stderr.write(`${reportDenyLine(report.ctx)}\n`);
@@ -1946,7 +1996,7 @@ function main() {
   const bash = resolveBash();
   if (!bash) {
     process.stderr.write('run-hook-with-bash: no usable Bash interpreter found; refusing to run hook\n');
-    process.exit(2);
+    process.exit(verdict(2));
   }
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const capture = integrity.unvouched === true || readinessGuard;
@@ -1958,18 +2008,20 @@ function main() {
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
     ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
-  if (readinessGuard && result.error && result.error.code === 'ETIMEDOUT') {
-    killProcessGroup(result.pid);
-    process.exit(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
+  const readinessTimeout = readinessGuard && result.error && result.error.code === 'ETIMEDOUT';
+  if (readinessTimeout) killProcessGroup(result.pid);
+  recordHookFault(hookInput, hookScript, result);
+  if (readinessTimeout) {
+    process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
   }
   if (result.error && !isRecoverableEpipe(result)) {
     if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
     process.stderr.write(`run-hook-with-bash: failed to start ${bash}: ${result.error.message}\n`);
-    process.exit(2);
+    process.exit(verdict(2));
   }
   if (readinessGuard) {
     const fault = readinessProtocolFault(result, typeof result.stdout === 'string' ? result.stdout : '');
-    if (fault !== null) process.exit(denyReadinessProtocolFault(path.basename(hookScript), fault));
+    if (fault !== null) process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), fault)));
   }
   if (capture) {
     const out = typeof result.stdout === 'string' ? result.stdout : '';
@@ -1985,7 +2037,7 @@ function main() {
       process.stdout.write(out);
     }
   }
-  process.exit(typeof result.status === 'number' ? result.status : 2);
+  process.exit(verdict(typeof result.status === 'number' ? result.status : 2));
 }
 
 module.exports = {

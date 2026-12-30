@@ -9,7 +9,17 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 VM_DIR="$REPO_ROOT/scripts/vm"
 REGISTRY="$REPO_ROOT/scripts/lib/vms.json"
 VERIFY_HOME="${HIMMEL_VERIFY_HOME:-$HOME/.himmel/verify}"
-BASE_SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+. "$REPO_ROOT/scripts/lib/vm-mode.sh"
+BASE_SNAPSHOT=""
+pool_require() {
+    [ -z "$BASE_SNAPSHOT" ] || return 0
+    vm_pool_load
+    if [ -n "$VM_POOL_ERROR" ]; then
+        echo "t3-lifecycle-vm.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2
+        return 2
+    fi
+    BASE_SNAPSHOT="$VM_POOL_SNAPSHOT"
+}
 VANILLA="${HIMMEL_VERIFY_VANILLA_SNAPSHOT:-vanilla}"
 TART_CAP=2
 CANARY_KEYS="JIRA_API_TOKEN ANTHROPIC_API_KEY OPENROUTER_API_KEY TELEGRAM_BOT_TOKEN GITHUB_TOKEN"
@@ -17,7 +27,7 @@ GUEST_TREE=""
 STAGE_TIMEOUT="${HIMMEL_T3_STAGE_TIMEOUT:-1800}"
 . "$REPO_ROOT/scripts/lib/prim.sh"
 
-INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-node scripts/himmelctl/bin.js install --scope user}"
+INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-HIMMEL_USER_SCOPE_INSTALL=1 node scripts/himmelctl/bin.js install --scope user}"
 UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
 DOCTOR_CMD="${HIMMEL_T3_DOCTOR_CMD:-NODE_MAJOR_DRIFT_OK=1 bash scripts/himmel-doctor.sh --no-color}"
 UNINSTALL_CMD="${HIMMEL_T3_UNINSTALL_CMD:-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state}"
@@ -38,6 +48,14 @@ INV_ALLOW_HOME_DIRS=(
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
+INV_ALLOW_PACKAGES=(
+    'rtk, which himmel-update.sh upgrades through apt when dpkg owns it::rtk'
+)
+inv_allow_pkgs_default() {
+    local e names=""
+    for e in "${INV_ALLOW_PACKAGES[@]}"; do names="$names|${e#*::}"; done
+    printf '^(%s)$' "${names#|}"
+}
 inv_allow_default() {
     local e home="" tmp=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
@@ -51,6 +69,7 @@ inv_allow_dirs_default() {
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW-$(inv_allow_default)}"
 INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_dirs_default)}"
+INV_ALLOW_PKGS="${HIMMEL_T3_INV_ALLOW_PKGS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_pkgs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -89,10 +108,11 @@ vm_declared_arch() {
 
 pool_names() {
     local n
+    pool_require || return 2
     vbox list vms 2>/dev/null | sed -n 's/^"\(.*\)" {.*$/\1/p' | sort -u | while IFS= read -r n; do
         case "$n" in
-            ubuntu_new | himmel-ci-* | himmel-peer* | *win*) continue ;;
-            himmel-ar-[0-9]*) echo "$n" ;;
+            ubuntu_new | "${VM_POOL_SOURCE:-ubuntu_new}" | himmel-ci-* | himmel-peer* | *win*) continue ;;
+            "$VM_POOL_PREFIX"[0-9]*) echo "$n" ;;
             himmel-*) vm_declared_arch "$n" && echo "$n" ;;
         esac
     done
@@ -100,6 +120,7 @@ pool_names() {
 
 free_candidates() {
     local status n tier
+    pool_require || return 2
     status="$(lease status 2>/dev/null)" || { say "vm-lease status unreadable: refusing to guess a free VM"; return 3; }
     for tier in arch other; do
         while IFS= read -r n; do
@@ -112,8 +133,8 @@ free_candidates() {
 
 pick_vm() {
     local want="${1:-}" status first
-    if [ -n "$want" ]; then
-        [ "$want" != ubuntu_new ] || { say "refusing ubuntu_new: the golden image is never a verify target"; return 3; }
+    if [ -n "$want" ]; then pool_require || return 2
+        case "$want" in ubuntu_new | "${VM_POOL_SOURCE:-ubuntu_new}") say "refusing $want: the golden image is never a verify target"; return 3 ;; esac
         status="$(lease status 2>/dev/null)" || { say "vm-lease status unreadable: refusing to guess a free VM"; return 3; }
         ! grep -q "^$want " <<<"$status" || { say "$want is leased by another session"; return 3; }
         echo "$want"
@@ -165,27 +186,47 @@ tart_slot_take() {
     return 3
 }
 
-BE="" VM="" SLOT_FD="" PORT="" GUEST_USER="" MUXO="" TART_RUN="" TART_IP="" LEASED=0 OS_ID="" OS_VER=""
+BE="" VM="" SLOT_FD="" SLOT_OLD_FD="" PORT="" GUEST_USER="" MUXO="" TART_RUN="" TART_IP="" LEASED=0 OS_ID="" OS_VER=""
 TART_CLONES=()
 TMP_DIRS=()
 STAGE_ROWS=()
 
-slot_lock_dir() {
-    local d="${HIMMEL_VM_AR_LOCK_DIR:-}"
-    [ -n "$d" ] || d="$(sed -n 's/.*HIMMEL_VM_AR_LOCK_DIR:-\([^}]*\)}.*/\1/p' "$VM_DIR/lib/vm-clone.sh" | head -n 1)"
-    [ -n "$d" ] && printf '%s\n' "$d"
+slot_lock_file() (
+    . "$VM_DIR/lib/vm-clone.sh" && vm_ar_lock_file "$1"
+)
+
+slot_old_lock_file() (
+    . "$VM_DIR/lib/vm-clone.sh" && vm_ar_old_lock_file "$1"
+)
+
+slot_close() {
+    [ -z "$SLOT_OLD_FD" ] || exec {SLOT_OLD_FD}>&-
+    [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-
+    SLOT_FD="" SLOT_OLD_FD=""
+}
+
+slot_open() {
+    local lockfile old name
+    case "$1" in
+        "${VM_POOL_PREFIX:-himmel-ar-}"[0-9]*) name="himmel-vm-ar-${1#"${VM_POOL_PREFIX:-himmel-ar-}"}.lock" ;;
+        *) name="himmel-vm-$1.lock" ;;
+    esac
+    if ! lockfile="$(slot_lock_file "$name")" || ! old="$(slot_old_lock_file "$name")"; then
+        say "cannot use the clone-slot lock file $name"
+        return 1
+    fi
+    exec {SLOT_FD}>>"$lockfile" || { SLOT_FD=""; return 1; }
+    [ -z "$old" ] || exec {SLOT_OLD_FD}>>"$old" || { SLOT_OLD_FD=""; slot_close; return 1; }
+}
+
+slot_flock() {
+    # prim-ok: takes or converts both locks of a slot on fds held for the whole run; with_lock only blocks inside a subshell
+    flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || flock "$@" "$SLOT_OLD_FD"; }
 }
 
 lx_slot_lock() {
-    local lockfile dir
-    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
-    case "$1" in
-        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
-        *) lockfile="$dir/himmel-vm-$1.lock" ;;
-    esac
-    exec {SLOT_FD}>"$lockfile" || return 1
-    # prim-ok: non-blocking slot probe that keeps the fd for the whole run; with_lock only blocks inside a subshell
-    flock -n "$SLOT_FD" || { exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
+    slot_open "$1" || return 1
+    slot_flock -n || { slot_close; return 1; }
 }
 
 purge_checkpoints() {
@@ -222,6 +263,7 @@ be_acquire() {
         tart_guard
         return
     fi
+    pool_require || return 2
     if [ -n "${WANT_VM:-}" ]; then list="$(pick_vm "$WANT_VM")" || return 3; else list="$(free_candidates)" || return 3; fi
     while IFS= read -r n; do
         [ -n "$n" ] || continue
@@ -290,6 +332,7 @@ lx_up() {
 }
 
 lx_bring_up() {
+    pool_require || return 2
     case "$BASE_SNAPSHOT $VANILLA" in *auth*) say "refusing base snapshot '$BASE_SNAPSHOT' / vanilla '$VANILLA': an -auth- image is never a clean room"; return 4 ;; esac
     local cut=0
     load_vm_clone || return 4
@@ -386,7 +429,7 @@ be_release() {
         lease drop "$VM" >/dev/null 2>&1
         LEASED=0
     fi
-    if [ -n "$SLOT_FD" ]; then exec {SLOT_FD}>&-; SLOT_FD=""; fi
+    slot_close
     for c in ${TMP_DIRS[@]+"${TMP_DIRS[@]}"}; do rm -rf "$c"; done
     TMP_DIRS=()
 }
@@ -488,7 +531,7 @@ inventory_run() {
 inv_offenders() {
     local out rows
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
-    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
+    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" "$INV_ALLOW_PKGS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }
@@ -648,6 +691,7 @@ t3_main() {
         esac
         shift
     done
+    pool_require || return 2
     if [ "$pickonly" -eq 1 ]; then pick_vm "$WANT_VM"; return; fi
     case "$platform" in linux-arch | macos-tart) ;; *) say "--platform must be linux-arch or macos-tart"; return 2 ;; esac
     case "$path" in fresh | upgrade | both) ;; *) say "--path must be fresh, upgrade or both"; return 2 ;; esac

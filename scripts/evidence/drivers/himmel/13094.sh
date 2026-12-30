@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with Java, the pinned TLC jar and its env file all in place but no Pele under site/node_modules, setup-statechart.sh --check names the missing renderer and exits non-zero instead of printing "statechart: ready", and the same host reads ready once the pinned Pele is installed.
 # verify: fix
-# mutate: scripts/machine-setup/setup-statechart.sh:117
+# mutate: scripts/machine-setup/setup-statechart.sh::*) echo "pele: no pele pin in $SITE_DIR/package.json" ;;::+2
 # not-shown: a real npm ci of Pele 1.13.0 and a real tla2tools jar; java and the jar checksum are stubs and Pele uses a fixture manifest and stub entry point (https://pele.run)
 set -u
 

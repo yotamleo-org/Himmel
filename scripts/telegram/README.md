@@ -63,7 +63,7 @@ head 15, and agent-session refusal 19. Enabling delta grants is an operator
 step after security review; adding the name to the dispatch table does not
 enable it. The launch op always returns 19 with station migration instructions.
 Slash chief requests, staleness refusal, emergency `/lockdown` and its
-station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#slash-chief-requests-and-emergency-lockdown).
+station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#emergency-lockdown).
 
 ### Break-glass ops
 
@@ -93,10 +93,10 @@ written to the audit log (results: `confirm-issued`, `confirm-refused`,
 | `/station-status` | Read-only: host, load, memory, primary branch/sha/clean, usage, today's VM test spend per account (one `vm spend today:` line, UTC day, shown only when the VM cost ledger has a row for today), chief census (unnamed rows labelled), last tick, and live waiters (heartbeat under 10 min) plus one stale-waiter summary line. Bounded well under 40 lines. |
 | `/revert-main <pr>` | Only for the PR whose merge commit is the default branch's current HEAD (any other PR is refused, naming the HEAD PR, and it is checked again before every merge attempt, retries included: if main moved, the revert PR is left open). Opens GitHub's revert PR, squash-merges it with `--admin`, then fast-forwards the primary. A repeat for the same PR never reverts again: it only re-syncs, and a failed sync says "already reverted, sync failed". |
 | `/repin-hooks` | Fast-forwards the primary checkout to origin (clean, on the default branch, no divergence), then checks `scripts/hooks` and `scripts/guardrails` match origin (rc 24 if not). |
-| `/launch-worker <N-label> [--hook-bypass]` | Resumes the one fleet-manifest worker with that label in its own linked worktree, or starts a fresh one from the `launch-<label>.sh` that `<fleet>.launchers.sha256` records (`gen-briefs.py` writes that line when it writes the launcher into its bucket). A launcher runs only if its sha256 still matches, and only a linked worktree of the primary checkout is resumed. `--hook-bypass` is accepted only for a sha256-recorded launcher; a manifest worker is refused with it. |
+| `/launch-worker <N-label> [--hook-bypass]` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree, or starts a fresh one from the `launch-<label>.sh` that `<fleet>.launchers.sha256` records (`gen-briefs.py` writes that line when it writes the launcher into its bucket). A launcher runs only if its sha256 still matches, and only a linked worktree of the primary checkout is resumed. `--hook-bypass` is accepted only for a sha256-recorded launcher; a manifest worker is refused with it. |
 | `/cr-reset <pr>` | Runs `scripts/cr/cr-reset.sh`. For an open, same-repo PR, under the review-counter lock, it backs up `.head`, `.round` and `.delta` with timestamp suffixes, and that is the reset. |
 | `/close-wrapped [<N-label>]` | Runs `close-wrapped-worker.sh` for that worker, or for every fleet worker. That script's own checks (lock free, tail `WRAPPED`) still decide; no pids are taken. |
-| `/relaunch-chief [<name>]` | `chief.sh next --arm --name <name>` (default `console`) from the primary. |
+| `/relaunch-chief [<name>]` | `chief.sh next --name <name>` (default `console`; `chief.sh` accepts only `chief` or a name ending in `-chief`, so register the chief under such a name) from the primary, then wakes that chief's T3 thread onto the new doc. The same thread is woken; a dead or full one is not replaced. |
 | `/restart-bridge` | Restarts `telegram-bridge.service` (systemd user unit) from a detached transient timer, 3 s later, so the reply goes out first. |
 | `/allow-rule <id>` | Adds the one rule `allow-rules.json` maps `<id>` to into the primary's untracked local settings file; idempotent, backed up. |
 
@@ -379,13 +379,10 @@ that `run.ts` builds from the descriptor at spawn:
   `telegram.bridgeEgress` maps a chat id to the extra hosts its Bash may reach,
   e.g. `{"-100123": ["ha.lan"]}`; unset, no chat gets an extra host.
 - On a granted spawn (the operator's DM, every delivered line the operator's),
-  two commands run outside the sandbox, each with one allow rule and no env
-  prefix: `bash <primary>/scripts/handover/arm-resume.sh …` (DM `/arm`) and
+  one command runs outside the sandbox, with one allow rule and no env prefix:
   `node <primary>/scripts/jira/dist/index.js create …`, the only way the
-  release folder is written. `arm-resume.sh` writes `export
-  HIMMEL_BRIDGE_SESSION=1` into the session it schedules, so the operator fence
-  refuses that session's honest operator verbs. Every other `jira` verb stays
-  sandboxed. `headed-arm-worker.sh` is not excluded.
+  release folder is written. Every other `jira` verb stays sandboxed.
+  `headed-arm-worker.sh` is not excluded.
 
 Every root is realpathed at spawn and a symlinked root refuses the spawn.
 `scripts/telegram/smoke-bridge-sandbox.sh` (billed, `HIMMEL_BILLED_OK=1`) is the
@@ -401,8 +398,7 @@ array of chat ids, or `"*"` for every chat) spawns as it did before the envelope
 - unsandboxed Bash and full network.
 
 It keeps `HIMMEL_BRIDGE_SESSION=1`. The poller adds `HIMMEL_BRIDGE_LEGACY=1` beside the
-marker, so `arm-resume.sh` does not carry the marker into the session the chat
-arms. A marked ancestor without that flag still marks the arm.
+marker.
 
 A session with no stamped chat is never legacy. An absent key leaves every chat in
 the envelope. A malformed key, or a config that does not parse, logs a
@@ -589,7 +585,7 @@ Claude session. The agent is never in the trust path:
 
 | Command | Op name | What it does |
 |---|---|---|
-| `/arm <ticket-or-path> [at HH:MM\|auto\|smart]` | `arm-resume` | schedules a resume session via `arm-resume.sh` (time defaults to `smart`) |
+| `/arm <ticket-or-path> [auto\|smart]` | `arm-resume` | sends the handover to the registered T3 chief thread at once (`t3-send.sh`); a clock time or a settled thread is refused |
 | `/mergepub <pr> <sha12>` | `merge-public` | SHA-bound squash-merge of a PUBLIC propagation PR |
 | `/restart` | `restart` | bounces the POLLER, supervisor respawns it (rung 1) |
 | `/restart full` | `restart` | unsupported (rung 2): answers `restart-unsupported` (rc 20), restart the bridge by hand |
@@ -882,8 +878,9 @@ For long notes (>90s of audio), medium on CPU can approach the 120s
 `claude --model <m> …` with an explicit model, it never inherits the
 operator's default model (which may be Fable, whose time-limited quota is
 reserved for interactive work). `TELEGRAM_CLAUDE_MODEL` (poller env)
-overrides the model; blank/unset falls back to the baked-in default
-(`claude-opus-5-6`, a full id so it survives the alias moving). A `model:opus` /
+overrides the model; blank/unset takes the model and effort `scripts/lanes/route.mjs`
+gives for kind `telegram-run` (row O8 of `scripts/lanes/routing-table.json`). With no
+model from either, no session starts and the message is tried again. A `model:opus` /
 `model:sonnet` / `model:haiku` / `model:fable` tag is pinned to the id the `alias` map of
 `scripts/lanes/routing-table.json` names, the same way. Channel-mode (`claude --channels`, operator-launched in a
 terminal) inherits that terminal's model and is intentionally NOT pinned.

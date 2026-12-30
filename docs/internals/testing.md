@@ -355,9 +355,17 @@ fails the check when:
 - a suite ran red;
 - a suite was left unrun.
 
-The main cron sweep (`ci.yml` has no push-to-main trigger),
-a `workflow_dispatch` and the nightly schedule keep the full sweep. When a main
-sweep is red, the aggregator records
+The push run on main, the main cron sweep,
+a `workflow_dispatch` and the nightly schedule run the full sweep minus the
+suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
+those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
+on `main` off GitHub and reports a red, a missing result and a suite with no
+result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
+suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
+and the time on each row. The chief's tick also reports a daily job that stands
+still: in a watched repo that holds the list, its `cadence=` field reads
+`daily-suites:…:MISSED` when that file is missing or was last written more than
+36 hours ago. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
@@ -373,7 +381,8 @@ on a trust-path diff, a path no group names, a base without the gates file or
 any selector error, or an invalid regex in the list. `secret-scan` is not
 gated (a secret can land in any file). Only path-pure jobs are gated; a job
 whose suites glob or run files no gate group can enumerate (`lint`,
-`bun-suites`, `claude-startup`, `lanes-and-trust-suites`) is ungated and runs on
+`bun-suites`, `claude-startup`, `lanes-and-trust-suites`,
+`hook-lib-suites`, `observability-and-himmelctl-suites`, `other-js-suites`) is ungated and runs on
 every PR (trust judges j2543e, j2543g), pinned by test-pr-plan.sh A8. Gated
 non-matrix jobs (`git-env-scrub`, ...) skip at job level, which reports
 `skipped`. The matrix required job `node-suites` and `security-scan` always
@@ -395,16 +404,18 @@ same selection env and skips the apt/bun/ffmpeg/gitleaks/pre-commit setup when
 it has not. The run step and manifest upload stay unconditional, so the
 aggregator's manifest verification is unchanged.
 
-On a pull request the plan also sizes the matrix.
+The plan also sizes the matrix, on a pull request and on a main-sweep, nightly or
+manual run (those over the full sweep).
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
-median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 20 when unset) whose
+median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 32 when unset) whose
 slowest shard stays under max(90 s, the makespan at that cap). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
 `--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
 at the cap. If the plan job times out or leaves no output, a pull request runs
-all 20 shards of 20. Nightly, main-sweep and manual runs have no plan and keep
-8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
+all 32 shards of 32, and a nightly, main-sweep or manual run 8. A shard that
+spends its 2700 s run budget says it ran out of time and names the suites that
+did not run. The two fallback counts are spelled at three sites in `ci.yml` (the
 matrix list, the run step and the aggregator's `SHARD_TOTAL`);
 `scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
 `scripts/ci/home-canary.sh`, so the honeytoken-HOME leak check shares the shard
@@ -489,7 +500,7 @@ Suites that fail under the runner are quarantined on `SKIP_LIST` with a ticket I
 The exception is a `scripts/testing/` suite: a `scripts/testing/` `SKIP_LIST` entry is not a quarantine,
 it joins the set the ci-quick claude-startup group runs, and a new one with no recorder step there turns
 CI red. Quarantine a `scripts/testing/` suite with a `quarantine` row in `scripts/ci/suite-tiers.tsv` instead.
-The CI and merge flow, including when to quarantine and when main-red holds the fleet, is in [`ci-merge-flow.md`](ci-merge-flow.md).
+The CI and merge flow, including when to quarantine and what a red main means, is in [`ci-merge-flow.md`](ci-merge-flow.md).
 
 **A `SKIP_LIST` suite is "uncovered", never "CI verifies".** CI does
 not run it, so a PR or handover that cites CI as its evidence is citing nothing.
@@ -498,11 +509,11 @@ claude-startup group runs it on every PR through `scripts/ci/claude-startup-row.
 `suite-coverage.sh` says so. Every other `SKIP_LIST` suite is still uncovered.
 Look it up instead of recalling it: `bash scripts/handover/suite-coverage.sh
 <suite>...` parses `run-shell-tests.sh` (SKIP_LIST, the `extended` tier table and
-the per-suite cap function) and answers per suite — runs in PR CI / nightly only
-(extended tier) / runs in PR CI (ci-quick claude-startup group) / not run in CI
+the per-suite cap function) and `suite-tiers.tsv`, and answers per suite — runs in PR CI /
+runs in PR CI (extended tier) / not in PR CI (tier daily) / not in PR CI for certain (tier quarantine: only when the runner's selection reaches it) / runs in PR CI (ci-quick claude-startup group) / not run in CI
 (SKIP_LIST) / superseded by its `--only` wrappers
 (e.g. `test-arm-resume.sh` → `test-arm-resume-fast.sh` per PR and
-`test-arm-resume-1879.sh` nightly at a 1700 s cap). Nothing in that answer is
+`test-arm-resume-1879.sh` at a 1700 s cap). Nothing in that answer is
 hand-copied, so it cannot drift from the runner.
 
 ## Shard assignment — the duration ledger
@@ -515,11 +526,17 @@ plan is computed from the suite list alone, so every shard derives the same
 partition independently with no coordination, and the union of the shards is
 still exactly the unsharded run list.
 
-- **What it is.** A snapshot of one real matrix run's per-suite wall clock,
+- **What it is.** A snapshot of real main runs' per-suite wall clock,
   keyed by the suite path *exactly as the runner prints it*. It tunes balance
   only — it can never change **which** suites run.
 - **A suite missing from it** is assigned the median of the rows present, so a
   new suite is packed like an average one, never dropped.
+- **Renewing it.** `bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv`
+  uses the last five green `main` runs. A suite needs at least three measurements.
+  An existing row changes only when the median differs by more than 25% and
+  more than 15 seconds. The daily `ledger-drift` workflow offers the list and
+  report in the `suite-durations-renewed` artifact. Review both before copying
+  the list into `scripts/ci/suite-durations.tsv` in a single pull request.
 - **A row naming a suite that no longer exists** is ignored for assignment —
   it matches no eligible suite — though its duration still counts toward the
   median that unknown suites inherit.
@@ -555,18 +572,6 @@ still exactly the unsharded run list.
   `wc -c`), since a clean short read can still produce a complete plan over
   partially loaded durations and pass the completeness half alone.
 - `SUITE_DURATIONS=<path>` overrides the ledger path (the shard tests use it).
-
-**Refresh** — replay one `shell-unit-shard` matrix run's logs (all shards at
-once), then replace the rows and update the `source:` line in the header:
-
-```bash
-gh run view <run-id> --log \
-  | sed -nE 's/.*\[(PASS|FAIL)\] ([^ ]+) \(([0-9]+)s\).*/\2\t\3/p' \
-  | sort -u
-```
-
-Refresh when the corpus has moved enough that the shard times skew; it is
-bumped on demand, not maintained by CI.
 
 ## Lanes suite
 
@@ -647,96 +652,6 @@ that every plugin has a suite:
   tool takes one query string), so the suite bounds the out-of-scope count
   rather than the in-scope one.
 
-## `test-ws5-invariants.sh` and renames
-
-T13(b) is **not** rename-blind: its corpus is one full-tree
-`git diff "$BASE...HEAD"` (since #776/#777), so rename pairing applies — a
-pure `git mv` passes, a rename that also adds a trigger line still fails. The
-earlier false positive came from a per-file pathspec that has been replaced.
-Read the assertion, then decide.
-
-### T13(b) marker-only exemption
-
-A read-only process lookup naming a daemon (`pgrep -f 'claude daemon run'`,
-`pkill -0 -f '...'`, `ps ... | grep '...'`) is not a daemon start — it reads
-`/proc`, nothing else. A first version of this gate tried a lexical carve-out
-keyed on the line's command matching one of those lookup shapes with no
-chaining, no command/process substitution and no backslash continuation, and
-every fix closed one bypass while adversarial review kept finding the next —
-ending in a Critical: a shell function or `alias` literally named
-`pgrep`/`pkill`/`ps`/`grep`, SHADOWING the real command, while `daemon` sat on
-the *call* line rather than the definition line the anchor was checking. A
-per-line lexical scanner cannot tell a real `pgrep(1)` invocation from an
-identifier spelled the same way, so the carve-out was **removed entirely**
-rather than patched again (standing rule: stop adding arms, simplify).
-
-The **only** exemption is now a trailing same-line `# t13b-ok: <reason>` (or
-`// t13b-ok: <reason>` for JS/TS), which exempts that one line from T13(b)
-only (not T13(a), not T12/T14) — the general escape hatch so a real
-read-only lookup does not need its own gate PR. It is hardened: the marker
-must open with exactly `# t13b-ok: ` (or `// t13b-ok: `) — one space after
-`#`/`//` and at least one after the colon (`#t13b-ok:`, `#  t13b-ok:` and
-`# t13b-ok:x` do not exempt; extra spaces after the colon are tolerated,
-ending up inside the trimmed reason).
-
-**Real trailing comment, not raw text.** The marker is now
-recognized by a minimal quote/brace-depth scan of the shipped line (no full
-tokenizer), not by a text search — `index(t, "# t13b-ok: ")` was the whole
-trust boundary once #1094 made the marker the only exemption, and a marker
-spelled anywhere in the line's text used to exempt it. The scan tracks
-single/double/backtick quoting, `${…}`/`$(…)` substitution nesting, and a
-leading `/* … */` block comment, and only recognizes a `#`/`//` as a real
-comment-open when it sits outside all of those. `#` opens a marker only on a
-sh/code-kind line, only at word start (column 1 or preceded by whitespace —
-mid-word `foo#…` and an escaped `\#…` do not count); `//` opens one only on a
-js-kind line (`.js`/`.ts`/`.mjs`/`.cjs`). `//` never counts in a shell kind and
-`#` never counts in a js/ts kind. The first real comment-open on the line is
-final either way — once it opens, nothing later on the line can be a
-different "start," whether or not it spells the exact marker text. This
-rejects a marker hidden in a single- or double-quoted string, a `bash -c`
-argument, a herestring, a `${x#…}` parameter expansion, a `$(…)` command
-substitution, and a `//` inside a `.sh` file — read the `smg-*` cases in
-`scripts/parity/test-t13b-daemon-prose.sh` for the full shape list. A
-semicolon-chained command genuinely *after* a real marker on the same line
-(`cmd & # t13b-ok: reason ; other-cmd &`) is not a bypass: everything past a
-real `#` is a shell comment, so the chained command is unreachable code on
-that line, and the gate still leaves it exempted (`mk-mid-chain`/
-`sh-t13b-ok-mid-chain-comment-eats-rest`) — which line shapes the marker may
-exempt is unchanged and out of scope here.
-
-**Nested substitution inside a quote, and escaped word boundaries
-(round 3).** The scan is a proper stack, not a single quote/depth
-pair: `${…}`/`$(…)`/backtick can open one level DEEPER while already inside a
-single, double or backtick quote (`x="$(echo " # t13b-ok: reason")"` and its
-backtick and `${y:-"…"}` forms no longer desync — the inner `"` closes the
-INNER frame it opened, not the outer string), and the same nesting applies to
-a JS template literal's `` `${…}` `` interpolation. A backslash escape at top
-level also marks the character it protects — including a literal space — as
-not a real word boundary, so `foo\ # t13b-ok: reason` does not read that `#`
-as a comment open either (an escaped space does not end the preceding shell
-word). Nesting deeper than 20 stack frames, or left unbalanced at end of
-line, **fails closed**: the marker does not count, never the other direction.
-Read the `smg-nested-*`/`smg-js-nested-template`/
-`smg-escaped-space-word-boundary` cases in
-`scripts/parity/test-t13b-daemon-prose.sh`. Two narrower quote-desync gaps
-(a JS regex literal, and bash's `$'…\'…'` ANSI-C escaped-quote form) are
-unrelated to this nesting fix, remain open, and are tracked as known gaps at `find_marker_start()`, pinned
-by the `sh-t13b-known-gap-*` fixture rows.
-
-Once a real comment opens, the reason after it must be non-trivial: at least
-8 characters trimmed AND containing a run of 3 or more letters, which kills an
-all-digit reason (`12345678`), punctuation padding (`.......x`) and
-whitespace padding, and a second `# t13b-ok: `/`// t13b-ok: ` nested inside
-the reason does not extend the exemption. The marker never reaches a
-different line (same-line only, unchanged). Limit of the gate: the
-scan is per diff line with no concept of "this line is heredoc BODY
-content, not a shell comment" — a heredoc body line whose text happens to
-spell a real-looking marker still exempts a daemon shape on that same line;
-out of scope, a known gap. Read cases in
-`scripts/parity/test-t13b-daemon-prose.sh`. Precedent for a narrow, literal
-carve-out done right: the exact-token `systemctl daemon-reload`
-strip, which this gate keeps unchanged.
-
 ## VM round trip — station-only, never CI
 
 <!-- mem:8dbf61035c55 -->
@@ -750,6 +665,12 @@ only the hermetic `scripts/vm/test-provenance-roundtrip-dry.sh` and
 and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
 scheduled-crontab checks.
+
+`scripts/vm/lifecycle-update-e2e.sh <ref>` extends the round trip with two
+`himmel-update.sh` runs and sanity probes between install and uninstall. It is
+kept out of CI like the round trip, and its hermetic suite is
+`scripts/vm/test-lifecycle-update-e2e.sh`. On a rented machine that is thrown
+away afterwards it runs with `--disposable-machine` instead of a VirtualBox clone.
 
 ## A session on a test VM
 
