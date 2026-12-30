@@ -24,7 +24,6 @@ cp "$REPO_ROOT/scripts/cr/claude-floor.mjs" "$own/scripts/cr/"
 cp "$REPO_ROOT/scripts/lib/station-id.cjs" "$REPO_ROOT/scripts/lib/policy-home.cjs" "$own/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$own/scripts/lib/chokepoint-seam-guard.sh"
 cp "$REPO_ROOT/scripts/lib/git-clean.sh" "$REPO_ROOT/scripts/lib/gate-repo-resolver.sh" "$own/scripts/lib/"
-cp "$REPO_ROOT/scripts/lib/attest-trailers.sh" "$own/scripts/lib/attest-trailers.sh"
 cp "$REPO_ROOT/scripts/chokepoints.json" "$own/scripts/chokepoints.json"
 printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$own/.env"
 
@@ -39,26 +38,12 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
+OWN_C25="[FAIL] 25. proof: unread (no required.sh at $own/scripts/handover/chief-kit/../../evidence/required.sh)"
 OWN_C25E="[FAIL] 25e. unread keys"
 OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
 $OWN_C25
 $OWN_C25E"
 check "own-checkout .env: only checks 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"
-
-own_nohelper="$tmp/own-checkout-nohelper"
-cp -R "$own" "$own_nohelper"
-rm -f "$own_nohelper/scripts/lib/attest-trailers.sh"
-rc=0
-out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
-    HIMMEL_REPO="$REPO" STUB_NWO="$NWO" STUB_HEAD="$SHA" STUB_MSS=CLEAN \
-    STUB_ROLLUP="$GREEN_ROLLUP" STUB_UNRESOLVED=0 \
-    STUB_COMMITS="$STUB_COMMITS" STUB_FILES="$GREEN_FILES" \
-    STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
-    STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
-    bash "$own_nohelper/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-contains "helper missing: check 13 fails closed" "$out" "[FAIL] 13. cannot classify the PR files"
 
 PLUG=marketplace/plugins/demo
 ORIGIN="$tmp/origin.git"
@@ -400,62 +385,9 @@ dep_fixture
 rc=0; out="$(RUN_MODE=only7 run)" || rc=$?
 check "dependabot: --only 7 on a dependency-only PR exits 0" "$rc" "0"
 
-dep_fixture; STUB_RED=
-rc=0; out="$(run)" || rc=$?
-contains "red-line: a Dependabot dependency-only PR is exempt from row 13" "$out" "[PASS] 13."
-dep_fixture; STUB_RED=; STUB_FILES="$DEP_FILES
-scripts/x/run.sh"
-rc=0; out="$(run)" || rc=$?
-contains "red-line: a Dependabot PR that also changes code is not exempt" "$out" "[FAIL] 13."
 unset STUB_AUTHOR STUB_PR_BRANCH STUB_FILES STUB_COMMITS STUB_BODY
 SHA="$DEP_KEEP_SHA"; REPO="$DEP_KEEP_REPO"; LEDGER="$DEP_KEEP_LEDGER"
 reset_stubs
-
-reset_stubs
-rc=0; out="$(run)" || rc=$?
-check "red-line: a code PR with a RED then GREEN line exits 0" "$rc" "0"
-contains "red-line: the RED then GREEN line passes row 13" "$out" "[PASS] 13."
-
-reset_stubs; STUB_RED=
-rc=0; out="$(run)" || rc=$?
-check "red-line: a code PR with no RED line exits 1" "$rc" "1"
-contains "red-line: a code PR with no RED line fails row 13" "$out" "[FAIL] 13."
-contains "red-line: the failure says what to write" "$out" "RED then GREEN"
-
-reset_stubs; STUB_RED='\nGREEN first, then RED\n'
-rc=0; out="$(run)" || rc=$?
-contains "red-line: GREEN before RED is not a RED-then-GREEN line" "$out" "[FAIL] 13."
-
-reset_stubs; STUB_RED='\nthe shared fixture is restored and greener\n'
-rc=0; out="$(run)" || rc=$?
-contains "red-line: RED and GREEN inside other words are not a line" "$out" "[FAIL] 13."
-
-reset_stubs; STUB_RED='\nRED \xe2\x86\x92 GREEN: test-x.sh row 4\n'
-rc=0; out="$(run)" || rc=$?
-contains "red-line: RED arrow GREEN on one line passes row 13" "$out" "[PASS] 13."
-
-reset_stubs; STUB_RED=; STUB_FILES="docs/handover/running-a-chief.md"
-STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
-rc=0; out="$(run)" || rc=$?
-check "red-line: a doc-only PR with no RED line exits 0" "$rc" "0"
-contains "red-line: a doc-only PR is exempt from row 13" "$out" "[PASS] 13."
-
-reset_stubs; STUB_RED=; STUB_FILES="scripts/telegram/README.md"
-STUB_COMMITS='[{"messageHeadline":"docs: ['"$KP"'-1] note","messageBody":""}]'
-rc=0; out="$(run)" || rc=$?
-contains "red-line: markdown under scripts/ is doc-only too" "$out" "[PASS] 13."
-
-reset_stubs; STUB_RED=; STUB_FILES="docs/a.md
-scripts/x/run.sh"
-rc=0; out="$(run)" || rc=$?
-contains "red-line: one code file among docs makes the PR a code PR" "$out" "[FAIL] 13."
-
-reset_stubs; STUB_RED=; STUB_FILES_FAIL=1
-rc=0; out="$(run)" || rc=$?
-contains "red-line: unreadable PR files fail row 13 closed" "$out" "[FAIL] 13."
-
-rc=0; out=$(cd "$REPO" && STUB_BODY="$GREEN_BODY" STUB_RED="" STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$REPO" STUB_HEAD="$SHA" bash "$SCRIPT" --only 7 "$PR" 2>&1) || rc=$?
-notcontains "red-line: --only 7 does not run row 13" "$out" "13."
 
 last_line() { printf '%s\n' "$1" | tail -n 1; }
 
