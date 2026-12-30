@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: one real update of a test install that still has the code map's scheduled jobs takes their rows and runners away, leaves one search job, the user's row, the other job and the map folders as they were, and the doctor has no map row and no new red or yellow after it.
 # verify: fix
+# feature: install
 # mutate: scripts/himmel-update.sh::"soft|-|retire_map_jobs|
 # not-shown: a real crontab (https://man7.org/linux/man-pages/man5/crontab.5.html), macOS, and an install made by the old programs; the old rows and runners are written here in their form
 # not-shown: the update steps that need the network or a second program; they are left out with the updater's own --skip, and the pull reads a local origin
