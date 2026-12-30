@@ -27,11 +27,11 @@ test('drift prints nothing when all is well, else one line per finding', () => {
     return r.stdout;
   };
   const at = '2026-12-01T10:00:00.000Z';
-  const add = (what, tickets, place = '--front') => node(at, 'lines.mjs', 'shift', place, what, '--by', 't', '--why', 'w', '--owner', 'mcp:o', '--tickets', tickets);
+  const add = (what, tickets, place = '--front') => node(at, 'lines.mjs', 'shift', place, what, '--by', 't', '--why', 'w', '--owner', 'mcp:o', '--tickets', tickets, ...(place === '--front' ? [] : ['--runs', 'word:operator']));
   node(at, 'himmel-state.mjs', 'enable');
   add('open work', 'PROJ-1');
   const threads = path.join(SCRATCH, 'one-running.json'), prs = path.join(SCRATCH, 'no-prs.json');
-  fs.writeFileSync(threads, JSON.stringify([{ threadId: 't1', title: 'PROJ-1 build', ticket: 'PROJ-1', state: 'running' }]));
+  fs.writeFileSync(threads, JSON.stringify([{ threadId: 't1', title: 'PROJ-1 build', ticket: 'PROJ-1', state: 'running' }, { threadId: 'mcp:o', title: 'o', ticket: null, state: 'waiting' }]));
   fs.writeFileSync(prs, '[]');
   const quiet = ['--threads', threads, '--prs', prs];
   assert.equal(node('2026-12-01T12:00:00.000Z', 'lines.mjs', 'drift', ...quiet), '');
@@ -88,6 +88,6 @@ test('drift names outside work, an unmanned front line, a settled owner, a lying
     'nobody on it: unmanned: no running agent and no open pull request',
     'old record: a SHIFT or GOAL word of 2026-12-01T11:00:00Z is newer than the record',
     'outside: PROJ-9 stray build (thread:stray) is on no line',
-    'settled owner: unmanned: thread:gone is settled',
+    'settled owner: unmanned: thread:gone is not an open thread of this project',
   ]);
 });
