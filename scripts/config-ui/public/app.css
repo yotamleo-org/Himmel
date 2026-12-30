@@ -185,6 +185,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .trend .sentence{margin:0;font-size:var(--fs-xs);color:var(--muted)}
 .worker{display:flex;gap:12px;padding:3px 0;overflow-wrap:anywhere}.worker .mk{min-width:76px;font-weight:600}
 .nodata{color:var(--dim);font-style:italic;padding:4px 0}
+.stale{color:var(--dim);font-style:italic;padding:4px 0}
 /* Roadmap page. Existing tokens only. */
 .rm-bar{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);align-items:center;margin:var(--s2) 0}
 .rm-filters{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}

@@ -147,8 +147,7 @@ or a migration gets as many checks as it needs.
 `scripts/qa/qa-select.mjs` answers Q2 for your change, run
 `scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
 confirmed defect; exit 2 is not a pass. Not where no test may run on your computer:
-there `check --tests github` sends the run to Boat (`PREPUBLISH_LEFT_OUT` on `boat`), and
-the merge waits for its result.
+run it on a rented machine there.
 
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing
