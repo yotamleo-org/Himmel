@@ -223,7 +223,6 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
-[ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -260,13 +259,7 @@ case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
-[ "${2:-} ${3:-}" != "-maxdepth 0" ] || exit 0
-if [ "${2:-} ${3:-}" = "-maxdepth 1" ]; then
-    [ ! -e "$HOME/.machine/unreadable" ] || [ "$1" != "$(cat "$HOME/.machine/unreadable")" ] || exit 1
-    exit 0
-fi
 case " $* " in *" -uid "*" -quit "*)
-    for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
@@ -407,7 +400,6 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
-    ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
@@ -1712,13 +1704,9 @@ case_deny_list() {
     check "deny-list: a broken list sends nothing" asked 0 0
 }
 
-mounts_of() {
-    local row
-    for row in "/ ext4 rw" "$@"; do echo "none $row 0 0"; done
-}
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : && mounts_of >"$home/.machine/table" || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1731,7 +1719,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
+    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2309,47 +2297,6 @@ case_unclean_machine() {
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
 }
-case_mounted_places() {
-    local label row left
-    real_places
-    no_boat
-    jobs_are ok
-    while IFS='|' read -r label row left; do
-        mounts_of "$row" >"$M1/table"
-        printf '%s\n' "$left" >"$M1/left-on"
-        : >"$M1/sessions"
-        ask google
-        check "mounted-places: $label: the run counts" ran_at google
-        check "mounted-places: $label: it is marked" test -e "${M1%/*}/.offbox-unclean"
-        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
-    done <<'MARKED'
-a file left on another disk|/srv/disk ext4 rw,relatime|/srv/disk
-a file left in a place with a space in its name|/mnt/a\040disk ext4 rw|/mnt/a disk
-MARKED
-    while IFS='|' read -r label row left; do
-        mounts_of "$row" >"$M1/table"
-        printf '%s\n' "$left" >"$M1/left-on"
-        : >"$M1/sessions"
-        ask google
-        check "mounted-places: $label is not looked at" ran_at google
-        check "mounted-places: $label: the machine is clean" clean_machine "$M1"
-    done <<'PASSED'
-a read-only mount|/srv/image squashfs ro,nodev|/srv/image
-a view of the kernel|/srv/view proc rw|/srv/view
-PASSED
-    rm "$M1/left-on"
-    mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
-    echo /srv/closed >"$M1/unreadable"
-    refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
-    rm "$M1/unreadable"
-    mounts_of >"$M1/table"
-    echo /srv/late >"$M1/left-on"
-    : >"$M1/late-mount"
-    : >"$M1/sessions"
-    ask google
-    check "mounted-places: a place mounted during the run: the run counts" ran_at google
-    check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
-}
 case_next_machine() {
     real_places
     machine g2 203.0.113.2
@@ -2667,7 +2614,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

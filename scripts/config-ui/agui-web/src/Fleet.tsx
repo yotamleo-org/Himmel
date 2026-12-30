@@ -174,7 +174,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         </div>
         {tab === "trends" && <Trends board={board} boardError={boardError} rollup={rollup} chief={boardChief} onCard={(card) => setPanel({ kind: "card", card })} />}
         {tab === "fleet" && board && <Legend board={board} groups={["verb", "stage", "state"]} />}
-        {tab === "fleet" && board && <SectionsStrip sections={board.sections} />}
+        {tab === "fleet" && board && <SectionsStrip sections={board.sections} error={board.sections_error} />}
         {tab === "fleet" && <>
         {fleet && <FleetFilterBar rows={all} procs={fleet.processOrphans} t3={tree?.nodes.length ?? fleet.t3Threads?.filter((t) => t.state !== "settled").length ?? 0} />}
         <details className="bd-legend">
