@@ -102,8 +102,15 @@ test("a git query that fails: nothing is called stale or built from HEAD, and a 
 
 test("an inherited GIT_DIR does not redirect the reading to another repository", () => {
   const f = fixture(); f.stampFor();
-  const r = readFreshness(f.root, { ...f.env, GIT_DIR: join(f.d, "elsewhere") });
-  expect(r.components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", false]]);
+  const before = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(f.d, "elsewhere");
+  try {
+    const r = readFreshness(f.root, f.env);
+    expect(r.components.map((c) => [c.id, c.stale, c.reason])).toEqual([["config_ui", false, "built from HEAD"], ["jira_cli", false, "built from HEAD"]]);
+  } finally {
+    if (before === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before;
+  }
 });
 
 const TOKEN = "t".repeat(64);
