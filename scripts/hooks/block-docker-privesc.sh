@@ -59,13 +59,31 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 2
 fi
 
-input=$(cat)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
+# swallow-ok: read -d '' returns 1 at EOF
+input=$(cat) || IFS= read -r -d '' input || true
+
+refuse_unread() {
+    [ "$1" -ge 124 ] || return 0
+    local raw=${input//\\\\\\n/}
+    raw=${raw//[\"\'\\]/}
+    case "$raw" in
+        *docker* | *podman*) ;;
+        *) exit 0 ;;
+    esac
+    [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+    echo "block-docker-privesc: jq ended with status $1, so this call that names docker or podman was not checked; refusing. Try again. If it stays, run 'jq --version' in your own terminal and repair jq, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
+    exit 2
+}
+
+jq_rc=0
+tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || jq_rc=$?
+refuse_unread "$jq_rc"
 case "$tool" in
     Bash|PowerShell) ;;
     *) exit 0 ;;
 esac
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || jq_rc=$?
+refuse_unread "$jq_rc"
 [ -z "$cmd" ] && exit 0
 
 HOME_RESOLVED="${HOME:-}"
@@ -226,12 +244,13 @@ is_root_user() {
 }
 
 is_dangerous_cap() {
-    local c; c=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
-    c="${c#CAP_}"
-    case "$c" in
-        SYS_ADMIN|SYS_PTRACE|DAC_OVERRIDE|DAC_READ_SEARCH|ALL) return 0 ;;
+    local rc=1
+    shopt -s nocasematch
+    case "${1#[Cc][Aa][Pp]_}" in
+        SYS_ADMIN|SYS_PTRACE|DAC_OVERRIDE|DAC_READ_SEARCH|ALL) rc=0 ;;
     esac
-    return 1
+    shopt -u nocasematch
+    return "$rc"
 }
 
 is_block_device() {
@@ -345,7 +364,7 @@ scan_docker_clause() {
 legacy_blocked() {
     local normalized clause hit=1
     normalized=$(printf '%s' "$1" | sed -e 's/[;|&()`]/\
-/g')
+/g') || normalized=${1//[;|&()\`]/$'\n'}
     while IFS= read -r clause; do
         [ -z "$clause" ] && continue
         if scan_docker_clause "$clause"; then hit=0; fi
@@ -383,7 +402,7 @@ def words: map(w) | if any(test("[\u001f\n]")) then empty else join("\u001f") en
   else empty end
 DP_JQ_EOF
 
-cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr -d "'\"\\\\")
+cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr -d "'\"\\\\") || { cmd_nq=${cmd//\\$'\n'/}; cmd_nq=${cmd_nq//[\"\'\\]/}; }
 case "$cmd_nq" in
     *docker* | *podman*) ;;
     *) exit 0 ;;

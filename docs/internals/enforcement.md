@@ -4102,6 +4102,11 @@ resolve, `/proc/self/root`/symlinks, rootless podman (treated the same), and
 a container COMMAND arg that literally equals a privesc flag (rare FP → use
 the bypass). Spec: `scripts/hooks/test-block-docker-privesc.sh`.
 
+When `jq` cannot run (status 124 or higher), a call that names docker or podman
+is refused with `jq` and its status in the message; any other call passes. When
+`cat`, `tr` or `sed` cannot run, the check does that step in bash and applies
+its normal rules.
+
 ### `block-merged-pr-commit.sh` — merged-PR branch commit guard
 
 Fires on Bash/PowerShell. Blocks a `git commit` whose target branch has an
