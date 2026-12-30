@@ -17,7 +17,7 @@ const tokenOnlyInFragment = (href: string) => {
 };
 
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
-  const rail = ["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
+  const rail = ["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
   expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 6), "Run", ...rail.slice(6)]);
@@ -192,7 +192,7 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
 });
 
 const AREA_PAGES = {
-  status: ["status", "board"],
+  status: ["status", "board", "judges"],
   configuration: ["config", "agentsetup"],
   telemetry: ["shift", "report", "fleet", "toolhealth", "workflow", "cost", "health"],
 };

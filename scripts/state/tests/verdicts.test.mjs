@@ -88,6 +88,23 @@ test('a NO-GO with no line that says why opens on its first note', (t) => {
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD))[0].points, [{ kind: 'why', text: 'the list is empty', state: 'open' }]);
 });
 
+test('the list holds the newest paper of each pull request, and only a paper with a row can be read', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const bucket = path.join(f.store, 'user', 'demo', 'verdicts');
+  paper(bucket, 'q1', 'judge', { body: ['note: the list is empty'] });
+  const newest = paper(bucket, 'q2', 'judge', { answer: 'GO', head: NEXT, at: '2026-01-03T00:00:00Z' });
+  paper(bucket, 'go-pr-7', 'chief', { answer: 'GO', at: '2026-01-04T00:00:00Z' });
+  f.ok('verdicts.mjs', 'import', bucket);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.repo, p.pr, p.verdict, p.id]), [['demo', 7, 'GO', fs.realpathSync(newest)]]);
+  assert.match(f.ok('verdicts.mjs', 'text', fs.realpathSync(newest)), /for head/);
+  const other = path.join(f.scratch, 'other.md');
+  fs.writeFileSync(other, 'not a paper');
+  const refused = f.run('verdicts.mjs', 'text', other);
+  assert.notEqual(refused.status, 0);
+  assert.equal(refused.stdout, '');
+});
+
 test('a cache reset empties the paper rows, the import fills them again and the ledger still replays', (t) => {
   const f = fixture(t);
   f.ok('himmel-state.mjs', 'enable');
@@ -108,6 +125,7 @@ test('without a database the writer call is quiet and the import says so', (t) =
   const added = f.run('verdicts.mjs', 'add', file);
   assert.deepEqual([added.status, added.stdout, added.stderr], [0, '', '']);
   assert.equal(fs.existsSync(path.join(f.root, 'himmel-state.db')), false);
+  assert.equal(f.ok('verdicts.mjs', 'list'), 'null\n');
   const imported = f.run('verdicts.mjs', 'import', f.store);
   assert.notEqual(imported.status, 0);
   assert.match(imported.stderr, /himmel-state migrate/);
