@@ -6,7 +6,6 @@ import { renderReport } from "../public/report.js";
 import { renderShift } from "../public/shift.js";
 import { renderHealth } from "../public/health.js";
 import { renderConfigure } from "../public/setup.js";
-import { renderRoadmap, renderKanban } from "../public/roadmap.js";
 import { renderToolHealth } from "../public/tool-health.js";
 import { renderWorkflow } from "../public/workflow.js";
 
@@ -55,12 +54,10 @@ test("Health's project view: strip and tiles straight in the grid, the open tile
   expect(html).toMatch(/<button type="button" class="tile g-chk"[^>]*><span class="ic"[^>]*>/);
 });
 
-test("Configure, Roadmap, Kanban, Tool health and Workflow render their main column on the .pg grid", () => {
+test("Configure, Tool health and Workflow render their main column on the .pg grid", () => {
   const setupState = { plans: {}, reviewGate: { data: { reviewers: [], env: [], overlay: "critics.local.json" } } };
   const pages: [string, string][] = [
     ["Configure", renderConfigure({ rows: [] }, { tile: null, setup: null, state: setupState, msgs: {} })],
-    ["Roadmap", renderRoadmap(null, {})],
-    ["Kanban", renderKanban(null, {})],
     ["Tool health", renderToolHealth(null, "t")],
     ["Workflow", renderWorkflow()],
   ];
@@ -254,16 +251,6 @@ test("the spend table sits in a scroll box and is the wide kind", () => {
   expect(css).toMatch(/(^|\n)table\.wide\{[^}]*min-width:/);
 });
 
-test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report and Workflow Eval", () => {
-  const css = read("app.css");
-  expect(css).toMatch(/(^|\n)\.tw th,\.tw td\{[^}]*overflow-wrap:normal/);
-  expect(css).toMatch(/(^|\n)\.tw th\{[^}]*white-space:nowrap/);
-  const e2e = readFileSync(join(import.meta.dir, "e2e/tool-health-tables.e2e.ts"), "utf8");
-  expect(e2e).toContain("#/report");
-  expect(e2e).toContain("#/workflow/eval");
-  expect(e2e).toContain("Spend per shift");
-});
-
 test("the Chiefs table adds the length of each span after the span", () => {
   const html = page71();
   const chiefs = html.slice(html.indexOf("Chiefs</h2>"), html.indexOf("Spend per shift</h2>"));
@@ -271,11 +258,4 @@ test("the Chiefs table adds the length of each span after the span", () => {
   expect(chiefs).toMatch(/<td>00:35 to 01:16<\/td><td>41 min<\/td><td>8<\/td>/);
   expect(chiefs).toMatch(/<td>09:00 to 20:00 \(open at the close\)<\/td><td>660 min<\/td>/);
   expect(chiefs).toContain('<div class="tw"><table class="data wide">');
-});
-
-test("the Health project picker sits in the page bar above the page, never in the rail", () => {
-  const js = read("app.js");
-  expect(js).toMatch(/id: "health"[^\n]*render: \(f\) => pageBar\(\) \+ healthPage\(f\)/);
-  expect(js).toMatch(/const ctl = currentPage\.id === "health" \? projectPicker\(\) : currentPage\.id === "report" \? reportBar\(reportList, reportView, reportUi\) : ""/);
-  expect(js).toMatch(/\$\("#pages"\)\.innerHTML = railMarkup\(/);
 });

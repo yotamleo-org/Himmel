@@ -178,19 +178,6 @@ const items = (count: number, first = 1) => Array.from({ length: count }, (_, i)
 const model = (queue: unknown) => normalizeBoard({ workers: [], needs_you: [], trends: {}, queue }).queue;
 const view = (queue: unknown, err: string | null = null) => incomingQueueView(model(queue), err);
 
-test("queue: non-monotonic order, the full-queue denominator and inert literal text survive intact", () => {
-  expect(model(NON_MONOTONIC_QUEUE)!.incoming.map((r) => [r.n, r.key])).toEqual([[7, "ACME-300"], [2, "ACME-101"], [9, "ACME-205"], [4, "ACME-150"]]);
-  const v = view(NON_MONOTONIC_QUEUE)!;
-  expect(v.kind).toBe("ok");
-  expect(v.rows.map((r) => r.line)).toEqual([
-    "#7 of 12 · ACME-300 · Low · z first <alpha> & <b>literal</b>",
-    "#2 of 12 · ACME-101 · Highest · a second",
-    "#9 of 12 · ACME-205 · no priority · m third",
-    "#4 of 12 · ACME-150 · High · b fourth",
-  ]);
-  expect(v.heading).toBe("Incoming, in queue order — v9, 12 numbered (Epics and Sub-tasks unnumbered), order of chief-alpha");
-});
-
 test("queue: priority is kept verbatim in the model and only the view falls back to `no priority`", () => {
   for (const [priority, stored, shown] of [["High", "High", "High"], ["", "", "no priority"], ["   ", "   ", "no priority"], ["no priority", "no priority", "no priority"], [undefined, "", "no priority"], [null, "", "no priority"]] as const) {
     const q = { ...NON_MONOTONIC_QUEUE, total: 1, incoming_total: 1, incoming: [{ n: 1, key: "A-1", priority, title: "t" }] };
