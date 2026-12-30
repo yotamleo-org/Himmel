@@ -30,10 +30,10 @@ plan() {
     rm -f "$w/plan.json"
     python3 "$step" plan --root "$w/C" --out "$w/out" --max-files 9 --plan "$w/plan.json" >/dev/null 2>&1
     rc=$?
-    echo "exit $rc files $(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["batch"]))' "$w/plan.json" 2>/dev/null || echo none)"
+    echo "exit $rc files $(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$w/plan.json" 2>/dev/null || echo none)"
 }
 
-check "exit 0 files 1" "$(plan)"
+check "exit 0 files three/a.md" "$(plan)"
 got="$(set -o pipefail; printf './%s/a.md\0' one two three | python3 "$step" noncontent-filter --root "$w/C" 2>/dev/null | tr '\0' ' ')"
 rc=$?
 check "exit 0 kept ./three/a.md " "exit $rc kept $got"

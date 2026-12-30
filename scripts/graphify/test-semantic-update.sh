@@ -534,7 +534,7 @@ got=$(ids "$CN")
 grep -q 'left out 1 file(s)' <<< "$out" && pass "14275 one line says so" || fail "14275 no line: $out"
 mkdir -p "$HN/.config/himmel/phi/phi-roots"; printf 'alef\n' > "$CN/a.md"; : > "$WS/calls.log"
 out=$(HOME="$HN" run --name t14275 --corpus-root "$CN" --corpus-class himmel-code --result-file "$WS/r14275"); rc=$?
-[ "$rc" -eq 2 ] && [ "$(head -n 1 "$WS/r14275")" = corpus-failed ] && [ -z "$(scratch)" ] && ! grep -q '^graphify ' "$WS/calls.log" && pass "14275 list: exit 2, graphify not called" || fail "14275 list (rc=$rc): $out / $(cat "$WS/calls.log")"
+[ "$rc" -eq 2 ] && [ "$(head -n 1 "$WS/r14275")" = corpus-failed ] && [ -z "$(scratch)" ] && { called=0; grep -q '^graphify ' "$WS/calls.log" || called=$?; [ "$called" -eq 1 ]; } && pass "14275 list: exit 2, graphify not called" || fail "14275 list (rc=$rc): $out / $(cat "$WS/calls.log")"
 
 echo "T30: loopback OLLAMA_BASE_URL is accepted"
 C30="$WS/c30"; new_corpus "$C30"

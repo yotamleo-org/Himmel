@@ -71,6 +71,25 @@ def first_line(path):
         raise NotSendable("a corpus marker can't be read") from exc
 
 
+def real_paths(path):
+    drive, rest = os.path.splitdrive(path)
+    found = [drive + "/"]
+    for part in filter(None, rest.split("/")):
+        step = []
+        for base in found:
+            names = [part]
+            if not os.path.lexists(os.path.join(base, part)):
+                try:
+                    names = [n for n in os.listdir(base) if folded(n) == folded(part)] or [part]
+                except (FileNotFoundError, NotADirectoryError):
+                    pass
+                except OSError as exc:
+                    raise NotSendable("a listed folder can't be looked up") from exc
+            step += [os.path.realpath(os.path.join(base, n)) for n in names]
+        found = step
+    return found
+
+
 def listed_folders():
     sys.dont_write_bytecode = True
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "guardrails"))
@@ -99,7 +118,7 @@ def listed_folders():
                     raise NotSendable("line %d of %s is not a full path (a right line begins with / or with a drive such as C:/)" % (number, path))
                 folders.add(folded(line).rstrip("/"))
                 if os.path.isabs(line):
-                    folders.add(folded(os.path.realpath(line)).rstrip("/"))
+                    folders.update(folded(p).rstrip("/") for p in real_paths(line))
     return folders
 
 

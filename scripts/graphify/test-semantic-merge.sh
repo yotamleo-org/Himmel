@@ -276,5 +276,15 @@ ln -s "$D/root/m/a.md" "$D/root/link.md"
 got="$(printf '%s\0' ./a.md ./link.md | python3 "$MERGE" noncontent-filter --root "$D/root" 2>"$D/said" | tr '\0' ' ')"
 [ "$got" = "./a.md " ] && pass "14275-7 the link is left out" || fail "14275-7 got: $got"
 
+echo "14275-8: a list line that differs in case above a link still names the folder"
+D="$WS/u14275"
+mkdir -p "$D/root/cased" "$D/out" "$HOME/.config/claude-glm"; printf 'x\n' > "$D/root/a.md"; printf 'x\n' > "$D/root/cased/a.md"
+ln -s "$D/root" "$D/other-name"
+printf '%s\n' "$D/OTHER-NAME/cased" > "$HOME/.config/claude-glm/phi-roots"
+plan_rc "$D"; rc=$?
+PLAN="$(python3 -c 'import json,sys;print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$D/plan.json")"
+rm -rf "$HOME/.config"
+[ "$rc $PLAN" = "0 a.md" ] && pass "14275-8 only the other file" || fail "14275-8 (rc=$rc) got: $PLAN"
+
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

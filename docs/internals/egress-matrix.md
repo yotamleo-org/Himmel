@@ -167,7 +167,7 @@ until a later change re-points them. The two graph passes
 (`scripts/graphify/semantic-merge.py`) read the lists of every dir.
 No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
-guard. A root listed only under the neutral dir is **not enforced**, so
+guard. A root listed only under the neutral dir is **not enforced** by any guard, so
 `himmel-doctor` C27 reports it as a FAIL, with a count and never the entries.
 `_guard_phi_decision` in `scripts/guardrails/phi-egress-lib.sh` is a union where
 a list under either dir counts and an unreadable dir denies, but only its own
