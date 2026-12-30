@@ -233,7 +233,7 @@ the front of the cache prefix, so each arm keeps its own prefix cache; within an
 the prefix is written once and read by every later call.
 
 These arms take the question sample whole (`--pool 75 --n 75` is all 74 questions; the
-`split` field keeps the 25 held-out ones apart in the row) with no closed-book screen.
+`split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
 with no price row is reported `unpriced`. The table adds `priced_usd`,
