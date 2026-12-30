@@ -404,6 +404,12 @@ same selection env and skips the apt/bun/ffmpeg/gitleaks/pre-commit setup when
 it has not. The run step and manifest upload stay unconditional, so the
 aggregator's manifest verification is unchanged.
 
+On a pull request of this repository, the repository variables `CI_PLAN_RUNNER` and
+`CI_GATE_RUNNER` name the machine label for `plan` and `ci-gate`. Name only a label
+that starts a fresh machine for each job. When its jobs fail or stay queued, clear the
+variable (`gh variable delete CI_GATE_RUNNER`): the next run takes `ubuntu-24.04`, as
+forks and all other runs always do.
+
 The plan also sizes the matrix, on a pull request and on a main-sweep, nightly or
 manual run (those over the full sweep).
 `scripts/ci/plan-shards.sh` costs each selected suite from

@@ -115,7 +115,7 @@ jobs:
   # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
     name: plan
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PLAN_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 13
     outputs:
       run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
@@ -2699,7 +2699,7 @@ jobs:
   ci-gate:
     needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
     if: ${{ always() }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.CI_GATE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions: {}
     steps:
