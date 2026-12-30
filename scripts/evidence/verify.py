@@ -525,21 +525,18 @@ class Verifier(object):
             self.mirrorless.add(key)
             return 'required', 'required', sha256(b'mirror-absent\0' + body)
         with tempfile.TemporaryDirectory(dir=self.scratch_dir()) as w:
-            pf, cf = os.path.join(w, 'proof'), os.path.join(w, 'changed')
-            with open(pf, 'wb') as f:
-                f.write(proof)
+            cf = os.path.join(w, 'changed')
             with open(cf, 'wb') as f:
                 f.write(body)
-            r = run(['bash', self.required, 'decide', '--proof', pf, '--changed', cf])
+            r = run(['bash', self.required, 'decide', '--changed', cf])
         if r.returncode != 0:
             raise Unreadable('decision-unreadable')
         answer = r.stdout.decode('utf-8', 'replace').rstrip('\n')
         ih = sha256(proof + b'\0' + body)
         if answer == 'evidence: required':
             return 'required', 'required', ih
-        m = re.fullmatch(r'evidence: not required \((exempt|opt-out): .+\)', answer)
-        if m:
-            return ('opt-out' if m.group(1) == 'opt-out' else 'not-required'), answer, ih
+        if re.fullmatch(r'evidence: not required \(exempt: .+\)', answer):
+            return 'not-required', answer, ih
         raise Unreadable('decision-unreadable')
 
     def read_signed(self, path):

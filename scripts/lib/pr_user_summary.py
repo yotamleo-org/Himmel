@@ -11,6 +11,7 @@ EDGE = "([{\"'“”‘’*_.,;:!?)]}"
 WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
 NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*%?")
 INNER_CAPITAL = re.compile(r"[a-z][A-Z]")
+RED_GREEN = re.compile(r"(?<![A-Za-z0-9])RED(?![A-Za-z0-9]).*?(?<![A-Za-z0-9])GREEN(?![A-Za-z0-9])(.*)")
 FILLER = {"n/a", "none", "-", "...", "…"}
 
 
@@ -92,20 +93,38 @@ def verdict(text):
     return None
 
 
+def shows_proof(text):
+    inside = False
+    for line in live_lines(text):
+        old = RED_GREEN.search(line)
+        heading = heading_of(line)
+        if heading:
+            if heading[0] <= 2:
+                inside = heading == (2, "proof") or old is not None
+        elif not line.startswith(">") and line.strip().casefold() not in FILLER:
+            if re.search(r"\w", old[1] if old and not inside else line if inside else ""):
+                return True
+    return False
+
+
 def main(argv):
-    if len(argv) != 2:
-        print("Usage: pr_user_summary.py <body-file|->", file=sys.stderr)
+    proof = argv[1:2] == ["--proof"]
+    args = argv[2:] if proof else argv[1:]
+    if len(args) != 1:
+        print("Usage: pr_user_summary.py [--proof] <body-file|->", file=sys.stderr)
         return 2
     try:
-        if argv[1] == "-":
+        if args[0] == "-":
             data = sys.stdin.buffer.read()
         else:
-            with open(argv[1], "rb") as handle:
+            with open(args[0], "rb") as handle:
                 data = handle.read()
         text = data.decode("utf-8")
     except (OSError, UnicodeDecodeError) as err:
         print(f"pr_user_summary.py: cannot read the body: {err}", file=sys.stderr)
         return 2
+    if proof:
+        return 0 if shows_proof(text.replace("\r\n", "\n")) else 1
     reason = verdict(text.replace("\r\n", "\n"))
     if reason is None:
         return 0

@@ -29,6 +29,7 @@ _sb_probe() { return 0; }
 net_probe_rc=0
 _sb_net_probe() { return "$net_probe_rc"; }
 _sb_home_bad() { return 1; }
+_sb_rented() { return 1; }
 _sb_bwrap_bin() { echo /usr/bin/bwrap; }
 _sb_overlay_ok() { return 0; }
 marker="$scratch/marker"

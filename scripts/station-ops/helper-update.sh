@@ -776,7 +776,7 @@ def installer_alive(stage):
             with open("/proc/%s/cmdline" % d, "rb") as f:
                 if needle in f.read():
                     return True
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
         except OSError:
             return True

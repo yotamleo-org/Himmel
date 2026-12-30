@@ -52,6 +52,7 @@ facts_linux() {
   _sb_net_probe() { return 0; }
   _sb_marker_ok() { return 1; }
   _sb_home_bad() { return 1; }
+  _sb_rented() { return 1; }
 }
 facts_linux
 
@@ -101,7 +102,7 @@ eq "path-without-bwrap-still-bwrap" "$(PATH=/nonexistent decide scripts/x/test-p
 echo "== readonly constants and ignored environment"
 {
   printf '. "%s"\n' "$LIB"
-  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_net_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }\n'
+  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_net_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }; _sb_rented() { return 1; }\n'
   printf '"$@"\n'
 } > "$SCRATCH/probe.sh"
 eq "env-suite-direct-ignored" "$(env SUITE_DIRECT='*/test-plain.sh needs the host' bash "$SCRATCH/probe.sh" suite_bwrap_decide scripts/x/test-plain.sh)" "bwrap"
@@ -150,6 +151,22 @@ eq "marker-symlink-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
 rm -f "$MK"
 eq "marker-absent-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
 . "$LIB"
+echo "== rented machine: only a mark that somebody else owns opens the network"
+RM="$SCRATCH/rented"
+_sb_rented_path() { printf '%s' "$RM"; }
+eq "rented-mark-absent-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+: > "$RM"; chmod 444 "$RM"
+eq "rented-mark-of-the-test-user-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+rm -f "$RM"; ln -s /etc/passwd "$RM"
+eq "rented-mark-link-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+rm -f "$RM"
+if [ "$(id -u)" -eq 0 ]; then
+  skip "rented-mark-of-the-administrator-open (root owns every mark)"
+else
+  eq "rented-mark-of-the-administrator-open" "$(RM=/etc/passwd; _sb_net_host_reason x/test-plain.sh; echo " rc=$?")" "rented machine rc=0"
+fi
+. "$LIB"
+eq "rented-default-path" "$(_sb_rented_path)" "/etc/himmel-rented-machine"
 eq "marker-default-path" "$(_sb_marker_path)" "/run/.himmel-suite-sandbox"
 lib_src=$(cat "$LIB")
 lacks "no-device-number-test" "$lib_src" "stat -c %d" # gnu-ok: a string the library must not contain, not a command run here
@@ -326,6 +343,7 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   unset -f _sb_uname _sb_probe _sb_marker_ok _sb_home_bad _sb_bwrap_bin _sb_overlay_ok
   # shellcheck disable=SC1091
   . "$LIB"
+  _sb_rented() { return 1; }
   RR="$SCRATCH/realrepo"
   mkdir -p "$RR"
   git -C "$RR" init -q . >/dev/null 2>&1
@@ -338,6 +356,9 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "nested-marker-direct-real" "$nested" "direct nested already sandboxed"
   net=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'wc -l < /proc/net/dev' 2>/dev/null | tr -d ' ')
   eq "no-outside-network-lo-only" "$net" "3"
+  net=$(_sb_rented() { return 0; }; cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'readlink /proc/self/ns/net; [ -w / ] || echo closed' 2>/dev/null)
+  eq "rented-machine-network-kept-box-kept" "$net" "$(readlink /proc/self/ns/net)
+closed"
   cred=$(cd "$RR" && GH_TOKEN=leak ANTHROPIC_API_KEY=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'echo "gh=${GH_TOKEN-unset} an=${ANTHROPIC_API_KEY-unset}"' 2>/dev/null)
   eq "credentials-scrubbed-real" "$cred" "gh=unset an=unset"
   pid1=$(cd "$RR" && GH_TOKEN=leak DOCKER_AUTH_CONFIG=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'e=$(tr "\0" "\n" < /proc/1/environ) || exit 3; [ -n "$e" ] || { echo unreadable; exit 3; }; n=$(printf "%s\n" "$e" | grep -c -E "^(GH_TOKEN|DOCKER_AUTH_CONFIG)="); [ "$?" -le 1 ] || exit 3; echo "$n"' 2>/dev/null)

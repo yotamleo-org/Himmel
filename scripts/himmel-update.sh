@@ -932,6 +932,7 @@ _cadence_rearm_args() {
     local label="$1" bat_dir="$2" flags="$3" f
     case "$label" in
         steering-cull-cadence) _steering_cull_rearm_args "$bat_dir" ;;
+        clip-relevance-cadence) return 1 ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
         drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
         qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
@@ -949,6 +950,7 @@ _cadence_paused() {
         upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
         steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        clip-relevance-cadence) bin="${CLIP_RELEVANCE_CRONTAB:-crontab}"; tag=HIMMEL-ClipRelevance ;;
         *) return 1 ;;
     esac
     "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null
@@ -994,6 +996,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cad
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|scripts/graphify/graph-choices-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
+clip-relevance-cadence|${CLIP_RELEVANCE_RUNNER_DIR:-$uh/.claude/clip-relevance-cadence}|scripts/luna/clip-relevance-cadence.sh|--force [--day <0-6>] [--time <HH:MM>] [--note-dir <dir>]
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|scripts/upstreams/drift-fix-cadence.sh|--force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     return 0
@@ -1030,7 +1033,12 @@ if (!r || !Array.isArray(r.items)) process.exit(1);
 for (const i of r.items) {
   const bad = i.severity === "red" || i.severity === "degraded";
   const armedOff = i.id === "graphmap-cadence" && i.desired === false && i.actual === "present";
-  if (bad || armedOff) console.log([i.id, armedOff ? "armed-off" : i.severity, i.desired, i.actual, String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
+  if (!bad && !armedOff) continue;
+  if (i.project != null && (typeof i.project !== "string" || !require("path").isAbsolute(i.project) || /[\x00-\x1f\x7f]/.test(i.project))) {
+    console.log("invalid-project\tred\t-\tinvalid project path");
+    continue;
+  }
+  console.log([i.id, armedOff ? "armed-off" : i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
 }' 2>/dev/null | if skipped hermes; then sed '/^hermes-/d'; else cat; fi
 }
 
@@ -1090,6 +1098,8 @@ report_drift() {
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
+        printf '%s' "$json" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+for (const p of r.gone || []) console.log("    not checked: the recorded project " + p + " is gone");' 2>/dev/null || true
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
@@ -1103,7 +1113,11 @@ report_drift() {
                 continue
             fi
             echo "    converging $id: himmelctl ensure --items $id --yes"
-            _drift_ctl_leaving_hermes ensure --items "$id" --yes >/dev/null 2>&1 || true
+            local project
+            while IFS= read -r project; do
+                ( [ "$project" = "-" ] || cd "$project" || exit 1
+                  _drift_ctl_leaving_hermes ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
+            done < <(awk -F '\t' -v id="$id" '$1 == id { print $3 }' <<< "$pending")
             local rejson renew
             if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
@@ -1117,7 +1131,12 @@ report_drift() {
                 echo "    $id: re-check after ensure failed — not claiming convergence" >&2
             fi
         done
-        while IFS="$(printf '\t')" read -r id sev _ _ detail; do
+        while IFS="$(printf '\t')" read -r id sev project detail; do
+            local in_project=""
+            if [ -n "$project" ] && [ "$project" != "-" ]; then
+                in_project="cd $(printf '%q' "$project") && "
+                detail="$project: $detail"
+            fi
             [ -n "$id" ] || continue
             if [ "$sev" = "armed-off" ]; then
                 if [ "$mode" = "check" ]; then
@@ -1133,13 +1152,15 @@ report_drift() {
                 [ "$mode" = "check" ] && ! { [ "$id" = "qmd-index" ] && [ "$swap_held" = 1 ]; } && continue ;;
             esac
             case "$id" in
+                invalid-project) _drift_add "$detail" "check the recorded path with himmelctl projects --json" ;;
+                qmd-daemon) _drift_add "$id ($sev): $detail" "himmelctl status --items qmd-daemon" ;;
                 qmd-index) if [ "$swap_held" = 1 ]; then
                         _drift_add "$id ($sev): $detail (not converged: an embed-model swap holds the qmd lock)" "wait for qmd-embed-model.sh swap to finish, then: himmelctl ensure --items qmd-index"
                     else
                         _drift_add "$id ($sev): $detail" "himmelctl status --items $id  (then: himmelctl ensure --items $id)"
                     fi ;;
                 luna-sources) _drift_add "$id ($sev): $detail" "ensure cannot fix credentials — repair the source itself (re-auth), then: himmelctl status --items $id" ;;
-                *)            _drift_add "$id ($sev): $detail" "himmelctl status --items $id  (then: himmelctl ensure --items $id)" ;;
+                *)            _drift_add "$id ($sev): $detail" "${in_project}himmelctl status --items $id  (then: himmelctl ensure --items $id)" ;;
             esac
         done <<EOF
 $pending
@@ -1280,25 +1301,6 @@ _rewire_statusline_file() {
     fi
     if ! wire_statusline "$settings" "$ROOT"; then
         echo "    warn: statusLine re-wire failed (non-fatal) — run bash scripts/lib/wire-statusline.sh manually if needed." >&2
-    fi
-    return 0
-}
-wire_self_heartbeat() {
-    local settings="$ROOT/.claude/settings.json"
-    local wire="$ROOT/scripts/observability/wire-session-telemetry-hooks.mjs"
-
-    echo ""
-    echo "==> queue-lock self-heartbeat hook wiring"
-    if ! command -v node >/dev/null 2>&1; then
-        echo "    skip: node not on PATH."
-        return 0
-    fi
-    if [ ! -f "$wire" ] || [ ! -f "$settings" ]; then
-        echo "    skip: wiring script or $settings not found."
-        return 0
-    fi
-    if ! node "$wire" "$settings"; then
-        echo "    warn: self-heartbeat wiring failed (non-fatal) — run node $wire $settings manually." >&2
     fi
     return 0
 }
@@ -5037,7 +5039,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|none older|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin|need a reload or a new session"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -5422,7 +5424,6 @@ UPD_TAIL=(
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
-    "hard|-|wire_self_heartbeat|queue lock heartbeat hook wiring"
     "hard|graphify|sync_graphify|graphify program pin|graphify"
     "soft|graph|sync_graph apply|published code graph|graph data"
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
@@ -5585,7 +5586,60 @@ if ! skipped pull && is_dirty_tracked "$ROOT"; then
     fi
 fi
 
+_session_table() {
+    local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" installed known rows spec path name mp src rel bin
+    bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
+    printf 'claude\t%s\n' "$(_cli_bare_version "$("$bin" --version 2>/dev/null </dev/null || true)")"
+    installed="${HIMMEL_INSTALLED_PLUGINS_JSON:-$cfg/plugins/installed_plugins.json}"
+    known="$cfg/plugins/known_marketplaces.json"
+    [ -f "$installed" ] || return 0
+    rows="$(jq -r '.plugins // {} | to_entries[] | "\(.key)\t\([.value[]? | select(.scope == "user") | .installPath][0] // "")"' "$installed" 2>/dev/null)" \
+        || { printf 'unread\t%s\n' "$installed"; return 0; }
+    while IFS=$'\t' read -r spec path; do
+        [ -n "$spec" ] || continue
+        name="${spec%@*}"; mp="${spec##*@}"; src=""
+        [ ! -f "$known" ] || src="$(jq -r --arg m "$mp" '(.marketplaces // .)[$m] // {} | select(.source.source? == "directory") | .installLocation // .source.path // empty' "$known" 2>/dev/null)" || src=""
+        if [ -n "$src" ]; then
+            rel="$(jq -r --arg n "$name" '.plugins[]? | select(.name == $n) | .source | strings' "$src/.claude-plugin/marketplace.json" 2>/dev/null)" || rel=""
+            [ -z "$rel" ] || path="$src/$rel"
+        fi
+        printf '%s\tfolder %s\n' "$spec" "$path"
+        [ ! -f "$path/hooks/hooks.json" ] || jq -r --arg s "$spec" '(.hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | "\($e) \($m) \(.command // .prompt // "")" | gsub("[\r\n\t]+"; " ") | "\($s)\t\(.)"' "$path/hooks/hooks.json" 2>/dev/null \
+            || printf 'unread\t%s\n' "$path/hooks/hooks.json"
+    done <<EOF
+$rows
+EOF
+}
+
+report_running_sessions() {
+    local after plugins old new what=""
+    after="$(_session_table | LC_ALL=C sort)"
+    old="$(printf '%s\n' "$SESSION_TABLE" | awk -F'\t' '$1 == "claude" {print $2}')"
+    new="$(printf '%s\n' "$after" | awk -F'\t' '$1 == "claude" {print $2}')"
+    plugins="$(printf '%s\n' "$SESSION_TABLE" == "$after" \
+        | awk '$0 == "==" { now = 1; next } { n[$0] += now ? 1 : -1 }
+            END { for (l in n) if (n[l]) { split(l, f, "\t"); if (f[1] != "claude" && f[1] != "unread") print f[1] } }' \
+        | LC_ALL=C sort -u | tr '\n' ' ')"
+    plugins="${plugins% }"
+    [ -z "$plugins" ] || what="reload: $plugins"
+    [ "$old" = "$new" ] || what="${what:+$what; }new session: Claude Code ${old:-?} -> ${new:-?}"
+    if [ -z "$old" ] || [ -z "$new" ]; then
+        what="${what:+$what; }new session: Claude Code's version could not be read"
+    fi
+    if ! command -v jq >/dev/null 2>&1 || printf '%s\n' "$SESSION_TABLE" "$after" | grep '^unread' >/dev/null; then
+        what="${what:+$what; }new session: the plugin tables could not be read"
+    fi
+    [ -n "$what" ] || [ -z "$(report_session_restart_required)" ] || return 0
+    echo ""
+    if [ -z "$what" ]; then
+        echo "==> this update changed no plugin check and no Claude Code version; changed skills, commands and MCP servers need a reload or a new session"
+    else
+        echo "==> these need a reload or a new session: $what"
+    fi
+}
+
 chain_rc=0
+SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
 hermes_rc=0
 UPD_STEPS=29
 
@@ -5702,6 +5756,7 @@ fi
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
     check_codex_hook_trust
+    report_running_sessions || true
     report_session_restart_required
     report_codex_hook_trust
     exit 1
@@ -5712,11 +5767,6 @@ if [ -z "$UPD_LEFT" ]; then
 else
     printf '\n==> himmel update not complete; the last line says what was skipped.\n'
 fi
-cat <<'EOF'
-    - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
-    - Plugins / slash commands / skills load at session start — RESTART any
-      running Claude session to pick them up.
-EOF
 skipped hermes || cat <<'EOF'
     - hermes (if installed) was pulled + reinstalled; restart its gateway to
       pick up changes (docs/hermes-runbook.md).
@@ -5737,6 +5787,7 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 check_codex_hook_trust
+report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust

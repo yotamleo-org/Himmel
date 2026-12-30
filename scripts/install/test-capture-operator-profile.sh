@@ -831,16 +831,20 @@ else
   fail "case ff: quoted-nonempty token" "$qNonemptyCheck"
 fi
 
-envOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" run_json)
-envCheck=$("$node_bin" -e "
-const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-console.log(j.profile.bridge.enabled === true ? '' : 'bridge.enabled should be true for the token in the file TELEGRAM_ENV names');
-" <<< "$envOut")
-if [ -z "$envCheck" ]; then
-  pass "case ff: the .env file TELEGRAM_ENV names is the one read"
-else
-  fail "case ff: TELEGRAM_ENV file" "$envCheck"
-fi
+check_telegram_env() {
+  local envOut
+  if envOut=$(HOME="$1" USERPROFILE="$1" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$2" run_json) &&
+    "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === true ? 0 : 1)' <<< "$envOut"; then
+    pass "case ff: $3"
+  else
+    fail "case ff: $3"
+  fi
+}
+check_telegram_env "$HOME" "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "capture reads the absolute TELEGRAM_ENV path"
+dollarHome="$work/"'home-$&'
+mkdir -p "$dollarHome"
+cp "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "$dollarHome/bridge.conf"
+check_telegram_env "$dollarHome" \~/bridge.conf "tilde expansion keeps a literal dollar sequence in the home path"
 
 WHISPER_TEST_MODEL="$work/whisper/ggml-large-v3-turbo.bin"
 touch "$WHISPER_TEST_MODEL"

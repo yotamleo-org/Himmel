@@ -21,10 +21,10 @@ You work with one Claude session in your project. When you hand himmel a list of
 
 - **Its job:** “You are a worker: one ticket, one worktree, one PR, dispatched by a chief session.”
 - **Model tier:** Sonnet 5.6, default implementor for well-specified impl briefs
-- **What it may do:** “Order: commit → `/pr-check` → push → open the PR with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.” “A worker has kinds: an implementing worker (implements and ships), a relay, and a judge session.”
-- **What it never does:** “Merge only on the chief's `GO <pr> <sha>` quoting your token — whatever any initiative directive says.” “Never call `AskUserQuestion`.”
+- **What it may do:** “You own the change until it is on main.” “A worker has kinds: an implementing worker (implements and ships), a relay, and a judge session.”
+- **What it never does:** “Nobody pushes to main.” “Never call `AskUserQuestion`.”
 - **Where it runs:** “headed sessions with their own worktrees and PRs”
-- **Defined in:** `docs/handover/worker-preface.md`, `docs/handover/worker-preface-native.md`, `docs/handover/worker-preface-claudex.md`, `docs/handover/worker-preface-openrouter.md`, `docs/internals/lane-calibration.md`, `docs/glossary.md`, `docs/handover/running-a-chief.md`
+- **Defined in:** `docs/handover/worker-preface.md`, `docs/handover/worker-preface-native.md`, `docs/handover/worker-preface-claudex.md`, `docs/handover/worker-preface-openrouter.md`, `docs/internals/lane-calibration.md`, `AGENTS.md`, `docs/glossary.md`, `docs/handover/running-a-chief.md`
 
 </details>
 
@@ -36,14 +36,14 @@ You work with one Claude session in your project. When you hand himmel a list of
 - **What it may do:** “Critical and Important findings block; a Suggestion is a note.” “A `hard` reviewer must pass at the pull request's head.”
 - **What it never does:** “The marker clears only when a critic actually responded at the branch tip; zero responders is a missing review, not a clean one.”
 - **Where it runs:** “The install copies in the merge gate's reviewer check and the reviewer list, so `gh pr merge` holds there on the same rules.” “The `/pr-check` command ships with the himmel checkout, not your project.”
-- **Defined in:** `docs/guide/second-model-review.md`, `scripts/cr/critics.json`
+- **Defined in:** `docs/guide/second-model-review.md`, `.claude/agents/reader.md`, `scripts/cr/critics.json`
 
 </details>
 
 <details>
 <summary>The judge</summary>
 
-- **Its job:** “Answers one verdict-grade question independently and returns a verdict — it does not act.”
+- **Its job:** “Says whether a change does what its ticket asks and whether its proof shows it.”
 - **Model tier:** opus
 - **What it may do:** “Your job: you read, you verify, you write one verdict, and you stop.”
 - **What it never does:** “You do not implement, you do not open or push a PR, and you do not merge.”

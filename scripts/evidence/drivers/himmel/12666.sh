@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state leaves no himmel shim in the bin dir, no fork and no qmd-daemon.service boot unit or enable link, and a foreign qmd, himmel, himmelctl.js and qmd-daemon.service in another home all survive.
+# evidence: after the real installers write the himmelctl and qmd shims and a pinned qmd fork checkout, the real scripts/uninstall.sh --purge-state leaves no himmel shim in the bin dir and no qmd-daemon.service boot unit or enable link, keeps the fork and names it, and a foreign qmd, himmel, himmelctl.js and qmd-daemon.service in another home all survive.
 # not-shown: a full himmelctl install (bun, network and plugins are not run here; the T3 lifecycle run on a clean-room VM covers it) and macOS
 # not-shown: the qmd index and the runtime state in the home state dir, which uninstall still leaves, and a real systemd user manager (a stub systemctl stands in)
 set -u
@@ -12,17 +12,19 @@ g() { git -c user.name=evidence -c user.email=evidence-driver -c protocol.file.a
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE
 
-mkdir -p "$w/fh" "$w/foreign" "$w/cwd" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
+mkdir -p "$w/fh/cwd" "$w/foreign/cwd" || { echo "EVIDENCE-CLAIM fails: no scratch home"; exit 1; }
 export HOME="$w/fh"
 export HIMMEL_PROVENANCE_DIR="$w/fh/$hm"
 mkdir -p "$HIMMEL_PROVENANCE_DIR" "$w/fh/.claude" || exit 1
 printf '{}\n' > "$w/fh/.claude/settings.json"
-fix="$w/fix"
-mkdir -p "$fix/scripts" || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
-ln -s "$repo/scripts/lib" "$fix/scripts/lib"
-ln -s "$repo/scripts/luna" "$fix/scripts/luna"
-git -C "$fix" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
-export HIMMEL_UNINSTALL_REPO_ROOT="$fix"
+fixture_repo() {
+    mkdir -p "$1/scripts" || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
+    ln -s "$repo/scripts/lib" "$1/scripts/lib"
+    ln -s "$repo/scripts/luna" "$1/scripts/luna"
+    git -C "$1" init -q . || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
+    export HIMMEL_UNINSTALL_REPO_ROOT="$1"
+}
+fixture_repo "$HOME/fix"
 
 bin="$w/fh/.local/bin"
 fork="$w/fh/$hm/qmd-fork"
@@ -110,7 +112,7 @@ printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$fu
 cp "$funit" "$w/keep-unit"
 
 echo "4. run the real scripts/uninstall.sh --purge-state in each home"
-out="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+out="$(cd "$HOME/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc=$?
 echo "   uninstall exit code: $rc"
 [ "$rc" -eq 0 ] || bad="$bad first-run-failed"
@@ -121,14 +123,16 @@ echo "   qmd fork after uninstall: $([ -d "$fork" ] && echo present || echo abse
 for n in himmel himmelctl himmelctl.js qmd; do
     [ ! -e "$bin/$n" ] && [ ! -L "$bin/$n" ] || bad="$bad shim-$n-left-behind"
 done
-[ ! -d "$fork" ] || bad="$bad fork-left-behind"
+[ -d "$fork" ] || bad="$bad fork-removed"
+grep -q -F "$hm/qmd-fork (not confirmed)" <<<"$out" || bad="$bad fork-not-named"
 echo "   boot unit after uninstall: $([ -e "$unit" ] || [ -L "$unit" ] && echo present || echo absent), enable link: $([ -e "$wants" ] || [ -L "$wants" ] && echo present || echo absent)"
 { [ ! -e "$unit" ] && [ ! -L "$unit" ]; } || bad="$bad boot-unit-left-behind"
 { [ ! -e "$wants" ] && [ ! -L "$wants" ]; } || bad="$bad enable-link-left-behind"
 
 export HOME="$w/foreign"
 export HIMMEL_PROVENANCE_DIR="$w/foreign/$hm"
-out2="$(cd "$w/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
+fixture_repo "$HOME/fix"
+out2="$(cd "$HOME/cwd" && bash "$repo/scripts/uninstall.sh" --yes --purge-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1)"
 rc2=$?
 echo "   foreign-home uninstall exit code: $rc2"
 [ "$rc2" -eq 0 ] || bad="$bad foreign-run-failed"

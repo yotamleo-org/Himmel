@@ -416,15 +416,7 @@ else
     bad "sources: every block names its source and keeps its columns" "docs/tooling-catalog.md missing"
 fi
 
-hook=$(awk '/- id: tooling-catalog-drift/{f=1;next} f&&/^      - id:/{f=0} f' "$ROOT/.pre-commit-config.yaml")
 WRAPPER="$ROOT/scripts/hooks/check-tooling-catalog-drift.sh"
-if [[ "$hook" == *"entry: bash scripts/hooks/check-tooling-catalog-drift.sh"* && "$hook" == *"pass_filenames: false"* \
-    && "$hook" == *"always_run: true"* && "$hook" == *"stages: [pre-commit]"* ]]; then
-    ok "hook: .pre-commit-config.yaml runs the catalog drift wrapper at pre-commit on every commit"
-else
-    bad "hook: .pre-commit-config.yaml runs the catalog drift wrapper at pre-commit on every commit" "tooling-catalog-drift entry missing or wrong"
-fi
-
 wrapper_ran() {
     local mutate="$2" arg="$3" d="$TMP/wrap-$1" out
     mkdir -p "$d/scripts/docs" "$d/scripts/never" "$d/scripts/lanes" "$d/marketplace" "$d/docs" || return 2

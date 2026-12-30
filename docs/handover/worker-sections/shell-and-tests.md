@@ -124,23 +124,36 @@ allow twin); a rule over the whole tree → a static scan with one planted break
 decision or a parse → a table test on the function; two or more scripts or a real
 tool → a flow test; install, update, migration, root, cron → a test-machine stage;
 what a model does after a skill → an eval, which never gates a PR. The unit-suite
-layers are the four kept kinds: a failing-first regression for a bug fix, a guard
+layers are the four kept kinds: a regression for a bug fix that failed before it, a guard
 or security table row, a static or registry scan, and a table test on a pure
 decision or parse function. A single-script
 suite with stand-ins around the script proves the stand-in: it is not a layer. A
 new script needs no paired suite; a wired hook keeps its paired suite (checked,
 unchanged).
 
-**Failing-first is mandatory in three cases**, and optional elsewhere. Paste the
-failing output with the passing run. (a) A bug fix: the failing output against
-the old code goes in the PR. (b) A new guard row: the deny row fires and its
-harmless allow twin passes. (c) A static scan: one planted break turns it red.
-A control that cannot fail is not evidence.
+**The proof is the last step of building**, before the reader and the judge. Without it the change goes
+nowhere: nobody reads it, judges it or uploads it. Show the real thing working, from end to end, and write
+what you ran and what it showed under `## Proof` in the pull request text. That is the one place; nothing
+asks for it again.
+
+| Kind of change | The proof |
+|---|---|
+| A screen or flow a user sees | the journey through the real page, with a picture before and after |
+| A command or program | the real command on a scratch install, its output before and after |
+| A repair | the fault shown happening, then the same run passing. A test that failed before stays as its regression test |
+| A removal | the flow that used the removed thing, working without it. Never a lasting test that it is gone |
+| A refactoring | the end-to-end runs of the touched piece, the same output before and after |
+| A new guard row or a scan | the harmful case refused and its harmless twin let through; a planted break turns the scan red |
+| Docs a person reads | none. A text a program or an agent reads (a rule, a skill) is not docs |
+
+Where before and after make no sense, one sentence names the other check and says why it fits. There are no
+classes to pick. A stand-in only where the real thing cannot be reached, and the text names it. A proof that
+cannot fail is no proof: the judge answers NO-GO, although no program refuses it.
 
 **Run each suite once per head.** Run it again only after a change to a file it
 references, or when the last run stopped before it gave a result (a missing tool,
 a busy slot, a timeout). Do not benchmark, or compare old against new beyond the
-failing-first output, unless your brief asks. A bug that is hard to reproduce
+proof, unless your brief asks. A bug that is hard to reproduce
 or a migration gets as many checks as it needs.
 
 **A change to a modelled source is replayed before you freeze.** When

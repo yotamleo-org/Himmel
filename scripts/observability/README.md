@@ -402,7 +402,7 @@ entries, all additive to chokepoints that already exist:
 "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-end"
 ```
 
-`node scripts/observability/wire-session-telemetry-hooks.mjs` installs them (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
+The project's settings hold the first two. `node scripts/observability/wire-session-telemetry-hooks.mjs --on` installs all four (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
 
 Until those entries are wired, the ledger holds no start, end or subagent rows (a queue-lock release can still write a `close` row), every session family is
 omitted, and `session_runs_ledger_rows` reads 0 (or counts only those close rows) — the exporter degrades to
@@ -581,7 +581,7 @@ units and the data dir.
 `dashboards/himmel-health.json` (uid `himmel-health`) is the operator-facing
 dashboard. It answers, in this order: is himmel healthy, what is failing and
 what to do, are the scheduled jobs on time, sessions and the usage bank,
-search and graph freshness, the Luna vault, and 7-day trends. `war-room-system.json`
+the Luna vault, and 7-day trends. `war-room-system.json`
 stays the engineer's view.
 
 It reads only series that exist: the `flow-exporter.ts` families, plus the
