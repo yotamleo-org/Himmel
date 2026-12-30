@@ -943,7 +943,7 @@ jobs:
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         with:
           go-version-file: core/go.mod
           cache: false
@@ -1021,7 +1021,7 @@ jobs:
       # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
       # gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !job.container.id }}
+        if: ${{ !cancelled() && !job.container.id }}
         with:
           bun-version-file: .bun-version
       - name: skill size, oxlint and test honesty (whole tree)
@@ -1041,7 +1041,7 @@ jobs:
       # above runs, so a PR could pass every local gate and fail here. Install that same rev,
       # read from the pre-commit config, first on PATH.
       - name: pinned shellcheck for shell-lint
-        if: github.event_name == 'pull_request' && !job.container.id
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && !job.container.id }}
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
@@ -1050,7 +1050,7 @@ jobs:
           echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
       # The image bakes the same shellcheck-py rev; the next step checks it.
       - name: pinned shellcheck for shell-lint (CI image)
-        if: github.event_name == 'pull_request' && job.container.id
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && job.container.id }}
         run: |
           rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
           [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
