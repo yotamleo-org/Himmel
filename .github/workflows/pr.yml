@@ -237,11 +237,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Choose the tests of the changed files
-        id: pick
         run: |
           picked="$RUNNER_TEMP/picked"
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$picked"
-          echo "go=$(grep -c '^go:' "$picked" || true)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -250,11 +248,6 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ steps.pick.outputs.go != '0' }}
-        with:
-          go-version-file: core/go.mod
-          cache: false
       - name: Tools of the shell tests (host)
         if: ${{ !job.container.id }}
         run: |
@@ -277,7 +270,12 @@ jobs:
             echo "== $t"
             case "$t" in
               *.sh) continue ;;
-              go:*) (cd "${t#go:}" && go test ./...) || red="$red $t" ;;
+              go:*)
+                if grep -qxF "      - '${t#go:}/**'" ".github/workflows/${t#go:}.yml"; then
+                  echo "${t#go:}.yml runs its Go tests on this pull request"
+                else
+                  red="$red $t(no-workflow)"
+                fi ;;
               package:*)
                 (
                   cd "${t#package:}"
@@ -297,4 +295,4 @@ jobs:
             echo "red:$red" >&2
             exit 1
           fi
-          echo "$(grep -c . "$picked" || true) test files or packages, all green"
+          echo "$(grep -vc '^go:' "$picked" || true) test files or packages, all green"

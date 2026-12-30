@@ -264,7 +264,8 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv`. It runs them in one job. A changed file without a test of its own is
+`scripts/ci/pick-tests.tsv`. It runs them in one job. The Go tests run in `core.yml` and `controlplane.yml`,
+which start by themselves when their folder changes. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
 
 ### The full run on main
