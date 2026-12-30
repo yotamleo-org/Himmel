@@ -1627,7 +1627,7 @@ function judgeEach(result, member, { mustRun, bound, bash }, st) {
   if (error && error.code === 'EREAD') return refuse(`its output could not be read: ${error.message}`);
   if (error && !late && !isRecoverableEpipe(result)) return refuse(`failed to start ${bash}: ${error.message}`);
   if (signal) return refuseEach(member, { output, stderr, why: mustRun || !stderr.trim() ? `signal ${signal}` : '' });
-  const spoke = Boolean(stdout) && (name === READINESS_GUARD || !output);
+  const spoke = Boolean(stdout) && (name !== 'peer-taint-gate.sh' || !output);
   if (mustRun && status !== 2 && (late || status !== 0 || spoke)) {
     return refuseEach(member, { output, stderr, why: late ? `no answer within ${bound} ms` : `exit ${status}${stdout ? ' with output' : ''}` });
   }

@@ -189,6 +189,15 @@ test('each kept check, ended early, with another code or without an answer, is r
   })));
   assert.deepEqual(passed.filter(Boolean), []);
 });
+test('a plain allow passes from the peer desk check and is refused from the other kept checks', async () => {
+  const allow = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a"}}';
+  for (const m of PRE.members.filter((member) => KEPT.includes(member.name))) {
+    const dir = freshDir();
+    const t = stubTree(dir, PRE, () => `cat >/dev/null; printf '%s\\n' '${allow}'`);
+    const r = await run(PRE.command(windowed([m], m.name, 60)), { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t });
+    assert.deepEqual([m.name, r.status, r.stdout], m.name === 'peer-taint-gate' ? [m.name, 0, `${allow}\n`] : [m.name, 2, '']);
+  }
+});
 test('before: the must-run guard refuses when it hangs, dies or answers nonsense while readiness is on', async () => {
   for (const body of [HANG, 'exit 1', 'kill -9 $$', 'cat >/dev/null; echo x']) {
     const dir = freshDir();
@@ -211,7 +220,7 @@ test('before: a refusal after an allow wins, and an allow alone is relayed uncha
   const results = [];
   for (const denies of [true, false]) {
     const dir = freshDir();
-    const t = stubTree(dir, PRE, (m) => (m.name === 'block-docker-privesc' ? `cat >/dev/null; printf '%s\\n' '${allow}'` : m.name === 'peer-taint-gate' && denies ? say(m) : 'cat >/dev/null'));
+    const t = stubTree(dir, PRE, (m) => (m.name === 'block-busy-loop' ? `cat >/dev/null; printf '%s\\n' '${allow}'` : m.name === 'peer-taint-gate' && denies ? say(m) : 'cat >/dev/null'));
     results.push(await run(PRE.command(), { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t }));
   }
   assert.deepEqual([results[0].status, results[0].stdout], [2, '']);
