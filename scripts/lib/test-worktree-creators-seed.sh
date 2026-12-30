@@ -38,6 +38,7 @@ no-session scripts/evidence/drivers/himmel/13521.sh
 no-session scripts/evidence/drivers/himmel/13597.sh
 no-session scripts/evidence/drivers/himmel/13751.sh
 no-session scripts/evidence/drivers/himmel/13752.sh
+no-session scripts/evidence/drivers/himmel/13979.sh
 no-session scripts/evidence/drivers/himmel/14124.sh
 no-session scripts/evidence/drivers/himmel/14432.sh
 no-session scripts/graphify/graph-cadence.sh

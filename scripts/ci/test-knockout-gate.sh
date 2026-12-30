@@ -58,13 +58,13 @@ new_repo
 w value.txt fixed
 w test-value.sh 'exit 0 # value.txt is deliberately not tested'
 commit vacuous
-verdict vacuous 1 all-green
+verdict vacuous 1 'verdict cannot-fail'
 
 new_repo
 w value.txt fixed
 w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit genuine
-verdict genuine-fix 0 detected
+verdict genuine-fix 0 'verdict can-fail'
 
 new_repo
 w value.txt fixed
@@ -106,13 +106,41 @@ new_repo
 w value.txt fixed
 w test-already-red.sh 'exit 1 # value.txt'
 commit already-red
-verdict already-red 1 baseline-red
+verdict already-red 4 baseline-red
+
+new_repo
+w value.txt fixed
+w test-a-red.sh 'exit 1 # value.txt'
+w test-b-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit red-and-genuine
+verdict red-suite-set-aside 0 'verdict can-fail'
+
+new_repo
+w value.txt fixed
+w test-a-red.sh 'exit 1 # value.txt'
+w test-b-vacuous.sh 'exit 0 # value.txt'
+commit red-and-vacuous
+verdict red-suite-blocks-cannot-fail 4 'verdict none'
+
+new_repo
+w value.txt fixed
+w test-a-build.sh 'touch built; exit 1 # value.txt'
+w test-b-needs-build.sh '[ -f built ] # value.txt'
+commit red-builder
+verdict red-suite-still-builds 4 'verdict none'
+
+new_repo
+w value.txt fixed
+w scripts/unmapped/value.test.mjs '// value.txt'
+w test-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit unmapped-and-genuine
+verdict unmapped-suite-set-aside 0 'not-judged runner-unmapped scripts/unmapped/value.test.mjs'
 
 new_repo
 w value.txt fixed
 w scripts/hooks/runtime.test.mjs 'import "./missing-runtime.mjs"; // value.txt'
 commit missing-runtime
-verdict missing-runtime 1 baseline-red
+verdict missing-runtime 4 baseline-red
 
 new_repo
 w __tests__/expected.txt broken
@@ -153,7 +181,7 @@ w value.txt fixed
 w test-baseline-hang.sh 'sleep 60 # value.txt'
 commit baseline-hang
 start=$SECONDS
-SUITE_TIMEOUT=2 verdict baseline-hang 1 baseline-red
+SUITE_TIMEOUT=2 verdict baseline-hang 4 baseline-red
 if [ $((SECONDS - start)) -lt 30 ]; then ok 'baseline-hang: gate returned within the deadline'; else bad 'baseline-hang: gate outlived the deadline'; fi
 
 mkdir -p "$T/stubs"
@@ -185,7 +213,7 @@ BASE=$(git rev-parse HEAD)
 w value.txt fixed
 w scripts/jira/value.test.ts '// value.txt'
 commit js-install-fails
-KO_NPM_FAIL=1 PATH="$T/stubs:$PATH" verdict js-install-fails 1 deps-install-failed
+KO_NPM_FAIL=1 PATH="$T/stubs:$PATH" verdict js-install-fails 4 deps-install-failed
 
 new_repo
 w value.txt fixed
@@ -216,7 +244,14 @@ new_repo
 w value.txt fixed
 w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit baseline-runner-125
-KO_ALWAYS=1 KO_RC=125 PATH="$T/tstub:$PATH" verdict baseline-exit-125 1 "runner-unavailable"
+KO_ALWAYS=1 KO_RC=125 PATH="$T/tstub:$PATH" verdict baseline-exit-125 4 "baseline-red"
+
+new_repo
+w value.txt fixed
+w test-a-tool.sh 'no-such-program-here # value.txt'
+w test-b-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit missing-tool
+verdict missing-tool-set-aside 0 'verdict can-fail'
 
 new_repo
 w value.txt fixed
@@ -238,6 +273,38 @@ w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit nameless-per-suite-cap
 SUITE_TIMEOUTS="2" verdict nameless-per-suite-cap 1 'bad SUITE_TIMEOUTS'
 
+new_repo
+w value.txt fixed
+w test-leftover.sh "(for i in \$(seq 600); do echo leftover-noise >&2; sleep 0.1; done) &
+echo \$! >> '$T/leftover.pids'
+[ \"\$(cat value.txt)\" = fixed ]"
+commit leftover
+verdict leftover-writer 0 'verdict can-fail'
+alive=0
+while IFS= read -r pid; do
+    if kill -0 "$pid" 2>/dev/null; then alive=$((alive + 1)); kill "$pid" 2>/dev/null; fi
+done < "$T/leftover.pids"
+if [ "$(wc -l < "$T/leftover.pids")" -eq 2 ] && [ "$alive" -eq 0 ]; then
+    ok 'leftover-writer: ended with its suite'
+else
+    bad "leftover-writer: $alive left running"
+fi
+
+new_repo
+w value.txt fixed
+w test-flood.sh 'head -c 3000000 /dev/zero | tr "\0" x
+head -c 3000000 /dev/zero | tr "\0" y >&2
+echo; echo flood-last-line
+[ "$(cat value.txt)" = fixed ]'
+commit flood
+verdict flood-red-stays-red 0 'verdict can-fail'
+if grep -q 'output cut: stdout of test-flood.sh' "$R/output" && grep -q 'output cut: stderr of test-flood.sh' "$R/output" &&
+    grep -q '^flood-last-line' "$R/output" && [ "$(wc -c < "$R/output")" -lt 5000000 ]; then
+    ok 'flood: output cut, last line kept'
+else
+    bad "flood: output not cut as expected ($(wc -c < "$R/output") bytes)"
+fi
+
 rc=0
 bash "$GATE" > "$T/usage" 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then ok 'usage: exit 2'; else bad "usage: expected 2, got $rc"; fi
@@ -256,12 +323,14 @@ w value.txt fixed
 w test-value.sh 'exit 0 # value.txt is deliberately not tested'
 commit ci-vacuous
 ci_verdict ci-vacuous 1 all-green
+ci_verdict ci-vacuous-record 1 '::notice title=knockout verdict::verdict=cannot-fail tests=yes exit=1'
 ci_verdict ci-vacuous-report 0 '::warning title=knockout gate::' --warn
 new_repo
 w value.txt fixed
 w test-hang.sh '[ "$(cat value.txt)" = fixed ] || sleep 60'
 commit ci-over-budget
 KNOCKOUT_BUDGET=3 ci_verdict ci-over-budget 0 'exit 124' --warn
+KNOCKOUT_BUDGET=3 ci_verdict ci-over-budget-record 0 'verdict=none tests=yes exit=124' --warn
 new_repo
 w value.txt fixed
 commit ci-usage
@@ -270,10 +339,16 @@ new_repo
 w test-only.sh 'exit 0'
 commit ci-test-only
 ci_verdict ci-test-only 0 not-applicable
-if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"' "$ROOT/.github/workflows/knockout-gate.yml"; then
-    ok 'ci-workflow: the pull_request job runs knockout-ci.sh'
+WF="$ROOT/.github/workflows/knockout-gate.yml"
+if grep -Fq 'bash scripts/ci/knockout-ci.sh --warn "$commit^..$commit"' "$WF" && grep -Eq '^  schedule:' "$WF"; then
+    ok 'ci-workflow: the nightly job runs knockout-ci.sh on each change'
 else
-    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh'
+    bad 'ci-workflow: knockout-gate.yml does not run knockout-ci.sh every night'
+fi
+if grep -Fq pull_request "$WF"; then
+    bad 'ci-workflow: knockout-gate.yml runs on pull requests'
+else
+    ok 'ci-workflow: no pull request waits for the gate'
 fi
 printf '%s cases; %s failed\n' "$rows" "$fails"
 [ "$fails" -eq 0 ]

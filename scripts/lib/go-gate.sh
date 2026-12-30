@@ -340,6 +340,34 @@ go_fixred_gate() {
     fi
 }
 
+go_takeback_file() {
+    printf '%s/.locks/go/take-back.%s.%s\n' "$1" "$2" "$3"
+}
+
+go_takeback_gate() {
+    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
+    local go_file body="" merged="" why="" want="" got=""
+    go_file=$(go_takeback_file "${go_root:-<unresolved handover root>}" "$pr_num" "$head_sha")
+    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
+    merged=$(sed -n 's/^take-back=//p' <<< "$body")
+    why=$(sed -n 's/^why=//p' <<< "$body")
+    if [ -z "$go_root" ] || [ -z "$nwo" ] || [ -z "$why" ] || ! [[ $merged =~ ^[1-9][0-9]*$ ]] \
+            || ! grep -qxF "pr=$pr_num" <<< "$body" || ! grep -qxF "head=$head_sha" <<< "$body"; then
+        printf 'PR #%s at %s has no take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    want=$(go_msg_mac himmel-go-takeback-v1 "$nwo|$pr_num|$head_sha|$merged|$why") || {
+        printf 'PR #%s at %s: cannot verify the take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    }
+    got=$(sed -n 's/^mac=//p' <<< "$body")
+    if [ -z "$got" ] || [ "$got" != "$want" ]; then
+        printf 'PR #%s at %s: the take-back approval (%s) was not written by go.sh --take-back.\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    printf '%s\n' "$merged"
+}
+
 go_origin_slug() (
     local url slug host LC_ALL=C
     # shellcheck source=scripts/lib/git-clean.sh
@@ -398,11 +426,25 @@ go_branch_records() {
     }' 2>/dev/null || return 2
 }
 
+_go_branch_candidates() {
+    local f text want sealed LC_ALL=C
+    want=$'\n'"branch: $2"$'\n'
+    sealed=$'\n''mac: [0-9a-f]{64}'$'\n''$'
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        text=""
+        if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
+        text=${text//$'\r'/}
+        if [[ ! ${text: -71} =~ $sealed || $'\n'$text == *"$want"* ]]; then printf '%s\n' "$f"; fi
+    done <<< "$1"
+}
+
 go_import_branch_nogos() (
     local files f snap hdr line q name dest target digest import_tmp="" mac
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
+    files=$(_go_branch_candidates "$files" "$3") || exit 2
     trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -815,6 +857,8 @@ go_covering_go() (
     local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
     qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    local protected_word
+    protected_word=$(go_protected_word "$4" "$7" "$6")
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -824,7 +868,7 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$protected_word" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
             if [ "$8" = real ]; then
                 rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
@@ -1007,6 +1051,14 @@ go_protected_word() {
     printf protected
 }
 
+go_effort_counts() {
+    case "$1" in
+        high|xhigh) return 0 ;;
+        medium) [ -z "$(go_protected_word "$2" "$3" "$4" "${5:-}")" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 go_check_verdict_route() {
     local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
@@ -1043,7 +1095,9 @@ go_check_verdict_route() {
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
-        return 0
+        ! go_effort_counts "$veffort" "${6:-}" "$2" "$3" "${8:-}" || return 0
+        printf 'judge route refused: review effort %s is below the effort this change requires.\n' "${veffort:-absent}"
+        return 2
     fi
     vargs=("$route" "$3" "$session")
     [ -z "$vbranch" ] || vargs+=(--branch "$vbranch")
@@ -1664,8 +1718,9 @@ pr_files() (
     printf '%s\n' "$files"
 )
 
-# shellcheck disable=SC2034
 MERGE_CLASSES="tests"
+# shellcheck disable=SC2034
+MERGE_CLASSES+=" code"
 
 pr_class() (
     LC_ALL=C

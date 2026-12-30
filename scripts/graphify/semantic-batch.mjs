@@ -1,5 +1,5 @@
 // semantic-batch.mjs — Message Batches API client for the graphify claude-api extraction (50 % of list price): one batch per run, its id kept in <dir>/batch.json so a later run resumes it.
-// Subcommands submit, poll, results, bound. Exit: 0 ok; 2 usage or refusal; 3 API failure; 4 batch not ended; 5 credit exhausted; 6 key rejected; 7 estimate over budget.
+// Subcommands submit, poll, results, bound, models. Exit: 0 ok; 2 usage or refusal; 3 API failure; 4 batch not ended; 5 credit exhausted; 6 key rejected; 7 estimate over budget.
 // Key from <state_dir>/key-<account>.env, never printed or put on argv; submit needs --max-usd or GRAPHIFY_API_RUN_BUDGET_USD.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ const PRICE = {
   'claude-sonnet-5-6': [1, 5, 0.05], 'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
   'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-6': [2, 10, 0.05], 'claude-opus-5-5': [2, 10, 0.05],
 };
-const ALIAS = { sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-6' };
+const ALIAS = JSON.parse(readFileSync(join(HERE, '..', 'lanes', 'routing-table.json'), 'utf8')).alias;
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 class Refusal extends Error {
@@ -214,10 +214,12 @@ async function results(o) {
   out({ batch_id: state.batch_id, succeeded, missing: state.request_count - succeeded, cost_usd: state.cost_usd });
 }
 
-const COMMANDS = { submit, poll, results, bound };
+const models = () => out(Object.fromEntries(Object.entries(ALIAS).filter(([, id]) => PRICE[id])));
+
+const COMMANDS = { submit, poll, results, bound, models };
 const [cmd, ...rest] = process.argv.slice(2);
 try {
-  if (!COMMANDS[cmd]) refuse('usage: semantic-batch.mjs submit|poll|results --dir D ... | bound --bytes B --model M');
+  if (!COMMANDS[cmd]) refuse('usage: semantic-batch.mjs submit|poll|results --dir D ... | bound --bytes B --model M | models');
   await COMMANDS[cmd](opts(rest));
 } catch (e) {
   if (!(e instanceof Refusal)) throw e;

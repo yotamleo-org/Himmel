@@ -75,33 +75,44 @@ if [ -z "$cap_arms" ] || [ -z "$default_cap" ] || [[ "$cap_arms" == *'!ERR'* ]];
   echo "suite-coverage.sh: $runner has no readable _suite_timeout_for case table or SUITE_TIMEOUT default — not a run-shell-tests.sh this helper understands$why" >&2
   exit 2
 fi
+cap_pats=(); cap_ns=()
+while IFS= read -r line; do
+  pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
+  if [ "$pats" = '*' ]; then
+    [ "$n" != D ] || n="$default_cap"
+    cap_pats+=('*'); cap_ns+=("$n"); break
+  fi
+  rest="$pats|"
+  while [ -n "$rest" ]; do
+    cap_pats+=("${rest%%|*}"); cap_ns+=("$n"); rest="${rest#*|}"
+  done
+done <<< "$cap_arms"
+
 cap() {
-  local line pats n pat rest s="${1#./}"
+  local i s="${1#./}"
   REPLY=""
-  while IFS= read -r line; do
-    pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
-    if [ "$pats" = '*' ]; then
-      if [ "$n" = D ]; then REPLY="$default_cap"; else REPLY="$n"; fi
-      return 0
+  for i in "${!cap_pats[@]}"; do
+    # shellcheck disable=SC2053
+    if [[ "$s" == ${cap_pats[i]} ]]; then
+      case "${cap_ns[i]}" in ''|*[!0-9]*) return 1 ;; esac
+      REPLY="${cap_ns[i]}"; return 0
     fi
-    rest="$pats|"
-    while [ -n "$rest" ]; do
-      pat="${rest%%|*}"; rest="${rest#*|}"
-      # shellcheck disable=SC2053 # $pat is a glob on purpose; [[ == ]] matches it without evaluating anything
-      if [[ "$s" == $pat ]]; then
-        case "$n" in ''|*[!0-9]*) return 1 ;; esac
-        REPLY="$n"; return 0
-      fi
-    done
-  done <<< "$cap_arms"
+  done
   return 1
+}
+
+blank=$' \t'
+entry_path_of() {
+  REPLY="${1%%#*}"
+  REPLY="${REPLY#"${REPLY%%[!"$blank"]*}"}"
+  REPLY="${REPLY%%["$blank"]*}"
 }
 
 entry_for() {
   local line path
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    read -r path _ <<< "${line%%#*}"
+    entry_path_of "$line"; path="$REPLY"
     case "$2" in "$path"|*"/$path") REPLY="$line"; return 0 ;; esac
   done <<< "$1"
   REPLY=""
