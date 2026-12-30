@@ -247,7 +247,7 @@ export function list({ type = null, states = null, host = null, ownerless = fals
     && (host === null || r.body.host === host) && (!ownerless || (r.type === 'branch' && ['underway', 'built'].includes(r.state) && !r.body.holder)));
 }
 
-const UNRECORDED = { underway: [AGENT, 'Build it'], built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
+const UNRECORDED = { built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
 
 export function waiting() {
   const R = D.resolveRoot();
@@ -269,7 +269,7 @@ export function waiting() {
     if (last) return [...wordsOf(last.step).next, last.at];
     const older = own.filter((s) => wordsOf(s.step).next).at(-1);
     if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, r.body.at];
-    return [...(open ? [AGENT, 'not known'] : UNRECORDED[r.state]), r.body.at];
+    return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
   };
   return rows.flatMap((r) => {
     const next = due(r);

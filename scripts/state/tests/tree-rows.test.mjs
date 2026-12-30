@@ -354,7 +354,7 @@ test('T21 waits names what each unmerged branch waits for, ownerless first', () 
   const head = s.work('feat/proj-8-thing');
   s.pass();
   const due = () => { const r = s.tree('waits', '--json'); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
-  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['Build it', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
+  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['not known', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
   const dir = path.join(s.root, 'wt');
   s.git('worktree', 'add', '-q', '-b', 'mine', dir, 'feat/proj-8-thing');
   fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
@@ -367,7 +367,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
   const s = sandbox();
   const J = 'the independent reviewer (judge)', C = 'the chief', M = 'the agent or the chief';
   const cases = [
-    ['under', 'underway', '', [], ['Build it', '']],
+    ['under', 'underway', '', [], ['not known', '']],
     ['built', 'built', '', [], ['Review it', J]],
     ['built-reviewed', 'built', '', ['reviewed'], ['Run the checks', '']],
     ['built-passed', 'built', '', ['reviewed', 'checks-passed'], ['Report ready', '']],
