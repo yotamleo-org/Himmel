@@ -741,9 +741,9 @@ check '14. a refused prepare leaves no doc and no row' "absent 0" "$([ -e "$(gdo
 check '14. a key missing from the mirror is refused rc 3, naming it' "3 yes" "$(gate DEMO-77 N2 scripts/a.sh) $(grep -q 'DEMO-77 is not in the Jira mirror' "$T/err" && echo yes)"
 mkdir -p "$CO/scripts"; ln -sfn "$REAL/scripts/hooks" "$CO/scripts/hooks"
 check '14. a hook-bypass build is refused rc 3 with the bypass set in the launching shell' 3 \
-    "$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 T3_SEND_PROJECT="$REAL" gate DEMO-403 N3 scripts/hooks/guard-t3-thread-tools.sh)"
+    "$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 T3_SEND_PROJECT="$REAL" gate DEMO-403 N3 scripts/hooks/block-read-secrets.sh)"
 check '14. the refusal names the missing T3 bypass grant record' yes "$(grep -q 'no T3 hook-bypass grant record' "$T/err" && echo yes)"
-check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/guard-t3-thread-tools.sh' "$T/err" && echo yes)"
+check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/block-read-secrets.sh' "$T/err" && echo yes)"
 check '14. control: a signed core key launches rc 0' 0 "$(gate DEMO-401 N4 scripts/handover/chief-kit/go.sh)"
 sd="$(gdoc DEMO-401 N4)"
 check '14. the signed launch records the gate decision in its doc' yes "$(grep -q '^> \*\*Launch gate:\*\* passed ' "$sd" && echo yes)"

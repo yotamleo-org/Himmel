@@ -154,4 +154,11 @@ else
   fail "TD7: timing-daily.yml missing, or not in workflow-red-list.txt / workflow-red.yml, or not calling timing-daily.sh"
 fi
 
+if grep -qF 'SUITE_MANIFEST: daily-suite-manifest/manifest-daily.txt' "$wf" \
+    && grep -qF 'name: daily-suite-manifest' "$wf" && grep -qF 'path: daily-suite-manifest/' "$wf"; then
+  pass "TD8: the daily job keeps the list of the suites it ran"
+else
+  fail "TD8: timing-daily.yml keeps no suite list (SUITE_MANIFEST and its upload)"
+fi
+
 rst_tally
