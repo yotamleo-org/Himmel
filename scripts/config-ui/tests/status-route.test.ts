@@ -56,12 +56,11 @@ test("the answer joins the sources, with Jira first", async () => {
 });
 
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
-const NINE = ["todo/held", "todo/locked", "todo/sign", "checks/parked", "go/signed", "agent/blocked", "todo/proof", "todo/decide"];
+const NINE = ["todo/held", "todo/locked", "todo/sign", "checks/parked", "go/signed", "built/limit", "agent/blocked", "todo/proof", "todo/decide"];
 const PROG = { status: "In Progress", cat: "In Progress" };
-const AT = [31, 32, 33, 34, 35, 37, 38, 39];
 function withRecords() {
   const b = boot(), src = b.src!, acks = join(b.db.home, ".himmel/state/denial-acks"), at = {
-    ack: (name: string) => join(acks, name),
+    round: (branch: string) => join(src.repo, ".git/cr-review-rounds", `${branch}.round`), ack: (name: string) => join(acks, name),
     claim: (name: string) => join(src.state, "proof-launch", `${name}.json`), design: (name: string) => join(src.bucket, "specs/designs", name),
   };
   const page = (ts: number) => `leg=x\ncount=2\nclass=SHIP-STEP\nts=${ts}\n`, claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
@@ -76,6 +75,8 @@ function withRecords() {
   put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
   put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
   execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
+  for (const n of [36, 40, 41]) put(at.round(`feat/proj-${n}-x`), n === 40 ? "2\n" : "3\n");
+  put(join(src.repo, ".git/cr-prepublish/feat/proj-41-x"), "passed\n");
   for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
   put(at.ack("feat+proj-42-x.ack"), page(1000));
   put(at.ack("feat+proj-43-x.1000.wack"), page(1000));
@@ -87,9 +88,9 @@ function withRecords() {
 }
 const counted = (m: StatusModel) => Object.fromEntries(NINE.map((id) => [id, m.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count]));
 
-test("eight steps get their tickets from records that are already on the machine", async () => {
+test("nine steps get their tickets from records that are already on the machine", async () => {
   const { ask } = withRecords(), text = await (await ask()).text(), m = JSON.parse(text) as StatusModel, of = steps(m);
-  expect(Object.fromEntries(NINE.map((id, i) => [id, of[`PROJ-${AT[i]}`]]))).toEqual(Object.fromEntries(NINE.map((id) => [id, id])));
+  expect(Object.fromEntries(NINE.map((id, i) => [id, of[`PROJ-${31 + i}`]]))).toEqual(Object.fromEntries(NINE.map((id) => [id, id])));
   expect(counted(m)).toEqual({ ...Object.fromEntries(NINE.map((id) => [id, 1])), "todo/held": 2 });
   expect([40, 41, 42, 43, 44].map((n) => of[`PROJ-${n}`])).toEqual([...Array(4).fill("agent/building"), "todo/ready"]);
   for (const word of ["not for the page", HEAD, "SHIP-STEP"]) expect([word, text.includes(word)]).toEqual([word, false]);
@@ -98,6 +99,7 @@ test("eight steps get their tickets from records that are already on the machine
 test("a record that cannot be read leaves its step without a number, not with a zero", async () => {
   const { at, db, src, model } = withRecords();
   writeFileSync(db.dbPath, "this is no database");
+  writeFileSync(at.round("feat/proj-36-x"), "three\n");
   writeFileSync(at.ack("feat+proj-37-x.page"), "class=SHIP-STEP\n");
   writeFileSync(at.claim("PROJ-38-0123456789ab-1"), "{");
   writeFileSync(join(src!.bucket, "owed.jsonl"), "{");

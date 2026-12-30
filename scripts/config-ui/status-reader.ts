@@ -12,7 +12,7 @@ import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
-import { createHistory } from "./status-history";
+import { commonDir, createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
@@ -302,7 +302,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     await turn();
     const w = await workers.read(() => readWorkers(env));
     await turn();
-    const waits = await reuse("waits", async () => readWaits(env));
+    const waits = await reuse("waits", async () => readWaits(env, await commonDir(o.repo)));
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);

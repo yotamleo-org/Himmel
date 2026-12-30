@@ -58,7 +58,7 @@ type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: bool
 const STAGES: Row[] = [
   ["todo", [["backlog", true], ["design", true], ["sign", true], ["signed", true], ["ready", true], ["waits", true], ["held", true], ["locked", true], ["part", true], ["last", true], ["proof", true], ["decide", true], ["brief", false]]],
   ["agent", [["dispatch", false], ["building", true], ["blocked", true], ["testing", false], ["stuck", false], ["parked", false]]],
-  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["limit", false], ["prepush", false], ["rebase", false], ["held", false]]],
+  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["limit", true], ["prepush", false], ["rebase", false], ["held", false]]],
   ["review", [["open", true], ["threads", false], ["conflict", true]]],
   ["checks", [["running", true], ["failing", true], ["unknown", true], ["parked", true]]],
   ["go", [["green", true], ["queue", true], ["ready", false], ["check", false], ["judge", false], ["signed", true]]],
@@ -78,7 +78,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
   const inDesign = issue.labels.includes("phase:design"), building = runs("build") && !inDesign;
   if (!isOpen(bucket)) return bucket === "wont" ? "done/dropped" : "done/merged";
   if (facts.prs.length) return furthest(facts.prs);
-  if (building) return "agent/building";
+  if (building) return facts.record?.building === "built/limit" ? "built/limit" : "agent/building";
   const said = JIRA_ACTIVE[bucket];
   if (said && !(bucket === "prog" && (inDesign || runs("design")))) return (said === "agent/building" && facts.record?.building) || said;
   if (/^backlog$/i.test(issue.sn.trim())) return "todo/backlog";
@@ -171,12 +171,12 @@ const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if
 function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
   const keys = (r: Read | undefined) => new Set((r?.rows ?? []).filter((x) => !x.branch || !gone.has(x.branch)).map((x) => x.key));
-  const blocked = keys(f.waits?.blocked), proofs = keys(f.waits?.proofs);
+  const limit = f.db ? keys(f.waits?.rounds) : new Set<string>(), blocked = keys(f.waits?.blocked), proofs = keys(f.waits?.proofs);
   const unsigned = new Set((f.questions ?? []).filter((q) => q.source === "unsigned spec" && q.actor === "operator").map((q) => q.key));
   const recommended = new Set((f.owed ?? []).filter((r) => r.action === "validate-proof").map((r) => r.key));
   return (key, holds) => ({
     before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : unsigned.has(key) ? "todo/sign" : undefined,
-    building: blocked.has(key) ? "agent/blocked" : undefined,
+    building: limit.has(key) ? "built/limit" : blocked.has(key) ? "agent/blocked" : undefined,
     blocked: blocked.has(key),
     proof: recommended.has(key) ? "todo/decide" : proofs.has(key) ? "todo/proof" : undefined,
   });
@@ -333,7 +333,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
     "checks/failing": shownPrs.some((p) => p.ci === "unknown"), "review/conflict": shownPrs.some(unread), "todo/held": noDb, "todo/locked": noDb, "checks/parked": noDb, "go/signed": noDb,
-    "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
+    "built/limit": !db || missed(f.waits?.rounds), "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
   const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;
