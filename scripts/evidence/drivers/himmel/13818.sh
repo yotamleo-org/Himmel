@@ -12,11 +12,9 @@ tool="$PWD/scripts/handover/chief-kit/fresh-ci.sh"
 [ -f "$tool" ] || fail "the command is absent at this ref"
 tmp="$(mktemp -d "${TMPDIR:?}/fresh-13818.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bin" "$tmp/root" "$tmp/config"
-: > "$tmp/root/.env"
+mkdir "$tmp/bin" "$tmp/config"
 : > "$tmp/calls"
-export GH_READ_ENV_ROOT="$tmp/root" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$tmp/config" HIMMEL_QUOTA_DIR="$tmp/config"
-unset GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY
+export HIMMEL_CONFIG_DIR="$tmp/config" HIMMEL_QUOTA_DIR="$tmp/config"
 
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
