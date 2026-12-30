@@ -3470,7 +3470,8 @@
         "25": "local-commit guard refusal: operational",
         "26": "partial merge with no remainder in the PR body: operational",
         "27": "--go given but no open PR resolved, nothing merged: operational",
-        "29": "merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one: operational, a re-run writes the lines the PR body still shows"
+        "29": "merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one: operational, a re-run writes the lines the PR body still shows",
+        "31": "nothing merged and nothing judged, the merge turn or a re-read after waiting for it could not be had: operational, run it again"
       }
     },
     "scripts/handover/chief-kit/go.sh": {

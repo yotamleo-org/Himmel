@@ -43,7 +43,7 @@
 # Seams (tests): CHIEF_SILENT_GO_READY_CHECK (replaces ready-check.sh),
 # CHIEF_SILENT_GO_PS (prints `<pid> <args>` lines instead of ps),
 # CHIEF_SILENT_GO_QUEUE_LOCK (replaces queue-lock.sh), CHIEF_SILENT_GO_CLOCK and CP_STATE_DIR (fixture only).
-# CHIEF_SILENT_GO_TIMEOUT bounds the merge (seconds, default 900). On expiry the
+# CHIEF_SILENT_GO_TIMEOUT bounds the merge (seconds, default 1500). On expiry the
 # merge's process group and descendants are killed and it is reported as rc=124.
 #
 # PLATFORM GUARD: the chief kit is Linux-only. bash 3.2-safe.
@@ -90,8 +90,8 @@ fi
 . "$REPO/scripts/lib/git-clean.sh" || exit 2
 git_env_scrub
 
-merge_tmo="${CHIEF_SILENT_GO_TIMEOUT:-900}"
-case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=900 ;; esac
+merge_tmo="${CHIEF_SILENT_GO_TIMEOUT:-1500}"
+case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=1500 ;; esac
 
 page() {
     if [ -n "${CHIEF_WAIT_PAGE_CMD:-}" ]; then
@@ -135,7 +135,7 @@ row() { [ "$dry" -eq 1 ] || printf '%s %s\n' "$(now_s)" "$*" >> "$state"; }
 log_awk() { cat "$state" 2>/dev/null | awk "$@"; }
 hist() {
     log_awk -v pr="$1" -v head="$2" '$3 == pr && $4 == head {
-            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|29|124)$/) r = 1; else if ($5 != "28") n++ }
+            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|29|124)$/) r = 1; else if ($5 != "28" && $5 != "31") n++ }
             if ($2 == "start") { open = 1; ls = $1 }
             if ($2 == "tried") lt = $1
         }
@@ -267,7 +267,7 @@ merge_press() {
         press "$out" "$pr" ${jt:+"$jt"} --go "$GOROOT/.locks/go/$pr.$head"
     rc=$?
     row end "$pr" "$head" "$rc"
-    [ "$rc" -eq 28 ] || unhold "$pr" "$head"
+    [ "$rc" -eq 28 ] || [ "$rc" -eq 31 ] || unhold "$pr" "$head"
     case "$rc" in
         0)
             say "MERGED pr=$pr head=$head class=$class"
@@ -282,7 +282,7 @@ merge_press() {
             [ "$contract" != no ] \
                 || row owed "$pr" "$head" contract-no "merge timer: PR #$pr merged with contract=no, so the ticket is not complete: dispatch its next slice"
             row owed "$pr" "$head" owed-missing "merge timer: PR #$pr merged, but owed lines are missing from the owe spool or could not be checked (merge-on-green rc=29) and the timer does not press it again: on this station, with the same state dir, run: cd \"$REPO\" && bash scripts/handover/merge-on-green.sh $pr${jt:+ $jt} --go \"$GOROOT/.locks/go/$pr.$head\"" ;;
-        28)
+        28|31)
             hold "$pr" "$head" "$class" not-pressed ;;
         *)
             say "MERGE-FAILED pr=$pr head=$head class=$class rc=$rc"
@@ -317,7 +317,7 @@ scan_pr() {
         return
     fi
     now="$(now_s)"
-    if [ "$lrc" != - ] && [ "$lrc" != 28 ] && [ $((now - le)) -lt 600 ]; then
+    if [ "$lrc" != - ] && [ "$lrc" != 28 ] && [ "$lrc" != 31 ] && [ $((now - le)) -lt 600 ]; then
         [ "$dry" -eq 0 ] || hold "$pr" "$head" "$class" retry-wait
         return
     fi
@@ -340,7 +340,7 @@ scan_pr() {
     fi
     [ -z "$WHY" ] || { hold "$pr" "$head" "$class" "$WHY" "$DETAIL"; return; }
     if [ "$dry" -eq 1 ]; then say "WOULD-MERGE pr=$pr head=$head class=$class"; return; fi
-    [ "$lrc" = 28 ] || unhold "$pr" "$head"
+    [ "$lrc" = 28 ] || [ "$lrc" = 31 ] || unhold "$pr" "$head"
     [ $(( $(now_s) - T0 )) -lt 600 ] || return
     merge_press "$pr" "$head" "$class" "$contract"
 }
@@ -550,7 +550,7 @@ while IFS=$'\t' read -r label wdoc; do
     printf '%s\n' "$comp" | grep -qix yes && ! printf '%s\n' "$comp" | grep -qix no && jt="--jira-transition"
     press /dev/null "$pr" ${jt:+"$jt"} --worker-doc "$wdoc" --go "$gofile"
     mrc=$?
-    if [ "$mrc" -eq 28 ]; then
+    if [ "$mrc" -eq 28 ] || [ "$mrc" -eq 31 ]; then
         keys="$(grep -vxF -- "$label $pr $head merge" "$state")"
         printf '%s\n' "$keys" > "$state"
         continue

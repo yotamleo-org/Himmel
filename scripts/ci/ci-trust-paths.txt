@@ -28,6 +28,8 @@
 ^scripts/handover/chief-kit/owe\.sh$
 ^scripts/testing/check-added-unwired\.sh$
 ^scripts/handover/chief-kit/rulings-in-force\.sh$
+^scripts/handover/chief-kit/owed-events\.py$
+^scripts/handover/chief-kit/proof_wake\.py$
 
 # CI definitions and every script CI runs outside a suite (H2).
 ^\.github/

@@ -472,6 +472,10 @@ reset yes; go_file "$SHA"; echo 28 > "$STUB/merge.rc"; run
 check "(gs19) document path: an exit 28 is not an attempt: no alert" "1/0/1" "$(n "$STUB/merges")/$(n "$STUB/pages")/$rc"
 echo 0 > "$STUB/merge.rc"; run
 check "(gs19) and the next run merges, with one alert" "2/1" "$(n "$STUB/merges")/$(n "$STUB/pages" "^SILENT-WORKER-MERGE N9 ")"
+reset yes; go_file "$SHA"; echo 31 > "$STUB/merge.rc"; run
+check "(gs31) document path: an exit 31 is not an attempt: no merge-by-hand alert" "1/0/1" "$(n "$STUB/merges")/$(n "$STUB/pages")/$rc"
+echo 0 > "$STUB/merge.rc"; run
+check "(gs31) document path: and the next run merges" "2/1" "$(n "$STUB/merges")/$(n "$STUB/pages" "^SILENT-WORKER-MERGE N9 ")"
 printf '#!/usr/bin/env bash\ntimeout 60 sleep 60 &\necho $! > "$STUB/child"\nwait\n' > "$CO/scripts/handover/merge-on-green.sh"
 reset yes; go_file "$SHA"
 (cd "$CO" && CHIEF_SILENT_GO_TIMEOUT=1 CHIEF_WAIT_WORKER_SILENT_MIN=45 bash "$SGM" --doc "$CD" --workers-from "$WM" --state "$STATE" > "$WORK/out" 2>"$WORK/err")
@@ -826,6 +830,9 @@ check "(gs13) the second PR is pressed in the second pass, the first again in th
 tick 15; tick 16; tick 17; tick 18
 check "(gs13) never retired or crashed" "0/7" "$(rows crashed)/$(rows " end .* 28$")"
 check "(gs13) one message for each at 15 minutes" "1/1" "$(msgs "HELD pr=77 .*reason=not-pressed")/$(msgs "HELD pr=78 .*reason=not-pressed")"
+
+sreset; good 77; echo 31 > "$STUB/press.rc"; tick 0; tick 1; tick 2; tick 3
+check "(gs31) exit 31 is pressed again each pass and never retired" "4/0" "$(presses)/$(msgs "does not press this head again")"
 
 sreset; good 77; printf '%s start 77 %s\n' "$BASE" "$(H 77)" > "$SST"; tick 1; tick 2
 check "(gs14) a start with no end is reported once as crashed and not pressed" "1/0/1" "$(msgs "left no result")/$(presses)/$(rows " end 77 .* crashed$")"

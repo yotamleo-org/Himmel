@@ -279,7 +279,7 @@
 #       lines cannot be checked or written (29); --dry-run, or a run without --go on an unmerged PR, exits 0.
 #   29  merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one. Re-run on this station, same state dir:
 #       it writes the lines the PR body still shows; a recorded line gone from the body is added by hand (docs/handover/chief-sections/owed.md).
-#
+#   31  nothing merged and nothing judged: the merge turn or a read inside it was not to be had. Run it again.
 # Environment:
 #   ARMAUTOMERGE           Must be truthy (1/true/on/yes) to enable at all.
 #   MERGE_STATIC_RECHECK   0 turns the static re-check (exit 24) off; unset or
@@ -636,6 +636,85 @@ _status_event() {
     bash "$himmel_repo/scripts/handover/chief-kit/worker-jira-status.sh" "$1" --event "$2" --pr "$3" ${4:+--head "$4"} \
         ${nwo:+--repo "$nwo"} >/dev/null 2>&1 || true
 }
+_agit() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 git -C "$himmel_repo" "$@"; }
+MOG_ANCHOR_START=""
+[ ! -e "$himmel_repo/.git" ] || MOG_ANCHOR_START=$(_agit rev-parse HEAD) || MOG_ANCHOR_START=""
+
+MOG_TURN_PID=""
+MOG_TURN_WAITED=0
+_turn_later() {
+    echo "merge-on-green: not merging PR #$pr_num now: $1. Nothing was judged; run it again." >&2
+    audit "SKIPPED reason=$2 repo=$nwo pr=#$pr_num sha=$sha"
+    exit 31
+}
+_turn_take() {
+    local dir lock word="" bound="${MERGE_TURN_WAIT:-600}"
+    case "$bound" in ''|*[!0-9]*) bound=600 ;; esac
+    if [ -z "${HOME:-}" ] || ! mkdir -p "$HOME/.himmel/state" 2>/dev/null; then
+        echo "merge-on-green: no state directory for the merge turn (HOME) — refusing." >&2
+        audit "SKIPPED reason=turn-no-state repo=$nwo pr=#$pr_num sha=$sha"
+        exit 28
+    fi
+    lock="$HOME/.himmel/state/merge-on-green.$owner-$name.turn.lock"
+    # shellcheck source=scripts/lib/prim.sh
+    dir=$(. "$_csg_dir/../lib/prim.sh" && tmpdir) || _turn_later "the merge turn's pipes cannot be made" turn-pipes
+    if ! mkfifo "$dir/stay" "$dir/word"; then
+        rm -rf "$dir"
+        _turn_later "the merge turn's pipes cannot be made" turn-pipes
+    fi
+    (
+        trap - EXIT
+        exec 7>&-
+        exec <"$dir/stay" >"$dir/word" || exit 1
+        exec 9>>"$lock" || { echo cannot; exit 1; }
+        if himmel_flock -n 9; then echo free
+        elif himmel_flock -w "$bound" 9; then echo waited
+        else echo busy; exit 1
+        fi
+        while kill -0 "$$" 2>/dev/null; do
+            ! IFS= read -r -t 1 _ || break
+        done
+    ) 2>/dev/null &
+    MOG_TURN_PID=$!
+    exec 6>"$dir/stay" 5<"$dir/word"
+    rm -rf "$dir"
+    IFS= read -r word <&5 || word=""
+    case "$word" in
+        free) MOG_TURN_WAITED=0 ;;
+        waited) MOG_TURN_WAITED=1 ;;
+        busy) _turn_later "another merge held the turn for ${bound}s" turn-busy ;;
+        cannot)
+            echo "merge-on-green: the merge turn's lock $lock cannot be opened — refusing." >&2
+            audit "SKIPPED reason=turn-no-lock repo=$nwo pr=#$pr_num sha=$sha"
+            exit 28 ;;
+        *) _turn_later "the merge turn's holder gave no answer" turn-holder ;;
+    esac
+}
+_turn_release() {
+    [ -n "$MOG_TURN_PID" ] || return 0
+    kill "$MOG_TURN_PID" 2>/dev/null
+    wait "$MOG_TURN_PID" 2>/dev/null
+    exec 6>&- 5<&-
+    MOG_TURN_PID=""
+}
+_turn_held() {
+    [ -z "$MOG_TURN_PID" ] || kill -0 "$MOG_TURN_PID" 2>/dev/null \
+        || _turn_later "the merge turn's holder is gone" turn-holder-dead
+}
+
+MOG_CI_RAN=0
+MOG_MERGED=0
+_mog_exit_work() {
+    local key title
+    _turn_release
+    [ "$MOG_CI_RAN" -eq 1 ] && [ "$MOG_MERGED" -eq 0 ] && [ "${WORKER_SESSION_JIRA_STATUS:-1}" != 0 ] || return 0
+    case "$1" in 0|29|31) return 0 ;; esac
+    declare -F ticket_key_from_title >/dev/null || return 0
+    title=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json title --jq .title) || return 0
+    key=$(ticket_key_from_title "$title") || return 0
+    [ -z "$key" ] || _status_event "$key" ci-exit "$pr_num" "$sha"
+}
+
 _focus_mark_dirty() {
     [ -n "${HIMMEL_CONSOLE_DOC:-}" ] || return 0
     local st; st="$(dirname "$HIMMEL_CONSOLE_DOC")/focus-state"
@@ -1149,6 +1228,9 @@ CR_STATE=${CR_STATE:-unknown}
 CI_DEADLINE_ROUNDS=3
 ci_round=0
 ci_rc=7
+MOG_CI_RAN=1
+trap '_mog_exit_work "$?"' EXIT
+"$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus >/dev/null 2>&1 || true
 if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
     ci_rc=0
     look_start=$SECONDS
@@ -1157,7 +1239,7 @@ if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
         *[!0-9]*) ;;
         *) look_settle=$((10#$look_settle + 10)); [ "$look_settle" -ge 15 ] || look_settle=15 ;;
     esac
-    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
+    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 WORKER_SESSION_JIRA_STATUS=0 \
         bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle "$look_settle" || ci_rc=$?
     echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
     case "$ci_rc" in
@@ -1169,9 +1251,9 @@ while [ "$ci_rc" -eq 7 ]; do
     ci_round=$((ci_round + 1))
     ci_rc=0
     if [ -n "$selector" ]; then
-        CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 bash "$CHECK_CI" "$selector"
+        CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 WORKER_SESSION_JIRA_STATUS=0 bash "$CHECK_CI" "$selector"
     else
-        CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 bash "$CHECK_CI"
+        CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 WORKER_SESSION_JIRA_STATUS=0 bash "$CHECK_CI"
     fi || ci_rc=$?
     [ "$ci_rc" -eq 7 ] || break
     [ "$ci_round" -lt "$CI_DEADLINE_ROUNDS" ] || break
@@ -1269,6 +1351,8 @@ GO_CONTRACT=""
 MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
+MOG_GO_USED=0
+MOG_GO_BYTES=""
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
     unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
@@ -1302,6 +1386,8 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     fi
     go_reason=""
     go_rc=0
+    MOG_GO_USED=1
+    [ ! -r "$go_file" ] || MOG_GO_BYTES=$(cat "$go_file"; printf x)
     go_reason=$(_go_gate_verify "$pr_num" "$sha" "$go_root" "$nwo") || go_rc=$?
     if [ "$go_rc" -ne 0 ]; then
         if [ -z "$go_reason" ]; then
@@ -1413,6 +1499,7 @@ if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F trust_p
         || ! declare -F go_trust_gate >/dev/null 2>&1; then
     trust_refuse go-lib "cannot load trust_path_check and go_trust_gate from the anchor's scripts/lib/go-gate.sh"
 fi
+[ "$DRY_RUN" -eq 1 ] || _turn_take
 trust_rc=0
 trust_out=$(GH_READ_QUIET=1 GH="$GH_READ_BIN" trust_path_check "$nwo" "$pr_num" "$sha" "$default_branch" "$himmel_repo") || trust_rc=$?
 if [ "$trust_rc" -ne 0 ] && [ "${trust_out%% *}" = "anchor" ] && [ "$DRY_RUN" -eq 0 ]; then
@@ -1423,6 +1510,7 @@ if [ "$trust_rc" -ne 0 ] && [ "${trust_out%% *}" = "anchor" ] && [ "$DRY_RUN" -e
     ff_after=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" rev-parse HEAD) || ff_after=""
     if [ -n "$ff_after" ] && [ "$ff_after" != "$ff_before" ]; then
         audit "ANCHOR fast-forwarded repo=$nwo pr=#$pr_num from=${ff_before:0:12} to=${ff_after:0:12}"
+        _turn_release
         exec 7>&-
         exec "$BASH" "${BASH_SOURCE[0]}" ${_mog_argv[@]+"${_mog_argv[@]}"}
     fi
@@ -1448,6 +1536,61 @@ case "$trust_out" in
         audit "TRUST reviewed repo=$nwo pr=#$pr_num sha=$sha path=$trust_hit trust=$trust_id" ;;
     *) trust_refuse check "trust_path_check gave an unrecognised answer" ;;
 esac
+
+_turn_after_wait() {
+    local tip="" moved=0 names list state="" i look_rc=0
+    if [ -e "$himmel_repo/.git" ] && _agit config --get remote.origin.url >/dev/null 2>&1; then
+        tip=$(_agit ls-remote origin HEAD) || tip=""
+        tip=${tip%%$'\t'*}
+        [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
+        [ -n "$MOG_ANCHOR_START" ] || _turn_later "the anchor's HEAD could not be read at the start" turn-start-unread
+        if [ "$tip" != "$MOG_ANCHOR_START" ] && ! _agit merge-base --is-ancestor "$tip" "$MOG_ANCHOR_START" 2>/dev/null; then
+            moved=1
+        fi
+    fi
+    [ "$MOG_TURN_WAITED" -eq 1 ] || [ "$moved" -eq 1 ] || return 0
+    if [ "$moved" -eq 1 ]; then
+        _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
+            || _turn_later "the anchor cannot be fast-forwarded to main" turn-ff-failed
+        names=$(_agit diff --no-renames --name-only "$MOG_ANCHOR_START" "$tip") \
+            || _turn_later "what main changed cannot be read" turn-diff-failed
+        if [ -n "$names" ]; then
+            list=$(_agit show "$MOG_ANCHOR_START:scripts/ci/ci-trust-paths.txt" && _agit show "$tip:scripts/ci/ci-trust-paths.txt") \
+                || _turn_later "the trust list cannot be read" turn-list-unread
+            list=$(printf '%s\n' "$list" | grep -vE '^[[:space:]]*(#|$)')
+            i=0
+            printf '%s\n' "$names" | grep -qE -f <(printf '%s\n' "$list") || i=$?
+            [ "$i" -eq 1 ] || _turn_later "a trust-listed file changed on main while this run waited" turn-gate-code-old
+        fi
+    fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        state=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json mergeStateStatus --jq .mergeStateStatus) || state=""
+        [ "$state" = UNKNOWN ] || break
+        "${MERGE_ON_GREEN_SLEEP_CMD:-sleep}" 3
+    done
+    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 WORKER_SESSION_JIRA_STATUS=0 \
+        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle 0 || look_rc=$?
+    case "$look_rc" in
+        0) GATE_GREEN_EPOCH=$(date -u +%s) ;;
+        6|7|64) _turn_later "check-ci's last look is not settled (exit $look_rc)" turn-look-pending ;;
+        2)
+            [ "$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')" != "OPEN $sha" ] \
+                || _turn_later "check-ci's last look could not be evaluated" turn-look-unread
+            echo "merge-on-green: PR #$pr_num is no longer open at $sha — not merging." >&2
+            audit "REFUSED reason=gate-not-green gate=check-ci:2 phase=turn-look repo=$nwo pr=#$pr_num sha=$sha"
+            exit 14 ;;
+        5)
+            echo "merge-on-green: GitHub-blocked — check-ci reported a required check missing or the required set unreadable (exit 5) — not merging." >&2
+            block_alert "a required check never reported or the required set is unreadable (check-ci exit 5)"
+            audit "REFUSED reason=github-blocked phase=turn-look rule=required-check gate=check-ci:5 repo=$nwo pr=#$pr_num sha=$sha"
+            exit 18 ;;
+        *)
+            echo "merge-on-green: check-ci gate did not pass (exit $look_rc) after the wait — not merging. Address the gate, then re-run." >&2
+            audit "REFUSED reason=gate-not-green gate=check-ci:$look_rc phase=turn-look repo=$nwo pr=#$pr_num sha=$sha"
+            exit 14 ;;
+    esac
+}
+[ "$DRY_RUN" -eq 1 ] || _turn_after_wait
 
 main_red_unknown() {
     mr_unknown=1
@@ -1648,6 +1791,7 @@ _ic_receipt_once() {
 _ic_exit_trap() {
     local rc=$?
     [ "$IC_ISSUED" -eq 0 ] || _ic_receipt_once exit-unreceipted
+    _mog_exit_work "$rc"
     exit "$rc"
 }
 _ic_cmd_begin() {
@@ -2302,8 +2446,42 @@ _late_stop_gate() {
     _restart_row stop-refused
     exit 28
 }
+_late_go_hold_gate() {
+    local docs doc why="" rc
+    _turn_held
+    [ "$MOG_GO_USED" -eq 1 ] || return 0
+    if [ "$(cat "$go_file"; printf x)" != "$MOG_GO_BYTES" ] \
+            || ! why=$(_go_gate_verify "$pr_num" "$sha" "$go_root" "$nwo"); then
+        echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) changed or no longer verifies — not merging. ${why}" >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        _merge_not_merged_row restart-go
+        _restart_row go-refused
+        exit 17
+    fi
+    if ! declare -F _go_pr_hold >/dev/null || ! declare -F go_chief_docs >/dev/null; then
+        _turn_later "the anchor's go-gate.sh cannot read the holds" holds-unread
+    fi
+    docs=$(go_chief_docs "$nwo") || _turn_later "the register of chiefs cannot be read, so the merge-hold: lines are unknown" holds-unread
+    [ -n "$docs" ] || echo "merge-on-green: no chief document is registered for $nwo, so no merge-hold: line was read." >&2
+    while IFS= read -r doc; do
+        rc=0
+        why=$(GH="$GH_READ_BIN" _go_pr_hold --keyless-ok "$nwo" "$pr_num" "$himmel_repo" ${doc:+"$doc"}) || rc=$?
+        [ "$rc" -ne 1 ] || continue
+        case "$rc:$why" in
+            0:*" carries the label "*|"0:the chief doc's Live state holds "*)
+                echo "merge-on-green: PR #$pr_num is on hold: $why${doc:+, in $doc} — not merging." >&2
+                audit "REFUSED reason=policy-refused phase=merge-hold repo=$nwo pr=#$pr_num sha=$sha"
+                _merge_not_merged_row restart-hold
+                _restart_row hold-refused
+                exit 17 ;;
+            *) _turn_later "the holds cannot be read: ${why:-go_pr_hold exit $rc}" holds-unread ;;
+        esac
+    done <<<"$docs"
+}
+
 _ic_late_step 0
 _late_nogo_gate
+_late_go_hold_gate
 _late_stop_gate
 
 if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"; then
@@ -3313,6 +3491,7 @@ _restart_wait() {
     [ "$rc" -ne 3 ] || _restart_end_deadline
     _ic_late_step 1
     _late_nogo_gate
+    _late_go_hold_gate
     _late_stop_gate
     _restart_retry
     return 0
@@ -3366,6 +3545,8 @@ if [ "$merge_rc" -ne 0 ]; then
         exit 15
     fi
     if [ "$post_state" = "MERGED" ]; then
+        MOG_MERGED=1
+        _turn_release
         _ic_receipt_once merged merged "$post_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
@@ -3420,6 +3601,8 @@ if [ "$merge_rc" -eq 0 ]; then
         exit 15
     fi
     if [ "$final_state" = "MERGED" ]; then
+        MOG_MERGED=1
+        _turn_release
         _ic_receipt_once merged merged "$final_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"

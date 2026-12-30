@@ -1593,6 +1593,26 @@ go_stop_file() {
     return 1
 }
 
+go_chief_docs() (
+    [ -n "${HOME:-}" ] || exit 2
+    reg="$HOME/.himmel/state/cp/chief-target.json"
+    if [ ! -e "$reg" ] && [ ! -L "$reg" ]; then
+        up=$reg
+        while up=${up%/*}; [ -n "$up" ]; do
+            [ -e "$up" ] || continue
+            [ -d "$up" ] && [ -x "$up" ] && exit 0
+            exit 2
+        done
+        exit 0
+    fi
+    jq -rs --arg n "$1" '
+        if length == 1 and (.[0] | type == "object" and .v == 1 and (.chiefs | type) == "object"
+            and all(.chiefs[]; type == "object" and (.nwo | type) == "string"
+                and has("doc") and (.doc == null or (.doc | type) == "string")))
+        then [.[0].chiefs[] | select((.nwo | ascii_downcase) == ($n | ascii_downcase)) | .doc // empty | select(. != "")] | unique[]
+        else error("not a whole, valid register") end' "$reg" 2>/dev/null || exit 2
+)
+
 go_pr_hold() {
     _go_pr_hold "$1" "$2" "$3" "${4-}"
 }

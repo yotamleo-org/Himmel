@@ -47,6 +47,17 @@ EOF
 MOG_SUITE_PID=$$
 export MOG_VICTIM_SH MOG_SUITE_PID
 
+MOG_HOLD_JIRA="$MOG_SUITE_TMP/hold-jira.sh"
+cat >"$MOG_HOLD_JIRA" <<'EOF'
+#!/usr/bin/env bash
+[ -z "${STUB_HOLD_JIRA_FAIL:-}" ] || exit 1
+printf '%s\tTask\n' "$2"
+labels=${STUB_HOLD_LABELS:-}
+[ ! -f "$HOME/.himmel/state/hold-labels" ] || labels=$(cat "$HOME/.himmel/state/hold-labels")
+[ -z "$labels" ] || printf 'Labels: %s\n' "$labels"
+EOF
+chmod +x "$MOG_HOLD_JIRA"
+
 MOG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/mog-home.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if [ -z "$MOG_HOME" ] || [ ! -d "$MOG_HOME" ]; then echo "FAIL: mktemp -d produced no HOME sandbox" >&2; exit 1; fi
 export HOME="$MOG_HOME"
@@ -844,7 +855,7 @@ run_mog() {
           MERGE_BLOCK_ALERT_DIR="$tmp/alerts" MERGE_BLOCK_ALERT_CMD="$tmp/bin/alert-sender" \
           TELEGRAM_ACCESS_PATH="$tmp/access.json" STUB_ALERT_FAIL="${STUB_ALERT_FAIL:-}" \
           CR_APP="${MOG_CR_APP:-}" TICKET_STATUS_STATE_DIR="${MOG_TS_DIR:-$tmp/ts}" \
-          HIMMEL_REPO="$himmel_repo_dir" \
+          HIMMEL_REPO="$himmel_repo_dir" JIRA_CMD="$MOG_HOLD_JIRA" \
           ${MOG_WRAP-} env ${MOG_UNSET_HIMMEL_REPO:+-u HIMMEL_REPO} ${MOG_SETUP_SHA:+STUB_SHA=$MOG_SETUP_SHA} \
           bash -c 'cd "$1" || exit 1; shift; exec bash "$@"' _ "${MOG_CWD:-$tmp}" \
           "$tmp/scripts/handover/merge-on-green.sh" "$@" >"${MOG_STDOUT:-/dev/null}" 2>"$tmp/err"
@@ -3496,6 +3507,106 @@ MOG_ANCHOR_URL=https://evil.example/github.com/owner/repo.git STUB_NWO=other/rep
     tp_run 21 "3895-h3: no trust list, github.com only in the origin path → exit 21"
 MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 0 "3895-h4: no trust list, scp-form github.com origin names another repo → merged"
+
+TURN_LOCK="$HOME/.himmel/state/merge-on-green.owner-repo.turn.lock"
+mkdir -p "$HOME/.himmel/state/cp"
+turn_checks() { if [ "$(cat "$LAST_TMP/scripts/check-ci.count" 2>/dev/null)" = "$1" ]; then pass; else fail "$2 (check-ci ran $(cat "$LAST_TMP/scripts/check-ci.count" 2>/dev/null) times)"; fi; }
+turn_hold_for() {
+    rm -f "$MOG_SUITE_TMP/turn.held"
+    ( . "$SCRIPT_DIR/../lib/flock.sh"; exec 4>>"$TURN_LOCK"; himmel_flock -n 4 || exit 1; : > "$MOG_SUITE_TMP/turn.held"; exec sleep "$1" ) &
+    TURN_HOLDER=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$MOG_SUITE_TMP/turn.held" ] && return 0; sleep 0.1; done
+    fail "turn: setup: the lock was not taken"
+}
+
+turn_hold_for 30
+MERGE_TURN_WAIT=1 run_mog 31 "T1: another merge has the turn → exit 31"
+no_merge_call "T1: no merge call"
+assert_gh_lacks "T1: the trust-path gate was not reached" "contents/scripts/ci/ci-trust-paths.txt"
+assert_audit_has "T8: the wait bound ends the run" "SKIPPED reason=turn-busy"
+kill "$TURN_HOLDER" 2>/dev/null; wait "$TURN_HOLDER" 2>/dev/null
+
+turn_hold_for 3
+run_mog 0 "T1: the second merge goes on when the turn is free"
+turn_checks 2 "T3: after a wait check-ci runs a second time"
+turn_hold_for 3
+STUB_CI_RCS="0 1" run_mog 14 "T3: a check that went red during the wait → refused"
+no_merge_call "T3: no merge call"
+
+run_mog 0 "T6: a lone merge with main unmoved"
+turn_checks 1 "T6: no last look"
+
+turn_setup() {
+    local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
+    mkdir -p "$1/scripts/ci" && printf '^scripts/lib/\n' > "$1/scripts/ci/ci-trust-paths.txt" \
+        && $g -C "$1" add scripts/ci && $g -C "$1" commit -qm list && $g -C "$1" push -q origin HEAD \
+        && printf 'x\n' > "$1/$TURN_MOVED" && $g -C "$1" add "$TURN_MOVED" && $g -C "$1" commit -qm moved \
+        && $g -C "$1" push -q origin HEAD && $g -C "$1" reset -q --hard HEAD~1
+}
+turn_moved() { TURN_MOVED="$1"; shift; MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=turn_setup run_mog "$@"; }
+turn_moved scripts/lib/t4-new.sh 31 "T4: a trust-listed file moved on main → exit 31"
+no_merge_call "T4: no merge call"
+assert_audit_has "T4: audited" "SKIPPED reason=turn-gate-code-old"
+turn_moved t4-other 0 "T4: another file moved on main → merged"
+turn_checks 2 "T4: main moved, so the last look ran"
+STUB_CI_RCS="0 7" turn_moved t5-other 31 "T5: a pending last look → exit 31"
+turn_checks 2 "T5: the pending look was not watched"
+STUB_CI_RCS="0 6" turn_moved t5-other 31 "T5: a merge-state-blocked last look → exit 31"
+turn_checks 2 "T5: the blocked look was not watched"
+
+STUB_PR_TITLE='fix(x): [ACME-1] turn' STUB_CI_RC=1 run_mog 14 "T7: a refusal after check-ci"
+assert_funnel_has "T7: one ci-exit note" "--event ci-exit"
+STUB_PR_TITLE='fix(x): [ACME-1] turn' run_mog 0 "T7: a merge"
+assert_funnel_not_called "T7: a merge posts no ci note"
+
+turn_hook="$MOG_SUITE_TMP/turn-kill.sh"
+cat >"$turn_hook" <<'EOF'
+#!/usr/bin/env bash
+kill -9 "$(bash "$MOG_VICTIM_SH")"
+. "$TURN_FLOCK_LIB"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    ( exec 4>>"$TURN_LOCK"; himmel_flock -n 4 ) && { echo free > "$TURN_OUT"; exit 0; }
+    sleep 0.5
+done
+echo held > "$TURN_OUT"
+EOF
+TURN_LOCK="$TURN_LOCK" TURN_OUT="$MOG_SUITE_TMP/turn.out" TURN_FLOCK_LIB="$SCRIPT_DIR/../lib/flock.sh" \
+    MERGE_ON_GREEN_FULL_OUTPUT=1 STUB_MERGE_HOOK="$turn_hook" run_mog 137 "T2: the merge process is killed inside its turn"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$MOG_SUITE_TMP/turn.out" ] && break; sleep 0.5; done
+if [ "$(cat "$MOG_SUITE_TMP/turn.out" 2>/dev/null)" = free ]; then pass; else fail "T2: a dead merge process kept the turn while its child ran"; fi
+
+tp_readme='[{"filename":"README.md"}]'
+tp_mint 77 "$GO_SHA"
+turn_go() { STUB_PR_FILES_JSON="$tp_readme" tp_run "$@" -- --go "$TP_GO/77.$GO_SHA"; }
+STUB_HOLD_LABELS=held turn_go 17 "T3: a hold label → exit 17"
+no_merge_call "T3: hold label: no merge call"
+assert_audit_has "T3: the hold is audited" "phase=merge-hold"
+STUB_HOLD_JIRA_FAIL=1 turn_go 31 "T8: Jira cannot be read in the hold read → exit 31"
+no_merge_call "T8: no merge call"
+turn_doc="$MOG_SUITE_TMP/turn-chief.md"
+printf '## Live state\n\n- merge-hold: 77\n' > "$turn_doc"
+: > "$MOG_SUITE_TMP/turn-empty.md"
+jq -n --arg a "$MOG_SUITE_TMP/turn-empty.md" --arg b "$turn_doc" \
+    '{v: 1, chiefs: {one: {nwo: "owner/repo", doc: $a}, two: {nwo: "owner/repo", doc: $b}}}' > "$HOME/.himmel/state/cp/chief-target.json"
+HIMMEL_BUS_NAME=worker-x turn_go 17 "T3: a merge-hold line in a second chief's document → exit 17"
+no_merge_call "T3: merge-hold: no merge call"
+printf 'not json' > "$HOME/.himmel/state/cp/chief-target.json"
+turn_go 31 "T8: a register that is not whole → exit 31"
+rm -f "$HOME/.himmel/state/cp/chief-target.json"
+
+turn_land="$MOG_SUITE_TMP/turn-land"; mkdir -p "$turn_land"
+printf 'held\n' > "$turn_land/hold-labels"
+STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_LAND_FROM="$turn_land" STUB_LAND_TO="$HOME/.himmel/state" STUB_LAND_ON_CHECKS=1 \
+    STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 turn_go 17 "T3: a hold label appearing before the retry → exit 17"
+lk_merges 1 "T3: only the refused merge call"
+rm -f "$HOME/.himmel/state/hold-labels"
+turn_land="$MOG_SUITE_TMP/turn-land-go"; mkdir -p "$turn_land"
+{ cat "$TP_GO/77.$GO_SHA"; echo; } > "$turn_land/77.$GO_SHA"
+STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_LAND_FROM="$turn_land" STUB_LAND_TO="$TP_GO" STUB_LAND_ON_CHECKS=1 \
+    STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 turn_go 17 "T3: a changed GO file before the retry → exit 17"
+lk_merges 1 "T3: GO: only the refused merge call"
+assert_audit_has "T3: the changed GO is audited" "phase=chief-go-late"
+rm -f "$TP_GO/77.$GO_SHA"
 rm -rf "$TP_ROOT"
 
 RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX")
