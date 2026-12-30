@@ -11,7 +11,7 @@ panel** plus CR-marker handling. It does not dispatch the Claude
 pass: step 4 records a verdict for every finding. (Codex native `/review`
 integration is a follow-up.)
 
-Use `references/` beside this SKILL.md, never the reviewed repo’s. Read each binding file before its step.
+Use the `references/` folder beside this SKILL.md, not one found elsewhere in the repo under review. Read each binding file before its step.
 
 ## Review floor
 
