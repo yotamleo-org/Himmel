@@ -54,7 +54,7 @@ echo "  the unsettled thread is named, the settled one is not;"
 
 echo "5. what an update removes when every profile has an entry"
 f="$w/checkout"
-mkdir -p "$f/scripts/himmelctl" "$f/marketplace/plugins" "$w/home/.himmel" "$w/home/.claude/himmel" "$w/seeded" || fail "no scratch checkout"
+mkdir -p "$f/scripts/himmelctl" "$f/marketplace/plugins" "$w/h/.claude/himmel" "$w/seeded" || fail "no scratch checkout"
 for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
     cp -R "$repo/scripts/$d" "$f/scripts/$d" || fail "cannot copy scripts/$d"
 done
@@ -82,7 +82,7 @@ jq -n --slurpfile c "$reg" --slurpfile a "$repo/scripts/t3/antigravity-profiles.
     (names($x) | {key: ("codex_" + .), value: {driver: "codex", enabled: true, config: {launchArgs: "-c \u0027skills.config=[]\u0027"}}})
   ] | from_entries)}' >"$w/seeded/settings.json" || fail "cannot seed the settings file"
 cp "$w/seeded/settings.json" "$w/before.json" || fail "cannot keep the seeded file"
-HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk" T3_PI_PROFILES=worker-impl bash "$f/scripts/t3/provider-instances.sh" --apply --close-working-sessions \
+HOME="$w/h" HIMMEL_TMP_ROOT="$w/disk" T3_PI_PROFILES="worker-impl" bash "$f/scripts/t3/provider-instances.sh" --apply --close-working-sessions \
     --settings-file "$w/seeded/settings.json" >"$w/update" 2>&1 || { tail -n 5 "$w/update"; fail "the update does not run"; }
 # shellcheck disable=SC2016
 removed="$(jq -r --slurpfile now "$w/seeded/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$w/before.json" | LC_ALL=C sort | tr '\n' ' ')"
