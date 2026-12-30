@@ -47,6 +47,7 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export SUITE_HOST_LOCK="$WORK/host"
 export HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/suite-semaphore"
+export HIMMEL_SUITE_LEDGER="$WORK/suite-runs.jsonl"
 
 new_sandbox() {
   local d
