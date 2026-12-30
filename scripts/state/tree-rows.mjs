@@ -262,8 +262,9 @@ export function waiting() {
   } finally { db.close(); }
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
-    const own = open ? steps.get(pr) ?? [] : [];
-    const early = (steps.get(0) ?? []).filter((s) => !r.body.ticket || s.ticket === r.body.ticket);
+    const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
+    const own = pr ? steps.get(pr) ?? [] : [...steps].flatMap(([n, list]) => (n ? list.filter(mine) : []));
+    const early = (steps.get(0) ?? []).filter(mine);
     const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
     if (here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
