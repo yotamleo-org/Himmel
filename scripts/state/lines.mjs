@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { pointerThere, showOrder, switchOrder } from './chief-order.mjs';
 import { StateDbError } from './db.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -15,10 +16,11 @@ const USAGE = [
   '       node scripts/state/lines.mjs state <line id> <sentence> --by <who> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
   '       <thread> is a UUID, an mcp: id or a thread: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
   '       node scripts/state/lines.mjs log | at <time> | import-lines --by <who> --owner <who>',
+  '       node scripts/state/lines.mjs drift [--doc <chief doc>] [--bucket <handover bucket>] [--next <successor doc>]',
   '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <who> --owner <default> | rollback <work-dir> --by <who>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
-const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role'];
+const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role', '--threads', '--prs', '--repo', '--doc', '--bucket', '--next'];
 
 const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:mcp|thread):[A-Za-z0-9._:%-]+)`;
 const OWNER = new RegExp(`^${THREAD}$`);
@@ -58,7 +60,7 @@ function orderText(lines) {
     return here.length ? [`${place}:`, ...here.map((l) => `  ${lineText(l)}`)] : [];
   }).join('\n') || 'no lines';
 }
-const current = () => rows('list').map((r) => ({ id: r.id, place: r.state, ...r.body }));
+const current = () => rows('list').map((r) => ({ id: r.id, place: r.state, ...r.body, owner: r.owner }));
 
 export function orderAt(log, time) {
   const lines = new Map();
@@ -109,6 +111,99 @@ function importLines({ opts }) {
   }
 }
 
+const STALE_MS = 3 * 60 * 60 * 1000;
+
+function closed(key) {
+  const file = path.join(os.homedir(), '.himmel', 'state', 'jira-mirror', key.split('-')[0], `${key}.md`);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    throw e;
+  }
+  return /^statusCategory: "Done"$/m.test(text.split('\n---\n')[0]);
+}
+
+const HOUR_MS = 60 * 60 * 1000, DAY_MS = 24 * HOUR_MS;
+const THREAD_ID = /^(mcp|thread):|^[0-9a-f]{8}-[0-9a-f]{4}-/;
+const keysOf = (l) => (l.tickets ?? '').split(',').filter(Boolean);
+const names = (text, key) => new RegExp(`\\b${key}\\b`, 'i').test(text);
+
+function dropped(doc, next) {
+  const read = (file) => {
+    try { return fs.readFileSync(file, 'utf8'); } catch (e) {
+      if (e.code === 'ENOENT') return '';
+      throw e;
+    }
+  };
+  const live = /^## Live state$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(read(doc))?.[1] ?? '';
+  const held = `${live}\n${read(doc.replace(/\.md$/, '-HANDOFF.md'))}`, kept = read(next);
+  const mirrored = (key) => fs.existsSync(path.join(os.homedir(), '.himmel', 'state', 'jira-mirror', key.split('-')[0]));
+  return [...new Set(held.match(/\b[A-Z][A-Z0-9]*-\d+\b/g))].filter((key) => mirrored(key) && !closed(key) && !names(kept, key));
+}
+
+export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, said, lost }) {
+  const found = [], live = lines.filter((l) => PLACES.includes(l.place));
+  const open = new Set(threads?.map((t) => t.threadId)), running = threads?.filter((t) => t.state === 'running') ?? [];
+  const manned = (l) => running.some((t) => t.threadId === l.owner || keysOf(l).includes(t.ticket));
+  const lastWrite = (l, when) => log.findLast((w) => w.changes.some((c) => c.id === l.id && when(c)));
+  if (!threads) found.push('not checked: the thread list cannot be read');
+  if (!prs) found.push('not checked: the open pull requests cannot be read');
+  for (const t of running) {
+    if (live.some((l) => t.threadId === l.owner || keysOf(l).includes(t.ticket) || t.title.toLowerCase().includes(l.what.toLowerCase()))) continue;
+    found.push(`outside: ${t.title} (${t.threadId}) is on no line`);
+  }
+  for (const l of live) {
+    const keys = keysOf(l), done = keys.filter(closed), name = `${l.id} ${l.what}`;
+    if (done.length) found.push(`dead ticket: ${name}${done.length === keys.length ? ': every ticket is closed (' : ' names closed '}${done.join(',')}${done.length === keys.length ? ')' : ''}`);
+    if (threads && THREAD_ID.test(l.owner ?? '') && !open.has(l.owner)) found.push(`settled owner: ${name}: ${l.owner} is settled`);
+    if (l.place === 'front') {
+      const spoke = lastWrite(l, (c) => !c.before || c.before.sentence !== c.after.sentence);
+      if (spoke && now - Date.parse(spoke.ts) > STALE_MS) found.push(`old state: ${name}: no new sentence since ${spoke.ts}`);
+      const moved = lastWrite(l, () => true);
+      const asked = prs?.some((p) => keys.some((k) => names(`${p.headRefName} ${p.title}`, k)) || p.headRefName === l.branch);
+      if (threads && prs && !manned(l) && !asked && moved && now - Date.parse(moved.ts) > HOUR_MS) found.push(`nobody on it: ${name}: no running agent and no open pull request`);
+    } else if (l.branch && threads && prs && !manned(l) && !prs.some((p) => p.headRefName === l.branch)) {
+      const work = ahead(l.branch);
+      if (work === null) found.push(`lying: ${name}: branch ${l.branch} is not known here`);
+      else if (work.count && now - work.last > DAY_MS) found.push(`lying: ${name}: branch ${l.branch} has commits, no pull request and no agent for a day`);
+    }
+  }
+  for (const w of waits) {
+    const { taker, head } = w.metadata ?? {};
+    if (threads && THREAD_ID.test(taker ?? '') && !open.has(taker) && head && !onMain(head)) found.push(`no taker: ${w.text}: ${taker} is settled and ${head} is not on main`);
+  }
+  const recorded = Math.max(0, ...log.map((w) => Date.parse(w.ts)));
+  const late = said.filter((ts) => Date.parse(ts) > recorded).sort().at(-1);
+  if (late) found.push(`old record: a SHIFT or GOAL word of ${late} is newer than the record`);
+  for (const key of lost) found.push(`not carried: ${key} is open, in the old chief's files and not in the successor's doc`);
+  return found;
+}
+
+function tried(command, args, options) {
+  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...options });
+  return r.status === 0 ? r.stdout : null;
+}
+const json = (text) => (text === null ? null : JSON.parse(text));
+
+function facts(opts) {
+  const repo = opts.repo ?? path.resolve(HERE, '../..');
+  const read = (file) => fs.readFileSync(file, 'utf8');
+  const git = (...args) => tried('git', ['-C', repo, ...args]);
+  const threads = json(opts.threads ? read(opts.threads) : tried('bun', [path.join(HERE, 'drift-threads.ts'), process.env.HIMMEL_REPO || repo]));
+  const prs = json(opts.prs ? read(opts.prs) : tried('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName,title'], { cwd: repo }));
+  const waits = opts.bucket ? JSON.parse(run('bash', [path.join(HERE, '../handover/chief-kit/owe.sh'), 'list', '--bucket', opts.bucket, '--json'])).filter((w) => w.kind === 'step') : [];
+  const said = opts.doc ? [...read(opts.doc).matchAll(/^[-* ]*(?:SHIFT|GOAL) +(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)/gm)].map((m) => m[1]) : [];
+  const ahead = (branch) => {
+    if (path.isAbsolute(branch)) return fs.existsSync(branch) ? { count: 1, last: fs.statSync(branch).mtimeMs } : null;
+    const out = git('log', '--format=%ct', `origin/main..${branch}`);
+    if (out === null) return null;
+    const times = out.split('\n').filter(Boolean);
+    return { count: times.length, last: times.length ? Number(times[0]) * 1000 : 0 };
+  };
+  const lost = opts.doc && opts.next ? dropped(opts.doc, opts.next) : [];
+  return { threads, prs, waits, said, lost, ahead, onMain: (head) => git('merge-base', '--is-ancestor', head, 'origin/main') !== null };
+}
+
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
   if (verb === 'dispatch') {
@@ -133,6 +228,11 @@ export function main(argv) {
     if (words.length !== 2 || !opts.by) usage();
     write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
   } else if (verb === 'import-lines') importLines(asked);
+  else if (verb === 'drift') {
+    if (words.length) usage();
+    for (const finding of drift(current(), rows('log'), Date.parse(process.env.HIMMEL_STATE_NOW ?? '') || Date.now(), facts(opts))) console.log(finding);
+    return;
+  }
   else if (verb === 'log') {
     if (rest.length) usage();
     for (const w of rows('log')) console.log(`${w.ts} ${w.actor}: ${w.why} [${w.changes.map((c) => `${c.id} ${c.before ? `${c.before.place} ${c.before.rank}` : 'new'} -> ${c.after.place} ${c.after.rank}`).join(', ')}]`);
