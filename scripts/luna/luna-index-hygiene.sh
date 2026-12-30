@@ -20,7 +20,7 @@
 # 4 unsupported config shape or conflicting existing curated metadata.
 set -uo pipefail
 
-IGNORES_ONLY_PATTERNS=('sessions/**' 'handovers/**/archive/**' 'handovers/**/verdicts/**' 'handovers/**/*critic*-r*.md' 'chats/**' '50-Journal/**')
+IGNORES_ONLY_PATTERNS=('sessions/**' 'handovers/**/archive/**' 'handovers/**/verdicts/**' 'handovers/**/*critic*-r*.md')
 
 usage() {
   cat <<'EOF'
