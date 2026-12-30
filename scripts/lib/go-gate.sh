@@ -399,15 +399,15 @@ go_branch_records() {
 }
 
 _go_branch_candidates() {
-    local nul
-    nul=$(set -o pipefail; printf '%s\n' "$1" | awk 'length' | tr '\n' '\0' | xargs -0 cat 2>/dev/null | LC_ALL=C tr -cd '\000' | wc -c) || nul=1
-    [ "$nul" -eq 0 ] || { printf '%s\n' "$1"; return 0; }
-    printf '%s\n' "$1" | want="branch: $2" LC_ALL=C awk 'length {
-        f = $0; n = 0; hit = 0
-        while ((r = (getline l < f)) > 0) { n++; gsub(/\r/, "", l); if (l == ENVIRON["want"]) hit = 1 }
-        close(f)
-        if (r < 0 || !n || hit) print f
-    }'
+    local f text want LC_ALL=C
+    want=$'\n'"branch: $2"$'\n'
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        text=""
+        if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
+        text=${text//$'\r'/}
+        if [[ -z $text || $'\n'$text$'\n' == *"$want"* ]]; then printf '%s\n' "$f"; fi
+    done <<< "$1"
 }
 
 go_import_branch_nogos() (

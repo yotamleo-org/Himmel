@@ -217,19 +217,19 @@ narrow_store() {
         printf '## Verdict\n\n**GO** x.\n\nbranch: feat/other\n\nEvidence.\n' > "$tmp/$1/q$i/j.md"
     done
 }
-opened() (
+checked() (
     eval "real_$(declare -f go_verdict_snapshot)"
     # shellcheck disable=SC2329
-    go_verdict_snapshot() { echo x >> "$tmp/opened"; real_go_verdict_snapshot "$@"; }
-    : > "$tmp/opened"
+    go_verdict_snapshot() { echo x >> "$tmp/checked"; real_go_verdict_snapshot "$@"; }
+    : > "$tmp/checked"
     go_import_branch_nogos "$1" 11 feat/narrow scope >/dev/null || exit 1
-    wc -l < "$tmp/opened"
+    wc -l < "$tmp/checked"
 )
 narrow_store n2 2
 narrow_store n12 12
-few=$(opened "$tmp/n2")
-many_opened=$(opened "$tmp/n12")
-[ "$few" -eq "$many_opened" ]
+few=$(checked "$tmp/n2")
+many_checked=$(checked "$tmp/n12")
+[ "$few" -eq "$many_checked" ]
 [ -f "$tmp/n12/mine/import-pr11-judge.md" ]
 refused_beside() {
     local rc=0
@@ -249,7 +249,10 @@ fi
 printf '## Verdict\r\n\r\n**GO** x.\r\n\r\nbranch: feat/a.b\r\n' > "$tmp/n2/q0/crlf.md"
 printf '## Verdict\n\n**GO** x.\n\nbran\rch: feat/a.b' > "$tmp/n2/q0/midcr.md"
 printf '## Verdict\n\n**GO** x.\n\nbranch: feat/axb\n' > "$tmp/n2/q0/near.md"
-kept=$(_go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n' feat/a.b)
+mkdir -p "$tmp/noawk"
+printf '#!/bin/sh\nexit 127\n' > "$tmp/noawk/awk"
+chmod +x "$tmp/noawk/awk"
+kept=$(PATH="$tmp/noawk:$PATH"; hash -r; _go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n' feat/a.b)
 [ "$kept" = "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md" ]
 echo 'branch veto imported once and verified'
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"

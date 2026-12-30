@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: importing a branch's NO-GOs opens as many records beside twenty other-branch records as beside two, and damaged records are refused as before
-# not-shown: the time on a real verdict store; only the count of records opened in a small fixture is measured
+# evidence: importing a branch's NO-GOs starts as many programs beside twenty other-branch records as beside two, and damaged records are refused as before
+# not-shown: the time on a real verdict store, and programs outside the list the driver counts; the shell itself still reads every record once
 # verify: fix
 # mutate: scripts/lib/go-gate.sh::files=$(_go_branch_candidates "$files" "$3") || exit 2
 set -u
@@ -34,13 +34,20 @@ store() {
         signed "$1" "q$i" judge "$nogo" "branch: feat/other" || return 1
     done
 }
-opened() (
-    eval "real_$(declare -f go_verdict_snapshot)"
-    # shellcheck disable=SC2329
-    go_verdict_snapshot() { echo x >> "$w/opened"; real_go_verdict_snapshot "$@"; }
-    : > "$w/opened"
+mkdir "$w/shim" || fail "no shim directory"
+for tool in awk cat cut grep head mkdir mktemp mv node openssl rm sed sha256sum shasum sort tail tr wc xargs; do
+    real="$(type -P "$tool")" || continue
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$w/started" "$real" > "$w/shim/$tool" || fail "no shim"
+    chmod +x "$w/shim/$tool" || fail "no shim"
+done
+started() (
+    : > "$w/started"
+    PATH="$w/shim:$PATH"
+    hash -r
     go_import_branch_nogos "$1" 7 feat/mine scope >/dev/null || exit 1
-    wc -l < "$w/opened" | tr -d ' '
+    PATH="${PATH#"$w/shim:"}"
+    hash -r
+    wc -l < "$w/started" | tr -d ' '
 )
 answer() {
     local rc=0 got=no
@@ -80,11 +87,12 @@ for kind in empty nul absent; do
 $w/$kind/mine/judge.md"
 done
 
-echo "== records opened"
+echo "== programs started"
 store "$w/two" 2 || fail fixture
 store "$w/twenty" 20 || fail fixture
-two=$(opened "$w/two") || fail "the import beside two records failed"
-twenty=$(opened "$w/twenty") || fail "the import beside twenty records failed"
+two=$(started "$w/two") || fail "the import beside two records failed"
+twenty=$(started "$w/twenty") || fail "the import beside twenty records failed"
+[ "$two" -gt 0 ] || fail "no program start was counted"
 echo "   beside two other records: $two, beside twenty: $twenty"
 [ -e "$w/twenty/mine/import-pr7-judge.md" ] || fail "the branch's NO-GO was not imported"
 [ "$two" -eq "$twenty" ] || fail "the count grows with the other records"
