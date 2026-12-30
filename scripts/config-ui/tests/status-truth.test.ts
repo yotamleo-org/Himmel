@@ -303,6 +303,7 @@ test("the page asks through gh-read.sh, and a refused or slow answer reads as be
   expect(await readGithub(gh("echo '[]'"), "o/n")).toEqual({ prs: new Map() });
   expect(readFileSync(used, "utf8")).toStartWith("main graphql");
   await expect(readGithub(gh("echo 'API rate limit exceeded' >&2; exit 1"), "o/n")).rejects.toThrow("API rate limit exceeded");
+  await expect(readGithub(gh("exit 1"), "o/n")).rejects.toThrow("gh pr list failed");
   await expect(readGithub({ ...gh("exec sleep 4"), GH_READ_TIMEOUT: "1" }, "o/n")).rejects.toThrow("GitHub did not answer in time");
   expect(await readGithub(gh("exit 4"), "o/n")).toEqual({ absent: "gh is not logged in to GitHub" });
   expect(await readGithub(gh("exit 127"), "o/n")).toEqual({ absent: "the gh program is not on this machine" });
