@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: go.sh --contract yes writes the GO and says, on the screen and in the file, that the worker brief says the ticket is not complete.
 # verify: feature
-# mutate: scripts/handover/chief-kit/go.sh::BRIEF_STATE=says-no
+# mutate: scripts/handover/chief-kit/go.sh::BRIEF_STATE="says-no"
 # not-shown: a real GitHub merge after the note (https://cli.github.com/manual/gh_pr_merge), the not-compared note, and the three callers that pass the brief on
 set -u
 
