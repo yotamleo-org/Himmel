@@ -87,6 +87,25 @@ describe("one commit per write", () => {
     assert.equal(landing.commit, null);
   });
 
+  it("sees a note in a folder whose name git could read as a pattern", async (t) => {
+    const folders = ["sp ace", "st*r", "br[1]", "q?", ":colon", ":(glob)", "back\\slash", "-dash", "\u05d0\u05d1", "Cafe\u0301", "deep/er"];
+    const r = await rig(t, Object.fromEntries(folders.map((f) => [`${f}/x.md`, NOTE])));
+    const taken = folders.map((f) => create(`${f}/x.md`));
+    const edits = folders.map((f) => change(NOTE, FIRST, `${f}/x.md`));
+    const landing = await build(r, [...taken, ...edits]);
+    for (const q of taken) assert.deepEqual(landing.ended.get(q.id), { state: "conflict", reason: "the target already exists" }, q.path);
+    assert.deepEqual(landing.placed.map((p) => p.requestId), edits.map((q) => q.id));
+  });
+
+  it("puts two notes in a new folder where a moved note was", async (t) => {
+    const r = await rig(t);
+    const away = move("a.md", "b.md", NOTE);
+    const one = create("a.md/one.md", "1\n", away.id);
+    const two = create("a.md/two.md", "2\n", away.id);
+    const landing = await build(r, [away, one, two]);
+    assert.deepEqual(landing.placed.map((p) => p.requestId), [away.id, one.id, two.id]);
+  });
+
   it("takes two names of one run that differ only in case or in accent form as one", async (t) => {
     const r = await rig(t, { "a.md": NOTE, "Cafe\u0301/x.md": "x\n" });
     const first = create("New/a.md");

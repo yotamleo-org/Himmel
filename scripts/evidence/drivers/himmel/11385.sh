@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a key may hand in a write only with the permission; a waiting write lands as one commit, a write to a file that steers agents waits for a yes, and an unsaved local change stays.
-# verify: feature
-# mutate: marketplace/plugins/luna-mcp/src/land/hold.ts::"a file that steers agents"
+# evidence: a key may hand in a write only with the permission; a waiting write lands as one commit, a write to a file that steers agents waits for a yes, an unsaved local change stays, and a run whose git cannot list a folder stops without touching the note.
+# verify: fix
+# mutate: marketplace/plugins/luna-mcp/src/land/build.ts::"ls-tree"
 # not-shown: the HTTP and MCP routes and the key tool (https://modelcontextprotocol.io/specification)
 # not-shown: the argument schemas and the YAML library, both replaced by small stand-ins here (https://zod.dev, https://eemeli.org/yaml)
 # not-shown: the secret scan, replaced by one that finds nothing (https://github.com/gitleaks/gitleaks)
@@ -123,7 +123,7 @@ echo "the notes folder is unchanged byte for byte"
 cat > "$w/land.mjs" <<'EOF'
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const repo = process.env.EV_REPO;
@@ -187,6 +187,22 @@ const claims = [
   ['the write to the steering file waits for a yes', read('hot.md') === rules && report.ended.some((e) => e.id === ids[1] && e.state === 'held')],
   ['the unsaved local change is as it was', read('30-Resources/busy.md') === local && git('status', '--porcelain', '--', '30-Resources/busy.md').startsWith(' M')],
 ];
+const late = await dispatch(deps, principal, 'create_note', { path: '30-Resources/taken.md', content: 'theirs\n' }, 'req');
+if (!late.body.ok) process.exit(3);
+put('30-Resources/taken.md', 'mine\n');
+git('add', '30-Resources/taken.md');
+git('commit', '-q', '-m', 'taken');
+const bin = join(dir, 'bin');
+const mark = join(dir, 'reached');
+mkdirSync(bin);
+const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a; do [ "$a" = ls-tree ] && { : > '${mark}'; exit 128; }; done\nexec '${real}' "$@"\n`);
+chmodSync(join(bin, 'git'), 0o755);
+const path = process.env.PATH;
+process.env.PATH = `${bin}:${path}`;
+const stopped = await runOnce({ vault, dir: landDir, outboxDir, keysFile, scan: deps.scan, alert: async () => {}, now: Date.now }).then(() => false, () => true);
+process.env.PATH = path;
+claims.push(['a run whose git cannot list a folder stops and the note stays', stopped && existsSync(mark) && read('30-Resources/taken.md') === 'mine\n']);
 for (const [name, ok] of claims) console.log(`${ok ? 'yes' : 'NO'}: ${name}`);
 process.exit(claims.every(([, ok]) => ok) ? 0 : 3);
 EOF

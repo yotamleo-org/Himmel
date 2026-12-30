@@ -203,6 +203,35 @@ describe("landing", () => {
     assert.equal(await r.state(folder), "conflict");
   });
 
+  it("lands nothing over a note when git cannot list its folder", async (t) => {
+    const r = await rig(t);
+    const q = await create(r, "Notes/n.md");
+    await r.v.commit("Notes/n.md", "mine\n");
+    const head = r.v.git("rev-parse", "main");
+    const bin = join(r.v.base, "bin");
+    const mark = join(r.v.base, "reached");
+    await mkdir(bin);
+    const real = (await promisify(execFile)("sh", ["-c", "command -v git"])).stdout.trim();
+    await writeFile(join(bin, "git"), `#!/bin/sh\nfor a; do [ "$a" = ls-tree ] && { : > '${mark}'; exit 128; }; done\nexec '${real}' "$@"\n`);
+    await chmod(join(bin, "git"), 0o755);
+    const path = process.env["PATH"] as string;
+    process.env["PATH"] = `${bin}:${path}`;
+    let outcome: string;
+    try {
+      outcome = await r.run().then(() => "the run finished", (e: Error) => e.message);
+    } finally {
+      process.env["PATH"] = path;
+    }
+    await readFile(mark);
+    assert.equal(await r.v.read("Notes/n.md"), "mine\n");
+    assert.equal(outcome, "git ls-tree failed");
+    assert.equal(r.v.git("rev-parse", "main"), head);
+    assert.equal(await r.state(q), "waiting");
+    await r.run();
+    assert.equal(await r.state(q), "conflict", (await r.reason(q)) ?? "");
+    assert.equal(await r.v.read("Notes/n.md"), "mine\n");
+  });
+
   it("lets a create wait on an uncommitted file while a clean path lands", async (t) => {
     const r = await rig(t);
     await r.v.put("n.md", "mine\n");

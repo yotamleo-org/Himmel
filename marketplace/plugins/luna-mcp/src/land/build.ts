@@ -101,11 +101,12 @@ class Tree {
     let found = this.#listed.get(dir);
     if (found) return found;
     found = new Map();
-    const result = await git(["-C", this.#repo.path, "ls-tree", "-z", `${this.#base}:${dir}`]);
-    for (const line of result.code === 0 ? result.out.split("\0").filter(Boolean) : []) {
+    const under = dir === "" ? "" : `${dir}/`;
+    const out = await must(["--literal-pathspecs", "-C", this.#repo.path, "ls-tree", "-z", this.#base, ...(under === "" ? [] : ["--", under])]);
+    for (const line of out.split("\0").filter(Boolean)) {
       const tab = line.indexOf("\t");
       const [mode, , sha] = line.slice(0, tab).split(" ") as [string, string, string];
-      found.set(line.slice(tab + 1), { mode, sha });
+      found.set(line.slice(tab + 1 + under.length), { mode, sha });
     }
     this.#listed.set(dir, found);
     return found;
