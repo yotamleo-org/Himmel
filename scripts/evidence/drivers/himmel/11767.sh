@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: plugin-refresh makes two claude calls however many linked-worktree entries the registry holds, and the dedupe prune clears the dead and redundant worktree entries.
 # verify: feature
-# mutate: scripts/himmel-update.sh::$name@himmel was uninstalled but the reinstall failed
+# mutate: scripts/himmel-update.sh::set -- --prune-worktrees --marketplace himmel
 # not-shown: live ~/.claude registry, real claude CLI behavior and the chief's live apply
 set -uo pipefail
 
