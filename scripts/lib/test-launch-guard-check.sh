@@ -138,6 +138,13 @@ broken; : > "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
 run "$tmp/adopter"; expect "empty_script_refused" 1 "guard script missing: re-run adopt"
 broken; rm "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
 run "$tmp/adopter"; expect "missing_script_refused" 1 "guard script missing: re-run adopt"
+broken; mkdir -p "$tmp/clone" && cp -R "$W/scripts" "$tmp/clone/" && jset "$LO" "(.. | strings) |= gsub(\"$W/\"; \"$tmp/clone/\")"
+run "$tmp/adopter" HIMMEL_REPO="$tmp/clone"; expect "whole_second_clone_passes" 0 "guarded: project $tmp/adopter"
+for gone in guardrail-skip-in-himmel.js block-read-secrets.sh; do
+  mv "$tmp/clone/scripts/hooks/$gone" "$tmp/held"
+  run "$tmp/adopter" HIMMEL_REPO="$tmp/clone"; expect "clone_without_${gone%.*}_refused" 1 "guard script missing: re-run adopt"
+  mv "$tmp/held" "$tmp/clone/scripts/hooks/$gone"
+done
 broken; printf '{}\n' > "$LO"
 run "$tmp/adopter"; expect "missing_trio_refused" 1 "anchor guard trio missing from the local file: re-run adopt"
 broken; jset "$LO" '.disableAllHooks = true'

@@ -18,6 +18,9 @@ has(){ grep -q -F -- "$1" <<< "$2" && echo yes || echo no; }
 
 td="$(mktemp -d)"
 
+out=$( bash "$here/../setup-hooks.sh" --guardrail-mode global 2>&1 ); rc=$?
+check "setup-hooks refuses the retired --guardrail-mode" "$rc $(has 'unknown arg: --guardrail-mode' "$out")" "2 yes"
+
 out=$( PATH="$td/empty-nonexistent" ensure_tools git 2>&1 )
 check "SC7 unknown-platform message" "$(has 'no supported package manager' "$out")" "yes"
 

@@ -1,11 +1,12 @@
 // GET /api/projects and GET /api/feed?project= — the Health page's picker and all-projects view.
 // Nothing runs a doctor: each project answers from its own cached feed, or "not checked".
 import { test, expect, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, projectFlags } from "../server";
-import { loadFeed, readProjects, saveFeed } from "../projects";
+import { isProtected, loadFeed, readProjects, saveFeed } from "../projects";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
 const KP = "HIMMEL";
 
@@ -210,6 +211,32 @@ test("a checkout keeps its cached report when its name changes", () => {
   const env = { HOME: dir }, path = join(dir, "two", "app");
   saveFeed(env, "app.ab12cd", JSON.stringify({ rows: [] }), path);
   expect(loadFeed(env, [{ name: "app", path }], "app")).not.toBeNull();
+});
+
+test("a himmel checkout with its hooks disabled or a hook script gone is not protected", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-off-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(import.meta.dir, "..", "..", ".."), tree = join(dir, "tree");
+  for (const d of ["scripts/hooks", "scripts/lib", ".claude/settings.json"]) cpSync(join(repo, d), join(tree, d), { recursive: true });
+  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"]]) execFileSync("git", ["-C", tree, ...args]);
+  const env = { HOME: dir, HIMMEL_REPO: repo, CLAUDE_CONFIG_DIR: join(dir, "cfg"), PATH: process.env.PATH };
+  expect(await isProtected(env, tree)).toBe(true);
+  const local = join(tree, ".claude", "settings.local.json");
+  writeFileSync(local, JSON.stringify({ disableAllHooks: true }));
+  expect(await isProtected(env, tree)).toBe(false);
+  rmSync(local);
+  rmSync(join(tree, "scripts", "hooks", "block-read-secrets.sh"));
+  expect(await isProtected(env, tree)).toBe(false);
+}, 30000);
+
+test("a project added later does not take an earlier one's name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-names-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const first = join(dir, "z", "app"), later = join(dir, "a", "app");
+  mkdirSync(join(dir, ".claude", "himmel"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: { [first]: { adoptedAt: "2026-01-01T00:00:00Z" }, [later]: { adoptedAt: "2026-02-01T00:00:00Z" } } }));
+  const { list } = readProjects({ HOME: dir, PATH: process.env.PATH }, first);
+  expect(list.find((p) => p.name === "app")?.path).toBe(first);
 });
 
 test("a himmel checkout under another folder name keeps the himmel-only findings", () => {

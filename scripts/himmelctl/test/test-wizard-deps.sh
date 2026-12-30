@@ -1111,4 +1111,17 @@ outTL=$(cd "$repo_root" && "$node_bin" -e '
 [ "$outTL" = "green coreutils" ] || fail "case timelimit: gtimeout alone should read green and upgrade coreutils (got: $outTL)"
 echo "ok: case timelimit — gtimeout alone satisfies the timeout dependency, and an upgrade names coreutils"
 
+stubTK="$work/bin-timelimit-nok"; mkdir -p "$stubTK"
+link_hermetic_tool bash "$stubTK"
+# shellcheck disable=SC2016 # the stub's $1 must stay literal
+printf '#!/bin/sh\ncase "$1" in --version) echo "timeout 1.0" ;; *) exit 1 ;; esac\n' > "$stubTK/timeout"
+chmod +x "$stubTK/timeout"
+outTK=$(cd "$repo_root" && "$node_bin" -e '
+  const engine = require("./scripts/himmelctl/lib/deps-engine.js");
+  const dep = engine.loadDeps(process.cwd()).find((d) => d.id === "timeout");
+  console.log(engine.depStatus(dep, { repoRoot: process.cwd(), platform: "linux", env: { ...process.env, PATH: process.argv[1] } }).severity);
+' "$(winpath "$stubTK")" 2>&1) || fail "case timelimit-k: node failed: $outTK"
+[ "$outTK" = "red" ] || fail "case timelimit-k: a timeout that cannot run -k must not read healthy (got: $outTK)"
+echo "ok: case timelimit-k — a timeout without -k reads as missing"
+
 echo "PASS"

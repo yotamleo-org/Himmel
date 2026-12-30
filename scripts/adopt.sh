@@ -1790,6 +1790,10 @@ do_luna() {
 
 _dry_note=""; [[ $DRY_RUN -eq 1 ]] && _dry_note=" (dry-run)"
 echo "==> himmel adopt — profile=$PROFILE scope=$SCOPE${_dry_note}"
+if [[ "$SCOPE" == project ]] && ! copy_dir_inside_target "$TARGET/.claude"; then
+  echo "ERROR: $TARGET/.claude is a symlink that leads outside the target, so nothing was changed. Replace the link with a folder and run adopt again." >&2
+  exit 1
+fi
 if [[ $REPAIR_MATCHERS -eq 1 ]]; then
   repair_matchers || exit 1
   echo "──── Done ────"

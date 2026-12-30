@@ -195,6 +195,15 @@ grepq "$out" 'not replaced scripts/guardrails/lib.sh .*outside the target' || fa
 [ -f "$p8proj/scripts/hooks/block-read-secrets.sh" ] || fail "S8: the other portable files were not copied"
 echo "ok: S8 a copy whose folder leads outside the target is refused and listed; a link that stays inside still works"
 
+p11="$work/proj-outside-claude"; p11out="$work/p11-outside"; mkdir -p "$p11" "$p11out"
+git -C "$p11" init -q
+printf '{}\n' > "$p11out/settings.json"
+ln -s "$p11out" "$p11/.claude"
+if out=$(bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$p11" 2>&1); then fail "S11: adopt into a .claude that leads outside reported success: $out"; fi
+[ "$(cat "$p11out/settings.json")" = "{}" ] && [ "$(ls -A "$p11out")" = settings.json ] || fail "S11: adopt wrote through a .claude that leads outside: $out"
+grepq "$out" 'leads outside the target' || fail "S11: the refusal does not say why: $out"
+echo "ok: S11 a .claude folder that leads outside the target is refused before anything is written"
+
 p9out="$work/p9-outside"; mkdir -p "$p9out"
 p9proj="$work/p9-proj"; mkdir -p "$p9proj/scripts"
 p9bin="$work/p9-bin"; mkdir -p "$p9bin"

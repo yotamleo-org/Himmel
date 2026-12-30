@@ -31,7 +31,8 @@ function givenPaths(env: Env): string[] {
   if (hit?.stamp === stamp) return hit.paths;
   try {
     const out = execFileSync("node", [STATE_JS, "list-targets", "--json"], { env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
-    const paths = (JSON.parse(out) as { path: string }[]).map((r) => r.path);
+    // oldest first: a project added later never takes the name an earlier one has
+    const paths = (JSON.parse(out) as { path: string; adoptedAt?: string }[]).sort((a, b) => (a.adoptedAt ?? "").localeCompare(b.adoptedAt ?? "")).map((r) => r.path);
     listed.set(dir, { stamp, paths });
     return paths;
   } catch { return []; }
@@ -59,9 +60,22 @@ export function readProjects(env: Env, currentPath: string): { current: string; 
   return { current: name, list };
 }
 
+// The launch guard judges a himmel tree by its wiring alone, so the pill also asks whether that wiring can run.
+function canRun(env: Env, path: string): boolean {
+  if (!himmelTree(path)) return true;
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return "{}"; } };
+  const shared = read(join(path, ".claude", "settings.json"));
+  const layers = [read(join(env.CLAUDE_CONFIG_DIR || join(home(env), ".claude"), "settings.json")), shared, read(join(path, ".claude", "settings.local.json"))];
+  try {
+    const off = layers.map((t) => JSON.parse(t)?.disableAllHooks).filter((v) => v !== undefined).pop();
+    if (off === true) return false;
+    return [...shared.matchAll(/\$CLAUDE_PROJECT_DIR\/(scripts\/[\w./-]+\.(?:sh|js|mjs))/g)].every((m) => statSync(join(path, m[1]!)).size > 0);
+  } catch { return false; }
+}
+
 export function isProtected(env: Env, path: string): Promise<boolean> {
   return new Promise((done) => {
-    execFile("bash", [GUARD, path], { env: { ...process.env, ...env }, timeout: 20000 }, (err) => done(!err));
+    execFile("bash", [GUARD, path], { env: { ...process.env, ...env }, timeout: 20000 }, (err) => done(!err && canRun(env, path)));
   });
 }
 

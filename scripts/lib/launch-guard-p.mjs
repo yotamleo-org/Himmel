@@ -108,11 +108,16 @@ async function adoptedCheck(dir) {
     if (es.length === 0 || es.some((e) => e.command !== spec.cmd)) throw new Refuse('adopted chain differs: re-run adopt');
   });
   chain.forEach((spec, i) => checkCoverage(spec, sharedEntries[i], matcherMatches));
-  for (const e of wireLib(['--print-hook-set'])) {
+  const scripts = wireLib(['--print-hook-set']).map((e) => e.script);
+  const needed = [
+    ...scripts.map((s) => join(dir, s)),
+    ...[...scripts, 'scripts/hooks/guardrail-skip-in-himmel.js'].map((s) => join(anchor, s)),
+  ];
+  for (const script of needed) {
     try {
-      const s = statSync(join(dir, e.script));
+      const s = statSync(script);
       if (!s.isFile() || s.size === 0) throw new Error('not a script');
-      accessSync(join(dir, e.script), constants.R_OK);
+      accessSync(script, constants.R_OK);
     } catch {
       throw new Refuse('guard script missing: re-run adopt');
     }

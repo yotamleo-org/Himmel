@@ -645,4 +645,21 @@ else
   echo "skip 44: this user writes into any folder"
 fi
 
+cfg45="$TMP/cfg45"; hud45="$cfg45/plugins/claude-hud"
+proj45="$TMP/proj45"; mkdir -p "$proj45/.claude" "$TMP/bin45"
+s45="$proj45/.claude/settings.json"
+echo '{"statusLine":{"type":"command","command":"node old.js"}}' > "$s45"
+cp "$s45" "$TMP/settings45.json"
+seed_hud_cache "$hud45"
+printf '{"old":true}\n' > "$cfg45/claude-hud.json"
+printf '#!/usr/bin/env bash\ncase "$*" in *.settings-write.*) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mktemp)" > "$TMP/bin45/mktemp"
+chmod +x "$TMP/bin45/mktemp"
+if PATH="$TMP/bin45:$PATH" CLAUDE_CONFIG_DIR="$cfg45" bash "$HELPER" "$s45" "$REPO_ROOT" >/dev/null 2>&1; then
+  fail "45: a settings file that could not be staged reported success"
+fi
+cmp -s "$TMP/settings45.json" "$s45" || fail "45: the settings file changed"
+[ "$(cat "$cfg45/claude-hud.json")" = '{"old":true}' ] || fail "45: the hud config changed although the settings could not be staged"
+[ -f "$hud45/transcript-cache/deadbeef.json" ] || fail "45: the hud cache was purged although the settings could not be staged"
+echo "ok 45 a failed staging leaves the settings, the hud config and the cache as they were"
+
 echo "ALL PASS"

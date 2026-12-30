@@ -61,7 +61,12 @@ function isExecutableFile(p) {
 function presentCmd(dep, ctx) {
   return [dep.cmd, dep.altCmd].filter(Boolean).find((cmd) => {
     const resolved = which(cmd, ctx.env);
-    return Boolean(resolved) && isExecutableFile(resolved);
+    if (!resolved || !isExecutableFile(resolved)) return false;
+    if (!dep.worksArgs) return true;
+    const bash = resolveBash({ env: ctx.env || process.env });
+    if (!bash) return false;
+    const r = spawnSync(bash, ['-c', '"$1" "${@:2}"', 'himmel-dep', cmd, ...dep.worksArgs], { timeout: 10000, killSignal: 'SIGKILL', env: ctx.env || process.env });
+    return !r.error && r.status === 0;
   }) || null;
 }
 

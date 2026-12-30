@@ -41,7 +41,7 @@ import path from 'node:path';
 const TOP_LEVEL_KEYS = ['schemaVersion', 'deps'];
 const OPTIONAL_TOP_LEVEL_KEYS = ['_comment'];
 const DEP_KEYS = ['id', 'cmd', 'versionProbe', 'minVersion', 'bootstrap', 'install'];
-const OPTIONAL_DEP_KEYS = ['resolver', 'altCmd', 'pkg'];
+const OPTIONAL_DEP_KEYS = ['resolver', 'altCmd', 'pkg', 'worksArgs'];
 const OS_KEYS = ['linux', 'macos'];
 const MANAGERS = ['ensure-tools', 'brew', 'pip', 'script', 'hint'];
 

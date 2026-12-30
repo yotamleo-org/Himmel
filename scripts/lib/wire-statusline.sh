@@ -159,13 +159,16 @@ wire_statusline() {
     '.statusLine = { type: "command", command: $cmd }
      | .env.CLAUDE_HUD_ALLOW_EXTRA_CMD = "1"')" \
     || { rm -f "$hud_cfg_tmp"; return 1; }
+  local staged
+  staged="$(printf '%s\n' "$new_settings" | atomic_settings_stage "$settings")" \
+    || { rm -f "$hud_cfg_tmp"; return 1; }
 
   if { [ -n "$prev_cmd" ] && [ "$prev_cmd" != "$cmd" ]; } || { [ -n "$hud_cfg" ] && [ "$prev_hud_cfg" != "$hud_cfg" ]; }; then
     local purge_list; purge_list="$(mktemp 2>/dev/null || true)"
     [ -n "$purge_list" ] \
       || echo "wire-statusline: warning: provenance record skipped (no temp file for the purge listing; the hud cache is still purged, uninstall will keep it)" >&2
     _wire_statusline_purge_hud_cache "$hud_dir" "$purge_list" \
-      || { rm -f "$hud_cfg_tmp" "$purge_list"; return 1; }
+      || { rm -f "$staged" "$hud_cfg_tmp" "$purge_list"; return 1; }
     if [ -s "$purge_list" ]; then
       _wire_statusline_record_purge "$hud_dir" "$purge_list" \
         || echo "wire-statusline: warning: provenance record failed (the hud cache was purged; uninstall will keep it)" >&2
@@ -178,7 +181,7 @@ wire_statusline() {
     if [ -f "$hud_cfg_path" ]; then hud_snap="$(_wire_statusline_hud_snapshot "$hud_cfg_path")" || hud_rec=0; fi
     # prim-ok: publishes a config staged and validated earlier in this function (not a stdin write), ordered against the settings rename below.
     mv "$hud_cfg_tmp" "$hud_cfg_path" \
-      || { rm -f "$hud_cfg_tmp" "$hud_snap"; return 1; }
+      || { rm -f "$staged" "$hud_cfg_tmp" "$hud_snap"; return 1; }
     if [ "$hud_rec" = 1 ]; then _wire_statusline_record_hud "$hud_cfg_path" "$hud_snap" || hud_rec=0; fi
     [ "$hud_rec" = 1 ] || echo "wire-statusline: warning: provenance record failed (the hud config is written; uninstall will keep it)" >&2
     rm -f "$hud_snap"
@@ -187,7 +190,7 @@ wire_statusline() {
     fi
   fi
 
-  printf '%s\n' "$new_settings" | atomic_settings_write "$settings" || return 1
+  atomic_settings_commit "$staged" "$settings" || return 1
   _wire_statusline_record "$settings" "$base" "$cmd" \
     || echo "wire-statusline: warning: provenance record failed (the statusLine is wired; uninstall will keep it)" >&2
   echo "  wired statusLine → $settings"

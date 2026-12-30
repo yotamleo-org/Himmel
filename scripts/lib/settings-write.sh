@@ -16,6 +16,19 @@ settings_link_refused() {
 }
 
 atomic_settings_write() {
+  local tmp
+  tmp="$(atomic_settings_stage "${1:-}")" || return
+  atomic_settings_commit "$tmp" "$1"
+}
+
+# The second half of atomic_settings_stage: renames the staged file <1> onto <2>.
+atomic_settings_commit() {
+  # prim-ok: the staged file sits beside its target and already carries the mode, so the rename is atomic
+  mv -f -- "$1" "$2" || { rm -f -- "$1"; echo "settings-write: $2 could not be written; the file is unchanged" >&2; return 1; }
+}
+
+# Writes and checks the new content beside <target> and prints the staged file's name.
+atomic_settings_stage() {
   local target="${1:-}" content mode tmp
   [ -n "$target" ] || return 2
   settings_link_refused "$target" && return 1
@@ -42,9 +55,10 @@ atomic_settings_write() {
   fi
   # prim-ok: the mode is set on the staged file before the rename, which atomic_write cannot do
   tmp="$(mktemp "$(dirname "$target")/.settings-write.XXXXXX")" || return 1
-  if ! { { [ ! -e "$target" ] || { cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$target"; }; then
+  if ! { { [ ! -e "$target" ] || { cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp"; }; then
     rm -f -- "$tmp"
     echo "settings-write: $target could not be written; the file is unchanged" >&2
     return 1
   fi
+  printf '%s' "$tmp"
 }
