@@ -4478,7 +4478,7 @@ for c in comments:
         print("\t".join([cid, c["created"], str(c.get("author") or "unknown"), " ".join(body.split())[:80]]))
 print("checked\t%d" % total)'
 c21_body_lines() {
-    grep -E '^[[:space:]]*([-*][[:space:]]+)?`?TICKET-SEEN[[:space:]]+[0-9]' <<<"${cov_body:-}"
+    sed -nE 's/^[[:space:]]*([-*][[:space:]]+)?`?(TICKET-SEEN[[:space:]]+[0-9]+([[:space:],]+[0-9]+)*).*/\2/p' <<<"${cov_body:-}"
 }
 check_ticket_comments_commits() {
     local key="$1" tip dates="" first last why="" cj rc=0 late="" mid="" cid created who snippet lines="" where n_fail=0 n_warn=0
