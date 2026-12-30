@@ -854,15 +854,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
       bump();
+      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       await freshLiterals();
-      if (!literalsKnown && path !== "/api/mode") {
+      if (!literalsKnown) {
         const res = json({ error: literalsFailed
           ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
           : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
         res.headers.set("retry-after", "2");
         return res;
       }
-      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
         return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
