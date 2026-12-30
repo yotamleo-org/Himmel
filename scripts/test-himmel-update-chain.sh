@@ -154,7 +154,7 @@ echo "Test 2: clean apply run -> six-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
 fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2/.claude"
 printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' > "$fake_home_2/.claude/settings.json"
-mkdir -p "$CHECKOUT_DIR/.claude"
+mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
 printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
 printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
 rc=0
