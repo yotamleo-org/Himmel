@@ -11,13 +11,9 @@ const HIMMEL_ROOT = path.resolve(__dirname, '..', '..', '..');
 
 const NO_CHOICE_SENTENCE = 'Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine\'s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.';
 const NONE_SENTENCE = 'With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.';
-const SET_SENTENCE = 'This station\'s graph choice runs through its daily graph job on the repos it lists; this run makes no semantic call.';
-const INVALID_SENTENCE = 'The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; the doctor (C88) names the problem.';
+const SET_SENTENCE = 'This station\'s graph choice runs through bash scripts/graphify/graph-choices-pass.sh on the repos it lists; this run makes no semantic call.';
+const INVALID_SENTENCE = 'The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; node scripts/himmelctl/lib/graph-choices.js check names the problem.';
 const CHECK_DEFAULT_LINE = 'no graph choice: a semantic pass on a repo other than himmel uses this machine\'s Claude subscription after the usage check, never an API key';
-const WORST_DEFAULT_LINE = 'With no graph choice: a semantic pass that runs uses this machine\'s Claude subscription; usage is checked once, before the run starts, and the run does not stop if the budget runs out while it works.';
-const WORST_SUBSCRIPTION_LINE = 'The subscription step: up to 150 markdown files a fire; usage is checked once, before the run starts, and the run does not stop if the budget runs out while it works.';
-const WORST_NONE_LINE = 'With the graph choice none: nothing is spent.';
-const WORST_REFUSED_LINE = 'While the graph choice cannot be used, nothing is spent.';
 
 const FIX_PREFLIGHT = 'sign the claude CLI in on this machine; or, to stop semantic passes here, set graphify.choices to {"version":1,"corpora":[],"primary":"none"} in ~/.himmel/config.json and run bash scripts/lib/config-audit.sh accept';
 const FIX_CREDENTIAL = 'remove the variable from this job\'s environment (crontab or shell profile); or stop semantic passes here as FIX_PREFLIGHT says';
@@ -37,7 +33,7 @@ const CAUSE_LINES = {
   'publisher-key-lost': 'graphify.semantic_api_ok is no longer true in ~/.himmel/config.json while this station publishes the himmel graph (an armed publisher runner or the last healthy read says so)',
 };
 
-const LEAVE_PUBLISHER = 'to stop publishing on purpose instead, run bash scripts/lib/config-audit.sh accept, then bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --leave-publisher';
+const LEAVE_PUBLISHER = 'to stop publishing on purpose instead, run bash scripts/lib/config-audit.sh accept';
 const FIX_LINES = {
   symlink: 'replace the symlink with the real file: put the real directory at ~/.himmel and the real config.json in it, then run bash scripts/lib/config-audit.sh accept',
   'not-a-file': 'replace ~/.himmel/config.json with a regular JSON file by hand (something else is at that path), then run bash scripts/lib/config-audit.sh accept',
@@ -266,25 +262,9 @@ function outDir(name) {
 }
 
 function remedy(role) {
-  if (role === 'publisher') return 'this station builds the himmel graph itself: the HIMMEL-GraphMap-Himmel cadence refreshes it (bash scripts/luna/graphmap-cadence.sh status)';
-  if (!isGitInstall()) return 'this release install has no himmel graph; a git install pulls it from us with each update';
-  return 'the himmel graph on this station comes from us: run bash scripts/himmel-update.sh to pull the latest published graph';
-}
-
-function firstQuestion() {
-  if (!isGitInstall()) return 'This release install has no himmel graph; a git install pulls it from us.';
-  return 'The himmel code graph comes from us with each update; you do not build it.';
-}
-
-function worstCase(r) {
-  if (r.state === 'default') return [WORST_DEFAULT_LINE];
-  if (r.state === 'none') return [WORST_NONE_LINE];
-  if (r.state !== 'set') return [WORST_REFUSED_LINE];
-  const lines = [];
-  const letters = r.order.filter((v) => LETTER.test(v));
-  if (letters.length) lines.push(`The API steps (${letters.join(', ')}): up to ${Number(r.max_usd_per_pass).toFixed(2)} USD a day, as an estimate; one new batch a fire at most, refused when its estimate is over the cap.`);
-  if (r.order.includes('subscription')) lines.push(WORST_SUBSCRIPTION_LINE);
-  return lines;
+  if (role === 'publisher') return 'this station builds the himmel graph itself, by hand, with bash scripts/graphify/refresh-graph-map.sh';
+  if (!isGitInstall()) return 'this release install has no himmel graph';
+  return 'the himmel graph on this station comes from us, and an update no longer brings a newer one';
 }
 
 function passLines() {
@@ -493,22 +473,20 @@ function main(argv) {
       if (own(SENTENCES, state)) say(SENTENCES[state]);
       return 0;
     }
-    case 'worst-case': worstCase(route()).forEach(say); return 0;
     case 'remedy': say(remedy(readStation().role)); return 0;
-    case 'first-question': say(firstQuestion()); return 0;
     case 'check': check().forEach(say); return 0;
     case 'lane-runners': laneRunners().forEach((r) => say(r.pin ? `${r.name} ${r.pin}` : r.name)); return 0;
     case 'alert-lines':
       if (!own(FIX_LINES, args[0] || '')) { process.stderr.write('graph-choices: alert-lines needs one of the eight cause words\n'); return 1; }
       say(`graph config unreadable (cause=${args[0]}): ${CAUSE_LINES[args[0]]}`); say(FIX_LINES[args[0]]); return 0;
     default:
-      process.stderr.write('usage: graph-choices.js role|route [--state]|listed <abs>|root-check <abs>|out <name>|pending <name>|sentence [--state S|--fix F]|worst-case|remedy|first-question|check|lane-runners|alert-lines <cause>\n');
+      process.stderr.write('usage: graph-choices.js role|route [--state]|listed <abs>|root-check <abs>|out <name>|pending <name>|sentence [--state S|--fix F]|remedy|check|lane-runners|alert-lines <cause>\n');
       return 2;
   }
 }
 
 module.exports = {
-  NO_CHOICE_SENTENCE, NONE_SENTENCE, SET_SENTENCE, INVALID_SENTENCE, CHECK_DEFAULT_LINE, WORST_DEFAULT_LINE,
+  NO_CHOICE_SENTENCE, NONE_SENTENCE, SET_SENTENCE, INVALID_SENTENCE, CHECK_DEFAULT_LINE,
   FIX_PREFLIGHT, FIX_CREDENTIAL, FIX_HELPER, ROSTER_LINES, CAUSE_LINES, FIX_LINES, RESTORE_TELEGRAM_LINE, RESTORE_TERMINAL_LINE,
   validateShape, rootCheck, rosterCheck, route, readStation, laneRunners,
 };
