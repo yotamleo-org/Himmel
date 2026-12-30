@@ -32,11 +32,17 @@ applicable and is not counted; a run that left no record counts as no verdict.
 
 ## Trigger
 
-The workflow runs on every pull request (opened, synchronize, reopened), on
-manual `workflow_dispatch`, and on two schedules: a nightly (`17 7 * * *`, the
-only run with the full guard-corpus replay) and a four-times-daily main sweep
-(`43 1,8,15,22 * * *`, `SUITE_TIER_MODE=all`). Every job is ubuntu-only; macOS
-runs in its own `macos-cadence.yml`. The `ci-gate` job aggregates the required
+A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`, and
+`tests`, one job that runs what `scripts/ci/pick-tests.sh` names for the changed files.
+
+`ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
+if main moved, one run at a time; its summary lists the merges it covers.
+By hand: `gh workflow run ci.yml --ref main`.
+The full guard-corpus replay (about 143 minutes) runs at night in `proofs-nightly.yml`; the run on main
+has its fast subset.
+
+`pr.yml` runs the code of the pull request, so it must never start by `pull_request_target`: a fork gets
+its own read-only token and no secret. Every job is ubuntu-only. The `ci-gate` job aggregates the required
 jobs into one result.
 
 ---
@@ -216,9 +222,8 @@ production table.
 
 **Scope note:** the per-suite tiers live in `scripts/ci/suite-tiers.tsv`. The
 runner reads `local` rows only in `pr` mode, and `quarantine` and `daily` rows
-in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
-nightly CI run files or refreshes an issue when the extended tier goes red
-(`shell-extended-nightly-issue.sh`).
+in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). A red
+run on main opens or refreshes the one `main-red` issue.
 
 ## Flow suites
 
@@ -301,15 +306,13 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
 - `local-reds` lists the suites that went red on this machine (the ledger `suite-ledger.sh`
   writes) and whether a later run went green.
 
-`.github/workflows/standing-table-nightly.yml` runs `collect` and `table` every night (and on
-dispatch, `since_days` default 7) and keeps the state and table as the `standing-table` workflow
-artifact, 90 days. It commits nothing, uses no secret, and is not a merge gate.
+`standing-table.py` runs when you start it; it is not a merge gate.
 
 ---
 
 ## Triaging a red `shell-unit` suite
 
-`shell-unit` is a required check on every pull request. When a suite fails:
+`shell-unit` is part of the full run on main. When a suite fails:
 
 - It needs a runner capability the runner lacks → add it to SKIP_LIST with a reason.
 - It exposes a real bug → fix the bug (do not skip to hide it).
