@@ -360,6 +360,7 @@ test('T21 waits names what each unmerged branch waits for, ownerless first', () 
   fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
   s.pass();
   assert.deepEqual(due().map((w) => [w.name, w.who]), [['feat/proj-8-thing', ''], ['mine', 'thread-a']]);
+  assert.notEqual(s.tree('waits', '--repo', s.repo).status, 0);
 });
 
 test('T22 waits follows the state of the branch and the furthest step recorded at its head', () => {

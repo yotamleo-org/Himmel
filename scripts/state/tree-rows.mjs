@@ -290,7 +290,7 @@ const USAGE = [
 export function main(argv) {
   const [verb, ...rest] = argv;
   const flags = {}, pos = [];
-  const valued = verb === 'list' ? ['type', 'state', 'host'] : ['repo', 'ssh', 'ssh-repo'];
+  const valued = verb === 'list' ? ['type', 'state', 'host'] : verb === 'waits' ? [] : ['repo', 'ssh', 'ssh-repo'];
   const bare = verb === 'list' ? ['ownerless', 'json'] : verb === 'waits' ? ['json'] : verb === 'sync' ? ['kept'] : [];
   for (let i = 0; i < rest.length; i++) {
     const name = rest[i].startsWith('--') ? rest[i].slice(2) : null;
