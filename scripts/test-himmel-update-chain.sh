@@ -156,6 +156,7 @@ out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" H
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[29/29\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -246,6 +247,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
+assert_contains "abort: the step count still reaches its total" "\\[29/29\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
@@ -297,7 +299,7 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(skipped|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"

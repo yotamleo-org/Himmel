@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
-import { parseOrder, stageOf } from './order-tables.mjs';
+import { parseOrder, stageOf, waitOf } from './order-tables.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
 const LIVE = ['open', 'running', 'waiting'];
@@ -115,10 +115,10 @@ export function orderRows(text) {
     const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => flat(c.replaceAll('\\|', '|')));
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-    const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
-    const { stage, state, next } = stageOf(cell(/^State/), waits);
+    const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', wait = waitOf(cell(/^Runs/));
+    const { stage, state, next } = stageOf(cell(/^State/), wait !== null);
     rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
-      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: cut(wait ?? '', 200),
         next: cut(next, 220), where: cut(cell(/^Tickets$/), 120),
         kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage } : {}) } });
   }

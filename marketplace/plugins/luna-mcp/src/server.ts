@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
-import pkg from "../package.json" with { type: "json" };
+import manifest from "../.claude-plugin/plugin.json" with { type: "json" };
 import { createAudit, defaultAuditFile, type Audit, type AuditInput } from "./audit.js";
 import { bearerGate, canWrite, checkHostAndOrigin, defaultKeysFile, KeyStore, principalFrom, WRITABLE_COLLECTION, type AuthTrace, type Principal } from "./auth.js";
 import { dispatch, fail, type DispatchResult } from "./core/dispatch.js";
@@ -403,7 +403,7 @@ export async function startServer(env: NodeJS.ProcessEnv): Promise<{ port: numbe
     roots,
     limiter: new RateLimiter(config.searchPerMinute, 60_000, Date.now),
     newReqId: randomUUID,
-    version: pkg.version,
+    version: manifest.version,
     outbox: createOutbox(config.outboxDir, join(config.landDir, "states.json"), Date.now),
     scan: createSecretScan(join(roots.get(WRITABLE_COLLECTION) ?? config.landDir, ".gitleaks.toml")),
     writeLimiter: new RateLimiter(WRITES_PER_MINUTE, 60_000, Date.now),
