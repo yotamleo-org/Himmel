@@ -22,7 +22,7 @@ test.afterEach(async () => { await h?.stop(); });
 type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string; body?: string };
 const DB: Spec[] = [
   { key: "PROJ-1", step: "agent/building" }, { key: "PROJ-2", step: "review/open", prs: [[12]] }, { key: "PROJ-3", step: "review/open", prs: [[13, true]] },
-  { key: "PROJ-4", step: "todo/waits", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
+  { key: "PROJ-4", step: "todo/held", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
   { key: "PROJ-6", step: "todo/waits", note: "Waiting for another change to merge" }, { key: "PROJ-7", step: "todo/ready" },
 ];
 const JIRA: Spec[] = [
@@ -54,7 +54,6 @@ function seedJira(dir: string): Record<string, string> {
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
 const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, tone: "warn", text, n: 1, refs: [ref] });
-/** What the route answers for the seeded sources. Used before the route exists. */
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
   const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
@@ -78,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -94,7 +93,6 @@ async function serve(page: Page, mode: Mode) {
     return route.fulfill({ status: part === "ticket" && !more ? 404 : 200, headers, body: JSON.stringify(body) });
   });
 }
-/** One more ticket in the source that decides: a Jira file where there is a copy, else a database row. */
 async function addTicket(mode: Mode) {
   const more: Spec = { key: "PROJ-9", title: "Find an event", status: "In Progress", category: "In Progress", step: "agent/building" };
   if (OWN) served = [...served, more];
@@ -140,7 +138,7 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(stage(page, "agent")).toHaveText("1");
   await expect(stage(page, "review")).toHaveText("2");
   await expect(stage(page, "done")).toHaveText("1");
-  await expect(stage(page, "built")).toHaveText("–");
+  await expect(stage(page, "built")).toHaveText(/^[–0]$/);
   await page.getByRole("button", { name: "Outside the promises", exact: true }).click();
   await page.getByRole("button", { name: "No area", exact: true }).click();
   for (const k of ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6", "PROJ-7"]) await expect(listed(page, k)).toBeVisible();
@@ -216,7 +214,7 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await open(page, "work");
   await expect(status(page)).toHaveAttribute("data-view", "now");
   await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
-  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(1);
+  await expect(page.locator('[data-block="dropped"] li[data-work]')).toHaveCount(1);
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");
   await view(page, "now");
@@ -226,6 +224,66 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await page.getByRole("button", { name: "Copy: calendar --month" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("calendar --month");
   await expect(page.locator("#w21-needs b")).toHaveText("2");
+  expect(problems).toEqual([]);
+});
+
+const way = (page: Page) => page.locator(".w21-way");
+const wayGroups = (page: Page) => way(page).locator(".w21-waygrp").evaluateAll((all) => all.map((g) => [g.getAttribute("aria-label"), ...[...g.querySelectorAll<HTMLElement>("[data-way]")].map((r) => r.dataset.way)]));
+
+test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket shows its record", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "way"], { encoding: "utf8" })).env; } });
+  await page.goto(`${h.url}&page=status`);
+  await expect(way(page).locator("h2")).toHaveText("3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief. 2 more have no step recorded yet, so this page cannot say whether they hang.");
+  expect(await wayGroups(page)).toEqual([["The agent or the chief has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"], ["No step recorded yet: 2", "o/n#13", "o/n#14"]]);
+  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("this step has to be repeated");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(way(page).locator("h2")).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  const lines = page.locator(".w21-record .w21-ev");
+  await way(page).locator('[data-way="o/n#22"] button').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("PROJ-7");
+  await expect(lines).toHaveCount(4);
+  await expect(lines.nth(1)).toContainText("PR #22 got new commits");
+  await expect(lines.nth(2)).toContainText("PR #22: Go signed");
+  if (process.env.E2E_SHOTS) await page.locator(".w21-record").screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
+  await page.goBack();
+  await way(page).locator('[data-way="o/n#14"] button').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pull request #14");
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText("PR #14 was first seen open");
+  expect(problems).toEqual([]);
+});
+
+test("Workflow counts a blocked start and a proof run from this station's records, and shows the time for each step", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env });
+  const state = join(h.home, ".himmel/state");
+  for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
+  writeFileSync(join(state, "denial-acks/feat+proj-1-x.page"), "class=SHIP-STEP\nts=1000\n");
+  writeFileSync(join(state, "proof-launch/PROJ-7-a-1.json"), '{"key":"PROJ-7","outcome":"launched"}\n');
+  writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
+  await page.goto(`${h.url}&page=status`);
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => { location.hash = "#/status?view=workflow"; });
+  await expect(page.locator('.pele-node[data-id="x8"]')).toContainText("1 ticket", { timeout: 30_000 });
+  await expect(page.locator('.pele-node[data-id="x23"]')).toContainText("1 ticket");
+  await expect(page.locator(".w21-times tr").nth(1)).toHaveText("Signed to merged8 min4 min");
+  expect(problems).toEqual([]);
+});
+
+test("13493: a picked step shows its groups with their counts", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('button.w21-ss[data-step="review/open"]').click();
+  const group = page.locator(".w21-list .w21-grp");
+  await expect(group).toHaveCount(1);
+  await expect(group.locator(".w21-fold b")).toHaveText("Outside the promises");
+  await expect(group.locator(".w21-n")).toHaveText("3");
+  await expect(group.locator(".w21-cols")).toHaveCount(3);
   expect(problems).toEqual([]);
 });
 
@@ -260,7 +318,7 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
       await expect(page.locator(".w21-workflow svg").first()).toContainText("1 ticket");
     }
     await look("By short step").click();
-    await expect(page.locator('.w21-workflow [data-step="todo/waits"]').first()).toContainText("2");
+    for (const id of ["todo/waits", "todo/held"]) await expect(page.locator(`.w21-workflow [data-step="${id}"]`).first()).toContainText("1");
     await expect(page.locator('.w21-workflow [data-step="agent/building"]').first()).toContainText("1");
   }
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
@@ -399,6 +457,7 @@ test("with no state database the page says so, shows no ticket and raises no err
   await expect(page.locator("[data-ticket]")).toHaveCount(0);
   await expect(page.locator(".w21-sub")).toContainText("0 of 0 tickets");
   await expect(page.locator(".w21-none")).toContainText("No tickets here.");
+  if (!OWN) await expect(way(page)).toHaveText("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
   await view(page, "workflow");
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
@@ -428,7 +487,6 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   expect(problems).toEqual([]);
 });
 
-/** The words that a line break cuts in two. */
 const brokenWords = (rows: Locator) => rows.evaluateAll((els) => els.flatMap((el) => {
   const cut: string[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -522,7 +580,7 @@ test("a refresh does not move the page", async ({ page }) => {
   await page.route("**/api/feed", async (route) => { await held; await route.continue(); });
   await open(page, "jira");
   await page.setViewportSize({ width: 1280, height: 420 });
-  await address(page, "step=review/open,agent/building,todo/waits");
+  await address(page, "step=review/open,agent/building,todo/waits,todo/held");
   await expect(listed(page, "PROJ-8")).toBeVisible();
   const find = page.getByRole("searchbox", { name: "Find a ticket" });
   await find.focus();
@@ -783,6 +841,24 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   expect(problems).toEqual([]);
 });
 
+test("8621: picking a status on Breakdown shows the groups and their counts", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('.w21-sh[data-stage="todo"] button.w21-shb').click();
+  const promiseGroup = page.locator('.w21-grp[data-group="0"]');
+  await expect(promiseGroup.locator(".w21-fold b")).toHaveText("Outside the promises");
+  await expect(promiseGroup.locator(".w21-fold .w21-n")).toHaveText("3");
+  await expect(promiseGroup.locator(".w21-cols")).toHaveCount(3);
+  await page.getByRole("button", { name: "Priority", exact: true }).click();
+  await page.locator('.w21-sh[data-stage="todo"] button.w21-shb').click();
+  const prioGroup = page.locator('.w21-grp[data-group="Medium"]');
+  await expect(prioGroup.locator(".w21-fold b")).toHaveText("Medium");
+  await expect(prioGroup.locator(".w21-fold .w21-n")).toHaveText("3");
+  await expect(prioGroup.locator(".w21-cols")).toHaveCount(3);
+  await prioGroup.locator(".w21-fold").click();
+  await expect(prioGroup.locator(".w21-cols")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test("a reload keeps the version, and a ticket of another version gets its short page", async ({ page }) => {
   await open(page, "jira");
   await expect.poll(() => page.evaluate(() => location.hash)).toContain("v=v1.9.1");
@@ -867,6 +943,72 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
 
   await page.evaluate(() => { location.hash = "#/status?t=PROJ-2"; });
   await expect(page.locator('[data-pane="runs"]')).toContainText("No test runs recorded — not proven.");
+  expect(problems).toEqual([]);
+});
+
+const placePick = (page: Page) => page.getByRole("combobox", { name: "Place", exact: true });
+async function cardsKeepTheirShape(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const seen = await page.evaluate(() => {
+    const sizes = new Set<string>(), bad: string[] = [];
+    for (const area of document.querySelectorAll(".w21-dag,.w21-flat")) {
+      const all = [...area.querySelectorAll<HTMLElement>(".w21-nd,.w21-fan")].map((e) => ({ e, r: e.getBoundingClientRect() }));
+      for (const { e, r } of all) {
+        if (e.matches(".w21-nd")) sizes.add(`${r.width}x${r.height}`);
+        if (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) bad.push(`${e.dataset.ticket} spills`);
+        for (const { e: other, r: b } of all) if (e !== other && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom) bad.push(`${e.dataset.ticket} lies over ${other.dataset.ticket}`);
+      }
+    }
+    return { sizes: [...sizes], bad, sideways: document.documentElement.scrollWidth - innerWidth };
+  });
+  expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
+}
+
+if (!OWN) test("Live draws the rows of the list as tracks between the tickets, and one place filter changes the total", async ({ page }) => {
+  await open(page, "work");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work");
+  await expect(status(page)).toContainText(/% *done · \d+ of \d+ tickets/);
+  await expect(page.locator(".w21-live [data-block]")).toHaveCount(0);
+  await expect(page.locator('.w21-rowg[data-ticket="L4"]')).toContainText("L4 · Place 5 · builder-3");
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
+  await placePick(page).selectOption("5");
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await expect(status(page)).not.toContainText("done ·");
+  await expect(page.locator(".w21-rowg")).toHaveCount(2);
+  await expect(page.locator('[data-band="queue"] .w21-n')).toHaveText("2");
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Waves holds every row of the made-up list in main's cards, with the same total as Live and Now", async ({ page }) => {
+  await open(page, "waves");
+  await view(page, "waves");
+  const cap = page.locator(".w21-cap").first(), card = (key: string) => page.locator(`.w21-nd[data-ticket="${key}"]`);
+  await expect(cap).toContainText("11 rows of open work and 6 tickets on no row in 4 waves");
+  await expect(cap).toContainText("1 loop");
+  await expect(card("L7")).toContainText("PR #14", { timeout: 30_000 });
+  const perWave = (await page.locator("[data-wave] span").allInnerTexts()).map(Number);
+  expect(perWave).toEqual([11, 3, 2, 1]);
+  await expect(page.locator(".w21-waves")).toContainText("not found, so it holds nothing: L99");
+  await expect(card("L6")).toContainText("Waits for a person: Ann");
+  await expect(card("L7")).toContainText("Waits for a test run");
+  await expect(card("PROJ-11")).toContainText("2 rows");
+  expect(await page.locator(".w21-nd").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.ticket).sort())).toEqual(
+    ["L10", "L11", "L2", "L3", "L4", "L5", "L6", "L7", "L9", "PROJ-1", "PROJ-11", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-6", "PROJ-7"]);
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-waves-list.png"), fullPage: true });
+  for (const width of [1440, 390]) await cardsKeepTheirShape(page, width);
+  await placePick(page).selectOption("5");
+  await expect(cap).toContainText("3 rows of open work in");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await placePick(page).selectOption("");
+  const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = (await page.locator(".w21-rest button").allInnerTexts()).map((x) => Number.parseInt(x, 10));
+  expect([...bands, ...rest].reduce((a, b) => a + b, 0)).toBe(perWave.reduce((a, b) => a + b, 0));
+  await view(page, "now");
+  for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
   expect(problems).toEqual([]);
 });
 

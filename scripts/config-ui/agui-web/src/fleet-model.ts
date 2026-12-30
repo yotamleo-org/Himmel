@@ -83,28 +83,30 @@ const reason = (kind: keyof typeof ATTENTION_REASONS, text: string): [number, st
   [ATTENTION_REASONS[kind].severity, text, ATTENTION_REASONS[kind].owner];
 export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kind?: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
-  threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
+  threadId: string; title: string; state: "running" | "waiting" | "blocked" | "finished" | "settled"; waitingOn: "thread" | "reply" | null;
   provider: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; pullRequests: number; backgroundTasks: number; pids: number[];
 };
 export type T3Counts = { total: number; byProvider: Record<string, number>; byRole: Record<string, number>; byProviderRole: Record<string, Record<string, number>> };
 export type T3Role = "chief" | "sub-chief" | "builder" | "judge" | "maintainer";
 export type T3Node = {
-  threadId: string; parent: string | null; title: string; role: T3Role; state: "running" | "waiting" | "blocked";
+  threadId: string; parent: string | null; title: string; role: T3Role; state: "running" | "waiting" | "blocked" | "finished";
+  waits?: string;
   instance: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; ticket: string | null;
   prs: { number: number; url: string | null; open: boolean }[];
 };
 export type T3Tree = { chief: { id: string; threadId: string | null; doc?: string | null } | null; nodes: T3Node[] };
-export type T3Roll = { running: number; idle: number; judges: number; maintainers: number; openPrs: number; waitingGo: number; total: number };
+export type T3Roll = { running: number; waiting: number; finished: number; failed: number; judges: number; maintainers: number; openPrs: number; waitingGo: number; total: number };
 export type T3Group = { node: T3Node; subs: { node: T3Node; leaves: T3Node[]; roll: T3Roll }[]; direct: T3Node[]; roll: T3Roll };
 
 const rollOf = (leaves: T3Node[]): T3Roll => {
   const workers = leaves.filter((n) => n.role === "builder" || n.role === "maintainer");
   const open = (n: T3Node) => n.prs.filter((p) => p.open);
+  const count = (state: T3Node["state"]) => leaves.filter((n) => n.state === state).length;
   return {
-    running: workers.filter((n) => n.state === "running").length, idle: workers.filter((n) => n.state !== "running").length,
+    running: count("running"), waiting: count("waiting"), finished: count("finished"), failed: count("blocked"),
     judges: leaves.filter((n) => n.role === "judge").length, maintainers: leaves.filter((n) => n.role === "maintainer").length,
     openPrs: new Set(leaves.flatMap((n) => open(n).map((p) => p.number))).size,
-    waitingGo: workers.filter((n) => n.state === "waiting" && open(n).length > 0).length, total: leaves.length,
+    waitingGo: workers.filter((n) => n.waits === "GO").length, total: leaves.length,
   };
 };
 export function t3Board(tree: T3Tree | null): { active: T3Group[]; past: T3Group[]; loose: T3Node[]; total: number } {
