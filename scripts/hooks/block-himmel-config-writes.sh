@@ -460,9 +460,12 @@ names_guarded_physically() {
         case "$w" in *[\<\>]*) whole[${#whole[@]}]="$w" ;; esac
     done
     IFS=$' \t\n;&|<>'
+    for w in $text; do
+        operand_clean "$w"
+        case "$OPERAND" in of=*|--output=*) whole[${#whole[@]}]="${OPERAND#*=}" ;; esac
+    done
     for w in $text ${whole[@]+"${whole[@]}"}; do
         operand_clean "$w"; o="$OPERAND"
-        case "$o" in of=*|--output=*) operand_clean "${o#*=}"; o="$OPERAND" ;; esac
         case "$o" in ""|-*) continue ;; esac
         case "$o" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) cd_next=0; continue ;; esac
         case "$o" in /*) abs="$o"; alt="" ;; *) abs="$cwd/$o"; alt="${cdir:+$cdir/$o}" ;; esac
@@ -1035,6 +1038,11 @@ EOF
 }
 
 check_phase_program() {
+    check_phase_program_read 1
+    case "$_joined" in *[\<\>]*) check_phase_program_read 0 ;; esac
+}
+check_phase_program_read() {
+    local cut="$1"
     # shellcheck disable=SC2016
     local t u seg w made seen verb opt prev was shl csh syn chk far whole nl=$'\n' sub='$(' tick='`'
     local names=" " rest v re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
@@ -1091,7 +1099,7 @@ check_phase_program() {
                 -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) syn=1 ;; esac; opt=1; continue ;;
                 -*|+*) opt=1; continue ;;
             esac
-            case "$w" in [!\<\>]*[\<\>]*) w="${w%%[<>]*}" ;; esac
+            [ "$cut" = 0 ] || case "$w" in [!\<\>]*[\<\>]*) w="${w%%[<>]*}" ;; esac
             fold_to "${w##*/}"
             case "$FOLDED" in
                 phase-program.sh) [ "$chk" = 0 ] || break; seen=1 ;;

@@ -1149,6 +1149,8 @@ bash_case "13011 ln onto a quoted link with < in its name -> block" block "ln -s
 bash_case "13011 mv -t a quoted link with < in its name -> block" block "mv -t '$T/lt/a<b' $T/x"
 ln -s "$H" "$T/lt/c>d"
 bash_case "13011 cp onto a quoted link with > in its name -> block" block "cp $T/x '$T/lt/c>d'"
+ln -s "$H" "$T/lt/of=h"
+in_t "13011 a link whose name begins with of= -> block" block "echo x > of=h/config.json" "$T/lt"
 bash_case "13011 cp of a .himmel written with a slash into home -> block" block "cp -r $T/carrier-s/.himmel/ $HOME/"
 bash_case "11282 a duplicated descriptor inside cp -> block" block "cp -r 2>&1 src/. $H/"
 bash_case "11282 both streams before the source -> block" block "cp -r &>$T/log src/. $H/"
@@ -1182,6 +1184,9 @@ bash_case "11282 parts made of wildcards only -> block" block "printf x > ~/.h*/
 bash_case "11282 cd with a double dash -> block" block "cd -- ~/.himmel && rm -rf pha*"
 bash_case "11282 the first of two names for the switch -> block" block "A=$PROG; B=$T/other/phase-program.sh; bash \$A off"
 bash_case "11282 control: state through the first name -> allow" allow "A=$PROG; B=$T/other/phase-program.sh; bash \$A state"
+bash_case "13011 the switch program under a quoted folder with < -> block" block "bash 'a<b/phase-program.sh' off"
+bash_case "13011 a shell under a quoted folder with < -> block" block "'a<b/bash' $PROG off"
+bash_case "13011 control: state under a quoted folder with < -> allow" allow "bash 'a<b/phase-program.sh' state"
 
 echo "== / a copy or move onto the config directory =="
 mkdir -p "$T/payload" "$T/backup"
