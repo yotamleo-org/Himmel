@@ -87,6 +87,7 @@ fi
 if [ "$(grep -cE '^ +GH_TOKEN: \$\{\{ github\.token \}\}$' <<< "$issue_job")" -eq 2 ]; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
 
 report="$(sed -e '/^[[:space:]]*#/d' "$CI_YML" | awk '$0 == "  main-sweep-report:" { f = 1; next } f && /^ ? ?[^ ]/ { f = 0 } f')"
+# shellcheck disable=SC2016 # the text of the workflow and of the stub, not of this shell
 if has '^  workflow_dispatch:$' && has '^      run:$' && ! has '^  push:$' \
    && grep -Fxq "    if: \${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}" <<< "$report" \
    && grep -Fxq '    needs: ci-gate' <<< "$report" \
@@ -98,6 +99,7 @@ fi
 
 wait_dir="$(mktemp -d "${TMPDIR:?}/main-sweep-wait.XXXXXX")" || exit 1
 awk '/^        run: [|]$/ { f = 1; next } f && /^ ? ? ? ? ? ? ? ?[^ ]/ { exit } f { sub(/^          /, ""); print }' <<< "$issue_job" > "$wait_dir/wait.sh"
+# shellcheck disable=SC2016 # the text of the workflow and of the stub, not of this shell
 printf '%s\n' '#!/usr/bin/env bash' 'echo x >> "$ASKED"' 'state=completed; [ "$(grep -c x "$ASKED")" -ge "$ENDS_AT" ] || state=in_progress' 'jq -nr --arg s "$state" --arg b "${BRANCH:-main}" "{status: \$s, head_branch: \$b, path: \".github/workflows/ci.yml@main\"} | $4"' > "$wait_dir/gh"
 chmod +x "$wait_dir/gh"
 waited() { rm -f "$wait_dir/asked"; PATH="$wait_dir:$PATH" ASKED="$wait_dir/asked" ENDS_AT="$1" WAIT_SEC=0 RUN_ID=5 GITHUB_REPOSITORY=o/r bash "$wait_dir/wait.sh" > /dev/null 2>&1; echo "$? $(grep -c x "$wait_dir/asked")"; }
