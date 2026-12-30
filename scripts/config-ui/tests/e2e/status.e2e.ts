@@ -850,3 +850,38 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
   await expect(page.locator('[data-pane="runs"]')).toContainText("No test runs recorded — not proven.");
   expect(problems).toEqual([]);
 });
+
+test("the ticket page counts a pass only for a suite the run asked for", async ({ page }) => {
+  const { openWriter, transact } = await import(join(__dirname, "../../../state/db.mjs"));
+  const asked = ["scripts/state/test-state-rows.sh", "scripts/state/test-state-lines.sh"];
+
+  h = await boot({}, {
+    seedState: (dir) => {
+      const seeded = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
+      const db = openWriter(seeded.dbPath);
+      try {
+        transact(db, (tx: any) => {
+          tx.append({
+            kind: "row.open", subject: "r-903", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: "row-r-903-0-open",
+            body: {
+              id: "r-903", type: "run",
+              data: {
+                run_id: "run-unasked", ticket: "PROJ-1", commit: "a".repeat(40), dirty: false, place: "vm-1",
+                started: "2026-12-25T11:00:00.000Z", ended: "2026-12-25T11:02:00.000Z", rc: 0,
+                suites: asked, results: { [asked[0]]: "PASS", "scripts/state/test-state-db.sh": "PASS" },
+                sha256: "c".repeat(64), for: "builder: one asked suite has no result",
+              },
+            },
+          });
+        }, { rows: true });
+      } finally { db.close(); }
+      return seeded.env;
+    },
+  });
+
+  await page.goto(`${h.url}&page=status`);
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => { location.hash = "#/status?t=PROJ-1"; });
+  await expect(page.locator('[data-run="run-unasked"]')).toContainText("1/2 passed");
+});
