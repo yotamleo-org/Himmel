@@ -86,7 +86,7 @@ failed_checks() {
         case "$name" in
             "shell-unit-shard"*)
                 os="${name#*(}"; os="${os%%,*}"; os="${os%)}"
-                if ! log="$("$GH_READ_BIN" api--allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs")"; then
+                if ! log="$("$GH_READ_BIN" api --allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs")"; then
                     echo "red-main: no log for job $id; the shard job is the check" >&2
                     log=""
                 fi
@@ -258,7 +258,7 @@ do_event() {
     local run="$1" info repo head branch event path attempt concl sha workflow checks check cur rc guard=0 new='[]'
     case "$run" in ''|0*|*[!0-9]*) die 2 "run id is not a number" ;; esac
     [ "${#run}" -le 18 ] || die 2 "run id is not a number"
-    info="$("$GH_READ_BIN" api"repos/$REPO/actions/runs/$run" --jq '[(.repository.full_name // "-" | ascii_downcase),
+    info="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$run" --jq '[(.repository.full_name // "-" | ascii_downcase),
         (.head_repository.full_name // "-" | ascii_downcase), .head_branch // "-", .event // "-", .path // "-",
         .run_attempt, .conclusion // "none", .head_sha // "-"] | @tsv')" || die 1 "cannot read run $run"
     IFS=$'\t' read -r repo head branch event path attempt concl sha <<< "$info"
@@ -268,7 +268,7 @@ do_event() {
     case "$workflow" in ci.yml|main-tree-checks.yml) ;; *) die 2 "run $run is of another workflow" ;; esac
     if [ "$concl" = none ] && [ "$attempt" -gt 1 ]; then
         attempt=$((attempt - 1))
-        concl="$("$GH_READ_BIN" api"repos/$REPO/actions/runs/$run/attempts/$attempt" --jq '.conclusion // "none"')" || die 1 "cannot read run $run"
+        concl="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$run/attempts/$attempt" --jq '.conclusion // "none"')" || die 1 "cannot read run $run"
     fi
     case "$concl" in failure|timed_out|startup_failure) ;; *) die 2 "run $run is not red ($concl)" ;; esac
     checks="$(failed_checks "$run" "$attempt")" || die 1 "cannot read the jobs of run $run"
