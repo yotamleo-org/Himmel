@@ -180,7 +180,7 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tr" --
 [ "$(git -C "$tr" log --oneline | wc -l)" -eq 1 ] || fail "install commit swept in a staged .gitignore change"
 echo "ok: staged edit after a declined install blocks the auto-commit"
 
-ts="$work/trial-stopped"; mkdir -p "$ts" "$work/failbin"
+un_home="$work/un-home"; ts="$un_home/trial-stopped"; mkdir -p "$ts" "$work/failbin"
 git -C "$ts" init -q -b main
 git -C "$ts" config user.email t@t; git -C "$ts" config user.name t
 git -C "$ts" config commit.gpgsign false
@@ -200,7 +200,6 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" --
 echo "ok: a repeat after a stopped install commits the install"
 
 printf 'my-own-notes/\n' >> "$ts/.git/info/exclude"
-un_home="$work/un-home"; mkdir -p "$un_home"
 out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/channels/telegram" \
   BRIDGE_ROOT="$un_home/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$un_home/.claude/himmel" \
   HIMMEL_PROVENANCE_DIR="$un_home/.himmel" \
