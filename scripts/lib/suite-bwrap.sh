@@ -34,6 +34,7 @@ fi
 
 _sb_uname() { uname -s; }
 _sb_marker_path() { printf '%s' /run/.himmel-suite-sandbox; }
+_sb_rented_path() { printf '%s' /etc/himmel-rented-machine; }
 _sb_sysdir() { printf '/%s' "$1"; }
 
 _sb_scratch() {
@@ -83,6 +84,12 @@ _sb_marker_ok() {
   [ "$_n" = "$_len" ] || [ "$_n" = "$((_len + 1))" ]
 }
 
+_sb_rented() {
+  local _p
+  _p=$(_sb_rented_path)
+  [ -f "$_p" ] && [ ! -L "$_p" ] && [ ! -O "$_p" ] && [ ! -w "$_p" ]
+}
+
 _sb_home_bad() {
   local _root _h _hr
   _root=$(CDPATH='' cd -P -- "${REPO_ROOT:-$PWD}" 2>/dev/null && pwd -P) || _root="${REPO_ROOT:-$PWD}"
@@ -104,7 +111,7 @@ _sb_glob_reason() {
   return 1
 }
 _sb_direct_reason() { _sb_glob_reason "$SUITE_DIRECT" "$1"; }
-_sb_net_host_reason() { _sb_glob_reason "$SUITE_NET_HOST" "$1"; }
+_sb_net_host_reason() { if _sb_rented; then printf 'rented machine'; else _sb_glob_reason "$SUITE_NET_HOST" "$1"; fi; }
 
 _sb_has_overlay_header() {
   [ -f "$1" ] || return 1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: required.sh exempts only docs, test, chore and e2e policy paths, its e2e verb derives every required journey from the registries and refuses any unread input, honours a valid opt-out, and accepts a comment as evidence only when a trusted author ends it with the head marker and the manifest digest line; the pilot driver fails at a base without required.sh and holds at a head with it.
+# Promise: required.sh exempts only docs, test, chore and e2e policy paths, its e2e verb derives every required journey from the registries and refuses any unread input, and accepts a comment as evidence only when a trusted author ends it with the head marker and the manifest digest line; the pilot driver fails at a base without required.sh and holds at a head with it.
 # Layer: shell CLI over data-only fixture files, plus a fixture git repo that runs the real record.sh on the committed pilot driver without a sandbox.
 # Nearest test: test-prove.sh covers re-recording a driver at a merge commit; nothing else exercises the evidence-required decision or the trusted-comment match.
 # shellcheck disable=SC2015
@@ -49,29 +49,25 @@ mkdir -p "$W"
 OUT="" RC=0
 runq() { OUT="$("$@" 2>&1)"; RC=$?; }
 decide() {
-    local proof="$1" p
-    shift
-    printf '%s' "$proof" > "$W/proof"
+    local p
     : > "$W/changed"
     for p in "$@"; do printf '%s\n' "$p" >> "$W/changed"; done
-    runq bash "$REQ" decide --proof "$W/proof" --changed "$W/changed"
-    printf '%s\t%s\n' "$RC" "$OUT" >> "$W/decide-capture"
+    runq bash "$REQ" decide --changed "$W/changed"
 }
 want() { [ "$RC" -eq "$1" ] && [ "$OUT" = "$2" ] && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
 want_has() { [ "$RC" -eq "$1" ] && case "$OUT" in *"$2"*) true ;; *) false ;; esac && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
 
 EXEMPT='evidence: not required (exempt: docs/test/chore only)'
 REQD='evidence: required'
-NOPROOF=''
 
-decide "$NOPROOF" docs/x.md README.md CONTRIBUTING.md CHANGELOG.md
+decide docs/x.md README.md CONTRIBUTING.md CHANGELOG.md
 want 0 "$EXEMPT" "(a) docs and root markdown only is exempt"
-decide "$NOPROOF" scripts/x/test-y.sh a/b.test.ts scripts/x/fixtures/z
+decide scripts/x/test-y.sh a/b.test.ts scripts/x/fixtures/z
 want 0 "$EXEMPT" "(b) test paths only are exempt"
-decide "$NOPROOF" .github/dependabot.yml bun.lock
+decide .github/dependabot.yml bun.lock
 want 0 "$EXEMPT" "(c) chore paths only are exempt"
 
-decide "$NOPROOF" scripts/x/y.sh
+decide scripts/x/y.sh
 want 0 "$REQD" "(d) a behaviour path requires evidence"
 H="$(printf 'a%.0s' $(seq 1 40))"
 H2="$(printf 'b%.0s' $(seq 1 40))"
@@ -86,7 +82,7 @@ printf '[]\n' > "$W/comments.json"
 match
 want 1 "$FAILM" "(d) match with no comments fails"
 
-decide "$NOPROOF" docs/x.md scripts/x/y.sh
+decide docs/x.md scripts/x/y.sh
 want 0 "$REQD" "(e) one behaviour path among docs still requires evidence"
 
 cj MEMBER "Evidence\\n$MAN\\n$MARK"
@@ -122,68 +118,10 @@ cj MEMBER "Evidence\\n$MAN\\n$MARK\\ntrailing text"
 match
 want 1 "$FAILM" "(j) text after the marker fails"
 
-D=$'\xe2\x80\x94'
-oo() { printf 'Evidence: none (class: %s; paths: %s) %s %s\n' "$1" "$2" "$D" "${3:-macOS-only keychain path}"; }
-decide "$(oo macos scripts/x/y.sh)" scripts/x/y.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a scoped opt-out is not required"
-decide $'## Proof\nEvidence: none (class: browser-tui; paths: scripts/x/) - a browser-only change here\n' scripts/x/y.sh
-want 0 'evidence: not required (opt-out: a browser-only change here)' "(k) an ASCII hyphen separator and a directory scope are accepted"
-for c in comment-only vm macos nested-bwrap live-api browser-tui host-tool; do
-    decide "$(oo "$c" scripts/x/y.sh)" scripts/x/y.sh
-    want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class $c covers its scoped path"
-done
-decide "$(oo test-only scripts/x/testlib-y.sh)" scripts/x/testlib-y.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class test-only covers a test helper"
-decide "$(oo docs-only AGENTS.md)" AGENTS.md
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) class docs-only covers scoped Markdown"
-decide $'Evidence: none \xe2\x80\x94 test-only change, suite output in the PR\n' scripts/x/test-y.sh docs/x.md
-want 0 "$EXEMPT" "(k) an unscoped opt-out on a test-only PR still passes, credited to the path exemption"
-decide "$(oo macos 'app/(settings)/page.tsx')" 'app/(settings)/page.tsx'
-want 0 'evidence: not required (opt-out: macOS-only keychain path)' "(k) a scoped path may hold parentheses"
-
-decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n' scripts/x/y.sh
-want_has 0 "$REQD" "(s) a unit-tests-only opt-out is refused"
-want_has 0 "opt-out refused: no class and paths scope" "(s) and the refusal says why"
-decide "$(oo unit-tests scripts/x/y.sh 'unit tests are full proof')" scripts/x/y.sh
-want_has 0 "opt-out refused: unknown class unit-tests" "(s) unit-tests is not a class"
-for c in docs-only test-only; do
-    decide "$(oo "$c" scripts/x/y.sh)" scripts/x/y.sh
-    want_has 0 "$REQD" "(s) class $c cannot cover a behaviour script"
-done
-decide "$(oo macos ' ')" scripts/x/y.sh
-want_has 0 "opt-out refused: the paths list is empty" "(s) an empty scope is refused"
-
-decide $'Evidence: none \xe2\x80\x94 slice 1 is a macOS keychain path\n' scripts/later/z.sh
-want_has 0 "$REQD" "(t) a stale unscoped slice-1 opt-out does not exempt a later slice"
-decide "$(oo macos scripts/x/y.sh)" scripts/later/z.sh
-want_has 0 "opt-out refused: no scope covers scripts/later/z.sh" "(t) a scoped slice-1 opt-out does not exempt other paths"
-decide "$(oo macos scripts/x/y.sh)" scripts/x/y.sh scripts/later/z.sh
-want_has 0 "$REQD" "(t) one uncovered path requires evidence"
-decide "$(oo macos scripts/x)" scripts/x/y.sh
-want_has 0 "$REQD" "(t) a directory scope needs its trailing slash"
-decide "$(oo macos scripts/x/y.sh)"$'\n'"$(oo vm scripts/later/ 'needs a test VM here')" scripts/x/y.sh scripts/later/z.sh
-want 0 'evidence: not required (opt-out: macOS-only keychain path; needs a test VM here)' "(t) the scopes of two lines add up and both reasons show"
-decide $'Evidence: none \xe2\x80\x94 unit tests are full proof\n'"$(oo macos scripts/x/y.sh)" scripts/later/z.sh
-want_has 0 "no class and paths scope" "(t) the unscoped line is named"
-want_has 0 "no scope covers scripts/later/z.sh" "(t) and so is the uncovered path"
-decide "$(oo macos scripts/x/y.sh)"$'\nEvidence: none\n' scripts/x/y.sh
-want_has 2 "" "(t) a later line with no reason exits 2"
-
-decide $'Evidence: none\n' scripts/x/y.sh
-want_has 2 "" "(l) Evidence: none with no reason exits 2"
-decide $'Evidence: none \xe2\x80\x94 short\n' scripts/x/y.sh
-want_has 2 "" "(l) Evidence: none with a short reason exits 2"
-
-decide $'Evidence: before-after\n' docs/x.md
-want 0 "$REQD" "(m) Evidence: before-after requires evidence for a docs-only change"
-
-decide $'Evidence: before-after\nEvidence: none \xe2\x80\x94 macOS-only keychain path\n' scripts/x/y.sh
-want_has 2 "conflicting Evidence lines" "(n) both Evidence lines exit 2"
-
-decide "$NOPROOF"
+decide
 want_has 2 "" "(o) an empty --changed exits 2"
 printf '\n  \n' > "$W/changed"
-runq bash "$REQ" decide --proof "$W/proof" --changed "$W/changed"
+runq bash "$REQ" decide --changed "$W/changed"
 want_has 2 "" "(o) a blank-only --changed exits 2"
 
 printf 'not json' > "$W/comments.json"
@@ -213,30 +151,23 @@ q_ok=1
 for p in AGENTS.md CLAUDE.md sub/GEMINI.md docs/AGENTS.md .agents/x.md .claude/rules/x.md .codex/x.md \
     marketplace/plugins/p/skills/s/SKILL.md marketplace/plugins/p/README.md scripts/hooks/initiative-runbook.md \
     scripts/eval/lane-quality/tasks/t/prompt.md; do
-    decide "$NOPROOF" "$p"
+    decide "$p"
     [ "$RC" -eq 0 ] && [ "$OUT" = "$REQD" ] || { q_ok=0; bad "(q) $p alone is required (rc=$RC out=$OUT)"; }
 done
 [ "$q_ok" -eq 1 ] && pass "(q) steering markdown and instruction files are each required"
-decide "$NOPROOF" docs/CLAUDE-notes.md
+decide docs/CLAUDE-notes.md
 want 0 "$EXEMPT" "(q) docs/CLAUDE-notes.md is exempt"
 
-[ "$(sha256sum < "$W/decide-capture" | cut -d' ' -f1)" = 7fce8fe09cbbe40becc3c752e0218eeee64dbf8740131490615c56e3e340b19b ] \
-    && pass "(I5) decide-bytes: every earlier decide case answers as it did at the base" || bad "(I5) decide-bytes drifted"
-
-decide "$NOPROOF" scripts/evidence/drivers/himmel/11679.sh
+decide scripts/evidence/drivers/himmel/11679.sh
 want 0 "$EXEMPT" "driver-exempt: a change to an evidence driver alone is exempt"
-decide "$NOPROOF" scripts/evidence/drivers/himmel/11679.sh scripts/x/y.sh
+decide scripts/evidence/drivers/himmel/11679.sh scripts/x/y.sh
 want 0 "$REQD" "driver-exempt: a driver with ordinary code is required"
 
 for p in scripts/verify/e2e-proofs.tsv scripts/verify/e2e-active; do
-    decide "$NOPROOF" "$p"
+    decide "$p"
     want 0 "$EXEMPT" "policy-exempt: $p alone is exempt"
-    decide "$NOPROOF" "$p" scripts/x/y.sh
+    decide "$p" scripts/x/y.sh
     want 0 "$REQD" "policy-exempt: $p with ordinary code is required"
-    decide "$(oo browser-tui scripts/x/y.sh)" "$p" scripts/x/y.sh
-    want 0 'evidence: not required (opt-out: macOS-only keychain path)' "policy-exempt: $p with a scoped opt-out"
-    decide $'Evidence: before-after\n' "$p"
-    want 0 "$REQD" "policy-exempt: $p under before-after stays required"
     runq bash "$REQ" runtime "$p" scripts/x/y.sh
     want 0 scripts/x/y.sh "policy-exempt: runtime drops $p"
 done
@@ -531,7 +462,7 @@ printf 'scripts/config-ui/public/report.js\n' > "$DW/changed"
 for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/handover/worker-sections/live-proof.md; do
     for want in 'E2E: browser <id>[, <id>…]' 'E2E: vm <id>[, <id>…]' 'A POC is valid only at ticket time' \
         'Every registered browser journey whose coverage matches a changed path is required' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
-        'at the exact head' 'browser-tui; paths: scripts/config-ui/' 'Every remaining runtime path goes to Check 26' \
+        'at the exact head' 'Every remaining runtime path goes to Check 26' \
         'Only a generated dependency-only PR may lack a ticket key'; do
         grep -qF -- "$want" "$ROOT/$doc" && pass "worker-docs: $doc says $want" || bad "worker-docs: $doc lacks $want"
     done

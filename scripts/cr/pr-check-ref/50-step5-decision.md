@@ -53,7 +53,7 @@
 
    **The PR body has three format rules.** Each `## Ticket coverage` line reads `- <ask>: done` or `- <ask>: deferred -> <KEY>`.
    `Remaining:` is a line of its own, never a list line, and names plain work that is left on this ticket, without `owed ->`.
-   A code change has a `RED -> GREEN: <what failed before and passes now>` line. The pre-publish check and, on update, `worker-pr-open.sh`
+   A code change shows its proof under `## Proof`: before and after, or one sentence that names the check that fits. The pre-publish check and, on update, `worker-pr-open.sh`
    refuse a body that breaks one; after a plain `gh pr edit`, run `ready-check.sh --only 7 <pr>`.
 
 6. If either `N > 0`, or step 4.8 reported `threads_rc != 0`, or step 3.6 reported `impacted_rc != 0`:
