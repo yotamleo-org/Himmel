@@ -1755,8 +1755,11 @@ fi
     cp "$SCRATCH_GRAPH" "$PROMOTE_STAGE/graph.json"
   fi
   if [ -d "$SCRATCH_OUT/cache" ]; then
-    mkdir -p "$PROMOTE_STAGE/cache"
-    cp -R "$SCRATCH_OUT/cache/." "$PROMOTE_STAGE/cache/"
+    if [ -d "$PROMOTE_STAGE/cache" ]; then
+      cp -R "$SCRATCH_OUT/cache/." "$PROMOTE_STAGE/cache/"
+    else
+      cp -R "$SCRATCH_OUT/cache" "$PROMOTE_STAGE/cache"
+    fi
   fi
   cp "$SCRATCH_REPORT" "$PROMOTE_STAGE/GRAPH_REPORT.md"
   for semantic_artifact in .graphify_semantic_marker .graphify_analysis.json; do
