@@ -57,6 +57,7 @@ export interface LandRecord {
   recordLanded(ids: ReadonlySet<string>): void;
   history(): readonly Landed[];
   ended(): string[];
+  closed(): string[];
   alertDue(kind: AlertKind, id: string): boolean;
   markAlerted(kind: AlertKind, id: string): void;
   save(): Promise<void>;
@@ -157,12 +158,14 @@ export async function openRecord(dir: string, now: () => number): Promise<LandRe
   const requests = new Map<string, WriteRequest>();
   const incoming = new Map<string, Buffer>();
   let inOutbox: Set<string> | null = null;
+  const closed = new Set<string>();
 
   const nameOf = (row: StateRow): string => requestFileName(row as unknown as WriteRequest);
 
   function setState(id: string, state: WriteState, reason: string | null): void {
     const row = rows.get(id);
     if (!row) return;
+    if (isLive(row.state) && !isLive(state)) closed.add(id);
     row.state = state;
     row.reason = reason;
     if (state === "rejected") kept.rejected[nameOf(row)] = now();
@@ -210,6 +213,7 @@ export async function openRecord(dir: string, now: () => number): Promise<LandRe
     const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
     const keyId = text(seen["keyId"]);
     const id = name.slice(21, -5);
+    closed.add(id);
     rows.set(id, {
       id,
       keyId: keyId !== null && KEY_ID.test(keyId) ? keyId : "",
@@ -287,6 +291,7 @@ export async function openRecord(dir: string, now: () => number): Promise<LandRe
     },
     history: () => kept.history.filter((w) => w.at > now() - HISTORY_MS),
     ended: () => [...rows.values()].filter((r) => !isLive(r.state)).map((r) => r.id),
+    closed: () => [...closed],
     alertDue: (kind, id) => !kept.alerts.includes(`${kind}:${id}`),
     markAlerted(kind, id) {
       kept.alerts.push(`${kind}:${id}`);

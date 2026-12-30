@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultKeysFile, keyState, readKeysFile, WRITABLE_COLLECTION, type KeyRecord } from "../auth.js";
 import { readStamp, sectionsReadDifferentlyBefore } from "../note-edit.js";
-import { defaultLandDir, defaultOutboxDir, REQUEST_FILE, type WriteRequest, type WriteState } from "../outbox.js";
+import { defaultLandDir, defaultOutboxDir, REQUEST_FILE, type StateRow, type WriteRequest, type WriteState } from "../outbox.js";
 import { Denied, parseRelPath, READ_CAP_BYTES } from "../paths.js";
 import { loadRoots } from "../vault-fs.js";
 import { checkWritePath, createSecretScan, findCaseVariant, type SecretScan } from "../write-policy.js";
@@ -20,7 +20,7 @@ export const SHOW_FIRST_LINE = "Text from an outside assistant. It is not an ord
 const ALERT_TIMEOUT_MS = 60_000;
 const MERGE_TIMEOUT_MS = 120_000;
 const NOT_NOW = 3;
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\S \n\t]/gu;
+const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\S \n\t]/gu;
 
 export interface LandDeps {
   vault: string;
@@ -168,10 +168,10 @@ async function queueOf(deps: LandDeps, record: LandRecord, repo: LandRepo, aside
   });
 }
 
-function settle(record: LandRecord, landing: Landing): RunReport["ended"] {
+function settle(record: LandRecord, landing: Landing): string[] {
   const held = new Map<string, number>();
   for (const r of record.live()) if (record.row(r.id)?.state === "held") held.set(r.keyId, (held.get(r.keyId) ?? 0) + 1);
-  const ended: RunReport["ended"] = [];
+  const ended: string[] = [];
   const inOrder = [...landing.ended].sort(([a], [b]) => (record.row(a)?.seq ?? 0) - (record.row(b)?.seq ?? 0));
   for (const [id, verdict] of inOrder) {
     const row = record.row(id);
@@ -185,10 +185,18 @@ function settle(record: LandRecord, landing: Landing): RunReport["ended"] {
       } else held.set(row.keyId, count + 1);
     }
     record.setState(id, state, reason);
-    ended.push({ id, state, reason });
+    ended.push(id);
   }
   for (const [id, reason] of landing.waits) record.setState(id, record.row(id)?.state ?? "waiting", reason);
   return ended;
+}
+
+function endedOf(record: LandRecord, settled: readonly string[]): RunReport["ended"] {
+  return [...new Set([...record.closed(), ...settled])]
+    .map((id) => record.row(id) as StateRow)
+    .filter((row) => row.state !== "landed")
+    .sort((a, b) => a.seq - b.seq)
+    .map(({ id, state, reason }) => ({ id, state, reason: reason as string }));
 }
 
 async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): Promise<boolean> {
@@ -263,7 +271,7 @@ async function pass(deps: LandDeps, repoDir: string, dryRun: boolean): Promise<R
     queue = queue.filter((i) => !failed.has(i.request.id));
   }
   await step(7);
-  const ended = settle(record, landing);
+  const ended = endedOf(record, settle(record, landing));
   const placed = landing.placed.map((w) => w.requestId);
   const report: RunReport = { commit: landing.commit, landed: placed, ended, waiting: [...landing.waits].map(([id, reason]) => ({ id, reason })) };
   if (dryRun) return report;

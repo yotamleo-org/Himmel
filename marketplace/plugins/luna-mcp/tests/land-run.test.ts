@@ -115,6 +115,17 @@ describe("landing", () => {
     }
   });
 
+  it("names a waiting write it refuses in the report of the run", async (t) => {
+    const r = await rig(t);
+    r.v.git("checkout", "-q", "-b", "side");
+    const q = await create(r, "n.md");
+    assert.deepEqual((await r.run()).ended, []);
+    assert.equal(await r.state(q), "waiting");
+    await writeKeysRaw(r.keys, [keyRecord("token", r.clock, { keyId: KEY, allowedCollections: ["luna"] })]);
+    assert.deepEqual((await r.run()).ended, [{ id: q.id, state: "refused", reason: "the key may not write" }]);
+    assert.deepEqual((await r.run()).ended, []);
+  });
+
   it("keeps an unsaved change, delete and rename, and lands after a commit", async (t) => {
     const r = await rig(t, { "a.md": FULL, "b.md": FULL, "c.md": "c\n" });
     await r.v.put("a.md", small(FULL));
@@ -168,8 +179,10 @@ describe("landing", () => {
     assert.deepEqual((await r.run()).landed, []);
     delete r.deps.afterStep;
     assert.equal(await r.v.read("note.md"), "mine\n");
-    assert.deepEqual((await r.run()).landed, [clean.id]);
+    const report = await r.run();
+    assert.deepEqual(report.landed, [clean.id]);
     assert.equal(await r.state(upper), "conflict", (await r.reason(upper)) ?? "");
+    assert.deepEqual(report.ended, [{ id: upper.id, state: "conflict", reason: "a name that differs only in case exists" }]);
     await r.v.put("Notes/Fresh/x.md", "x\n");
     const folder = await create(r, "Notes/fresh/y.md");
     await r.run();
@@ -229,7 +242,8 @@ describe("yes", () => {
     await r.run();
     const built = await change(r, big(FULL), small(big(FULL), "more"), "a.md", q.id);
     await rejectGroup(r.deps, q.id);
-    await r.run();
+    const report = await r.run();
+    assert.deepEqual(report.ended.map((e) => [e.id, e.state]), [[built.id, "conflict"]]);
     assert.equal(await r.state(q), "rejected");
     assert.equal(await r.state(built), "conflict");
     assert.equal(r.commits(), 0);
@@ -249,14 +263,18 @@ describe("yes", () => {
     }
   });
 
-  it("escapes what cannot be seen", async (t) => {
-    const hidden = note("a\u001b[2Jb", body(0, 100));
-    const r = await rig(t, { "a.md": hidden });
-    const q = await change(r, hidden, big(hidden).replace("line 0090", "line \u200f"));
+  it("shows the difference as lines and escapes what cannot be seen", async (t) => {
+    const base = FULL.replace("line 0090", "line \u001b[2J\r\tend");
+    const r = await rig(t, { "a.md": base });
+    const q = await change(r, base, big(base).replace("\tend", "\u200b\u200f\tend"));
     await r.run();
+    assert.equal(await r.state(q), "held", (await r.reason(q)) ?? "");
     const { text } = await r.show(q);
-    assert.ok(text.includes("\\u{1b}") && text.includes("\\u{200f}"));
-    assert.ok(!text.includes("\u001b") && !text.includes("\u200f"));
+    const lines = text.split("\n");
+    assert.ok(lines.includes(`-line 0000 ${"x".repeat(90)}`), text);
+    assert.ok(lines.includes(`+line \\u{1b}[2J\\u{d}\\u{200b}\\u{200f}\tend ${"x".repeat(90)}`), text);
+    assert.ok(!text.includes("\\u{a}") && !text.includes("\\u{9}"));
+    for (const hidden of ["\u001b", "\r", "\u200b", "\u200f"]) assert.ok(!text.includes(hidden));
   });
 });
 
