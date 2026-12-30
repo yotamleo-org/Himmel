@@ -101,8 +101,8 @@ to a slower round trip.
    `pre-existing-base-fail` when it also fails on the merge-base, which
    isolates baseline noise such as a macOS-only red. Only a standing `pass`
    counts as your proof; name any other outcome in the PR.
-5. **Check the PR policy locally.** `pr-policy-gate` rejects a bad title or a
-   body that does not open with a real `## User summary`:
+5. **Check the title and the summary locally.** The body opens with a real
+   `## User summary`:
 
    ```bash
    bash scripts/lib/check-pr-title.sh "<your PR title>"
