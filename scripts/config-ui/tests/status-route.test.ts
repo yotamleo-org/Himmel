@@ -1,13 +1,14 @@
 // Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
 import { test, expect, afterEach } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, parse } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { startServer } from "../server";
 import type { Closed, StatusModel } from "../status-types";
 // @ts-ignore the fixture is plain ESM
-import { ghPr, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, ghPr, HEAD, issue, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const TOKEN = "t".repeat(64), HOUR = 3_600_000;
 const undo: (() => void)[] = [];
@@ -38,7 +39,7 @@ const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key
 test("the answer joins the sources, with Jira first", async () => {
   const { model, ask } = boot(), m = await model();
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
-  expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
+  expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/held", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
   expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
   expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
@@ -54,6 +55,56 @@ test("the answer joins the sources, with Jira first", async () => {
   expect(closed.tickets.map((t) => [t.key, t.step, t.merged])).toEqual([["PROJ-1", "done/merged", [101]], ["PROJ-8", "done/dropped", []]]);
 });
 
+const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+const NINE = ["todo/held", "todo/locked", "todo/sign", "checks/parked", "go/signed", "agent/blocked", "todo/proof", "todo/decide"];
+const PROG = { status: "In Progress", cat: "In Progress" };
+const AT = [31, 32, 33, 34, 35, 37, 38, 39];
+function withRecords() {
+  const b = boot(), src = b.src!, acks = join(b.db.home, ".himmel/state/denial-acks"), at = {
+    ack: (name: string) => join(acks, name),
+    claim: (name: string) => join(src.state, "proof-launch", `${name}.json`), design: (name: string) => join(src.bucket, "specs/designs", name),
+  };
+  const page = (ts: number) => `leg=x\ncount=2\nclass=SHIP-STEP\nts=${ts}\n`, claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
+  const files: [number, object][] = [[31, {}], [32, {}], [33, { labels: ["phase:design"] }], [34, {}], [35, {}], [36, PROG], [37, PROG], [38, { labels: ["phase:build"] }], [39, { labels: ["phase:build"] }], [40, PROG], [41, PROG], [42, PROG], [43, PROG], [44, {}]];
+  for (const [n, x] of files) put(join(src.mirror, `PROJ-${n}.md`), issue(n, `Row ${n}`, x));
+  seedGithub(dirname(b.db.env.GH_CMD), [34, 35].map((n) => ghPr(n, `feat/proj-${n}-x`, `feat: [PROJ-${n}] row`)));
+  addEvents(b.dir, ({ pr, hold }: any) => [
+    ["ticket.held", "PROJ-31", hold("PROJ-31", "gate", "2030-01-01T00:00:00Z")], ["ticket.held", "PROJ-32", hold("PROJ-32", "file-collision", "2030-01-01T00:00:00Z")],
+    ...[34, 35].map((n) => ["pr.seen", `o/n#${n}`, pr("o/n", n, `feat/proj-${n}-x`, { head: HEAD })]),
+    ["queue.held", "wave-a.md", { doc: "wave-a.md", name: "34" }], ["pr.go_step", "PROJ-35", { number: 35, head_sha: HEAD, step: "go-signed", note: "not for the page" }],
+  ]);
+  put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
+  put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
+  execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
+  for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
+  put(at.ack("feat+proj-42-x.ack"), page(1000));
+  put(at.ack("feat+proj-43-x.1000.wack"), page(1000));
+  put(at.claim("PROJ-38-0123456789ab-1"), claim("PROJ-38"));
+  put(at.claim("PROJ-44-0123456789ab-1"), claim("PROJ-44", { ended: 5 }));
+  put(at.claim("archive/PROJ-44-0123456789ab-2"), claim("PROJ-44"));
+  writeFileSync(join(src.bucket, "owed.jsonl"), JSON.stringify({ op: "add", id: "v1", kind: "proof", key: "PROJ-39", actor: "chief", action: "validate-proof", text: "Close it" }) + "\n");
+  return { ...b, at };
+}
+const counted = (m: StatusModel) => Object.fromEntries(NINE.map((id) => [id, m.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count]));
+
+test("eight steps get their tickets from records that are already on the machine", async () => {
+  const { ask } = withRecords(), text = await (await ask()).text(), m = JSON.parse(text) as StatusModel, of = steps(m);
+  expect(Object.fromEntries(NINE.map((id, i) => [id, of[`PROJ-${AT[i]}`]]))).toEqual(Object.fromEntries(NINE.map((id) => [id, id])));
+  expect(counted(m)).toEqual({ ...Object.fromEntries(NINE.map((id) => [id, 1])), "todo/held": 2 });
+  expect([40, 41, 42, 43, 44].map((n) => of[`PROJ-${n}`])).toEqual([...Array(4).fill("agent/building"), "todo/ready"]);
+  for (const word of ["not for the page", HEAD, "SHIP-STEP"]) expect([word, text.includes(word)]).toEqual([word, false]);
+});
+
+test("a record that cannot be read leaves its step without a number, not with a zero", async () => {
+  const { at, db, src, model } = withRecords();
+  writeFileSync(db.dbPath, "this is no database");
+  writeFileSync(at.ack("feat+proj-37-x.page"), "class=SHIP-STEP\n");
+  writeFileSync(at.claim("PROJ-38-0123456789ab-1"), "{");
+  writeFileSync(join(src!.bucket, "owed.jsonl"), "{");
+  put(join(src!.bucket, "specs/ledgers/spec-rounds/PROJ-33.jsonl"), "{ half\n");
+  expect(counted(await model())).toEqual(Object.fromEntries(NINE.map((id) => [id, null])));
+});
+
 test("the database comes from the server's own env, not from process.env", async () => {
   const other = seedStatusDb(scratch(), { populated: false }), saved = { ...process.env };
   undo.push(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
@@ -67,7 +118,7 @@ test("without a Jira copy the page runs on the database alone", async () => {
   const { model, ask } = boot({ sources: false }), m = await model("?version=v1.9.1");
   expect([m.version, m.versions]).toEqual([null, []]);
   expect(m.sources.jira).toEqual({ state: "absent", reason: "there is no local Jira copy on this machine", stale: false });
-  expect(steps(m)).toEqual({ "PROJ-1": "agent/building", "PROJ-2": "review/open", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-6": "todo/waits", "PROJ-7": "todo/ready" });
+  expect(steps(m)).toEqual({ "PROJ-1": "agent/building", "PROJ-2": "review/open", "PROJ-3": "review/open", "PROJ-4": "todo/held", "PROJ-6": "todo/waits", "PROJ-7": "todo/ready" });
   expect(m.counts).toMatchObject({ total: 7, done: 1, openPrs: 2 });
   expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14, 15]);
   expect(m.notes.map((n) => n.id)).toEqual(["unowned-prs", "expired-holds", "chief-decision"]);
@@ -112,7 +163,7 @@ test("a Jira copy that stopped syncing is stale", async () => {
 test("with work rows in the database the answer has the work, today's merges, and exactly the operator's own list", async () => {
   const { model, ask } = boot({ db: { work: true } }), m = await model();
   expect(Object.keys(m.work!.lists)).toEqual(["ledger", "needs", "order"]);
-  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Mail the weekly report", "Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
+  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Draw the month faster", "Mail the weekly report"], ["Import events from a phone"], ["Cheaper checks"]]);
   expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Print the calendar", "nobody"]]);
   expect(m.work!.merged.map((p) => p.number)).toEqual([102, 101]);
   expect(m.asks.map((a) => [a.no, a.text, a.now])).toEqual([["1", "Swap the account", true], ["2", "Try the new command", true], ["3", "Read the short text", false]]);
@@ -270,6 +321,19 @@ test("13638: an address in the step stays as it is", async () => {
   for (const answer of [await needs(), await model()]) expect(answer.asks[0].todo).toBe("Open /api/status and read it");
 });
 
+test("13271: a step that changes only its path is marked as another step", async () => {
+  const marks = [];
+  for (const file of ["~/x/old.sh", "~/x/new.sh"]) {
+    const [card] = (await withLedger({}, stepRow("o1", { next_action: `Run ${file} now` })).needs()).asks;
+    expect(card.todo).toBe("Run (file) now");
+    expect(card.mark).toMatch(/^[0-9a-f]{16}$/);
+    marks.push(card.mark);
+  }
+  expect(marks[1]).not.toBe(marks[0]);
+  const [plain] = (await withLedger({}, stepRow("o1")).needs()).asks;
+  expect("mark" in plain).toBe(false);
+});
+
 test("13230: a new failing pull request changes neither number", async () => {
   const { needs, dir, clock } = withLedger(), before = await needs();
   expect(before.notes.map((n) => n.id)).not.toContain("failing-checks");
@@ -376,4 +440,16 @@ test("13085: a blocked row says nothing when the sessions or the database cannot
   for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
     expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
   }
+});
+
+test("the step times are served from the station's state folder, and only there", async () => {
+  const dir = scratch(), { ask, env } = boot({ env: { HOME: dir } });
+  const get = () => ask("", { "x-himmel-token": TOKEN });
+  await get();
+  const url = async (headers: Record<string, string>) => fetch(new URL("/api/step-times", (await get()).url), { headers });
+  expect(await (await url({ "x-himmel-token": TOKEN })).json()).toBeNull();
+  mkdirSync(join(env.HOME!, ".himmel/state/config-ui"), { recursive: true });
+  writeFileSync(join(env.HOME!, ".himmel/state/config-ui/steps.json"), JSON.stringify({ written: "w", note: "n", steps: [{ name: "Merge", before: 3, now: 2 }] }));
+  expect((await (await url({ "x-himmel-token": TOKEN })).json()).steps).toEqual([{ name: "Merge", before: 3, now: 2 }]);
+  expect((await url({})).status).toBe(401);
 });

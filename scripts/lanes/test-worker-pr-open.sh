@@ -106,6 +106,7 @@ case "$* " in
         # the seam's own CR-trigger confirmation line on stdout
         # — reproduce that here, not just the bare URL.
         echo "posted @coderabbitai review on PR #9 (owner/repo) for head $HEAD_SHA_STUB"
+        [ -z "${STUB_CREATE_LONG:-}" ] || awk 'BEGIN { for (i = 0; i < 4000; i++) print "more output after the URL, longer in all than a pipe holds" }'
         ;;
     *"api --hostname github.com repos/owner/repo/pulls/"*)
         [ -z "${STUB_PARK_VIEW_FAIL:-}" ] || exit 1
@@ -307,6 +308,13 @@ contains "argv contains pr edit 42" "$argv_b" "pr edit 42"
 contains "the body text reaches gh as the --body value on update too" "$argv_b" "$BODY_MARKER"
 not_contains "no pr create is called on the update path" "$argv_b" "pr create"
 
+echo "TEST: update path takes the first of a long list of open PRs"
+: > "$ARGV_LOG"
+out_many=$(STUB_OPEN_PR=$(awk 'BEGIN { print 42; for (i = 0; i < 12500; i++) print 1000000 + i }') run_sut "$TITLE_FILE" "$BODY_FILE"); rc_many=$?
+assert_eq "long list of open PRs exits 0" "0" "$rc_many"
+assert_eq "long list of open PRs prints exactly the success line of the first" \
+    "PR 42 https://github.com/owner/repo/pull/42 $HEAD_SHA" "$out_many"
+
 echo "TEST: refuses on main"
 git -C "$REPO" checkout -q main
 err_c=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_c=$?
@@ -334,17 +342,12 @@ echo "TEST: PR body contract is checked before the forge is reached"
 unset STUB_OPEN_PR 2>/dev/null || true
 PARTIAL_DOC="$TMP_ROOT/partial-brief.md"
 printf '# brief\n> **Completes ticket:** no\n\n## Results\n' > "$PARTIAL_DOC"
-CB_NONE="$TMP_ROOT/cb-none.txt"
-printf '%s## Summary\n\nbody\n' "$SUMMARY" > "$CB_NONE"
-err_cb1=$(run_sut "$TITLE_FILE" "$CB_NONE" 2>&1 >/dev/null); rc_cb1=$?
-assert_eq "a body with no coverage list lines is refused" "1" "$rc_cb1"
-contains "the refusal names the coverage syntax" "$err_cb1" "## Ticket coverage"
-not_contains "the refused body never reaches gh" "$(cat "$ARGV_LOG")" "pr create"
 CB_PARTIAL="$TMP_ROOT/cb-partial.txt"
 printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice one: done\n' "$SUMMARY" > "$CB_PARTIAL"
 err_cb2=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_PARTIAL" 2>&1 >/dev/null); rc_cb2=$?
 assert_eq "a partial body with no remainder is refused" "1" "$rc_cb2"
 contains "the partial refusal names the Remaining syntax" "$err_cb2" "Remaining:"
+not_contains "the refused body never reaches gh" "$(cat "$ARGV_LOG")" "pr create"
 CB_HANDED="$TMP_ROOT/cb-handed.txt"
 printf '%s## Summary\n\nbody\n\n## Ticket coverage\n- slice two: deferred -> ACME-9\n' "$SUMMARY" > "$CB_HANDED" || fail "write the hand-off fixture"
 err_cb3=$(HIMMEL_WORKER_SESSION_DOC="$PARTIAL_DOC" run_sut "$TITLE_FILE" "$CB_HANDED" 2>&1 >/dev/null); rc_cb3=$?
@@ -429,6 +432,13 @@ unset STUB_CREATE_STDERR
 assert_eq "stderr-warning create path exits 0" "0" "$rc_f"
 assert_eq "stderr-warning create path prints exactly the success line" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_f"
+
+echo "TEST: create path survives long output after the URL"
+: > "$ARGV_LOG"
+out_long=$(STUB_CREATE_LONG=1 run_sut "$TITLE_FILE" "$BODY_FILE"); rc_long=$?
+assert_eq "long create output exits 0" "0" "$rc_long"
+assert_eq "long create output prints exactly the success line" \
+    "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_long"
 
 echo "TEST: refuses when local HEAD is unpushed relative to upstream"
 echo change2 > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change2
@@ -610,7 +620,7 @@ head_r=$(git -C "$REPO" rev-parse HEAD)
 err_r=$(REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_r=$?
 assert_eq "unreviewed head refused (rc=1)" "1" "$rc_r"
 contains "refusal is an ERR worker-pr-open line" "$err_r" "ERR worker-pr-open:"
-contains "refusal names /pr-check" "$err_r" "/pr-check"
+contains "refusal names the upload check" "$err_r" "run pr-check-prepublish.sh check on this head"
 contains "refusal names the head" "$err_r" "$head_r"
 not_contains "no PR is created for an unreviewed head" "$(cat "$ARGV_LOG")" "pr create"
 
@@ -681,21 +691,15 @@ body_refused() {
 body_update '- the ask: done' "$BR_RED"
 assert_eq "a sound body: the update succeeds" "0" "$rc_br"
 contains "a sound body: the PR is edited" "$(cat "$ARGV_LOG")" "pr edit 42"
-body_update $'- the ask: done\n- the other ask' "$BR_RED"
-body_refused "no marker" "Invalid Ticket coverage line: - the other ask"
-body_update $'- the ask: done\n- Remaining: the live proof' "$BR_RED"
-body_refused "bulleted Remaining" "Invalid Ticket coverage line: - Remaining: the live proof"
-body_update $'- the ask: done\n- the live proof: owed → chief by 2099-01-01' "$BR_RED"
-body_refused "owed in the list" "Invalid Ticket coverage line: - the live proof: owed → chief by 2099-01-01"
 body_update '- the ask: done' ''
-body_refused "no RED line" "Code changes need nonempty RED -> GREEN proof"
+body_refused "no RED line" "a change of code needs a line"
 BR_ANCHOR="$HIMMEL_REPO"
 for BR_VALUE in "" "$TMP_ROOT"; do
     if [ -n "$BR_VALUE" ]; then export HIMMEL_REPO="$BR_VALUE"; BR_NAME="HIMMEL_REPO without the check"; else unset HIMMEL_REPO; BR_NAME="HIMMEL_REPO unset"; fi
     body_update '- the ask: done' "$BR_RED"
     assert_eq "$BR_NAME, a sound body: the update succeeds" "0" "$rc_br"
-    body_update '- the other ask' "$BR_RED"
-    body_refused "$BR_NAME, no marker" "Invalid Ticket coverage line: - the other ask"
+    body_update '- the ask: done' ''
+    body_refused "$BR_NAME, no RED line" "a change of code needs a line"
 done
 export HIMMEL_REPO="$BR_ANCHOR"
 echo broken > "$BR_REF"
@@ -705,7 +709,7 @@ contains "an unanswered question about the repo: the refusal says so" "$err_br" 
 not_contains "an unanswered question about the repo: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
 echo "$BR_MAIN" > "$BR_REF"
 
-echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
+echo "TEST: an open on a registered adopter repo needs no upload check; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger
 PR_FIXTURE_GIT=$(command -v git) || exit 1
@@ -732,15 +736,15 @@ git -C "$REPO" remote set-url origin https://github.com/yotamleo-org/himmel-voic
 : > "$ARGV_LOG"
 err_ad3=$(REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_ad3=$?
 assert_eq "lookalike repo name, no record: refused (rc=1)" "1" "$rc_ad3"
-contains "lookalike repo name: says no /pr-check record" "$err_ad3" "no /pr-check record"
+contains "lookalike repo name: says no green upload check" "$err_ad3" "no green upload check"
 git -C "$REPO" remote set-url origin https://github.com/yotamleo-org/Himmel.git
 err_ad4=$(REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_ad4=$?
 assert_eq "himmel itself, no record: refused (rc=1)" "1" "$rc_ad4"
-contains "himmel itself: says no /pr-check record" "$err_ad4" "no /pr-check record"
+contains "himmel itself: says no green upload check" "$err_ad4" "no green upload check"
 git -C "$REPO" remote set-url origin https://evilgithub.com/yotamleo-org/himmel-voice.git
 err_ad5=$(REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_ad5=$?
 assert_eq "lookalike host (evilgithub.com), no record: refused (rc=1)" "1" "$rc_ad5"
-contains "lookalike host: says no /pr-check record" "$err_ad5" "no /pr-check record"
+contains "lookalike host: says no green upload check" "$err_ad5" "no green upload check"
 git -C "$REPO" remote set-url origin "$orig_url"
 not_contains "no PR is created for a refused open" "$(cat "$ARGV_LOG")" "pr create"
 

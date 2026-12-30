@@ -776,7 +776,7 @@ suite_rows() {
         "cr-disposition: cannot read PR #7's head branch" \
         "ready-check: [FAIL] 1 head sha unreadable" \
         "next-dispatchable: open PRs unknown (gh failed)" \
-        "WAKE ready 77 abc ready-check=FAIL ci=PENDING coverage=FAIL disposition=open:? out=/x" \
+        "WAKE ready 77 abc ready-check=FAIL ci=PENDING disposition=open:? out=/x" \
         "# 0 free tickets POOL-EMPTY"; do
         if false_phrase_in "$body" > /dev/null; then
             emit "PASS suite false-phrase-red-control flags: ${body%% *}..."

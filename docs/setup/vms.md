@@ -209,8 +209,9 @@ clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must meet
-the upload check's package pins. A failed transfer, uncertain start or failed
+that the runner flags as guard code stay off InstaBox. The snapshot must run
+Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
+release. A failed transfer, uncertain start or failed
 command never switches services.
 
 The machine is deleted after the command and has a server expiry in case
@@ -371,7 +372,13 @@ user `himmel`:
 - The skill-pass probe drives the VM named `ubuntu_new`, so give your VirtualBox
   VM that name, or add your own registry entry and drive it through `vmsdk.py`.
 - The after-report clones (`himmel-ar-N`) are linked clones of the
-  `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
+  `ubuntu_new` VM. Set `vm.pool` in `~/.himmel/config.json`
+  (`source`, `snapshot`, `prefix`, `max`) to change the source VM, baseline
+  snapshot, clone name prefix or clone count; `HIMMEL_VM_AR_SOURCE_VM`,
+  `HIMMEL_VM_AR_SNAPSHOT` and `HIMMEL_VM_AR_MAX` override it per run. Extra VMs
+  go in `vm.registry` (name → object with a non-empty `os` and an integer
+  `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
+  comes from the shipped entry of the same name, else from `ubuntu_new`.
   The clones still log in with the user and password of the `ubuntu_new`
   registry entry, so that VM's guest account must match them.
 - The desktop provisioner requires `--vm-name <name>`. Never point it at

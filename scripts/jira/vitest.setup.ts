@@ -35,6 +35,7 @@ process.env.HIMMEL_ADMISSIONS_LEDGER = join(mkRoot('jira-test-admissions-'), 'ad
 
 process.env.HIMMEL_CONFIG_DIR = mkRoot('jira-test-conf-');
 process.env.HANDOVER_DIR = mkRoot('jira-test-handover-');
+process.env.BRIDGE_ROOT = mkRoot('jira-test-bridge-');
 
 const readinessStub = join(mkRoot('jira-test-readiness-'), 'next-dispatchable.sh');
 writeFileSync(readinessStub, 'exit 0\n');

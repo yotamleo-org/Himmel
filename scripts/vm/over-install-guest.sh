@@ -126,7 +126,7 @@ tar -tzf "$BASE_TGZ" | sort > "$WORK/base.lst"
 tar -tzf "$CAND_TGZ" | sort > "$WORK/cand.lst"
 comm -23 "$WORK/base.lst" "$WORK/cand.lst" | grep -v '/$' | while IFS= read -r f; do rm -f "$TREE/$f"; done
 tar -xzf "$CAND_TGZ" -C "$TREE" || { echo "over-install-guest: cannot extract the candidate tree" >&2; exit 2; }
-ctl install --scope project > "$WORK/install-over.log" 2>&1; rc=$?
+ctl install --scope project --without-search > "$WORK/install-over.log" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "over-install exits 0"; else fail "over-install exits 0 (rc=$rc)"; tail -20 "$WORK/install-over.log"; fi
 
 SETTINGS="$PROJ/.claude/settings.json"
@@ -181,7 +181,7 @@ snap() { ( cd "$WORK" && find proj/.claude proj/scripts hm/.env "$HOME/.claude.j
     # symlinks: path and target  # gnu-ok: the guest is Linux
     find proj/.claude proj/scripts "$HOME/.claude" -type l -printf '%p -> %l\n' 2>/dev/null | sort ); }
 snap > "$WORK/snap-a.txt"
-ctl install --scope project > "$WORK/install-again.log" 2>&1; rc=$?
+ctl install --scope project --without-search > "$WORK/install-again.log" 2>&1; rc=$?
 snap > "$WORK/snap-b.txt"
 if [ "$rc" -ne 0 ]; then fail "second install exits 0 (rc=$rc)"
 elif diff "$WORK/snap-a.txt" "$WORK/snap-b.txt" > "$WORK/snap.diff"; then pass "second install is a no-op ($(wc -l < "$WORK/snap-a.txt") files unchanged)"
@@ -192,7 +192,7 @@ mkdir -p "$PROJ2"
 git -C "$PROJ2" init -q -b main
 git -C "$PROJ2" -c user.email=ovr@example.invalid -c user.name=ovr commit -q --allow-empty -m init
 ( cd "$PROJ2" && env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
-    HIMMELCTL_CACHE_DIR="$CACHE" node "$TREE/scripts/himmelctl/bin.js" install --scope project ) > "$WORK/install-fresh.log" 2>&1; rc=$?
+    HIMMELCTL_CACHE_DIR="$CACHE" node "$TREE/scripts/himmelctl/bin.js" install --scope project --without-search ) > "$WORK/install-fresh.log" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "fresh candidate install exits 0"; else fail "fresh candidate install exits 0 (rc=$rc)"; tail -20 "$WORK/install-fresh.log"; fi
 FRESH_SETTINGS="$PROJ2/.claude/settings.json"
 if [ -s "$FRESH_SETTINGS" ] && [ -s "$WORK/settings.over" ]; then

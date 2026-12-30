@@ -48,7 +48,7 @@ At each `READY`, run `scripts/handover/chief-kit/auto-go.sh --dry-run --doc <chi
 <!-- mem:7aba121571b0 -->
 The automated review ledger is keyed by head sha, so **every push needs its own review
 round**, even a one-line fix after a judge's NO-GO. A ruling of "no new
-`/pr-check` panel" leaves check 4 with no row to find, and the marker-clear
+`/pr-check` panel" leaves the head without a reading, and the marker-clear
 script refuses when no critic answered at that head. Word the ruling as "one
 `/pr-check` round at the new head; only Critical or Important findings block".
 
