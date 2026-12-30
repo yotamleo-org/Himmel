@@ -24,7 +24,7 @@ function sandbox() {
   const repo = path.join(home, 'repo');
   const dbDir = path.join(root, 'state');
   for (const d of [home, bin, far]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(bin, 'ssh'), `#!/usr/bin/env bash\n[ ! -e '${root}/ssh-down' ] || exit 255\ncd '${home}' && PATH='${far}':"$PATH" && export PATH && eval "\${@: -1}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/usr/bin/env bash\n[ ! -e '${root}/ssh-down' ] || exit 255\n[ ! -e '${root}/during' ] || . '${root}/during'\ncd '${home}' && PATH='${far}':"$PATH" && export PATH && eval "\${@: -1}"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(far, 'uname'), '#!/usr/bin/env bash\necho far-host\n', { mode: 0o755 });
   const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: dbDir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_PROJECT_KEY: 'PROJ' };
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -477,6 +477,10 @@ test('T27 a subject on main that names an open pull request does not make its he
   s.git('commit', '-q', '--allow-empty', '-m', 'docs: a note (#9)');
   s.pass();
   assert.equal(s.branch('still-open').state, 'pr');
+  s.git('checkout', '-q', 'still-open');
+  s.git('commit', '-q', '--allow-empty', '-m', 'last push');
+  s.pull(9, s.git('rev-parse', 'HEAD'));
+  s.git('checkout', '-q', 'main');
   s.git('branch', '-q', '-D', 'still-open');
   s.pass();
   assert.equal(s.branch('still-open').state, 'pr');
@@ -495,11 +499,22 @@ test('T28 a name deleted before main here has the squash commit stays open until
   s.git('commit', '-q', '--allow-empty', '-m', 'feat: a (#5)');
   const theirs = s.git('rev-parse', 'HEAD');
   s.git('push', '-q', s.hub, 'main');
-  s.git('reset', '-q', '--hard', 'HEAD~1');
+  s.git('reset', '-q', '--keep', 'HEAD~1');
   s.git('branch', '-q', '-D', 'squashed');
   s.pass();
   assert.equal(s.branch('squashed').state, 'underway');
   s.git('merge', '-q', '--ff-only', theirs);
   s.pass();
   assert.equal(s.branch('squashed', '--state', 'gone').body.end, 'merged');
+});
+
+test('T29 a merge and delete while the other computer is being read closes no row as lost', () => {
+  const s = sandbox();
+  s.pull(5, s.work('squashed'));
+  s.git('push', '-q', s.hub, 'main');
+  s.pass('--ssh', 'other');
+  const g = `git -C '${s.repo}' -c user.name=t -c user.email=t@t`;
+  fs.writeFileSync(path.join(s.root, 'during'), `${g} commit -q --allow-empty -m 'feat: a (#5)' && ${g} push -q '${s.hub}' main && ${g} reset -q --keep HEAD~1 && ${g} branch -q -D squashed\n`);
+  s.pass('--ssh', 'other');
+  assert.equal(s.branch('squashed', '--host', 'other').state, 'underway');
 });

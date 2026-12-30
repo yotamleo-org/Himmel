@@ -84,7 +84,7 @@ export function readGit(repo, ssh = null) {
 const GIT_REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
 
 // A squash merge leaves no ancestry: the head of pull request N counts as merged when a subject on main ends with (#N).
-// `wait` holds the heads that cannot be told yet (the database still says open, or main here is behind origin): their rows are not closed.
+// Both sets hold each head and `#N`. `wait` holds the ones that cannot be told yet (the database still says open, or main here is behind origin): their rows are not closed.
 export function readSquashed(repo, open = new Set()) {
   const env = Object.assign({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }, process.env, { GIT_TERMINAL_PROMPT: '0' });
   for (const k of GIT_REDIRECTS) delete env[k];
@@ -101,8 +101,8 @@ export function readSquashed(repo, open = new Set()) {
   for (const l of remote.stdout.split('\n')) {
     const m = l.match(/^([0-9a-f]+)\trefs\/pull\/([0-9]+)\/head$/);
     if (!m) continue;
-    if (numbers.has(m[2]) && !open.has(m[2])) landed.add(m[1]);
-    else if (numbers.has(m[2]) || behind) wait.add(m[1]);
+    const into = numbers.has(m[2]) && !open.has(m[2]) ? landed : numbers.has(m[2]) || behind ? wait : null;
+    into?.add(m[1]).add(`#${m[2]}`);
   }
   return { landed, wait };
 }
@@ -172,8 +172,9 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
-    if (!landed && (blind || wait.has(cur.body.head))) continue; // closed as lost is for good, so an untold squash merge stays open
+    const seen = [cur.body.head, `#${cur.body.pr}`]; // the head moves after the last pass; the number stays
+    const landed = seen.some(onIt) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
+    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue; // closed as lost is for good, so an untold squash merge stays open
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -252,9 +253,11 @@ export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = proc
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
   let main = new Set(), blind = true, wait = new Set();
-  for (const s of sources) {
-    let git;
-    try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
+  // Every checkout is read before origin is asked, so a branch seen as deleted was merged before the answer.
+  const reads = sources.flatMap((s) => {
+    try { return [{ s, git: readGit(s.repo, s.ssh) }]; } catch (e) { failed.push(e.message); return []; }
+  });
+  for (const { s, git } of reads) {
     if (s.ssh && git.machine === os.hostname()) { failed.push(`${s.host} is this computer; its rows would be written twice`); continue; }
     if (state.rows.some((r) => r.body.host === s.host && r.state !== 'gone' && r.body.repo !== git.common)) { failed.push(`the rows of ${s.host} are of another checkout than the one read`); continue; }
     if (state.rows.some((r) => r.state !== 'gone' && r.body.host !== s.host && r.body.machine === git.machine && r.body.repo === git.common)) {
