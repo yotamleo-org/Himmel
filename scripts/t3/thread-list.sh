@@ -1105,3 +1105,4 @@ OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt "$WTFILE
 OUT="$(redact_high "$OUT")"
 printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 || die 2 "redaction left invalid JSON"
 printf '%s\n' "$OUT"
+
