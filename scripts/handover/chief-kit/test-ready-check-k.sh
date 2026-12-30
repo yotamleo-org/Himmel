@@ -404,14 +404,13 @@ check "21: a worker status comment and a release-ruling audit copy need no line:
 
 reset_stubs; ts_fixture; rm -f "$TS_LOG"
 ts_run "$TS_NEW"
-check "21: no launch record says so and does not fail on that alone: exit 0" "$rc" "0"
-contains "21: no launch record is a WARN naming it" "$out" "[WARN] 21."
-contains "21: no launch record is named" "$out" "no launch record"
+check "21: no start record refuses a comment with no line: exit 1" "$rc" "1"
+contains "21: no start record is named" "$out" "no start record names this branch"
 
 reset_stubs; ts_fixture; rm -f "$TS_DOC"
 ts_run "$TS_NEW"
-check "21: no worker doc says so and does not fail on that alone: exit 0" "$rc" "0"
-contains "21: no worker doc is a WARN naming it" "$out" "no worker handover doc"
+check "21: no worker doc and no other record refuses it too: exit 1" "$rc" "1"
+contains "21: no worker doc: the reason is the missing start record" "$out" "no start record names this branch"
 
 reset_stubs; ts_fixture
 STUB_PR_TITLE="chore: a title with no key"
@@ -445,15 +444,16 @@ con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, c
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (sys.argv[2], "2026-11-24T09:00:00.000Z"))
 con.commit()' "$T3_DATA/statev2.sqlite" "$T3_TID"
 git -C "$REPO" checkout -q -B "feat/$kp-100-thing" "$SHA"
-t3_fixture() {
-    HOME="$T3_HOME" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:${1:-$T3_TID}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+t3_src() {
+    HOME="$T3_HOME" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "$1" --actor launcher --worktree "$REPO" >/dev/null || exit 1
 }
+t3_fixture() { t3_src "t3:${1:-$T3_TID}"; }
 unset T3_DIR
 t3_run() {
     rc=0
     out="$(
-        export HANDOVER_DIR="$tmp/t3-no-docs" T3_USERDATA="${T3_DIR:-$T3_DATA}" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1"
-        RUN_HOME="$T3_HOME" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
+        export HANDOVER_DIR="${T3_DOCS:-$tmp/t3-no-docs}" T3_USERDATA="${T3_DIR:-$T3_DATA}" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1"
+        RUN_HOME="$T3_HOME" RUN_LAUNCH_CACHE="$TS_CACHE" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
     )" || rc=$?
 }
 
@@ -465,7 +465,7 @@ check "21 t3: the same comment confirmed in the PR body: exit 0" "$rc" "0"
 contains "21 t3: ...and check 21 passes" "$out" "[PASS] 21."
 reset_stubs; t3_fixture; t3_run '[{"id":"10006","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"before the agent"}]'
 check "21 t3: a comment older than the thread needs no line: exit 0" "$rc" "0"
-contains "21 t3: ...the pass names the start" "$out" "newer than the T3 agent's start (2026-11-24T09:00:00.000Z)"
+contains "21 t3: ...the pass names the start" "$out" "newer than the agent's start (2026-11-24T09:00:00.000Z)"
 reset_stubs; t3_fixture; T3_DIR="$tmp/no-t3" t3_run "$TS_NEW"
 check "21 t3: an unreadable start record with an unconfirmed comment: exit 1" "$rc" "1"
 contains "21 t3: ...refused with the reason" "$out" "start record cannot be read (cannot read $tmp/no-t3/statev2.sqlite"
@@ -481,7 +481,24 @@ contains "21 t3: ...check 21 refuses with the reason" "$out" "[FAIL] 21. ticket 
 reset_stubs; t3_fixture; STUB_PR_BRANCH=""; t3_run "$TS_NEW"
 contains "21 t3: a full run with an unreadable head branch refuses check 21 too" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the PR head branch is unreadable"
 reset_stubs; rm -f "$LEDGER"; STUB_PR_BRANCH=""; RUN_MODE=only7 t3_run "$TS_NEW"
-notcontains "21 t3: with no ledger an unreadable head branch is not check 21's refusal" "$out" "[FAIL] 21."
+notcontains "21 t3: with no ledger an unreadable head branch is not check 21's refusal" "$out" "head branch is unreadable"
+python3 -I -c 'import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:delegated-task:x%3Adelegate-task%3Ahelper-a", "2026-11-24T09:00:00.000Z"))
+con.commit()' "$T3_DATA/statev2.sqlite"
+reset_stubs; t3_src helper-a; t3_run "$TS_NEW"
+check "21 t3: a helper-name source with an unconfirmed comment: exit 1" "$rc" "1"
+contains "21 t3: ...its thread gives the start" "$out" "newer than the agent's start (2026-11-24T09:00:00.000Z)"
+reset_stubs; t3_src helper-a; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; t3_run "$TS_NEW"
+check "21 t3: a helper-name source with the line: exit 0" "$rc" "0"
+reset_stubs; t3_src commit-lines; t3_run "$TS_OLD"
+check "21 t3: a source that names no thread refuses even an old comment: exit 1" "$rc" "1"
+contains "21 t3: ...no start record" "$out" "no start record names this branch"
+reset_stubs; ts_fixture
+sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T08:00:00Z/' "$TS_LOG" > "$TS_LOG.tmp" && mv "$TS_LOG.tmp" "$TS_LOG"
+t3_fixture; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10007","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"between the two starts"}]'
+check "21 t3: a launch record older than the T3 thread counts: exit 1" "$rc" "1"
+contains "21 t3: ...the earlier start is named" "$out" "newer than the agent's start (2026-11-24T08:00:00Z)"
 unset RUN_MODE
 reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
 check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"
@@ -492,7 +509,7 @@ con = sqlite3.connect(sys.argv[1])
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:earlier", "2026-11-24T08:00:00.000Z"))
 con.commit()' "$T3_DATA/statev2.sqlite"
 reset_stubs; t3_fixture; t3_fixture "thread:earlier"; t3_run "$TS_NEW"
-contains "21 t3: several threads: the earliest start counts" "$out" "newer than the T3 agent's start (2026-11-24T08:00:00.000Z)"
+contains "21 t3: several threads: the earliest start counts" "$out" "newer than the agent's start (2026-11-24T08:00:00.000Z)"
 reset_stubs; t3_fixture; printf '{"kind":"lineage",\n' >> "$LEDGER"; t3_run "$TS_NEW"
 check "21 t3: unreadable author rows: exit 1" "$rc" "1"
 contains "21 t3: ...refused with the reason" "$out" "[FAIL] 21. ticket comments of $KP-100 cannot be checked: the author rows"

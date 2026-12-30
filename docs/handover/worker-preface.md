@@ -120,7 +120,7 @@ Restore, sandbox and replay rules: same page.
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
   `COVERAGE-LINT PASS` (`- <ask>: done` / `- <ask>: deferred → HIMMEL-<n>`, marker last). A newer
-  ticket comment than your launch needs a `TICKET-SEEN <id>` doc line, or it fails. [prose]
+  ticket comment than your launch needs a `TICKET-SEEN <id>` line in your doc (a T3 agent: in the PR body), or it fails. [prose]
 - **A red CI job on your PR is yours to triage; tell the chief only if not the
   PR's fault** (once: `MAIN-RED <job> <failing case> caused-by: #<pr>|unknown`).
   `suite-coverage.sh`, loaded-budget rule: `worker-sections/ci-red.md`. [prose]
