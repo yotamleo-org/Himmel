@@ -473,12 +473,14 @@ function snapshot() {
   return snap;
 }
 const WATCH = path.join(STATE, "watch.json");
+// The known set beside a loss alert that is still on its way; the shell makes it watch.json when the alert has arrived.
+const WATCH_NEXT = path.join(STATE, "watch.next.json");
 const loadWatch = () => { try { return JSON.parse(fs.readFileSync(WATCH, "utf8")); } catch { return null; } };
-function saveWatch(snap) {
+function saveWatch(snap, to = WATCH) {
   mkdir(STATE);
-  const tmp = WATCH + ".tmp-" + process.pid;
+  const tmp = to + ".tmp-" + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(snap, null, 1) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, WATCH);
+  fs.renameSync(tmp, to);
 }
 
 function post(id, target, action, script, pid, how) {
@@ -874,7 +876,8 @@ function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (was === fp) { oldLosses = ps; beside = { set: knownBeside(live, snap, ps), all }; return []; }
   pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
-  lossTold = true; // the known set moves at the next pass, when this alert has arrived: a retry must name the same changes
+  beside = { set: knownBeside(live, snap, ps), all };
+  lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   pass.alerts = 1;
   console.log("ALERT\t" + fp + "\t" + clean(text));
@@ -940,7 +943,7 @@ try {
       watch(false, live, snap);
       const done = recordDrift(live, snap);
       // beside a loss, a change counts as known when it is on record with its names; without a record every change does, as it does without a loss
-      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set); sayRenamed(beside.all); }
+      if (beside && !unsure && (done || stateless)) { saveWatch(beside.set, lossTold ? WATCH_NEXT : WATCH); sayRenamed(beside.all); }
       if (done) mark(LAST_PASS, new Date().toISOString());
     } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
   }
@@ -1069,6 +1072,7 @@ _ca_watch() {
 
 _ca_watch_pass() {
     local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
+    rm -f "$state/watch.next.json"
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
@@ -1100,6 +1104,13 @@ _ca_watch_pass() {
     done <<EOF
 $out
 EOF
+    # The loss alert arrived: what it named is known now. If it did not, the retry names the same changes again.
+    # A himmel write that moved watch.json in the meantime wins; the next pass catches up.
+    if [ -f "$state/watch.next.json" ] && [ -n "$loss_fp" ] && [ "$(cat "$state/alerted" 2>/dev/null)" = "$loss_fp" ] \
+        && [ ! "$state/watch.json" -nt "$state/watch.next.json" ]; then
+        mv -f "$state/watch.next.json" "$state/watch.json"
+    fi
+    rm -f "$state/watch.next.json"
     [ -z "$said" ] || echo "config-audit: $said" >&2
     return "$rc"
 }

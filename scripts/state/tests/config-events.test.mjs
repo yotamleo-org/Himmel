@@ -786,6 +786,26 @@ test('CE36 a key lost and another one changed in the same save are both told, in
   assert.equal(s.alerts().length, before + 1);
 });
 
+test('CE41 a change told beside a lost key is not named again when the next change comes before the next pass', () => {
+  const s = written();
+  fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');
+  ok(s.ca('watch'));
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  const next = (body) => {
+    const before = s.alerts().length;
+    fs.writeFileSync(s.conf, body);
+    ok(s.ca('watch'));
+    return s.alerts().slice(before).join('\n');
+  };
+  assert.match(next('JIRA_EMAIL=b\nUSER_SLUG=me\n'), /lost keys: HANDOVER_DIR \(changed: JIRA_EMAIL\)/);
+  const edit = next('JIRA_EMAIL=b\nUSER_SLUG=you\n');
+  assert.match(edit, /changed: USER_SLUG/);
+  assert.doesNotMatch(edit, /JIRA_EMAIL/);
+  const loss = next('JIRA_EMAIL=b\n');
+  assert.match(loss, /lost keys: .*USER_SLUG/);
+  assert.doesNotMatch(loss, /JIRA_EMAIL/);
+});
+
 test('CE37 without a database a rename beside a lost key is said once, and the key stays lost', () => {
   const s = station({ enable: false });
   fs.writeFileSync(s.conf, 'JIRA_EMAIL=a\nHANDOVER_DIR=/x\nUSER_SLUG=me\n');
