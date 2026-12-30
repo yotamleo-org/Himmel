@@ -1925,6 +1925,22 @@ run_pm post-merge graph >/dev/null 2>&1 || true
 assert_registry "keyword_flow_only_in_both: back to graph drops the keyword flow" 'all(.flows[]; .name != "post-merge-keyword")'
 assert_registry "keyword_flow_only_in_both: back to graph keeps the task" "any(.expected_tasks[]; . == \"$PM_TASK\")"
 
+echo "TEST: post-merge search refreshes only the search index"
+rc=0; out=$(env OSTYPE=linux-gnu GRAPHMAP_CRONTAB="$PMCRON" GRAPHMAP_BAT_DIR="$PMDIR" PATH="$PATH_NOGRAPHIFY" "$REAL_BASH" "$SCRIPT" post-merge search 2>&1) || rc=$?
+assert_rc "post_merge_search: needs no graphify" 0 "$rc"
+assert_contains "post_merge_search: says that no job refreshes the code graph" "nothing now refreshes the himmel code graph" "$out"
+assert_contains "post_merge_search: the runner writes its mode" "# himmel-post-merge-mode: search" "$(pm_runner)"
+assert_contains "post_merge_search: the runner runs the search half only" "--halves search" "$(pm_runner)"
+assert_registry "post_merge_search: only the keyword flow is registered" 'any(.flows[]; .name == "post-merge-keyword") and all(.flows[]; .name != "post-merge-graph")'
+assert_contains "post_merge_search: status names the mode" "mode: search" "$(run_pm status 2>&1)"
+out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || true
+assert_contains "post_merge_search: the hourly map run is not covered by it" "would write $PMDIR/graphmap-ast-himmel.sh" "$out"
+rc=0; out=$(run_pm arm --vault "$VAULT" --rewrite-armed 2>&1) || rc=$?
+assert_rc "post_merge_search: --rewrite-armed exits 0" 0 "$rc"
+assert_contains "post_merge_search: --rewrite-armed keeps the mode" "--halves search" "$(pm_runner)"
+run_pm post-merge graph >/dev/null 2>&1 || true
+assert_registry "post_merge_search: back to graph brings the graph flow back" 'any(.flows[]; .name == "post-merge-graph") and all(.flows[]; .name != "post-merge-keyword")'
+
 echo "TEST: 2.3 the bare runner"
 PM_SCRIPT_Q=$(printf '%q' "$HIMMEL_ROOT_EXP/scripts/luna/post-merge-refresh.sh")
 PM_ALERTS="$PMDIR/alerts.log"; PM_FLOWS="$PMDIR/flows.jsonl"

@@ -628,25 +628,12 @@ it — `/home/<you>/.local/bin/graphify hook-guard search` in
 that cannot resolve off that one box, and the first also leaks the
 maintainer's username into the public mirror.
 
-This is not a one-off to clean up — the next `graphify install` (including the
-one inside `himmel-update`) puts it straight back. The tracked shape is now
-asymmetric: ONE entry in `.claude/settings.json` (matcher `Grep|Glob`,
-timeout 3) and NONE in `.codex/hooks.json` — the Codex hook was removed
-outright because it was spawning a hook process on every single call and
-starving the chain. So the
-correct action after a `graphify install` is to restore that shape: re-apply
-the portable, fail-open command in `.claude/settings.json`, and DELETE the
-entry `graphify install` re-adds to `.codex/hooks.json` rather than rewriting
-it to a portable form.
-
-```json
-"command": "command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0",
-"timeout": 3
-```
-
-With graphify present the hook runs exactly as before and a non-zero exit still
-blocks the call; with graphify absent the command exits 0 and the adopter is
-unaffected. The timeout is a deliberate cost cap and must survive the restore.
+This is not a one-off to clean up — the next `graphify install` puts it
+straight back. The tracked lists hold NO graphify hook, neither
+`.claude/settings.json` nor `.codex/hooks.json`, so the correct action after a
+`graphify install` is to delete the entries it added. `himmel-update` never adds
+one: `graphify_price_hooks` only rewrites a graphify hook that a list already
+has, into the portable, fail-open command with a 3 second limit.
 The thing that actually holds the line is the gate, not the memory:
 `settings-portability` (`scripts/hooks/check-settings-portability.sh`) refuses
 the commit that re-introduces the absolute form.
@@ -1034,7 +1021,7 @@ content.
 
 `scripts/worktree.sh` (and `_new-worktree.sh`) installs only the Jira
 CLI's deps into a new worktree. Every other node package a suite depends on
-(`scripts/bitbucket`, `scripts/ci-orchestrator`,
+(`scripts/bitbucket`,
 `marketplace/plugins/obsidian-triage/tools`, vitest under `scripts/jira`)
 starts empty, so its suites SKIP, or FAIL with a verdict that looks
 pre-existing. It happened three times in one shift (a structural fix is
