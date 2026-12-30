@@ -267,9 +267,9 @@ test("Workflow counts a blocked start and a proof run from this station's record
   writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
   await page.reload();
   await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
-  await page.evaluate(() => { location.hash = "#/status?view=workflow&wv=lanes"; });
-  await expect(page.locator('[data-k="x8"]')).toContainText("1 ticket");
-  await expect(page.locator('[data-k="x23"]')).toContainText("1 ticket");
+  await page.evaluate(() => { location.hash = "#/status?view=workflow"; });
+  await expect(page.locator('.pele-node[data-id="x8"]')).toContainText("1 ticket", { timeout: 30_000 });
+  await expect(page.locator('.pele-node[data-id="x23"]')).toContainText("1 ticket");
   await expect(page.locator(".w21-times tr").nth(1)).toHaveText("Signed to merged8 min4 min");
   expect(problems).toEqual([]);
 });
