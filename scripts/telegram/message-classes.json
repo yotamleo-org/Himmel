@@ -6,7 +6,7 @@
       "class": "escalate",
       "group": "needs-you",
       "sender": "scripts/lib/merge-block-alert.sh",
-      "pin": "@${short}: ${rule}\" merge-blocked",
+      "pin": "_mba_send \"$chat\" \"$text\" merge-blocked",
       "sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants"
     },
     {
