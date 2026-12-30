@@ -28,6 +28,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$CI_DIR/../lib/timeout-bin.sh"
+. "$CI_DIR/../lib/prim.sh" || exit 1
 RUNNER="$CI_DIR/run-shell-tests.sh"
 
 if [ ! -f "$RUNNER" ]; then
@@ -43,7 +44,7 @@ this_host() {
   printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX") || exit 1
+WORK=$(tmpdir) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export SUITE_HOST_LOCK="$WORK/host"
 export HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/suite-semaphore"
