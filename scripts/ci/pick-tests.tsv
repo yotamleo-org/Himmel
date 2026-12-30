@@ -7,14 +7,15 @@
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
-# a package without a test command of its own
-^marketplace/plugins/(obsidian-triage/tools|telegram-himmel)$	no-test-command
-^scripts/(config-ui/agui-web|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
+# a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
+^marketplace/plugins/obsidian-triage/tools$	no-test-command
+^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
+^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
 ^scripts/cr/pr-check-offbox[^/]*\.sh$	scripts/cr/test-pr-check-offbox*.sh
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh

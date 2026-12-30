@@ -2,7 +2,7 @@
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
@@ -26,6 +26,38 @@ const heads = (region: string) => `#${region} .bhead`;
 const titles = (page: Page, region: string) => page.locator(`${heads(region)} .bt`).allTextContents();
 const head = (page: Page, title: string) => page.locator(`#inventory .bhead`, { has: page.locator(".bt", { hasText: new RegExp(`^${title}$`) }) });
 const ALL = BUNDLES.map((b) => b.title);
+
+test("Configuration shows the assigned agent, route defaults and profile permissions without private fields", async ({ page }) => {
+  const canary = "private-fixture-value";
+  const source = join(__dirname, "../../../lanes");
+  const registry = JSON.parse(readFileSync(join(source, "plugin-profiles.json"), "utf8"));
+  registry.profiles["fixture-profile"] = { env: { PRIVATE_VALUE: canary } };
+  await openConfig(page, {}, { seedState(dir) {
+    const target = join(dir, "no-repo", "scripts", "lanes");
+    mkdirSync(target, { recursive: true });
+    for (const file of ["routing-table.json", "lanes.json"]) copyFileSync(join(source, file), join(target, file));
+    writeFileSync(join(target, "plugin-profiles.json"), JSON.stringify(registry));
+    return { PRIVATE_VALUE: canary };
+  } });
+  const response = page.waitForResponse("**/api/agent-setup");
+  await openPage(page, "agentsetup");
+  const body = await (await response).json();
+  expect(JSON.stringify(body)).not.toContain(canary);
+  await expect(page.getByRole("heading", { name: "Roles & Profiles" })).toBeVisible();
+  await page.locator("summary", { hasText: "Role routes" }).click();
+  const audit = page.getByRole("table", { name: "Role routes" }).getByRole("row").filter({ hasText: /^audit / });
+  await expect(audit).toContainText("auditor");
+  const model = body.catalog.routes.find((r: any) => r.kind === "audit").model;
+  expect(model).toMatch(/\S/);
+  await expect(audit.getByRole("cell").nth(2)).toHaveText(model);
+  await expect(audit).toContainText("medium");
+  await page.locator("summary", { hasText: "Profile permissions" }).click();
+  const profiles = page.getByRole("table", { name: "Profile permissions" });
+  await expect(profiles.locator("tbody tr")).toHaveCount(Object.keys(registry.profiles).length);
+  await expect(profiles.getByText("fixture-profile")).toBeVisible();
+  await expect(profiles.getByRole("row").filter({ hasText: /^auditor/ })).toContainText("Read-only");
+  expect(await page.locator("body").textContent()).not.toContain(canary);
+});
 
 test("1. Inventory renders as bundles in table order", async ({ page }) => {
   await open(page);
@@ -418,11 +450,23 @@ const PAPERS = [
   { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
     points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
 ];
+const NUMBERS = { go: 310, nogo: 90,
+  weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }],
+  reasons: [{ cause: null, nogo: 52, flipped: 3 }, { cause: "defect", nogo: 27, flipped: 0 }, { cause: "thin-question", nogo: 7, flipped: 4 }, { cause: "ci", nogo: 4, flipped: 2 }],
+  models: [{ model: "made-up-large-model", go: 250, nogo: 60 }, { model: "made-up-small-model", go: 40, nogo: 25 }, { model: null, go: 20, nogo: 5 }] };
+const FAULTS = { note: "Made-up example reading, 1 October 2026, about 5 points either way", rows: [
+  { kind: "The change does the wrong thing", share: "40 %", catch: "Reader (8 of 10)" },
+  { kind: "A test is missing or cannot fail", share: "35 %", catch: "Builder's own proof (9 of 9)" },
+  { kind: "Words claim what the code does not do", share: "25 %", catch: "Reader (5 of 6)" }] };
 const stub = (dir: string) => {
   const cli = join(dir, "judges-stub.mjs");
+  const state = join(dir, "home", ".himmel", "state", "config-ui");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "judge-faults.json"), JSON.stringify(FAULTS));
   writeFileSync(cli, [
     "const [op] = process.argv.slice(2);",
     'if (op === "list") console.log(' + JSON.stringify(JSON.stringify(PAPERS)) + ");",
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(NUMBERS)) + ");",
     'else process.stdout.write("# VERDICT made up\\n\\nnote: the whole paper, with one-very-long-unbroken-token-' + "x".repeat(120) + '\\n");',
   ].join("\n"));
   return { CONFIG_UI_JUDGES_CLI: cli };
@@ -445,4 +489,16 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   await expect(cards.first().locator("pre")).toContainText("the whole paper");
   expect(await wide()).toBe(0);
   if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
+  await cards.first().locator("summary").click();
+  const numbers = page.locator("#main details[data-numbers]");
+  await numbers.locator("summary").click();
+  await expect(numbers).toContainText("This does not compare the models");
+  await expect(numbers).toContainText("Made-up example reading");
+  expect(await wide()).toBe(0);
+  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 1800 });
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-numbers-390.png"), fullPage: true });
+  await numbers.locator("td").last().evaluate((el) => { el.textContent = "x".repeat(120); });
+  expect(await wide()).toBe(0);
+  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
 });

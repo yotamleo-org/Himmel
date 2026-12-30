@@ -8,7 +8,7 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 ## CI on main, and why PRs never update-branch
 
-A PR runs `pr.yml`: the three required scans and `tests`, one job with the tests that
+A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
 `scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
 `main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
 `gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
