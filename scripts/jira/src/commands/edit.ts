@@ -441,7 +441,7 @@ export function registerEdit(program: Command): void {
     )
     .option(
       '--chief-override <reason>',
-      'Chief session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
+      'Chief only: admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
     .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
     .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
