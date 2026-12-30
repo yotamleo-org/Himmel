@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1681,6 +1681,17 @@ test('credit recovery distinguishes a reused PID from a live lock holder', () =>
   assert.equal(f.call('status').verdict, 'PROCEED');
   assert.equal(existsSync(ledger), false);
   assert.match(readFileSync(pidFile, 'utf8'), new RegExp(`^(?!${process.pid}\\n)[1-9]\\d*\\n$`));
+});
+
+test('credit recovery replaces a read-only PID sidecar beside a stale lock', () => {
+  const { f, ledger } = layout();
+  staleLock(ledger);
+  const pidFile = `${ledger}.pid`;
+  writeFileSync(pidFile, '99999999\n');
+  chmodSync(pidFile, 0o400);
+  assert.equal(f.call('status').verdict, 'PROCEED');
+  assert.equal(existsSync(ledger), false);
+  assert.match(readFileSync(pidFile, 'utf8'), /^(?!99999999\n)[1-9]\d*\n$/);
 });
 
 import './api-affinity.test.mjs';

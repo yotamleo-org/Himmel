@@ -118,7 +118,7 @@ function reclaim(lock, options, onReclaim) {
     const unkeyed = `${lock}.reclaim`;
     const oldGuard = isCrashedLock(lockFacts(unkeyed, options), options.crashAfterS) ? [unkeyed] : [];
     if (lockId(lock) !== seen) return false;
-    if (!options.spareForeignFile) removeSidecar(lock, false);
+    if (!removeSidecar(lock, options.spareForeignFile)) return false;
     rmdirSync(lock);
     onReclaim?.(f);
     removeGuards([...held.spent, ...oldGuard], options.spareForeignFile);
