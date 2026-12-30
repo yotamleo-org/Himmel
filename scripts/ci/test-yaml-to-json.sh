@@ -6,7 +6,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HELPER="$ROOT/scripts/lib/testlib-yaml-to-json.sh"
-WF="$ROOT/.github/workflows/macos-cadence.yml"
+WF="$ROOT/.github/workflows/proofs-nightly.yml"
 fails=0
 ran=0
 ok()   { echo "ok - $1"; }
@@ -27,14 +27,14 @@ defaults: &d
   retries: 3
 job:
   <<: *d
-  name: "macos-cadence / suite"
+  name: "example / suite"
   run: |
     echo one
     echo "two"
   flags: [true, false, null, 1.5, -2]
   label: café ✓
 YML
-want='{"true":{"workflow_dispatch":{"inputs":{"suites":{"type":"string","default":""}}}},"defaults":{"shell":"bash","retries":3},"job":{"shell":"bash","retries":3,"name":"macos-cadence / suite","run":"echo one\necho \"two\"\n","flags":[true,false,null,1.5,-2],"label":"café ✓"}}'
+want='{"true":{"workflow_dispatch":{"inputs":{"suites":{"type":"string","default":""}}}},"defaults":{"shell":"bash","retries":3},"job":{"shell":"bash","retries":3,"name":"example / suite","run":"echo one\necho \"two\"\n","flags":[true,false,null,1.5,-2],"label":"café ✓"}}'
 
 shim() {
   printf '#!/bin/sh\n: > "%s.ran"\nexec "%s" "$@"\n' "$1" "$2" > "$1"
@@ -73,9 +73,9 @@ if [ "$py_has_yaml" = 1 ]; then
     ok "PyYAML path prints the fixture as the expected compact JSON"
   else bad "PyYAML path: rc/out/err: $(cat "$tmpd/out" "$tmpd/err")"; fi
   if run_helper "$tmpd/py" "$WF" && cp "$tmpd/out" "$tmpd/wf-py.json" \
-     && "$real_py" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "suite" in d["jobs"] else 1)' "$tmpd/wf-py.json"; then
-    ok "PyYAML path reads macos-cadence.yml"
-  else bad "PyYAML path cannot read macos-cadence.yml: $(cat "$tmpd/err")"; fi
+     && "$real_py" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "guard-corpus-full" in d["jobs"] else 1)' "$tmpd/wf-py.json"; then
+    ok "PyYAML path reads proofs-nightly.yml"
+  else bad "PyYAML path cannot read proofs-nightly.yml: $(cat "$tmpd/err")"; fi
 else
   skip "PyYAML path: no python3 on PATH imports yaml"
 fi
@@ -90,10 +90,10 @@ if [ "$rb_has_yaml" = 1 ]; then
   if run_helper "$tmpd/rb" "$WF"; then
     cp "$tmpd/out" "$tmpd/wf-rb.json"
     if [ -f "$tmpd/wf-py.json" ]; then
-      if cmp -s "$tmpd/wf-py.json" "$tmpd/wf-rb.json"; then ok "PyYAML and Ruby paths print identical JSON for macos-cadence.yml"
-      else bad "PyYAML and Ruby JSON differ for macos-cadence.yml"; fi
-    else ok "Ruby path reads macos-cadence.yml"; fi
-  else bad "Ruby path cannot read macos-cadence.yml: $(cat "$tmpd/err")"; fi
+      if cmp -s "$tmpd/wf-py.json" "$tmpd/wf-rb.json"; then ok "PyYAML and Ruby paths print identical JSON for proofs-nightly.yml"
+      else bad "PyYAML and Ruby JSON differ for proofs-nightly.yml"; fi
+    else ok "Ruby path reads proofs-nightly.yml"; fi
+  else bad "Ruby path cannot read proofs-nightly.yml: $(cat "$tmpd/err")"; fi
   printf 'a: [\n' > "$tmpd/broken.yml"
   run_helper "$tmpd/rb" "$tmpd/broken.yml"; rc=$?
   if [ "$rc" = 1 ] && [ ! -s "$tmpd/out" ]; then ok "unparseable YAML exits 1 with no JSON"
