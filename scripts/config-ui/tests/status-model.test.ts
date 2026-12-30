@@ -375,3 +375,13 @@ test("14220: a line says its state and what it waits for, and a ticket named onl
   const got = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model.order!.rows.map((r) => [r.title, r.state, r.wait]);
   expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
 });
+
+test("14220: a merged open ticket is on main in part, and a backlog ticket with a blocker or a hold waits", () => {
+  const line = (id: string, rank: number, tickets: string) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, tickets } });
+  const backlog = { sn: "Backlog", cat: "To Do" };
+  const rows = [line("merged", 1, "PROJ-1"), line("blocked", 2, "PROJ-2"), line("held", 3, "PROJ-3")];
+  const f = world([{ k: 1 }, { k: 2, ...backlog, blockedBy: ["PROJ-4"] }, { k: 3, ...backlog }, { k: 4 }], {
+    db: db({ rows, holds: [{ ticket: "PROJ-3", kind: "operator", reviewBy: null }] }), git: new Map([["PROJ-1", [{ number: 7, title: "", at: "2026-01-14T09:00:00Z" }]]]),
+  });
+  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
+});

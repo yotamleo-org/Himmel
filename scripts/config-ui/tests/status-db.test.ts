@@ -72,6 +72,7 @@ test("a broken file after rollback hides only the order until the file is repair
   const text = readFileSync(file, "utf8");
   const before = readDbFacts(env);
   expect(before.rows.filter((r) => r.type === "line")).toHaveLength(2);
+  expect(before.orderLog).toBeNull();
   writeFileSync(file, text.replace("| 1 | Print", "| 0 | Print"));
   const broken = readDbFacts(env);
   expect(broken.rows).toEqual([]);

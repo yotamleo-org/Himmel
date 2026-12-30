@@ -432,6 +432,10 @@ const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: ob
   return { el, went, part: (id: string) => el.marked("top", id)[0] };
 };
 
+test("without the history of the order the block says that what moved back is not known", () => {
+  expect(drawTop({ moved: null }).part("moved").textContent).toBe("Moved back in the last two daysNot known: a file owns the order of work, so what moved is not recorded here.");
+});
+
 test("the order of work opens the first view in words, in place of the three answers", () => {
   const { el, went, part } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
   expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
