@@ -378,6 +378,12 @@ check "the overlapping run exits 0" 0 "$rc"
 touch "$GATE"; wait "$first"
 check "only one updater ran" 1 "$(grep -c . "$STUB_UPD_LOG")"
 
+echo "== status prints the run log lines the health probe reads"
+STUB_UPD_RC=3 cad run
+AUTOUPD_PLATFORM=cron cad status
+has "status names the run log and its last write" "run log    $STATE/last-run.log (last write: $(date -r "$STATE/last" '+%Y-%m-%d %H:%M'))" <(printf '%s\n' "$out")
+has "status carries the run's exit code" "last line: [exit rc=3]" <(printf '%s\n' "$out")
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$FAILED FAILED"; exit 1
