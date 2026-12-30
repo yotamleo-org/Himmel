@@ -594,6 +594,21 @@ else
     echo "  [SKIP] the real scope row: no user systemd here"
 fi
 
+echo "== two sandboxes answer at once =="
+new_case together
+for id in bx_one bx_two; do
+    mkdir -p "$F/sandboxes/$id/root"
+    : >"$F/sandboxes/$id/running"
+done
+answer() { "$CASE/bin/boat" exec "$1" --json -- sh -c "$2"; }
+answer bx_one "echo first; : >'$CASE/said'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done" >"$CASE/one.json" &
+for _ in $(seq 600); do [ ! -e "$CASE/said" ] || break; sleep 0.05; done
+answer bx_two "echo second" >"$CASE/two.json"
+: >"$CASE/go"
+wait "$!"
+check "the first of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/one.json")" = first
+check "the second of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/two.json")" = second
+
 echo "== fanout =="
 new_case fanout
 printf '%s\n' scripts/t/test-ok.sh '# a comment' scripts/t/test-red.sh scripts/t/test-ok2.sh >"$CASE/suites"
@@ -618,21 +633,6 @@ check "a sandbox that cannot be extended: exit 125" rc_is 125
 check "a sandbox that cannot be extended: reported, not passed" printed "[ERROR] scripts/t/test-ok.sh"
 check "a sandbox that cannot be extended: dropped" grep -q '^delete bx_fake' "$F/ended.log"
 rm "$F/fail-extend"
-
-echo "== two sandboxes answer at once =="
-new_case together
-for id in bx_one bx_two; do
-    mkdir -p "$F/sandboxes/$id/root"
-    : >"$F/sandboxes/$id/running"
-done
-answer() { "$CASE/bin/boat" exec "$1" --json -- sh -c "$2"; }
-answer bx_one "echo first; : >'$CASE/said'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done" >"$CASE/one.json" &
-for _ in $(seq 600); do [ ! -e "$CASE/said" ] || break; sleep 0.05; done
-answer bx_two "echo second" >"$CASE/two.json"
-: >"$CASE/go"
-wait "$!"
-check "the first of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/one.json")" = first
-check "the second of two commands at once keeps its own output" test "$(jq -r .stdout "$CASE/two.json")" = second
 
 echo "== drain and malformed state =="
 mkdir -p "$F/sandboxes/bx_other"
