@@ -48,7 +48,17 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 
 gather() {
     local sources=()
-    [ -d "$HOME/.claude/plugins/cache" ] && sources+=("$HOME/.claude/plugins/cache")
+    # Only installed versions: the cache also keeps old and uninstalled ones.
+    local registry="$HOME/.claude/plugins/installed_plugins.json" installed path
+    if [ -f "$registry" ]; then
+        installed=$(python3 -I -c 'import json,sys
+for entries in json.load(open(sys.argv[1]))["plugins"].values():
+    for e in entries:
+        print(e["installPath"])' "$registry") || return 1
+        while IFS= read -r path; do
+            [ -d "$path" ] && sources+=("$path")
+        done <<<"$installed"
+    fi
     [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/marketplace/plugins" ] && sources+=("$REPO_ROOT/marketplace/plugins")
     [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.claude" ] && sources+=("$REPO_ROOT/.claude")
 
@@ -184,7 +194,7 @@ while IFS='|' read -r kind plugin qname src; do
         echo "## Body excerpt"
         echo
         echo "$body"
-    } > "$out_file" || exit 2
+    } > "$out_file.tmp" && mv -f -- "$out_file.tmp" "$out_file" || exit 2
     kept="$kept$safe_name.md"$'\n'
     written=$((written+1))
 done < "$tmp_list"

@@ -1314,13 +1314,16 @@ rm -rf "$HOME/.cache/qmd"
 
 echo "TEST: the daily refresh replaces stale skill entries before updating and tolerates a failed rebuild"
 skills="$TMP_ROOT/skill list"
-commands="$HOME/.claude/plugins/cache/fixture/1/commands"
-mkdir -p "$HOME/.config/qmd" "$commands" "$skills"
+plugin="$HOME/.claude/plugins/cache/fixture/plug"
+commands="$plugin/2/commands"
+mkdir -p "$HOME/.config/qmd" "$plugin/1/commands" "$commands" "$skills"
+installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" >"$HOME/.claude/plugins/installed_plugins.json"; }
+installed 1
 printf 'collections:\n  skills:\n    path: "%s"\n    pattern: "**/*.md"\n' "$skills" >"$HOME/.config/qmd/index.yml"
-printf 'old command\n' >"$commands/old.md"
+printf 'old command\n' >"$plugin/1/commands/old.md"
 printf 'keep this note\n' >"$skills/note.md"
 (cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null)
-rm -f "$commands/old.md"
+installed 2
 printf 'new command\n' >"$commands/new.md"
 
 reset_state
@@ -1351,5 +1354,13 @@ assert_rc "failed skills rebuild leaves the reindex successful" 0 "$rc"
 assert_contains "failed skills rebuild warns" "WARN qmd-reindex: skill index rebuild failed" "$out"
 assert_contains "qmd still updated" "update" "$(calls)"
 assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/fixture_blocked.md")"
+
+rm -f "$skills/fixture_blocked.md" "$commands/blocked.md"
+printf 'changed command\n' >"$commands/new.md"
+mkdir -p "$TMP_ROOT/no-mv"
+printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/no-mv/mv"
+chmod +x "$TMP_ROOT/no-mv/mv"
+(cd "$TMP_ROOT" && PATH="$TMP_ROOT/no-mv:$PATH" bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null 2>&1) || true
+assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/fixture_new.md")"
 
 summary
