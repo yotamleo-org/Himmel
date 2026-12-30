@@ -9,7 +9,7 @@ done
 [ -n "${OPENROUTER_TEST_API_KEY:+set}" ] || { echo "FAIL: OPENROUTER_TEST_API_KEY is not set" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PRODUCER="$REPO/scripts/statusline/usage-cache-producer.sh"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/usage-fetch-scheduled.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/usage-fetch-scheduled.XXXXXX")" || { echo "FAIL: no work folder" >&2; exit 1; }; trap 'rm -rf "$WORK"' EXIT
 
 cat >"$WORK/fetch.sh" <<'FETCH'
 #!/usr/bin/env bash
@@ -23,7 +23,7 @@ const run = async () => {
   });
   if (!res.ok) return note("OpenRouter answered " + res.status);
   const { limit, limit_remaining: left } = (await res.json()).data;
-  if (!(typeof limit === "number" && limit > 0 && typeof left === "number")) return note("the answer carries no spending limit");
+  if (!(typeof limit === "number" && limit > 0 && typeof left === "number")) return note("the answer carries no spending limit: the test key needs one");
   const used = { utilization: ((limit - left) * 100) / limit };
   fs.writeFileSync(process.env.FETCH_WANT, JSON.stringify(used.utilization));
   process.stdout.write(JSON.stringify({ five_hour: used, seven_day: used }));
@@ -54,4 +54,4 @@ fail() {
 [ -f "$CLAUDE_USAGE_CACHE" ] || fail "the producer wrote no cache"
 jq -e --argjson want "$(cat "$FETCH_WANT")" '.five_hour.utilization == $want' "$CLAUDE_USAGE_CACHE" >/dev/null \
   || fail "the cache does not hold the number from OpenRouter's answer"
-echo "PASS: five_hour.utilization=$(cat "$FETCH_WANT") from OpenRouter's answer, fetched unattended with no Claude sign-in"
+echo "PASS: five_hour.utilization=$(cat "$FETCH_WANT") from OpenRouter's answer, fetched unattended with no Claude sign-in; Claude's own sign-in and answer form are not proven here"
