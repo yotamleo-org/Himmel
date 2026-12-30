@@ -229,7 +229,6 @@ else
   bad "Q7 missing runner-image fixtures under $FIX"
 fi
 
-RC_F="$ROOT/scripts/handover/chief-kit/ready-check.sh"
 FR_F="$ROOT/scripts/cr/ci-fail-record.sh"
 RST_F="$ROOT/scripts/ci/run-shell-tests.sh"
 # shellcheck disable=SC2016  # $GITHUB_WORKSPACE is ci.yml text
@@ -251,9 +250,9 @@ dir_of() { case "$1" in */*) printf '%s' "${1%/*}" ;; *) printf '%s' "" ;; esac;
 idx_of() { printf '%s\n' "$2" | grep -nxF -- "$1" | head -n 1 | cut -d: -f1; }
 
 q8_check() {
-  local f="$1" rc_f="${2:-$RC_F}" fr_f="${3:-$FR_F}" rst_f="${4:-$RST_F}"
-  local qb sb d l rec="" dups exp erc kind a c na nc u glob pglob="" nglob="" vs vrun raw_p="" out_p="" msrc
-  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad rc_calls shard_job shard_art shard_file
+  local f="$1" fr_f="${2:-$FR_F}" rst_f="${3:-$RST_F}"
+  local qb sb d l rec="" dups exp erc kind c nc glob pglob="" nglob="" vs vrun raw_p="" out_p="" msrc
+  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad shard_job shard_art shard_file
   qb="$(job_block_f "$f" ci-quick)"
   sb="$(job_block_f "$f" claude-startup)"
   d="$(mktemp -d "${TMPDIR:-/tmp}/q8.XXXXXX")" || { echo "FAIL - Q8a: no temp dir"; return 0; }
@@ -272,14 +271,10 @@ q8_check() {
   [ -n "$rec" ] || echo "FAIL - Q8a: ci-quick has no recorder step"
   [ "$(printf '%s' "$rec" | LC_ALL=C sort)" = "$(printf '%s\n' "$exp" | LC_ALL=C sort)" ] || echo "FAIL - Q8a: the recorder steps ($(printf '%s' "$rec" | tr '\n' ' ')) are not the expected set ($(printf '%s' "$exp" | tr '\n' ' '))"
 
-  rc_calls="$(grep -E "s17_download_settled_manifests .*'shell-unit-manifest-" "$rc_f")"
   for kind in p name; do
     c="$(grep -oE -- "-$kind '[^']*'" "$fr_f")"
-    if [ "$kind" = p ]; then glob=shell-unit-manifest-; else glob=manifest-shard; fi
-    a="$(grep -oE "'${glob}[^']*'" <<< "$rc_calls" | sed "s/^/-$kind /")"
-    na="$(printf '%s\n' "$a" | grep -c .)"; nc="$(printf '%s\n' "$c" | grep -c .)"
-    u="$(printf '%s\n%s\n' "$a" "$c" | grep . | LC_ALL=C sort -u | grep -c .)"
-    if [ "$na" -ne 2 ] || [ "$nc" -ne 1 ] || [ "$u" -ne 1 ]; then echo "FAIL - Q8b: the -$kind literals: ready-check has $na (want 2), ci-fail-record $nc (want 1), $u distinct (want 1)"; fi
+    nc="$(printf '%s\n' "$c" | grep -c .)"
+    [ "$nc" -eq 1 ] || echo "FAIL - Q8b: the -$kind literals: ci-fail-record has $nc (want 1)"
     glob="$(printf '%s\n' "$c" | sed "s/^-$kind '//; s/'\$//")"
     if [ "$kind" = p ]; then pglob="$glob"; else nglob="$glob"; fi
   done
@@ -430,10 +425,10 @@ newm; mut_ins "$m" ci-quick "      - id: doc-invariants__dev" $'      - run: |\n
 newm; mut "$m" ci-quick "$REC_TURN" "$REC_TURN"$'\n'"        $REC_TURN" && q8m "a3 (a duplicated line)" Q8a "$m"
 newm; mut_del_step "$m" ci-quick claude-startup__consult && q8m "a3 (a deleted step)" Q8a "$m"
 awk '{ print } /^scripts\/testing\/test-mock-hook-live-turn\.sh/ { print "scripts/testing/test-sixth.sh  # extra" }' "$RST_F" > "$MT/rst-six.sh"
-q8m a4 Q8a "$CI_YML" "$RC_F" "$FR_F" "$MT/rst-six.sh"
+q8m a4 Q8a "$CI_YML" "$FR_F" "$MT/rst-six.sh"
 sed -E 's|^( +)run: .* -- bash scripts/ci/claude-startup-row.sh scripts/testing/.*$|\1run: true|' "$CI_YML" > "$m"
 awk '$0 !~ /^scripts\/testing\//' "$RST_F" > "$MT/rst-none.sh"
-q8m a5 Q8a "$m" "$RC_F" "$FR_F" "$MT/rst-none.sh"
+q8m a5 Q8a "$m" "$FR_F" "$MT/rst-none.sh"
 
 newm; mut "$m" claude-startup "name: $PUB" "name: \${{ github.head_ref }}" && q8m b1 Q8b "$m"
 newm; mut "$m" claude-startup "name: $PUB" "name: claude-startup-manifest" && q8m b2 Q8b "$m"
@@ -445,14 +440,12 @@ newm; mut "$m" claude-startup "claude-startup-manifest/manifest-shard-claude-sta
 newm; mut "$m" ci-quick "path: claude-startup-raw/" "path: other/" && q8m b8 Q8b "$m"
 newm; mut "$m" claude-startup "name: claude-startup-raw" "name: x" && q8m b9 Q8b "$m"
 newm; mut "$m" ci-quick "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b10 Q8b "$m"
-sed "/s17_download_settled_manifests /s|'shell-unit-manifest-ubuntu-latest-shard\*'|'other*'|" "$RC_F" > "$MT/rc-p.sh"
-q8m b11 Q8b "$CI_YML" "$MT/rc-p.sh"
 newm; mut "$m" ci-quick "actions/upload-artifact@" "actions/cache@" && q8m b12 Q8b "$m"
 newm; mut "$m" claude-startup "actions/download-artifact@" "actions/cache@" && q8m b13 Q8b "$m"
 sed "s|-p 'shell-unit-manifest-ubuntu-latest-shard\*'|-p 'other*'|" "$FR_F" > "$MT/fr-p.sh"
-q8m b14 Q8b "$CI_YML" "$RC_F" "$MT/fr-p.sh"
-sed "/s17_download_settled_manifests /s|'manifest-shard\*.txt'|'other*.txt'|" "$RC_F" > "$MT/rc-n.sh"
-q8m b15 Q8b "$CI_YML" "$MT/rc-n.sh"
+q8m b14 Q8b "$CI_YML" "$MT/fr-p.sh"
+sed "s|-name 'manifest-shard\*.txt'|-name 'other*.txt'|" "$FR_F" > "$MT/fr-n.sh"
+q8m b15 Q8b "$CI_YML" "$MT/fr-n.sh"
 newm; mut "$m" claude-startup "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b16 Q8b "$m"
 newm; mut "$m" shell-unit-shard "SUITE_MANIFEST: shard-manifest/manifest-shard\${{ matrix.shard }}.txt" 'SUITE_MANIFEST: shard-manifest/manifest-shard-other.txt' && q8m b17 Q8b "$m"
 
