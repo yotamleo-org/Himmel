@@ -189,6 +189,16 @@ else
     PROFILES="$(cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --list)" || die 2 "cannot list profiles"
 fi
 
+NOENTRY='{}'
+for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
+    "antigravity:$P/scripts/t3/antigravity-profiles.json" \
+    "codex:$P/scripts/codex/codex-profiles.json"; do
+    [ -f "${pair#*:}" ] || continue
+    NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
+done
+no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
+
 TMP_BASE=""
 # shellcheck source=scripts/lib/himmel-tmp.sh
 if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
@@ -234,6 +244,7 @@ for p in $AGY_LIST; do
     fi
     [ -n "$AGY_X" ] || continue
     wanted "antigravity_$p" || continue
+    ! no_entry "antigravity_$p" || continue
     agy_have="$(jq -r --arg i "antigravity_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
     agy_out="$(T3CODE_HOME="$AGY_X" bash "$AGY_SCRIPT" --check --profile "$p" 2>"$WORK/agy.err")"; agy_rc=$?
     agy_first="${agy_out%%$'\n'*}"
@@ -306,6 +317,7 @@ for p in $CODEX_LIST; do
         echo "provider-instances: skip denied Codex role '$p'" >&2
         continue
     fi
+    ! no_entry "codex_$p" || continue
     CODEX_IDS="$(printf '%s' "$CODEX_IDS" | jq -c --arg i "codex_$p" '. + [$i]')" || die 2 "jq failed"
     wanted "codex_$p" || continue
     if jq -e --arg i "codex_$p" '.providerInstances[$i].config | objects |
@@ -497,6 +509,7 @@ FULL='{}'
 GEN='{}'
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
+    ! no_entry "claudeAgent_$p" || continue
     if ! wanted "claudeAgent_$p" && ! grep -qxF -- "$p.json" <<<"$ONLY_FILES"; then
         continue
     fi
@@ -714,14 +727,66 @@ RETIRED_JQ='
     else . end)'
 NEW="$(printf '%s' "$NEW" | jq "$RETIRED_JQ")" || die 2 "removing the old compaction sizes failed"
 
+# shellcheck disable=SC2016
+DROP_JQ='def config_written($h; $p):
+    if $h == "antigravity" then (.config // {}) == {}
+    elif $h == "claudeAgent" then (.config // {}) | ((keys - ["launchArgs", "usageLimits"]) == []) and (.usageLimits != true) and ((.launchArgs // "") as $a
+        | (if $p == "operator" then "artifact-deny" else ($p | gsub("[.]"; "[.]")) end) as $f
+        | $a | test("^--settings [^ ]*/[0-9a-f]{12}/" + $f + "[.]json( --mcp-config [^ ]*/mcp-[0-9a-f]{12}/" + $f + "[.]mcp[.]json --strict-mcp-config)?$"))
+    else (.config | type == "object" and keys == ["launchArgs"] and (.launchArgs | type == "string"
+        and test("^-c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027( -c \u0027(skills[.]config=|mcp_servers[.][A-Za-z0-9_-]+[.](url|command|args)=|sandbox_mode=\"read-only\")[^\u0027]*\u0027)*$"))) end;
+  def env_written($h; $id; $base):
+    . == null or (type == "array" and all(.[]; . as $e | type == "object" and ((keys - ["name", "sensitive", "value"]) == []) and .sensitive != true
+      and (if .name == "HIMMEL_CONSOLE_LEG" then .value == (if $h == "antigravity" then "1" else "t3" end)
+        elif .name == "TMPDIR" then any(($root, $past[]); . as $r | $r != "" and any(($id, $base); $e.value == ($r + "/session.t3-" + .)))
+        elif $h != "claudeAgent" then false
+        else any($caps[]; .name == $e.name and .value == $e.value) end)));
+  def name_written($h; $p; $id; $base):
+    (if $h == "claudeAgent" then "Claude" elif $h == "codex" then "Codex" else "Antigravity" end) as $H
+    | .displayName as $n
+    | $n == null or (($n | type) == "string"
+      and ((if $id == $base then $n elif ($n | endswith(" + chief relay")) then ($n | rtrimstr(" + chief relay")) else "" end) as $m
+        | $m == $base or $m == "\($H) (\($p))" or (($m | startswith("\($H) (\($p) — ")) and ($m | endswith(")")))));
+  ($only | split(" ") | map(select(. != ""))) as $asked
+  | [(.providerInstances // {}) | to_entries[] | .key as $id | ($id | rtrimstr("_relay")) as $base
+    | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
+    | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
+    | {id: $id, own: (.value | type == "object" and .driver == $k.h
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
+CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
+    '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
+    || die 2 "cannot list the environment a Claude entry gets"
+FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$NOENTRY" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
+printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
+DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
+KEPT=0
+if [ "$DROP" != '[]' ]; then
+    drop_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    if OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
+        && printf '%s' "$OPENED" | jq -e '.instances | type == "object"' >/dev/null 2>&1; then
+        printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | $drop[] | select($o[.] != null)
+            | "provider-instances: \(.) is kept, because these threads on it are not settled: \($o[.] | join("; "))"' >&2
+        KEPT="$(printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] != null)] | length')" || die 2 "jq failed"
+        DROP="$(printf '%s' "$OPENED" | jq -c --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] == null)]')" || die 2 "jq failed"
+    else
+        cat "$WORK/open.err" >&2
+        echo "provider-instances: it cannot be told which threads are open, so no entry is removed" >&2
+        KEPT=1
+        DROP='[]'
+    fi
+    NEW="$(printf '%s' "$NEW" | jq --argjson drop "$DROP" 'reduce $drop[] as $id (.; del(.providerInstances[$id]))')" || die 2 "jq failed"
+fi
+
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done
-    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" '
-      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id] else . end)' "$FILE")" \
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" '
+      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
+        elif ($drop | index($id)) then del(.providerInstances[$id]) else . end)' "$FILE")" \
         || die 2 "--only merge failed"
     case " $ONLY " in
         *" claudeAgent_maintainer-hooks "*)
@@ -861,6 +926,11 @@ EOF
 fi
 
 if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
+    if [ "$DROP" != '[]' ]; then
+        { OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
+            && printf '%s' "$OPENED" | jq -e --argjson drop "$DROP" '.instances as $o | ($o | type == "object") and ([$drop[] | select($o[.] != null)] == [])' >/dev/null 2>&1; } \
+            || die 2 "a thread was opened on a retired entry, or the threads cannot be read again; nothing written, re-run"
+    fi
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
@@ -888,4 +958,5 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
 if [ "$MODE" = apply ] && [ -n "$HELD" ]; then say_waiting; exit 5; fi
+if [ "$MODE" = apply ] && [ "$KEPT" != 0 ]; then exit 5; fi
 exit 0

@@ -640,6 +640,15 @@ test('live repo decides all 36 launch profiles', () => {
   assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof !== 'none').length, 27, 'both harnesses emit, proven or not');
 });
 
+test('live repo marks a cell whose profile has no T3 entry', () => {
+  const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const cells = JSON.parse(r.stdout).cells;
+  const cell = (instance) => cells.find((c) => c.instance === instance);
+  assert.equal(cell('antigravity_lane-impl').t3Entry, false);
+  assert.equal(Object.hasOwn(cell('antigravity_worker'), 't3Entry'), false);
+});
+
 test('live repo names the tracking ticket of every missing cell', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

@@ -23,17 +23,17 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   no bus server either (`scripts/lanes/profile-matrix.mjs`). The Antigravity `chief` profile keeps the bus:
   it is the one T3 thread that can register itself (`bus agy-chief`, `t3-antigravity-profiles.md`).
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
-- `operator` resolves to no settings file, so its `claudeAgent_operator` instance gets a
-  settings file holding only the resolver's default for a profile that sets nothing: the
-  Artifact tool denied. The built-in default instance, `providerInstances.claudeAgent`
-  (created when absent, its other `config` kept), gets the same file, so a T3 thread on
-  either writes local HTML like a terminal session. A `launchArgs` the user set on
+- `operator` resolves to no settings file and has no instance of its own. The built-in
+  default instance, `providerInstances.claudeAgent` (created when absent, its other
+  `config` kept), gets a settings file holding only the resolver's default for a profile
+  that sets nothing: the Artifact tool denied. So a T3 thread on it writes local HTML like
+  a terminal session. A `launchArgs` the user set on
   `claudeAgent` is left alone with a warning (only a `--settings .../<12 hex>/artifact-deny.json`
   of the shape the script writes is refreshed), and that entry never counts as covering a profile. A profile
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  Existing instances are never removed, and none is edited except a
+  No instance is removed except a retired one (below), and none is edited except a
   `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
   default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
@@ -48,13 +48,44 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Retired entries
+
+A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
+`antigravity-profiles.json`, `codex-profiles.json`) gets no instance. The terminal
+launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
+takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
+
+- The instance the script wrote for such a profile, and its `_relay` copy, is removed,
+  and only while it is exactly what the script writes: enabled, its generated name, no
+  further key, no environment entry of your own, and a config holding only the generated
+  launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
+  `config`). Anything else under that id is named and left alone.
+- An entry with a thread that is neither settled nor archived is kept, whatever
+  `--close-working-sessions` says, and the threads are named (rc 5). When T3's state
+  cannot be read, none is removed. `--only` looks at the named entries. The threads are
+  read again just before the write; a thread opened meanwhile writes nothing (rc 2).
+- A thread on a removed entry can be read, but not sent to until it is moved to another
+  entry, and T3 then says the instance is "disabled for project". Move it to the
+  replacement first. It keeps its own session only if it was moved and sent a message
+  while the old entry still existed; otherwise it starts from a text summary of itself.
+- Back: delete `t3Entry` and `replacedBy` together, then run the update. For a generated
+  Antigravity or Codex profile change `scripts/lanes/profile-matrix.json` and generate
+  again instead of editing the registry by hand.
+- `node scripts/lanes/rights-compare.mjs` shows that no replacement carries a right the
+  retired Claude profile lacks: settings, tool servers, the worker mark, and the tool
+  servers, hooks and skill-header grants of every enabled plugin, and that it loses no
+  hook or deny rule. For Antigravity it compares tool-server settings and the guard scope
+  only. It reads each plugin's user-scope install, else the first. `--before <registry>`
+  also holds each surviving profile to its older self, with today's worker-mark list on
+  both sides.
+
 ## Display names
 
 An instance this script writes is named `<harness> (<profile> — <purpose>)`, for example
 `Claude (design — <the design purpose>)`; the three examples below show the bare form.
 The purposes come from each registry through `plugin-profiles.mjs --purposes`,
 `antigravity-profiles.sh --purposes` and `codex-profiles.sh --purposes`. A profile with no
-purpose (`operator`) keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
+purpose keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
 nothing is written (rc 2).
 
 A later run refreshes a display name, on an existing entry too, when it still has the
