@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the handover commit holds only the handover files, and a file another session staged outside stays staged.
 # not-shown: the real vault, a push, a merge in progress
+# verify: fix
+# mutate: scripts/handover/auto-commit.sh::_hp_collect_or_die _collect_commit_path diff
 set -u
 
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
