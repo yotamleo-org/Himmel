@@ -714,6 +714,7 @@ def main(argv):
         con.execute("BEGIN")
         if unsettled:
             json.dump(open_threads(con), sys.stdout)
+            return
         elif one:
             json.dump({"threads": record(con, argv[3])}, sys.stdout)
             return

@@ -7,6 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { STALE_LINK } from "../public/nav.js";
 import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
@@ -183,6 +184,21 @@ test("13230: the Status page feeds the bar all four fields, and says so when a r
   } finally {
     unmount();
   }
+  });
+});
+
+test("14535: a refused key on the Status page says the link no longer works and how to open a new one", async () => {
+  await onPage("#/status?view=needs", async () => new Response("unauthorized", { status: 401 }), async () => {
+    const fed: { owed: { reason?: string } }[] = [];
+    const status = statusPage({ token: "t", onNeeds: (n: (typeof fed)[number]) => fed.push(n) });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      expect(fed.at(-1)!.owed.reason).toBe(`${STALE_LINK}.`);
+      expect(STALE_LINK).toContain("run himmelctl ui in a terminal");
+    } finally {
+      unmount();
+    }
   });
 });
 
