@@ -234,8 +234,8 @@
 #      line in the worker's handover doc (<handover root>/*/*/<KEY>-N*.md, read through
 #      `jira comments <KEY> --json`), else FAIL naming the comment and the doc. A worker status
 #      comment, a release-ruling audit copy, a merge notice and a polish-noted comment need none. No
-#      ticket key or an unreadable comment list WARNs. No start record (launch log, or the T3
-#      thread of a signed author row): every comment needs its line, in the doc or PR body. `--only 7` too.
+#      ticket key or an unreadable comment list WARNs. No start record (launch log or T3 thread,
+#      none later than the first own commit): every comment needs its line, doc or PR body. `--only 7` too.
 #
 # 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
 #      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
@@ -4508,7 +4508,7 @@ except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
     print("cannot read %s: %s" % (db, e))
     sys.exit(4)'
 check_ticket_comments_t3() {
-    local key="$1" branch ledger ids="" root="" docs="" doc stem first launch="" start="" trc=0 cj out rc cid created who snippet src cache missing="" n_bad=0 n_checked=0 args=() srcs=()
+    local key="$1" branch ledger ids="" root="" docs="" doc stem first launch="" start="" trc=0 cj out rc cid created who snippet src cache missing="" n_bad=0 n_checked=0 args=() srcs=() head="" why="no start record names this branch"
     ledger="${CR_LEDGER:-}"
     [ -n "$ledger" ] || ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl"  # swallow-ok: no git dir names no ledger file
     if [ -e "$ledger" ]; then
@@ -4578,6 +4578,19 @@ EOF
     fi
     if [ -n "$launch" ] && [[ "${launch%Z}" < "${start%Z}" ]]; then start="$launch"; fi
     if [ -n "$start" ]; then
+        head="${SHA:-}"
+        [ "$ONLY7" -eq 0 ] || head="${cov_head:-}"
+        first=""
+        [ -z "$head" ] || first=$(TZ=UTC git log --no-merges --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%ad "refs/remotes/origin/main..$head" 2>/dev/null | sort | head -n 1)  # swallow-ok: an empty result drops the start just below
+        if [ -z "$first" ]; then
+            why="the branch's own commits cannot be read, so the start found ($start) does not count"
+            start=""
+        elif [[ "${first%Z}" < "${start%Z}" ]]; then
+            why="the start found ($start) is later than the branch's oldest own commit ($first), so it does not count"
+            start=""
+        fi
+    fi
+    if [ -n "$start" ]; then
         rc=0
         out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$start" <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
         if [ "$rc" -ne 0 ]; then
@@ -4593,7 +4606,7 @@ EOF
         if [ -n "$start" ]; then
             echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the agent's start ($start), with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
         else
-            echo "[FAIL] 21. $key has comment $cid by $who at $created and no start record names this branch, with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
+            echo "[FAIL] 21. $key has comment $cid by $who at $created and $why, with no 'TICKET-SEEN $cid' line in the PR body or a worker doc: \"$snippet\""
         fi
     done <<EOF
 $out

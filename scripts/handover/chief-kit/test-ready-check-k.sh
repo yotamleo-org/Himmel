@@ -511,6 +511,13 @@ sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T09:00:00Z/' "$TS_LOG" >
 t3_fixture "thread:half"; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10008","created":"2026-11-24T09:00:00.200+0000","author":"Yotam","body":"inside the second"}]'
 check "21 t3: a launch in the same second as the thread, but earlier, counts: exit 1" "$rc" "1"
 contains "21 t3: ...the launch is the start" "$out" "newer than the agent's start (2026-11-24T09:00:00Z)"
+T3_OLD=$(GIT_AUTHOR_DATE="2026-11-23T12:00:00Z" GIT_COMMITTER_DATE="2026-11-23T12:00:00Z" git -C "$REPO" commit-tree "$SHA^{tree}" -p "$SHA" -m "feat(x): [$KP-100] the first agent" </dev/null)
+T3_BETWEEN='[{"id":"10009","created":"2026-11-24T08:00:00.000+0000","author":"Yotam","body":"after the first commit, before the thread"}]'
+reset_stubs; t3_fixture; SHA="$T3_OLD" t3_run "$T3_BETWEEN"
+check "21 t3: a thread younger than the first commit is no start, the comment between is refused: exit 1" "$rc" "1"
+contains "21 t3: ...the reason names the late start" "$out" "is later than the branch's oldest own commit (2026-11-23T12:00:00Z)"
+reset_stubs; t3_fixture; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10009 read\n'; SHA="$T3_OLD" t3_run "$T3_BETWEEN"
+contains "21 t3: ...with its line check 21 passes" "$out" "[PASS] 21."
 unset RUN_MODE
 reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
 check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"
