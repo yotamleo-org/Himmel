@@ -403,18 +403,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return { busy: "a rebuild is running" };
   };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
-  const onFile = (): string | null => {
+  const onFile = (p: string): string | null => {
     try {
-      const v = readPrivateFile(tokenPath(env), "token file", "delete it")?.trim();
+      const v = readPrivateFile(p, "token file", "delete it")?.trim();
       return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
     } catch { return null; }
   };
-  const atStart = onFile();
-  let renewed = false;
+  const changed = () => onFile(join(dirname(loginPath(env)), "ui-login-changed"));
+  const atStart = changed();
   const holds = (got: string | null) => {
-    const file = onFile();
-    renewed ||= file !== atStart;
-    const want = opts.tokenFromFile ? file : renewed ? null : token;
+    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : changed() === atStart ? token : null;
     return want !== null && sameToken(got, want);
   };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };

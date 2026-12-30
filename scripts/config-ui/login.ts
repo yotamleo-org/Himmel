@@ -93,7 +93,7 @@ export function writeLogin(path: string, user: string, password: string, o: { cr
   const hash = scryptSync(password, salt, KEYLEN).toString("hex");
   if (o.createOnly && (vaultGet(env) !== null || legacyExists(path))) throw new Error(LOGIN_EXISTS);
   const line = JSON.stringify({ user, salt, hash });
-  if (!o.createOnly) writePrivateFile(join(dirname(path), "ui-token"), `${randomBytes(32).toString("hex")}\n`);
+  if (!o.createOnly) for (const f of ["ui-token", "ui-login-changed"]) writePrivateFile(join(dirname(path), f), `${randomBytes(32).toString("hex")}\n`);
   vaultPut(env, line);
   if (vaultGet(env) !== line) throw new Error("the keyring did not return the login after writing it");
   removeLegacy(path);

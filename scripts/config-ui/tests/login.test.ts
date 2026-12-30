@@ -144,6 +144,17 @@ test("the first login set from the setup page keeps that window open", async () 
   expect((await b.feed({ "x-himmel-token": b.startValue })).status).toBe(200);
 });
 
+test("a token file that goes away or appears ends no window, and brings none back after a new password", async () => {
+  const b = boot({ noIdle: true }), before = { "x-himmel-token": b.startValue };
+  writeLegacy(b.tokenFile, randomBytes(32).toString("hex"));
+  expect((await b.feed(before)).status).toBe(200);
+  rmSync(b.tokenFile);
+  expect((await b.feed(before)).status).toBe(200);
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  rmSync(b.tokenFile);
+  expect((await b.feed(before)).status).toBe(401);
+});
+
 test("Fleet works for a signed-in tab, also over a restart, and again after the next sign-in", async () => {
   const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
   const { token } = await (await fetch(b.base + "/api/fleet-token", { headers: { cookie: c } })).json();
