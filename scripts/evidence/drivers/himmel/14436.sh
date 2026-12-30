@@ -15,10 +15,10 @@ node --test --test-reporter="$ci/node-suite-reporter.mjs" --test-reporter-destin
   fail "reporter failed"
 node "$ci/js-suite-manifest.mjs" --out whole.txt --report node report.jsonl . || fail "writer failed"
 echo "Whole report:"; cat whole.txt
-diff -u <(echo 'ran 0 pass.test.mjs') whole.txt || fail "a whole report did not give a whole list"
+diff <(echo 'ran 0 pass.test.mjs') whole.txt || fail "a whole report did not give a whole list"
 echo "Cutting the last line off the report"
 sed '$d' report.jsonl > cut.jsonl || exit 2
 node "$ci/js-suite-manifest.mjs" --out cut.txt --report node cut.jsonl . || fail "writer failed"
 cat cut.txt || fail "missing list"
-diff -u <(printf '%s\n' 'ran 0 pass.test.mjs' partial) cut.txt || fail "a cut report reads as whole"
+diff <(printf '%s\n' 'ran 0 pass.test.mjs' partial) cut.txt || fail "a cut report reads as whole"
 echo "EVIDENCE-CLAIM holds"
