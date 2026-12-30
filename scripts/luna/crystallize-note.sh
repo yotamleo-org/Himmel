@@ -217,7 +217,12 @@ launch_subscription() {
     if command -v timeout >/dev/null 2>&1; then deadline=(timeout -k 10 "$secs"); fi
     out="$(mktemp "${TMPDIR:-/tmp}/crystallize-cli.XXXXXX" 2>/dev/null)" || out=/dev/null
     # launch-profile-ok: a throwaway one-shot note edit, tools Read,Edit only, no plugin session needed
-    if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}" ]]; then
+    local left="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}"
+    if [[ -n $left ]] && native_auth_pin_guest_key; then
+        left=$(native_auth_pin_left) || left=unreadable
+        left+="${!LQ_API_*}"
+    fi
+    if [[ -z $left ]]; then
         CRYSTALLIZE_NOTE="$NOTE_PATH" CRYSTALLIZE_TRANSCRIPT="$TRANSCRIPT_PATH" \
             ${deadline[@]+"${deadline[@]}"} "$LAUNCHER" -p "$PROMPT" --model "$MODEL" --output-format json \
             --permission-mode acceptEdits --tools Read,Edit --allowedTools Read,Edit --strict-mcp-config \

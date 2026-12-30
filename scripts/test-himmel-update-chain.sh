@@ -2,33 +2,6 @@
 # test-himmel-update-chain.sh — hermetic tests for the five-item update chain
 # dirty-tree pre-check, per-item status table, and abort-on-
 # first-failure semantics in scripts/himmel-update.sh.
-#
-# Same mock-clone technique as test-himmel-update.sh (himmel-update.sh
-# resolves its own repo root via BASH_SOURCE/.. and cd's there, so it's
-# tested by copying it into a throwaway clone and running it from inside
-# that clone) — extended to COMMIT the copied scaffolding files so the mock
-# clone's working tree starts clean (otherwise every apply-mode run would
-# trip the new dirty-tree guard on the test harness's own untracked files,
-# not a real dirty tree). No real npm/bun/claude/network interaction: the
-# mock clone carries no scripts/jira, no scripts/lib/qmd-bin.sh, and no
-# LUNA_VAULT_PATH checkout, so those three items skip cleanly by
-# construction; the one non-git external tool touched (claude) is replaced
-# via HIMMEL_UPDATE_CLAUDE_BIN with a local stub — never the real CLI.
-#
-# Covers:
-#   1. dirty-tree guard fires before any pull, exits non-zero.
-#   2. a clean apply run prints the five-item status table (skip/update/
-#      up-to-date, never "not-attempted" when nothing failed).
-#   3. mid-chain failure (a failing claude stub -> marketplace step) aborts:
-#      later items report not-attempted, script exits non-zero.
-#   4. --check mode also prints the status table, mutates nothing — verified
-#      hermetically (fake HOME + Claude overrides) via a full HEAD +
-#      tracked/untracked working-tree snapshot, not HEAD alone.
-#   7. inside Claude (CLAUDECODE set), a pull that changes a hook-pinned path
-#      closes on a restart warning; an unpinned-only pull or a run outside
-#      Claude does not (#2591).
-#
-# Bash 3.2 compatible.
 
 set -euo pipefail
 export HERMES_HOME=/nonexistent/hermes
@@ -201,6 +174,7 @@ printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
 run_2b() {
     rc=0
     out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+          CODEX_HOME="$fake_home_2b/.codex" \
           CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
     last_2b=$(printf '%s\n' "$out" | tail -n 1)
@@ -307,6 +281,27 @@ assert_contains "check: marketplace deferred" "marketplace  *skipped" "$out"
 assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
+
+assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
+for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
+    "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
+    "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
+    "handover fleet manifest renames"; do
+    assert_contains "check: preview names $part" "    - $part" "$out"
+done
+
+stray=$(awk '
+    NR == FNR { if ($0 ~ /^[a-z_0-9]+\(\)/) { n = $0; sub(/\(.*/, "", n); fn[n] = 1 }; next }
+    /^[a-z_0-9]+\(\) *\{.*\}[ \t]*(#.*)?$/ { next }
+    /^[a-z_0-9]+\(\) *\{/ { body = 1; next }
+    body { if ($0 ~ /^}/) body = 0; next }
+    /^chain_rc=0$/ { run = 1; next }
+    run {
+        l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+    }
+' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
+assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
 
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
 make_mock_clone
