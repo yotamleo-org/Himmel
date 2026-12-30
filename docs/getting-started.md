@@ -319,9 +319,9 @@ git commit -m "feat: add a greeting #2"
 The spare project has no remote, so stop here and go back to step 10 to undo.
 
 **On a project with a GitHub remote**, first get the install from step 8 onto
-`origin/main` (push `chore/install-himmel` and merge it through a pull
-request), because new worktrees are cut from there. Then, for each change, cut
-a worktree from the project folder:
+the default branch on `origin` (`main` here): push `chore/install-himmel` and
+merge it through a pull request, because new worktrees are cut from that
+branch. Then, for each change, cut a worktree from the project folder:
 
 ```bash
 bash scripts/worktree.sh feat/my-thing
@@ -367,7 +367,9 @@ session (or a teammate) resumes with full context; see below.
 > and restart Claude Code. Run
 > `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
 > to choose where notes live: the folder you name, in your vault or a separate
-> git repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
+> git repo, is recorded as `HANDOVER_DIR`. Then run `/handover init` once, which
+> registers the project; `/handover-resume` stops at an unregistered one (use
+> `/handover register` for notes that already exist). `/handover` has no default: it writes into an existing tracked item,
 > and a fresh project has none. Only a himmel checkout has been shown running the
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
