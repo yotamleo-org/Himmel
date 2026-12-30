@@ -112,8 +112,8 @@ function importLines({ opts }) {
 /** After a write, a read that fails is said as such and does not end as a failed command. */
 function readBack(print, made) {
   try { console.log(print()); } catch (e) {
-    const said = made?.existing ? 'Nothing needed changing' : 'The change is saved';
-    console.error(`${e.message}\n${said}, but the order could not be read. Do not run it again; look first with: node scripts/state/lines.mjs log`);
+    const said = made?.existing ? 'Nothing needed changing, but the order could not be read.' : 'The change is saved, but the order could not be read.';
+    console.error(`${e.message}\n${said} Do not run it again; look first with: node scripts/state/lines.mjs log`);
   }
 }
 
@@ -131,8 +131,6 @@ export function main(argv) {
       if (words.length !== 1 || !opts.by?.trim() || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner?.trim())) usage();
       if (Object.entries(opts).some(([k, v]) => !['by', 'role', 'owner'].includes(k) || v.startsWith('--') || v !== v.trim())) usage();
       switchOrder(verb, words[0], opts);
-      readBack(() => JSON.stringify(showOrder()));
-      return;
     }
     console.log(JSON.stringify(showOrder()));
     return;
