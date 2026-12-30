@@ -669,11 +669,11 @@ Open a PR from a worktree branch instead.</code></pre></div>
 </ul></dd>
 <dt>Try it</dt><dd class="example"><p><b>End a session so the next one can pick up</b></p>
 <div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code></pre></div>
-<p>This chooses where notes live: a folder in the repo, or in a separate git repo.</p>
+<p>This chooses where notes live: a folder in your vault or in a separate git repo.</p>
 <div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>claude plugin install handover@himmel --scope project</code></pre></div>
 <div class="io say"><span class="lab">At the end of each session</span><pre><code><span class="p">› </span>/handover</code></pre></div>
 <p>It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it.</p></dd>
-<dt>You need</dt><dd><ul><li>A place for the notes: a folder in the repo or a separate git repo.</li></ul></dd>
+<dt>You need</dt><dd><ul><li>A place for the notes: a folder in your vault or in a separate git repo.</li></ul></dd>
 <dt>Setup time</dt><dd><p>Not measured yet.</p></dd>
 <dt>What it costs</dt><dd><ul><li>A shift uses your Claude usage while you are away; the preflight stops it before your own budget runs out.</li></ul></dd>
 <dt>Turn it off</dt><dd><p>Nothing runs until you start a shift; <code>/stop</code> ends one.</p></dd>

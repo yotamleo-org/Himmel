@@ -323,8 +323,8 @@ written tracks the tip.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
   `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project to choose
-  where cross-session notes live: the folder you name, in your vault, a
-  separate git repo or this repo, is recorded as `HANDOVER_DIR`. (`/handover-setup` needs
+  where cross-session notes live: the folder you name, in your vault or a
+  separate git repo, is recorded as `HANDOVER_DIR`. (`/handover-setup` needs
   the `handover@himmel` plugin, which a starter install does not enable.) A
   fresh clone has no handover root until you set one. Until then
   `handover_root` fails closed with a diagnostic

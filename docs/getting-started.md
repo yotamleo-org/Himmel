@@ -358,8 +358,8 @@ session (or a teammate) resumes with full context; see below.
 > **Handover in your own project.** The install copies `/handover-resume` and
 > `scripts/handover/set-handover-dir.sh`. Run
 > `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
-> to choose where notes live: the folder you name, in your vault, a separate
-> git repo or this repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
+> to choose where notes live: the folder you name, in your vault or a separate
+> git repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
 > and a fresh project has none. Only a himmel checkout has been shown running the
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
