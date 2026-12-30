@@ -505,3 +505,19 @@ storing("a slow older read does not undo what a newer read said about the key st
   await sleep(8_000);
   expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
 });
+
+storing("an answer that began while the store was unread stays unread though a later read succeeds", async () => {
+  let t = Date.now();
+  const doctor = () => ({ HIMMEL_REPORT_DOCTOR: script("doctor-held.sh", GATED_SH(`echo "Summary: 0 FAIL  0 WARN  0 INFO" >&2\nexit 0`)) });
+  const b = boot(() => t, {}, doctor);
+  writeFileSync(`${b.k.store}.locked`, "");
+  const held = b.post("/api/setup/verify");
+  await until(() => existsSync(`${b.gate}.started`));
+  rmSync(`${b.k.store}.locked`);
+  t += 6_000;
+  await b.get("/api/projects");
+  await sleep(3_000);
+  expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("read");
+  writeFileSync(`${b.gate}.open`, "");
+  expect((await held).headers.get("x-himmel-key-store")).toBe("unread");
+});

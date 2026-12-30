@@ -335,7 +335,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let storing = 0;
   let literalsKnown = false, literalsFailed = false, keyStoreUnread = false;
   let readsStarted = 0, readsApplied = 0;
-  const signedIn = new WeakSet<Request>();
+  const signedIn = new WeakMap<Request, boolean>();
+  const storeUnread = () => keyStoreUnread || literalsFailed;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
@@ -856,9 +857,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
-      signedIn.add(req);
+      signedIn.set(req, false);
       bump();
       await freshLiterals();
+      signedIn.set(req, storeUnread());
       if (!literalsKnown && path !== "/api/mode") {
         const res = json({ error: literalsFailed
           ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
@@ -1127,7 +1129,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
-      if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", keyStoreUnread || literalsFailed ? "unread" : "read");
+      if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", signedIn.get(req) || storeUnread() ? "unread" : "read");
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },
