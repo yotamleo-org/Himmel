@@ -14,7 +14,7 @@
 #   10.   a doc heading with a key is refused; a fixtures path passes
 #   11.   clean why-comment                                      -> exit 0
 #   12.   --staged and --range read real git state
-#   13.   the lint-job step of ci.yml, run against throwaway PR ranges, with the
+#   13.   the gate as lint-changed.sh runs it, against throwaway PR ranges, with the
 #         base copies and a base without the rule list
 #   14.   a .gitattributes -diff entry does not hide an added line (--staged, --range)
 #   15.   --range ignores unchanged output ids
@@ -202,17 +202,8 @@ git -C "$R" add evil.txt
 OUT="$(cd "$R" && bash "$GATE" --staged 2>&1)"; RC=$?
 if [ "$RC" = 1 ] && has 'evil.txt:3:'; then pass "header-like content keeps its path"; else fail "header-like content hid a key: $OUT"; fi
 
-echo "== 13. ci.yml lint step (extracted from the real workflow) =="
-CI_YML="$SELF_DIR/../../.github/workflows/ci.yml"
-STEP="$T/step.sh"
-awk '
-    /^  [a-z][a-z0-9-]*:/ { injob = ($1 == "lint:") }
-    injob && /^      - name: history-comment gate/ { instep = 1; next }
-    instep && /^        run: \|/ { inrun = 1; next }
-    inrun && /^          / { sub(/^          /, ""); print; next }
-    inrun { exit }
-' "$CI_YML" > "$STEP"
-if [ -s "$STEP" ]; then pass "lint job has a history-comment gate step"; else fail "no history-comment gate step in the lint job of ci.yml"; fi
+echo "== 13. the gate as the lint job runs it =="
+LINTS="$SELF_DIR/../ci/lint-changed.sh"
 S="$T/ci"; mkdir -p "$S/scripts/lint" "$S/tmp"; git -C "$S" init -q
 git -C "$S" config user.email t@t; git -C "$S" config user.name t
 cp "$GATE" "$AWKF" "$LIST" "$S/scripts/lint/"
@@ -221,7 +212,7 @@ git -C "$S" add -A; git -C "$S" commit -q -m base
 pr_base="$(git -C "$S" rev-parse HEAD)"
 printf 'echo a\n# %s-1234 added this guard\n' "$H" > "$S/scripts/a.sh"
 git -C "$S" add -A; git -C "$S" commit -q -m ticket
-step() { OUT="$(cd "$S" && BASE_SHA="$1" RUNNER_TEMP="$S/tmp" bash "$STEP" 2>&1)"; RC=$?; }
+step() { OUT="$(cd "$S" && bash "$LINTS" "$T/lints" "$1" "$1" history-comments 2>&1)"; RC=$?; }
 step "$pr_base"
 if [ "$RC" -eq 1 ] && has "scripts/a.sh:2"; then pass "step: PR range adding a ticket comment fails"; else fail "step ticket -> rc=$RC: $OUT"; fi
 step ""
@@ -240,7 +231,7 @@ git -C "$B" add -A; git -C "$B" commit -q -m base
 boot_base="$(git -C "$B" rev-parse HEAD)"
 printf 'echo a\necho b\n' > "$B/scripts/a.sh"
 git -C "$B" add -A; git -C "$B" commit -q -m clean
-bstep() { OUT="$(cd "$B" && BASE_SHA="$1" RUNNER_TEMP="$B/tmp" bash "$STEP" 2>&1)"; RC=$?; }
+bstep() { OUT="$(cd "$B" && bash "$LINTS" "$T/lints" "$1" "$1" history-comments 2>&1)"; RC=$?; }
 bstep "$boot_base"
 if [ "$RC" -ne 0 ] && has "ticket-ref-allow.tsv absent"; then pass "step: a base without the rule list is a red job, even for a clean PR"; else fail "step no-rule-list clean -> rc=$RC: $OUT"; fi
 printf 'echo a\necho b\n# %s-1234 added this guard\n' "$H" > "$B/scripts/a.sh"
@@ -257,11 +248,11 @@ widen_base="$(git -C "$P" rev-parse HEAD)"
 printf 'K2%s^docs/z\\.md$%s%sthe PR allows itself\n' "$TAB" "$TAB" "$TAB" >> "$P/scripts/lint/ticket-ref-allow.tsv"
 printf 'x\nsee %s-5\n' "$H" > "$P/docs/z.md"
 git -C "$P" add -A; git -C "$P" commit -q -m widen
-OUT="$(cd "$P" && BASE_SHA="$widen_base" RUNNER_TEMP="$P/tmp" bash "$STEP" 2>&1)"; RC=$?
+OUT="$(cd "$P" && bash "$LINTS" "$T/lints" "$widen_base" "$widen_base" history-comments 2>&1)"; RC=$?
 if [ "$RC" -eq 1 ] && has "docs/z.md:2"; then pass "step: a PR that adds a rule row and a line it would allow is still refused (base list)"; else fail "step widen -> rc=$RC: $OUT"; fi
 printf 'x\n' > "$P/docs/z.md"
 git -C "$P" add -A; git -C "$P" commit -q -m clean
-OUT="$(cd "$P" && BASE_SHA="$widen_base" RUNNER_TEMP="$P/tmp" bash "$STEP" 2>&1)"; RC=$?
+OUT="$(cd "$P" && bash "$LINTS" "$T/lints" "$widen_base" "$widen_base" history-comments 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "step: the same range without the key line passes"; else fail "step widen clean -> rc=$RC: $OUT"; fi
 
 echo "== 14. .gitattributes -diff cannot hide added lines =="

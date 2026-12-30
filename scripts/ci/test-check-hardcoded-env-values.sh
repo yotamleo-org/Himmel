@@ -247,7 +247,7 @@ case "$staged_stage" in *'[pre-commit]'*) pass "a pre-commit-stage hook runs the
 if grep -Eq 'entry: bash scripts/ci/check-hardcoded-env-values\.sh --staged$' "$root/.pre-commit-config.yaml"; then pass "the hook entry passes --staged"; else fail "the hook entry passes --staged"; fi
 if grep -Eq '^ +run: bash scripts/ci/check-hardcoded-env-values\.sh --tree$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the whole-tree lint"; else fail "ci.yml runs the whole-tree lint"; fi
 # shellcheck disable=SC2016
-if grep -Eq '^ +bash "\$gate/check-hardcoded-env-values\.sh" "\$BASE_SHA"$' "$root/.github/workflows/ci.yml"; then pass "ci.yml runs the base copy of the lint over the PR range"; else fail "ci.yml runs the base copy of the lint over the PR range"; fi
+if grep -qF 'bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base"' "$root/scripts/ci/lint-changed.sh"; then pass "the lint job runs the base copy of the lint over the PR range"; else fail "the lint job runs the base copy of the lint over the PR range"; fi
 
 if [ "$failures" -ne 0 ]; then
     printf '\n%d case(s) failed\n' "$failures" >&2

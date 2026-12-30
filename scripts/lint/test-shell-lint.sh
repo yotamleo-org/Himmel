@@ -1321,15 +1321,11 @@ fi
 
 OUT21J="$(cd "$REPO_ROOT" && bash scripts/lint/shell-lint.sh --baseline scripts/lint/shell-lint-baseline.tsv scripts/lint/shell-lint.sh scripts/lint/test-shell-lint.sh 2>&1)"; EC21J=$?
 if [ "$EC21J" -eq 0 ]; then pass "21j committed baseline: the lint's own files are clean"; else fail "21j expected exit 0, got $EC21J" "$OUT21J"; fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F "shell-lint.sh --changed"; then
-    pass "21k ci.yml runs shell-lint over the PR's changed files"
+if grepq "$(cat "$REPO_ROOT/scripts/ci/lint-changed.sh")" -E 'bash "scripts/lint/[$]1[.]sh" --changed "[$]base[.][.]HEAD"' &&
+    grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -E 'bash "[$]lint" "[$]RUNNER_TEMP/lint-changed" HEAD\^1$'; then
+    pass "21k the lint job lints HEAD^1..HEAD, the PR's changed files, not a stale base sha range"
 else
-    fail "21k ci.yml has no shell-lint --changed step"
-fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F 'shell-lint.sh --changed "HEAD^1..HEAD"'; then
-    pass "21t ci.yml lints HEAD^1..HEAD, not a stale base sha range"
-else
-    fail "21t ci.yml shell-lint step does not use the merge-ref range HEAD^1..HEAD"
+    fail "21k the lint job does not run shell-lint over HEAD^1..HEAD"
 fi
 
 (
@@ -1433,7 +1429,7 @@ fi
 
 LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$CI_YML")"
 PIN_LN="$(grep -n 'requirements-shellcheck.txt' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
-SL_LN="$(grep -n 'shell-lint.sh --changed' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
+SL_LN="$(grep -n 'name: lints of the changed lines' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
 if [ -n "$PIN_LN" ] && [ -n "$SL_LN" ] && [ "$PIN_LN" -lt "$SL_LN" ]; then pass "22d lint job installs the pinned shellcheck before the shell-lint step"; else fail "22d pinned shellcheck install not before shell-lint step in ci.yml" "pin line=${PIN_LN:-none} shell-lint line=${SL_LN:-none}"; fi
 assert_contains "22d rev is read from .pre-commit-config.yaml" "pre-commit-config.yaml" "$LINT_JOB"
 assert_not_contains "22d no hand-copied rev in the lint job" "shellcheck-py==0." "$LINT_JOB"
@@ -1468,10 +1464,15 @@ if [ "$EC22G" -ne 0 ]; then pass "22g --changed without shellcheck exits non-zer
 assert_contains "22g says shellcheck is required" "shellcheck is required" "$OUT22G"
 
 STEP22H="$TMP_ROOT/step22h.sh"
-awk '/- name: shell-lint changed files/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
+awk '/- name: lints of the changed lines/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
 STUB22H="$TMP_ROOT/stub22h"
-mkdir -p "$STUB22H/scripts/lint" "$STUB22H/bin"
-cat > "$STUB22H/scripts/lint/shell-lint.sh" <<'EOF'
+mkdir -p "$STUB22H/scripts/ci" "$STUB22H/bin"
+cat > "$STUB22H/bin/git" <<'EOF'
+#!/bin/sh
+[ "$1" != cat-file ]
+EOF
+chmod +x "$STUB22H/bin/git"
+cat > "$STUB22H/scripts/ci/lint-changed.sh" <<'EOF'
 test "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1
 EOF
 for _v in 0.9.0 0.11.0; do
