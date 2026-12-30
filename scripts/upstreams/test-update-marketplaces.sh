@@ -61,7 +61,6 @@ EOF
 run_case() {
     local fixture="$1" claude_bin="$2"; shift 2
     DRIFT_KNOWN_MARKETPLACES="$fixture" \
-    HIMMEL_UPDATE_MKT_RESULTS="${HIMMEL_UPDATE_MKT_RESULTS:-}" \
     HIMMEL_UPDATE_CLAUDE_BIN="$claude_bin" \
         bash "$SCRIPT" "$@" 2>&1
 }
@@ -218,12 +217,13 @@ exit "\${STUB_UPDATE_RC:-0}"
 EOF
 LOG11="$TMP/log11"; : >"$LOG11"
 STUB11="$TMP/claude11.sh"; make_claude_stub "$STUB11" "$LOG11"
-run11() { env -u HIMMEL_UPDATE_MKT_RESULTS DRIFT_KNOWN_MARKETPLACES="$FIX3" "$@" 2>&1; }
+run11() { env -u HIMMEL_UPDATE_MKT_RESULTS -u DRIFT_KNOWN_MARKETPLACES CLAUDE_CONFIG_DIR="$TMP/profile" "$@" 2>&1; }
 S11="$TMP/co/scripts/upstreams/update-marketplaces.sh"
 run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" HIMMEL_UPDATE_MKT_RESULTS= bash "$S11" >/dev/null
 run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" --check >/dev/null
 run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" ccc-last >/dev/null
-assert_eq "a new update, a check and a named row do not start it" "" "$(cat "$CALLS11")"
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" DRIFT_KNOWN_MARKETPLACES="$FIX3" bash "$S11" >/dev/null
+assert_eq "a new update, a check, a named row and a list from a fixture do not start it" "" "$(cat "$CALLS11")"
 run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" >/dev/null
 assert_eq "the old update's call starts it once" "--only plugin-refresh" "$(cat "$CALLS11")"
 : >"$LOG11"
