@@ -230,6 +230,21 @@ snapshot > "$W/snap2"
 same "paused: its row stays as it was" "$W/snap" "$W/snap2"
 kept "paused: and so does the runner it names" "$M/post-merge-refresh.sh"
 
+echo "== the old names, which an older updater still calls"
+old_install names both
+snapshot > "$W/snap"
+for script in luna/graphmap-cadence.sh graphify/graph-choices-cadence.sh; do
+    for args in "arm --rewrite-armed" "arm --force" ""; do
+        # shellcheck disable=SC2086  # a list of arguments
+        OUT="$(PATH="$W/bin:$PATH" bash "$DIR/../$script" $args 2>&1)"; RC=$?
+        eq "names: $script ${args:-(no argument)} exits 0" 0 "$RC"
+        eq "names: $script ${args:-(no argument)} says that there is nothing to do" "The scheduled jobs of the code map are retired; the next update removes them. There is nothing to do." "$OUT"
+    done
+done
+snapshot > "$W/snap2"
+same "names: crontab, runners and folders stay as they were" "$W/snap" "$W/snap2"
+gone "names: no crontab was written" "$TAB.writes"
+
 echo "== an install that never had the jobs"
 new_home clean; rmdir "$M" "$G"
 retire
