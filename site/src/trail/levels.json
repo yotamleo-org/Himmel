@@ -170,8 +170,9 @@
         "blocks": [
           { "kind": "cmd", "label": "Once, from your project", "text": "$ bash scripts/handover/set-handover-dir.sh <an existing folder>" },
           { "kind": "p", "html": "This chooses where notes live: a folder in the repo, or in a separate git repo." },
+          { "kind": "cmd", "label": "Once, from your project", "text": "$ claude plugin install handover@himmel --scope project" },
           { "kind": "say", "label": "At the end of each session", "text": "/handover" },
-          { "kind": "p", "html": "It saves what you did and where you left off, and confirms the saved note. A fresh session resumes from it." }
+          { "kind": "p", "html": "It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it." }
         ]
       },
       "prereqs": ["A place for the notes: a folder in the repo or a separate git repo."],

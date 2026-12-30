@@ -163,10 +163,13 @@ story, and the paragraph after the snippet is precise about where it stops.
 ```bash
 # project scope
 cp .claude/settings.json .claude/settings.json.bak
-cp .claude/settings.local.json .claude/settings.local.json.bak
+cp .claude/settings.local.json ~/"$(basename "$PWD")-settings.local.json.bak"
 # user scope
 cp ~/.claude/settings.json ~/.claude/settings.json.bak
 ```
+
+The local file is private to this computer, so its copy goes to your home folder,
+outside the project, where `git add` cannot take it.
 
 A file that does not exist yet cannot be copied; to roll back, delete the one
 the install creates.
@@ -262,7 +265,7 @@ A guard hook wired from two settings layers (user settings, project settings, an
 
 A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
 
-`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
+`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh --sessionstart ~/.claude/settings.json`. Keep `--sessionstart`: without it the command removes the guards for tool calls from your user settings too.
 
 `bash ~/himmel/scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
 
