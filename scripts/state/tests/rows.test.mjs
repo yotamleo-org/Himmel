@@ -527,6 +527,9 @@ test('L6 a move whose following read fails says it is saved', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /read refused\nThe change is saved, but the order could not be read\./);
   assert.deepEqual(linesOf(s).map((l) => l.body.what).sort(), ['one', 'two']);
+  const same = move({ ...s.env, NODE_OPTIONS: `--import=${pathToFileURL(refuse)}` }, linesOf(s).find((l) => l.body.what === 'two').id);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.stderr, /Nothing needed changing, but the order could not be read\./);
 });
 
 test('L7 a row that is not a line takes no state from its event', () => {

@@ -109,6 +109,14 @@ function importLines({ opts }) {
   }
 }
 
+/** After a write, a read that fails is said as such and does not end as a failed command. */
+function readBack(print, made) {
+  try { console.log(print()); } catch (e) {
+    const said = made?.existing ? 'Nothing needed changing' : 'The change is saved';
+    console.error(`${e.message}\n${said}, but the order could not be read. Do not run it again; look first with: node scripts/state/lines.mjs log`);
+  }
+}
+
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
   if (verb === 'dispatch') {
@@ -123,15 +131,18 @@ export function main(argv) {
       if (words.length !== 1 || !opts.by?.trim() || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner?.trim())) usage();
       if (Object.entries(opts).some(([k, v]) => !['by', 'role', 'owner'].includes(k) || v.startsWith('--') || v !== v.trim())) usage();
       switchOrder(verb, words[0], opts);
+      readBack(() => JSON.stringify(showOrder()));
+      return;
     }
     console.log(JSON.stringify(showOrder()));
     return;
   }
-  if (verb === 'shift') shift(asked);
+  let made;
+  if (verb === 'shift') made = shift(asked);
   else if (verb === 'state') {
     const [id, sentence] = words;
     if (words.length !== 2 || !opts.by) usage();
-    write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
+    made = write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
   } else if (verb === 'import-lines') importLines(asked);
   else if (verb === 'log') {
     if (rest.length) usage();
@@ -143,9 +154,7 @@ export function main(argv) {
     console.log(orderText(orderAt(rows('log'), time)));
     return;
   } else usage();
-  try { console.log(orderText(current())); } catch (e) {
-    console.error(`${e.message}\nThe change is saved, but the order could not be read. Do not run it again; look first with: node scripts/state/lines.mjs log`);
-  }
+  readBack(() => orderText(current()), made);
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
