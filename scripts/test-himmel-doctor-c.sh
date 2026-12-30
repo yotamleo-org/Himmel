@@ -2778,17 +2778,17 @@ out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 unknown that is not a list -> WARN"; else fail "C100 unknown not a list -> $(printf '%s' "$out" | head -3)"; fi
 
 echo "== C100: an anchor with attempts and no manifest to ask -> WARN; a fleet two levels deeper is not walked =="
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r '{"a1":{"attempt_id":"a1","manifest":"/no/such/manifest.fleet.json"}}'
 rm -f "$c100_t/root/u/r/chief.fleet.json"
 printf '%s' "$c100_clean" > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'manifest' && ! grepq "$out" 'OK   C100'; then pass "C100 no resolvable manifest -> WARN"; else fail "C100 no manifest -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r/deeper "$c100_attempts"
 out="$(c100_run)"
 if grepq "$out" 'INFO C100-fleet' && ! grepq "$out" -E '(OK  |WARN) C100'; then pass "C100 only <root>/<user>/<repo> anchors are walked"; else fail "C100 depth -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r "$c100_attempts"
 echo "== C100: the real read-only ack on a fleet it cannot read is a WARN, never OK =="
 out="$(HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_TIMEOUT=20 bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1)"
@@ -3593,5 +3593,18 @@ else
 fi
 rm -rf "$c124_t"
 rm -rf "${c50_t:-}" "${c56_t:-}" "${c62_t:-}" "${c68_t:-}" "${c76_t:-}" "${c88_t:-}" "${n_t:-}"
+
+echo "== C63: claude outside PATH, where a login shell finds it =="
+t="$(mktemp -d -t c63-login.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/.local/bin"
+printf '#!/usr/bin/env bash\necho "999.0.0 (Claude Code)"\n' > "$t/.local/bin/claude"
+chmod 755 "$t/.local/bin/claude"
+out="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
+if grepq "$out" 'OK   C63-claude-cli: Claude Code 999.0.0'; then
+    pass "C63 claude in ~/.local/bin is found without it on PATH"
+else
+    fail "C63 login dir -> $(printf '%s' "$out" | grep -A1 C63)"
+fi
+rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

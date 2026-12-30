@@ -553,3 +553,5 @@ gate-edge	scripts/lib/go-step-record.sh	node "$cli"	-	unresolved word, runs the 
 gate-edge	scripts/handover/chief-kit/cr-disposition.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$CRD_T"}	-	variable or substitution in command position
 gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤for (const row of findingRows) {␤  const effective = effectiveFinding(r ... sha256:22fa96d8753b1e69	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh"	scripts/handover/chief-kit/cr-disposition.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$REPO_ROOT/scripts/lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced from the computed repository root
+gate-edge	scripts/vm/lib/vm-clone.sh	. "$(dirname "${BASH_SOURCE[0]}")/../../lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced beside this library

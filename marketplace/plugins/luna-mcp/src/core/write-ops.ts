@@ -146,6 +146,8 @@ async function submit(deps: WriteDeps, principal: Principal, write: Write, built
 
   const id = randomUUID();
   const sha256 = sha256Of(result);
+  const request = { id, keyId: principal.keyId, agent: agent ?? null, action: built.action, path: built.path, from: built.from, base: built.base, result, after: built.after };
+  if (!(await deps.outbox.hasRoom(request))) throw write.no(507, "outbox_full", "too many writes are waiting to be landed: try again later");
   try {
     await deps.audit.write({
       reqId,
@@ -168,7 +170,7 @@ async function submit(deps: WriteDeps, principal: Principal, write: Write, built
   } catch {
     throw write.no(503, "audit_unavailable", "the audit log is unavailable");
   }
-  await deps.outbox.put({ id, keyId: principal.keyId, agent: agent ?? null, action: built.action, path: built.path, from: built.from, base: built.base, result, after: built.after });
+  await deps.outbox.put(request);
   return { path: built.path, sha256, requestId: id, state: "waiting" };
 }
 
