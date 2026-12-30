@@ -39,14 +39,25 @@ INV_ALLOW_HOME=(
     'Claude Code plugin registry files, theirs::\.claude/plugins(/\.last_inuse_sweep|/installed_plugins\.json|/known_marketplaces\.json)$'
     'default qmd index and config, kept by default (manifest row qmd-fork, class state; --purge-state is not widened to it)::\.cache/qmd(/index\.sqlite(-shm|-wal)?)?$|\.config/qmd(/index\.yml|/index\.yml\.lock\.sqlite)?$'
     'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/t[m]p)?$'
+    'pre-commit writes its shared cache index on pre-commit install; other repositories use the same cache, so it stays::\.cache/pre-commit/(\.lock|README|db\.db)$'
+    'codex CLI writes its own state when the doctor runs it (version check and hook-trust probe); config.toml, hooks.json and skills of ours would still fail::\.codex/(\.tmp(/|$)|tmp(/|$)|skills/\.system(/|$)|installation_id$|(goals|logs|memories|queue|state)_[0-9]+\.sqlite(-shm|-wal)?$)'
+    'gh writes its device id when the doctor asks it about workflow runs; it is the gh id of this user, so it stays::\.local/state/gh/device-id$'
 )
 INV_ALLOW_HOME_DIRS=(
     'Claude Code plugin directory and marketplaces directory, theirs::\.claude/plugins(/marketplaces)?$'
     'bun global directories above the removed qmd link::\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?$'
     'parent directories of the removed unit and shims (a shim or the qmd boot unit inside still fails)::\.config(/systemd(/user(/default\.target\.wants)?)?)?$|\.local(/bin|/state(/himmel(/bus)?)?)?$'
+    'codex CLI creates its home and skills directory when the doctor runs it; theirs::\.codex(/skills)?$'
+    'gh creates its state directory when the doctor runs it; theirs::\.local/state/gh$'
+    'npm creates its home when claude plugin install runs it; theirs::\.npm(/_logs)?$'
+    'pre-commit creates its shared cache directory on pre-commit install; theirs::\.cache/pre-commit$'
 )
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
+    'Claude Code writes its certificate and git settings scratch when himmel install runs claude plugin commands; theirs::claude-host-[0-9]+(/command-git-[0-9a-f]+\.gitconfig|/command-ca-[0-9a-f]+(\.pem|\.d(/[^/]+)?))?$'
+)
+INV_ALLOW_ETC=(
+    'the print service (cupsd) rewrites its own subscription file while the machine runs; himmel neither installs nor starts it::/etc/cups/subscriptions\.conf(\.O)?$'
 )
 INV_ALLOW_PACKAGES=(
     'rtk, which himmel-update.sh upgrades through apt when dpkg owns it::rtk'
@@ -57,10 +68,11 @@ inv_allow_pkgs_default() {
     printf '^(%s)$' "${names#|}"
 }
 inv_allow_default() {
-    local e home="" tmp=""
+    local e home="" tmp="" etc=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
     for e in "${INV_ALLOW_TMP[@]}"; do tmp="$tmp|${e#*::}"; done
-    printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s))' "${home#|}" "${tmp#|}"
+    for e in ${INV_ALLOW_ETC[@]+"${INV_ALLOW_ETC[@]}"}; do etc="$etc|${e#*::}"; done
+    printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s)%s)' "${home#|}" "${tmp#|}" "$etc"
 }
 inv_allow_dirs_default() {
     local e home=""
@@ -475,6 +487,7 @@ seed_script() {
 set -e
 mkdir -p "$HOME/.claude" "$HOME/.t3-harness"
 echo "adopter file: install and uninstall must not touch it" >"$HOME/t3-adopter-keep.txt"
+[ -e "$HOME/.claude.json" ] || echo '{}' >"$HOME/.claude.json"
 f="$HOME/.claude/settings.json"
 [ -f "$f" ] || echo '{}' >"$f"
 jq '.env.T3_ADOPTER_CANARY = "keep" | .permissions.allow = (((.permissions.allow // []) + ["Bash(t3-adopter-canary:*)"]) | unique)' "$f" >"$f.t3"
@@ -574,6 +587,7 @@ verdict() {
         offenders="$offenders"$'\n'"adopter settings not preserved by uninstall"
     fi
     seed_file_kept || offenders="$offenders"$'\n'"adopter file not preserved by uninstall"
+    vexec 'test -f ~/.claude.json' || offenders="$offenders"$'\n'"adopter .claude.json not preserved by uninstall"
     grep . <<<"$offenders" || true
 }
 
