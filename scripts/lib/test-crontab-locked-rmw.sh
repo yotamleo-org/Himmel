@@ -142,7 +142,7 @@ chmod +x "$W/interrupted"
 crontab_write "$W/interrupted" < /dev/null >/dev/null 2>&1; rc=$?
 check "Ctrl-C reaches the running write" 130 "$rc"
 
-for t in SteeringCullFailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
+for t in SteeringCull FailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
     echo "0 1 * * * /bin/true # HIMMEL-$t"
 done > "$W/jobs"
 cat > "$W/hang" <<'SH'
