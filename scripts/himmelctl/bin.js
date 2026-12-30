@@ -99,8 +99,8 @@ commands:
                           --dry-run lists every path, plugin, hook and settings
                           key it would remove and touches nothing;
                           default removes himmel's CODE only — operator STATE
-                          (telegram pairing, bridge state) is kept unless
-                          --purge-state is passed
+                          (telegram pairing, bridge state) and the search tool
+                          stay; --purge-state removes STATE, may ask about the tool
                           uninstall exit codes: 0 = torn down,
                           2 = refused (non-interactive without --yes) or
                           incomplete teardown (a required step could not run),
@@ -153,6 +153,10 @@ commands:
   t3-compact plan         write a plan of long-settled childless threads, print its sha
   t3-compact apply --plan <file> --confirm <sha>
                           delete them through T3 (both need a T3 CLI with thread delete)
+  t3-update-compare --clone <dir> <old tag> <new tag>
+                          what two T3 Code builds differ in, where himmel
+                          depends on them. exit 0 nothing gone, 1 something is,
+                          2 could not compare
   status                 read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
@@ -3739,10 +3743,10 @@ function qmdOffboardLocation() {
 }
 
 function printOffboardPlan(unwireItems, adviseItems, keepItems) {
-  const isQmdId = (id) => id === 'qmd-binary' || id === 'qmd-index';
-  const hasQmdId = [...unwireItems, ...adviseItems, ...keepItems].some((i) => isQmdId(i.id));
-  const qmdLoc = hasQmdId ? qmdOffboardLocation() : null;
-  const withLoc = (id) => (isQmdId(id) && qmdLoc) ? `${id} (${qmdLoc.path}, ${qmdLoc.size})` : id;
+  const hasQmdTool = [...unwireItems, ...adviseItems, ...keepItems].some((i) => i.id === 'qmd-binary');
+  const qmdLoc = hasQmdTool ? qmdOffboardLocation() : null;
+  const qmdTool = `qmd-binary${qmdLoc ? ` (${qmdLoc.path}, ${qmdLoc.size})` : ''} [stays, unless --purge-state asks and you say yes]`;
+  const withLoc = (id) => (id === 'qmd-binary' ? qmdTool : id);
   console.log(`himmel-owned wiring & repo-local artifacts (${unwireItems.length}) — uninstall.sh removes himmel's machine-level wiring (settings.json hooks/statusline, working-principles rule-file blocks, hud config, scheduled jobs, plugins, git hooks, telegram bridge); artifacts in this list that live in the himmel clone go away when the clone is deleted, but what adopt copied into a project-scope adopter's own repo (scripts/) and Claude's workspace-trust entry STAY until you remove them — uninstall.sh lists them under "NOT touched": ${unwireItems.map((i) => withLoc(i.id)).join(', ')}`);
   console.log("Shared tools himmel installed or requires (NOT removed — remove any you don't use elsewhere):");
   console.log(`  ${adviseItems.map((i) => withLoc(i.id)).join(', ')}`);
@@ -6287,6 +6291,10 @@ async function main() {
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
+  }
+  if (argv[0] === 't3-update-compare') {
+    const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
+    return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));

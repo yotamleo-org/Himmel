@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe as bunDescribe, expect, setDefaultTimeout, test as bunTest, spyOn } from "bun:test";
+const RUN_PARTS = 4;
+const [PART, PARTS] = (process.env.BUN_TEST_PART ?? "1/1").split("/").map(Number);
+if (PARTS !== 1 && PARTS !== RUN_PARTS) throw new Error(`BUN_TEST_PART ${PART}/${PARTS}: this file runs in ${RUN_PARTS} parts`);
+let unit = 0; let grouped = false;
+const mine = () => grouped || unit++ % PARTS === PART - 1;
+const test = Object.assign((...a: Parameters<typeof bunTest>) => { if (mine()) bunTest(...a); }, { each: (table: any) => (name: string, fn: any, ms?: number) => { if (mine()) bunTest.each(table)(name, fn, ms); } });
+const describe = (name: string, fn: () => void) => { if (mine()) bunDescribe(name, () => { const outer = grouped; grouped = true; fn(); grouped = outer; }); };
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -745,7 +752,7 @@ test("R1.2 an unknown kind, a malformed kind, an unknown cadence worker and an u
   }
 });
 
-test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines and a copy of each classified one bar the sign-in line, the 6 silent lines nothing", async () => {
+test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, the spool the 2 monitor lines, the 6 silent lines nothing", async () => {
   const replay = readFileSync(join(FIX, "replay-11-07.jsonl"), "utf8").replaceAll("@@KP@@", KP).split("\n").filter(Boolean).map((l) => JSON.parse(l) as { time: string; kind?: string; expect: string; text: string });
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
@@ -759,7 +766,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   }
   const queued = operatorOutbox(r).map((m) => m.text);
   expect(queued).toHaveLength(5);
-  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health", "merge-blocked", "token-in-output", "hold-ask-operator"]);
+  expect(spool(r).map((m) => m.kind)).toEqual(["cadence:vault-stall", "cache-health"]);
   for (const t of [...queued, ...spool(r).map((m) => m.text)]) plainWords(t);
   expect(routeLog(r)).toHaveLength(13);
   const before = JSON.parse(JSON.stringify(real));
@@ -768,7 +775,7 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   const s1 = root();
   for (const l of replay) await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r: s1, table: s1Table });
   expect(operatorOutbox(s1)).toHaveLength(7);
-  expect(spool(s1)).toHaveLength(7);
+  expect(spool(s1)).toHaveLength(2);
 });
 
 test("R1.5 the cap: 900 characters of merge-blocked go out whole, over the cap and never cut; a long Do: step and chief-reply go uncut", async () => {
@@ -3237,14 +3244,23 @@ const sealOn = async (v: string, reads: string[], verdict: string, ...lines: str
   for (const p of reads) { last = await seal(v, p, sha(readFileSync(p, "utf8"))); if (last.code !== 0) break; }
   return last;
 };
-const roundTree = async (spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n", planOnly = false) => {
+const fixtureSeal = async (v: string, reads: string[], verdict: string, ...lines: string[]) => {
+  writeFileSync(v, ret(verdict, `${basename(v)} read ${reads.map((p) => sha(readFileSync(p, "utf8"))).join(" and ")}`, ...lines));
+  const { sealRound } = await import("./chief-route");
+  for (const p of reads) {
+    await sealRound(v, p);
+    const body = readFileSync(v, "utf8").trimEnd().split("\n"); const last = body.pop()!;
+    writeFileSync(v, `${[...body, `CONTENT-SHA256 ${sha(readFileSync(p, "utf8"))} ${relative(dirname(v), p)}`, last].join("\n")}\n`);
+  }
+};
+const roundTree = async(spec3: string[], plan3: string[], withHtml = false, spec2: string[] = [], aBody = "# A\n", planOnly = false) => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const a = join(t.dir, `${CAP_KEY}-a.md`); const plan = join(t.plans, `${CAP_KEY}-a${planOnly ? "-plan" : ""}.md`); const html = join(t.dir, `${CAP_KEY}-a.html`);
   writeFileSync(a, front(CAP_KEY, aBody)); writeFileSync(plan, "# A plan\n"); if (withHtml) writeFileSync(html, "<h1>A</h1>\n");
   for (const n of [1, 2, 3, 4, 5]) {
     const s = n === 5 ? spec3 : n === 4 ? spec2 : []; const p = n === 5 ? plan3 : [];
-    if (!planOnly || n < 5) expect((await sealOn(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s)).err).toBe("");
-    expect((await sealOn(`${a}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p)).err).toBe("");
+    if (!planOnly || n < 5) await fixtureSeal(`${a}.critic-spec-r${n}.md`, withHtml ? [a, html] : [a], verdictFor("SPEC", s), ...s);
+    await fixtureSeal(`${a}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p);
   }
   return { ...t, a, plan, html, r: dirname(t.specs) };
 };
@@ -10462,7 +10478,7 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable, owedSendReceipt } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, owedSendReceipt } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
@@ -10776,62 +10792,21 @@ test("routes R5: kind-groups and routes.ts show print the same rows, with the tw
     expect(text).toContain("default_chief=chief:himmel");
   }));
 
-test("alerts copy C1: an escalate line with a class row addressed to the DM is copied to the alerts spool after its own send", () =>
+test("one chat: a warning goes to its own chat and leaves nothing for the monitoring chat, a monitor line still goes there", () =>
   kindGroups({ conf: KG_BOTH }, async (r) => {
     await kgSend(r, "recover-failed", "Reboot recovery failed. Blocks: x. Do: y");
     await kgSend(r, "merge-blocked", "Merge refused. Blocks: x. Do: y");
-    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["recover-failed", "Reboot recovery failed. Blocks: x. Do: y"], ["merge-blocked", "Merge refused. Blocks: x. Do: y"]]);
+    expect(spool(r)).toEqual([]);
     expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(1);
     expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(1);
+    await kgSend(r, "cadence:rollup", "The rollup ran late");
+    expect(spool(r).map((x) => [x.kind, x.text])).toEqual([["cadence:rollup", "The rollup ran late"]]);
   }));
 
-test("alerts copy C1: a DM-bound line with no group set is copied too", () => kindGroups({}, async (r) => {
+test("one chat: a warning with no group set stands in the DM only", () => kindGroups({}, async (r) => {
   await kgSend(r, "token-in-output", "A credential leaked. Do: rotate it");
   expect(chatRows(r, "__chat__")).toHaveLength(1);
-  expect(spool(r).map((x) => x.kind)).toEqual(["token-in-output"]);
-}));
-
-test("alerts copy C2: a chief reply, a line to another chat, a salus line, an unclassified line, a silent kind, an owed send and a file are never copied", () =>
-  kindGroups({ conf: KG_BOTH }, async (r) => {
-    await kgSend(r, "chief-reply", "Needs you: pick one");
-    await kgSend(r, "recover-failed", "x line", -999);
-    await kgSend(r, "recover-failed", "a Salus record failed");
-    await kgSend(r, "no-such-kind", "unclassified line");
-    await routeReply(r, KG_DM, "unkinded line", { consoleName: NAME, dest: "operator" });
-    await kgSend(r, "worker-silent", "silent line");
-    await routeReply(r, KG_DM, "status owed", { kind: "chief-status", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
-    const doc = join(r, "note.txt"); writeFileSync(doc, "hello\n");
-    await queueFile(r, KG_DM, doc);
-    expect(spool(r)).toEqual([]);
-    expect(chatRows(r, "group_-999")).toHaveLength(1);
-  }));
-
-test("alerts copy C2: a salus word in the raw text blocks the copy even when the routed text drops it", async () => {
-  const table = await loadClassTable();
-  const r = root();
-  expect(await copyToAlerts(r, "recover-failed", KG_DM, "routed text", { table, access: { allowFrom: [String(KG_DM)] } }, "raw SALUS text\nrouted text")).toBe(false);
-  expect(await copyToAlerts(r, "monitor-chat-down", KG_DM, "down", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  expect(await copyToAlerts(r, "recover-failed", KG_DM, "copied", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(true);
-  expect(await copyToAlerts(r, "bypass-ask", KG_DM, "reply go 4821 to launch it", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  expect(await copyToAlerts(r, "auth-expired", KG_DM, "sign in", { table, access: { allowFrom: [String(KG_DM)] } })).toBe(false);
-  const bare = { cap: 400, rows: [{ kind: "x-go", class: "escalate" as const, group: "go-grants" }, { kind: "x-sign", class: "escalate" as const, group: "sign-in" }, { kind: "x-err", class: "escalate" as const, group: "errors" }] };
-  const open = { table: bare, access: { allowFrom: [String(KG_DM)] } };
-  expect(await copyToAlerts(r, "x-go", KG_DM, "any text", open)).toBe(false);
-  expect(await copyToAlerts(r, "x-sign", KG_DM, "any text", open)).toBe(false);
-  expect(await copyToAlerts(r, "x-err", KG_DM, "any text", open)).toBe(true);
-  expect(spool(r).map((x) => x.text)).toEqual(["copied", "any text"]);
-});
-
-test("alerts copy C3: a copy that cannot be written never stops or changes the main send", () => kindGroups({ conf: KG_BOTH }, async (r) => {
-  mkdirSync(r, { recursive: true });
-  writeFileSync(join(r, "monitor"), "not a directory");
-  const spy = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    const out = await kgSend(r, "recover-failed", "Reboot recovery failed. Do: y");
-    expect(out.cls).toBe("escalate");
-  } finally { spy.mockRestore(); }
-  expect(chatRows(r, `group_${KG_ALERTS}`).map((x) => x.text)).toEqual(["Reboot recovery failed. Do: y"]);
-  expect(routeLog(r)[0]).toContain(" group:errors ");
+  expect(spool(r)).toEqual([]);
 }));
 
 const LINT_REFUSAL = "reads bytes the signer's trace lint refuses";

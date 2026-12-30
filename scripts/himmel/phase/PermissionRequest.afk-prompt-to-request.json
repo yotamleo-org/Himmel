@@ -2,7 +2,7 @@
   "format": 1,
   "groups": [
     {
-      "id": "claude:PermissionRequest:2",
+      "id": "claude:PermissionRequest:1",
       "event": "PermissionRequest",
       "harnesses": [
         "claude"

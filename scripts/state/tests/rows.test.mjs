@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as D from '../db.mjs';
 import { main } from '../himmel-state.mjs';
 
@@ -88,7 +88,7 @@ test('Q3 of two claims at one moment one wins and the other exits 4 naming the h
     const p = spawn(process.execPath, [CLI, 'row', 'claim', JSON.stringify({ id, actor, role: 'worker' })], { env: s.env });
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
-    p.on('exit', (code) => res({ code, err, actor }));
+    p.on('close', (code) => res({ code, err, actor }));
   });
   const both = await Promise.all([claim('thread-a'), claim('thread-b')]);
   assert.deepEqual(both.map((r) => r.code).sort(), [0, 4], both.map((r) => r.err).join());
@@ -399,7 +399,7 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     'scripts/handover/chief-kit/chief-target.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
     'scripts/handover/chief-kit/gen-judge-brief.py', 'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
-    'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/merge-waits.mjs',
+    'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/merge-waits.mjs', 'scripts/state/model/check.mjs',
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
     'scripts/state/state-ledger.sh', 'scripts/state/tree-rows.mjs', 'scripts/verify/live-target.mjs',
   ]);
@@ -512,4 +512,33 @@ test('L4 lines export and rebuild with zero differences', () => {
   const out = s.ok('rebuild', ledger);
   assert.match(out, /rows: 2 rows, 0 differences/);
   assert.match(out, /zero differences/);
+});
+
+test('L6 a move whose following read fails says it is saved', () => {
+  const s = sandbox();
+  const move = (env, what) => spawnSync(process.execPath, [path.join(STATE, 'lines.mjs'), 'shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead'], { env, encoding: 'utf8' });
+  const fine = move(s.env, 'one');
+  assert.equal(fine.status, 0, fine.stderr);
+  assert.match(fine.stdout, /^front:\n {2}1\. l-[0-9]+ one/);
+  assert.doesNotMatch(fine.stderr, /saved/);
+  const refuse = path.join(s.root, 'refuse-list.mjs');
+  fs.writeFileSync(refuse, "if (process.argv[3] === 'list') { console.error('read refused'); process.exit(7); }\n");
+  const r = move({ ...s.env, NODE_OPTIONS: `--import=${pathToFileURL(refuse)}` }, 'two');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /read refused\nThe change is saved, but the order could not be read\./);
+  assert.deepEqual(linesOf(s).map((l) => l.body.what).sort(), ['one', 'two']);
+  const same = move({ ...s.env, NODE_OPTIONS: `--import=${pathToFileURL(refuse)}` }, linesOf(s).find((l) => l.body.what === 'two').id);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.stderr, /Nothing needed changing, but the order could not be read\./);
+});
+
+test('L7 a row that is not a line takes no state from its event', () => {
+  const s = sandbox();
+  const db = D.openWriter(s.dbPath);
+  const open = (type, id) => D.transact(db, (tx) => tx.append({ kind: 'row.open', subject: id, actor: 't', actor_role: 'chief', trust: 'system', body: { type, id, state: 'front', data: { owner: 'lead' } } }), { rows: true });
+  try {
+    assert.throws(() => open('question', 'q-900'), /have an initial state/);
+    open('line', 'l-900');
+  } finally { db.close(); }
+  assert.deepEqual(linesOf(s).map((r) => [r.id, r.state]), [['l-900', 'front']]);
 });

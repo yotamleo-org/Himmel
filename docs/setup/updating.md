@@ -247,6 +247,8 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
+- Your search index, always, and the qmd search tool (with `--purge-state` the
+  uninstaller may ask whether to remove the tool).
 - The himmel download, its `.env`, your worktrees and handover notes (the
   state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
@@ -490,6 +492,10 @@ guardrail-mode block checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
+
+Writing a scheduled job stops after 60 seconds without an answer, so an update
+does not stand still at the macOS permission question; the crontab entry stays as
+it was.
 
 ### Which plugins an update calls
 
