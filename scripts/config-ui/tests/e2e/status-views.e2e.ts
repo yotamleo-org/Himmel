@@ -88,15 +88,15 @@ test("Live fills three bands in order and names who is working", async ({ page }
   expect(at.x + at.width).toBeLessThanOrEqual(head.x + head.width + 1);
 
   await page.getByRole("button", { name: "Look inside In CI" }).click();
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known", "0Pull request held back"]);
   await page.locator('.w21-zh[data-col="checks/running"]').press("ArrowRight");
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI failing", "1CI running", "0CI not known"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI failing", "1CI running", "0CI not known", "0Pull request held back"]);
   const [from, to] = [await box(page.locator(".w21-zh").nth(1)), await box(page.locator(".w21-zh").nth(0))];
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
   await page.mouse.move(to.x + 20, to.y + 10, { steps: 5 });
   await page.mouse.up();
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known", "0Pull request held back"]);
   await page.locator('.w21-zh[data-col="checks/failing"]').click();
   await expect(page.locator(".w21-rowg")).toHaveCount(1);
   await expect(page.locator('.w21-rowg[data-ticket="PROJ-11"]')).toContainText("Failing in CI: #122");
@@ -130,7 +130,7 @@ test("Workflow draws 55 steps in four looks and opens a step", async ({ page }) 
   const look = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await expect(page.locator(".w21-kw .pele-node")).toHaveCount(55);
   await expect(page.locator(".w21-acr .w21-kc")).toHaveCount(6);
-  await expect(page.locator('.w21-st[data-stage="built"] b')).toHaveText("–");
+  await expect(page.locator('.w21-st[data-stage="built"] b')).toHaveText("0");
   const building = page.locator('.pele-node[data-id="s8"]');
   await expect(building).toContainText("1 ticket");
   await expect(page.locator(".w21-kw")).not.toContainText("000 tickets");

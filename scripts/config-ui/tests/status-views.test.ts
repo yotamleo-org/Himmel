@@ -65,7 +65,9 @@ const model = (over: object = {}) => ({ ...structuredClone(fixture.model), close
 const text = (el: El | null) => el?.textContent ?? "";
 
 test("a hollow step is a dash in Live and in all four Workflow looks", () => {
-  const m = model(), hollow = m.stages.flatMap((s: any) => s.steps).filter((x: any) => !x.live && !x.id.startsWith("done/"));
+  const m = model();
+  m.stages.find((s: any) => s.id === "built").steps.forEach((x: any) => Object.assign(x, { live: false, count: null }));
+  const hollow = m.stages.flatMap((s: any) => s.steps).filter((x: any) => !x.live && !x.id.startsWith("done/"));
   const head: El = live(m, {}, () => {}) as any, rows = head.querySelectorAll(".w21-nf").map(text);
   expect(rows).toEqual(hollow.map((x: any) => `–${x.label}`));
   expect(text(head.querySelectorAll(".w21-shb")[2])).toBe("Built, no PR–");
@@ -88,6 +90,25 @@ test("a live step with no ticket is a zero, not a dash", () => {
   const m = model(), stage = m.stages.find((s: any) => s.id === "agent");
   stage.steps.find((x: any) => x.id === "agent/building").count = 0;
   for (const wv of LOOKS) expect(text((workflow(m, { wv }, () => {}) as any).querySelector('[data-id="s8"], [data-k="s8"]')), wv).toContain("0 tickets");
+});
+
+test("a step whose record was not read is a dash, also in the sum of its stage", () => {
+  const built = (count: number | null) => { const m = model(); m.stages.find((s: any) => s.id === "built").steps.find((x: any) => x.id === "built/limit").count = count; return m; };
+  for (const [count, want] of [[null, "–"], [0, "0"]] as const) {
+    const head: El = live(built(count), {}, () => {}) as any, inside: El = live(built(count), { zoom: "built" }, () => {}) as any;
+    expect(text(head.querySelectorAll(".w21-shb")[2])).toBe(`Built, no PR${want}`);
+    expect(inside.querySelectorAll(".w21-zh").map(text)).toContain(`${want}Waiting for a review decision (limit reached)`);
+    expect(text((workflow(built(count), { wv: "all" }, () => {}) as any).querySelector('[data-stage="built"]'))).toBe(`Built, no PR${want}`);
+  }
+});
+
+test("Live lists what is on hold or waits for a signature below its bands, each with a way to the tickets", () => {
+  const m = model(), patches: object[] = [], move: Record<string, string> = { "PROJ-3": "todo/held", "PROJ-4": "todo/sign" };
+  for (const t of m.tickets) t.step = move[t.key] ?? t.step;
+  const root: El = live(m, {}, (p: object) => patches.push(p)) as any, links = root.querySelectorAll(".w21-lnk");
+  expect(links.map(text)).toEqual(["1 waits on another ticket", "1 in the backlog", "1 in “Waiting for your signature”", "1 in “On hold”"]);
+  (links[3] as any).onclick();
+  expect(patches).toEqual([{ view: "breakdown", step: "todo/held" }]);
 });
 
 test("a title with markup is text in Live, Waves and Workflow", () => {
