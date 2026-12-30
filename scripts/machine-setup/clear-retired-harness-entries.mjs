@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -49,17 +50,26 @@ const notes = [];
 let removedCount = 0;
 let errors = 0;
 
-function backupPath(file) {
+function backup(file) {
     let n = 1;
-    while (fs.existsSync(`${file}.bak${n}`)) n++;
-    return `${file}.bak${n}`;
+    while (lstatOrNull(`${file}.bak${n}`)) n++;
+    const bak = `${file}.bak${n}`;
+    fs.copyFileSync(file, bak, fs.constants.COPYFILE_EXCL);
+    return bak;
 }
 
 function writeKeepingMode(file, text) {
-    const mode = fs.statSync(file).mode & 0o7777;
-    const tmp = `${file}.himmel-tmp-${process.pid}`;
-    fs.writeFileSync(tmp, text, { mode });
-    fs.renameSync(tmp, file);
+    const mode = fs.statSync(file).mode & 0o777;
+    const tmp = `${file}.himmel-tmp-${randomUUID()}`;
+    const fd = fs.openSync(tmp, "wx", 0o600);
+    try {
+        fs.writeFileSync(fd, text);
+        fs.fchmodSync(fd, mode);
+        fs.renameSync(tmp, file);
+    } finally {
+        fs.closeSync(fd);
+        fs.rmSync(tmp, { force: true });
+    }
 }
 
 function symlinkInChain(file, stopAt) {
@@ -235,13 +245,19 @@ function planConfigToml(file) {
         let key = "";
         if (p[0] === "hooks" && p[1] === "state" && p.length >= 3) [kind, key] = ["hook record", p[2]];
         else if (p[0] === "projects" && p.length >= 2) [kind, key] = ["project trust", p[1]];
-        const owner = kind && retiredScriptOwner(key);
-        if (owner) drop.push({ s, what: `${kind} of a retired script in ${owner}`, cls: "retired" });
-        else if (kind && RETIRED_NAME.test(key)) notes.push(`kept, may be yours: ${kind} ${key} in ${file}`);
+        const owner = kind === "hook record" && p.length === 3 && retiredScriptOwner(key);
+        const body = lines.slice(s.start + 1, s.end);
+        const fields = body.filter((line) => !/^\s*(#|$)/.test(line));
+        const generated = fields.length === 1 && /^\s*trusted_hash\s*=\s*["']sha256:[a-zA-Z0-9]+["']\s*$/.test(fields[0]);
+        if (owner && generated) drop.push({ s, what: "hook record of a retired script in " + owner, cls: "retired" });
+        else if (kind && RETIRED_NAME.test(key)) notes.push("kept, may be yours: " + kind + " " + key + " in " + file);
     }
     if (drop.length === 0) return;
     const dead = new Set();
-    for (const d of drop) for (let i = d.s.start; i < d.s.end; i++) dead.add(i);
+    for (const { s } of drop) {
+        dead.add(s.start);
+        for (let i = s.start + 1; i < s.end; i++) if (!/^\s*(#|$)/.test(lines[i])) dead.add(i);
+    }
     const kept = lines.filter((_, i) => !dead.has(i));
     changes.push({ file, was: text, items: drop.map((d) => ({ what: d.what, cls: d.cls })), next: joinLines(kept, endsWithNewline) });
 }
@@ -258,27 +274,60 @@ function backstopCommandPath(command) {
     return m ? m[1] : null;
 }
 
-function prune(node, items) {
+function prune(node, items, event, removed) {
     if (Array.isArray(node)) {
         const out = [];
         for (const entry of node) {
             if (entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.command === "string") {
                 const adapter = backstopCommandPath(entry.command);
-                if (adapter !== null && isWindowsPath(adapter) && ADAPTER.test(adapter)) {
+                if (adapter !== null && entry.type === "command" && entry.command.endsWith(" --event " + event)
+                    && isWindowsPath(adapter) && ADAPTER.test(adapter)) {
+                    removed.add(entry);
                     items.push({ what: `backstop hook ${adapter}`, cls: "windows" });
                     continue;
                 }
                 out.push(entry);
             } else if (entry && typeof entry === "object" && Array.isArray(entry.hooks)) {
                 const before = items.length;
-                const inner = prune(entry.hooks, items);
+                const inner = prune(entry.hooks, items, event, removed);
                 if (items.length === before) out.push(entry);
                 else if (inner.length > 0) out.push({ ...entry, hooks: inner });
+                else removed.add(entry);
             } else out.push(entry);
         }
         return out;
     }
     return node;
+}
+
+function omitEntriesKeepingSource(text, data, removed) {
+    const tokens = [...text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+/g)];
+    let i = 0;
+    function visit(value) {
+        const first = tokens[i++];
+        if (first[0] !== "{" && first[0] !== "[") return first[0];
+        let start = first.index + 1;
+        const entries = [];
+        let index = 0;
+        while (!/^[}\]]$/.test(tokens[i][0])) {
+            let key = index++;
+            if (first[0] === "{") {
+                key = JSON.parse(tokens[i++][0]);
+                i++;
+            }
+            const prefix = text.slice(start, tokens[i].index);
+            const child = value[key];
+            const raw = visit(child);
+            const separator = tokens[i];
+            if (!removed.has(child)) entries.push(prefix + raw + text.slice(tokens[i - 1].index + tokens[i - 1][0].length, separator.index));
+            if (separator[0] !== ",") break;
+            start = separator.index + 1;
+            i++;
+        }
+        const last = tokens[i++];
+        return first[0] + (index ? entries.join(",") : text.slice(start, last.index)) + last[0];
+    }
+    return text.slice(0, tokens[0].index) + visit(data) + text.slice(tokens[i - 1].index + 1);
 }
 
 function planHooksJson(file, scopeRoot) {
@@ -303,15 +352,17 @@ function planHooksJson(file, scopeRoot) {
     const spec = data[BACKSTOP_KEY];
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) return;
     const items = [];
-    for (const event of Object.keys(spec)) {
-        if (!Array.isArray(spec[event])) continue;
-        const next = prune(spec[event], items);
-        if (next.length === 0) delete spec[event];
-        else spec[event] = next;
+    const removed = new Set();
+    for (const event of ["SessionStart", "PreToolUse", "PostToolUse", "Stop"]) {
+        const entries = spec[event];
+        if (!Array.isArray(entries) || !entries.length) continue;
+        if (!prune(entries, items, event, removed).length) removed.add(entries);
     }
     if (items.length === 0) return;
-    if (Object.keys(spec).length === 0) delete data[BACKSTOP_KEY];
-    changes.push({ file, was: text, items, next: `${JSON.stringify(data, null, 2)}\n` });
+    if (Object.values(spec).every((v) => removed.has(v))) removed.add(spec);
+    const next = omitEntriesKeepingSource(text, data, removed);
+    JSON.parse(next);
+    changes.push({ file, was: text, items, next });
 }
 
 function isTracked(repo, rel) {
@@ -346,23 +397,13 @@ function graphifyHooksOnly(abs) {
     }
     if (!data || typeof data !== "object" || Array.isArray(data)) return false;
     if (Object.keys(data).some((k) => k !== "hooks")) return false;
-    const commands = [];
-    const walk = (v) => {
-        if (Array.isArray(v)) v.forEach(walk);
-        else if (v && typeof v === "object") {
-            for (const [k, item] of Object.entries(v)) {
-                if (k === "command" && typeof item === "string") commands.push(item);
-                else walk(item);
-            }
-        }
-    };
-    walk(data);
-    if (commands.length === 0 || !commands.every((c) => /graphify/i.test(c))) return false;
-    return commands.every((c) => {
-        const first = c.trim().match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/);
-        const exe = (first && (first[1] || first[2] || first[3])) || "";
-        return /\.exe$/i.test(exe) || WIN_DRIVE.test(exe);
-    });
+    const groups = data.hooks?.BeforeTool;
+    if (!Array.isArray(groups) || groups.length !== 1 || Object.keys(data.hooks).length !== 1) return false;
+    const hooks = groups[0]?.hooks;
+    if (!Array.isArray(hooks) || hooks.length !== 1 || Object.keys(groups[0]).length !== 1) return false;
+    const hook = hooks[0];
+    if (hook?.type !== "command" || Object.keys(hook).length !== 2 || typeof hook.command !== "string") return false;
+    return isWindowsPath(hook.command) && /[\\/]graphify[.]exe hook gemini$/.test(hook.command);
 }
 
 function planLeftovers(repo) {
@@ -427,6 +468,8 @@ function planLeftovers(repo) {
         items.push({ what: "file .gemini/settings.json (graphify hooks of the retired platform)", cls: "windows" });
         for (const n of siblings) notes.push(`kept, may be yours: ${path.join(geminiDir, n)}`);
         removers.push(() => {
+            const bak = backup(settings);
+            process.stdout.write("BACKUP      : " + shown(settings) + " -> " + path.basename(bak) + "\n");
             fs.unlinkSync(settings);
             if (isEmptyRealDir(geminiDir)) fs.rmdirSync(geminiDir);
         });
@@ -440,7 +483,7 @@ nameKeptRules(path.join(codexHome, "rules", "default.rules"));
 
 const providers = path.join(t3Home, "userdata", "providers", "antigravity");
 const providersStat = lstatOrNull(providers);
-if (providersStat && providersStat.isDirectory() && !providersStat.isSymbolicLink()) {
+if (!symlinkInChain(providers, t3Home) && providersStat && providersStat.isDirectory() && !providersStat.isSymbolicLink()) {
     for (const name of fs.readdirSync(providers).sort()) {
         const dir = path.join(providers, name);
         const st = lstatOrNull(dir);
@@ -470,8 +513,7 @@ for (const change of changes) {
     try {
         if (isRepo) change.run();
         else {
-            const bak = backupPath(change.file);
-            fs.copyFileSync(change.file, bak);
+            const bak = backup(change.file);
             process.stdout.write(`BACKUP      : ${shown(change.file)} -> ${path.basename(bak)}\n`);
             if (fs.readFileSync(change.file, "utf8") !== change.was) throw new Error("it changed while being cleared, left alone; run again");
             writeKeepingMode(change.file, change.next);

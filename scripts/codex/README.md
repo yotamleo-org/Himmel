@@ -73,13 +73,11 @@ uses its own service.
 
 ## Retired entries (`scripts/machine-setup/clear-retired-harness-entries.sh`)
 
-`himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file it rewrites.
-- Codex `config.toml`: hook records and project trust under a retired script folder of a himmel checkout.
-- Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path.
+`himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file it rewrites or deletes.
+- Codex `config.toml`: hook records (a `trusted_hash` and nothing else) under a retired script folder of a himmel checkout.
+- Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path; the rest of the file keeps its text.
 - Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
-  links into `.agents/skills/`, and a `.gemini/settings.json` holding only Windows graphify hooks.
-- `.gemini/settings.json` is deleted without a backup. A trust record you gave yourself for a
-  `scripts/hermes` folder of a checkout is removed too, with a backup; Codex asks you again.
+  links into `.agents/skills/`, and a `.gemini/settings.json` holding exactly the one Windows graphify hook.
 - Approval rules (`rules/default.rules`), backup copies and your other entries are never touched; what stays
   and still names a retired tool is listed as kept.
 

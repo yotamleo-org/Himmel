@@ -155,7 +155,8 @@ echo "T2 --apply removes what Himmel wrote and keeps every user entry byte-ident
 cp "$CH/rules/default.rules" "$TMP/want.rules"
 run_clear --apply
 assert_eq "apply exits 0" 0 "$RC"
-cat > "$TMP/want-config.toml" <<'TOML'
+expected_config() {
+cat <<'TOML'
 model = "gpt-6.2-sol"
 approval_policy = "on-request"
 
@@ -199,9 +200,14 @@ args = [
 ]
 
 TOML
+printf "[projects.'%s/scripts/hermes']\ntrust_level = \"trusted\"\n\n" "$CK"
+}
+expected_config > "$TMP/want-config.toml"
 assert_eq "config.toml keeps exactly the user's tables" "$(cat "$TMP/want-config.toml")" "$(cat "$CH/config.toml")"
 assert_eq "default.rules is byte-identical" "$(cksum < "$TMP/want.rules")" "$(cksum < "$CH/rules/default.rules")"
 bs="$T3/userdata/providers/antigravity/p1/config/hooks.json"
+assert_has "untouched hook keeps the original bytes" '"my-own-hooks":{"Stop":[{"type":"command","command":"echo mine"}]}' "$(cat "$bs")"
+assert_has "removed settings have a backup" 'graphify' "$(cat "$CK/.gemini/settings.json.bak1")"
 assert_eq "antigravity: the posix backstop hook stays" \
     'exec bash '"'"'/Users/me/himmel/scripts/hooks/antigravity-hook-adapter.sh'"'"' --event Stop' \
     "$(jq_node "$bs" 'j["himmel-antigravity-backstop"].Stop[0].command')"
@@ -271,7 +277,7 @@ prefix_rule(pattern=["hermes-not-this"], decision="allow")
 RULES
 mkdir -p "$CK/.codex/agents" "$CK/.gemini"
 printf 'keep\n' > "$CK/.codex/agents/mine.toml"
-printf '{"model":"mine","hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe x"}]}]}}\n' > "$CK/.gemini/settings.json"
+printf '{"model":"mine","hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe hook gemini"}]}]}}\n' > "$CK/.gemini/settings.json"
 printf '{}\n' > "$CK/.gemini/settings.json.bak"
 mkdir -p "$CK/.hermes/skills" "$W/elsewhere"; printf 'mine\n' > "$CK/.hermes/skills/mine.md"
 ln -s "$W/elsewhere" "$CK/.hermes/skills/other"
@@ -287,17 +293,29 @@ assert_has "clean config: nothing to remove" "nothing to remove" "$OUT"
 echo "T5b a file that only looks retired stays"
 new_world t5b
 printf '%s\n' 'note = """' 'a sample: \"""' "[projects.'$CK/scripts/hermes']" '"""' > "$CH/config.toml"
-printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe x"},{"type":"command","command":"graphify x"}]}]}}\n' > "$CK/.gemini/settings.json"
+mkdir -p "$CK/.gemini"
+printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe hook gemini"},{"type":"command","command":"graphify x"}]}]}}\n' > "$CK/.gemini/settings.json"
 printf '{"himmel-antigravity-backstop":{"Stop":null}}\n' > "$T3/userdata/providers/antigravity/p1/config/hooks.json"
 before_h="$(snap "$H")"; before_c="$(snap "$CK")"
 run_clear --apply
 assert_eq "look-alikes: exits 0" 0 "$RC"
 assert_eq "a header inside a multiline string, a null event: home untouched" "$before_h" "$(snap "$H")"
 assert_eq "graphify settings with a POSIX hook stay" "$before_c" "$(snap "$CK")"
-mkdir -p "$W/shared"; printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe x"}]}]}}\n' > "$W/shared/settings.json"
+mkdir -p "$W/shared"; printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe hook gemini"}]}]}}\n' > "$W/shared/settings.json"
 rm -rf "$CK/.gemini"; ln -s "$W/shared" "$CK/.gemini"
 run_clear --apply
 if [ -f "$W/shared/settings.json" ]; then pass "nothing is removed through a symlinked folder"; else fail "a file outside the checkout was removed"; fi
+
+echo "T5c a hook table with a field of the user's, and a linked provider folder, stay"
+new_world t5c
+printf '%s\n' "[hooks.state.'$CK/scripts/hermes/.codex/hooks.json:stop:0:0']" 'trusted_hash = "sha256:ff"' 'enabled = false' > "$CH/config.toml"
+printf '{"himmel-antigravity-backstop":{"Stop":[{"type":"command","command":"exec bash '"'"'C:\\\\x\\\\scripts\\\\hooks\\\\antigravity-hook-adapter.sh'"'"' --event Stop"}]}}\n' > "$T3/userdata/providers/antigravity/p1/config/hooks.json"
+mv "$T3/userdata/providers" "$W/shared-providers"; ln -s "$W/shared-providers" "$T3/userdata/providers"
+before_h="$(snap "$H")"; before_p="$(snap "$W/shared-providers")"
+run_clear --apply
+assert_eq "user field: exits 0" 0 "$RC"
+assert_eq "a hook table with another field stays" "$before_h" "$(snap "$H")"
+assert_eq "nothing is rewritten through a linked provider folder" "$before_p" "$(snap "$W/shared-providers")"
 
 echo "T6 a tracked leftover path is never removed"
 new_world t6
@@ -324,6 +342,7 @@ assert_has "the symlink is reported as refused" "symlink" "$OUT"
 
 echo "T8 the update runs the step: check lists and changes nothing, apply clears"
 new_world t8; seed_old
+expected_config > "$TMP/want-update.toml"
 before_h="$(snap "$H")"; before_c="$(snap "$CK")"
 step() {
     (
@@ -342,7 +361,7 @@ assert_eq "update step check: checkout unchanged" "$before_c" "$(snap "$CK")"
 OUT="$(step apply)"; RC=$?
 assert_eq "update step apply: rc 0" 0 "$RC"
 assert_has "update step apply: reports removals" "REMOVED" "$OUT"
-assert_eq "update step apply: config.toml cleared" "$(cat "$TMP/want-config.toml")" "$(cat "$CH/config.toml")"
+assert_eq "update step apply: config.toml cleared" "$(cat "$TMP/want-update.toml")" "$(cat "$CH/config.toml")"
 OUT="$(step apply)"
 assert_has "update step second apply: nothing to remove" "nothing to remove" "$OUT"
 assert_eq "the update applies the step before the codex and antigravity installers" "1" \
