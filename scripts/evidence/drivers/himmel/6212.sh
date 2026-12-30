@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-6212.XXXXXX")" || { echo "setup: mktemp failed"; 
 trap 'rm -rf "$w"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export HOME="$w/home" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
-mkdir -p "$HOME/.himmel" "$w/idx" "$w/bin" "$w/wt"
+mkdir -p "$w/cfg" "$w/idx" "$w/bin" "$w/wt"
 
 git init -q "$w/wt" || { echo "setup: git init failed"; exit 2; }
 git -C "$w/wt" commit -q --allow-empty -m seed || { echo "setup: repo commit failed"; exit 2; }
@@ -43,7 +43,7 @@ db.commit()
 PY
 fi
 
-ask() { (cd "$w/wt" && HIMMEL_CONFIG_DIR="$HOME/.himmel" XDG_DATA_HOME="$w/xdg" WORKER_GRAPH_OUT="$w/idx" PATH="$w/bin:$PATH" bash "$WG" explain "$1" 2>"$w/err-$1"); }
+ask() { (cd "$w/wt" && HIMMEL_CONFIG_DIR="$w/cfg" XDG_DATA_HOME="$w/xdg" WORKER_GRAPH_OUT="$w/idx" PATH="$w/bin:$PATH" bash "$WG" explain "$1" 2>"$w/err-$1"); }
 
 bad=""
 check() { echo "   $1: $3"; [ "$2" = "$3" ] || bad="$bad $1"; }
