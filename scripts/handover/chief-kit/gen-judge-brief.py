@@ -52,7 +52,7 @@ it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no
 refused. Every rendered write line carries `--cause <ci|outside-code|authority|thin-question|defect>` with the
 sentence saying when each applies.
 
-A spec with a head is refused while the change's review-packet.md (in the root of the branch's worktree, or the file
+A spec with a head is refused while the change's review note (~/himmel_tmp/review-packets/<branch>.md, or the file
 the spec's `packet` key names) shows no real use at that head, or no run line for a changed test:
 scripts/cr/real-use.py has the rules.
 
