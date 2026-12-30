@@ -47,7 +47,9 @@ test("Configuration shows the assigned agent, route defaults and profile permiss
   await page.locator("summary", { hasText: "Role routes" }).click();
   const audit = page.getByRole("table", { name: "Role routes" }).getByRole("row").filter({ hasText: /^audit / });
   await expect(audit).toContainText("auditor");
-  await expect(audit).toContainText(body.catalog.routes.find((r: any) => r.kind === "audit").model);
+  const model = body.catalog.routes.find((r: any) => r.kind === "audit").model;
+  expect(model).toMatch(/\S/);
+  await expect(audit.getByRole("cell").nth(2)).toHaveText(model);
   await expect(audit).toContainText("medium");
   await page.locator("summary", { hasText: "Profile permissions" }).click();
   const profiles = page.getByRole("table", { name: "Profile permissions" });

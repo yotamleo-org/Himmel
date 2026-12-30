@@ -136,6 +136,31 @@ test("GET /api/agent-setup serves the scan; any other method is refused", async 
   } finally { s.stop(); }
 });
 
+test("the catalog preserves model labels and distinguishes absent, empty and filtered profile lists", () => {
+  const { dir } = machine();
+  const table = JSON.parse(readFileSync(join(REPO, "scripts/lanes/routing-table.json"), "utf8"));
+  table.site_rows = [];
+  table.rows = table.rows.filter((r: any) => ["audit", "research", "extract"].includes(r.kinds[0]));
+  table.claude_instances = { audit: [], research: ["claudeAgent_bad name", "claudeAgent_auditor"] };
+  const lanes = join(dir, "scripts/lanes");
+  put(join(lanes, "routing-table.json"), JSON.stringify(table));
+  put(join(lanes, "plugin-profiles.json"), JSON.stringify({ profiles: { auditor: {}, "bad name": {} } }));
+  put(join(lanes, "lanes.json"), JSON.stringify({ lanes: [{
+    id: "opus", class: "claude-tier",
+    models: [{ id: "vendor/Model One", model_class: "deep", chains: ["helper"], efforts: ["medium"] }],
+  }] }));
+  const setup = scanAgentSetup({ HOME: "", HIMMEL_REPO: dir }, Date.now());
+  const { routes, profiles } = setup.catalog!;
+  expect(profiles.map((p) => p.name)).toEqual(["auditor"]);
+  expect(routes.find((r: any) => r.kind === "audit")).toMatchObject({ model: "vendor/Model One", profiles: [] });
+  expect(routes.find((r: any) => r.kind === "research").profiles).toEqual(["auditor"]);
+  expect(routes.find((r: any) => r.kind === "extract").profiles).toBeNull();
+  const html = renderAgentSetup(setup);
+  expect(html).toContain("<td>vendor/Model One</td>");
+  expect(html).toContain("<td>None listed</td>");
+  expect(html.match(/<td>Unrestricted<\/td>/g)).toHaveLength(1);
+});
+
 test("the page shows each item with its verdict and fix, escapes it, and says loading before the scan", () => {
   const { env } = machine();
   const m = scanAgentSetup(env, Date.now());

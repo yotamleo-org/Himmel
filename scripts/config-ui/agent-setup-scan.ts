@@ -15,6 +15,7 @@ export type AgentSetup = { state: State; scanned_at: string; reason?: string; so
 const MAX_ITEM = 300;
 const MAX_LISTED = 60;
 const NAME = /^[\w.@:+-]{1,120}$/;
+const MODEL = /^[\w.@:+/-][\w.@:+/ -]{0,119}$/;
 const FIX: Record<string, string> = {
   allow: "Remove this rule from that settings.json, or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay.",
   env: "Remove this variable from the env block of that settings.json.",
@@ -47,7 +48,7 @@ function roleCatalog(repo: string) {
   const registry = load("lanes.json");
   const definitions = load("plugin-profiles.json")?.profiles;
   if (!Array.isArray(table?.rows) || !Array.isArray(registry?.lanes) || !isObj(definitions)) return null;
-  const id = (v: unknown) => typeof v === "string" && NAME.test(v) ? text(v) : "";
+  const id = (v: unknown, pattern = NAME) => typeof v === "string" && pattern.test(v) ? text(v) : "";
   try {
     const profiles = Object.entries(definitions).map(([name, p]) => ({
       name: id(name), inherited: p === null,
@@ -55,14 +56,17 @@ function roleCatalog(repo: string) {
       readOnly: ["Write", "Edit", "NotebookEdit"].every((tool) => p?.disallowedTools?.includes(tool)),
       gate: p?.gateAllow === true, chief: p?.chiefAllow === true, vm: p?.vmLaunch === true,
       workflowsDisabled: p?.disableWorkflows === true,
-    }));
+    })).filter((p) => p.name);
     const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
       const isolatedRule = { ...row, when: undefined };
       const result = decide({ ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
+      const instances = table.claude_instances?.[kind];
       return {
-        rule: id(row.id), kind: id(kind), agent: id(result.agent_type), model: id(result.model),
+        rule: id(row.id), kind: id(kind), agent: id(result.agent_type), model: id(result.model, MODEL),
         effort: id(result.effort), review: id(result.review),
-        profiles: table.claude_instances?.[kind]?.map((instance: string) => id(instance.replace(/^claudeAgent_/, ""))) ?? [],
+        profiles: instances === undefined ? null : instances
+          .map((instance: unknown) => typeof instance === "string" && id(/^claudeAgent_([a-z0-9-]+)$/.exec(instance)?.[1]))
+          .filter(Boolean),
       };
     }));
     return { profiles, routes };

@@ -34,9 +34,9 @@ function roleCatalog(catalog) {
   const roles = routes.map((r) =>
     `<tr><td>${esc(r.kind)} <span class="mute">${esc(r.rule)}</span></td><td>${esc(r.agent || "Dynamic")}</td>` +
     `<td>${esc(r.model || "Unavailable")}</td><td>${esc(r.effort || "Caller")}</td>` +
-    `<td>${esc(r.profiles.join(", ") || "Unrestricted")}</td><td>${esc(r.review || "—")}</td></tr>`).join("");
+    `<td>${esc(r.profiles === null ? "Unrestricted" : r.profiles.join(", ") || "None listed")}</td><td>${esc(r.review || "—")}</td></tr>`).join("");
   const permissions = profiles.map((p) => {
-    const kinds = [...new Set(routes.filter((r) => r.profiles.includes(p.name)).map((r) => r.kind))];
+    const kinds = [...new Set(routes.filter((r) => r.profiles?.includes(p.name)).map((r) => r.kind))];
     return `<tr><td>${esc(p.name)}</td><td>${esc(kinds.join(", ") || "—")}</td><td>${esc(boundaries(p))}</td></tr>`;
   }).join("");
   return `<section class="card">${heading}<p class="sub">The role sets the default model and effort. The assigned agent can use any listed Claude profile. Actual assignments depend on availability. Each row is one rule on its own: when several rules match a task, such as a large change to protected files, the review or effort can differ.</p>` +
