@@ -107,6 +107,7 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase
 
 const keysIn = (text: string, any = false) => (text.match(any ? /\b[a-z][a-z0-9]*-\d+/gi : /\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []).map((k) => k.toUpperCase());
 
+/** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
   for (const p of Object.values(f.workers ?? {}).flat()) {
@@ -154,6 +155,7 @@ function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): 
 const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if (list) list.push(v); else of.set(k, [v]); };
 const holdNote = (kinds: string[]) => uiStep(kinds.some((k) => CHIEF_HOLDS.has(k)) ? "With the chief" : "Behind another change");
 
+/** Without a Jira copy the database decides: its ticket state, its subtasks and its pull requests. */
 function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: number, partial: boolean): StepId {
   if (prs.length) return furthest(prs);
   if (state === "wrapped" && !openSubtasks) return "done/merged";
@@ -163,6 +165,7 @@ function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: 
 }
 const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: "Its agent is parked", "IDLE-HELD": "Its agent is idle and held" };
 
+/** The calendar day where this machine is, written year first. */
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
@@ -181,7 +184,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const issues = f.jira?.issues ?? new Map<string, Issue>(), list = f.jira?.versions ?? [], db = f.db;
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
   const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
-  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now);
   const totals = new Map([...list.map((v) => v.n), NO_VERSION].map((n) => [n, { total: 0, done: 0 }]));
   const keysOf = new Map<string, string[]>(), openChildren = new Map<string, number>();
   for (const [key, i] of issues) {
@@ -199,13 +201,18 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const dbTickets = new Map((db?.tickets ?? []).map((t) => [t.key, t]));
   if (!f.jira) for (const p of db?.prs ?? []) if (p.ticket && !dbTickets.has(p.ticket)) dbTickets.set(p.ticket, { key: p.ticket, state: "none", malformed: false });
   const known = (key: string) => (f.jira ? issues.has(key) : dbTickets.has(key));
+  const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
+  const prWords = (p: { draft?: boolean; conflict?: boolean; ci?: string }) => (p.draft ? "draft" : p.conflict ? "conflict" : !p.ci || p.ci === "unknown" || p.ci === "none" ? "open" : `checks ${p.ci}`);
+  const extra = [...(f.github ?? [])].filter(([n]) => !prs.some((p) => same(p.repo, f.slug) && p.number === n))
+    .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
+  const links = { busy: new Set(sessions.keys()), prs: f.sources.github.state === "ok" ? [...prs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null };
+  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
   for (const p of work?.audit?.pieces ?? []) {
     if (p.ticket && !known(p.ticket)) p.ticket = null;
     const i = p.ticket ? issues.get(p.ticket) : undefined;
     p.version = !f.jira ? null : i ? versionFor(i) ?? i.fv.at(-1)! : p.version && totals.has(p.version) ? p.version : NO_VERSION;
   }
   const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
-  const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
   for (const p of prs) if (p.ticket) push(prsOf, p.ticket, p);
   for (const h of db?.holds ?? []) push(holdsOf, h.ticket, h.kind);
@@ -222,6 +229,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     else tickets.push({ ...b, jira, ...(note ? { note } : {}), blockedBy: rest.blockedBy, prs: prsOf.get(b.key) ?? [], sessions: sessions.get(b.key) ?? [], openSubtasks: rest.openSubtasks });
   };
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
+  /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
   const orderState = (key: string): OrderState | "unknown" | null => {
     const i = issues.get(key);
     if (!i) return "unknown";
@@ -271,6 +279,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   };
   for (const t of tickets) t.blockedBy.forEach((k) => mention(k));
   for (const t of all) if (t.parent) mention(t.parent);
+  if (work) for (const r of [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting]) {
+    for (const a of r.after) if ("key" in a) mention(a.key);
+  }
   for (const k of f.planned ?? []) mention(k);
   for (const [key, i] of issues) {
     if (shown.has(key)) continue;
