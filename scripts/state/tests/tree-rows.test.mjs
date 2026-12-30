@@ -1,0 +1,166 @@
+// Promise: after a pass every branch and work tree has one row, a pass with no change writes nothing, a computer that was not read closes nothing, a deleted name closes its row, and only tree-rows writes these rows.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as D from '../db.mjs';
+
+const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
+fs.mkdirSync(BASE, { recursive: true, mode: 0o700 });
+const SCRATCH = fs.mkdtempSync(path.join(BASE, 'state-tree-rows.'));
+process.on('exit', () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
+let seq = 0;
+
+function sandbox() {
+  const root = path.join(SCRATCH, `r${++seq}`);
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  const repo = path.join(home, 'repo');
+  const dbDir = path.join(root, 'state');
+  for (const d of [home, bin]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/usr/bin/env bash\n[ ! -e '${root}/ssh-down' ] || exit 255\ncd '${home}' && eval "\${@: -1}"\n`, { mode: 0o755 });
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: dbDir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_PROJECT_KEY: 'PROJ' };
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  execFileSync('git', ['init', '-q', '-b', 'main', repo], { env });
+  git('commit', '-q', '--allow-empty', '-m', 'one');
+  const run = (script, ...args) => spawnSync(process.execPath, [path.join(STATE, script), ...args], { env, encoding: 'utf8' });
+  assert.equal(run('himmel-state.mjs', 'enable').status, 0);
+  const dbPath = path.join(dbDir, 'himmel-state.db');
+  const events = () => { const db = D.openReader(dbPath); try { return db.prepare('SELECT count(*) c FROM events').get().c; } finally { db.close(); } };
+  const tree = (...args) => run('tree-rows.mjs', ...args);
+  const pass = (...args) => { const r = tree('sync', '--repo', repo, ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r; };
+  const rows = (...args) => { const r = tree('list', '--json', ...args); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  const branch = (name, ...args) => rows('--type', 'branch', ...args).find((r) => r.body.name === name);
+  const work = (name) => {
+    git('checkout', '-q', '-b', name, 'main');
+    git('commit', '-q', '--allow-empty', '-m', name);
+    const head = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main');
+    return head;
+  };
+  return { root, home, repo, env, git, run, tree, pass, rows, branch, work, events, dbPath };
+}
+
+test('T1 a new branch with work is in no query before a pass and listed with its head and ticket after it', () => {
+  const s = sandbox();
+  s.pass();
+  const head = s.work('feat/proj-7-thing');
+  assert.equal(s.branch('feat/proj-7-thing'), undefined);
+  s.pass();
+  const r = s.branch('feat/proj-7-thing');
+  assert.deepEqual([r.state, r.body.head, r.body.ticket], ['underway', head, 'PROJ-7']);
+  assert.deepEqual(s.rows('--ownerless').map((x) => x.body.name), ['feat/proj-7-thing']);
+  assert.equal(s.branch('main').state, 'merged');
+});
+
+test('T2 a second pass with no change writes no event', () => {
+  const s = sandbox();
+  s.work('a');
+  s.pass();
+  const before = s.events();
+  assert.match(s.pass().stdout, /: 0 events/);
+  assert.equal(s.events(), before);
+});
+
+test('T3 a work tree has a row with its maker, the lock shows, and the maker holds the branch born with it', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'b', dir);
+  fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
+  s.pass();
+  const tree = () => s.rows('--type', 'worktree').find((r) => r.body.path === dir);
+  assert.deepEqual([tree().state, tree().body.branch, tree().body.made_by], ['present', 'b', 'thread-a']);
+  assert.equal(s.branch('b').body.holder, 'thread-a');
+  s.git('worktree', 'lock', dir);
+  s.pass();
+  assert.equal(tree().state, 'locked');
+  s.git('worktree', 'unlock', dir);
+  s.git('worktree', 'remove', dir);
+  s.pass();
+  assert.equal(tree(), undefined);
+});
+
+test('T4 a deleted name closes its row as lost or merged and the same name later is a new row', () => {
+  const s = sandbox();
+  s.work('gone-lost');
+  s.git('branch', 'gone-merged', 'main');
+  s.pass();
+  const first = s.branch('gone-lost').id;
+  s.git('branch', '-q', '-D', 'gone-lost', 'gone-merged');
+  s.pass();
+  const end = (name) => s.branch(name, '--state', 'gone').body.end;
+  assert.deepEqual([end('gone-lost'), end('gone-merged')], ['lost', 'merged']);
+  s.work('gone-lost');
+  s.pass();
+  assert.notEqual(s.branch('gone-lost').id, first);
+});
+
+test('T5 the other computer is read over ssh, and a failed read closes none of its rows while this one is still written', () => {
+  const s = sandbox();
+  s.work('a');
+  s.pass('--ssh', 'other');
+  assert.equal(s.branch('a', '--host', 'other').state, 'underway');
+  fs.writeFileSync(path.join(s.root, 'ssh-down'), '');
+  s.work('b');
+  const r = s.tree('sync', '--repo', s.repo, '--ssh', 'other');
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /other was not read whole/);
+  assert.equal(s.rows('--type', 'branch', '--state', 'gone').length, 0);
+  assert.ok(s.branch('a', '--host', 'other'));
+  assert.ok(s.branch('b'));
+});
+
+test('T6 with the database disabled a pass exits non-zero and writes nothing', () => {
+  const s = sandbox();
+  assert.equal(s.run('himmel-state.mjs', 'disable').status, 0);
+  const before = s.events();
+  const r = s.tree('sync', '--repo', s.repo);
+  assert.equal(r.status, 9, r.stderr);
+  assert.equal(s.events(), before);
+});
+
+test('T7 the first fill takes a sorted state only for the sorted head, and runs once', () => {
+  const s = sandbox();
+  const kept = s.work('kept');
+  s.work('moved');
+  const seed = path.join(s.root, 'seed.tsv');
+  fs.writeFileSync(seed, `kept\t${kept.slice(0, 10)}\tbuilt\tfinished and left\nmoved\t${'0'.repeat(40)}\taside\told\n`);
+  const r = s.tree('fill', seed, '--repo', s.repo);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([s.branch('kept').state, s.branch('kept').body.why], ['built', 'finished and left']);
+  assert.equal(s.branch('moved').state, 'underway');
+  assert.equal(s.tree('fill', seed, '--repo', s.repo).status, 4);
+  s.git('checkout', '-q', 'kept');
+  s.git('commit', '-q', '--allow-empty', '-m', 'more');
+  s.git('checkout', '-q', 'main');
+  s.pass();
+  assert.equal(s.branch('kept').state, 'underway');
+});
+
+test('T8 a name the secret scan flags is left out and reported, and the others are written', () => {
+  const s = sandbox();
+  const secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  s.work(secret);
+  s.work('clean');
+  const r = s.pass();
+  assert.match(r.stderr, /left out/);
+  assert.ok(!`${r.stdout}${r.stderr}`.includes(secret));
+  assert.ok(s.branch('clean'));
+  assert.equal(s.branch(secret), undefined);
+});
+
+test('T9 the row commands cannot write branch or worktree rows', () => {
+  const s = sandbox();
+  s.pass();
+  const id = s.branch('main').id;
+  const before = s.events();
+  const open = s.run('himmel-state.mjs', 'row', 'open', JSON.stringify({ type: 'branch', actor: 'a', role: 'worker', data: { text: 'x' } }));
+  const claim = s.run('himmel-state.mjs', 'row', 'claim', JSON.stringify({ id, actor: 'a', role: 'worker' }));
+  for (const r of [open, claim]) assert.match(r.stderr, /only scripts\/state\/tree-rows\.mjs/);
+  assert.equal(s.events(), before);
+});
