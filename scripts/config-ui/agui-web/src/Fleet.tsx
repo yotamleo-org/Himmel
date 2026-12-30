@@ -59,7 +59,7 @@ export function useFleet(token: string | null): FleetState {
       onData: (f, asOf) => setSt({ fleet: f, error: null, asOf }),
       onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf })),
       onError: (error) => setSt((v) => ({ ...v, error })),
-      describe: (status) => status === 401 ? STALE_LINK :`the server answered ${status}`,
+      describe: (status) => status === 401 ? STALE_LINK : `the server answered ${status}`,
     });
   }, [token]);
   return st;

@@ -796,12 +796,12 @@ async function ownedOf(opts: { env: Record<string, string | undefined> } & Owned
   return { threads: [], owned: value };
 }
 
-function ownerNamesOf(threads: T3Thread[] | null, sessions: FleetRow[]): Map<string, string> {
-  const listed = (n: string) => n.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 160);
-  return new Map([
-    ...(threads ?? []).map((t): [string, string] => [listed(t.title), t.title]),
-    ...sessions.flatMap((r): [string, string][] => (r.pid === null ? [] : [[listed(r.name), r.name], [`pid${r.pid}`, r.name]])),
-  ].filter(([, name]) => name !== "orphan"));
+type OwnerNames = { sessions: Map<number, string>; threads: Map<string, string> };
+function ownerNamesOf(threads: T3Thread[] | null, sessions: FleetRow[]): OwnerNames {
+  return {
+    sessions: new Map(sessions.flatMap((r): [number, string][] => (r.pid === null || r.name === "orphan" ? [] : [[r.pid, r.name]]))),
+    threads: new Map((threads ?? []).flatMap((t): [string, string][] => (t.title === "orphan" ? [] : [[t.threadId, t.title]]))),
+  };
 }
 
 const orphanStarts = new WeakMap<object, Map<number, number>>();
@@ -813,17 +813,18 @@ function startedAtOf(env: object, pid: number, ageMin: number, now: number): num
   known.set(pid, at);
   return at;
 }
-async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, names: Map<string, string> = new Map(), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
+async function processOrphansOf(opts: { script: string; env: Record<string, string | undefined>; platform?: string; now: number }, names: OwnerNames = ownerNamesOf(null, []), listing: Promise<string | null> = orphanListOf(opts), owned: Map<number, string | null> = new Map()): Promise<ProcessOrphan[] | null> {
   const listed = await listing;
   if (listed === null) return null;
   return Promise.all(listed.split("\n").flatMap((l) => {
-    const m = /^pid=(\d+) owner=(\S+) age=(\d+)m$/.exec(l.trim());
+    const m = /^pid=(\d+) owner=(\S+) age=(\d+)m(?: session=(\d+))?$/.exec(l.trim());
     const owner = m && plain(m[2]);
-    return m && owner ? [{ pid: Number(m[1]), owner, startedAt: startedAtOf(opts.env, Number(m[1]), Number(m[3]), opts.now) }] : [];
-  }).map(async (row): Promise<ProcessOrphan> => {
-    const p = { ...row, owner: names.get(row.owner) ?? row.owner };
+    return m && owner ? [{ session: m[4] ? Number(m[4]) : null, row: { pid: Number(m[1]), owner, startedAt: startedAtOf(opts.env, Number(m[1]), Number(m[3]), opts.now) } }] : [];
+  }).map(async ({ session, row }): Promise<ProcessOrphan> => {
+    const thread = owned.get(row.pid);
+    const named = session === null ? undefined : names.sessions.get(session) ?? (thread ? names.threads.get(thread) : undefined);
+    const p = { ...row, owner: named ?? row.owner };
     if (await selfMatches(p.pid, opts.env, opts.platform)) return { ...p, kind: "stuck" };
-    const thread = owned.get(p.pid);
     if (p.owner !== "orphan") return { ...p, kind: "wait", ...(thread ? { thread } : {}) };
     if (thread !== undefined) return { ...p, kind: "t3", thread };
     return { ...p, kind: "orphan" };

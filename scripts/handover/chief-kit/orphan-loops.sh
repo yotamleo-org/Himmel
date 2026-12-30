@@ -17,7 +17,7 @@
 # init/systemd). The age floor is 30 minutes: a live tool call is normal, so
 # only a wrapper older than TICK_ORPHAN_MIN (or --min) counts.
 #
-# --list prints one `pid=<pid> owner=<name> age=<n>m` row per counted wrapper
+# --list prints one `pid=<pid> owner=<name> age=<n>m[ session=<pid>]` row per wrapper
 # instead of the summary, so the chief has a pid to hand to the worker.
 #
 # READ-ONLY: this script never signals a process. Bash 3.2-compatible.
@@ -109,13 +109,13 @@ END {
     for (i = 1; i <= nw; i++) {
         pid = wrap[i]
         if (age[pid] < min) continue
-        owner = (known ? "orphan" : "?"); p = pid
+        owner = (known ? "orphan" : "?"); p = pid; at = ""
         for (hops = 0; hops < 64; hops++) {
             p = ppid[p]
             if (p == "" || p == 0) break
-            if (p in sess) { owner = sess[p]; break }
+            if (p in sess) { owner = sess[p]; at = " session=" p; break }
         }
-        if (list) { printf "pid=%s owner=%s age=%dm\n", pid, owner, age[pid]; continue }
+        if (list) { printf "pid=%s owner=%s age=%dm%s\n", pid, owner, age[pid], at; continue }
         if (!(owner in cnt)) order[++no] = owner
         cnt[owner]++
         if (age[pid] > oldest[owner]) oldest[owner] = age[pid]

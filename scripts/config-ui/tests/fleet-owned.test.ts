@@ -60,7 +60,7 @@ test("12586: with a readable store a poll spawns neither thread reader; threads,
 });
 
 test("14535: a T3 wrapper under a live session is a wait that keeps its thread and shows the thread's title", async () => {
-  const f = await reader(host(), ["pid=201 owner=ACME-1_build_a age=40m"]).read();
+  const f = await reader(host(), ["pid=201 owner=ACME-1_build_a age=40m session=4999"]).read();
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "wait", owner: "ACME-1 build a", thread: "thr-a" }]);
 });
 

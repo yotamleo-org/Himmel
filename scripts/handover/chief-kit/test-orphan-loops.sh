@@ -154,7 +154,7 @@ cat > "$W/ps-t3.txt" <<'FIX'
 FIX
 out="$(PATH="$W/bin-t3:$W/bin:$PATH" PS_FIXTURE="$W/ps-t3.txt" CLAUDE_SESSIONS_PROC="$W/proc" \
     CLAUDE_CONFIG_DIR="$W/cfg" REPO="$REPO_ROOT" bash "$SUT" --list)"
-contains 'a session without -n is named by its session record' "$out" 'pid=401 owner=Fix_the_fleet_page age=60m'
+contains 'a session without -n is named by its session record, with its session pid' "$out" 'pid=401 owner=Fix_the_fleet_page age=60m session=102'
 contains 'a session with neither -n nor record is named by its pid, not orphan' "$out" 'pid=402 owner=pid103 age=60m'
 contains 'a wrapper with no session above it is still orphan' "$out" 'pid=403 owner=orphan age=60m'
 contains 'a live session named orphan is listed by its pid, so its wait is not one' "$out" 'pid=404 owner=pid104 age=60m'
