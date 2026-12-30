@@ -16,11 +16,12 @@ die() { echo "seed-worktree-local: $1" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || die "jq required"
 
 seed_keys() {
-  local set="$SEED_HOOK_SET_JSON" station
+  local set="$SEED_HOOK_SET_JSON" station here
+  here=$(dirname "${BASH_SOURCE[0]}")
   if [ -z "$set" ]; then
-    set=$(bash "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" --print-hook-set) || die "cannot read the hook-set list"
+    set=$(bash "$here/wire-pretooluse-hooks.sh" --print-hook-set) || die "cannot read the hook-set list"
   fi
-  station=$(bash "$(dirname "${BASH_SOURCE[0]}")/station-env.sh" keys) || die "cannot read the station key set"
+  station=$(bash "$here/station-env.sh" keys) || die "cannot read the station key set"
   jq -nc --argjson env "$(jq -nc --arg s "$station" '($s | split(" ")) + ["CLAUDE_HUD_ALLOW_EXTRA_CMD"]')" --arg sl "$SEED_SL_PAT" --argjson set "$set" '
     { env: $env, statusLine: $sl, marketplaces: ["himmel"],
       hooks: {

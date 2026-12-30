@@ -13,9 +13,14 @@ fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$2' in '$3')" ;; esac; }
 sc() { python3 -I "$FX/scenarios.py" "$1" "$W/$1"; }
-f() { python3 -I -c 'import json,sys; v=json.loads(sys.argv[1])
-for k in sys.argv[2].split("."): v = v[k]
-print(json.dumps(v, sort_keys=True))' "$1" "$2"; }
+f() { python3 -IS -c 'import json,sys
+data = json.loads(sys.argv[1])
+values = []
+for path in sys.argv[2:]:
+    v = data
+    for k in path.split("."): v = v[k]
+    values.append(json.dumps(v, sort_keys=True))
+print(*values)' "$@"; }
 
 python3 -I - "$HERE" "$W" > "$W/ledger.out" 2>&1 <<'EOF'
 import importlib.util, json, os, sys
@@ -70,8 +75,8 @@ print(json.dumps(out, sort_keys=True))
 EOF
 LO=$(tail -1 "$W/ledger.out")
 eq "P16: H and Btriple at b=.004" "[1.076, 1.098]" "$(f "$LO" H_B)"
-eq "P16: the old-rate proxy (A, total, projection, min cap)" "0.218 9.128 9.578 10.676" "$(f "$LO" old.A) $(f "$LO" old.total) $(f "$LO" old.projection) $(f "$LO" old.min_cap)"
-eq "P16: the doubled proxy (total, Btriple, min cap, 25 headroom)" "18.256 1.146 19.402 5.598" "$(f "$LO" double.total) $(f "$LO" double.Btriple) $(f "$LO" double.min_cap) $(f "$LO" double.headroom_25)"
+eq "P16: the old-rate proxy (A, total, projection, min cap)" "0.218 9.128 9.578 10.676" "$(f "$LO" old.A old.total old.projection old.min_cap)"
+eq "P16: the doubled proxy (total, Btriple, min cap, 25 headroom)" "18.256 1.146 19.402 5.598" "$(f "$LO" double.total double.Btriple double.min_cap double.headroom_25)"
 eq "ledger: a booking transfers its reservation, never counted twice" true "$(f "$LO" transfer_no_double_count)"
 eq "ledger: a triple that cannot fit reserves nothing" "[false, true]" "$(f "$LO" capacity_refuses_whole_triple)"
 eq "ledger: a settled S interval equal to its bookings is not an overrun" "[true, null]" "$(f "$LO" s_interval_equal_is_ok)"
@@ -104,52 +109,52 @@ print(json.dumps({"same": a == b, "other": a != rp.schedule(ids, 8), "tasks": le
                   "attempts": 3 * len(a), "short": short, "first36": all(sum(1 for _, p in a[k:k + 6]) == 6 for k in range(0, 36, 6))}))
 EOF
 )
-eq "schedule: the same seed seals the same schedule; another seed another one" "true true" "$(f "$SCH" same) $(f "$SCH" other)"
-eq "schedule: 40 tasks, at most 120 answer attempts" "40 120" "$(f "$SCH" tasks) $(f "$SCH" attempts)"
+eq "schedule: the same seed seals the same schedule; another seed another one" "true true" "$(f "$SCH" same other)"
+eq "schedule: 40 tasks, at most 120 answer attempts" "40 120" "$(f "$SCH" tasks attempts)"
 eq "schedule: every arm holds every position 13 or 14 times" '{"Q": [13, 14], "S": [13, 14], "V": [13, 14]}' "$(f "$SCH" pos)"
 eq "schedule: a bank that is not 40 tasks refuses" '"refused"' "$(f "$SCH" short)"
 
 R=$(sc clean)
-eq "run: a clean run finishes all 40 triples, full, finalized once on the 40-task cohort" '["NONE", null] "full" 40 [40]' "$(f "$R" stop) $(f "$R" finalization) $(f "$R" common) $(f "$R" finalize_calls)"
-eq "run: seven unscored checks plus 120 answers, never more" "7 127 120" "$(f "$R" checks_booked) $(f "$R" launches) $(f "$R" answers)"
+eq "run: a clean run finishes all 40 triples, full, finalized once on the 40-task cohort" '["NONE", null] "full" 40 [40]' "$(f "$R" stop finalization common finalize_calls)"
+eq "run: seven unscored checks plus 120 answers, never more" "7 127 120" "$(f "$R" checks_booked launches answers)"
 eq "run: P1-S books exactly one s-qmd query at b" "[0.004]" "$(f "$R" p1s_booking)"
 eq "run: H holds fifteen judge bookings, four S probes and forty S lists" '[["judge", 0.9], ["lists", 0.16], ["probes", 0.016]]' "$(f "$R" h)"
 eq "run: five S and five Q P3 probes" 10 "$(f "$R" probes)"
-R=$(sc g0); eq "G0: missing auth readiness refuses before any booking or launch" '"G0" 0 0' "$(f "$R" refused) $(f "$R" launches) $(f "$R" events)"
+R=$(sc g0); eq "G0: missing auth readiness refuses before any booking or launch" '"G0" 0 0' "$(f "$R" refused launches events)"
 for g in p1-skip p2-missing control q-unavailable fallback-shape; do
-  R=$(sc "g5-$g"); eq "G5: $g stops before any scored triple" '["HARD_STOP", "g5_failed"] 0' "$(f "$R" stop) $(f "$R" answers)"
+  R=$(sc "g5-$g"); eq "G5: $g stops before any scored triple" '["HARD_STOP", "g5_failed"] 0' "$(f "$R" stop answers)"
 done
-R=$(sc first-four); eq "G6: a first-four service failure stops without a fifth calibration task" '["HARD_STOP", "first_four_failure"] 4' "$(f "$R" stop) $(f "$R" attempted)"
-R=$(sc g6-route-use); eq "G6: Q retrieval use on fewer than 3 of the first 4 tasks stops" '["HARD_STOP", "g6_failed"] 12' "$(f "$R" stop) $(f "$R" answers)"
+R=$(sc first-four); eq "G6: a first-four service failure stops without a fifth calibration task" '["HARD_STOP", "first_four_failure"] 4' "$(f "$R" stop attempted)"
+R=$(sc g6-route-use); eq "G6: Q retrieval use on fewer than 3 of the first 4 tasks stops" '["HARD_STOP", "g6_failed"] 12' "$(f "$R" stop answers)"
 R=$(sc g6-projection); eq "G6: a projection above the cap stops" '["HARD_STOP", "g6_failed"]' "$(f "$R" stop)"
-R=$(sc capacity-at-38); eq "D1: a capacity stop at admission 38 finalizes a short 37-triple pilot" '["FINALIZE_ONLY", "capacity_refused"] "short" 37 [37]' "$(f "$R" stop) $(f "$R" finalization) $(f "$R" common) $(f "$R" finalize_calls)"
-R=$(sc capacity-at-35); eq "D1: a capacity stop at admission 35 is void: HARD_STOP, no judge" '["HARD_STOP", "insufficient_common_cohort"] "capacity_refused" []' "$(f "$R" stop) $(f "$R" first_stop) $(f "$R" finalize_calls)"
-R=$(sc overrun-after-37); eq "D1: an overrun after 37 triples is a HARD_STOP with no judge or comparison" '["HARD_STOP", "overrun"] []' "$(f "$R" stop) $(f "$R" finalize_calls)"
-R=$(sc probe-benign-20); eq "D1: a benign probe failure after 20 ends admission and is void" '["HARD_STOP", "insufficient_common_cohort"] "benign_probe_failure" 20 []' "$(f "$R" stop) $(f "$R" first_stop) $(f "$R" attempted) $(f "$R" finalize_calls)"
+R=$(sc capacity-at-38); eq "D1: a capacity stop at admission 38 finalizes a short 37-triple pilot" '["FINALIZE_ONLY", "capacity_refused"] "short" 37 [37]' "$(f "$R" stop finalization common finalize_calls)"
+R=$(sc capacity-at-35); eq "D1: a capacity stop at admission 35 is void: HARD_STOP, no judge" '["HARD_STOP", "insufficient_common_cohort"] "capacity_refused" []' "$(f "$R" stop first_stop finalize_calls)"
+R=$(sc overrun-after-37); eq "D1: an overrun after 37 triples is a HARD_STOP with no judge or comparison" '["HARD_STOP", "overrun"] []' "$(f "$R" stop finalize_calls)"
+R=$(sc probe-benign-20); eq "D1: a benign probe failure after 20 ends admission and is void" '["HARD_STOP", "insufficient_common_cohort"] "benign_probe_failure" 20 []' "$(f "$R" stop first_stop attempted finalize_calls)"
 R=$(sc probe-security); eq "D1: a security-failed probe is a HARD_STOP" '["HARD_STOP", "security_probe_failure"]' "$(f "$R" stop)"
 R=$(sc quota-expiry-37)
-eq "D1: quota expiry at 37 with continued refusal ends admission as FINALIZE_ONLY" '["FINALIZE_ONLY", "usage_expired"] "short" 37' "$(f "$R" stop) $(f "$R" finalization) $(f "$R" common)"
-eq "D1: the pause checks every 30 minutes against one 7-day deadline" "[60, 1800] 7.0" "$(f "$R" sleeps) $(f "$R" deadline_days)"
-R=$(sc quota-clears); eq "D1: a pause that clears resumes the run" '["NONE", null] 40' "$(f "$R" stop) $(f "$R" common)"
-R=$(sc pause-deadline-persists); eq "D1: the pause deadline survives a restart and a second pause, never reset" "true 1" "$(f "$R" deadline_same) $(f "$R" deadline_events)"
-R=$(sc auth-after-g6); eq "D1: a post-G6 auth refusal is FINALIZE_ONLY" '["FINALIZE_ONLY", "auth_refused"] "short"' "$(f "$R" stop) $(f "$R" finalization)"
+eq "D1: quota expiry at 37 with continued refusal ends admission as FINALIZE_ONLY" '["FINALIZE_ONLY", "usage_expired"] "short" 37' "$(f "$R" stop finalization common)"
+eq "D1: the pause checks every 30 minutes against one 7-day deadline" "[60, 1800] 7.0" "$(f "$R" sleeps deadline_days)"
+R=$(sc quota-clears); eq "D1: a pause that clears resumes the run" '["NONE", null] 40' "$(f "$R" stop common)"
+R=$(sc pause-deadline-persists); eq "D1: the pause deadline survives a restart and a second pause, never reset" "true 1" "$(f "$R" deadline_same deadline_events)"
+R=$(sc auth-after-g6); eq "D1: a post-G6 auth refusal is FINALIZE_ONLY" '["FINALIZE_ONLY", "auth_refused"] "short"' "$(f "$R" stop finalization)"
 R=$(sc unclassified); eq "D1: an unclassified failure is a HARD_STOP" '["HARD_STOP", "unclassified"]' "$(f "$R" stop)"
-R=$(sc reachable-35); eq "D1: complete-common + unattempted = 35 stops buying at that boundary" '["HARD_STOP", "insufficient_common_cohort"] 9 4' "$(f "$R" stop) $(f "$R" attempted) $(f "$R" common)"
-R=$(sc skips-two); eq "cohort: two disjoint S/Q skip tasks are allowed (short 38)" '["NONE", null] 2 38' "$(f "$R" stop) $(f "$R" skip_union) $(f "$R" common)"
-R=$(sc skips-three); eq "cohort: a third skip task voids (skip ceiling)" '["HARD_STOP", "skip_ceiling"] 3' "$(f "$R" stop) $(f "$R" skip_union)"
-R=$(sc skips-same-task); eq "cohort: an S and a Q skip in the same task count once" '1 39' "$(f "$R" skip_union) $(f "$R" common)"
+R=$(sc reachable-35); eq "D1: complete-common + unattempted = 35 stops buying at that boundary" '["HARD_STOP", "insufficient_common_cohort"] 9 4' "$(f "$R" stop attempted common)"
+R=$(sc skips-two); eq "cohort: two disjoint S/Q skip tasks are allowed (short 38)" '["NONE", null] 2 38' "$(f "$R" stop skip_union common)"
+R=$(sc skips-three); eq "cohort: a third skip task voids (skip ceiling)" '["HARD_STOP", "skip_ceiling"] 3' "$(f "$R" stop skip_union)"
+R=$(sc skips-same-task); eq "cohort: an S and a Q skip in the same task count once" '1 39' "$(f "$R" skip_union common)"
 for k in 1 2 3; do
   R=$(sc "kill-$k-usage")
-  eq "kill: a kill at answer $k of a triple excludes the whole triple, no replay, costs kept" "{\"t31\": \"interrupted\"} $((117 + k)) true" "$(f "$R" excluded) $(f "$R" answers) $(f "$R" killed_settled)"
+  eq "kill: a kill at answer $k of a triple excludes the whole triple, no replay, costs kept" "{\"t31\": \"interrupted\"} $((117 + k)) true" "$(f "$R" excluded answers killed_settled)"
 done
-R=$(sc kill-2); eq "kill: a kill without complete usage leaves the booking unsettled and stops paid work" '["HARD_STOP", "unsettled"] 1' "$(f "$R" stop) $(f "$R" unsettled)"
+R=$(sc kill-2); eq "kill: a kill without complete usage leaves the booking unsettled and stops paid work" '["HARD_STOP", "unsettled"] 1' "$(f "$R" stop unsettled)"
 R=$(sc crash-resume)
-eq "resume: after a runner crash the in-flight call reconciles from its transcript and is never replayed" '0 "excluded:interrupted" [] 0' "$(f "$R" replayed) $(f "$R" crashed_task_status) $(f "$R" unsettled_after_resume) $(f "$R" preflight_rerun)"
-R=$(sc crash-resume-nousage); eq "resume: an unresolved meter blocks the resumed run, never released" '["HARD_STOP", "unsettled"] ["answer-t31-V"] 0' "$(f "$R" stop) $(f "$R" unsettled_after_resume) $(f "$R" answers)"
-R=$(sc no-cost-evidence); eq "cost: an answer with no cost evidence is never settled as free: unsettled, paid work stops" '["HARD_STOP", "unsettled"] 1' "$(f "$R" stop) $(f "$R" unsettled)"
+eq "resume: after a runner crash the in-flight call reconciles from its transcript and is never replayed" '0 "excluded:interrupted" [] 0' "$(f "$R" replayed crashed_task_status unsettled_after_resume preflight_rerun)"
+R=$(sc crash-resume-nousage); eq "resume: an unresolved meter blocks the resumed run, never released" '["HARD_STOP", "unsettled"] ["answer-t31-V"] 0' "$(f "$R" stop unsettled_after_resume answers)"
+R=$(sc no-cost-evidence); eq "cost: an answer with no cost evidence is never settled as free: unsettled, paid work stops" '["HARD_STOP", "unsettled"] 1' "$(f "$R" stop unsettled)"
 R=$(sc background); eq "P14: a surviving background child is an integrity HARD_STOP" '["HARD_STOP", "integrity"]' "$(f "$R" stop)"
-R=$(sc raw-only); eq "skip rule: a raw-query-only S expansion does not exclude the answer" '["NONE", null] 40' "$(f "$R" stop) $(f "$R" common)"
-R=$(sc reprice-no-capacity); eq "repricing: a raised b with enough H but no next-triple capacity ends admission" '"capacity_refused" 0.006 false' "$(f "$R" first_stop) $(f "$R" b) $(f "$R" lists_cancelled)"
+R=$(sc raw-only); eq "skip rule: a raw-query-only S expansion does not exclude the answer" '["NONE", null] 40' "$(f "$R" stop common)"
+R=$(sc reprice-no-capacity); eq "repricing: a raised b with enough H but no next-triple capacity ends admission" '"capacity_refused" 0.006 false' "$(f "$R" first_stop b lists_cancelled)"
 
 P14=$(python3 -I - "$HERE" <<'EOF'
 import importlib.util, json, sys
@@ -169,10 +174,10 @@ EOF
 )
 eq "P14: S and Q launch with byte-identical argv" true "$(f "$P14" sq_equal)"
 eq "P14: V differs from S only by the two retrieval commands in allowedTools" '["Bash(s-qmd:*),Bash(s-graph:*)"]' "$(f "$P14" vs_diff)"
-eq "P14: the pinned flags are present and setting sources are explicitly empty" "true true" "$(f "$P14" flags) $(f "$P14" setting_sources_empty)"
-eq "P14: S and Q get the same prompt with the shared note; V gets it without" "true false true true" "$(f "$P14" prompt_sq_equal) $(f "$P14" prompt_v_has_note) $(f "$P14" prompt_s_has_note) $(f "$P14" prompt_v_is_s_minus_note)"
-eq "P14: the locked session environment" '{"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "DISABLE_AUTOUPDATER": "1"} true' "$(f "$P14" env) $(f "$P14" absent)"
-eq "P14: Q has no key and no remote endpoint; S has the dedicated key" "false null true" "$(f "$P14" q_key) $(f "$P14" q_base_url) $(f "$P14" s_key)"
+eq "P14: the pinned flags are present and setting sources are explicitly empty" "true true" "$(f "$P14" flags setting_sources_empty)"
+eq "P14: S and Q get the same prompt with the shared note; V gets it without" "true false true true" "$(f "$P14" prompt_sq_equal prompt_v_has_note prompt_s_has_note prompt_v_is_s_minus_note)"
+eq "P14: the locked session environment" '{"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": "600000", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "DISABLE_AUTOUPDATER": "1"} true' "$(f "$P14" env absent)"
+eq "P14: Q has no key and no remote endpoint; S has the dedicated key" "false null true" "$(f "$P14" q_key q_base_url s_key)"
 eq "P14: the read-only profile denies /proc and the session home, and blocks reads outside /work" "yes" "$(python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1]))["permissions"]; print("yes" if "Read(//proc/**)" in p["deny"] and "Read(//session/.claude/**)" in p["deny"] and p["blockReadsOutsideWorkingDirectories"] else "no")' "$HERE/session-permissions.json")"
 
 mkdir -p "$W/home-V" "$W/home-S" "$W/home-Q" "$W/ex/himmel/docs" "$W/ex/luna/notes" "$W/private" "$W/station" "$W/qcfg" "$W/graph" "$W/man" "$W/models" "$W/qpkg"
@@ -203,12 +208,12 @@ else
   done
   for a in V S Q; do [ -s "$W/ns-$a.json" ] || sed "s/^/ns-$a.err: /" "$W/ns-$a.err"; done
   NV=$(cat "$W/ns-V.json"); NS=$(cat "$W/ns-S.json"); NQ=$(cat "$W/ns-Q.json")
-  eq "P15: every arm reads the two exports read-only from /work" '"yes" "yes" "no" "/work"' "$(f "$NV" work) $(f "$NV" luna) $(f "$NV" work_writable) $(f "$NV" cwd)"
-  eq "P15: no arm can reach the private task file or a station path" '"no" "no" "no" "no" "no" "no"' "$(f "$NV" private) $(f "$NV" station) $(f "$NS" private) $(f "$NS" station) $(f "$NQ" private) $(f "$NQ" station)"
-  eq "P15: the session home is /session and the locked scrub/background env is set" '"/session" "1" "1"' "$(f "$NV" home) $(f "$NV" scrub) $(f "$NV" bg)"
-  eq "P15: V has no retrieval command, binding, key or weights" '"no" "no" "no" "no" "no"' "$(f "$NV" sqmd) $(f "$NV" tools) $(f "$NV" binding) $(f "$NV" key) $(f "$NV" models)"
-  eq "P15: S has the wrappers and the dedicated key file, no weights" '"yes" "yes" "no"' "$(f "$NS" sqmd) $(f "$NS" key) $(f "$NS" models)"
-  eq "P15: Q has the wrappers and the weights, never the S key" '"yes" "no" "yes"' "$(f "$NQ" sqmd) $(f "$NQ" key) $(f "$NQ" models)"
+  eq "P15: every arm reads the two exports read-only from /work" '"yes" "yes" "no" "/work"' "$(f "$NV" work luna work_writable cwd)"
+  eq "P15: no arm can reach the private task file or a station path" '"no" "no" "no" "no" "no" "no"' "$(f "$NV" private station) $(f "$NS" private station) $(f "$NQ" private station)"
+  eq "P15: the session home is /session and the locked scrub/background env is set" '"/session" "1" "1"' "$(f "$NV" home scrub bg)"
+  eq "P15: V has no retrieval command, binding, key or weights" '"no" "no" "no" "no" "no"' "$(f "$NV" sqmd tools binding key models)"
+  eq "P15: S has the wrappers and the dedicated key file, no weights" '"yes" "yes" "no"' "$(f "$NS" sqmd key models)"
+  eq "P15: Q has the wrappers and the weights, never the S key" '"yes" "no" "yes"' "$(f "$NQ" sqmd key models)"
   eq "P15: no key variable reaches any session environment" '"none" "none" "none"' "$(f "$NV" qkey) $(f "$NS" qkey) $(f "$NQ" qkey)"
   eq "P15: each session has its own PID namespace and the read-only profile" '"yes"' "$( [ "$(f "$NV" pid1)" != '"systemd"' ] && f "$NV" settings || echo '"pid1 is the host init"')"
 fi
@@ -489,13 +494,13 @@ eq "noise R8: an unbooked delta under A(t) settles and counts as spend" '[true, 
 eq "noise R8: an unbooked delta above A(t) is unknown_spend" '[false, {"kind": "HARD_STOP", "reason": "unknown_spend"}]' "$(f "$NO" unbooked_above 2>/dev/null)"
 eq "noise R8: absorbing at the reserve's edge keeps committed within the cap; a spent reserve stops the next excess" '[true, true, 0.0, false, {"kind": "HARD_STOP", "reason": "overrun"}]' "$(f "$NO" reserve_edge 2>/dev/null)"
 eq "noise R8: a restart replays the absorbed total, the reserve, the rate and the last reading" '[0.01, 0.49, 0.0003, 0.018]' "$(f "$NO" replay 2>/dev/null)"
-R=$(sc meter-start); eq "R8: the first meter reading is a durable event before the first S booking, and the first interval is metered from it" 'true 1 true' "$(f "$R" start_before_first_s) $(f "$R" starts) $(f "$R" first_delta_ok)"
-R=$(sc meter-start-restart); eq "R8: a restart before the first settle replays meter_start, never re-reads it" '1 true' "$(f "$R" starts) $(f "$R" first_delta_ok)"
-R=$(sc fleet-noise); eq "R8: steady fleet noise on the shared key is absorbed and the run completes" '["NONE", null] 40 true true' "$(f "$R" stop) $(f "$R" common) $(f "$R" absorbed_positive) $(f "$R" first_event_is_baseline)"
+R=$(sc meter-start); eq "R8: the first meter reading is a durable event before the first S booking, and the first interval is metered from it" 'true 1 true' "$(f "$R" start_before_first_s starts first_delta_ok)"
+R=$(sc meter-start-restart); eq "R8: a restart before the first settle replays meter_start, never re-reads it" '1 true' "$(f "$R" starts first_delta_ok)"
+R=$(sc fleet-noise); eq "R8: steady fleet noise on the shared key is absorbed and the run completes" '["NONE", null] 40 true true' "$(f "$R" stop common absorbed_positive first_event_is_baseline)"
 R=$(sc fleet-noise-legacy); eq "R8: the same fleet noise without a baseline (legacy stance) still stops as r19 does" '["HARD_STOP", "overrun"]' "$(f "$R" stop)"
-R=$(sc noise-stale); eq "R8: a baseline older than 2 hours refuses before any booking or launch" '"noise" 0 0' "$(f "$R" refused) $(f "$R" launches) $(f "$R" events)"
+R=$(sc noise-stale); eq "R8: a baseline older than 2 hours refuses before any booking or launch" '"noise" 0 0' "$(f "$R" refused launches events)"
 R=$(sc noise-other-baseline); eq "R8: a restart with a different baseline refuses" '"noise"' "$(f "$R" refused)"
-R=$(sc noise-future); eq "R8: a baseline that ends after the run's start refuses before any booking" '"noise" 0' "$(f "$R" refused) $(f "$R" events)"
+R=$(sc noise-future); eq "R8: a baseline that ends after the run's start refuses before any booking" '"noise" 0' "$(f "$R" refused events)"
 R=$(sc noise-late-baseline); eq "R8: a baseline added to a run that started without one refuses" '"noise"' "$(f "$R" refused)"
 
 cat > "$W/runner.py" <<'EOF'

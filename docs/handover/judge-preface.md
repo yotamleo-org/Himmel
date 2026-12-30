@@ -124,6 +124,7 @@ banner is the output of `bash scripts/handover/wrap-subtree-check.sh`: paste
 its `CLOSABLE:` line. `WITHHELD:` lists the pids still alive — TaskStop them
 and re-run; never type the banner by hand.
 
-**Context ≥ 60 %:** write your successor brief beside your own doc, with `-judge-<qid>-` in its name renamed `-judge-<qid>b-` (the one new path the write guard allows), message the chief, stop.
-Run the context-fill probe after **every** completed step, not only when you
-notice growth — that is what catches the ≥60 % threshold in time.
+**Context fill never ends your run:** your session compacts at your provider's
+own summary point. You may write your findings so far beside your own doc at any
+time, with `-judge-<qid>-` in its name renamed `-judge-<qid>b-` (the one new path
+the write guard allows).

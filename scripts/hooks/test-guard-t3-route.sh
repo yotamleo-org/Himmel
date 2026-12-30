@@ -563,6 +563,302 @@ else
     fail "P7: with no routing table beside the hook bare claudeAgent is refused (rc $rc; stderr: $(head -c 300 "$ERR"))"
 fi
 
+echo "--- a start in a worktree another worker uses"
+# shellcheck source=scripts/lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh"
+T3DB="$HOME/.t3/userdata/statev2.sqlite"
+WT="$HOME/wt" HANDOVERS="$HOME/handovers"
+mkdir -p "$HOME/.t3/userdata" "$HANDOVERS/himmel" "$HOME/main/site"
+printf 'x\n' >"$HOME/main/Makefile"
+printf 'x\n' >"$HOME/main/site/index.md"
+{
+    git_clean -C "$HOME/main" init -q
+    git_clean -C "$HOME/main" add Makefile site
+    git_clean -C "$HOME/main" -c user.name=fixture -c user.email=fixture commit -q -m base
+    git_clean -C "$HOME/main" worktree add -q -b other "$WT"
+} || fail "worktree rows: setup"
+cat >"$TMP/threads.py" <<'PY'
+import json, os, sqlite3, sys
+db, worktree = sys.argv[1], sys.argv[2]
+if os.path.lexists(db):
+    os.unlink(db)
+con = sqlite3.connect(db)
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, active_provider_thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, created_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
+""")
+chief = {"id": "t-chief", "title": "Chief", "outside": True, "run": "running"}
+for n, t in enumerate([chief] + json.loads(sys.argv[3])):
+    tid, when = t["id"], "2026-12-24T10:%02d:00.000Z" % n
+    payload = {"worktreePath": None if t.get("outside") else worktree, "activeProviderThreadId": "p-" + tid,
+               "settledOverride": "settled" if t.get("settled") else None, "settledAt": t.get("settledAt"), "pullRequests": t.get("prs", []),
+               "lineage": {"parentThreadId": t.get("parent")}}
+    provider = {"nativeThreadRef": {"nativeId": "s-" + tid}, "pendingBackgroundTasks": t.get("background", [])}
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?)",
+                (tid, t["title"], when, t.get("archived"), t.get("deleted"), "p-" + tid, t.get("row", json.dumps(payload))))
+    if t.get("rolled_back"):
+        con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)", ("r-old", tid, 0, "rolled_back", "{}"))
+    con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)",
+                ("r-" + tid, tid, 1, t["run"], t.get("run_row", json.dumps({"queueHeld": t.get("held", False), "startedAt": when}))))
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)", ("p-" + tid, tid, t.get("provider_row", json.dumps(provider))))
+    con.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?)", ("m-" + tid, tid, "user", when, json.dumps({"text": t.get("message", "go")})))
+    if t.get("item"):
+        con.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
+                    ("i-" + tid, tid, "r-old" if t.get("rolled_back") else "r-" + tid, t["item"], "running", t.get("item_row", json.dumps({"input": t.get("input", {})}))))
+con.commit()
+PY
+threads() { python3 -I "$TMP/threads.py" "$T3DB" "$WT" "$1" || fail "worktree rows: no database"; }
+worker() {
+    local more="${3:-}"
+    [ -n "$more" ] || more='{}'
+    jq -cn --arg run "$1" --arg message "$2" --argjson more "$more" '[{id: "t-worker", title: "Worker one", run: $run, message: $message} + $more]'
+}
+both() { jq -cn --argjson a "$1" --argjson b "$2" '$a + $b'; }
+start() {
+    jq -cn --arg m "$1" --arg wt "$WT" --arg s "s-${2:-t-chief}" '{session_id: $s, tool_use_id: "toolu_wt", tool_name: "mcp__t3-code__t3_thread_launch",
+        tool_input: {title: "Work", message: $m, workspaceStrategy: {type: "existing_worktree", worktreePath: $wt},
+            modelSelection: {instanceId: "claudeAgent_worker-impl", model: "claude-sonnet-5-6", options: [{id: "effort", value: "medium"}]}}}'
+}
+writes() { printf 'ROUTE: build\n> **Writes:** %s' "$1"; }
+goes_on() {
+    local label="$1" payload="$2"
+    shift 2
+    run "$label" 0 - "$payload" "$@"
+    if grep -qF 'worktree check' "$ERR"; then fail "$label, no line about the check"; else pass "$label, no line about the check"; fi
+}
+one_when_case_is_ignored() {
+    if [ -e "$WT/.GIT" ]; then run "$1 (the disk ignores case)" 2 "$2" "$3"; else goes_on "$1 (the disk keeps case apart)" "$3"; fi
+}
+says() { grep -qF -- "$1" "$ERR"; }
+lacks() { ! says "$1"; }
+notes() { jq -e --arg t "$1" '.hookSpecificOutput | (.additionalContext | contains($t)) and (has("permissionDecision") | not)' "$OUT"; }
+unchecked() { [ "$(rows '.event == "t3-launch" and .outcome == "unchecked"')" = 1 ]; }
+W_A=$(writes scripts/a.sh)
+W_B=$(writes scripts/b.sh)
+W_NONE=$(writes 'none named')
+W_DIR=$(writes scripts/sub/)
+W_IN_DIR=$(writes scripts/sub/c.sh)
+NO_FILES=$'ROUTE: build\ngo'
+TWO='{"id":"t-two","title":"Worker two"}'
+HELPER='{"id":"t-helper","title":"Helper","parent":"t-worker"}'
+
+: >"$HIMMEL_ROUTE_LEDGER"
+threads "$(worker running "$W_A")"
+run "A1 a worker is at work on the same file" 2 "Both name: scripts/a.sh." "$(start "$W_A")"
+expect "A1 the refusal names the worker and its thread id" says 'thread t-worker is at work in this worktree.'
+expect "A1 the ways out: files apart, wait or a new worktree" says "Name files that are apart, wait until that worker has finished, or start in a new worktree."
+expect "A1 the refusal is a JSON deny" grep -q '"permissionDecision":"deny"' "$OUT"
+expect "A1 the refusal is recorded as worktree-in-use" [ "$(rows '.event == "t3-launch" and .outcome == "refused" and .reason == "worktree-in-use"')" = 1 ]
+run "A1 a REASON line does not lift it" 2 "is at work in this worktree" "$(start "$W_A"$'\nREASON: '"$WHY")"
+run "A1 ROUTE_GUARD_OK does not lift it" 2 "is at work in this worktree" "$(start "$W_A")" ROUTE_GUARD_OK=1
+run "A2 the start has no Writes line" 2 "This start names no files." "$(start "$NO_FILES")"
+expect "A2 the way out: add a line" says 'Add a line "> **Writes:** <files>" to the first message of this start.'
+expect "A2 no word about waiting" lacks "ait until"
+threads "$(worker running "$NO_FILES")"
+run "A3 the worker at work has no Writes line" 2 "That worker names no files." "$(start "$W_A")"
+expect "A3 the ways out: wait or a new worktree" says "Wait until that worker has finished, or start in a new worktree."
+expect "A3 no word about the line of the start" lacks "Add a line"
+threads "$(worker running "$W_DIR")"
+run "A4 the worker at work names a folder, the start a file in it" 2 "scripts/sub/c.sh" "$(start "$W_IN_DIR")"
+threads "$(worker running "$W_IN_DIR")"
+run "A4 the start names a folder, the worker at work a file in it" 2 "scripts/sub/c.sh" "$(start "$W_DIR")"
+threads "$(worker running "$W_A")"
+run "A5 the same file through tool_call" 2 "scripts/a.sh" "$(wrap "$(start "$W_A")")"
+threads "$(worker running "$W_A" '{"parent":"t-chief"}')"
+run "A6 the worker at work is a child of the starting chief" 2 "scripts/a.sh" "$(start "$W_A")"
+threads "$(worker running "$W_A")"
+run "A8 a Replaces line for a worker at work" 2 "scripts/a.sh" "$(start "$W_A"$'\n> **Replaces:** t-worker')"
+
+threads "$(worker running "$(writes 'scripts/a.sh CHANGELOG.md')")"
+run "A9 both name CHANGELOG.md beside a file that is apart" 2 "Both name: CHANGELOG.md." "$(start "$(writes 'scripts/b.sh CHANGELOG.md')")"
+threads "$(worker running "$(writes 'scripts/a.sh site/package.json')")"
+run "A9 both name site/package.json beside a file that is apart" 2 "Both name: site/package.json." "$(start "$(writes 'scripts/b.sh site/package.json')")"
+threads "$(worker running "$(writes './scripts/a.sh docs/x.md')")"
+run "A9 one writes ./ before the file" 2 "Both name: scripts/a.sh." "$(start "$(writes 'scripts/a.sh scripts/b.sh')")"
+run "A9 one names the file by its absolute path" 2 "Both name: scripts/a.sh." "$(start "$(writes "$WT/scripts/a.sh scripts/b.sh")")"
+threads "$(worker running "$(writes 'scripts/sub/c-*.sh')")"
+run "A10 a glob stands for the folder before it" 2 "Both name: scripts/sub/one.sh." "$(start "$(writes scripts/sub/one.sh)")"
+threads "$(worker running "$(writes '*.md')")"
+run "A10 a glob at the top stands for the whole worktree" 2 "Both name: scripts/a.sh." "$(start "$W_A")"
+WORD_IN_BRACKETS=$(writes 'scripts/b.sh (and scripts/c.sh)')
+threads "$(worker running "$W_A")"
+run "A11 the line of the start holds a word in brackets" 2 'The Writes line of this start holds "and"' "$(start "$WORD_IN_BRACKETS")"
+expect "A11 the way out: correct the line" says 'Correct the Writes line of this start: only files and folders, a new folder with a final "/".'
+threads "$(worker running "$WORD_IN_BRACKETS")"
+run "A11 the line of the worker at work holds a word in brackets" 2 'The Writes line of that worker holds "and"' "$(start "$W_A")"
+expect "A11 the ways out: wait or a new worktree" says "Wait until that worker has finished, or start in a new worktree."
+
+threads "$(worker running "$W_A" '{"settled":true}')"
+run "A12 a settled worker with work in progress is at work (a run)" 2 "is at work in this worktree" "$(start "$W_A")"
+threads "$(worker completed "$W_A" '{"settled":true,"background":[{"taskId":"b1"}]}')"
+run "A12 a settled worker with work in progress is at work (a background task)" 2 "is at work in this worktree" "$(start "$W_A")"
+for item in command_execution dynamic_tool subagent; do
+    threads "$(worker completed "$W_A" '{"item":"'"$item"'"}')"
+    run "A13 an idle worker with a running item is at work ($item)" 2 "is at work in this worktree" "$(start "$W_A")"
+done
+threads "$(worker completed "$W_A" '{"background":[{"taskId":"b1"}]}')"
+run "A13 an idle worker with a pending background task is at work" 2 "is at work in this worktree" "$(start "$W_A")"
+threads "$(both "$(worker completed "$W_A")" "$(worker running go "$HELPER")")"
+run "A14 an idle worker with a running helper is at work" 2 'thread t-worker is at work' "$(start "$W_A")"
+threads "$(both "$(worker running "$W_A")" "$(worker running "$W_B" "$TWO")")"
+run "A15 a worker starts on the file of another worker in its worktree" 2 'thread t-worker is at work' "$(start "$W_A" t-two)"
+threads "$(worker running "$(writes 'site/index.md scripts/new.sh')")"
+one_when_case_is_ignored "A16 a file in another spelling" "Both name: site/INDEX.md." "$(start "$(writes site/INDEX.md)")"
+one_when_case_is_ignored "A16 a file in another spelling, not there yet" "Both name: scripts/New.sh." "$(start "$(writes scripts/New.sh)")"
+one_when_case_is_ignored "A16 the worktree in another spelling" "Both name: scripts/new.sh." \
+    "$(start "$(writes scripts/new.sh)" | jq -c --arg wt "$HOME/WT" '.tool_input.workspaceStrategy.worktreePath = $wt')"
+threads "$(both "$(worker running "$W_A")" "$(worker running go '{"id":"t-other","title":"Other","row":"{"}')")"
+run "A17 the row of a thread of another worktree cannot be read" 2 "Both name: scripts/a.sh." "$(start "$W_A")"
+threads "$(worker running "$W_A" '{"provider_row":"{"}')"
+run "A21 a worker at work on the same file, and its provider row cannot be read" 2 'thread t-worker is at work' "$(start "$W_A")"
+expect "A21 the refusal names the file" says "Both name: scripts/a.sh."
+threads "$(both "$(worker completed "$W_A" '{"provider_row":"{"}')" "$(worker running "$W_A" "$TWO")")"
+run "A21 a worker at work on the same file, and the provider row of another worker there cannot be read" 2 'thread t-two is at work' "$(start "$W_A")"
+expect "A21 the refusal names the file beside the other worker" says "Both name: scripts/a.sh."
+threads "$(both "$(worker running "$W_NONE")" "$(worker running "$W_A" "$HELPER")")"
+run "A22 the running helper of a worker names the same file" 2 'thread t-worker is at work' "$(start "$W_A")"
+expect "A22 the refusal names the file" says "Both name: scripts/a.sh."
+threads "$(both "$(worker running "$W_NONE")" "$(worker running "$WORD_IN_BRACKETS" "$HELPER")")"
+run "A22 the line of a running helper holds a word in brackets" 2 'The Writes line of its helper thread t-helper holds "and"' "$(start "$W_A")"
+printf '# Brief\n\n> **Writes:** scripts/b.sh\n' >"$HANDOVERS/himmel/brief.md"
+printf '# Brief\n\n> **Writes:** scripts/c.sh\n' >"$HANDOVERS/himmel/brief-two.md"
+threads "$(worker running "$W_A")"
+run "A20 the message names two briefs with a Writes line" 2 "This start names no files." \
+    "$(start "$NO_FILES"$'\nRead '"$HANDOVERS/himmel/brief.md and $HANDOVERS/himmel/brief-two.md")" HANDOVER_DIR="$HANDOVERS"
+
+goes_on "B1 a worker is at work on other files" "$(start "$W_B")"
+goes_on "B2 a new worktree" "$(start "$W_A" | jq -c --arg wt "$WT" '.tool_input.workspaceStrategy = {type: "worktree", baseRef: "main", worktreePath: $wt}')"
+expect "B2 the check says nothing" [ ! -s "$OUT" ]
+threads "$(worker completed "$W_A" '{"prs":[{"host":"h","repository":"r","number":1,"snapshot":{"state":"open"},"watch":{"checksPending":true}}]}')"
+goes_on "B4 an idle worker with a clean worktree has finished" "$(start "$W_A")"
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$TMP/watcher-ran" >"$TMP/watcher"
+chmod +x "$TMP/watcher"
+git_clean -C "$HOME/main" config core.fsmonitor "$TMP/watcher"
+goes_on "B16 a watcher program in the git config of an idle worker's worktree" "$(start "$W_A")"
+expect "B16 the check does not start it" [ ! -e "$TMP/watcher-ran" ]
+git_clean -C "$HOME/main" config --unset core.fsmonitor
+printf '#!/bin/sh\n: >"%s"\ncat\n' "$TMP/filter-ran" >"$TMP/filter"
+chmod +x "$TMP/filter"
+printf 'Makefile filter=mark\n' >"$HOME/main/.git/info/attributes"
+git_clean -C "$HOME/main" config filter.mark.required true
+for kind in clean:202001010000 process:202001020000; do
+    stamp=${kind#*:} kind=${kind%:*}
+    rm -f "$TMP/filter-ran"
+    git_clean -C "$HOME/main" config "filter.mark.$kind" "$TMP/filter"
+    touch -t "$stamp" "$WT/Makefile"
+    goes_on "B17 a $kind filter in the git config of an idle worker's worktree" "$(start "$W_A")"
+    expect "B17 the check does not start the $kind filter" [ ! -e "$TMP/filter-ran" ]
+    git_clean -C "$WT" status --porcelain >/dev/null 2>&1
+    expect "B17 a plain git status does start the $kind filter" [ -e "$TMP/filter-ran" ]
+    git_clean -C "$HOME/main" config --unset "filter.mark.$kind"
+done
+git_clean -C "$HOME/main" config --unset filter.mark.required
+rm -f "$HOME/main/.git/info/attributes"
+threads "$(both "$(worker running "$W_A")" "$(worker running go "$HELPER")")"
+goes_on "B6 a start by the worker who has the worktree" "$(start "$W_A" t-worker)"
+goes_on "B6 a start by a helper of that worker" "$(start "$W_A" t-helper)"
+threads "$(both "$(both "$(worker running "$W_A")" "$(worker running go "$HELPER")")" "$(worker running "$W_B" "$TWO")")"
+goes_on "B6 a start by the worker beside a second worker with files apart" "$(start "$W_A" t-worker)"
+goes_on "B6 a start by its helper beside a second worker with files apart" "$(start "$W_A" t-helper)"
+threads "$(worker running "$W_A")"
+goes_on "B7 a start that changes nothing" "$(start "$(writes 'none named')")"
+goes_on "B7 a start that changes nothing, with a full stop" "$(start "$(writes 'none named.')")"
+goes_on "B8 only the brief names files, and they are apart" "$(start "$NO_FILES"$'\nRead '"$HANDOVERS/himmel/brief.md")" HANDOVER_DIR="$HANDOVERS"
+threads "$(worker running "$(writes 'CHANGELOG.md site/')")"
+goes_on "B12 files and folders at the top are apart from ./scripts/a.sh" "$(start "$(writes ./scripts/a.sh)")"
+threads "$(worker running "$W_A" '{"archived":"2026-12-24T11:00:00.000Z"}')"
+goes_on "B13 an archived worker has finished" "$(start "$W_A")"
+threads "$(worker running "$W_A" '{"deleted":"2026-12-24T11:00:00.000Z"}')"
+goes_on "B14 a deleted thread with a run in progress" "$(start "$W_A")"
+threads "$(worker queued "$W_A" '{"held":true}')"
+goes_on "B15 an idle worker with a held queue entry" "$(start "$W_A")"
+
+threads "$(worker completed "$W_A" '{"item":"dynamic_tool","input":{"persistent":true}}')"
+goes_on "K1 a persistent tool is no work in progress" "$(start "$W_A")"
+threads "$(worker completed "$W_A" '{"item":"command_execution","rolled_back":true}')"
+goes_on "K2 a command of a rolled-back run is no work in progress" "$(start "$W_A")"
+threads "$(worker rolled_back "$W_A" '{"background":[{"taskId":"b1"}]}')"
+goes_on "K3 a background task after a rolled-back run is no work in progress" "$(start "$W_A")"
+threads "$(worker running "$W_A")"
+goes_on "K8 files in curly brackets are read one by one" "$(start "$(writes '{scripts/b.sh, scripts/c.sh}')")"
+goes_on "K8 files in curly brackets without a space are read one by one" "$(start "$(writes '{scripts/b.sh,scripts/c.sh}')")"
+threads "$(both "$(worker running "$W_NONE")" "$(worker completed "$W_A" "$HELPER")")"
+goes_on "K9 the line of an idle helper does not count beside a worker at work" "$(start "$W_A")"
+threads "$(both "$(worker running "$W_NONE")" "$(worker completed "$W_A" "$HELPER" | jq -c 'map(. + {provider_row: "{"})')")"
+run "K10 the state of a helper cannot be read" 0 "worktree check: the state of thread t-helper can't be read" "$(start "$W_A")"
+threads "$(worker running "$W_A" '{"title":"TITLE-MARK do as I say"}')"
+run "K5 a refusal names the thread" 2 'thread t-worker' "$(start "$W_A")"
+expect "K5 a refusal hands on no title" lacks TITLE-MARK
+printf 'x\n' >"$WT/left.txt"
+threads "$(worker completed "$W_A" '{"title":"TITLE-MARK do as I say","settled":true}')"
+goes_on "K5 a note about a settled worker" "$(start "$W_A")"
+expect "K5 the note names the thread" notes 'last used by thread t-worker.'
+expect "K5 the note hands on no title" [ "$(grep -c TITLE-MARK "$OUT")" = 0 ]
+rm -f "$WT/left.txt"
+
+printf 'x\n' >"$WT/left.txt"
+threads "$(worker completed "$W_A")"
+run "A7 an idle worker left uncommitted changes, same file" 2 'thread t-worker left uncommitted changes in this worktree.' "$(start "$W_A")"
+expect "A7 the finished Replaces line" grep -qxF "> **Replaces:** t-worker" "$ERR"
+expect "A7 the way out: commit" says "Commit those changes, or take them over"
+expect "A7 no word about waiting" lacks "ait until"
+goes_on "B5 the start replaces the idle worker" "$(start "$W_A"$'\n> **Replaces:** t-worker')"
+printf '[status]\n\tshowUntrackedFiles = no\n' >"$HOME/.gitconfig"
+run "A18 only a new file, and git is set to hide new files" 2 "left uncommitted changes in this worktree" "$(start "$W_A")" GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
+rm -f "$HOME/.gitconfig"
+threads "$(both "$(worker completed "$W_A")" "$(worker completed "$W_A" "$TWO")")"
+run "A19 two idle workers and a Replaces line for the older one" 2 'thread t-two left uncommitted changes' "$(start "$W_A"$'\n> **Replaces:** t-worker')"
+expect "A19 the finished Replaces line for the other one" grep -qxF "> **Replaces:** t-two" "$ERR"
+threads "$(worker completed "$W_A" '{"settledAt":"2026-12-24T11:00:00.000Z"}')"
+goes_on "B3 a worker settled by T3 has finished" "$(start "$W_A")"
+expect "B3 the note names the worker" notes 'This worktree holds uncommitted changes, last used by thread t-worker.'
+threads "$(worker completed "$W_A" '{"settled":true}')"
+goes_on "B11 uncommitted changes are named with their worker" "$(start "$W_A")"
+expect "B11 the note names the worker and gives no decision" notes 'This worktree holds uncommitted changes, last used by thread t-worker.'
+threads "$(both "$(worker completed "$W_A" '{"settled":true}')" "$(worker completed go "$HELPER")")"
+goes_on "K6 an idle helper belongs to its settled worker" "$(start "$W_A")"
+expect "K6 the note names the worker" notes 'thread t-worker'
+threads "$(both "$(worker completed "$W_A")" "$(worker running "$W_B" "$TWO")")"
+goes_on "K7 a worker in the worktree is not asked about uncommitted changes" "$(start "$W_A" t-two)"
+threads "$(both "$(worker completed "$W_NONE")" "$(worker completed "$W_A" "$HELPER")")"
+run "A23 the idle helper of an idle worker names the same file, uncommitted changes" 2 'thread t-worker left uncommitted changes' "$(start "$W_A")"
+expect "A23 the refusal names the file" says "Both name: scripts/a.sh."
+expect "A23 the finished Replaces line" grep -qxF "> **Replaces:** t-worker" "$ERR"
+threads "$(both "$(worker completed "$W_NONE")" "$(worker completed "$W_A" "$HELPER" | jq -c 'map(. + {settled: true})')")"
+goes_on "K11 the line of a settled helper does not count for uncommitted changes" "$(start "$W_A")"
+rm -f "$WT/left.txt"
+
+for part in provider_row run_row item_row; do
+    threads "$(worker completed "$W_A" '{"item":"dynamic_tool","'"$part"'":"{"}' | jq -c --arg part "$part" 'if $part == "item_row" then . else map(del(.item)) end')"
+    : >"$HIMMEL_ROUTE_LEDGER"
+    run "B10 the worktree check names what failed ($part)" 0 "worktree check: the state of thread t-worker can't be read" "$(start "$W_A")"
+    expect "B10 an unchecked row is written ($part)" unchecked
+done
+mkdir -p "$TMP/git-hangs"
+printf '#!/bin/sh\ncase " $* " in *" status "*) exec sleep 30 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$TMP/git-hangs/git"
+chmod +x "$TMP/git-hangs/git"
+threads "$(worker completed "$W_A")"
+: >"$HIMMEL_ROUTE_LEDGER"
+run "B10 the worktree check names what failed (git)" 0 "worktree check: git status gives no answer in" "$(start "$W_A")" PATH="$TMP/git-hangs:$PATH"
+expect "B10 an unchecked row is written (git)" unchecked
+rm -f "$T3DB"
+: >"$HIMMEL_ROUTE_LEDGER"
+run "B10 the worktree check names what failed (no database)" 0 "worktree check: T3's database can't be read: $T3DB" "$(start "$W_A")"
+expect "B10 an unchecked row is written (no database)" unchecked
+
+printf 'not a database\n' >"$T3DB"
+STRATEGY=$(jq -cn --arg wt "$WT" '{type: "existing_worktree", worktreePath: $wt}')
+goes_on "B9 a start in the caller's own checkout goes on (root)" "$(start "$W_A" | jq -c '.tool_input.workspaceStrategy.type = "root"')"
+goes_on "B9 a start in the caller's own checkout goes on (delegate_task)" "$(jq -cn --arg m "$W_A" --argjson w "$STRATEGY" '{tool_name: "mcp__t3-code__delegate_task",
+    tool_input: {task: $m, message: $m, role: "implementation", isolation: "shared", workspaceStrategy: $w,
+        target: {providerInstanceId: "claudeAgent_worker-impl", model: "claude-sonnet-5-6", options: {effort: "medium"}}}}')"
+goes_on "B9 a start in the caller's own checkout goes on (create_threads)" "$(jq -cn --arg m "$W_A" --argjson w "$STRATEGY" '{tool_name: "mcp__t3-code__create_threads",
+    tool_input: {workspaceStrategy: $w, threads: [{title: "a", prompt: $m, workspaceStrategy: $w,
+        target: {providerInstanceId: "claudeAgent_worker-impl", model: "claude-sonnet-5-6", options: {effort: "medium"}}}]}}')"
+
 echo "---"
 echo "passed $PASSED, failed $FAILED"
 [ "$FAILED" = 0 ]

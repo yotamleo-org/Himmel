@@ -422,8 +422,10 @@ is config, not code: `jira.sectorField` in `~/.himmel/config.json` (the
 Sector check and no Sector field sent (a stray `--sector` on `create` warns and
 is ignored; `edit --sector` and `edit-batch` refuse). Set, the options come live
 from the field's contexts (`GET /field/<id>/context`, then `.../option`; cached
-five minutes), not from a list in code. `jira sector setup [--dry-run] [--yes]
-[--sectors "A,B,C"]` explains what a sector is, proposes a default nine, creates
+five minutes), not from a list in code. Once you have changed your area list
+(`jira sector areas`), that list is what `create`, `edit` and the title check accept, and
+the status page's Sector picker offers; Jira still refuses a value the field does not list. `jira sector setup [--dry-run] [--yes]
+[--sectors "A,B,C"]` explains what a sector is, proposes your area list (nine defaults until you change it with `jira sector areas list|add|remove|rename`), creates
 the single-select field with its options, adds it to the default screen and
 prints the `jira.sectorField` config.json snippet (it never writes the file;
 config.json writes are operator-only); `--opt-out` prints the `none` snippet. With no
@@ -514,7 +516,7 @@ gate or override row is appended after the edit reads back.
 `scripts/jira/src/commands/intake-gate.ts` (`frozenDate`, `assertIntakeGate`,
 `checkIntakeGate`, `checkConsoleOverride`).
 
-**Who sets `HIMMEL_CONSOLE=1`.** `headed-arm.sh --role chief` exports it, so `chief.sh` and every arm-resume re-arm carry it; the worker launcher scrubs it from a worker's environment. The chief admits a fix to a broken chief or operator flow itself, without the release manager. When the release manager rules an INTAKE `ADMIT`, `release apply` appends the `rm-admit` ledger row (`by` is the lease owner session, once per ruling), so the board counts it like a chief admission.
+**Who sets `HIMMEL_CONSOLE=1`.** `headed-arm.sh --role chief` exports it, so `chief.sh` carries it; the worker launcher scrubs it from a worker's environment. The chief admits a fix to a broken chief or operator flow itself, without the release manager. When the release manager rules an INTAKE `ADMIT`, `release apply` appends the `rm-admit` ledger row (`by` is the lease owner session, once per ruling), so the board counts it like a chief admission.
 
 **No count cap on `rm-run`.** `jira release rm-run <R>` rules every waiting request in one run, however many tickets it moves: the door (`scripts/jira/src/release/door.ts`) places each one by fixed rules, with no model call. A key with more than one waiting request gets one ruling per run, and the rest wait for the next run. `--ruling` and `--chief-override` are gone (unknown options), and a run writes no `kind: "override"` row. The chief places one ticket with `jira release request <R> ... --chief-reason "<reason>"` (`HIMMEL_CONSOLE=1`, never under a chief-spawned worker). The next `rm-run` rules it by the chief's rule, never later than a version the key already holds. A single `release apply`, `fix-version` and `edit-batch` are unchanged. Code: `rmRun` in `scripts/jira/src/release/rm-run.ts`, re-exported by `engine.ts`.
 

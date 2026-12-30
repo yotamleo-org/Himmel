@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the keepalive script and its test are gone with no live reference, and only its row left the durations list
 # verify: fix
-# mutate: scripts/ci/suite-durations.tsv:1503
+# mutate: scripts/ci/suite-durations.tsv::scripts/t3/test-provider-instances.sh
 # not-shown: a run of the deleted script, which no relay or chief contract starts any more (https://github.com/yotamleo-org/Himmel)
 set -u
 

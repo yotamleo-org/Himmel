@@ -226,7 +226,7 @@ JOBS.O = DASH.flatMap((name) => [
 JOBS.O2 = DASH.flatMap((name) => SCHEMED.flatMap(([text, value]) => [name + ': ' + text, '{"' + name + '": "' + text + '"}'].map((whole) => [whole, value])));
 const DASH_PLAIN = [
   'rotate the api-key first, then go on', 'the api-key is missing', 'api-key: required', 'API-Key: missing, see the page', '"x-api-key": none', 'api-key: bearer token is missing',
-  'api-key-rotation: weekly', 'run coderabbit-api-key-check now', 'mcp__t3-code__api-key-check', "{'x-api-key': key, 'model': 'box seven'}", '{"x-api-key": "", "model": "box seven"}',
+  'run coderabbit-api-key-check now', 'mcp__t3-code__api-key-check', "{'x-api-key': key, 'model': 'box seven'}", '{"x-api-key": "", "model": "box seven"}',
 ];
 const WRAPS = ['"', "'", '\\"'];
 JOBS.P = WORDS.flatMap((word) => ['', 'n_'].flatMap((before) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => WRAPS.flatMap((q) => [MADE, SMALL[0]].map((value) => ['run ' + lead + before + word + ' ' + q + value + q + ' end', value])))));
@@ -285,6 +285,95 @@ row('group O: the text around a row stays readable', () => {
   eq(mark(redact('curl -H "x-api-key: ' + MADE + '" https://example.invalid/page')), 'curl -H "x-api-key: *" https://example.invalid/page');
   eq(mark(redact('x-api-key=' + MADE + ',model:seven')), 'x-api-key=*,model:seven');
 });
+
+const TAILS = ['secret-key', 'token-value', 'Client-Secret-Key', 'DB_PASSWORD-2', 'api-key-2', 'APIKEY-old', 'cookie-value', 'credential-value', 'secret-access-key'];
+const KEPT_ENDS = ['secret-id', 'token-name', 'api-key-id'];
+const PHONY = ['0a1b2c3d-4e5f-6a7b', MADE];
+JOBS.Q = [...TAILS.flatMap((name) => [
+  ...[MADE, SMALL[1], SMALL[2], SMALL[4], MADE + ',' + SMALL[0]].flatMap((value) => ['set ' + name + ': ', 'run --' + name + '=', name + ' = ', '"' + name + '": ', name + ' => '].map((lead) => [lead + value + ' and more', value])),
+  ...PHRASES.flatMap((value) => QUOTES.flatMap((q) => ['set ' + name + '=' + q + value + q + ' and more', '{' + q + name + q + ': ' + q + value + q + '}']).map((text) => [text, value])),
+]), ...KEPT_ENDS.flatMap((name) => PHONY.flatMap((value) => [name + ': ' + value + ' end', name + '="' + value + '" end', name + ': ' + value + '.'].map((text) => [text, value])))];
+JOBS.Q2 = TAILS.flatMap((name) => SCHEMED.flatMap(([text, value]) => [name + ': ' + text, '{"' + name + '": "' + text + '"}'].map((whole) => [whole, value])));
+const TAIL_PLAIN = [
+  'secret-sync: done', 'secret-scan: clean', 'run secret-scan=strict', 'gen-secrets-doc: updated the page',
+  'secret-launch: started', 'block-token-shaped-web-query: denied the call', 'detect-token-in-output: nothing found', 'token-in-output: passed',
+  'secret-output: passed', 'secrets-stub: ready', 'gh-two-token-stub: ready', 'succ-token-f1: passed',
+  'token-nonempty: passed', 'token-count: 12345', 'token-budget: 50000', 'max-token-limit=8000', 'cookie-policy: strict',
+  'token-type: bearer', '"token-type": "bearer"',
+  'api-key-id: missing', 'secret-key: missing, see the page', 'tokens-per-second: 1200', 'the secret-key is missing',
+];
+const WIDE = ['tokens', 'API_TOKENS', 'secrets', 'api-keys'];
+JOBS.R = [
+  ...WIDE.flatMap((name) => [MADE, SMALL[1], SMALL[4]].flatMap((value) => ['{"' + name + '": ["' + value + '", "two"]}', name + " = ['abc', '" + value + "']", '{"' + name + '": [12, "' + value + '"]}', '"' + name + '": [ ' + value + ' ] end', nested({ [name]: [value] }, 2)].map((text) => [text, value]))),
+  ...WIDE.map((name) => ['{"' + name + '": ["ab", "' + PHRASES[0] + '"]}', PHRASES[0]]),
+  ...['token', 'api_key', 'password', "'client_secret'", '"API_TOKEN"'].flatMap((name) => [MADE, SMALL[1], SMALL[2]].flatMap((value) => [name + ' => ' + value + ' end', name + ' => "' + value + '" end', name + '=>' + value].map((text) => [text, value]))),
+];
+const WIDE_PLAIN = [
+  '{"tokens": [12345, 23456], "model": 7}', '"tokens": []',
+  'the step token => none', '"total_tokens" => 12345',
+];
+const TWICE = ['TOKEN=n_basic 7basic ', 'AUTH_TOKEN=n_Bearer n_basic ', 'scheme=n_basic 7Bearer '];
+JOBS.S = TWICE.flatMap((lead) => [MADE, RUN].map((value) => [lead + value + ' end', value]));
+const TWICE_PLAIN = ['the standardbearer communications team', 'scheme=n_basic 7basic setup'];
+JOBS.T = ['x-api-key', 'API-KEY', 'secret-key'].flatMap((name) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => QUOTES.flatMap((q) => ['zq9Kf3', SMALL[0]].map((value) => [lead + 'n_basic ' + name + '=' + q + value + q + ' end', value]))));
+JOBS.U = WORDS.flatMap((word) => [': done', ' = 7', ':7'].map((rest) => ['AUTH_TOKEN=n_' + word + ' "' + MADE + '"' + rest, MADE]));
+JOBS.V = WORDS.flatMap((word) => QUOTES.flatMap((q) => [['use ' + word + ' ' + q + MADE + q + ' now', MADE], ['scheme=n_' + word + ' ' + q + MADE + q + ' end', MADE], [nested({ h: word + ' ' + q + MADE + q }, 1), MADE]]));
+const VOICED_PLAIN = ['the bearer "token" header', 'use basic "authentication" here', "basic 'configuration' of it", 'AUTH_TOKEN_KIND=client_secret_basic "OAUTH2_API_KEY_OF_THE_STATION": x'];
+JOBS.W = ['token', 'API_TOKEN', 'authToken', 'reset_token'].flatMap((name) => ['{"' + name + '": 73918264}', '{"' + name + '": 73918264, "model": 7}'].map((text) => [text, '73918264']));
+const COUNT_PLAIN = ['input_tokens', 'cache_read_input_tokens', 'max_tokens', 'usedTokens', 'tokens_mean', 'token_count'].map((name) => '{"' + name + '": 73918264, "model": 7}');
+JOBS.X = ['x-api-key="AUTH_TOKEN": ', 'x-api-key="AUTH_TOKEN"=', "x-api-key='AUTH_TOKEN': ", 'secret-key: "DB_PASSWORD": ', 'token => "AUTH_TOKEN": ', 'secret-key="x-api-key": '].map((lead) => [lead + MADE + ' end', MADE]);
+const DIGITS_FIRST = '73' + 'zq9K'.repeat(3);
+JOBS.AA = ['API_TOKENS-old: ', 'api_tokens => ', 'usedTokens-2: '].flatMap((lead) => [lead + DIGITS_FIRST + ' end', lead + '"' + DIGITS_FIRST + '" end', lead + DIGITS_FIRST].map((text) => [text, DIGITS_FIRST]));
+JOBS.AB = ['password => "abcd.' + MADE + '"', "password => 'abcd(" + MADE + "'", 'api_token => "abcd.' + MADE + '" end'].map((text) => [text, MADE]);
+JOBS.AC = ['secret-key="' + MADE + '": unauthorized', "token-value: '" + MADE + "'=0", 'x-api-key="' + MADE + '": no', 'secret-key="' + PHRASES[0] + '": no'].map((text) => [text, text.includes(MADE) ? MADE : PHRASES[0]]);
+for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'AA', 'AB', 'AC']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
+row('group Y: the later lines of a quoted value stay hidden', () => { for (const tail of [' end', ', more', ']']) hides(redact('PASSWORD="abcd first\nzq9Ksecond words\nx-api-key="' + tail), 'zq9Ksecond'); });
+TAIL_PLAIN.push('some-api-key-check: 3 findings');
+const NOW_HIDDEN = [
+  'api-key-rotation: weekly', 'secret-tool: lookup failed', 'run --succeed-token-file=/srv/station7/next.token', 'a cookie-backed: session',
+  'password-manager: bitwarden-cli', 'token-expiry: 2026-12-31', 'secret-name: prod/db/main',
+  '"required_secrets": ["token", "cookie"]', '"credentials": ["read", "write"]', 'tokens => tokens.length', 'readToken => readFile(path)',
+];
+row('a value that is no number and no listed word is hidden, whatever it looks like', () => { for (const text of NOW_HIDDEN) eq(redact(text).includes(REDACTED), true, text); });
+const q = (v) => '"' + v + '"';
+JOBS.Z = [
+  ...['secret-key=' + q(MADE + 'Token') + ': no', 'token-value: ' + q(MADE + 'Secret') + '=0', 'token-value=' + q('API_TOKENS') + ': [' + q(MADE) + ']'].map((text) => [text, MADE]),
+  ...['secret-key => token=>' + q(MADE) + ' end', 'api_key => token=>' + q(MADE), 'secret-key => \\"ab\'' + MADE + '\\" end', 'password =>\\"' + MADE + '\\" end', 'password => abcd.' + MADE + ' end', 'token => hunter(' + MADE + ')', 'secret-key => { a: ' + q(MADE) + ' }'].map((text) => [text, MADE]),
+  ...['secrets', 'api_key'].flatMap((name) => ['{' + q(name) + ': ["a\\\\b", ' + q(MADE) + ']}', '{' + q(name) + ': ["a\\"b", ' + q(MADE) + ']}', name + ' = [[' + q(MADE) + ']]', name + ': [["first"], [' + q(MADE) + ']]', q(name) + ': ["first-one", "' + MADE, name + ' = [YWJjZA==, ' + q(MADE) + ']', name + ': [' + q(MADE + 'Bearer') + ']']).map((text) => [text, MADE]),
+  ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine', 'db_password => "sunshine" end'].map((text) => [text, 'sunshine']),
+];
+const DIGIT_CODE = '482913';
+JOBS.AD = [
+  ...['{"password_reset_tokens": ["' + DIGIT_CODE + '"]}', 'password_reset_tokens => ["' + DIGIT_CODE + '"]', 'password_reset_tokens => ' + DIGIT_CODE, 'reset_tokens => ["' + DIGIT_CODE + '"]'].map((text) => [text, DIGIT_CODE]),
+  ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
+  ...['secret-key=', 'password => '].flatMap((lead) => ['', ' end', ', x', '; x', ')'].map((end) => [lead + MADE + '= ' + 'Kq9z'.repeat(4) + '=' + end, 'Kq9z'.repeat(4)])),
+];
+row('group AD: a code under a password name and a letters-only credential are hidden', () => eq(seen(redact, 'AD'), ''));
+row('group AD: the field behind a padded password stays', () => {
+  for (const lead of ['secret-key=', 'password => ', 'db-password: "x" secret-key => ']) {
+    const out = redact(lead + MADE + '= status=ready');
+    hides(out, MADE);
+    eq(out.includes('status=ready'), true, out);
+  }
+});
+row('group Z: everything behind the sign is hidden', () => eq(seen(redact, 'Z'), ''));
+row('group Z: the whole text is as expected', () => {
+  for (const [text, want] of [
+    ['send secret-key => token=>' + q(MADE) + ' end', 'send secret-key => *"*" end'],
+    ['{"passwords": ["sunshine", ' + q(MADE) + '], "model": 7}', '{"passwords": ["*", "*"], "model": 7}'],
+    ['{"secret-key": ' + q(MADE) + ', "model": "box seven"}', '{"secret-key": "*", "model": "box seven"}'],
+    ['api_key => ' + q(MADE) + ' end', 'api_key => "*" end'],
+    ['tokens => [12345, ' + q(MADE) + ']', 'tokens => [12345, "*"]'],
+    ['secret-key => Bearer ' + MADE + ' end', 'secret-key => * end'],
+  ]) eq(mark(redact(text)), want);
+});
+row('group Q: ordinary text stays readable',() => { for (const text of TAIL_PLAIN) eq(redact(text), text); });
+row('group R: ordinary text stays readable', () => { for (const text of WIDE_PLAIN) eq(redact(text), text); });
+row('group S: ordinary text stays readable', () => { for (const text of TWICE_PLAIN) eq(redact(text), text); });
+row('group V: ordinary text stays readable', () => { for (const text of VOICED_PLAIN.slice(0, 3)) eq(redact(text), text); });
+row('group V, second part: a quoted name stays', () => { if (!redact(VOICED_PLAIN[3]).endsWith('"OAUTH2_API_KEY_OF_THE_STATION": x')) throw new Error(redact(VOICED_PLAIN[3])); });
+row('group AA: ordinary text stays readable', () => { for (const text of ['API_TOKENS-old: 12345 end', 'max_tokens => 4096', 'usedTokens-2: 12345, then more', '{"tokens": 12345}']) eq(redact(text), text); });
+row('group W: ordinary text stays readable', () => { for (const text of COUNT_PLAIN) eq(redact(text), text); });
 
 row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));
 row('keys row 2', () => eq(redact(KEY + '0123'), REDACTED));
@@ -350,6 +439,11 @@ row('control: a UUID id stays readable', () => eq(redact('0a1b2c3d-4e5f-6a7b-8c9
   });
   row('page redactor, group J: ordinary text stays readable', () => { for (const text of ['{"auth_token": "bearer token is missing", "model": 7}', '{"input_tokens": 12345, "model": "box seven"}']) eq(page.redact(text), text); });
   row('page redactor, group O: ordinary words and tool names stay readable', () => { for (const text of DASH_PLAIN) eq(page.redact(text), text); });
+  for (const group of ['Q2', 'S', 'U', 'V']) row('page redactor, group ' + group + ': every row is hidden', () => eq(seen(page.redact, group), ''));
+  row('page redactor, group Q: ordinary text stays readable', () => { for (const text of TAIL_PLAIN) eq(page.redact(text), text); });
+  row('page redactor, group R: ordinary text stays readable', () => { for (const text of WIDE_PLAIN) eq(page.redact(text), text); });
+  row('page redactor, group S: ordinary text stays readable', () => { for (const text of TWICE_PLAIN) eq(page.redact(text), text); });
+  row('page redactor, group V: ordinary text stays readable', () => { for (const text of VOICED_PLAIN.slice(0, 3)) eq(page.redact(text), text); });
   for (const text of PLAIN) row('page redactor control: stays readable: ' + text, () => eq(page.redact(text), text));
 
   console.log(fails ? fails + ' failure(s)' : 'all rows passed');

@@ -67,8 +67,8 @@
 # the operator's Telegram approve reply and the allowlist is operator-edited, so a
 # worker that writes either file could approve its own review.
 #
-# When the hook cannot parse a payload, it checks the raw text against all
-# the guard rules. Unrelated calls still pass.
+# When the hook cannot parse a payload, it checks the raw text against its own
+# text rules. Unrelated calls still pass.
 #
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
@@ -233,9 +233,109 @@ names_guarded_file() {
     return 1
 }
 
+glob_matches() {
+    local p="$1" got=1
+    case "$p" in *'{'*,*'}'*) p="${p//\{/@(}"; p="${p//,/|}"; p="${p//\}/)}" ;; esac
+    shopt -s extglob
+    # shellcheck disable=SC2053 # The first argument is intentionally a glob.
+    [[ "$2" == $p ]] && got=0
+    shopt -u extglob
+    return "$got"
+}
+glob_is_phase() {
+    case "$1" in *'*'*|*'?'*|*'['*|*'{'*) glob_matches "$1" phase ;; *) return 1 ;; esac
+}
 names_phase() {
-    case "$1" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
+    local rest="$1" part name re='\.himmel/([^/[:space:]]*[*?[{][^/[:space:]]*)/([^/[:space:];&|<>()`]*)'
+    case "$rest" in *.himmel/phase|*.himmel/phase[!a-zA-Z0-9_-]*) return 0 ;; esac
+    while [[ "$rest" =~ $re ]]; do
+        part="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+        glob_is_phase "$part" || continue
+        case "$part" in
+            *[!*?]*) if [[ -n "$name" || "$rest" == [![:space:]]* ]]; then return 0; fi ;;
+            *)
+                name="${name%%[\"\']*}"
+                [[ "$rest" != /* ]] || continue
+                if glob_matches "$name" himmel || glob_matches "$name" placed || glob_matches "$name" live; then return 0; fi ;;
+        esac
+    done
     return 1
+}
+phase_by_parts() {
+    local t w before re1 re2 IFS=$' \t\n' re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
+    local removes='(^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$)'
+    before='([^a-z0-9_./|-]|([^l]|[^e]l|[^m]el|[^m]mel|[^i]mmel|[^h]immel|[^/]himmel)/)'
+    re1='^.*\.himmel(/|.*'"$before"')phase([^a-z0-9_-]|$)'
+    re2='(^|^.*'"$before"')phase[^a-z0-9_-].*\.himmel/*([^a-z0-9_/-]|$)'
+    for t in "$cfg_text" "$lc"; do
+        case "$t" in *.himmel*) ;; *) continue ;; esac
+        [[ "$t" =~ $re1 || "$t" =~ $re2 ]] && return 0
+        set -f
+        IFS=$' \t\n;&|<>()'
+        for w in $t; do
+            case "$w" in *.himmel/*) w="${w##*.himmel/}"; w="${w%/}"
+                case "$w" in */*) ;; *[a-z]*) if glob_is_phase "$w"; then set +f; return 0; fi ;; esac ;;
+            esac
+        done
+        IFS=$' \t\n'
+        set +f
+        [[ "$t" =~ $re3 ]] || continue
+        set -f
+        for w in ${t#*.himmel}; do
+            w="${w#./}"; w="${w%%[/;&|)]*}"
+            case "$w" in *[!*?]*) ;; *) [[ "$lc" =~ $removes ]] || continue ;; esac
+            if glob_is_phase "$w"; then set +f; return 0; fi
+        done
+        set +f
+    done
+    return 1
+}
+phase_above_glob() {
+    local w part prev IFS=$' \t\n' re='\.[^/[:space:]]*[*?[{][^/[:space:]]*/'
+    [[ "$1" =~ $re ]] || return 1
+    set -f
+    IFS=$' \t\n;&|<>()='
+    for w in $1; do
+        case "$w" in [~./\$]*) ;; *) continue ;; esac
+        prev=""
+        IFS=/
+        for part in $w; do
+            case "$prev" in
+                .*'*'*|.*'?'*|.*'['*|.*'{'*)
+                    if glob_matches "$prev" .himmel; then
+                        case "$part" in *[phase]*) if glob_matches "$part" phase; then set +f; return 0; fi ;; esac
+                    fi ;;
+            esac
+            prev="$part"
+        done
+        IFS=$' \t\n'
+    done
+    set +f
+    return 1
+}
+phase_reads_only() {
+    local t u seg nl=$'\n' literal='<<|(^|[[:space:];&|()<>])#'
+    case "$1" in *'`'*|*\$\(*|*\<\(*|*\\*) return 1 ;; esac
+    case "$1" in *\'*|*\"*) if [[ "$1" =~ $literal ]]; then return 1; fi ;; esac
+    t=$(printf '%s' "$1" | tr '\n' ';' | sed -E -e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g' -e "s/[;&|]/\\$nl/g") || return 1
+    u=$(printf '%s' "$1" | tr -d "\"'") || return 1
+    case "$u" in *--output*|*-delete*|*-exec*|*-ok*|*-fprint*|*-fls*) return 1 ;; esac
+    case "$t" in *'>'*) return 1 ;; esac
+    set -f
+    while IFS= read -r seg; do
+        # shellcheck disable=SC2086 # intentional word split, globbing off via set -f
+        set -- $seg
+        while [[ "${1:-}" == *=* ]]; do shift; done
+        case "${1:-}" in
+            ""|cat|jq|grep|head|tail|wc|stat|ls|diff|sha256sum|cd|echo|du|file|find|cut|tr|readlink|realpath|test|'[') ;;
+            *) set +f; return 1 ;;
+        esac
+    done <<EOF
+$t
+EOF
+    set +f
+    return 0
 }
 deny_phase() {
     REMEDY="$PHASE_SAYS"
@@ -243,7 +343,8 @@ deny_phase() {
 }
 PHASE_SAYS="    ~/.himmel/phase holds the program hooks ask. Only the operator places or removes
     it, with scripts/himmel/phase-program.sh in their own terminal. Plain reads
-    and the Read tool stay allowed. There is no env bypass."
+    and the Read tool stay allowed. There is no env bypass. Text that only
+    mentions the folder or its program is written with the Write tool."
 phase_path() {
     fold_to "$1"
     case "$FOLDED" in */.himmel/phase|*/.himmel/phase/*|.himmel/phase|.himmel/phase/*|"$F_PHASE_DIR_R"|"$F_PHASE_DIR_R"/*) return 0 ;; esac
@@ -750,7 +851,7 @@ cfg_text="$lcv"
 if [ -n "$RAW_REASON" ]; then
     cmd=$(printf '%s' "$_joined" | tr -d "\"'\\\\") || deny "the payload could not be normalized (fail-closed)"
     if names_guarded_file "$cmd" || names_guarded_file "$lc" || names_guarded_file "$cfg_text"; then deny "a guarded config file"; fi
-    if names_phase "$lc" || names_phase "$cfg_text"; then deny_phase "the phase directory"; fi
+    if names_phase "$lc" || names_phase "$cfg_text" || phase_by_parts; then deny_phase "the phase directory"; fi
     names_guarded_physically "$cmd" "$cmd_cwd" && deny "a guarded path"
 fi
 _ckw='(config-audit|config_audit|config-restore|_ca_(js|node|restore))'
@@ -825,7 +926,7 @@ check_config_segment() {
             esac
             case "$w" in
                 exec|command|env) position=1 ;;
-                -c) case "${previous##*/}" in bash|sh) position=1 ;; *) position=0 ;; esac ;;
+                -*c) case "${previous##*/}${2:-}" in bash|sh) [ "$w" != -c ] || position=1 ;; bash+|sh+|zsh+|dash+|ksh+) position=1 ;; *) [ "$w" != -c ] || position=0 ;; esac ;;
                 *=*) ;;
                 -*) ;;
                 *) position=0 ;;
@@ -868,6 +969,7 @@ check_config_cli() {
     set -f
     while IFS= read -r seg; do
         check_config_segment "$seg"
+        [ -z "$RAW_REASON" ] || check_config_segment "$seg" +
     done <<EOF
 $t
 EOF
@@ -891,37 +993,72 @@ phase_home_made_up() {
 
 check_phase_program() {
     # shellcheck disable=SC2016
-    local t seg w made seen verb opt nl=$'\n' sub='$(' tick='`'
+    local t u seg w made seen verb opt prev was shl csh syn chk far whole nl=$'\n' sub='$(' tick='`'
+    local name="" re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
+    whole=$(printf '%s' "$_joined" | sed -e 's#"[/~$.][^";&|]*/phase-program\.sh"#phase-program.sh#g' \
+        -e "s#'[/~\$.][^';&|]*/phase-program\\.sh'#phase-program.sh#g" -e 's#\\ #_#g' | tr -d "\"'\\\\")
+    [ "$whole" = "$t" ] || t="$t$nl$whole"
     t="${t//"$sub"/$nl}"
     t="${t//"$tick"/$nl}"
     t="${t//[;&|()]/$nl}"
+    if [[ "$t" =~ $re ]]; then name="${BASH_REMATCH[2]}"; fi
+    u=$(printf '%s' "$_joined" | sed -e 's#"[/~$.][^";&|]*/phase-program\.sh"#phase-program.sh#g' \
+        -e "s#'[/~\$.][^';&|]*/phase-program\\.sh'#phase-program.sh#g" -e 's#\\.#_#g' \
+        | awk 'BEGIN { RS = "\001" }
+            { s = $0; o = ""
+              while (match(s, /["\047]/)) {
+                  q = substr(s, RSTART, 1); o = o substr(s, 1, RSTART - 1); s = substr(s, RSTART + 1)
+                  e = index(s, q); if (!e) break
+                  b = substr(s, 1, e - 1); if (b !~ /[ \t\n]/) o = o b
+                  s = substr(s, e + 1)
+              }
+              printf "%s", o s }')
+    u="${u//"$sub"/$nl}"
+    u="${u//"$tick"/$nl}"
+    u="${u//[;&|()]/$nl}"
     set -f
+    for far in 0 1; do
     while IFS= read -r seg; do
-        made="" seen=0 verb="" opt=0
+        made="" seen=0 verb="" opt=0 prev="" shl=0 csh=0 syn=0
         for w in $seg; do
             if [ "$seen" = 1 ]; then verb="$w"; break; fi
+            was="$prev" prev="$w" chk="$syn" syn=0
+            if [ -n "$name" ]; then case "$w" in "\$$name"|"\${$name}") w=phase-program.sh ;; esac; fi
             case "$w" in
-                HOME=*) made="${w#HOME=}"; continue ;;
-                *=*|[0-9]*|-*c|-|--|+) opt=0; continue ;;
+                HOME=*)
+                    if [ "$shl" = 0 ]; then
+                        case "$was" in
+                            ''|-|--|-i|--ignore-environment|[!-]*) made="${w#HOME=}" ;;
+                            -*c) [ "$csh" = 0 ] || made="${w#HOME=}" ;;
+                        esac
+                    fi
+                    continue ;;
+                -*c) csh="$shl" opt=0 shl=0; continue ;;
+                *=*|[0-9]*|-|--|+) opt=0; continue ;;
                 +*/*) ;;
+                -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) syn=1 ;; esac; opt=1; continue ;;
                 -*|+*) opt=1; continue ;;
             esac
             fold_to "${w##*/}"
             case "$FOLDED" in
-                phase-program.sh) seen=1 ;;
-                bash|sh|zsh|dash|ksh|source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|then|else|do|if|while|elif|until|chrt|taskset|'!'|'{') ;;
-                *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || break ;;
+                phase-program.sh) [ "$chk" = 0 ] || break; seen=1 ;;
+                bash|sh|zsh|dash|ksh) shl=1 ;;
+                source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|bypass|run|then|else|do|if|while|elif|until|chrt|taskset|trap|coproc|builtin|doas|'!'|'{') ;;
+                *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || [ "$far" = 1 ] || break ;;
             esac
             opt=0
         done
         [ "$seen" = 1 ] || continue
         case "$verb" in count|state) continue ;; esac
+        [ "$far" = 0 ] || case "${verb%%[<>]*}" in on|off) ;; *) continue ;; esac
         phase_home_made_up "$made" || deny_phase "a session runs phase-program.sh ${verb:-with no word} on the real home (a test puts HOME=<its own absolute folder> in front)"
     done <<EOF
 $t
 EOF
+    t="$u"
+    done
     set +f
 }
 check_phase_program
@@ -936,8 +1073,10 @@ himmel_config_dir() {
     case "${1%/*}" in
         .himmel|*/.himmel)
             # shellcheck disable=SC2053 # The final component is intentionally a glob.
-            [[ state == ${1##*/} ]] && return 0 ;;
+            [[ state == ${1##*/} ]] && return 0
+            glob_is_phase "${1##*/}" && return 0 ;;
     esac
+    case "${1##*/}" in .*[himel]*[*?[\{]*|.*[*?[\{]*[himel]*) glob_matches "${1##*/}" .himmel && return 0 ;; esac
     return 1
 }
 
@@ -1090,13 +1229,30 @@ config_dir_mutation() {
     return 1
 }
 
+if phase_above_glob "$cfg_text" && { [ -n "$RAW_REASON" ] || ! phase_reads_only "$lc"; }; then
+    deny_phase "the command names the phase folder through a wildcard"
+fi
+phase_named=0
+if names_phase "$cmd" || names_phase "$lc" || names_phase "$cfg_text" || { phase_by_parts && ! phase_reads_only "$lc"; }; then
+    phase_named=1
+    names_guarded_file "$lc" || REMEDY="$PHASE_SAYS"
+fi
 if config_dir_mutation; then
+    [ "$REMEDY" != "$PHASE_SAYS" ] || deny "$DEST_VERB can replace or remove the phase folder or a folder that holds it"
     deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
 [ -z "$RAW_REASON" ] || exit 0
 
-if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" && ! names_phase "$cmd" && ! names_phase "$lc"; then
-    names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
+if [ "$phase_named" = 0 ] && ! names_guarded_file "$cmd" && ! names_guarded_file "$lc" \
+    && ! names_guarded_physically "$cmd" "$cmd_cwd"; then
+    if [[ "$cfg_text" =~ (^|[^a-z0-9_.-])himmel[[:space:]]+([^\|\;\&]*[[:space:]])?config([[:space:]]|$) ]]; then
+        # shellcheck source=lib/guard-unwrap.sh
+        { [ -r "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh"; } 2>/dev/null \
+            || deny "the shared command reader (lib/guard-unwrap.sh) is missing (fail-closed)"
+        case "${BASH_SOURCE[0]}" in /*) _self="${BASH_SOURCE[0]}" ;; *) _self="$PWD/${BASH_SOURCE[0]}" ;; esac
+        (export LC_ALL=C; [ ! -d "$cmd_cwd" ] || cd "$cmd_cwd"; guard_unwrap "$_self" "$cmd") || exit 2
+    fi
+    exit 0
 fi
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     ATTEMPT="${BASH_REMATCH[2]}" ATTEMPT_FILE="$STATION_DIR"
@@ -1111,7 +1267,6 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
 fi
 
-if names_phase "$lc"; then REMEDY="$PHASE_SAYS"; fi
 LC_ALL=C
 export LC_ALL
 case "$cmd" in
@@ -1126,7 +1281,8 @@ set +f
 w="$1"
 case "$w" in
     cat|jq|grep|head|tail|wc|stat|ls|diff|sha256sum) ;;
-    *) deny "the command names a guarded .himmel config file under '$w', not a listed plain reader (cat jq grep head tail wc stat ls diff sha256sum; less is out: +v opens an editor, -O logs to a file). Reads: \`jq .graphify ~/.himmel/config.json\`, \`cat ~/.himmel/config.json\`, or the Read tool" ;;
+    *) [ "$REMEDY" != "$PHASE_SAYS" ] || deny "the command names the phase folder under '$w', not a plain reader (cat jq grep head tail wc stat ls diff sha256sum)"
+        deny "the command names a guarded .himmel config file under '$w', not a listed plain reader (cat jq grep head tail wc stat ls diff sha256sum; less is out: +v opens an editor, -O logs to a file). Reads: \`jq .graphify ~/.himmel/config.json\`, \`cat ~/.himmel/config.json\`, or the Read tool" ;;
 esac
 shift
 for a in "$@"; do

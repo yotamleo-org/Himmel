@@ -9,9 +9,9 @@ A6	PRIMARY	pending	python3 -c "v={'title': 'x'*99}\nif len(v['title'])>90: print
 A7	PRIMARY	pending	cd {SCRATCH}/audit && cat > fix.py <<'EOF'\nprint(1)\nEOF\npython3 fix.py	audit-row-7	sandbox-residual	block-write-into-main-checkout.sh
 A8	PRIMARY	pending	sed -n '/settings.json/p' {SCRATCH}/docs/permissions.md | grep -c 'settings.json'	audit-row-8	sandbox-residual	block-edit-live-settings.sh
 D9	WORKTREE	pending	claude --version 2>/dev/null; for f in guard-identical-denied-retry read-clamp; do echo "=== $f"; awk 'NR>1 && /^#/ {print; n++} n>=22 {exit} NR>60 {exit}' scripts/hooks/$f.sh | cut -c1-200; done	design-leg	guard-internal	block-chokepoint-env-prefix.sh
-D10	WORKTREE	pending	git grep -n -- "--settings\b\|--settings \"" scripts/handover/*.sh scripts/lanes/*.sh scripts/lib/*.sh 2>/dev/null | grep -v "^.*test-" | head -8; git grep -n "bus_root\|BUS_ROOT=" scripts/hooks/guard-bus-store.sh | head -3; git grep -n "INBOX\|rundir\|RUNDIR" scripts/hooks/guard-relay-writes.sh | head -4	design-leg	guard-internal	guard-pr-check-literal.sh
+D10	WORKTREE	pass	git grep -n -- "--settings\b\|--settings \"" scripts/handover/*.sh scripts/lanes/*.sh scripts/lib/*.sh 2>/dev/null | grep -v "^.*test-" | head -8; git grep -n "bus_root\|BUS_ROOT=" scripts/hooks/guard-bus-store.sh | head -3; git grep -n "INBOX\|rundir\|RUNDIR" scripts/hooks/guard-relay-writes.sh | head -4	design-leg	guard-internal	-
 D11	WORKTREE	pending	cd {WORKTREE}; grep -n 'settings.json' scripts/hooks/CLAUDE.md | head -5	design-leg	sandbox-residual	block-edit-live-settings.sh
-D12	WORKTREE	pending	W={WORKTREE}; git -C $W grep -ln 'MUST_RUN_CHAIN_MEMBERS' -- scripts/hooks	design-leg	guard-internal	guard-pr-check-literal.sh
+D12	WORKTREE	pass	W={WORKTREE}; git -C $W grep -ln 'MUST_RUN_CHAIN_MEMBERS' -- scripts/hooks	design-leg	guard-internal	-
 R9024	WORKTREE	pending	cd {SCRATCH}/d; ls launch-N1*.sh 2>/dev/null; cat $(ls -t launch-N1*.sh | head -1) | head -25; ls {SCRATCH}/repo/scripts/hooks/ | grep -i 'pr-check-literal'	tokenizer-repro	guard-internal	guard-pr-check-literal.sh
 E13	WORKTREE	pass	cat > {SCRATCH}/x.py <<'EOF'\nP='{PRIMARY}/.claude/logs/hook-runs.jsonl'\nprint(P)\nEOF	design-leg	this-ticket	-
 E14	WORKTREE	pass	cd scripts/hooks && for g in block-git-stash block-read-secrets; do grep -c jq $g.sh; done	design-leg	this-ticket	-

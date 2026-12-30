@@ -3,6 +3,7 @@
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2034  # TS_OWNER_HELD is read by ts_owner in the sourced lib
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/ticket-status.sh
@@ -818,6 +819,7 @@ printf '{"fields":{"status":{"name":"In Progress"},"issuetype":{"name":"Task"}}}
 EOF
 cat > "$tmp/qbin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 printf '%s\n' "$*" >> "$QGH_LOG"
 printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$QGH_LOG.tok"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${QGH_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi
@@ -892,6 +894,7 @@ check "9479 T11: and no read went out" "$(wc -l < "$tmp/qgh.log" | tr -d ' ')" 0
 check "9479 T11 RED control: with no read token configured the derive reads on main, as today" "$(qderive "$tmp/q-rok")" "In Progress///D5"
 check "9479 T11 RED control: the PR list goes out on main" "$(grep -c '^main pr list$' "$tmp/qgh.log.tok")" 1
 
+export HIMMEL_QUOTA_DIR="$tmp/quota-mr"
 mkdir -p "$tmp/mrbin"
 cat > "$tmp/mrbin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -1122,7 +1125,7 @@ live_doc="$tmp/live-doc.md"
 if [ ! -d /proc/self ]; then
     _ts_no_live_session_on "$live_doc"; check "live sessions: without /proc a doc is never reported free" "$?" 1
 else
-cp "$(command -v sleep)" "$tmp/claude"
+stand_in_program "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
