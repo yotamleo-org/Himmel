@@ -95,12 +95,12 @@ test("4. show only problems hides healthy rows; header counts read n of N", asyn
 test("5. searching C45 opens Search & graph with the hit row; clearing restores the default", async ({ page }) => {
   await open(page);
   await page.locator("#q").fill("C45");
-  await expect.poll(() => titles(page, "inventory")).toEqual(["Search & graph"]);
-  await expect(head(page, "Search & graph")).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => titles(page, "inventory")).toEqual(["Search"]);
+  await expect(head(page, "Search")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#inventory .row-head", { hasText: "doctor:C45-e2e-hit" })).toBeVisible();
   await page.locator("#q").fill("");
   await expect.poll(() => titles(page, "inventory")).toEqual(ALL);
-  await expect(head(page, "Search & graph")).toHaveAttribute("aria-expanded", "false");
+  await expect(head(page, "Search")).toHaveAttribute("aria-expanded", "false");
   await expect(head(page, "Guards & safety")).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -120,7 +120,7 @@ test("5b. a slow redraw after typing or clearing the search still ends on the ri
     }, true);
   });
   await page.locator("#q").fill("C45");
-  await expect.poll(() => titles(page, "inventory")).toEqual(["Search & graph"]);
+  await expect.poll(() => titles(page, "inventory")).toEqual(["Search"]);
   await page.locator("#q").fill("");
   await expect.poll(() => titles(page, "inventory")).toEqual(ALL);
 });
@@ -132,10 +132,10 @@ test("6. Tab to a header; Enter or Space toggles it; focus stays on that header"
   await page.locator("#q").focus();
   let n = 0;
   while ((await focused()) !== key) {
-    if (++n > 120) throw new Error("Tab never reached the Search & graph header");
+    if (++n > 120) throw new Error("Tab never reached the Search header");
     await page.keyboard.press("Tab");
   }
-  const sh = head(page, "Search & graph");
+  const sh = head(page, "Search");
   await expect(sh).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Enter");
   await expect(sh).toHaveAttribute("aria-expanded", "true");

@@ -6,26 +6,13 @@
 # not get re-argued; an aspirational one does. Budget is deliberately generous:
 # it refuses growth, it does not force a rewrite.
 #
-# The `## graphify` section is UPSTREAM-OWNED (operator ruling 2026-08-23):
-# `graphify install --platform claude` writes it and rewrites it verbatim on
-# every install/upgrade (graphifyy install.py: claude_install ->
-# _replace_or_append_section — replace the section in place when a line is
-# exactly `## graphify`, else append at EOF). himmel does not edit that text.
-# The budget counts ONLY the bytes OUTSIDE the section: it is excluded with
-# the installer's own boundary rule (heading = a line that strips to exactly
-# `## graphify`; section runs to the next column-zero `## ` heading, or EOF).
-# Two sanity assertions remain: at most one graphify section (more than one
-# means a pre-#1688 duplicate the
-# installer's replace-last semantics will never clean up), and the remainder
-# under budget.
-#
 # Usage:
 #   check-claude-md-budget.sh            # gate mode: checks the STAGED CLAUDE.md
 #   check-claude-md-budget.sh <file>     # check a file directly (ad hoc / tests)
 #   check-claude-md-budget.sh --count <file>   # print the himmel byte count and exit 0
 #
 # Env: CLAUDE_MD_MAX_BYTES overrides the limit (used by the test suite).
-# Exit: 0 pass / not applicable · 1 over budget or graphify-section count > 1 ·
+# Exit: 0 pass / not applicable · 1 over budget ·
 # 2 cannot evaluate (fail-closed).
 set -euo pipefail
 
@@ -80,14 +67,8 @@ else
     gate=1
 fi
 
-counted="$(LC_ALL=C awk '
-    /^[[:space:]]*## graphify[[:space:]]*$/ { skip = 1; next }
-    skip && /^## /                          { skip = 0 }
-    !skip                                   { print }
-' "$tmp" | wc -c)"
+counted="$(wc -c < "$tmp")"
 counted=${counted//[!0-9]/}
-total="$(wc -c < "$tmp")"
-total=${total//[!0-9]/}
 
 if [ "$count_only" -eq 1 ]; then echo "$counted"; exit 0; fi
 
@@ -112,14 +93,8 @@ fi
 
 fail=0
 
-n_sections="$(LC_ALL=C awk '/^[[:space:]]*## graphify[[:space:]]*$/ { n++ } END { print n + 0 }' "$tmp")"
-if [ "$n_sections" -gt 1 ]; then
-    echo "→ claude-md-budget: $label carries $n_sections '## graphify' headings — the installer replaces only the LAST one, so duplicates never self-heal. Remove the extra section(s), keeping the last (installer-written) copy." >&2
-    fail=1
-fi
-
 if [ "$MAX_BYTES" != "-" ] && [ "$counted" -gt "$MAX_BYTES" ]; then
-    echo "→ claude-md-budget: $label is ${counted} B of himmel content (file total ${total} B; the upstream '## graphify' section is excluded), over the ${MAX_BYTES} B always-on budget (+$((counted - MAX_BYTES)))." >&2
+    echo "→ claude-md-budget: $label is ${counted} B of himmel content, over the ${MAX_BYTES} B always-on budget (+$((counted - MAX_BYTES)))." >&2
     echo "  To raise it: in limits/soft.tsv set a new limit on row $ROW and write why in its reason column." >&2
     echo "  Claude Code loads CLAUDE.md at startup. Demote the new rule instead of growing the file:" >&2
     echo "  structurally enforced → name the hook/gate and point at its doc; reference detail → docs/internals/;" >&2

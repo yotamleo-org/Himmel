@@ -158,8 +158,8 @@
 #      compaction fires - the `load <brief> and continue` first turn is the
 #      only thing still compactable, and this hook re-supplies the contract
 #      the moment it would otherwise be lost.
-#   3. HIMMEL_LEAN_WORKER_SESSION=1 is exported, which silences the three advisory
-#      SessionStart hooks (where-are-we, qmd staleness, graphify freshness) a
+#   3. HIMMEL_LEAN_WORKER_SESSION=1 is exported, which silences the two advisory
+#      SessionStart hooks (where-are-we, qmd staleness) a
 #      worker never acts on. inject-initiative.sh deliberately still speaks.
 #   4. When the profile declares an mcpServers allowlist,
 #      plugin-profiles.mjs's definitions are written as a second JSON next to

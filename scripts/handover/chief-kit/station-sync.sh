@@ -203,7 +203,6 @@ while IFS= read -r p; do
         scripts/jira/*) add jira_cli ;;
         scripts/config-ui/*) cui=1 ;;
         scripts/lib/qmd-bin.sh) add qmd_fork ;;
-        scripts/lib/graphify-bin.sh) add graphify ;;
         templates/luna-second-brain/*) add luna_template ;;
     esac
     case "$p" in
@@ -280,7 +279,7 @@ local_template_diff() {
 }
 
 refused=""; failed=""; heal_inactive=""
-for step in bypass_daemon cgroup_watch marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
+for step in bypass_daemon cgroup_watch marketplace jira_cli config_ui qmd_fork luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
     case " $want " in *" $step "*) ;; *) continue ;; esac
     if [ "$step" = bypass_daemon ]; then # t13b-ok: this branch runs the existing step through bypass_step
         bypass_step

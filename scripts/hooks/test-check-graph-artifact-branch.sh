@@ -38,8 +38,6 @@ expect 1 "feature branch staging graph.json -> blocked"
 
 expect 0 "feature branch + GRAPH_COMMIT_OK=1 -> allow" "1"
 
-git -C "$TMP" symbolic-ref HEAD refs/heads/chore/graph-publish-20260827
-expect 0 "chore/graph-publish-* branch staging graph.json -> allow"
 git -C "$TMP" reset -q
 
 git -C "$TMP" add graphify-out/graph.json

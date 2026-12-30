@@ -349,8 +349,6 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/hooks/test-check-security-reviewed.sh|*/scripts/hooks/test-check-security-reviewed.sh)
       printf '1500' ;;
-    scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
-      printf '550' ;;
     scripts/hooks/test-guard-implementor-dispatch.sh|*/scripts/hooks/test-guard-implementor-dispatch.sh)
       printf '700' ;;
     scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)

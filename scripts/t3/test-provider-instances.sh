@@ -208,12 +208,6 @@ for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgen
 done
 expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
 expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
-expect_eq "ordinary providers keep their tool search default" "$(env_of "$S" claudeAgent_alpha ENABLE_TOOL_SEARCH)" none
-G1="$T/graphify.json"
-echo '{}' > "$G1"
-expect_ok "Graphify instance: apply" env T3_PI_PROFILES=graphify bash "$GEN" --apply --only claudeAgent_graphify --settings-file "$G1"
-expect_eq "Graphify sees the result tool without ToolSearch" "$(env_of "$G1" claudeAgent_graphify ENABLE_TOOL_SEARCH)" false
-expect_eq "Graphify uses its dedicated settings" "$(launch_args "$G1" claudeAgent_graphify)" "--settings /stable/h1/graphify.json"
 E1="$T/env1.json"
 printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
 expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"

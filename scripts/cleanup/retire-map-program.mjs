@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // retire-map-program.mjs [--check] [project-dir | settings-file.json ...]: himmel-update runs this once per run.
-// Takes the switch of the graphify plugin that Himmel wrote (`"graphify@himmel": true`) out of the user's settings and
-// of the projects Himmel knows, and keeps a copy of each file it changes. Nothing else in a file changes its value.
+// Takes out the plugin switch, the search hook and the server entry that still read as Himmel wrote them, in the user's
+// settings and the projects Himmel knows, and keeps a copy of each file it changes. No other value in a file changes.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 
 const args = process.argv.slice(2);
@@ -12,6 +13,12 @@ const check = args[0] === '--check';
 const places = check ? args.slice(1) : args;
 const home = process.env.HOME || homedir();
 const PLUGIN = 'graphify@himmel';
+const HOOK_GROUP = {
+  matcher: 'Grep|Glob',
+  hooks: [{ type: 'command', command: 'command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0', timeout: 3 }],
+};
+const himmelServer = (s) => typeof s?.command === 'string' && /(^|[\\/])graphify-mcp(\.exe)?$/.test(s.command)
+  && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
 const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
 const changed = [];
@@ -34,11 +41,16 @@ function replaceUnlessChanged(file, before, after) {
   }
 }
 
-// The text without the switch, or null when there is nothing to take out.
-function without(before) {
+function withoutHimmelEntries(before) {
   const doc = JSON.parse(before);
-  if (doc?.enabledPlugins?.[PLUGIN] !== true) return null;
-  delete doc.enabledPlugins[PLUGIN];
+  const groups = doc?.hooks?.PreToolUse;
+  const kept = Array.isArray(groups) ? groups.filter((g) => !isDeepStrictEqual(g, HOOK_GROUP)) : groups;
+  const plugin = doc?.enabledPlugins?.[PLUGIN] === true;
+  const server = himmelServer(doc?.mcpServers?.graphify);
+  if (!plugin && !server && kept?.length === groups?.length) return null;
+  if (plugin) delete doc.enabledPlugins[PLUGIN];
+  if (server) delete doc.mcpServers.graphify;
+  if (kept?.length !== groups?.length) doc.hooks.PreToolUse = kept;
   const indent = before.match(/^[ \t]+(?=")/m)?.[0];
   const text = JSON.stringify(doc, null, indent) + (before.endsWith('\n') ? '\n' : '');
   return before.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
@@ -47,9 +59,10 @@ function without(before) {
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
 // a place is a settings file or a project folder; what is not there or cannot be read is passed over below
 const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
-for (const file of new Set([user, ...files])) {
+const onDemand = process.env.HIMMEL_MCP_ONDEMAND_FILE || join(home, '.config', 'himmel', 'mcp-on-demand.json');
+for (const file of new Set([user, onDemand, ...files])) {
   try {
-    if (without(readFileSync(file, 'utf8')) === null) continue;
+    if (withoutHimmelEntries(readFileSync(file, 'utf8')) === null) continue;
   } catch {
     continue;
   }
@@ -57,7 +70,7 @@ for (const file of new Set([user, ...files])) {
     if (!check) {
       await withSettingsLock(file, () => {
         const before = readFileSync(file, 'utf8');
-        const after = without(before);
+        const after = withoutHimmelEntries(before);
         if (after !== null) replaceUnlessChanged(file, before, after);
       });
     }
@@ -68,7 +81,7 @@ for (const file of new Set([user, ...files])) {
 }
 
 if (changed.length) {
-  console.log(`==> attention: the code map (graphify) is off in new sessions; its switch ${check ? 'would go' : 'is gone'} from ${changed.join(', ')}`
-    + `${check ? '' : `; the files as they were: ${backups}`}; the program and every map folder stay`);
+  console.log(`==> attention: Himmel no longer uses graphify; what Himmel wrote for it ${check ? 'would go' : 'is gone'} from ${changed.join(', ')}`
+    + `${check ? '' : `; the files as they were: ${backups}`}; the program and every map folder stay (to remove the program: uv tool uninstall graphifyy)`);
 }
-if (failed.length) console.log(`==> attention: the graphify switch is still there, the next update tries again: ${failed.join(', ')}`);
+if (failed.length) console.log(`==> attention: a graphify entry Himmel wrote is still there, the next update tries again: ${failed.join(', ')}`);

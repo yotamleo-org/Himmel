@@ -3834,7 +3834,7 @@ function latestSessionId(projects) {
   return best;
 }
 
-const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp', 'pre-commit-hooks'];
+const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'pre-commit-hooks'];
 
 function recordGivenProject(dir) {
   let manifest;
@@ -4022,7 +4022,7 @@ function cmdProjects(args) {
   const manifest = loadManifest();
   const answers = fs.existsSync(cachePath()) ? loadProfile(cachePath()) : {};
   const rows = stateLib.listTargets().map((r) => {
-    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items, answers }) };
+    const out = { ...r, rows: statusReportLib.projectRows({ manifest, projectPath: r.path, itemIds: r.items.filter((id) => !STATION_LEVEL_ITEMS.has(id)), answers }) };
     if (args.guard) out.guard = statusReportLib.launchGuardVerdict(r.path);
     return out;
   });

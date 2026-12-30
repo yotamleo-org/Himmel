@@ -7,7 +7,6 @@
 #   3. a multi-line item tagged on its LAST line                -> exit 0
 #   4. a multi-line item tagged only on its first line          -> exit 1
 #   5. list items inside a code fence are ignored               -> exit 0
-#   6. the `## graphify` section is ignored                     -> exit 0
 #   7. [enforced: x] with x not in the enforced list            -> exit 1
 #   8. empty tag name [enforced: ]                              -> exit 1
 #   9. missing file                                             -> exit 2
@@ -78,22 +77,6 @@ A fenced paragraph. [enforced: no-such-hook]
 ```'
 run "$T/fence.md"
 if [ "$RC" -eq 0 ]; then pass "fenced bullets ignored -> 0"; else fail "fence exit $RC: $OUT"; fi
-
-put graphify.md '## rules
-
-- Tagged. [prose]
-
-## graphify
-
-- upstream owned, untagged
-
-Upstream paragraph. [enforced: no-such-hook]
-
-## after
-
-- Tagged again. [prose]'
-run "$T/graphify.md"
-if [ "$RC" -eq 0 ]; then pass "graphify section ignored -> 0"; else fail "graphify exit $RC: $OUT"; fi
 
 put unknown.md '- Rule. [enforced: no-such-hook]'
 run "$T/unknown.md"

@@ -3,7 +3,7 @@
 #
 # check-rule-tags.sh — every rule line of the always-loaded prose says whether the
 # harness enforces it. A rule line is a column-0 bullet (`- `, `* `; numbered items are procedure steps) outside
-# a code fence and outside the upstream-owned `## graphify` section; the item runs to
+# a code fence; the item runs to
 # the first blank line, the next column-0 item or the next heading, and its LAST line
 # must end with one of:
 #   [enforced: <name>]   <name> is a row of the generated table
@@ -89,10 +89,8 @@ for f in "${FILES[@]}"; do
         fence { next }
         /^#+[[:space:]]/ {
             check()
-            skip = ($0 ~ /^[[:space:]]*## graphify[[:space:]]*$/) ? 1 : (skip && $0 !~ /^## /) ? skip : 0
             next
         }
-        skip { next }
         { tokens($0) }
         /^[[:space:]]*$/ { check(); next }
         /^[-*][[:space:]]/ { check(); start = NR; first = substr($0, 1, 70); last = $0; next }

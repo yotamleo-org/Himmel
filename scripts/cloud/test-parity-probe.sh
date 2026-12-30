@@ -71,20 +71,8 @@ done
 ln -sf "$ROOT/scripts/lib/shims/timeout" "$QB/timeout"
 # shellcheck disable=SC2016  # $1 belongs to the stub script
 printf '#!/bin/sh\n[ "$1" = "--version" ] && echo "qmd 9.9.9"\nexit 0\n' > "$TMP/qfix/scripts/lib/qmd-bounded.sh"
-printf '#!/bin/sh\necho "graphify 0.9.77"\n' > "$QB/graphify"; chmod +x "$QB/graphify"
-# shellcheck disable=SC2016  # literal fixture text
-printf '%s\n' '_graphify_version() { echo "${GRAPHIFY_VERSION:-0.9.80}"; }' > "$TMP/qfix/scripts/lib/graphify-bin.sh"
 OUT5="$(env -i PATH="$QB" HIMMEL_CLOUD_ROOT="$TMP/qfix" "$QB/bash" "$PROBE" --no-net 2>&1)"
 case "$OUT5" in *$'tool:qmd\tqmd 9.9.9 (not on PATH, via qmd-bounded.sh)'*) ok "qmd off PATH resolves through qmd-bounded.sh" ;; *) bad "qmd off PATH read absent: $(printf '%s\n' "$OUT5" | grep 'tool:qmd')" ;; esac
-case "$OUT5" in *$'graphify-at-pin\tNO installed=0.9.77 pin=0.9.80'*) ok "graphify off the pin is named" ;; *) bad "graphify drift not named: $(printf '%s\n' "$OUT5" | grep 'graphify')" ;; esac
-# shellcheck disable=SC2016  # literal fixture text
-printf '%s\n' '_graphify_version() { echo "${GRAPHIFY_VERSION:-0.9.93+himmel.1}"; }' > "$TMP/qfix/scripts/lib/graphify-bin.sh"
-printf '#!/bin/sh\necho "graphify 0.9.93"\n' > "$QB/graphify"
-OUT6="$(env -i PATH="$QB" HIMMEL_CLOUD_ROOT="$TMP/qfix" "$QB/bash" "$PROBE" --no-net 2>&1)"
-case "$OUT6" in *$'graphify-at-pin\tNO installed=0.9.93 pin=0.9.93+himmel.1'*) ok "upstream base is off the fork-stamped pin" ;; *) bad "fork stamp not in the pin: $(printf '%s\n' "$OUT6" | grep 'graphify')" ;; esac
-printf '#!/bin/sh\necho "graphify 0.9.93+himmel.1"\n' > "$QB/graphify"
-OUT7="$(env -i PATH="$QB" HIMMEL_CLOUD_ROOT="$TMP/qfix" "$QB/bash" "$PROBE" --no-net 2>&1)"
-case "$OUT7" in *$'graphify-at-pin\tyes'*) ok "the stamped fork build is at the pin" ;; *) bad "stamped build not at the pin: $(printf '%s\n' "$OUT7" | grep 'graphify')" ;; esac
 
 before="$(git -C "$ROOT" status --porcelain 2>/dev/null | { sha256sum 2>/dev/null || shasum -a 256; })"
 TMPDIR="$TMP" bash "$PROBE" --no-net >/dev/null 2>&1

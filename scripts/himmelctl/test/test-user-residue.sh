@@ -145,21 +145,20 @@ jq -n --arg h "$hooks_dir" '{
   extraKnownMarketplaces: { himmel: { source: { source: "directory", path: "/clone/marketplace" } } },
   hooks: { SessionEnd: [ { hooks: [ { type: "command", command: ("bash " + $h + "/end-session-wiki.sh") } ] } ] }
 }' > "$user_file" || fail "h: cannot write the fixture"
-jq -n '{ mcpServers: { graphify: { command: "graphify-mcp" } } }' > "$HOME/.claude.json" || fail "h: cannot write .claude.json"
 rows=$(list_rows "$(jq -nc --arg r "$repo_root" --arg f "$user_file" '{repoRoot: $r, userFile: $f}')") || fail "h: list mode failed: $rows"
 for want_row in claude-plugins-pluginSet:plugin:himmel-ops@himmel claude-plugins-pluginSet:marketplace:himmel \
-  graphify-mcp:mcp:graphify wiring-pretooluse:hook:end-session-wiki wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD \
+  wiring-pretooluse:hook:end-session-wiki wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD \
   station-env-keys:env:HIMMEL_REPO; do
   case " $(keys_of "$rows") " in *" $want_row "*) ;; *) fail "h: list mode does not report $want_row: $(keys_of "$rows")" ;; esac
 done
 for want_row in "claude-plugins-pluginSet:plugin:himmel-ops@himmel=$user_file" "claude-plugins-pluginSet:marketplace:himmel=$user_file" \
-  "graphify-mcp:mcp:graphify=$HOME/.claude.json" "wiring-pretooluse:hook:end-session-wiki=$user_file" \
+  "wiring-pretooluse:hook:end-session-wiki=$user_file" \
   "wiring-statusline:env:CLAUDE_HUD_ALLOW_EXTRA_CMD=$user_file" "station-env-keys:env:HIMMEL_REPO=$user_file"; do
   jq -e --arg w "$want_row" 'any(.[]; "\(.item):\(.kind):\(.key)=\(.where)" == $w)' <<< "$rows" >/dev/null \
     || fail "h: wrong source file, want $want_row: $rows"
 done
 grep -q 'other@market' <<< "$rows" && fail "h: a hand-enabled third-party plugin is listed: $rows"
-ok "h: the plugin, marketplace, graphify MCP, SessionEnd hook, U4 and HIMMEL_REPO are listed"
+ok "h: the plugin, marketplace, SessionEnd hook, U4 and HIMMEL_REPO are listed"
 
 gate_file="$work/gate-settings.json"
 unwire_gate() {

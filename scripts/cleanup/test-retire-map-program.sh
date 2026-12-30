@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Promise: retire-map-program.mjs takes out only the graphify plugin switch Himmel wrote and keeps a copy of the file as it
-# was, and a file it cannot replace neither stops the others nor is damaged.
+# Promise: retire-map-program.mjs takes out only the graphify switch, hook and server entry Himmel wrote and keeps a copy of
+# the file as it was, and a file it cannot replace neither stops the others nor is damaged.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 
@@ -81,6 +81,32 @@ project local.json
 cp "$W/before" "$W/local.json/.claude/settings.local.json"
 out="$(step "$W/local.json")"
 gone "$(file local.json)" && gone "$W/local.json/.claude/settings.local.json" && pass "the project's local settings file is cleaned too" || fail "local settings: $out"
+
+OURS='{"matcher":"Grep|Glob","hooks":[{"type":"command","command":"command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0","timeout":3}]}'
+THEIRS='{"matcher":"Bash","hooks":[]}'
+mkdir -p "$W/hook/.claude"
+printf '{"hooks":{"PreToolUse":[%s,%s]}}\n' "$OURS" "$THEIRS" > "$(file hook)"
+out="$(step "$W/hook")"
+[ "$(cat "$(file hook)")" = "{\"hooks\":{\"PreToolUse\":[$THEIRS]}}" ] && pass "himmel's search hook goes, the user's hook stays" || fail "hook: $out $(cat "$(file hook)")"
+for change in 's/Grep|Glob/Grep/' 's/"timeout":3/"timeout":9/' 's/hook-guard search/hook-guard mine/'; do
+    printf '{"hooks":{"PreToolUse":[%s]}}\n' "$(sed "$change" <<< "$OURS")" > "$(file hook)"
+    cp "$(file hook)" "$W/other"
+    out="$(step "$W/hook")"
+    [ -z "$out" ] && cmp -s "$W/other" "$(file hook)" && pass "a hook the user changed stays ($change)" || fail "changed hook $change: $out"
+done
+SERVERS="$W/home/.config/himmel/mcp-on-demand.json"
+mkdir -p "${SERVERS%/*}"
+for args in '' '"--mine"'; do
+    printf '{"mcpServers":{"graphify":{"type":"stdio","command":"/u/bin/graphify-mcp","args":[%s],"env":{}},"mine":{"command":"x"}}}\n' "$args" > "$SERVERS"
+    cp "$SERVERS" "$W/other"
+    out="$(step)"
+    if [ -z "$args" ]; then
+        [ "$(cat "$SERVERS")" = '{"mcpServers":{"mine":{"command":"x"}}}' ] && pass "himmel's server entry goes, the user's server stays" || fail "server: $out $(cat "$SERVERS")"
+    else
+        [ -z "$out" ] && cmp -s "$W/other" "$SERVERS" && pass "a server entry the user changed stays" || fail "changed server: $out"
+    fi
+done
+rm "$SERVERS"
 
 project shut/inner
 project open

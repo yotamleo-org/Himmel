@@ -40,8 +40,7 @@
 # PIN: the install ref is a FULL COMMIT SHA -- not a branch.
 # A branch is a MUTABLE tracking ref; a force-push there would silently
 # change what every future `qmd-bin.sh install` runs, with no reviewed repo
-# change -- a supply-chain trust boundary on new-machine bootstrap (mirrors
-# the graphify precedent, scripts/lib/graphify-bin.sh). The commit
+# change -- a supply-chain trust boundary on new-machine bootstrap. The commit
 # SHA is the only content-addressed, unmovable ref; a pin bump is a reviewed
 # change to this file (moving it past tobi/qmd's current
 # main). Repo/ref/clone-dir are overridable via QMD_FORK_REPO / QMD_FORK_REF

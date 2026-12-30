@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the drift registry lists no retired Obsidian desktop plugin and describes only the forks it covers,the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
+# evidence: the drift registry lists no retired Obsidian desktop plugin and describes only the fork it covers, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
 # verify: fix
 # mutate: scripts/upstreams.json::"_comment": "Fleet-wide registry
 set -u
@@ -14,19 +14,19 @@ bad=''
 
 echo "1. drift registry"
 retired="$(jq -r '[.entries[].name | select(. == "claude-obsidian" or . == "luna-calendar" or . == "luna-dataview" or . == "luna-obsidian-banners" or . == "luna-obsidian-local-rest-api" or . == "luna-qmd-as-md-obsidian")] | length' scripts/upstreams.json)"
-kept="$(jq -r '[.entries[].name | select(. == "qmd" or . == "graphify")] | length' scripts/upstreams.json)"
-echo "   retired entries listed: $retired (want 0); qmd and graphify present: $kept (want 2)"
+kept="$(jq -r '[.entries[].name | select(. == "qmd")] | length' scripts/upstreams.json)"
+echo "   retired entries listed: $retired (want 0); qmd present: $kept (want 1)"
 [ "$retired" = 0 ] || bad="$bad registry still lists $retired retired entries;"
-[ "$kept" = 2 ] || bad="$bad registry lost a kept entry;"
-described="$(jq -r '._comment // ""' scripts/upstreams.json | grep -c 'Registry forks (qmd and graphify)')"
-echo "   registry description names the forks it covers: $described (want 1)"
-[ "$described" = 1 ] || bad="$bad registry description does not name qmd and graphify as its forks;"
+[ "$kept" = 1 ] || bad="$bad registry lost a kept entry;"
+described="$(jq -r '._comment // ""' scripts/upstreams.json | grep -c 'Registry forks (qmd)')"
+echo "   registry description names the fork it covers: $described (want 1)"
+[ "$described" = 1 ] || bad="$bad registry description does not name qmd as its fork;"
 
 echo "2. fork scan table"
 fn="$(sed -n '/^    fork_table() {/,/^    }/p' scripts/security/snyk-scan.sh)"
 table="$(bash -c 'repo=$1; err() { echo "$*" >&2; }; eval "$2"; fork_table' _ "$PWD" "$fn" 2>&1 | cut -d'|' -f1 | tr '\n' ' ')"
-echo "   table: '$table' (want 'qmd graphify claude-hud ')"
-[ "$table" = 'qmd graphify claude-hud ' ] || bad="$bad fork table is '$table';"
+echo "   table: '$table' (want 'qmd claude-hud ')"
+[ "$table" = 'qmd claude-hud ' ] || bad="$bad fork table is '$table';"
 
 echo "3. Codex installer"
 mkdir -p "$w/u" "$w/codex"

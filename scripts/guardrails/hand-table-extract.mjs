@@ -93,7 +93,6 @@ const DIRECT = [
   [/\/scripts\/trust\/shadow-ledger\.mjs" (\w+)$/, (m) => `shadow-ledger-${m[1]}`],
   [/stop-queue\.mjs" enqueue --key [\w-]+ -- bun "[^"]*\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
   [/^bun "[^"]*\/scripts\/observability\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
-  [/^command -v graphify >\/dev\/null 2>&1 && exec graphify hook-guard (\w+); exit 0$/, (m) => `graphify-hook-guard-${m[1]}`],
 ];
 
 function claudeEntry(command) {

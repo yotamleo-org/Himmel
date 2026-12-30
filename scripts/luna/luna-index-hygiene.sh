@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 # luna-index-hygiene.sh — keep generated graph output out of the luna qmd
-# collection and out of the graphify AST corpus.
+# collection.
 #
 # Idempotent steps, dry-run by default, --apply to write:
 #   1. qmd: persist luna-curated membership and ignores. Marker checks are not atomic with config replacement.
 #      The exclusive fence owner must hold the lock through apply; existing archive registrations stay for fenced retirement.
-#   2. graphify: add the same trees to <vault>/.graphifyignore, which
-#      `graphify update` reads at the corpus root, so the hourly AST run stops
-#      ingesting graphify's own Obsidian export and the archive.
-#   3. offload (only with --offload-root): MOVE <vault>/graphify-out to
+#   2. offload (only with --offload-root): MOVE <vault>/graphify-out to
 #      <offload-root>/graphify-snapshots/. Never rm. Refused while a promote
 #      lock is held or any file in it changed in the last 24 h, because either
 #      means a writer still targets it.
@@ -28,14 +25,14 @@ Usage: luna-index-hygiene.sh --vault DIR --qmd-config FILE [--collection luna]
                              [--handover-slug owner/repo] [--offload-root DIR]
                              [--apply] [--ignores-only [--dry-run]]
 
-Default: dry-run; --apply writes curated membership, ignores and .graphifyignore.
+Default: dry-run; --apply writes curated membership and ignores.
 
 --ignores-only is a station choice, not the install default. It appends only the
 search-ignore lines in IGNORES_ONLY_PATTERNS (top of this script) that the
 collection's ignore list lacks, keeps existing lines in order and prints each
 added line. It never writes membership keys, never runs the legacy-ignore
-removal (that runs only when membership is written), and skips .graphifyignore
-and offload. It writes only with --apply; --dry-run forces a preview that
+removal (that runs only when membership is written), and skips
+offload. It writes only with --apply; --dry-run forces a preview that
 writes nothing. It refuses the live qmd config unless LUNA_HYGIENE_LIVE=1.
 EOF
 }
@@ -96,7 +93,6 @@ print("yes" if root == src or root.startswith(src + os.sep) else "no")' "$VAULT"
 fi
 
 QMD_IGNORE=('graphify-out/**' '60-Maps/graph/**')
-GRAPHIFY_IGNORE=('60-Maps/graph/' 'graphify-out/' 'handovers/**/archive/' 'sessions/_archive/')
 
 if [ "$IGNORES_ONLY" -eq 0 ] && [ "$COLLECTION" = luna ] && [ -z "$HANDOVER_SLUG" ]; then
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
@@ -235,23 +231,6 @@ PY
 rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 [ "$IGNORES_ONLY" -eq 0 ] || exit 0
-
-GI="$VAULT/.graphifyignore"
-gi_missing=()
-for entry in "${GRAPHIFY_IGNORE[@]}"; do
-  if [ ! -f "$GI" ] || ! grep -qxF "$entry" "$GI"; then gi_missing+=("$entry"); fi
-done
-if [ "${#gi_missing[@]}" -eq 0 ]; then
-  echo "luna-index-hygiene: .graphifyignore already complete"
-else
-  echo "luna-index-hygiene: .graphifyignore +${gi_missing[*]}"
-  if [ "$APPLY" -eq 1 ]; then
-    if [ -s "$GI" ] && [ -n "$(tail -c1 "$GI")" ]; then
-      printf '\n' >> "$GI" || { echo "luna-index-hygiene: cannot write $GI" >&2; exit 1; }
-    fi
-    printf '%s\n' "${gi_missing[@]}" >> "$GI" || { echo "luna-index-hygiene: cannot write $GI" >&2; exit 1; }
-  fi
-fi
 
 if [ -n "$OFFLOAD_ROOT" ]; then
   SRC="$VAULT/graphify-out"

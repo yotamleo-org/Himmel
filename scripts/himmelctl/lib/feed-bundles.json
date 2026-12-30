@@ -3,9 +3,9 @@
   "bundles": [
     {
       "id": "search",
-      "title": "Search & graph",
+      "title": "Search",
       "rows": [
-        "qmd-*", "graph*",
+        "qmd-*",
         "doctor:C33-alert-delivery", "doctor:C38-uv", "doctor:C40-qmd-vec", "doctor:C44-skill-index",
         "doctor:C45-*", "doctor:C49-qmd-embed-model", "doctor:C50-qmd-fork-stamp", "doctor:C56-qmd-orphans", "doctor:C69-qmd-cli-key", "doctor:C83-qmd-embed-backlog", "doctor:C89-qmd-rerank"
       ]

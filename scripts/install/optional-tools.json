@@ -257,19 +257,17 @@
         ]
       },
       "provides": {
-        "plugins": [
-          "graphify@himmel"
-        ],
+        "plugins": [],
         "skills": [],
         "mcp": [
           "graphify"
         ]
       },
-      "default": "on",
+      "default": "off",
       "sendsDataOffMachine": false,
       "install": {
         "kind": "user",
-        "note": "install the graphify CLI"
+        "note": "himmel does not install or use it"
       }
     },
     {
@@ -371,5 +369,7 @@
       }
     }
   ],
-  "retiredCopies": []
+  "retiredCopies": [
+    "plugins:graphify@himmel"
+  ]
 }

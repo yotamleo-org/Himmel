@@ -9,8 +9,7 @@ ok() { echo "ok: $1"; }
 # shellcheck disable=SC2016
 SHAPES='--scope[ =]user|settings_path user|-s +user|scope:-user|~/\.claude/settings\.json|\$HOME/\.claude/settings\.json|claude_config_dir[^|]*settings\.json'
 
-NAMED_WRITERS='scripts/lib/graphify-bin.sh
-scripts/hooks/guardrail-block.mjs
+NAMED_WRITERS='scripts/hooks/guardrail-block.mjs
 scripts/lib/wire-himmel-repo.sh
 scripts/lib/wire-luna-vault.sh
 scripts/lib/wire-handover-dir.sh
@@ -35,7 +34,7 @@ classes_of() {
     scripts/uninstall.sh|scripts/machine-setup/uninstall-plugins.sh|scripts/cleanup/retire-map-program.mjs|scripts/lib/provenance.sh|scripts/lib/cadence-format.sh|scripts/lib/unwire-*.sh|scripts/himmelctl/lib/migrate-scopes.js|scripts/himmelctl/lib/install-engine.js) echo removal-and-record ;;
   esac
   case "$f" in
-    scripts/himmel-update.sh|scripts/machine-setup/plugin-profile.sh|scripts/machine-setup/reconcile-enabled-plugins.sh|scripts/machine-setup/install-plugins.sh|scripts/lib/graphify-bin.sh) echo a29-retargeted ;;
+    scripts/himmel-update.sh|scripts/machine-setup/plugin-profile.sh|scripts/machine-setup/reconcile-enabled-plugins.sh|scripts/machine-setup/install-plugins.sh) echo a29-retargeted ;;
   esac
   case "$f" in
     scripts/hooks/guardrail-block.mjs|scripts/himmel-doctor.sh) echo retired-in-s6 ;;

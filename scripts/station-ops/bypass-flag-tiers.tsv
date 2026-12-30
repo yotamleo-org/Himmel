@@ -28,7 +28,6 @@ FIND_ROOTWALK_OK	grant	registry	-
 FLEET_CAP_OK	floor	registry	a seam of the bank preflight: a go-launched preflight refuses it beside the launcher's own marker (ruling b)
 FORK_SYNC_PR_OK	grant	registry	-
 GIT_STASH_OK	grant	registry	-
-GRAPHIFY_UNPROBED_OK	grant	registry	-
 GRAPH_COMMIT_OK	grant	registry	-
 HERMES_EXTERNAL_WRITES_OK	grant	registry	-
 HIMMEL_HOOK_INTEGRITY_BYPASS_OK	grant	registry	-

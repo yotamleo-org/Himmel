@@ -71,7 +71,7 @@ Notes on the fields:
 - The setup script installs shellcheck, `at` and pre-commit, builds the Jira CLI
   dist, installs the obsidian-triage deps and the lean plugin profile
   (himmel-ops, lean-skills; a claude.ai plugin upload never loads in a cloud
-  session), then graphify and qmd over the repo. Each build is
+  session), then qmd over the repo. Each build is
   bounded by `timeout` and a failure costs only that tool. Its last step stamps
   the script's hash for the self-check below.
 - **Network access** `Trusted` covers GitHub, npm, PyPI and the Ubuntu
@@ -127,13 +127,12 @@ shellcheck --version | sed -n 2p
 ls ~/.claude/plugins
 # Inside the session's repo worktree, not /tmp/himmel-setup:
 bash scripts/cloud/setup-env.sh
-graphify query "cloud route classification" --graph graphify-out/graph.json
 bash scripts/lib/qmd-bounded.sh collection list
 bash scripts/lib/qmd-bounded.sh search "cloud environment" -c himmel
 ```
 
 Expect `CLAUDE_CODE_REMOTE=true`, `BASH_DEFAULT_TIMEOUT_MS=600000`, a shellcheck
-version, a plugins directory, a `Graph: ... nodes` line, exactly one collection
+version, a plugins directory, exactly one collection
 (`himmel`) and hits from `docs/`. Then ask the session to list its skills: the
 `himmel-ops:` and `lean-skills:` skills should be there.
 
@@ -142,7 +141,6 @@ version, a plugins directory, a `Graph: ... nodes` line, exactly one collection
 | The cloud has | How |
 |---|---|
 | Hooks | The repo's `.claude/settings.json`; plugin hooks through the setup script's plugin step (probed) |
-| graphify | Pinned at `scripts/lib/graphify-bin.sh`, no backend extra, AST-only (`graphify update .`): it parses code locally and calls no model |
 | qmd, repo only | The pinned fork and one collection, `himmel`, rebuilt on every setup run. BM25 only; a ticket that needs `qmd query`, vector search or another collection routes LOCAL-NATIVE |
 | Jira | The claude.ai Atlassian MCP connector, enabled for the session |
 
@@ -154,10 +152,9 @@ version, a plugins directory, a `Graph: ... nodes` line, exactly one collection
 | Lane tickets (codex or another lane) | Cloud is Claude only; `/cloud-route` routes them LOCAL |
 | The chief bridge and the hook-integrity off switch | Local launching-shell state; a ticket that edits `scripts/hooks/` routes HOOK-BYPASS |
 
-The cached graph and index live in `/tmp/himmel-setup`, a frozen clone. In the
-session's own worktree run `bash scripts/cloud/setup-env.sh` to rebuild both
-against that checkout. Never run a semantic `/graphify` extraction in the cloud:
-it would send content to a model backend.
+The cached index lives in `/tmp/himmel-setup`, a frozen clone. In the
+session's own worktree run `bash scripts/cloud/setup-env.sh` to rebuild it
+against that checkout.
 
 ## Local-versus-cloud parity
 
@@ -185,7 +182,6 @@ cloud run, so they have no row here.
 | Git gate hooks (pre-commit, commit-msg, pre-push) | installed | **closed here:** a fresh clone had none; step `git-hooks` installs all three | The hook environments are fetched on first use, not at setup, to fit the ~5 min snapshot |
 | bun, node, jq, gh, git | the station's versions | older image versions | Image versions lag the station; the probe and its checks ran on both. No action |
 | gitleaks, `HIMMEL_REPO` | present | **closed here:** step `gitleaks` of `setup-env.sh` installs gitleaks, sha256-pinned to the CI release; `HIMMEL_REPO` not set | `HIMMEL_REPO`: open work on running himmel's gates in a cloud session |
-| graphify | at the pin in `scripts/lib/graphify-bin.sh` | image had an older one, graph built AST-only. **Closed here:** setup skipped any present graphify; it now reinstalls one that differs from the pin, and the probe's `graphify-at-pin` row names a drift | Build time against the budget: not yet measured |
 | qmd | on PATH, all local collections | installed by setup, no shim on PATH, so the probe read `<absent>`. **Closed here:** the probe resolves it through `qmd-bounded.sh` like setup does. One collection, `himmel`, BM25 only | By design: vaults and handover state stay local; a ticket needing a model-backed qmd query or vectors routes LOCAL-NATIVE |
 | Jira access | local jira CLI | Atlassian MCP connector; the CLI dist is built but there is no token | By design: no token in the environment |
 | Bash timeouts | unset locally | 600000 / 600000, set through the dialog | By design, see Notes above; `check-env.sh` reports a mismatch |

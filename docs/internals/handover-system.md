@@ -206,7 +206,7 @@ shell scripts use when they only know about one root:
 - **Mode B — external**: `HANDOVER_DIR` set → that path. **Recommended
   default**: a `handovers/` folder **inside your
   luna-style vault** — state becomes part of the knowledge base
-  (wikilinkable, qmd-indexed, graphify-able) with no extra repo to sync:
+  (wikilinkable, qmd-indexed) with no extra repo to sync:
   ```bash
   export HANDOVER_DIR="$HOME/Documents/<your-vault>/handovers"
   ```

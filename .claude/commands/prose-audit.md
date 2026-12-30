@@ -14,7 +14,7 @@ Run the measurement:
 bash scripts/measurements/prose-audit.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` stays unquoted — repo convention (see `graph-refresh.md`), so
+`$ARGUMENTS` stays unquoted, so
 trailing flags parse as flags.
 
 Then judge **only the flagged files**. `~tok` is candidate size (whole-file

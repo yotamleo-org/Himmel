@@ -21,7 +21,7 @@ CLOUD-OK ticket and prints the launch line.
 | The repo's `.claude/settings.json` hooks and permissions | Your local `~/.claude` state; `settings.local.json` |
 | Plugins the environment setup script installs (`--with-plugins` / `--plugins <list>`) and their hooks | Plugin hooks of plugins outside the profile (see the state-repo proposal `specs/proposals/cloud-hooks-proposal.md`) |
 | Skills enabled on claude.ai; claude.ai MCP connectors only when enabled for the session (Atlassian for Jira: read, comment, file follow-ups, transition) | The local jira CLI, luna, the chief inbox; context7 by default (see below) |
-| The environment setup script's installs (graphify, AST-only; qmd over the repo only, BM25); `CLAUDE_CODE_REMOTE=true` | Handover state; qmd over any vault; qmd vector search |
+| The environment setup script's installs (qmd over the repo only, BM25); `CLAUDE_CODE_REMOTE=true` | Handover state; qmd over any vault; qmd vector search |
 
 So the local shepherd stays mandatory: it runs `/pr-check`, the CR gate and the
 merge. The cloud session ships a PR and stops.

@@ -12,7 +12,7 @@ run_ctl migrate-scopes --dry-run
 for want in "env HIMMEL_REPO" "env LUNA_VAULT_PATH" "env HANDOVER_DIR" "env CLAUDE_HUD_ALLOW_EXTRA_CMD" \
   "hook auto-approve-safe-bash" "hook block-edit-on-main" "hook block-read-secrets" "hook inject-initiative" \
   "hook end-session-wiki" "plugin himmel-ops@himmel" "plugin qmd@himmel" "marketplace himmel" \
-  "statusLine statusLine" "mcp graphify"; do
+  "statusLine statusLine"; do
   grep -qF -- "$want ->" <<< "$out" || fail "a: --dry-run does not list '$want': $out"
 done
 grep -qF "$work/gone" <<< "$out" && fail "a: a registry entry whose folder is gone is still a candidate: $out"

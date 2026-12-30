@@ -1168,7 +1168,6 @@ cat > "$manifestQ" <<'JSON'
   "harness": "claude",
   "items": [
     { "id": "hermes-checkout", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
-    { "id": "graphify", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "rtk", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "unrelated-dep", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } }
   ]
@@ -1188,20 +1187,18 @@ console.log(JSON.stringify(statusReport({ manifest, scope: 'project', targetPath
 ")
 }
 outQ1=$(caseQ_run '{"vault":{"mode":"none","path":""},"lanes":["codex"]}')
-for id in hermes-checkout graphify rtk; do
+for id in hermes-checkout rtk; do
   echo "$outQ1" | jq -e --arg id "$id" '.items[] | select(.id==$id) | .severity == "n/a" and (.detail | test("not selected"))' >/dev/null \
     || fail "case q1: $id not chosen (lanes [codex], no vault) must read n/a 'not selected', never red (got: $outQ1)"
 done
 echo "$outQ1" | jq -e '.items[] | select(.id=="unrelated-dep") | .severity == "red"' >/dev/null \
   || fail "case q1: an unrelated absent dep must stay red (got: $outQ1)"
-echo "ok: case q1 — hermes-checkout/graphify/rtk read n/a (not selected) when the install did not choose them"
+echo "ok: case q1 — hermes-checkout/rtk read n/a (not selected) when the install did not choose them"
 
 outQ2=$(caseQ_run '{"vault":{"mode":"default-template","path":"/x"},"lanes":["codex","hermes"]}')
 echo "$outQ2" | jq -e '.items[] | select(.id=="hermes-checkout") | .severity == "red"' >/dev/null \
   || fail "case q2: hermes chosen + checkout absent must stay red (got: $outQ2)"
-echo "$outQ2" | jq -e '.items[] | select(.id=="graphify") | .severity == "red"' >/dev/null \
-  || fail "case q2: vault chosen + graphify absent must stay red (got: $outQ2)"
-echo "ok: case q2 — a chosen hermes lane / vault keeps its absent dependency red"
+echo "ok: case q2 — a chosen hermes lane keeps its absent dependency red"
 
 
 sr="$repo_root/scripts/himmelctl/lib/status-report.js"

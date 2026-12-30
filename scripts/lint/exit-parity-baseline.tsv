@@ -15,9 +15,6 @@ scripts/cr/pr-check-offbox-keeper.sh	1	undocumented
 scripts/cr/review-round.sh	2	undocumented
 scripts/eval/qmd-quality/qmd-quality.sh	10	undocumented
 scripts/eval/worktree-latency-curve.sh	1	undocumented
-scripts/graphify/ast-update.sh	77	undocumented
-scripts/graphify/graph-cadence.sh	77	undocumented
-scripts/graphify/refresh-graph-map.sh	77	undocumented
 scripts/handover/breadcrumb.sh	77	undocumented
 scripts/handover/chief-kit/grant-round.sh	2	undocumented
 scripts/handover/chief-kit/grant-round.sh	96	undocumented

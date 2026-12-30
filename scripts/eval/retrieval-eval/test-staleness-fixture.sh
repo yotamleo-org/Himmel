@@ -313,11 +313,8 @@ eq "::graph_build_seeds_cache_copy (the seed is untouched)" "$seed_before" "$(ma
 eq "::graph_build_seeds_cache_copy (the archive is the commit's tree)" "print(3)" "$(tr -d '\n' < "$ARC/tools/b.py")"
 eq "::pair_records_graph_built_at (the commit and its archive)" "$ARC" "$(pj "$GOUT" "graph_built_at.$C2")"
 
-eq "::graph_build_real_ast_update_accepts_seeded_out (the stub graphify ran update <archive> --force)" "update $ARC --force | GRAPHIFY_OUT=unset" \
+eq "::graph_build_runs_graphify_update (the stub graphify ran update <archive> --force)" "update $ARC --force | GRAPHIFY_OUT=unset" \
     "$(cat "$LOGDIR/graphify.log" 2>/dev/null | head -1)"
-mkdir -p "$W/cache-only/graphify-out-x/cache"; printf 'a\n' > "$W/cache-only/graphify-out-x/cache/a.json"
-GRAPHIFY_OUT="$W/cache-only/graphify-out-x" PATH="$W/gbin:$PATH" LOGDIR="$LOGDIR" bash "$REPO_ROOT/scripts/graphify/ast-update.sh" "$W/cache-only" > /dev/null 2>&1; rc=$?
-eq "::graph_build_real_ast_update_accepts_seeded_out (control: a cache-only GRAPHIFY_OUT override exits 3)" "3" "$rc"
 
 
 V="$W/vault"
