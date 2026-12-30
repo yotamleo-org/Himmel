@@ -22,7 +22,7 @@ changed_paths() {
     while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/changed"
 }
 run_lint() {
-    local gate=$tmp/rules/$1 p trigger full=0
+    local gate=$tmp/rules/$1 p trigger changed_only=0
     local -a paths=() source=()
     case "$1" in
         history-comments)
@@ -51,9 +51,9 @@ run_lint() {
             changed_paths
             if [ "$whole" = 0 ] && trigger=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trigger" ]; then
                 grep -qzxE "$trigger" "$tmp/touched"
-                [ "$?" != 1 ] || full=1
+                [ "$?" != 1 ] || changed_only=1
             fi
-            if [ "$full" = 1 ]; then bash scripts/lint/check-test-honesty.sh --files ${paths[@]+"${paths[@]}"}; else bash scripts/lint/check-test-honesty.sh; fi ;;
+            if [ "$changed_only" = 1 ]; then bash scripts/lint/check-test-honesty.sh --files ${paths[@]+"${paths[@]}"}; else bash scripts/lint/check-test-honesty.sh; fi ;;
         shell-lint | flag-parity | exit-parity)
             bash "scripts/lint/$1.sh" --changed "$base..HEAD" --baseline "scripts/lint/$1-baseline.tsv" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
