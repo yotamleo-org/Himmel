@@ -330,7 +330,7 @@ const COUNTS_QUERY = `SELECT t.title AS title, COALESCE(pth.driver, pth.provider
   FROM orchestration_v2_projection_threads t
   LEFT JOIN orchestration_v2_projection_provider_threads pth ON pth.provider_thread_id = t.active_provider_thread_id
   WHERE t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%' AND t.archived_at IS NULL AND ${UNSETTLED} AND ${IN_PROJECT}`;
-type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null };
+type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null; queue?: T3Node["queue"] };
 type CountRow = { title: string | null; driver: string | null; instance: string | null; model: string };
 const RUNNING_RUN = new Set(["running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
 
@@ -417,6 +417,24 @@ function projectScope(db: Database, project: string): string | null {
   if (!ids.length) throw new Error("no project matches");
   return JSON.stringify(ids);
 }
+function lineageOf(db: Database, scope: string | null) {
+  const rows = db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[];
+  try {
+    const queued = db.query(`SELECT thread_id, count(*) AS n, min(requested_at) AS oldest
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id IN (SELECT value FROM json_each(?)) AND status = 'queued'
+      GROUP BY thread_id`).all(JSON.stringify(rows.map((r) => r.id))) as { thread_id: string; n: number; oldest: string }[];
+    const byId = new Map(queued.map((r) => [r.thread_id, r]));
+    for (const row of rows) {
+      const q = byId.get(row.id);
+      row.queue = { count: q?.n ?? 0, oldest: timeOf(q?.oldest) };
+    }
+  } catch {
+    for (const row of rows) row.queue = null;
+  }
+  return rows;
+}
+
 function t3StoreOf(opts: { script: string; env: Record<string, string | undefined> }): StoreRead | null {
   const file = t3StoreFile(opts.env);
   if (!file) return null;
@@ -440,7 +458,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
       const version = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
       if (!s.read || version !== s.version) {
         const scope = projectScope(db, projectOf(opts));
-        s.read = { rows: db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[], counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db) };
+        s.read = { rows: lineageOf(db, scope), counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db) };
         s.version = version;
         s.reads++;
       }
@@ -471,6 +489,7 @@ function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, r
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
+        queue: r.queue,
         role: r.id === chiefThread ? "chief" : t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
         state: RUNNING_RUN.has(r.run ?? "") ? "running" : BLOCKED_RUN.has(r.run ?? "") ? "blocked" : "waiting",
         createdAt: timeOf(r.createdAt), updatedAt: timeOf(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,

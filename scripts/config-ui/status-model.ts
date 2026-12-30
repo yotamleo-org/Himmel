@@ -306,6 +306,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && !work?.lists.needs && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
   const model: StatusModel = {
+    desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,

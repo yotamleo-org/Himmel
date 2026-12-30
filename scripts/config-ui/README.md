@@ -176,6 +176,12 @@ were made with. A closed shift also stores its Waiting rows as they stood at a c
 
 ## Board page (`#/board`)
 
+In **Status → Live**, **Waiting messages** lists current desks and leads with
+queued messages. Each row gives the count and the age of the oldest message.
+A warning marks more than 20 messages or a wait over 30 minutes. Empty queues
+stay out of the list. An unreadable queue says “not known”. One grouped read
+per T3 snapshot uses request times and counts only. Message text stays in T3.
+
 The Board page replaced the Roadmap and Kanban pages; the rail has the one Board entry, and the old
 routes land on it: `#/roadmap` is `#/board`, `#/roadmap/<version>` is `#/board?v=<version>`, `#/kanban` is
 `#/board?v=all`, and the AG-UI rail's `page=roadmap|kanban` landings open it. `GET /api/roadmap` (token-gated, GET only)
