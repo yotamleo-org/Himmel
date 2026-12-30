@@ -1418,7 +1418,7 @@ expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" "
 export NB="$T/nobus"
 NB_PROF="$HOME/.himmel/launch-profiles"
 mkdir -p "$NB"
-NB_WORKERS="worker-impl worker-docs worker-vm worker-e2e chief"
+NB_WORKERS="worker-impl worker-vm worker-e2e chief"
 NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
 env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
