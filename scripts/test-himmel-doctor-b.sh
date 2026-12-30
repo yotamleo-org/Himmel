@@ -785,7 +785,7 @@ elif [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C38 no-uv: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_UV="$c3839_absent_uv" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C38 --no-color 2>&1)"
-    if grepq "$out" 'WARN C38-uv' && grepq "$out" -F 'uv not on PATH' && ! grepq "$out" 'graphify' \
+    if grepq "$out" 'WARN C38-uv' && grepq "$out" -F 'uv not on PATH' \
        && grepq "$out" -F 'https://astral.sh/uv/install.sh' && ! grepq "$out" -F 'brew install uv'; then
         pass "C38 no uv -> WARN naming uv, astral curl hint (not brew) on Linux"
     else

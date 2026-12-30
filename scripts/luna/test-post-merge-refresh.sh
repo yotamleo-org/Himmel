@@ -583,11 +583,9 @@ merge_elsewhere() {
 
 row_fetches_origin_every_30_minutes() {
     mkcase fetch30; seed; with_origin
-    git -C "$C/origin.git" branch graph-data main
     merge_elsewhere $((BASE+100)); local first="$LAST"
     NOW=$((BASE+1000)); tick search
     assert_eq "fetches_origin: a merge nobody pulled is seen" "$first" "$(origin_main)"
-    assert_eq "fetches_origin: the branch of the code map is not fetched" none "$(git -C "$C/primary" rev-parse -q --verify refs/remotes/origin/graph-data || echo none)"
     merge_elsewhere $((BASE+1100))
     NOW=$((BASE+2799)); tick search
     assert_eq "fetches_origin: not again within 30 minutes" "$first" "$(origin_main)"

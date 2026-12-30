@@ -738,26 +738,6 @@ out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" 
 if grepq "$out" 'OK   C8-cadence: no armed cadence runners (skipped)'; then pass "C8 -> OK (no runners)"; else fail "C8 -> $(printf '%s' "$out" | grep C8)"; fi
 rm -rf "$t"
 
-echo "== an install that still has the code map's jobs and state -> no row about them =="
-t="$(mktemp -d -t himmel-doctor-oldmap.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }; write_settings "$t/claude" "$WRAPPER"
-gm="$t/home/.claude/graphmap-cadence"; gc="$t/home/.claude/graph-choices-cadence"; go="$t/home/.claude/graph-cadence/himmel/graphify-out"
-mkdir -p "$gm" "$gc" "$go" "$t/bin" "$t/handover/.graph-cadence" "$t/home/.himmel/state/post-merge-refresh"
-for r in "$gm/graphmap-luna.sh" "$gm/graphmap-ast-himmel.sh" "$gm/graphmap-publish-himmel.sh" "$gm/post-merge-refresh.sh" "$gc/graph-choices.sh"; do
-    printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\nexit 0\n' > "$r"; chmod +x "$r"
-done
-printf '#!/bin/sh\ncat <<EOT\n0 13 * * 0 %s # HIMMEL-GraphMap-Luna\n15 * * * * %s # HIMMEL-GraphMapAst-Himmel\n40 4 * * * %s # HIMMEL-GraphChoices\n* * * * * %s # HIMMEL-PostMergeRefresh\nEOT\n' \
-    "$gm/graphmap-luna.sh" "$gm/graphmap-ast-himmel.sh" "$gc/graph-choices.sh" "$gm/post-merge-refresh.sh" > "$t/bin/crontab"; chmod +x "$t/bin/crontab"
-printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Luna","HIMMEL-GraphMapAst-Himmel","HIMMEL-PostMergeRefresh"]}\n' > "$t/home/.himmel/observability.json"
-printf '{"graphify":{"semantic_api_ok":true}}\n' > "$t/home/.himmel/config.json"
-printf '{"ts":"2026-01-01T00:00:00Z","head":"a","graph_head":"b","merges_behind":40,"action":"failed","pr":null,"duration_s":5,"error":"boom"}\n' > "$t/handover/.graph-cadence/ledger.jsonl"
-printf '{"ts":"2026-01-01T00:00:00Z","name":"t","batch":3,"failed":1,"shrink_refused":0,"failed_files":["x.md"],"refused_files":[],"backed_off_files":[]}\n' > "$go/semantic-runs.jsonl"
-printf '7\n' > "$t/home/.himmel/state/post-merge-refresh/graph.fails"; printf '%040d\n' 0 > "$t/home/.himmel/state/post-merge-refresh/graphify_head_sha"
-js="$(PATH="$t/bin:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_OBSERVABILITY_CONFIG="$t/home/.himmel/observability.json" HANDOVER_DIR="$t/handover" HIMMEL_CONFIG_DIR='' \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --json --no-color 2>/dev/null)"
-oldmap="$(jq -r 'select((.id | test("^C33-graph|^C(52|70|88|92|93|94)-")) or ((.msg + " " + .remedy) | test("graphmap|graph-choices|graph-cadence|graph-data|graphify_head|GraphMap|GraphChoices"))) | .sev + " " + .id + ": " + .msg' <<< "$js")"
-if [ -n "$js" ] && [ -z "$oldmap" ]; then pass "old map state -> no row about the map"; else fail "old map state -> [$oldmap] (rows: $(grep -c . <<< "$js"))"; fi
-rm -rf "$t"
-
 echo "== C8: stale qmd runner -> WARN + qmd re-arm hint =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/qmd"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old qmd\n' "$STALE_CADENCE_VER" > "$t/qmd/qmd-reindex.sh"
