@@ -937,7 +937,7 @@ echo "Test: (14561 a3) a scalar channels value, or a linked manifest folder that
 wnew x3
 wmanifest '[{"name":"flat","source":{"source":"url","url":"https://example.invalid/x.git","sha":"'"$SHA_B"'"}},{"name":"link","source":{"source":"url","url":"https://example.invalid/y.git","sha":"'"$SHA_B"'"}}]'
 mkdir -p "$W_HOME/inst/flat/.claude-plugin" "$W_HOME/inst/link"
-printf '{"name":"flat","channels":"x"}\n' > "$W_HOME/inst/flat/.claude-plugin/plugin.json"
+printf '{"name":"flat","channels":false}\n' > "$W_HOME/inst/flat/.claude-plugin/plugin.json"
 ln -s "$W_HOME/nowhere" "$W_HOME/inst/link/.claude-plugin"
 printf '{"enabledPlugins":{"flat@himmel":true,"link@himmel":true}}\n' > "$W_HOME/.claude/settings.json"
 printf '{"version":2,"plugins":{"flat@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"link@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/flat" "$SHA_A" "$W_HOME/inst/link" > "$W_REG"

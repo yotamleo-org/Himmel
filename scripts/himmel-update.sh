@@ -3885,7 +3885,7 @@ EOF
             if [ ! -e "$md" ] || { [ -x "$md" ] && [ ! -e "$man" ] && [ ! -L "$man" ]; }; then bare=1; fi
         fi
         if [ "$here" = 1 ] && [ -n "$b_ip" ] && [ "$bare" = 0 ] \
-            && ! opts=$(jq -e 'if type == "object" then [.userConfig, ((.channels // []) | .[] | .userConfig)] | map(. // {} | length) | add else false end' "$man" 2>/dev/null); then
+            && ! opts=$(jq -e 'def n: if . == null then 0 elif type == "object" then length else error("x") end; if type != "object" then false else (.userConfig | n) + ([.channels | if . == null then empty elif type == "array" then .[] else error("x") end | .userConfig | n] | add // 0) end' "$man" 2>/dev/null); then
             n_behind=$((n_behind + 1))
             echo "    still behind: $man cannot be read, so $spec is not reinstalled"
             _ext_set "$spec" "$fpin" stale
