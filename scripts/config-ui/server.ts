@@ -921,7 +921,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
         const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
-        const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath];
+        const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath, lockPath, lock.token];
         try {
           const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: ["ignore", "pipe", "ignore"] });
           const started = new Promise<boolean>((done) => {

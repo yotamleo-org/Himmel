@@ -31,7 +31,11 @@ const link = (from: string, to: string) => {
 };
 const uniq = () => `${process.pid}.${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`;
 
-export type Lock = { setGroup(pgid: number): void; release(): void };
+export type Lock = { token: string; setGroup(pgid: number): void; release(): void };
+export const releaseLock = (path: string, token: string): void => {
+  const s = read(path);
+  if (s !== null && parse(s).token === token) try { unlinkSync(path); } catch { }
+};
 export type Busy = { busy: string };
 const BUSY: Busy = { busy: "another action is running" };
 
@@ -72,6 +76,7 @@ function held(path: string, mine: string): Lock {
   const ours = () => { const s = read(path); return s !== null && parse(s).token === token; };
   let pgid = 0, done = false;
   return {
+    token,
     setGroup(g: number) {
       if (done || !ours()) return;
       pgid = g;
