@@ -1313,76 +1313,21 @@ check "local override: a malformed local file refuses the launch (exit 2)" "$ld_
 contains "local override: the refusal names the local file" "$out_ld" "invalid JSON"
 
 
-check "repo-map off by default: the preface starts with the worker-preface heading" \
+check "profiled launch: the preface starts with the worker-preface heading" \
   "$(head -1 "$preface17b" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
 d17b5="$tmp/c17b5"; mk_launch_stubs "$d17b5" "PROJ-9999-map"; git init -q "$tmp/repo17b5"
-cat > "$d17b5/repo-map" <<STUB_EOF
-#!/bin/sh
-printf '%s\n' "\$*" > "$d17b5/map-args"
-echo "# Repo map STUB"
-STUB_EOF
-chmod +x "$d17b5/repo-map"
+mkdir -p "$tmp/repo17b5/graphify-out"; printf '{"nodes":[],"links":[]}' > "$tmp/repo17b5/graphify-out/graph.json"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-WORKER_SESSION_REPO_MAP=1 WORKER_SESSION_REPO_MAP_TOKENS=777 \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_REPO_MAP=1 \
 KONSOLE_CMD="$d17b5/konsole" PGREP_CMD="$d17b5/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b5/locks" HEADED_ARM_PROC="$d17b5/proc" \
   bash "$SCRIPT" --profile worker-impl "PROJ-9999-map" "$fixture17b" "$d17b5/signal-never" "$PAST" "$d17b5/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d17b5" || true
-check "repo-map: full launch exit 0" "$rc" "0"
-preface17b5="$d17b5/PROJ-9999-map.worker-preface.md"
-check "repo-map: the map is the preface's first line" "$(head -1 "$preface17b5" 2>/dev/null)" "# Repo map STUB"
-check "repo-map: the turn-ending section stays last" \
-  "$(grep '^## ' "$preface17b5" 2>/dev/null | tail -1)" "## How your turns end here"
-check "repo-map: built from the worker repo's graph with the WORKER_SESSION_REPO_MAP_TOKENS cap" \
-  "$(cat "$d17b5/map-args" 2>/dev/null)" "--graph $tmp/repo17b5/graphify-out/graph.json --max-tokens 777"
-printf '#!/bin/sh\necho "repo-map: no graph" >&2\nexit 2\n' > "$d17b5/repo-map"
-d17b6="$tmp/c17b6"; mk_launch_stubs "$d17b6" "PROJ-9999-nomap"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" WORKER_SESSION_REPO_MAP=1 \
-KONSOLE_CMD="$d17b6/konsole" PGREP_CMD="$d17b6/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b6/locks" HEADED_ARM_PROC="$d17b6/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-nomap" "$fixture17b" "$d17b6/signal-never" "$PAST" "$d17b6/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b6" || true
-check "repo-map: a failing generator still launches" "$rc" "0"
-check "repo-map: a failing generator leaves the preface unchanged" \
-  "$(head -1 "$d17b6/PROJ-9999-nomap.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-contains "repo-map: a failing generator is named in the launch log" "$(cat "$d17b6/log" 2>/dev/null)" "WARN repo-map not injected"
-if [ -n "$_TIMEOUT_BIN" ]; then
-    printf '#!/bin/sh\nsleep 60\necho "# Repo map LATE"\n' > "$d17b5/repo-map"
-    d17b7="$tmp/c17b7"; mk_launch_stubs "$d17b7" "PROJ-9999-slowmap"
-    rc=0
-    HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-    HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-    WORKER_SESSION_REPO_MAP=1 WORKER_SESSION_REPO_MAP_TIMEOUT=2 \
-    KONSOLE_CMD="$d17b7/konsole" PGREP_CMD="$d17b7/pgrep" \
-    WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b7/locks" HEADED_ARM_PROC="$d17b7/proc" \
-      "$_TIMEOUT_BIN" 25 bash "$SCRIPT" --profile worker-impl "PROJ-9999-slowmap" "$fixture17b" "$d17b7/signal-never" "$PAST" "$d17b7/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-    wait_record "$d17b7" || true
-    check "repo-map: a hung generator still launches" "$rc" "0"
-    check "repo-map: a hung generator leaves the preface unchanged" \
-      "$(head -1 "$d17b7/PROJ-9999-slowmap.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
-    contains "repo-map: a hung generator is named in the launch log" "$(cat "$d17b7/log" 2>/dev/null)" "WARN repo-map not injected (graph=$tmp/repo17b5/graphify-out/graph.json, timed out after 2s)"
-else
-    echo "SKIP - repo-map: hung generator (hang-guard row needs GNU timeout/gtimeout)"
-fi
-printf '#!/bin/sh\n: > "%s"\necho "# Repo map OFF"\n' "$tmp/c17b8-ran" > "$d17b5/repo-map"
-d17b8="$tmp/c17b8"; mk_launch_stubs "$d17b8" "PROJ-9999-offmap"
-rc=0
-HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_REPO_MAP="$d17b5/repo-map" \
-KONSOLE_CMD="$d17b8/konsole" PGREP_CMD="$d17b8/pgrep" \
-WORKER_SESSION_REPO="$tmp/repo17b5" HEADED_ARM_LOCK_DIR="$d17b8/locks" HEADED_ARM_PROC="$d17b8/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-9999-offmap" "$fixture17b" "$d17b8/signal-never" "$PAST" "$d17b8/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d17b8" || true
-check "repo-map off by default: full launch exit 0" "$rc" "0"
-if [ -e "$tmp/c17b8-ran" ]; then
-  echo "FAIL - repo-map off by default: the generator ran with WORKER_SESSION_REPO_MAP unset"; fails=$((fails+1))
-else
-  echo "ok - repo-map off by default: the generator never runs with WORKER_SESSION_REPO_MAP unset"
-fi
+check "no code map: full launch exit 0" "$rc" "0"
+check "no code map: a repo with a graph gets the plain preface" \
+  "$(head -1 "$d17b5/PROJ-9999-map.worker-preface.md" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
+not_contains "no code map: the launch log names no map" "$(cat "$d17b5/log" 2>/dev/null)" "repo-map"
 
 noprof="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
 noprof_lines="$(printf '%s\n' "$noprof" | wc -l | tr -d '[:space:]')"
