@@ -189,7 +189,7 @@ for tool in t3_thread_send t3_thread_transfer t3_thread_search t3_thread_list t3
     done
 done
 
-echo "== T3 tools in the policy: a refused one is refused, every other one is allowed =="
+echo "== T3 tools in the policy: a refused one is refused, no started check refuses another one =="
 POLICY="$REPO/scripts/guardrails/mcp-policy.json"
 run_claude_chain t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
 run_codex t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
