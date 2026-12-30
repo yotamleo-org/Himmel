@@ -679,6 +679,7 @@ test('a Console refresh does not count already-billed ledger spend twice', () =>
   assert.equal(f.run().status, 0);
   const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.987655'], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts.A.remaining_usd, '1.987655');
   assert.equal(f.status().spent_est_usd, '0.012345');
 });
 

@@ -622,7 +622,7 @@ check(seen == collections.Counter(set.union(*expected.values())),
       f"functional suite coverage is not exactly once across both parts: {dict(seen)}")
 for error in errors: print("FAIL - W4 " + error, file=sys.stderr)
 if errors: sys.exit(1)
-print(f"ok - W4 eight functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
+print(f"ok - W4 the functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
 PY
 then ok "W4 Bun split coverage and manifest execution"
 else bad "W4 Bun split coverage or manifest execution failed"; fi
