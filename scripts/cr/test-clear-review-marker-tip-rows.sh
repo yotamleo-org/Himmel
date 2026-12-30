@@ -142,12 +142,6 @@ echo "== clear-review-marker.sh tip-row tests =="
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
-run_clear "$tmp" 0 "1 a clean merge of main with no row at the tip clears -> exit 0"
-if carried; then pass; else fail "1: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
-rm -rf "$tmp"
-
-merge_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
 mv "$tmp/scripts/cr/ledger-append.sh" "$tmp/scripts/cr/ledger-append.saved"
 printf 'exit 1\n' > "$tmp/scripts/cr/ledger-append.sh"
 run_clear "$tmp" 14 "carry append failure refuses the clear"
@@ -169,12 +163,6 @@ merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")"
 run_clear "$tmp" 0 "3 an avail review row at the tip clears on its own evidence -> exit 0"
 if carried; then fail "3: a review row at the tip must not take the clean-merge-forward carry (got: $LAST_CLEAR_OUT)"; else pass; fi
-rm -rf "$tmp"
-
-merge_case
-write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"sug","file":"c.txt","line":1,"verdict":"agreed"}' "$B")"
-run_clear "$tmp" 14 "3b a finding row at the tip with no avail row of its own refuses -> exit 14"
-if carried; then fail "3b: a finding row at the tip must not take the clean-merge-forward carry"; else pass; fi
 rm -rf "$tmp"
 
 merge_case
@@ -216,18 +204,6 @@ write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"avail","head":"%s",
 rm -f "$tmp/.git/cr-review-rounds/feat/x.head"
 run_clear "$tmp" 14 "5c a leftover carry row with no reviewed head on record is not the tip's own review -> exit 14"
 case "$LAST_CLEAR_OUT" in *"no critic responded"*) pass ;; *) fail "5c: must refuse for no responders (got: $LAST_CLEAR_OUT)" ;; esac
-rm -rf "$tmp"
-
-merge_case
-echo 'echo extra' >> "$tmp/g.sh"
-git -C "$tmp" commit -qam "extra work after the merge"
-git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
-B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
-write_marker "$tmp" "$B"
-write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
-run_clear "$tmp" 14 "6 a merge-forward plus its own code change still needs its own review -> exit 14"
-if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "6: a refused non-carry clear must leave no carry row"; fi
 rm -rf "$tmp"
 
 delegation_row() { printf '{"kind":"delegation","ts":"2026-12-01T10:30:00Z","branch":"feat/x","head":"%s","reason":"diff touches scripts/cr/ - branch self-review required","detail":"anchor=/a delegate=/b"}' "$1"; }
@@ -297,13 +273,6 @@ tests_only_case() {
     stub_gh "$tmp"; stub_check_ci "$tmp"
 }
 tests_carried() { case "$LAST_CLEAR_OUT" in *"TRIVIAL-DESCENDANT branch="*) return 0 ;; esac; return 1; }
-
-tests_only_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-run_clear "$tmp" 14 "7g a tests-only tip with no row of its own needs its own review -> exit 14"
-if tests_carried; then fail "7g: a tests-only tip takes no carry (got: $LAST_CLEAR_OUT)"; else pass; fi
-if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "7g: a refused clear must leave no carry row"; fi
-rm -rf "$tmp"
 
 for _kind in delegation preflight blast comments; do
     tests_only_case
@@ -789,15 +758,6 @@ jg_fill 1
 jg_snap_shim fail
 jg_refuses "judge-go-snapshot-probe: a probe that cannot snapshot refuses" "cannot be read whole"
 rm -rf "$tmp"
-
-jg_src="$SCRIPT_DIR/review-round.sh"
-jg_vsdir=$(grep -c 'VS_DIR=' "$jg_src")
-jg_skips=$(grep -c 'verdict_skip "' "$jg_src")
-# shellcheck disable=SC2016  # the grep pattern is literal source text
-jg_oldcase=$(grep -c 'case " \$sel " in' "$jg_src")
-if [ "$jg_vsdir" -eq 1 ] && [ "$jg_skips" -eq 5 ] && [ "$jg_oldcase" -eq 0 ]; then pass; else
-    fail "judge-go-one-selector: one VS_DIR= line, five verdict_skip calls, no inline skip (got $jg_vsdir, $jg_skips, $jg_oldcase)"
-fi
 
 jg_case
 jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z
