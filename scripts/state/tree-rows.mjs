@@ -6,8 +6,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { GO_STEPS, parseRepo } from './reducers.mjs';
+import { parseRepo } from './reducers.mjs';
 import * as L from './ledger.mjs';
+import { AGENT, JUDGE, furthest, wordsOf } from './way-steps.mjs';
 
 const { StateDbError } = D;
 const TYPES = ['branch', 'worktree'];
@@ -246,13 +247,7 @@ export function list({ type = null, states = null, host = null, ownerless = fals
     && (host === null || r.body.host === host) && (!ownerless || (r.type === 'branch' && ['underway', 'built'].includes(r.state) && !r.body.holder)));
 }
 
-const NEXT = {
-  ready: ['checklist', 'chief'], checklist: ['go', 'chief'], judge: ['sign', 'chief'], chief: ['sign', 'chief'],
-  'go-signed': ['merge', 'agent or chief'],
-};
-const BEFORE_PR = { reviewed: ['upload', null], 'checks-passed': ['judge', 'judge'], 'checks-refused': ['repair', null] };
-const MERGED = ['manual-merge', 'merged'];
-const UNBUILT = { underway: ['build', null], built: ['judge', 'judge'], approved: ['upload', null] };
+const UNRECORDED = { underway: [AGENT, 'Build it'], built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
 
 export function waiting() {
   const R = D.resolveRoot();
@@ -262,27 +257,25 @@ export function waiting() {
   try {
     for (const e of db.prepare("SELECT ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
       const b = JSON.parse(e.body);
-      steps.set(b.head_sha, [...(steps.get(b.head_sha) ?? []), { step: b.step, number: b.number, at: e.ts }]);
+      steps.set(b.number, [...(steps.get(b.number) ?? []), { step: b.step, head: b.head_sha, at: e.ts }]);
     }
   } finally { db.close(); }
   const due = (r) => {
-    const pr = r.body.pr, open = r.state === 'pr' || Boolean(pr);
-    const at = (steps.get(r.body.head) ?? []).filter((s) => (open ? s.number > 0 && (!pr || String(s.number) === pr) : s.number === 0));
-    if (!open) {
-      const last = at.findLast((s) => BEFORE_PR[s.step]);
-      if (!last) return [...UNBUILT[r.state], r.body.at];
-      const next = r.state === 'approved' && last.step === 'checks-passed' ? UNBUILT.approved : BEFORE_PR[last.step];
-      return [...next, last.at];
-    }
-    if (at.some((s) => MERGED.includes(s.step))) return null;
-    const far = at.filter((s) => NEXT[s.step]).reduce((a, s) => (a && GO_STEPS.indexOf(a.step) >= GO_STEPS.indexOf(s.step) ? a : s), undefined);
-    return far ? [...NEXT[far.step], far.at] : ['not known', null, r.body.at];
+    const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
+    const own = open ? steps.get(pr) ?? [] : [];
+    const here = [...(steps.get(0) ?? []), ...own].filter((s) => s.head === r.body.head);
+    if (here.some((s) => !wordsOf(s.step).next)) return null;
+    const last = furthest(here);
+    if (last) return [...wordsOf(last.step).next, last.at];
+    const older = own.filter((s) => wordsOf(s.step).next).at(-1);
+    if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, r.body.at];
+    return [...(open ? [AGENT, 'not known'] : UNRECORDED[r.state]), r.body.at];
   };
   return rows.flatMap((r) => {
     const next = due(r);
     if (!next) return [];
-    const [wait, desk, since] = next;
-    return [{ wait, who: desk ?? r.body.holder ?? '', since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
+    const [desk, wait, since] = next;
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
   }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
 }
 

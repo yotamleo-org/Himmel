@@ -354,7 +354,7 @@ test('T21 waits names what each unmerged branch waits for, ownerless first', () 
   const head = s.work('feat/proj-8-thing');
   s.pass();
   const due = () => { const r = s.tree('waits', '--json'); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
-  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['build', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
+  assert.deepEqual(due().map((w) => [w.wait, w.who, w.name, w.ticket, w.head]), [['Build it', '', 'feat/proj-8-thing', 'PROJ-8', head]]);
   const dir = path.join(s.root, 'wt');
   s.git('worktree', 'add', '-q', '-b', 'mine', dir, 'feat/proj-8-thing');
   fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'made 2026-01-01T00:00:00Z\nthread thread-a\nsession unknown\n');
@@ -364,27 +364,28 @@ test('T21 waits names what each unmerged branch waits for, ownerless first', () 
 
 test('T22 waits follows the state of the branch and the furthest step recorded at its head', () => {
   const s = sandbox();
+  const J = 'the independent reviewer (judge)', C = 'the chief', M = 'the agent or the chief';
   const cases = [
-    ['under', 'underway', '', [], ['build', '']],
-    ['built', 'built', '', [], ['judge', 'judge']],
-    ['built-passed', 'built', '', ['checks-passed'], ['judge', 'judge']],
-    ['built-refused', 'built', '', ['checks-refused'], ['repair', '']],
-    ['built-repaired', 'built', '', ['checks-refused', 'checks-passed'], ['judge', 'judge']],
-    ['built-reviewed', 'built', '', ['reviewed'], ['upload', '']],
-    ['approved', 'approved', '', [], ['upload', '']],
-    ['approved-passed', 'approved', '', ['checks-passed'], ['upload', '']],
+    ['under', 'underway', '', [], ['Build it', '']],
+    ['built', 'built', '', [], ['Review it', J]],
+    ['built-reviewed', 'built', '', ['reviewed'], ['Run the checks', '']],
+    ['built-passed', 'built', '', ['reviewed', 'checks-passed'], ['Report ready', '']],
+    ['built-refused', 'built', '', ['checks-passed', 'checks-refused'], ['Fix it and run the checks again', '']],
+    ['built-repaired', 'built', '', ['checks-refused', 'checks-passed'], ['Report ready', '']],
+    ['approved', 'approved', '', [], ['Upload it', '']],
     ['approved-up', 'approved', '1', [], ['not known', '']],
     ['open', 'pr', '2', [], ['not known', '']],
-    ['recorded', 'pr', '3', ['recorded'], ['not known', '']],
-    ['ready', 'pr', '4', ['ready'], ['checklist', 'chief']],
-    ['checklist', 'pr', '5', ['ready', 'checklist'], ['go', 'chief']],
-    ['judged', 'pr', '6', ['ready', 'judge'], ['sign', 'chief']],
-    ['chief-read', 'pr', '7', ['chief'], ['sign', 'chief']],
-    ['signed', 'pr', '8', ['judge', 'go-signed'], ['merge', 'agent or chief']],
-    ['signed-recorded', 'pr', '9', ['go-signed', 'recorded'], ['merge', 'agent or chief']],
-    ['signed-late-ready', 'pr', '10', ['go-signed', 'ready'], ['merge', 'agent or chief']],
+    ['recorded', 'pr', '3', ['recorded'], ['Finish the checks and report ready', '']],
+    ['ready', 'pr', '4', ['ready'], ['Go through the final checklist', C]],
+    ['checklist', 'pr', '5', ['ready', 'checklist'], ['Decide on the go', C]],
+    ['judged', 'pr', '6', ['ready', 'judge'], ['Sign the go', C]],
+    ['chief-read', 'pr', '7', ['chief'], ['Sign the go', C]],
+    ['signed', 'pr', '8', ['judge', 'go-signed'], ['Merge it', M]],
+    ['signed-recorded', 'pr', '9', ['go-signed', 'recorded'], ['Merge it', M]],
+    ['signed-late-ready', 'pr', '10', ['go-signed', 'ready'], ['Merge it', M]],
     ['by-hand', 'pr', '11', ['go-signed', 'manual-merge'], null],
     ['landed', 'pr', '12', ['merged'], null],
+    ['older-head', 'pr', '13', [], ['Report ready again', '']],
   ];
   const heads = new Map(cases.map(([name]) => [name, s.work(name)]));
   const seed = path.join(s.root, 'seed.tsv');
@@ -398,6 +399,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
     }
   }
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '99', heads.get('open'), 'go-signed').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '13', heads.get('under'), 'ready').status, 0);
   const r = s.tree('waits', '--json');
   assert.equal(r.status, 0, r.stderr);
   const got = Object.fromEntries(JSON.parse(r.stdout).map((w) => [w.name, [w.wait, w.who]]));
