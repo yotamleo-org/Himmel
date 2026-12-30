@@ -93,7 +93,7 @@ test("a live step with no ticket is a zero, not a dash", () => {
 });
 
 test("a step whose record was not read is a dash, also in the sum of its stage", () => {
-  const built = (count: number | null) => { const m = model(); m.stages.find((s: any) => s.id === "built").steps.find((x: any) => x.id === "built/limit").count = count; return m; };
+  const built = (count: number | null) => { const m = model(); m.stages.find((s: any) => s.id === "built").steps.find((x: any) => x.id === "built/limit").count = count; m.stages.find((s: any) => s.id === "built").steps.find((x: any) => x.id === "built/limit").live = true; return m; };
   for (const [count, want] of [[null, "–"], [0, "0"]] as const) {
     const head: El = live(built(count), {}, () => {}) as any, inside: El = live(built(count), { zoom: "built" }, () => {}) as any;
     expect(text(head.querySelectorAll(".w21-shb")[2])).toBe(`Built, no PR${want}`);
