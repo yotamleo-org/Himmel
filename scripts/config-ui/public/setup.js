@@ -206,7 +206,7 @@ export const SETUP_CHECKS = [
   { id: "C17", reason: "Every enabled skill has the API key it declares, and no ready toolkit is marked disabled in a doc." },
   { id: "C20", reason: "The running Node major matches the one .nvmrc pins; the hooks, the Jira tool and the test suites run on it." },
   { id: "C32", reason: "The hook that refuses a commit or push straight to main is installed, executable and has its target script." },
-  { id: "C39", reason: "On macOS a working timeout or gtimeout is on PATH; graph refresh runs unbounded without it." },
+  { id: "C39", reason: "A working timeout or gtimeout is on PATH; without one, commands are read without a time limit." },
   { id: "C43", reason: "The user settings carry no bare rtk hook, which bypasses the rtk hook guard." },
   { id: "C46", reason: "Every plugin the settings enable is installed." },
   { id: "C53", reason: "The test VM mode resolves to a VM, and a remote VM answers at its host and port; otherwise every VM-proof hold stays held." },

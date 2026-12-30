@@ -58,6 +58,13 @@ function isExecutableFile(p) {
   return true;
 }
 
+function presentCmd(dep, ctx) {
+  return [dep.cmd, dep.altCmd].filter(Boolean).find((cmd) => {
+    const resolved = which(cmd, ctx.env);
+    return Boolean(resolved) && isExecutableFile(resolved);
+  }) || null;
+}
+
 function probePresence(dep, ctx) {
   if (dep.resolver) {
     const bash = resolveBash({ env: ctx.env || process.env });
@@ -66,8 +73,7 @@ function probePresence(dep, ctx) {
     const r = spawnSync(bash, ['-c', '. "$1" && has_qmd', 'himmel-dep', resolverPath], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: ctx.env || process.env });
     return !r.error && r.status === 0;
   }
-  const resolved = which(dep.cmd, ctx.env);
-  return Boolean(resolved) && isExecutableFile(resolved);
+  return Boolean(presentCmd(dep, ctx));
 }
 
 function probeVersion(dep, ctx) {
@@ -79,7 +85,7 @@ function probeVersion(dep, ctx) {
     const resolverPath = path.join(ctx.repoRoot, dep.resolver);
     r = spawnSync(bash, ['-c', '. "$1" && qmd_cmd "${@:2}"', 'himmel-dep', resolverPath, ...versionArgs], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: ctx.env || process.env });
   } else {
-    r = spawnSync(bash, ['-c', '"$1" "${@:2}"', 'himmel-dep', dep.cmd, ...versionArgs], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: ctx.env || process.env });
+    r = spawnSync(bash, ['-c', '"$1" "${@:2}"', 'himmel-dep', presentCmd(dep, ctx) || dep.cmd, ...versionArgs], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: ctx.env || process.env });
   }
   if (r.error || r.status !== 0) return null;
   const out = `${r.stdout || ''}\n${r.stderr || ''}`;
@@ -149,12 +155,12 @@ function buildDepEntry(dep, ctx, opts) {
           id: dep.id,
           type: 'dep',
           cmd: 'bash',
-          args: ['-c', UPGRADE_APT_DNF_BREW_SUDO_PASSWORD_SNIPPET, 'himmel-dep', dep.cmd],
+          args: ['-c', UPGRADE_APT_DNF_BREW_SUDO_PASSWORD_SNIPPET, 'himmel-dep', dep.pkg || dep.cmd],
           needsSudoPassword: true,
           repoRoot: ctx.repoRoot,
         };
       }
-      return { id: dep.id, type: 'dep', cmd: 'bash', args: ['-c', UPGRADE_APT_DNF_BREW_NO_SUDO_PASSWORD_SNIPPET, 'himmel-dep', dep.cmd] };
+      return { id: dep.id, type: 'dep', cmd: 'bash', args: ['-c', UPGRADE_APT_DNF_BREW_NO_SUDO_PASSWORD_SNIPPET, 'himmel-dep', dep.pkg || dep.cmd] };
     }
     case 'brew': {
       const line = upgrade ? 'brew upgrade "$1" 2>/dev/null || brew install "$1"' : 'brew install "$1"';

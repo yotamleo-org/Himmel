@@ -54,10 +54,13 @@ setup_shell_rc() {
 echo "==> himmel setup"
 echo ""
 
+_have_tool() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_have "$1" )
+_install_cmd() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_install_cmd "$1" )
+
 echo "[0/9] Verifying foundational tools on PATH..."
 _missing=()
-for _tool in bash git node npm bun python3 jq gh mktemp; do
-  if ! command -v "$_tool" >/dev/null 2>&1; then
+for _tool in bash git node npm bun python3 jq gh mktemp shfmt timeout; do
+  if ! _have_tool "$_tool"; then
     _missing+=("$_tool")
   fi
 done
@@ -72,7 +75,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   fi
   _still=()
   for _tool in "${_missing[@]}"; do
-    command -v "$_tool" >/dev/null 2>&1 || _still+=("$_tool")
+    _have_tool "$_tool" || _still+=("$_tool")
   done
   _missing=("${_still[@]}")
 fi
@@ -98,6 +101,8 @@ if [ "${#_missing[@]}" -gt 0 ]; then
       jq)      echo "    jq        — apt install jq | brew install jq | choco install jq" >&2 ;;
       gh)      echo "    gh        — https://cli.github.com (GitHub CLI v2.x)" >&2 ;;
       mktemp)  echo "    mktemp    — usually bundled with coreutils; reinstall coreutils" >&2 ;;
+      shfmt)   echo "    shfmt     — $(_install_cmd shfmt)" >&2 ;;
+      timeout) echo "    timeout   — $(_install_cmd timeout) (timeout or gtimeout is enough)" >&2 ;;
     esac
   done
   exit 1

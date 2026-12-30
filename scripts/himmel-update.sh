@@ -2450,6 +2450,16 @@ report_qmd_bun_missing() {
     return 0
 }
 
+report_required_tools() {
+    local lib="$ROOT/scripts/setup/ensure-tools.sh" t
+    [ -f "$lib" ] || return 0
+    for t in shfmt timeout; do
+        # shellcheck disable=SC1090
+        ( . "$lib"; _ensure_have "$t" || echo "    WARNING: $t not on PATH — install it: $(_ensure_install_cmd "$t")" )
+    done
+    return 0
+}
+
 run_hermes_step() {
     local mode="$1"
     local out rc
@@ -4907,6 +4917,7 @@ UPD_TAIL=(
     "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
+    "hard|-|report_required_tools|required tools (report only)"
     "hard|afk_helper|update_afk_helper apply|afk-sudo root helper"
     "hard|toolchain|report_toolchain apply|node, npm and bun toolchain"
     "soft|tools|sync_probe_tools apply|station tools"
@@ -4954,6 +4965,7 @@ upd_print_parts() {
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
+    report_required_tools
     check_pull_rc=0
     step pull check_pull || check_pull_rc=$?
     case "$check_pull_rc" in
