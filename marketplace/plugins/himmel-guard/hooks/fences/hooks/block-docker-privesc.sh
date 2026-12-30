@@ -8,7 +8,20 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 2
 fi
 
-input=$(cat) || IFS= read -r -d '' input || true
+if ! input=$(cat); then
+    rest=""
+    IFS= read -r -d '' rest || true
+    input+=$rest
+    whole=${input%"${input##*[![:space:]]}"}
+    case "$whole" in
+        "{"*"}") ;;
+        *)
+            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+            echo "block-docker-privesc: cat failed and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
+            exit 2
+            ;;
+    esac
+fi
 
 refuse_unread() {
     [ "$1" -ge 124 ] || return 0
@@ -375,6 +388,8 @@ if [ "$tool" != PowerShell ]; then
                     if IMAGE_STOP=1 scan_docker_words "${toks[@]}"; then blocked=1; fi
                 done <<<"$verdict"
                 [ "$blocked" = 1 ] && deny_priv
+            else
+                refuse_unread "$?"
             fi
             ;;
         2)
@@ -386,6 +401,11 @@ if [ "$tool" != PowerShell ]; then
             [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
             echo "block-docker-privesc: the command model timed out, so this command that names docker or podman cannot be read; refusing. Split the command, or bypass with DOCKER_PRIVESC_OK=1." >&2
             exit 2
+            ;;
+        *)
+            jq_rc=0
+            jq -n 1 >/dev/null 2>&1 || jq_rc=$?
+            refuse_unread "$jq_rc"
             ;;
     esac
 fi
