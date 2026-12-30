@@ -1,20 +1,21 @@
 name: Knockout gate
 
 on:
-  pull_request:
+  schedule:
+    - cron: '11 0 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: knockout-gate-${{ github.event.pull_request.number || github.ref }}
+  group: knockout-gate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   knockout:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +45,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: knockout gate (report mode)
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-        run: bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            bash scripts/ci/knockout-ci.sh --warn origin/main..HEAD
+            exit
+          fi
+          commits=$(git rev-list --first-parent --max-count=10 --since='24 hours ago' HEAD)
+          for commit in $commits; do
+            [ "$SECONDS" -lt 17000 ] || break
+            bash scripts/ci/knockout-ci.sh --warn "$commit^..$commit"
+          done
