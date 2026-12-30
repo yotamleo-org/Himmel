@@ -861,7 +861,7 @@ shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
-`inject-where-are-we.sh`, `core-bare-notice.sh`) measured 0.3–0.9 s
+`inject-where-are-we.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
 to 2.2 s p95 with several benchmark and panel processes competing at once. Which
 hook is slowest changes run to run; the ceiling does not. Under real concurrent
