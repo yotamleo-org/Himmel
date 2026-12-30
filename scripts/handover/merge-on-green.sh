@@ -2447,10 +2447,11 @@ _late_stop_gate() {
     exit 28
 }
 _late_go_hold_gate() {
-    local docs doc why="" rc
+    local docs doc why="" rc now=""
     _turn_held
     [ "$MOG_GO_USED" -eq 1 ] || return 0
-    if [ "$(cat "$go_file"; printf x)" != "$MOG_GO_BYTES" ] \
+    [ ! -r "$go_file" ] || now=$(cat "$go_file"; printf x)
+    if [ "$now" != "$MOG_GO_BYTES" ] \
             || ! why=$(_go_gate_verify "$pr_num" "$sha" "$go_root" "$nwo"); then
         echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) changed or no longer verifies — not merging. ${why}" >&2
         audit "REFUSED reason=policy-refused phase=chief-go-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"

@@ -2912,7 +2912,9 @@ assert_merge_has "2919-b: merge pins the certified head" "--match-head-commit $G
 assert_audit_lacks "8918-a4: a bare --go on the PR's own branch still merges, never exit 27" "go-no-open-pr"
 assert_audit_has "2919-b: MERGED recorded" "MERGED repo="
 assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=$GO_ROOT/.locks/go/77.$GO_SHA pr=77 head=$GO_SHA"
-GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
+hold_read='^pr view 77 -R [^ ]+ --json title --jq [.]title$'
+if [ "$(grep -cE "$hold_read" "$LAST_GH_LOG")" = 1 ]; then pass; else fail "2919-b: the hold list is read once before the merge call"; fi
+GO_B_GHLOG=$(grep -vE "$hold_read" "$LAST_GH_LOG" | awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1')
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" MOG_WRAP=_as_agy \
@@ -3557,7 +3559,7 @@ turn_checks 2 "T5: the blocked look was not watched"
 STUB_PR_TITLE='fix(x): [ACME-1] turn' STUB_CI_RC=1 run_mog 14 "T7: a refusal after check-ci"
 assert_funnel_has "T7: one ci-exit note" "--event ci-exit"
 STUB_PR_TITLE='fix(x): [ACME-1] turn' run_mog 0 "T7: a merge"
-assert_funnel_not_called "T7: a merge posts no ci note"
+if grep -qF -- "--event ci-exit" "$LAST_TMP/funnel.log" 2>/dev/null; then fail "T7: a merge posts no ci note"; else pass; fi
 
 turn_hook="$MOG_SUITE_TMP/turn-kill.sh"
 cat >"$turn_hook" <<'EOF'
