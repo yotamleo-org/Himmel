@@ -263,7 +263,7 @@ const fileId = (p) => { const st = fs.lstatSync(p, { bigint: true, throwIfNoEntr
 
 function refuseMovedDatabase(db) {
   const file = writerFiles.get(db);
-  if (file && (!file.id || fileId(file.path) !== file.id)) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; nothing was written; start the client again`);
+  if (file && (!file.id || fileId(file.path) !== file.id)) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; the database there does not have this write; start the client again`);
 }
 
 export function openWriter(dbPath, { create = false } = {}) {
@@ -361,6 +361,7 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
     }
     refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
     return { applied };
   } catch (e) {
     rollback(db);
@@ -535,6 +536,7 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
     const t2 = performance.now();
     refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
     const t3 = performance.now();
     seam('after-commit');
     return { ids, txnMs: t3 - t0, lockMs: t1 - t0, bodyMs: t2 - t1, commitMs: t3 - t2 };
@@ -792,6 +794,7 @@ function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
     fn(state);
     refuseMovedDatabase(db);
     db.exec('COMMIT');
+    refuseMovedDatabase(db);
   } catch (e) { rollback(db); throw wrap(e); }
 }
 

@@ -242,6 +242,22 @@ test('a writer left open across a restore is refused and the restored store keep
   fresh.close();
 });
 
+test('a database moved inside a write is never acknowledged', () => {
+  const f = fixture();
+  const aside = f.dbPath + '.aside';
+  const gone = () => ev('hold.gone', 's/n1', { slug: 's', name: 'n1' });
+  const events = () => f.db.prepare('SELECT count(*) c FROM events').get().c;
+  const refused = (fn) => assert.throws(fn, (e) => e.code === 'database-moved');
+  const before = events();
+  refused(() => M.transact(f.db, (tx) => { tx.append(gone()); fs.renameSync(f.dbPath, aside); }, { fence: f.fence }));
+  assert.equal(events(), before);
+  fs.renameSync(aside, f.dbPath);
+  const exec = f.db.exec.bind(f.db);
+  f.db.exec = (sql) => { if (sql === 'COMMIT') fs.renameSync(f.dbPath, aside); return exec(sql); };
+  refused(() => M.write(f.db, [gone()], { fence: f.fence }));
+  f.db.close();
+});
+
 test('restore rejects a shortened ledger, a changed copy and an occupied destination', () => {
   const f = fixture();
   assert.equal(f.cli(['export', f.ledger]).status, 0);
