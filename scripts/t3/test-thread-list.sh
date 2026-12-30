@@ -313,14 +313,17 @@ c.executescript("""
 CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
-CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, provider_session_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT, status TEXT);
 CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
 """)
 c.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (root,))
 when = "2026-12-12T00:00:00.000Z"
 for t in json.load(sys.stdin):
     tid = t["id"]
-    payload = {"settledOverride": "settled" if t.get("settled") else None, "modelSelection": {"instanceId": "i", "model": "m"},
+    payload = {"settledOverride": "settled" if t.get("settled") else None,
+               "settledAt": t.get("settledAt"),
+               "modelSelection": {"instanceId": "i", "model": "m"},
                "pullRequests": t.get("prs", []), "activeProviderThreadId": None,
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
@@ -333,8 +336,10 @@ for t in json.load(sys.stdin):
         c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
                   ("item-%s-%d" % (tid, n), tid, "run-%s-%d" % (tid, item.get("run", 0)), item["type"], item["status"], json.dumps(item)))
     if t.get("providerTasks"):
-        c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
-                  ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
+        sid = "ps-" + tid
+        c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?)", (sid, t.get("providerSession", "running")))
+        c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
+                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
 c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
@@ -344,9 +349,11 @@ python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
   {"id": "kid", "title": "helper", "sub": "par", "runs": ["queued"]},
   {"id": "waits", "title": "Blocked on a peer", "runs": ["running"], "items": [{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}]},
   {"id": "bg", "title": "Native background", "runs": ["completed"], "providerTasks": [{"taskId": "b", "kind": "command"}]},
+  {"id": "bg-dead", "title": "Dead provider session", "runs": ["completed"], "providerTasks": [{"taskId": "stale", "kind": "command"}], "providerSession": "stopped"},
   {"id": "boom", "title": "Failed", "runs": ["failed"]},
   {"id": "new", "title": "Never ran"},
   {"id": "set", "title": "Settled", "settled": true, "runs": ["completed"]},
+  {"id": "set-at", "title": "Settled by settledAt", "settledAt": "2026-12-12T00:00:00.000Z", "runs": ["completed"]},
   {"id": "set-also", "title": "Settled and bound", "settled": true, "runs": ["completed"]},
   {"id": "arch", "title": "Archived", "archived": true},
   {"id": "gone", "title": "Deleted", "deleted": true},
@@ -356,11 +363,12 @@ JSON
 db_census() { CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" T3_SEND_PROJECT="${CP:-$T/proj}" T3_USERDATA="${CU:-$T/db}" bash "$LIST" --census "$@"; }
 before="$(cksum < "$T/db/statev2.sqlite")"
 expect_rc "D1 an older host is answered from the database" 0 db_census --also set-also
-expect_jq "D1 unsettled threads and subagents, plus the --also ones" '[.threads[].threadId] | sort' '["bg","boom","kid","new","par","run","set-also","waits"]'
-expect_jq "D1 states" '[.threads[] | {(.threadId): .state}] | add | [.run, .kid, .waits, .boom, .new, ."set-also", .par, .bg]' '["running","running","waiting","blocked","waiting","settled","waiting","waiting"]'
+expect_jq "D1 unsettled threads and subagents, plus the --also ones (settledAt excluded)" '[.threads[].threadId] | sort' '["bg","bg-dead","boom","kid","new","par","run","set-also","waits"]'
+expect_jq "D1 states" '[.threads[] | {(.threadId): .state}] | add | [.run, .kid, .waits, .boom, .new, ."set-also", .par, .bg, ."bg-dead"]' '["running","running","waiting","blocked","waiting","settled","waiting","waiting","waiting"]'
 expect_jq "D1 a thread wait waits on a thread" '.threads[] | select(.threadId == "waits") | .waitingOn' '"thread"'
 expect_jq "D1 a parent lists its delegate child" '.threads[] | select(.threadId == "par") | [.backgroundTasks, .pendingBackgroundTasks[0].childThreadId]' '[1,"kid"]'
-expect_jq "D1 a provider background task is counted" '.threads[] | select(.threadId == "bg") | .backgroundTasks' '1'
+expect_jq "D1 a live provider background task is counted" '.threads[] | select(.threadId == "bg") | .backgroundTasks' '1'
+expect_jq "D1 a dead provider session background task is ignored" '.threads[] | select(.threadId == "bg-dead") | .backgroundTasks' '0'
 expect_jq "D1 subagent lineage" '.threads[] | select(.threadId == "kid") | [.parentThreadId, .relationshipToParent]' '["par","subagent"]'
 expect_jq "D1 only open pull requests count" '.threads[] | select(.threadId == "run") | [.pullRequests, .latestRunId]' '[1,"run-run-1"]'
 expect_jq "D1 a thread with no run has no run id" '.threads[] | select(.threadId == "new") | .latestRunId' 'null'
@@ -372,6 +380,49 @@ mkdir -p "$T/dbsym"; ln -s "$T/db/statev2.sqlite" "$T/dbsym/statev2.sqlite"
 CU="$T/dbsym" expect_rc "D4 a symlinked database is refused" 4 db_census
 CU="$T/nodb" expect_rc "D5 a missing database is refused" 4 db_census
 if [ ! -e "$T/nodb/statev2.sqlite" ]; then ok "D5 a missing database is not created"; else bad "D5 database was created"; fi
+cat > "$T/record.py" <<'PY'
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+rows = (("r-ran", {"launchedFrom": {"threadId": "boss"}}, [("completed", "x")], None),
+        ("r-queued", {}, [("queued", None)], None),
+        ("r-never", {}, [], None),
+        ("r-failed", {}, [("completed", "x"), ("failed", "x"), ("queued", None)], None),
+        ("r-kid", {}, [("running", "x")], "par"),
+        ("r-later-state", {}, [("made-up", "x")], None),
+        ("r-cancelled", {}, [("cancelled", "x")], None),
+        ("r-rolled-back", {}, [("rolled_back", "x")], None),
+        ("r-interrupted", {}, [("interrupted", "x")], None),
+        ("r-stopped-later", {}, [("completed", "x"), ("cancelled", "x")], None),
+        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None))
+for tid, extra, runs, parent in rows:
+    payload = {"settledOverride": None, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}, **extra}
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)", (tid, "p", tid, "x", "x", None, None, json.dumps(payload)))
+    for n, (status, started) in enumerate(runs):
+        c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)", ("%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": started})))
+c.commit()
+PY
+python3 -I "$T/record.py" "$T/db/statev2.sqlite"
+one() { T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/db" bash "$LIST" --record "$1"; }
+rm -f "$T/sentinel-called"
+all=1
+for want in 'r-cancelled|false' 'r-rolled-back|false' 'r-interrupted|false' 'r-stopped-later|true'; do
+    got="$(one "${want%%|*}" 2>"$T/err" | jq -c '.threads[0].turnRan')"
+    [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
+done
+if [ "$all" = 1 ]; then ok "14134 a turn that was stopped or rolled back did not run"; else bad "14134 a turn that was stopped or rolled back did not run"; fi
+all=1
+for want in 'r-ran|["boss",null,false,false,true,false,"waiting"]' 'r-queued|[null,null,false,false,false,true,"waiting"]' \
+    'r-never|[null,null,false,false,false,false,"waiting"]' 'r-failed|[null,null,false,false,true,true,"blocked"]' \
+    'r-kid|[null,"par",true,false,true,false,"running"]' 'r-later-state|[null,null,false,false,false,false,"unknown"]' \
+    'r-later-settle|[null,null,false,null,true,false,"waiting"]'; do
+    got="$(one "${want%%|*}" 2>"$T/err" | jq -c '.threads[0] | [.launchedFrom, .parentThreadId, .delegated, .settled, .turnRan, .queued, .state]')"
+    [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
+done
+[ "$(one r-none | jq -c .threads)" = '[]' ] || all=0
+[ ! -e "$T/sentinel-called" ] || all=0
+if [ "$all" = 1 ]; then ok "12592 launched by, parent and latest turn are shown"; else bad "12592 launched by, parent and latest turn are shown"; fi
+CENSUS_HOST=old T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/nodb" expect_rc "12592 a record from a missing database is refused" 4 bash "$LIST" --record r-ran
+
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DROP TABLE orchestration_v2_projection_runs"); c.commit()' "$T/db/statev2.sqlite"
 expect_rc "D6 an incompatible schema is refused" 4 db_census
 

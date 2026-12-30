@@ -20,6 +20,8 @@ WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one re
   count, identical_retry, recovered, first_ts, last_ts
   tool_call_ids  at most five tool-call ids
   final_red   suite rows only
+  stopped     denied rows of the main agent only, optional: true when at least one of the refused calls was never
+              followed by a successful call with the same aim in that session
   refusal_line  denied rows only, optional: the guard's already-redacted first refusal line from the
               hook-chain log (the first refused call that has one), at most 240 code points on one line,
               or null when none was recorded; older rows lack the key
@@ -176,7 +178,7 @@ def validate(row):
     """List of problems; empty = a valid v1 worker-failures row."""
     if not isinstance(row, dict):
         return ["row is not an object"]
-    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause"})
+    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause", "stopped"})
     p = ["unknown key %s" % k for k in extra] + ["missing %s" % k for k in KEYS if k not in row]
     if p:
         return p
@@ -228,6 +230,8 @@ def validate(row):
         p.append("tool_call_ids must be at most five ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
+    if "stopped" in row and (row["failure"] != "denied" or not isinstance(row["stopped"], bool)):
+        p.append("stopped is a boolean on denied rows only")
     if "cause" in row and row["cause"] != "cgroup-oom":
         p.append("cause is cgroup-oom when present")
     if "refusal_line" in row:
@@ -557,6 +561,8 @@ def build_rows(digest, who):
              "tool_call_ids": f.get("tool_call_ids")}
         if "final_red" in f:
             r["final_red"] = f["final_red"]
+        if "stopped" in f:
+            r["stopped"] = f["stopped"]
         if "refusal_line" in f:
             r["refusal_line"] = f["refusal_line"]
         first, last = r["first_ts"], r["last_ts"]

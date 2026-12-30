@@ -45,6 +45,25 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
+      - name: Write a renewed list of suite times
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv > ledger-renew-report.txt 2>&1 && renew_rc=0 || renew_rc=$?
+          cat ledger-renew-report.txt
+          exit "$renew_rc"
+
+      - name: Offer the renewed list and its report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-durations-renewed
+          path: |
+            suite-durations.renewed.tsv
+            ledger-renew-report.txt
+          if-no-files-found: warn
+
       - name: Compare the required-check fixtures with main's live protection
         if: ${{ !cancelled() }}
         env:

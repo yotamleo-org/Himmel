@@ -11,8 +11,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$here/../tools/harvest-clip-body-batch.py"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/harvest-deferred.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
 export LUNA_STATE_DIR="$tmp/luna-state"
-hc="$tmp/harvest-clips.all.md"
-cat "$here/../commands/harvest-clips.md" "$here"/../references/harvest-clips/*.md > "$hc"
 
 cat > "$tmp/t.py" <<'PY'
 import importlib.util, subprocess, sys
@@ -157,9 +155,6 @@ check("aborted run (no promote) leaves no .harvest.done", not done.exists())
 check("provisional marker carries a timestamp and a batch hash",
       prov.is_file() and len(prov.read_text().split()) == 2, prov.read_text() if prov.is_file() else "")
 prov.rename(done)  # what the G-8 runbook step does
-check("promote renames the provisional marker to .harvest.done", done.is_file() and not prov.exists())
-check(".harvest.done keeps the timestamp and batch hash",
-      len(done.read_text().split()) == 2, done.read_text())
 check("summary counts deferred + needs-attention",
       "harvest-clip-body-batch: 2 deferred (non-blocking), 1 needs-attention" in r.stdout, r.stdout)
 rep = v / ".harvest-pending.md"

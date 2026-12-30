@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Suite for the exit-code contract of run-hook-with-bash.js --chain on a
-# PreToolUse call, and the hook-writing rule that states it.
-#
-# Usage: bash scripts/hooks/test-chain-exit-contract.sh
-#
-# Exit codes: 0 all rows passed, 1 at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

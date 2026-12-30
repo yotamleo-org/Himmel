@@ -3,1527 +3,617 @@
 
 ## [Unreleased]
 
-### Removed
-- remove the unused OmniRoute pilot
+### What changed that you will notice
+
+- On a new computer, Himmel's safety checks for Antigravity now run only inside Himmel projects. If you want them everywhere, you can switch them on in the installer. A computer that already has them keeps them.
+- If you use Antigravity with more than one account, updates used to miss the extra accounts. Now every update refreshes the safety checks in each account that already has them. You don't need to do anything. If Himmel can't read one of your Antigravity settings files, it leaves the file alone and tells you which one.
+
+5839 merged changes without a release note are not listed here.
+
+## [v1.1.2] - 2026-10-11
 
 ### Fixed
-- macos shard uploads failed.txt only after a completion sentinel (#1492)
-- shard-manifest-verify fails closed on a suite path containing whitespace (#1493)
+
+#### Obsidian triage
+- **Harvest defer counter bumps at most once per day**
+
+#### Telegram
+- **Fleet verbs and /lockdown accept case-insensitive and @bot forms; auto ops stay strict**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Hooks: 20 changes
+- Everything else: 64 changes across 22 areas
+
+## [v1.1.1] - 2026-10-10
+
+### Added
+- lane-quality calibration: collision-free second-judge cache key
+- trajectory scorer: union test targets across a passing && chain
+- failure router: fl-<slug> label can collide across classes (codex-1 hardening)
+- trajectory scorer: normalize env and wrappers inside the quiet-run inner command
+- ag-ui fleet: drop a quiet session's fold from the cache (seen set after the recency check)
+- ag-ui stale-build check: a deleted agui-web/src directory hides the warning
+
+#### Config UI
+- **AG-UI fleet: orphans, filters, chains and one-line cards**
+- **AG-UI fleet: running vs archived, status separated from lineage**
+- **Console fleet pages, runtime and orphan diagnostics**
+- **Add per-tool health rates and lane comparisons**
+
+#### Telegram
+- **Break-glass /allow-rule applies one reviewed registry rule**
+- **Slash console commands, stale refusal and lockdown**
+- **Bare /console routes to the live console; /consoles; announce**
+
+### Fixed
+- jira edit: read back every field it sends, not only priority
+- obsidian-triage route gate: dual-spelling match can widen under broad-first rules; evaluate each spelling and refuse if either refuses
+- repair cloud repo retrieval
+
+#### Obsidian triage
+- **Component-scan and dedup-sweep suites are hermetic in worktrees**
+
+#### Search
+- **Reindex reports embed-busy as BUSY and the real pending count**
+
+#### Telegram
+- **/console accepts any case and bot-suffix addressing instead of falling to the chat agent**
+- **Poller and break-glass agree on control characters; multi-document refusal pinned**
+- **Break-glass allow-rule refuses unless the registry text equals the approved text**
+- **/console queues to a busy armed console and matches a unique name fragment**
+- **Station-status lists only live waiters and keeps the primary line**
+- **Truthful lockdown notices and terminal malformed-label refusal**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- CI: 25 changes
+- Hooks: 46 changes
+- Other: 21 changes
+- Everything else: 112 changes across 35 areas
+
+## [v1.1.0] - 2026-10-07
+
+### Added
+- project-mode resolver: one owner for tracker, forge and the ticket-ID rule
+- ag-ui: an agent's last activity misses the run end that closed its call
+- ag-ui clock jumps back when a live stream closes with a background call open
+- ag-ui stale-build check misses a deleted source file
+- harvest youtube rung: validate scrapling helper payload types before rendering
+
+#### Config UI
+- **Fleet view shows each session's graph position and its context + token usage**
+- **Fold the AG-UI into the config console: one rail, one theme, one URL**
+- **AG-UI fleet view: every live session on one page**
+- **Stale-dist banner, per-agent live state, live/idle top bar**
+- **AG-UI page: per-agent attribution, agent filter, failure highlighting**
+- **Serve the AG-UI page at /agui/ and print its live URL**
+
+#### Setup
+- **Setup, config-ui, doctor and docs for the tracker/forge mode**
+
+### Fixed
+- impacted-suites with no range defaults to merge-base..HEAD and prints it
+- AG-UI finish() never moves an agent's last activity backward
+
+#### Config UI
+- **AG-UI page polish: run clock anchor, close open text on run end, own-property pointer checks**
+
+#### Obsidian triage
+- **Pin hl=en on yt watch fetch; refuse STREAM-INF in HLS media playlists**
+
+#### Search
+- **Reindex runs cleanup and retries the verify tail; doctor splits pending vs orphans**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 89 changes across 27 areas
+
+## [v1.0.2] - 2026-10-06
+
+### Added
+
+#### Config UI
+- **Map Claude Code session journals to AG-UI events**
+- **AG-UI streamed agent view, React page**
+- **Multi-page shell, page registry and version header**
+- **Bundle rows by feature: collapsed bundles, rollup health, problems-only toggle**
+
+#### Graphify
+- **Local ollama semantic backend, ollama-cloud provider, opt-in cadence step**
+
+#### Search
+- **Weekly qmd-quality drift cadence, off until armed**
+
+### Fixed
+
+#### Config UI
+- **Health polish: loading view on Config return, per-source monitoring failure**
+
+#### Graphify
+- **Stage-verify graphify upgrades, skip with live holders naming them; wire [ollama] extra**
+- **Keep untouched-file edges to re-extracted nodes; align write order**
+
+#### Search
+- **Escape % in the cadence crontab entries**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Hooks: 23 changes
+- Everything else: 88 changes across 28 areas
+
+## [v1.0.2-pre.1] - 2026-10-05
+
+### Added
+
+#### Doctor
+- **Qmd fork build stamp vs deployed HEAD vs pin**
+
+### Fixed
+
+#### Config UI
+- **Server idleTimeout covers every route budget; the feed no longer dies at 10 s**
+- **Audit rejected runs, supervise an onSpawn failure, stream-decode output, lock follow-ups**
+
+#### Doctor
+- **Full doctor runs refresh the statusline counts; a stale segment shows its age**
+
+#### Search
+- **Pin the qmd fork to 932839a2 (rerank load timeout)**
+
+#### Updates
+- **Update's drift pass runs the qmd skills-collection ensure**
+
+#### himmelctl
+- **Config feed: one owner per finding, a remedy on every FAIL/WARN row, station-anchored probes**
+- **Himmelctl ui refuses under an agent session; gaps help alignment**
+- **Secret presence from per-secret probes, redactor hardening**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 46 changes across 20 areas
+
+## [v1.0.1] - 2026-10-04
+
+### Added
+- qmd embed model as a per-machine option
+- himmel-update drift: surface an indeterminate codex startup-health result
+- per-sprint re-audit of token/agent tools against current models (first case: caveman, removed in)
+- daily himmel-doctor cadence with Telegram alert and statusline counts
+- run the daily timeline from the nightly harvest and synthesize runners
+- himmel-update self-heals installer drift
+- incremental semantic graphify step
+
+#### Obsidian triage
+- **Daily report with ranked suggested actions and carry-over**
+
+### Fixed
+- coms framePeerLine frames an unstringifiable record as malformed and bounds the escaped line
+- build and register the qmd skills collection on install/ensure
+- himmel-update refreshes version-bumped checkout plugins
+- re-check the account identity after the OAuth fetch, before the write
+- tmp-reap refuses on unreadable /proc, no cwd globbing, chmod before rm
+- report marketplace source mismatch as drift, not install failure
+- report mid-brand takeover contention as rc 1, not RECLAIM ERROR rc 2
+- pin the qmd fork to 17a6da82 (rerank timeout) so update stops rolling it back
+- arm-resume BOM strip portable to mawk
+- console template literal inbox path
+- orphan loops exempt console wait
+- tick relayed results only
+- luna config stale ponytail
+- known findings list pipe escape
+- clean garden sidecar warning wording
+- board decisions paren split
+- floor review drop codex adv
+- after report no summary nonzero
+- base status fence dotslash
+- readLaneQuotaTargets dedupes duplicate lane ids (first wins)
+
+#### Obsidian triage
+- **Drop stale transcript coverage on retry, collapse rolling VTT cue overlap**
+
+#### Updates
+- **Update url-sourced @himmel plugins; drop the stale manual-clone text**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Hooks: 27 changes
+- Model lanes: 23 changes
+- Other: 24 changes
+- Everything else: 68 changes across 20 areas
+
+## [v1.0.1-pre.4] - 2026-10-02
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 3 changes across 2 areas
+
+## [v1.0.1-pre.3] - 2026-10-01
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 2 changes across 2 areas
+
+## [v1.0.1-pre.2] - 2026-10-01
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 3 changes across 3 areas
+
+## [v1.0.1-pre.1] - 2026-10-01
+
+### Added
+
+#### Doctor
+- **Warn on long-lived himmel-spawned processes pegging a core**
+
+#### Jira
+- **Version-move verb positions a version after another**
+
+#### Releases
+- **Follow-up classes, required deferral label, per-version report**
+
+### Fixed
+
+#### Doctor
+- **Warn on plugins enabled but not installed**
+
+#### Jira
+- **Print jira link as Jira stores it, document positional direction**
+
+#### Releases
+- **Gen-changelog folds same-commit pre-release sections into the final tag, regenerate CHANGELOG**
+
+#### Search
+- **Bound every qmd run by a process-group deadline and carry the launcher-signal fork**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 84 changes across 19 areas
 
 ## [v1.0.0] - 2026-09-30
 
 ### Added
-- PR CI runs only impacted suites in the fixed shards, aggregator verifies manifests (#1487)
-- merge-on-green refuses trust-path PRs without a trust-reviewed GO (#1479)
-- impacted-suites selector follows the source closure, adds selector-miss mode (#1476)
-- roadmap fields, rank, resolution sync and dated versions in the CLI (#1470)
-- mirror Jira to markdown and a qmd collection for backlog retrieval (#1469)
-- page SHIP-STEP and PAUSE-RISK denials, refuse re-dispatch without an ack (#1450)
-- cancel-superseded-runs.sh cancels queued CI runs on superseded PR heads (#1446)
-- CI queue-latency field and SATURATED flag on the console tick (#1442)
-- board release panel per fixVersion from a versions: Live-state line (#1439)
-- deny Agent dispatches that override the model to Fable without an escalation marker (#1436)
-- CI queue-latency line script for the console tick (#1432)
-- classifier-denial detector, tick denials= column, quiet-run suite rules (#1421)
-- dispatch-only os-verify runs impacted suites on one OS (#1433)
+
+#### Jira
+- **Roadmap fields, rank, resolution sync and dated versions in the CLI**
+- **Mirror Jira to markdown and a qmd collection for backlog retrieval**
 
 ### Fixed
-- guard-pr-check-literal denies a reader-to-file writer run by a later executor (raw-text backstop) (#1491)
-- block-unresolved-cr-merge requires the trust-reviewed GO on CI trust-path PRs (#1486)
-- chokepoint env-prefix guard steps over nice/timeout/stdbuf/ionice/chrt wrappers (#1488)
-- cache-redirect row asserted a live OAuth fetch, not a real refresh (#1490)
-- nightly macOS triage slice 5l - macos-cadence reds (#1489)
-- macos breakage metric counts only tracked suites, not self-test fixture logs (#1485)
-- chokepoint guards deny an unresolvable env -S mention of a chokepoint (#1472)
-- render_template via awk, not bash 3.2 substitution (test-console.sh 604 s -> 71 s on macOS) (#1484)
-- bounded_run reaps the process group, not a pgrep snapshot (#1482)
-- nightly macOS triage slice 5k - leftover reds (#1481)
-- auto-approve-safe-bash falls through on value-taking options before the git subcommand or gh verb (#1480)
-- reap the orphaned hook that left an empty /tmp/.git, guard the uninstall suites (#1478)
-- auto-approve-safe-bash refuses clustered, abbreviated and quoted git/gh flags (#1473)
-- uninstall TTY rows assert the completion marker (#1471)
-- auto-approve-safe-bash refuses brace-hidden flags in every allow arm and code-loading node flags (#1468)
-- nightly macOS triage slice 5j - uninstall-suites (#1463)
-- auto-approve brace row mis-tested under bash 3.2 (#1467)
-- nightly macOS triage slice 5g - graphify-qmd-lib (#1466)
-- guard-relay-writes gates its BSD readlink fallback on a one-time capability probe (#1461)
-- nightly macOS triage slice 5i - hooks-codex-vm (#1460)
-- nightly macOS triage slice 5h - handover-cr-bank (#1459)
-- S3 reconcile report for kept units (#1458)
-- S2d record and revert the himmel-marked block (#1456)
-- refuse a leg or judge whose resume_cwd is inside the handover root (#1455)
-- [#1410] resolve the user slug from console.sh's own checkout (#1444)
-- S2c provenance writer records ours snapshots so installs can be surgically reverted (#1440)
-- nightly macOS triage slice 4 (#1453)
-- nightly macOS triage slice 3 (#1452)
-- nightly macOS triage slice 2 (#1451)
-- nightly macOS/Windows triage slice 1 (#1448)
-- harden the classifier-denial log - short-secret redaction, field caps, umask, rotation, wake debounce (#1449)
-- Windows and macOS on the nightly only, drop force_all_os, main-push sweep (#1445)
-- main-module guards compare realpaths so a symlinked invocation path is no longer a silent no-op (#1441)
-- luna vault alerts on an auto-commit stall and shellcheck skips handovers logs (#1443)
-- shared per-PR status cache and rate-limit backoff in check-ci (#1438)
-- macOS portability slice 5b - handover/arm-resume TMPDIR, BSD tools, crontab hermeticity (#1430)
-- stop a stray account stamp from reading as a switch in the usage cache (#1437)
-- macOS portability slice 5f - obsidian-triage suites (#1424)
-- macOS portability slice 5c - routed wrappers, codex dispatch, himmelctl suites (#1426)
-- macOS portability slice 5e - BSD touch, realpath TMPDIR, no-flock, bash-3.2 empty array (#1427)
-- fail closed on an untraversable ancestor without trusting find's exit status (#1414)
-- macOS portability slice 5d - wc padding, no-timeout stubs, BSD sed, bash 3.2 var-name (#1425)
-- add prompt-cache eval probe, correct four FALSE cache claims (#1435)
-- S2b save live bytes before a TTY restore + S2a judge Minors (#1419)
-- merge-on-green accepts active ruleset protection alongside classic (#1428)
-- collapse duplicate codeowner-gate and title-lint runs while pending (#1429)
-- require HIMMEL ticket IDs only from internal committers (#1420)
-- macOS portability slice 4 - case-in-$(...), comment-apostrophe, tmp-symlink (#1417)
-- brand the suite lock without a fork in the claim gap, refuse on a non-contention reclaim-guard failure (#1418)
-- [#1413] keep the sticky bit when reading dir modes on macOS (#1415)
-- accept STDIN-only CR writer shapes and collapse the pr-check step-0 fence (#1411)
-- exact Results heading + NUL refusal in append-results, document judge effort channels (#1412)
-- S2a backup retention + VM harness (case a/b) (#1408)
-- one suite-lock liveness owner, fix the failed-ps empty-identity slot (#1396)
-- refuse escaped fd-dup tail and uniq 2nd-positional writes (#1405)
-- scrub inherited LEG_CLAUDE_BIN and leg effort from a native judge/leg arm (#1407)
-- add append-results.sh so a leg's marker bullet always lands at EOF (#1406)
-- scrub inherited leg-only env before headed-arm-leg.sh arms a sibling (#1404)
-- stop governing genuinely read-only report briefs (#1398)
-- mirror dry-run env scrub, cross-validate stamp epoch (#1403)
-- auto-approve: refuse fd-dup redirect plus lone CR, pin escaped fd-dup shapes (#1397)
-- lint the index under --staged, fix frontmatter parser edge cases (#1399)
-- reap fake-daemon.sh stubs on early exit from qmd daemon suite (#1400)
-- refuse --purge-state on a torn provenance ledger row (#1393)
-- give the shell-unit dispatch leg a distinct check-run name (#1395)
 
-### Changed
-- chore(release): v1.0.0 pre-cut - VERSION 1.0.0, CHANGELOG, release date, macOS supported (#1495)
-- chore(ci): move macOS to its own os:macos cadence workflow + breakage metric (#1477)
-- chore(cr): fold the 2026-09-30 learnings export and add detectors for the hottest classes (#1474)
-- chore(plugins): pin that no shipped profile enables atlassian (#1475)
-- chore(lanes): move the codex lane pins to gpt-6.1-sol (#1465)
-- chore(ci): re-bin-pack suite-durations.tsv from CI durations (#1464)
-- chore(cr): move the CR critic to gpt-6.1-sol (#1462)
-- docs(release): v1.0.0 support matrix and release notes (#1454)
-- chore(cr): remove the dormant codex-adversarial /pr-check pass (#1431)
-- chore(deps): bump pinned tools to current stable, watch every pin in the nightly drift guard (#1423)
-- chore(deps): bump the oxlint pin to 1.86.0 in the oxlint hooks (#1422)
-- chore(lanes): move telegram and cadence model pins to the 5.5 tier (#1434)
-- chore(lanes): move the Sonnet tier to claude-sonnet-5-5 and document leg effort calibration (#1416)
-- docs(handover): spell out ship-step allow-rule shapes in the leg preface (#1409)
+#### Graphify
+- **Mirror dry-run env scrub, cross-validate stamp epoch**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Tests: 22 changes
+- Everything else: 67 changes across 17 areas
 
 ## [v0.3.0-pre.10] - 2026-09-28
 
 ### Added
-- refresh-graph-map.sh supports an out-of-corpus promote destination (#1367)
-- add SKILL.md frontmatter hygiene lint and cap the gh/jira plugin descriptions (#1368)
-- edit sets or appends an issue's fix version and get prints it (#1358)
-- leg-burn reports a cache-health ratio per leg (#1342)
-- get and list read labels, edit --add-labels appends without replacing (#1332)
-- /console from any repo — console.sh resolves himmel from its own dir, never the cwd (imports #1268 from Goomal) (#1271)
+
+#### Jira
+- **Edit sets or appends an issue's fix version and get prints it**
 
 ### Fixed
-- give every relative ship-step allow its primary-anchor twin (#1392)
-- consult followed_by_action before guard-implementor-dispatch's first-gate exit (#1388)
-- macOS portability slice 3 - graphify-fence, await-liveness, headless-trap (#1389)
-- refuse --purge-state while any backup is unrestored (#1390)
-- never let an escaped ampersand hide a second command in scan_cmd (#1391)
-- never fold a backslash-preceded CR+LF into a continuation (#1387)
-- lesson-write fence consumes env -a and matches env/sudo options case-sensitively (#1298)
-- machine-wide suite budget + deny suites launched around the chokepoint (#1382)
-- bash 3.2 syntax errors and /tmp vs /private/tmp mismatches (first slice) (#1379)
-- graphify fence denies when a clause separator inside a command substitution would hide graphify (#1323)
-- end # comments at the newline in the backslash-newline fold (#1385)
-- macOS BSD tool-path stub and bash-on-PATH fixes (#1378)
-- board phase from lock+census, --changed, successor first-publish docs (#1384)
-- validate --git-common-dir value instead of trusting --path-format=absolute (#1375)
-- refuse zsh param-flag exec through quotes and brace-expanded find roots (#1370)
-- leg-close hygiene: CLOSABLE tick state, subtree-aware signal, unconditional prune (#1380)
-- HUD config leaves Claude Code's swept plugins dir; its absence is loud (#1269)
-- surface usage-cache provenance, add force-refresh, warn on cross-account overwrite; fix stale test-hermes-critic.sh fixtures (#1383)
-- recycle the qmd daemon over an RSS ceiling and report its RSS + uptime (#1374)
-- treat vitest reporter output as a disposable stray (#1376)
-- fail loud on a missing skills collection, doctor checks it (#1372)
-- portable realpath and sha256 helper across BSD/GNU (#1371)
-- write fence denies install, rsync, dd of=, cd-then-relative and eval/sh -c writes into the primary checkout (#1307)
-- render quoted-tweet text as a blockquote so a `## ` line can't truncate the quote section (#1373)
-- usage cache stamps a hashed account identity and derivation time, and consumers distrust a mismatched account (#1325)
-- auto-approve refuses an unquoted ( in any word (#1366)
-- close-wrapped-leg captures fast, shares the WRAPPED parser with tick, claims end-session capture atomically (#1283)
-- CR gate ignores git replace refs and hardens the marker push endpoint (#1312)
-- staleness reads a refresh stamp written only after a verified reindex, not MAX(file-mtime) (#1303)
-- auto-approve refuses words the shell would brace- or parameter-expand (#1300)
-- stray sweep handles newline husk names and keeps a no-.git husk that holds user files (#1326)
-- cron runner quotes HANDOVER_DIR for /bin/sh and reconcile tests assert missing values without jq (#1289)
-- fxtwitter-enrich marks a quote-only clip with no own text terminal so re-enrich stops refetching it (#1319)
-- wrap-subtree-check ignores the session's caffeinate keep-awake (#1355)
-- guard-pr-check-literal admits pr-check.md's own step 4.6/4.7 fence (#1365)
-- macOS nightly suites pass and the nightly run reports true per-job health (#1364)
-- a leg arming a sibling leg no longer inherits a stale settings/preface/MCP triplet (#1362)
-- luna vault shellcheck skips judge verdict evidence under handovers/**/verdicts/ (#1361)
-- tick.sh resolves the census lib locally and reads macOS's process table (#1356)
-- board.mjs surfaces a lost lock even under a long FINDING (#1360)
-- prune graphify dated backups to the newest N after promote (#1354)
-- daemon restart waits for a dying process to release the port before starting a fresh one (#1344)
-- leg profiles admit the anchor-spelled /pr-check tooling and the leg's own handover doc (#1345)
-- cut-tag cuts a bare vX.Y.Z release tag through the same gates as a pre-release (#1349)
-- luna-second-brain setup continues past an unresolved USER_SLUG with an advisory WARN (#1346)
-- inline handover.mode no longer wires HANDOVER_DIR into a scaffolded vault (#1347)
-- himmel-update sweeps stale plugin-cache temp_git_* clones after marketplace re-sync (#1343)
-- live-settings fence resolves relative dir-dest climbs, refuses brace-expanded traversal and writes through symlinks (#1329)
-- bin.js expandHome expands a ~\ path like its status-report.js twin (#1333)
-- uninstall --dry-run shows each qmd item's resolved path and on-disk size (#1330)
-- ready-check judges each check by its latest run, not a superseded cancelled one (#1331)
-- tail-pipe gate drops redirect words before walking env options so a redirect cannot hide the gate (#1314)
-- dedupe_path keeps a PATH entry containing a newline intact (#1328)
-- poller contains an async-rejecting onDrop instead of leaking an unhandled rejection (#1327)
-- test-wizard-probes runs under a timeout above its measured runtime (#1324)
-- base-status queries PR comments with a flag set gh accepts (#1318)
-- stray sweep refuses ignored user data and quarantines husks before a later run deletes them (#1315)
-- block-edit-live-settings stops refusing commands that only run a script from a .claude/worktrees/ worktree (#1313)
-- graphify fence resolves env -C/--chdir and sudo -D/--chdir as a directory change, failing closed on PHI (#1290)
-- the reviewed-round guard runs at the Agent dispatch chokepoint, not only in the spawn scripts (#1305)
-- PR titles must pass the conventional-commit rule at open, in CI and at merge (#1284)
-- downstream clip legs refuse to run until harvest writes its completion marker (#1309)
-- every deny-capable hook chain member is must-run, guard-relay-writes included (#1310)
-- tail-pipe gate consumes the value of an env bundle ending in -u/-C/-a (#1311)
-- watch-loop's no-timeout fallback kills the probe's whole process group (#1304)
-- auto-arm-on-subagent-cap never exits 141 when a pipe consumer closes early (#1306)
-- CR pre-push gate reviews against the PR's real base, never a pusher-controlled one (#1277)
-- tail-pipe gate treats env -S as hiding a gate and fails closed (#1299)
-- himmel-doctor flags a bare rtk hook entry and the rtk guard test checks the installed rtk (#1302)
-- hook chain honours sub-floor member timeouts and bounds advisory members by the entry deadline (#1295)
-- harvest-clips reclaims a dead-PID lock and treats an unreadable one as live (#1301)
-- end-session-wiki bounds every Obsidian REST curl so a silent endpoint cannot hang SessionEnd (#1296)
-- fxtwitter-enrich exits non-zero when any clip failed (#1297)
-- write fence closes heredoc-continuation, unmatched-terminator and cp --remove-destination fail-opens (#1285)
-- tests write a temp cache, never the operator's Kp cache (#1294)
-- CodeRabbit trigger skips while the account is rate-limited and honours a per-call opt-out (#1293)
-- auto-approve, lesson-write fence and tail-pipe guard stop trusting getopt_long shapes they cannot parse (#1292)
-- triage-clips stale-read guard compares against this run's own post-write hash, not the Phase 1 baseline (#1291)
-- block-edit-live-settings refuses writes to live settings, not read-only mentions (#1282)
-- unchecked-mktemp gate's awk character class parses under one-true-awk, so macOS no longer fails closed (#1288)
-- leg settings deny the lock dir with the one Edit rule Claude Code honours, dropping three dead rules (#1286)
-- J1267O round: xargs optional-arg options, fail-closed without lib.sh, rm recursive scan skips comments/substitutions, graphify-fence env/timeout/sudo/stdbuf abbreviations (#1267)
-- J1274O round: footprint names ~/.himmel and qmd-fork, fallback says run from the project dir, trust line accurate (#1274)
-- dedupe inherited PATH at nested claude launch chokepoints (#1278)
-- queue-lock fences a pre-generation takeover via the owner arbiter and explains an unreadable-gen refusal (#1281)
-- console next inherits a foreign predecessor's project on the auto-discovery path (#1280)
-- ensure-tools tells a failing uv tool list from an empty one and keeps its locals local (#1279)
-- fresh vaults get the no-stash pre-commit wrapper (#1255)
-- invoke.sh runs hermes cwd-independently so the codex critic works from leg sessions (#1276)
-- close-wrapped-leg captures the leg's session note before signalling; end-session-wiki names a signal cancel (#1273)
-- the pre-push CR gate reviews a push to an explicit fork URL against the fork's own base (#1270)
-- cut-tag requires the commit's CI run completed green, never a vacuous Pages-only pass (#1272)
 
-### Changed
-- chore(lean-skills): re-vendor superpowers-skills to v6.4.2 (#1394)
-- test(vm): close statusLine-silent + qmd-fork provenance gaps in the real-VM round trip (#1386)
-- docs(cr): rule the ship tail model-free and regression-guard the invariant (#1339)
-- test(macos): suites bound their timeout via scripts/lib/timeout-bin.sh instead of a bare GNU timeout (#1357)
-- docs(handover): judge scratch goes outside the vault-resident handover root (#1348)
-- chore(hooks): re-baseline PreToolUse:Bash at its true 4-matcher cold-start cost (#1341)
-- docs(lanes): rule effort-at-dispatch shipped, with file:line evidence (#1340)
-- chore(release): v1 release mechanics: changelog section, support matrix and tag-cut checklist (#1338)
-- test(handover): test-arm-resume.sh stubs crontab and at, and fails if the real crontab or at queue changes (#1320)
-- test(uninstall): SC15 fake-claude stub quotes its log path so a spaced TMPDIR cannot make the scope checks vacuous (#1321)
-- test(hooks): every wired hook-chain member is classified must-run or explicitly advisory (#1316)
-- test(console-kit): close-wrapped-leg suite runs against a scratch HANDOVER_DIR and leaves no handovers/ behind (#1308)
-- chore(console-kit): judges default to Opus 5.5 at high effort; Fable is no longer the judge tier (#1275)
+#### Graphify
+- **Prune graphify dated backups to the newest N after promote**
 
-### Other
-- ci: PR CI runs the unchecked-mktemp suite under a real one-true-awk (#1317)
+#### Obsidian triage
+- **Render quoted-tweet text as a blockquote so a `## ` line can't truncate the quote section**
+- **Fxtwitter-enrich marks a quote-only clip with no own text terminal so re-enrich stops refetching it**
+- **Fxtwitter-enrich exits non-zero when any clip failed**
+
+#### Search
+- **Staleness reads a refresh stamp written only after a verified reindex, not MAX(file-mtime)**
+
+#### Telegram
+- **Poller contains an async-rejecting onDrop instead of leaking an unhandled rejection**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Hooks: 30 changes
+- Everything else: 75 changes across 31 areas
 
 ## [v0.3.0-pre.9] - 2026-09-25
 
-### Added
-- S6 provenance round trip from the AUR package (#1234)
-- impacted suites install missing package deps from the lockfile (#1233)
-- console-run tag cut and wrapped-leg window close (#1226)
-- operator-ruled 1M context opt-in for legs (#1235)
-- adopt test-audit skill and run a first audit pass (#1236)
-- enforce the v1 bug freeze at create (#1237)
-- S6 provenance round trip from the release tarball (#1229)
-- S5 AUR package with print-only install hooks (#1228)
+### Under the hood
 
-### Fixed
-- deps ensure installs pre-commit and uv without system pip; hermetic-path splits PATH without globbing (#1262)
-- install --dry-run shows the plan, sameFsEntry rejects ino=0 (#1263)
-- write fence recognises abbreviated sed options, checks a replaced symlink entry, and keeps a continued heredoc opener's redirect (#1265)
-- flag parsing reaches its usage exit, upstream-watch cron keeps HANDOVER_DIR (#1264)
-- a budget-starved must-run guard gets its own evaluation window; denials name the budget consumer (#1259)
-- atomic hook reinstall, observed enumeration status, git-path hooks dir, baseline advances on a clean transition (#1260)
-- queue-lock takeover fences the expired claimant by generation (#1254)
-- graphify guard sees through flag-bearing nice/time/nohup/command/exec/builtin (#1257)
-- status never writes state.json; scope set --yes exits non-zero on a refusal (#1258)
-- the adoption page's /worktree step works in a project-scope install (#1256)
-- test-uninstall runs every wet row under an isolated scratch HOME (#1253)
-- a crashing MUST_RUN chain member denies instead of failing open (#1251)
-- /pr-check refuses the default branch and prints its resolved target first (#1252)
-- compact reinject never hands a console's Live state to a leg or judge (#1250)
-- ignore judge verdicts/*/scratch/ in the luna vault (#1248)
-- shared quote-aware segment-wise tokenizer for the settings and pr-check guards (#1242)
-- block-unresolved-cr-merge bounds gh repo view without GNU timeout (#1245)
-- codeowner-review-gate leaves no CANCELLED contexts (#1243)
-- anchor-handoff refuses a non-anchor HIMMEL_REPO and byte-checks its deps (#1240)
-- ready-check exempts merge commits from the ticket-ID check (#1244)
-- backend-tier suite SIGPIPE and arm-resume midnight flake (#1241)
-- a wired hook whose script is missing warns and exits 0 (#1239)
-- provenance round trip leaves no residue (#1238)
-- guard-pr-check-literal covers scripts/handover/ writers; de-stale comments (#1206)
-- dead-parts keeps transcripts with a malformed edge timestamp (#1232)
-- merge-block hook reads the GO root go.sh writes; GO mac binds the repo (#1230)
-- leg-pr-open writes leg-burn; leg settings allow the marker-clear literal (#1225)
-- authenticated console GO; go.sh resolves the gate's root (#1227)
-- handover gate writers hand off to the anchor (#1212)
+Internal work and changes too technical to describe here; the git log has the per-commit record.
 
-### Changed
-- docs(hooks): name both hook wirers and their inventories (#1261)
-- docs(cr): document the impacted-suites spelling the guard chain actually passes (#1249)
-- chore(lanes): retire the relative merge-on-green gateAllow rule (#1247)
-- docs(internals): kernel upgrade without reboot breaks docker netfilter (#1246)
-- docs(handover): point console+leg docs at ready-check.sh, check-ci.sh (#1231)
-- chore(guardrails): gate unscrubbed GIT_* env on trust-path git calls (#1224)
+- Everything else: 43 changes across 18 areas
 
 ## [v0.3.0-pre.8] - 2026-09-24
 
-### Added
-- S4 versioned tarball layout and non-git update (#1223)
-- S3 adopter config out of a read-only install tree (#1207)
-- S2 artifact attestation on the release tarball (#1209)
-- S18 cron job identity (#1203)
-- S17 plugin + marketplace identity (#1199)
-- S16 register identity core + qmd collection (#1197)
-- bridge alerts the operator when a console waiter's heartbeat goes stale (#1154)
+### Under the hood
 
-### Fixed
-- console arm starts from a clean env, keeps [1m] (#1218)
-- classify profile-all residue and keep the seeded vault (#1222)
-- marketplace preexisted check is scope-aware within a run (#1221)
-- common-dir owner check path-checks config env values, scopes branch operands, carries env across clauses (#1220)
-- emit the primary checkout's absolute merge literal in leg settings (#1217)
-- common-dir owner check for config/remote/branch-upstream/main-ref writes from a leg's own cwd (#1213)
-- bump stale plugin versions; require a bump (#1208)
-- close tar/unzip/checkout/restore residuals in block-edit-live-settings (#1210)
-- audit gateAllow wildcard grants; real-hook rider survival test (#1211)
-- roundtrip triage: scope-aware plugin fold + harness residue fixes (#1214)
-- merge-gate entry runs from the anchor (#1201)
-- dead-parts.sh never runs silent; DEAD list for review (#1200)
-- narrow live-settings and pr-check-literal false denies (#1198)
-- legs get their handover root as an additional directory (#1194)
-- clone-gone round trip uninstalls from the adopted project (#1196)
-- merge-on-green parses worktree porcelain with -z (#1193)
-- review-round amendsByKey keys on the finding's branch (#1191)
-- census call times out fail-closed; bridge detects a stale profiles validator (#1190)
-- a wrapped leg frees its fleet slot; a leg blocked only externally wraps (#1187)
-- project-settings step resolves checkout identity under the standalone bundle (#1185)
-- pin gate-allowed scripts/cr entries to the anchor and blunt the literal guard's false denies (#1186)
-- deny EnterWorktree to legs so /pr-check step 0 runs unpinned (#1184)
+Internal work and changes too technical to describe here; the git log has the per-commit record.
 
-### Changed
-- test(console-kit): pin additionalDirectories grant to the self-resolved handover root (#1219)
-- docs(conventions): land the 2026-09-24 shift's adopter-generic lessons (#1216)
-- docs(glossary): CR means code review; spell out CodeRabbit (#1215)
-- docs(install): S1 README + support-matrix freshness; safe update route text (#1205)
-- chore(scorecard): act on the DEAD list; dead-parts matches extensionless TS imports (#1202)
-- test(vm): clone-gone purge assertion scoped to baseline; VM evidence after the 3535 fix (#1195)
-- test(cr): anchor-bytes test and pr-check.md step-0 pointer (#1192)
-- chore(upstreams): re-vendor superpowers-skills to v6.4.1, fix two UNCHECKED drift rows (#1189)
-- chore(upstreams): cli-proxy-api pinned to v7.3.15; drift-bump template matches the lane's pin literal (#1188)
-- test(vm): VM --clone-gone round trip for the standalone undo (3332 S15) (#1183)
-- docs(console): tick cadence is the console-wait sample interval, not a Monitor arm (#1182)
+- Everything else: 40 changes across 17 areas
 
 ## [v0.3.0-pre.7] - 2026-09-23
 
-### Added
-- standalone uninstaller bundle and launcher fallback (S13) (#1177)
-- tool-usage metric: skill and script calls, error rates, guardrail friction (#1170)
-- leg launcher exports the lanes.json effort for the leg's model (#1162)
-- console monitors as pure code, wake only on events (#1153)
-- fleet.mjs — a local status UI for headed and headless legs (#1083)
-- headless leg launch mode (claude --bg) with a launch log the fleet UI can read (#1087)
-- ledger-mode uninstall removes the routines himmel brought (S8) (#1082)
-- version ops + GitHub-release sync; fixVersion backfill from merged PRs (#1090)
-- sweep health alarms: lost commits, stuck deletions, sweep errors; pr<N> refs classified by tip (#1084)
-- --version reports tag, commit and every ecosystem component; himmel-update --help prints usage (#1085)
-- clean-garden --only prunes one leg's worktree (#1078)
-
 ### Fixed
-- keep a qmd fork checkout holding user files in git-ignored paths (#1180)
-- unchecked-mktemp quote scanners honour backslash-escaped quotes (#1181)
-- keep a qmd fork checkout that carries uncommitted or unpushed work (#1175)
-- console-kit, console, hop and leg-timeline read .env from their own checkout (#1176)
-- bank-preflight reads the fleet cap from its own checkout, not the caller's CWD repo (#1174)
-- uninstall.sh runs correctly outside a clone (standalone undo, slice S12) (#1173)
-- converge-check mask() ignores delimiters inside a quoted token (#1171)
-- headless launch scans only the launching user's daemon and reuses the confirming census (#1169)
-- T13(b) daemon-reload carve-out ends a command at a redirection only when the command ends there (#1166)
-- record the qmd install and remove only a himmel-created qmd under --purge-state (slice 3) (#1163)
-- fleet.mjs ignores a finished bg pid, rejects a partial sweep, reads the launch-log tail (#1165)
-- --versions reports unknown for an unreadable plugin version; assert_not_contains fails on a grep error (#1164)
-- keep the legacy gpt-5.6-luna bench rate; correct the claudex effort-default doc (#1161)
-- console-wait does not wake on the console's own board render (#1160)
-- console-wait validates tick action fields and writes its state atomically (#1158)
-- merge-on-green 11k7 holder fixture keeps its sleep outside the tree; define assert_err_lacks (#1159)
-- excise the workspace-trust key when this install created it (slice 2) (#1156)
-- deny a cd/pushd in a settings-mentioning command; quote chars join the verb boundary (#1146)
-- step-0 no-verdict covers the libs and scripts it hands to the branch (#1148)
-- fxtwitter-enrich captures unmarked self-threads (#1152)
-- guard the hud statusLine so a deleted clone degrades silently (slice 1) (#1150)
-- queue-lock carve-out refuses drive-letter and backslash script words (#1147)
-- exact allow rules for /pr-check gates and leg git push (#1144)
-- auto-approve the pr-check step 3.6 impacted-suites literal (#1143)
-- step-0 diff decision resists moved base refs, replace refs and hidden worktree edits (#1141)
-- pr-check step-0 precheck fence fails closed and matches the script's diff definition (#1142)
-- console names reject . and ..; LEG_ENV_SCRUB covers the claudex append (#1140)
-- pr-check step 0 decides on one diff definition; structural pair pin; clear inherited git env (#1113)
-- merge gate runs from the anchor and sources every helper from it (#1138)
-- konsole shim startup handshake; per-pid argv confirmation without /proc (#1139)
-- drop a himmel-created empty hooks object; exact protected-entry membership (#1137)
-- native dispatch passes the lane's effort to the session (#1136)
-- unchecked-mktemp: embedded var is not a test; controls exercise their boundary (#1135)
-- t13b regex heuristic reads a keyword-named property before / as an operand (#1134)
-- arm a real console session on macOS via a konsole shim (salvaged from #1122 by @Goomal) (#1129)
-- t13b-ok scan stays in sync across JS regex literals and bash ANSI-C strings (#1133)
-- amend re-key scan takes only the effective key; a mismatched --branch refuses (#1132)
-- check-ci takes its verdict from GitHub's mergeStateStatus (#1131)
-- an empty projectPath never matches a cwd-shaped target (#1130)
-- merge-on-green resolves check-ci from the anchor, not a stale worktree sibling (#1126)
-- the fixture guard covers console routing, not only the DM path (#1128)
-- pr-review-toolkit-himmel carries a plugin version; a gate requires one of every marketplace manifest (#1124)
-- settings self-protection covers plain-spelling write verbs, not only Edit (#1115)
-- allowlist coordination tokens in the luna vault gitleaks config (#1123)
-- CR ledger amend identity keys on branch; AMENDS audit line scoped to the judged head (#1114)
-- legs inherit HIMMEL_CONSOLE_NAME; anchor-handoff T9 tells one spaced argument from two (#1121)
-- verifyPluginSet normalizes project paths, requires a directory installPath, treats the template as a floor (#1119)
-- hook-integrity applies the non-UTF-8 link check only at or below the project (#1118)
-- block git commands that rewrite the primary checkout's working tree from a leg (#1088)
-- runtime refusal when a fence-lifted HOME resolves to the real home (#1099)
-- t13b-ok marker counts only as a real trailing comment with a real reason (#1112)
-- unchecked-mktemp slice 2: real guards only, trailing-comment guards, boundary spellings (#1116)
-- check-ci judges the latest run per required check, not any run (#1109)
-- impacted-suites --runner-check sees direct vitest steps and runner drift (#1111)
-- ws5 T13(b) carve-out for read-only process lookups + a reason-carrying t13b-ok marker (#1094)
-- propagate _channel_follow's rc out of check_pull (#1110)
-- --scope project no longer writes ~/.claude/CLAUDE.md or ~/.codex/AGENTS.md (#1108)
-- unchecked-mktemp ignores commented guards, scans split declarations, bounds the command name (#1107)
-- console-inbox routing never re-creates a deleted inbox; 10a/10b pin their env (#1105)
-- narrow the bash scripts/* auto-allow; gate writers hand off to the anchor (#1102)
-- rtk-hook-guard matches Windows backslash worktree cwds (#1104)
-- arm-resume suites pin the clock; T8/T_1674 no longer cross UTC midnight (#1100)
-- land check-unchecked-mktemp on main (salvaged from the stranded private-history branch); R1 mktemp -d adjudicated (#1089)
-- impacted-suites names the CI runner for each JS/TS suite (#1101)
-- hook-integrity checks every directory-link identity a path passes through (#1096)
-- status greens verify function, not presence, for statusline, pluginSet and guardrail-scope (#1097)
-- merge-block alerts go to the owning console; the operator is DMed only on a refused merge (#1095)
-- converge-check masks cannot collide and the vacuity guard counts compared entries (#1091)
-- luna upgrade keep-mine path; EOL-only drift is identical; upstream the pre-commit exclude (#1098)
-- sync-versions refuses a shallow clone and rejects options missing a value (#1093)
-- fleet prune skips a worktree whose leg holds a FRESH queue lock (option B) (#1092)
-- the hook-integrity bypass no longer disables the glm pin-dir and anchor fences outside a worktree; workers do not inherit it (#1079)
-- a PreToolUse hook enforces the /pr-check bare-literal conditions at match time (#1068)
-- commit-lint lints only the PR's own commits; ws5 T13(b) carve-out for systemctl daemon-reload (#1086)
-- real-home caller matcher is an allow-list of provably-scratch values (#1081)
-- one queue-lock key per doc path; sweep and tick never read a held lock as FREE; step 8 expects free on next (#1080)
-- hook-integrity resolves .. before the project-local and pin decisions (#1077)
-- check-ci producer gate names the commit-status-only cause (#1076)
 
-### Changed
-- docs(internals): when claude -p fits and when claude --bg fits (#1179)
-- test(uninstall): real-home runtime rows check resolver exit status and keep stderr separate (#1178)
-- test(ci): exercise the headed-arm uname fallback on a real macOS runner (#1172)
-- docs(adoption): fresh-user readability pass: what it is, what it changes, how to undo, first (#1168)
-- refactor(handover): one shared macOS app resolver; HEADED_ARM_UNAME pinned as a test seam (#1167)
-- chore(models): adopt GPT-6 Sol for codex lanes and GPT-6 Luna for the bulk lane (#1155)
-- docs(conventions): adopt upstream ponytail shape (ceiling + upgrade path) and credit it (#1157)
-- chore(security): leak guard blocks the retired org name (#1151)
-- chore(upstreams): sync in-use forks to upstream and bump pins (#1149)
-- test(worktree): branch-tracking fixture unsets inherited FORGE and GH_CMD (#1145)
-- chore(telegram): the bridge defaults to Opus 5.5 (#1127)
-- chore(models): adopt Opus 5.5 — default model ids + prompting-guide deltas (#1125)
-- test(update): hermetic himmel-update --check cases run in CI; live-pull cases stay skipped (#1117)
-- test(luna): upgrade.sh regression rows for the trailing --keep hang and bare-CR false match (#1106)
-- test(worktree): clean-fresh-lock fixtures assert their setup before the prune assertions (#1103)
+#### Jira
+- **Sync-versions refuses a shallow clone and rejects options missing a value**
 
-### Other
-- build(deps): Bump the minor-and-patch group across 6 directories with 3 updates (#1006)
+#### Obsidian triage
+- **Fxtwitter-enrich captures unmarked self-threads**
+
+#### Releases
+- **Converge-check mask() ignores delimiters inside a quoted token**
+
+#### himmelctl
+- **An empty projectPath never matches a cwd-shaped target**
+- **VerifyPluginSet normalizes project paths, requires a directory installPath, treats the template as a floor**
+- **Status greens verify function, not presence, for statusline, pluginSet and guardrail-scope**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 99 changes across 31 areas
 
 ## [v0.3.0-pre.6] - 2026-09-22
 
-### Added
-- ledger reader and per-kind excision in uninstall.sh (S6) (#1060)
-- codeowner-review-gate check — outside PRs need code-owner approval, owner PRs pass (#1047)
-- generated progress board + tick board= freshness field (#1035)
-- copy_portable, hud config and gate copies record and back up what they overwrite (S4) (#1034)
-- provision qmd/graphify in the round-trip guest so --profile all installs (#1032)
-- bin.js writers open a provenance session and record their units (S5) (#1028)
-- route operator Telegram messages to a named console inbox (#1024)
-- plugin and marketplace registration records pre-existence (S3) (#1025)
-- uninstall manifest record column, provenance kinds lint (S11) (#1023)
-- settings-key writers record provenance rows (S2) (#1022)
-- provenance ledger helpers (S1) (#1019)
-
 ### Fixed
-- S6 residuals: json-elem restore hash check, RED9 rc, container_created fold, whole-entry backup prune (#1075)
-- install summary prints an absolute uninstall path; editor-args hand-fix line and wizard-vs-default label (#1074)
-- re-adoption noop rows no longer override ownership; warn when the purge recording cannot allocate (#1073)
-- the hook-integrity bypass is worktree-only and audited (#1059)
-- board reads a leg's state from the bullet's status token, not a word in its text (#1072)
-- install-plugins refuses a wrong-shape settings file up front instead of aborting mid-run (#1071)
-- provenance helpers: atomic large appends, subshell-safe session ownership, spawnSync error class (#1070)
-- check-ci required-check gate honours the producer app id; runbook exit 17 line (#1067)
-- S2 recorders keep an explicit JSON null pre-state and normalise a tilde CLAUDE_CONFIG_DIR (#1064)
-- ledger-mode plugin and marketplace removal honours the recorded cli_scope (#1066)
-- the uninstall prompt defaults to No (#1063)
-- unwire-user-claude-md reads the file by redirect, not as an awk operand (#1062)
-- install-plugins pre-existence probe treats a wrong-shape file as declared (#1061)
-- merge and CI-watch paths fail fast and alert when GitHub blocks a merge (#1058)
-- pr-check-env.sh hands off to the anchor; exact himmel-lane allow rules (#1057)
-- codeowner-review-gate fails closed on a missing base script; exact CODEOWNERS match (#1055)
-- /pr-check step 0 enters by a matchable literal and keeps the anchor check (#1052)
-- cr-merge-gate dispositions every prior head's outside-diff findings (#1053)
-- check-ci gates every prior head's outside-diff findings on a local disposition (#1051)
-- board attributes a leg's PR from canonical bullets only, not a cited #n (#1050)
-- disproval evidence must cover the shell version the finding names (#1049)
-- disproval bar per occurrence, on verdict lines and batch files; correct the bash-3.2 rows (#1048)
-- a failed leg-label lookup renders a visible state, not an empty fleet (#1046)
-- inbox-follow checks the tail producer; live test waits on the cursor (#1045)
-- resolve_issue_repo uses the host-anchored forge matcher (#1041)
-- keep unknown config.json keys and migrate pre-schema configs instead of failing install (#1044)
-- gap-free Telegram inbox follow with a persisted read cursor (#1043)
-- board follow-ups — section-bounded parse, tick-grammar legs, honest CI state (#1042)
-- CodeRabbit is best effort — no gate, script or template waits on it (#1039)
-- clean-sandbox --keep passes values byte-exact; T12 hashes on macOS (#1040)
-- every forge host matcher strips a terminal DNS dot (#1037)
-- statusline cache writes keep primaries_refreshed_at (#1038)
-- one sanctioned clean-sandbox launcher; legs stop inheriting the operator env (#1036)
-- worktree-isolation guard reads rtk-forwarded git so pinned legs keep git (#1033)
-- remove a marketplace registered at both scopes instead of halting (#1031)
-- make /pr-check's external-critic calls match the leg allow rules (#1029)
-- anchor the forge match on the origin host in detect.mjs and himmel-doctor.sh (#1027)
-- a disproved verdict resting on a shell/platform measurement must name the binary and version (#1026)
-- harden the vm inventory + stage helpers (S9b prerequisites) (#1020)
-- make the real-home caller matcher exact in both directions (#1017)
-- police fence-lifting callers statically, not at runtime (#1016)
-- confine test-e2e-symmetry.sh to a scratch HOME (#1015)
-- strip the user-file block exactly, refuse a dirty one, back the file up first (#1008)
-- decide the forge on the origin's host, not a URL substring (#1012)
-- C16 reports a broken install validator as WARN, not INFO (#1011)
-- check-ci usage errors exit 64 and print the verdict marker (#1010)
-- report MEMORY.md ceiling and line-length violations from the file's state, not a tool intercept (#1007)
-- a clean starter install no longer reports red for integrations it never set up (#1005)
-- place the native git gates when the adopter has no pre-commit config (#1004)
-- a resolved FINDING no longer reads as an open one in tails= (#1003)
-- tick reports a stale arm as legset=, surfaces unwatched legs, and tells WRAPPED from a lost lock (#1000)
-- a real console records its launch, and the suite stops writing fixtures into production data (#999)
 
-### Changed
-- test(uninstall): real-home matcher keeps its strict rules; false-pass shapes pinned as must-flag fixtures (#1069)
-- docs(uninstall): name the settings residue an uninstall keeps (#1065)
-- test(cr): T35 fixtures verify their setup commit and non-empty diff (#1056)
-- test(ci): negative stderr assertions fail on a grep error, not pass (#1054)
-- chore(cr): refresh known-findings evidence from the 326-row export; fold shapes into the vacuous-green class (#1030)
-- test(vm): S9b provenance round-trip harness + two-direction RED on f73a62f1 (#1021)
-- refactor(vm): extract vm clone/restore/ssh primitives into a sourced lib (S9a) (#1018)
-- docs(internals): propagate the adopter-generic gotchas the memory compound surfaced (#1002)
-- docs(adoption-trail): put the consequential facts before the install (#1001)
+#### himmelctl
+- **The uninstall prompt defaults to No**
+- **A clean starter install no longer reports red for integrations it never set up**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 70 changes across 19 areas
 
 ## [v0.3.0-pre.5] - 2026-09-20
 
-### Fixed
-- the reclaim gate is identity-keyed, so a takeover cannot clear a live worker's gate (#995)
-- one doc path yields one lock key, and a sweep cannot miss a held lock (#997)
-- the preface stops asking every leg to guess its handover root (#996)
-- role attribution derives from leg-identity, and unattributable sessions are counted (#993)
-- the console template stops false-alarming and states what its tools can do (#994)
-- stop-queue stale-lock takeover admits exactly one worker (#992)
+### Under the hood
 
-### Changed
-- docs(adoption-trail): rewrite for a reader who has never used Claude Code (#998)
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 7 changes across 4 areas
 
 ## [v0.3.0-pre.4] - 2026-09-20
 
 ### Added
-- headed-arm-leg writes a per-launch record the cost cohort can read (#980)
-- packaged-install update check + non-git refusal (P1 of) (#969)
-- checksummed Linux release tarball, install path, guest acceptance case (#968)
-- claudex effort default medium, bank-scarcity routing rule, both banks on the preflight line (#960)
-- impacted-suites gate — list and require a verdict for every suite a PR reaches (+ gate-3b wording) (#948)
-- manifest-driven uninstall UX — code/state split, dry-run through himmelctl, hook read-back (#928)
-- C40 qmd vector-search health check (#932)
-- claude-only CR floor is a real context-free review (#936)
-- refresh-graph-map --promote-only recovers an orphaned extraction (#927)
-- wrap gate withholds CLOSABLE while a background process lives (#924)
-- enforce the egress matrix at the Hermes dispatch chokepoint (#929)
-- deny ScheduleWakeup for console-spawned legs (#907)
-- tick.sh gql= budget field + batch orphan-branches CI lookup (#867)
-- report skipped=<n> in the run-shell-tests summary (#864)
-- READY->GO latency and missed-READY measurement (#856)
-- PreCompact console snapshot + G11 compacted-check; fix arm-resume Fable-default text (#849)
-- warn on missing uv and missing gtimeout on macOS (#848)
-- tick emits fleet=<live>/<cap> + capacity=UNDERFILLED; fix procs=0 for dated leg docs (#840)
-- arm-resume --time defaults to smart; qualify the /exit banner (#832)
-- mechanize console READY verification (#829)
-- add a comments read path to the Jira CLI (#828)
-- wire /backlog-reconcile to the shipped backlog reconciler (#812)
-- add --judge to headed-arm-leg.sh (T3) (#800)
-- consoles survive a compaction — Live state on disk, SessionStart:compact re-injection, tick livestate drift check (#791)
-- Windows → alpha: support matrix, nightly-only Windows CI, optional .ps1 twins (#788)
-- vendor the skills himmel actually uses into lean-skills@himmel (#777)
-- pure-code backlog reconciler + Jira auto-transition on merge (#786)
-- make the github-sync plugin opt-in in the vault template (#776)
-- record source identity at ingest, backfill the corpus (#766)
+
+#### Doctor
+- **Warn on missing uv and missing gtimeout on macOS**
+
+#### Jira
+- **Add a comments read path to the Jira CLI**
+- **Wire /backlog-reconcile to the shipped backlog reconciler**
+- **Pure-code backlog reconciler + Jira auto-transition on merge**
+
+#### Releases
+- **Checksummed Linux release tarball, install path, guest acceptance case**
 
 ### Fixed
-- the schtasks console arm records its launch context durably (#991)
-- a .md:line cite on the legs: line is prose, not a malformed leg (#990)
-- a console's launch context mode survives a reboot (#987)
-- tick reads the whole legs: block, not just its first line (#988)
-- the legs: line parser reads entries, not prose (#986)
-- leg-relaunch counts the legs the harness actually names (#985)
-- tick counts the legs it was given and drifts only when Live state is stale (#984)
-- scorecard discovers the sessions it reports over (#983)
-- headed-arm-leg refuses an unprofiled launch instead of silently dropping the preface (#978)
-- wrap-subtree-check classifies harness-owned MCP children instead of withholding on them (#979)
-- console.sh next generates succession text that matches the shipped preface (#977)
-- agg-burn fails loudly on an unreadable transcript root (#976)
-- keep update-check state in the himmelctl cache dir, not /tmp (#975)
-- stage the repo-root inputs SC6 reads (+ stale-gate comments) (#973)
-- a leg accepts a genuine console succession; the console re-briefs before LIVE (#967)
-- identify framework hooks by the framework's hash set, not the substring pre-commit (#972)
-- read the release tag with a structural parse, not a positional regex (#971)
-- manifest the install-written residue, show it in --dry-run, fix the false banner (#970)
-- full guest scan accepts himmelctl's inert lanes profile, still fails closed (#966)
-- step 5 no longer halts on the adopter's displaced hook, restores it, prints a runnable remedy (#965)
-- append node's dir after the inherited PATH instead of prepending (#963)
-- the CR gate records whether a floor or a cross-model lane cleared the marker (#962)
-- append fallback dirs after the inherited PATH (#961)
-- claude-floor snapshot reads blobs in bounded batches; allow in-tree `..name` (#956)
-- uninstall banner derives operator-state claim from the manifest classes (#959)
-- match fleet reservation consumption on the full -n name (#950)
-- impacted-suites --check accepts suite paths containing spaces (#958)
-- fence PHI list reader trims + skips #-comments; document --eval (#957)
-- state that an adopter's empty permissions.allow is intentional (#953)
-- scan each link target once, clear CDPATH, refuse unstat-able links (#955)
-- compare node to the .nvmrc pin at the pin's own granularity (#954)
-- step-2 plan names each row by manifest class; README Pages qualifier (#952)
-- treat a same-host graph-cadence lock as live only with a fresh heartbeat (#951)
-- scheduled refresh preflights via the fence's --eval contract (#949)
-- sign the claude-floor artifact; snapshot raw blobs (#944)
-- MCP argv-credential check C41, plus C40 timeout validation (#947)
-- judge a tail follower by its fd inode, not argv, when it holds a quiet-run fd (#946)
-- quote spaced scan roots, follow nested dir symlinks (#941)
-- pin the admit-gate break to one generation and fail closed on a surviving fence (#945)
-- dispatch an immutable private snapshot of the gated prompt (close the gate/invoke TOCTOU) (#943)
-- single-winner, liveness-checked graph-cadence pipeline lock; re-enable publish (#935)
-- T13(b) daemon class skips prose, adds service-creation shapes (#942)
-- alert on orphaned quiet-run suites and writer-less tail followers (#940)
-- startup-health keeps the quote boundary in TOML header keys (#939)
-- hook-inventory scan reports an unparseable tool file and widens its regex fallback (#938)
-- fence the .admit.reclaim gate and prune displaced-victim debris (#933)
-- at-launched claude legs run under a pty so an idle cross-session message no longer ends them (#931)
-- exclude host secrets from host→guest copies and assert the guest is clean before snapshot (#923)
-- verify user-scope state after a toggle and document the bulk exit contract (#922)
-- pre_tool_call matcher `.*` so every registry tool reaches parity_guard (#930)
-- startup-health reports plugin-unregistered when the himmel plugin set is not registered (#925)
-- reap the wrapped command tree when quiet-run is signalled (#926)
-- fleet reservation is consumed by the live session's name, not only its directory key (#920)
-- migrate-plugin-to-himmel.sh aborts when the registry changes mid-prune (#918)
-- install wizard no longer offers Windows-only repo-sync on Linux/macOS (#919)
-- headed-arm --role console strips HIMMEL_CONSOLE_RELAY from HEADED_ARM_LAUNCHER_ENV (#917)
-- override-env drift scan covers process.env bracket-notation reads (#916)
-- classifyMovement treats a date-only upstream_pushed_at as calendar evidence (#915)
-- headed-arm stamp_or_fail_loudly restores owner perms before rm -rf (BSD rm, mode-000 lock) (#912)
-- scripts/guardrails/test-lib.sh scrubs ambient guard overrides (#911)
-- gate the .admit reclaim/release so a mismatched reclaimer cannot open a two-holder window (#909)
-- backfill-source-identity — README API auth, CRLF frontmatter, full-precision movement check (#910)
-- scrub ambient guard overrides from hook suites and the runner (#908)
-- shared timeout resolver + sweep of bare GNU timeout in shell suites (#901)
-- vacuous-path detector catches PATH=x; cmd and multi-operand export (#905)
-- ledger-append scrubs free-text reason / deferred_to (batch + argv) (#906)
-- slice 3 — restore-to-head canonicalises both containment sides; resolve-node drops `local` (#903)
-- lean-skills hints superpowers:<x> means lean-skills:<x> when a citing skill loads (#902)
-- luna upgrade — semantic CONVERGED check for .gitleaks.toml / .gitignore (#900)
-- adjudicated-deferral path for outside-diff CodeRabbit findings (#897)
-- ledger-append scrub catches CR/LF-split secrets; batch spec.detail scrubbed (#899)
-- narrow lean-skills pre-commit excludes to the vendored skill dirs (#898)
-- slice 2 — SKIP/fix the POSIX mode, symlink and bash-3.2 rows of the nightly extended tier (#896)
-- refresh-graph-map never rm -rf's a scratch dir it did not create (#895)
-- record the dropped citation text on the citation-guard ledger row (#892)
-- luna upgrade — ignore formatting-only drift, distinct rc 3 for withheld-edits-only runs (#888)
-- queue-lock.sh status/status --sweep reject extra operands (rc=1) (#891)
-- check-ci says "thread activity only" (not "fresh review") for a head with no review body; C37 tests (#890)
-- make the extraction-lock stale takeover identity-checked and verify-after-stamp (#889)
-- BSD-userland / bash 3.2 remainder in hooks, guardrails, read-clamp, handover-path, breadcrumb (#885)
-- feed ledger-append.sh's node program on stdin, not argv (#887)
-- run upstream-file target tests under a throwaway HERMES_HOME (#882)
-- match relay-guard write verbs as command words, not substrings (#879)
-- un-quarantine handover skill-e2e and telegram poller-gate suites (#878)
-- make the nightly macOS suites pass on bash 3.2 (#877)
-- move the test-clear-cr-marker gh-absent SKIP to stdout (#873)
-- copy tracked symlinks as symlinks in the test-adopt fake clone (#874)
-- un-quarantine the 5 obsidian-triage suites (#871)
-- hermetic path fixtures + locale-proof ASCII fold (#866)
-- make 2177a/2177b independent of the wall clock near midnight (#869)
-- refuse a root or bare-drive-root HANDOVER_DIR in the queue-lock auto-approve (#863)
-- budget-aware CI watchers (~30 -> ~6 GraphQL calls/min) + shared budget preflight (#862)
-- run templates/ and marketplace/ shell suites in the CI shards (#860)
-- accept Windows drive-letter paths in the queue-lock auto-approve exception (#861)
-- auto-approve a lone queue-lock.sh lock verb (#852)
-- reserve overlong leg names under a derived key and release by it (#858)
-- keep the raw panel response and write a score row on every completed run (#855)
-- fold an arithmetic-command seam assignment like let; document #802/#803/#806 gates (#853)
-- hermetic test-upgrade T11; refuse a non-array template plugin list (#857)
-- print the claudex transcript-dir under the worker's CLAUDE_CONFIG_DIR (#854)
-- warn and keep the template source when the github-sync plugin merge cannot be prepared (#844)
-- stop detached auto-maintenance pruning half-built husk admin dirs (#850)
-- give test-arm-resume-1879 a 1700s timeout arm (#847)
-- startup-hang watchdog for the claudex lane (#845)
-- scope a subshell-cleared seam to its paren depth (#643)
-- nightly ig-media-enrich includes _evidence/ reels (#846)
-- classify quota from the full raw body, record the provider error line (#835)
-- allow 16-hex RETASK nonces in the vault gitleaks allowlist (#842)
-- check out the repo in shell-unit so the nightly alert runs; re-tier queue-lock suite (#834)
-- range-guard AUTO_ARM_THRESHOLD to 0-100 (#839)
-- arm-resume test suites isolate HIMMEL_FLEET_SLOTS so a run never takes a real fleet slot (#838)
-- fail the hud purge when the dir cannot be enumerated (#841)
-- make the uv-missing graphify skip loud; name gtimeout remedy (#837)
-- default the console parent to Opus, not Fable (#836)
-- queue-lock suite fake tree copies every lib arm-resume hard-sources (#833)
-- move stale-runner prune after both writes in schedule_arm (#831)
-- page through the comment endpoint in `comments` (#830)
-- count `fixed` verdicts as agreement in cr-scores (#827)
-- fall back to the handover registry when handover_root misses (#826)
-- stub systemctl at suite level before hermes apply cases run (#824)
-- carry HIMMEL_STATUSLINE_ECON prefix forward across a rewire (#823)
-- treat a git-status failure as dirty, not clean (#821)
-- template the bare mktemp calls in test-ws5-invariants.sh (#822)
-- absorb recoverable EPIPE in the --lifecycle chain loop (#820)
-- replace historical git-show blob extraction with committed fixtures (#818)
-- bound extract_section on an unterminated fence, honour indented fences (#819)
-- export the console's resolved handover root into a leg's launch env (#817)
-- single-source the console-leg marker predicate (#815)
-- exempt *.test.(ts|js|mjs|cjs) fixtures from T13(b) (#814)
-- restore per-PR + nightly coverage for test-arm-resume.sh (#811)
-- add a --dry-run seam to headed-arm.sh (#813)
-- add an opt-out CR_TRIGGER_SUPPRESS seam for CodeRabbit slot sequencing (#808)
-- stop silently no-op'ing --escalate on a skip-classified review (#809)
-- replace historical git-show extraction with committed fixtures (#810)
-- stop blocking a console when a held leg lock IS the wake path (#807)
-- fix startup-hang watchdog ordering race that kills healthy workers (#805)
-- bind gh pr merge to the console GO file for leg sessions (#806)
-- fix tick.sh leg-label namespace and stop guessing procs=/models= from name spelling (#804)
-- make the Jira transition opt-in per merge (#802)
-- block a console stop that leaves work outstanding (#803)
-- scrub CONSOLE_CONTEXT from the leg launch env (#797)
-- accept a comma-separated --legs and warn instead of reporting a false MISSING (#796)
-- clear the inherited child-session marker in the printed launch line (#795)
-- install rtk from the release tarball where no package owns the binary (#794)
-- report the installed runner's backend in graphmap-cadence status (#793)
-- refresh the graphify skill on every installed platform, not just Claude (#792)
-- never close a multi-task ticket on one landed task (#790)
-- cli-proxy-lane --roll; warn when the running binary is behind the pin (#789)
-- arm-resume --no-automerge decline flag + decouple ARMAUTOMERGE from CR_MERGE_GATE_OK (#787)
-- macOS armed resume: absolute claude, headless-shaped crontab entry, BSD sed (#780)
-- capture codex lane stderr into the CR ledger (#783)
-- macOS cron Full Disk Access warning; graphmap publish leg opt-in (#782)
-- classify codex's usage-limit wording as an exhaustion reason (#781)
-- scope himmel-update's dirty-tree gate to tracked changes (#779)
-- propagate PATH through the POSIX-mode run-node chokepoint (#778)
-- install uv on macOS via brew, bun everywhere, toolchain updates, arm the missing cadences (#775)
-- drop the hud's cached session/cost state when a migration changes the wiring (#772)
-- restart the hermes multiplexer unit; runbook topology section (#765)
-- retire the kimi/Moonshot backend; weekly semantic refresh runs on claude-cli (#764)
-- drop the [kimi] extra from the graphify install spec (#763)
-- consume upstream tobi/qmd directly, drop yotamleo fork (#761)
-- pin oxlint in check-oxlint-complexity; assert parity with hardening gate (#760)
-- release speechless IG media; mark thin IG pending; skip _evidence; dedup Phase 5 fan-out (#759)
+- fleet reservation is consumed by the live session's name, not only its directory key
+- install wizard no longer offers Windows-only repo-sync on Linux/macOS
+- gate the .admit reclaim/release so a mismatched reclaimer cannot open a two-holder window
+- shared timeout resolver + sweep of bare GNU timeout in shell suites
+- vacuous-path detector catches PATH=x; cmd and multi-operand export
+- lean-skills hints superpowers:<x> means lean-skills:<x> when a citing skill loads
+- adjudicated-deferral path for outside-diff CodeRabbit findings
 
-### Changed
-- docs(internals): the playbook covers a leg that loses git mid-session (#989)
-- docs(handover): the ship sequence tells a leg when to pass --jira-transition (#981)
-- test(vm): isolate the extra-field fixture in the inert-lanes scan suite (#974)
-- docs(handover): leg preface: check memory pressure before believing a low-memory kill (#964)
-- docs(adoption-trail): currency pass on the trail page and document how Pages is published (#934)
-- docs: check-ci.sh header + --help green criteria name the exact-head outside-diff disposition path (#913)
-- docs: check-ci.md green criteria name the exact-head outside-diff disposition path (#904)
-- test: canonicalise the fixture root in five suites that fail under a symlinked TMPDIR (slice 2) (#894)
-- test: run the schtasks branch of the cadence suites on Linux via a cygpath stub (#893)
-- test: SKIP or stub the POSIX file-mode/symlink/missing-tool rows of the nightly extended tier (slice 1) (#886)
-- test: make the arm-resume test family pass on hosts with no arm backend (#884)
-- test: run scripts/test-adopt.sh on Linux CI, skip it off-Linux only (#883)
-- test: canonicalise both sides of the path-form comparisons in the nightly extended-tier suites (slice 1) (#881)
-- test: pin the auth-fault RED controls and the real exhaustion row shape for gate 3b (#880)
-- test: fix BSD userland failures in the nightly macOS extended tier (non-pinned classes) (#875)
-- docs: add docs/glossary.md as the one lexicon definition site (#868)
-- refactor: lexicon PASS 2 code side - retire --role relay/CONSOLE_ROLE, reword guard/CLI messages (#872)
-- docs(hooks): record the indirect-arithmetic bypass as a documented residual (#865)
-- test: make live-path self-skipping suite cases hermetic or loud (#859)
-- test(console-kit): pin the handover root so the e2e never writes a live GO (#851)
-- docs(guardrails): pin uninspectable-worktree WARN path in guard-gh (#825)
-- test(telegram): restore the tick-interception watchdog test (#816)
-- refactor(handover): default consoles to standard context and share one resolver (#801)
-- docs(handover): add judge brief/verdict templates and the console-judge agent (#799)
-- refactor(handover): rename --role judge to --role console (#798)
-- docs(tool-adoption): pilot the unslop prose-editing skill (#784)
-- docs(cross-project): document the ceiling honesty-marker convention (#785)
-- chore: bump graphify 0.9.61, cli-proxy-api 7.3.3, effective-html 2ac1dfe (fork-drift #736) (#762)
-- chore(deps): Bump the minor-and-patch group across 4 directories with 2 updates (#758)
+#### Codex
+- **Startup-health keeps the quote boundary in TOML header keys**
+- **Startup-health reports plugin-unregistered when the himmel plugin set is not registered**
 
-### Other
-- ci(concurrency): cancel superseded PR runs per PR number (#937)
-- ci: cancel superseded push-to-main runs via concurrency group (#921)
-- ci: run scripts/vault/tests in the bun-suites job (#914)
+#### Graphify
+- **Treat a same-host graph-cadence lock as live only with a fresh heartbeat**
+- **Single-winner, liveness-checked graph-cadence pipeline lock; re-enable publish**
+- **Retire the kimi/Moonshot backend; weekly semantic refresh runs on claude-cli**
+
+#### Jira
+- **Page through the comment endpoint in `comments`**
+- **Never close a multi-task ticket on one landed task**
+
+#### Obsidian triage
+- **Un-quarantine the 5 obsidian-triage suites**
+- **Release speechless IG media; mark thin IG pending; skip _evidence; dedup Phase 5 fan-out**
+
+#### Search
+- **Consume upstream tobi/qmd directly, drop yotamleo fork**
+
+#### Setup
+- **Install rtk from the release tarball where no package owns the binary**
+- **Refresh the graphify skill on every installed platform, not just Claude**
+- **Install uv on macOS via brew, bun everywhere, toolchain updates, arm the missing cadences**
+
+#### Updates
+- **Keep update-check state in the himmelctl cache dir, not /tmp**
+- **Compare node to the .nvmrc pin at the pin's own granularity**
+- **Make the uv-missing graphify skip loud; name gtimeout remedy**
+- **Scope himmel-update's dirty-tree gate to tracked changes**
+- **Restart the hermes multiplexer unit; runbook topology section**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Handover: 36 changes
+- Other: 20 changes
+- Everything else: 138 changes across 43 areas
 
 ## [v0.3.0-pre.3] - 2026-09-13
 
-### Fixed
-- stop cli-proxy before install on the Linux roll (#757)
-- migrate project-scope and orphaned plugin records to @himmel (#756)
-- roll cli-proxy-api on Linux via cli-proxy-lane.sh; align twin pins at 7.2.158 (#755)
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 3 changes across 2 areas
 
 ## [v0.3.0-pre.2] - 2026-09-13
 
-### Added
-- console --role judge; relay brief template (#754)
-- relay write-deny on inbox, leg docs, sent-record; env-override deny (#753)
-- judge-side inbox sent-record + per-shift audit (#751)
-- headed-arm-leg --relay (relay env + console-relay profile) (#752)
-- leg-pr-open.sh publishes a PR from title+body files through the forge seam so the body never enters the Bash command the classifier reads (#745)
-- read-clamp PreToolUse hook denies whole-file and repeated reads in leg-impl sessions (#737)
-- check-commit-msg warns on a token-nonconforming Security reviewed trailer at commit time (#735)
-- inert relay guards — go.sh relay refusal, inbox-send author line + --token refusal, named-judge preface sentence (#733)
-- console arm defaults to --autocompact 200000; CONSOLE_CONTEXT=1m is the explicit opt-in (#730)
-- pre-commit check flags an emptiness assertion that runs under an ambient hermetic-PATH scrub (#725)
-- console next rolls the successor letter past Z (bijective base-26) and accepts --date (#707)
-- Tier-reason gate requires one of three category tags before the free-text reason (#703)
-- leg-burn --raw prints exact token counts; agg-burn sums them (#704)
-- ceiling-conformance scans live sessions for the --autocompact 200000 pin; tick surfaces drift (#705)
-- Opus/Fable legs launch only with a named Tier reason in the brief (#699)
-- leg-burn prices the burn — cache split, cost-eq, floor-share, compaction-rewarm (#693)
-- P0 instrumentation — scorecard recipe, leg-burn line, Tier-return counter (#689)
-- lean plugin profile + MCP allowlist for bridge/auto-action/hermes spawns (#680)
-- deterministic gate allow rules for leg profiles (#677)
-
 ### Fixed
-- block-destructive-commands skips the heredoc-scrub normalization forks when the command carries no heredoc (#750)
-- block-destructive-commands heredoc scrubber honours <<- tab-indented terminators and never treats a <<< here-string as an opener (#749)
-- clear-cr-marker refuses while any earlier round head on the branch carries an unadjudicated finding (#743)
-- block-destructive-commands anchors the recursive-remove rule on command position (#744)
-- merged-PR denominators union the private archive bundle for windows straddling the 2026-09-09 cutover (#739)
-- check-npm-audit reports registry errors as INDETERMINATE (#738)
-- bank-preflight admits under an atomic mkdir critical section and reserves a fleet slot per declared launch (#732)
-- leak-classes scans leak-shaped file paths, not just diff content (#731)
-- generate-morning-briefing counts same-day merges with merged:>=DATE (#729)
-- leak-classes captures dotted usernames whole and skips an ellipsis only for 8.3 short names or allowlisted doc elisions (#727)
-- cache-economics refreshes the all-sessions scan in a detached locked background process with an atomic cache write (#726)
-- queue-lock persists the release token per acquisition so forget never races a newer holder (#723)
-- claude_sessions reports a cmdline read that errors after consuming tokens as unreadable, never as a partial row (#722)
-- leak-classes drops jarrod from ALLOW_HOME_NAMES; the vendored claude-hud fixtures carry same-line leak-allow markers (#721)
-- claude_sessions reports a cmdline read failure after the precheck as unreadable, never as an empty row (#720)
-- harden-graph resolves a doc token with a directory component by path suffix, never by bare basename (#719)
-- bank-attribution gates the command-body exclusion on isMeta and classifies the idle notice as mon (#717)
-- claude_sessions reports an alive-but-unreadable cmdline as a degraded scan instead of a vanished process (#716)
-- bank-attribution classifies the rendered cross-session, queued_command and skill-body wake shapes (#715)
-- check-ci resolves the CodeRabbit arming flag from the primary scope and fails loud when unarmed (#714)
-- luna template ignores graphify-out and allowlists RETASK nonces in gitleaks (#712)
-- harden-graph doc-to-code bridge as repeatable post-build step (#713)
-- tick and ceiling-conformance read real argv from /proc cmdline via a shared claude-sessions helper (#711)
-- console next --date must be a real calendar date and may not be empty (#709)
-- tick counts --profile legs: console exclusion anchored to the -n session name, not the whole argv (#701)
-- agg-burn TOTAL comment states the real rounding path (#698)
-- leg-relaunch orders legs with a POSIX numeric key sort instead of GNU sort -V (#697)
-- pin the tracked-file lookup to the repo root for absolute suite paths from a subdirectory cwd (#695)
-- compact-matcher SessionStart hook re-injects the leg brief contract (#694)
-- native profiled legs carry the brief contract in the system-prompt preface (#691)
-- normalise ./-prefixed and absolute suite paths before the tracked-file match (#690)
-- luna child admits Bash under dontAsk; resolve transcript_path (#687)
-- decode every JSON string escape in registry repo paths (#686)
-- arm-resume suite: fixture causes behind the 39 pre-existing reds (#684)
-- explicit HTTPS url sources for obsidian-skills and openai-codex marketplaces (#685)
-- staged recovery restores saved index mode and type (#683)
-- qmd-bin repair guard only honours current-platform prebuilds (#682)
-- compose claudex profiles and coordination (#681)
-- quiet-run.sh path guard: refuse '..' argv components and require tracked test-*.sh for suite runs (#679)
-- upgrade suite heredoc checker honours tab-indented <<- terminators (#675)
-- test-arm-resume-queue-lock.sh T15/T19 reset only sched-stub.tasks, never sched-stub.atdir (#678)
-- fail closed on restore errors and document safe recovery (#676)
-- cadence stamp reader reads only current platform's runner twin (#674)
-- natural-language RED-control prompt and out-of-scope-query grader (#673)
 
-### Changed
-- chore(ci): lanes-and-trust runs check-hook-lib-suites.sh (#742)
-- test(hooks): hook-integrity drift assertion clears HIMMEL_HOOK_INTEGRITY_BYPASS_OK for its own duration instead of inheriting it from the launching shell (#741)
-- docs(stuck-playbook): never retry a classifier "Stage 2" denial on a publish step back-to-back (#740)
-- chore(upstreams): qmd fork collapsed onto tobi/qmd main 04e4dbd8; carried delta is empty, 2136 gap closed (#734)
-- docs(upstreams): drift-fix-cadence describes the single-origin PR flow and records why each STOP point survives (#728)
-- test(handover): test-arm-resume 2192 expects the ruling-30 opus default for non-console arms and the operator default for console arms (#724)
-- test(telegram): onboard lock-path cross-check reports a spawn timeout as such and gives the Windows leg 20s (#718)
-- docs(handover): leg-preface-claudex names who re-issues the GO wait, its per-reissue window and the 2h cap (#710)
-- docs(lanes): lane-calibration names the READY → GO merge hold as the one sanctioned claudex park (#708)
-- test(handover): test-headed-arm clears the inherited HEADED_ARM_* family so its unset controls are hermetic (#706)
-- test(scorecard): test-ledger-metrics installs the gh stub before the first invocation and trips on any real gh call (#702)
-- test(upstreams): test-upstream-watch reads the report the script wrote, not the assert-time date (#700)
-- test(scorecard): fixture-backed coverage for P0 scorecard scripts (#696)
-- docs(handover): spell attestation trailer grammar + console brief rules (#692)
-- chore(ci): wire check-marketplace-source-hermetic into pre-commit and the doc-invariants job (#688)
+#### Graphify
+- **Harden-graph resolves a doc token with a directory component by path suffix, never by bare basename**
+
+#### Setup
+- **Explicit HTTPS url sources for obsidian-skills and openai-codex marketplaces**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 76 changes across 22 areas
 
 ## [v0.3.0-pre.1] - 2026-09-12
 
-### Added
-- leg profiles carry an MCP-server allowlist (#646)
-- plugin eval suites for obsidian-triage and qmd (#644)
-- leg profiles by skill set — --profile applies a plugin profile + leg preface, advisory hooks quiet under HIMMEL_LEAN_LEG, leg-burn.sh measures the floor (#642)
-
 ### Fixed
-- sanctioned restore-to-head shape for RED-control discards (#647)
-- drop ada/somebody/yotamleo from ALLOW_HOME_NAMES (#671)
-- make luna upgrade parse under bash 3.2 (#669)
-- qmd-bin.sh resolves the better-sqlite3 binding from prebuilds/ (#668)
-- leak-classes batch: diff-prefix pin, RED-control denylist pin, non-ASCII + file:///C: home paths, per-line fixture allowances (#664)
-- run-hook-with-bash propagates the child's status on an EPIPE stdin write instead of failing closed as failed-to-start (#667)
-- himmel-update warns when hermes-gateway list-units fails instead of reading it as no gateways (#666)
--/ single-writer marker + --work-tree operand masking (#665)
-- bridge-health bare-token cwd check falls back to lsof on darwin (#663)
-- himmel-update restarts running hermes-gateway user units after the hermes-agent checkout moves (#662)
-- git -C/--git-dir/--work-tree target resolution (#661)
-- bridge-health cwd comparison canonicalizes both sides so a symlinked checkout root still counts its own poller (#660)
-- add gated cache-economics statusline row (#659)
-- bridge-health poller-count verifies a bare-token candidate's cwd against the checkout before counting it (#654)
-- isolate test suite from bun-specific behavior (#657)
-- himmel-update suites scope HIMMELCTL_CACHE_DIR and clear HIMMEL_UPDATE_CHANNEL (#656)
-- collectMcpServerDefs refuses to copy a server definition that references CLAUDE_PLUGIN_ROOT (#655)
-- block-chokepoint-env-prefix folds mapfile/readarray array-conversion of a seam into the seam-clear set (#653)
-- claude-hud labels the model from the claudex lane (#652)
-- --shard verifies the ledger is fully read, not just plan completeness (#651)
-- close let/declare/read/printf-v seam-clearing bypasses in chokepoint-env-prefix (#650)
-- advisory-hook suites clear the lean-leg env in their preamble so they pass inside a --profile leg (#649)
-- bridge-health poller-count hardening on Linux/macOS (#645)
-- block-chokepoint-env-prefix denies an earlier-segment assignment or export that clears a registered seam (#641)
-- /console next inherits the predecessor's --model (#640)
-- bridge-health poller-count on Linux/macOS (#638)
-- block-chokepoint-env-prefix denies env -u / --unset and an in-shell unset or export -n that clears a registered seam (#635)
-- shard assignment is a duration-aware bin-pack, not round-robin (#637)
-- signal-root digest + work-dir TOCTOU hardening (#636)
-- model shell-unit-shard as the matrix job, add ci.yml coverage gate (#634)
-- merge-on-green refuses a console-spawned leg's merge without the console's GO file for the certified head; launcher exports HIMMEL_CONSOLE_LEG=1; go.sh writes the evidence (#630)
-- PreToolUse denies AskUserQuestion for console-spawned legs (#631)
 
-### Changed
-- chore(release): VERSION 0.2.0 → 0.3.0 (#672)
-- test(ci): fix vacuous hermetic-PATH fail-open assertion in check-plugin-drift suite (#670)
-- docs(upstream-file): step 4 builds in a linked worktree, unshallows before the CR pre-push gate (#658)
-- docs(handover): brief template: write the release token in backticks, never bare in prose (#648)
-- chore(marketplace): claude-obsidian pin repointed to upstream v2.2.0 - fork retired, its carried delta (#178, #179) landed upstream (#633)
-- test(hooks): qmd-staleness case 8 asserts the cold-cache refresh synchronously; detached-spawn waits get a 60 s ceiling (#632)
-- chore(upstreams): bump graphify pin 0.9.57 -> 0.9.58 and cli-proxy-api pin 7.2.155 -> 7.2.158 (fork-drift sweep) (#629)
+#### Updates
+- **Himmel-update warns when hermes-gateway list-units fails instead of reading it as no gateways**
+- **Himmel-update restarts running hermes-gateway user units after the hermes-agent checkout moves**
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 40 changes across 20 areas
 
 ## [v0.2.0] - 2026-09-10
 
-### Added
-- agreed findings are promoted to fixed after a clean /pr-check round (#617)
-- ledger fingerprints findings and records dispositions; the panel marks verbatim re-raises of disproved/deferred findings instead of re-litigating them (#604)
-- /console new|next command, in-tree console template and running-a-console page (#599)
-- shard shell-unit across a 6-runner matrix behind the unchanged shell-unit (ubuntu-latest) required check (#598)
-- hud shows the prompt-cache expiry for adopters; legacy cache bar stays opt-in (#596)
+### Under the hood
 
-### Fixed
-- review-round promote counts an unadjudicated finding row as still-open instead of skipping it silently (#624)
-- luna-upgrade snapshot loading and digest capture fail closed — an unreadable snapshot withholds, an empty digest refuses the stamp (#623)
-- runner self-test sandboxes are templated and fail closed — an empty allocation skips the case instead of writing at / (#621)
-- luna-upgrade baseline is a per-file snapshot in the stamp, git history demoted to fallback; a failing git log fails closed (#620)
-- SessionStart dedup also recognises a legacy raw-basename command so a metacharacter basename migrates instead of duplicating (#619)
-- guard-console-dispatch suite feeds the hook without a pipe so an early fail-open exit cannot inherit a SIGPIPE rc (#618)
-- shell-safe hook command path; clone-target suite asserts per platform (#612)
-- release-token allowlist tolerates trailing punctuation; queue-lock prints the backticked form (#613)
-- ledger amend inherits the finding's branch; refuses an empty branch (#611)
-- a slow healthy shard no longer reads as cannot-evaluate; pending jobs named; default cap 900 s (#610)
-- fingerprint fold classifies identifier components inside expressions (fp3) (#609)
-- adjudication round, severity amend through inheritance, case-preserving fingerprints (#607)
-- adopt merges the hook block, the himmel clone is not a project target, hud config under the config dir (#605)
-- template carries the vault allowlists; upgrade surfaces local config hunks (#606)
-- merge-on-green: deterministic policy-refused exit, pre-merge policy read, protection-payload type-check (#603)
-- dogfood fixes — launcher shim, status rc, cadence rc 3, second-brain probe (#601)
-- merge-on-green allows the configured public origin under branch protection (#593)
-- at/atd step drops runner-image third-party apt sources before apt-get update (#595)
-- persist the queue-lock release token per session (#594)
-- hermetic guard checks enabled plugins only (#589)
-- queue-lock release uses the root recorded at acquire (#591)
-- known-findings root bin.js, leak-classes NTFS skip, test-tmpdir shared exit handler (#590)
+Internal work and changes too technical to describe here; the git log has the per-commit record.
 
-### Changed
-- test(ci): suite-concurrency W19 waits for the restored ticket's branded owner file, not its directory; W19e replays the mkdir->mv window (#626)
-- chore(release): VERSION 0.1.0 -> 0.2.0 for the first stable tag after v1 (#625)
-- docs(playbook,console): stuck-playbook names the two classifier denies claudex legs hit; running-a-console carries the inbox-only channel and the idle-leg Monitor rule (#622)
-- refactor(ci): split the runner self-test along case boundaries so the sharder can place it; every case survives (#615)
-- test(handover): LG4 fixture anchor is asserted to be June 15, independent of the DST replay (#616)
-- test(handover): LG4 DST guard is deterministic -- a fixed spring-forward day under a pinned zone proves the detector fires (#614)
-- test(handover): deterministic case-14 dedup race + fixture races (#608)
-- test(console): close vacuous-green holes; leg launcher releases the inline guard (#602)
-- docs: adoption trail — private-era content audit, Pages config and public URL links (#600)
-- chore(upstreams): bump graphify 0.9.56 -> 0.9.57 and cli-proxy-api 7.2.154 -> 7.2.155 (fork-drift #518) (#597)
-- chore(repo): retire the propagation machinery on public main (#592)
+- Everything else: 38 changes across 20 areas
 
 ## [v0.1.0] - 2026-09-09
 
-### Fixed
-- public projection of private 812e9793 (post-pre.3 landings, supersedes #586) (#587)
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 1 change across 1 area
 
 ## [v0.1.0-pre.3] - 2026-09-09
 
-### Other
--: final public projection (re-cut, supersedes #582/#583/#584) (#585)
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 1 change across 1 area
 
 ## [v0.1.0-pre.2] - 2026-09-08
 
-### Changed
-- chore(propagate): snapshot re-baseline from private 6aefc746 (supersedes #577) (#578)
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Everything else: 1 change across 1 area
 
 ## [v0.1.0-pre.1] - 2026-09-08
 
 ### Added
-- measure the uncapped skill-routing listing (#564)
-- leg-6/7 batch: graphify freshness+refresh, arm/suite hardening, critic env pinning (#559)
-- leg-4/5 batch: lane playbook, CR-ledger supersede, session telemetry live, arm preflight, cli-proxy pin heal (#557)
-- leg-3 batch — GLM startup watchdog, lane readiness, session telemetry, alert rules, review-freshness gate, PHI fence hardening (8 PRs) (#556)
-- wave 2k — worker checkpointing, liveness that does not lie, dispatch-guard precision (19 PRs) (#554)
-- wave 2j — voice I/O (beta), settings-writer coexistence, CR gate + hook correctness (28 tickets) (#553)
-- wave 2i — render liveness + lease protocol, panel carry, gate hermeticity (13 tickets) (#550)
-- wave 2h — gate evidence + guardrail hardening (#548)
-- wave 2f — attestation v2, contributor profile, PATH-shim hardening, fetch-health probes, proxy lifecycle (#545)
-- leg-17 wave — completion sentinel, S4U exporter tasks, adopter profile v1, graph-publish, path canonicalization (#544)
-- leg-15 wave — luna-upgrade lean floor, himmelctl probe-truth + manifest coverage, orchestrator-guard worker exemption (#542)
-- detect pushed branches with no PR, and report chain health (#537)
-- narrow disproved review classes, lint the mechanical ones (#536)
-- make review spend visible and review records correctable (#530)
-- add CODERABBIT_CLI_DISABLE to skip the CodeRabbit CLI leg when the App reviews in CI (#528)
-- /restart — let the bridge bounce itself (poller bounce + fresh-env relaunch) (#522)
-- qmd index ship transport — build local, RECEIVE remote (#521)
-- critic failure reason-capture (#499)
-- luna graph-regen process (glm backend) + throttle knob (#498)
-- outbound Telegram session status + notification hooks (Increment 1) (#497)
-- spawn --help guard, per-critic CR timeout, Telegram session status (#496)
-- per-critic timeout_secs override — glm gets 450s headroom (#494)
-- glm extraction backend + GRAPHIFY_MAX_CONCURRENCY throttle knob (#493)
-- opt-in cross-model CR floor (CR_REQUIRE_CROSS_MODEL) (#487)
-- Claude-only CR floor + external-path gate-infra quorum (#486)
-- /cr-public bounded wait + operator-merge fallback (#473)
-- glm worker brief — COMMIT EARLY standing rule (#472)
-- named plugin profiles injected per-dispatch on GLM/codex lanes (#466)
-- claude-cli extraction backend - warn-not-block fence + off deepseek (#465)
-- marker-clearing chokepoint — /pr-check could not clear its own CR marker (#468)
-- armed-chain auto-merge chokepoint (private, green-gated) (#463)
-- CI-green pre-merge guard (#461)
-- nightly fork-drift guard covers graphify + qmd forks (#459)
-- adopt/setup register the graphify MCP server (project + user scope) (#458)
-- subtractive lean-plugin reconciler + codex-only CR panel (#451)
-- add contextWindow to lane registry + surface in /lanes (#444)
-- claudex lane — Claude Code harness over codex (#440)
-- full-fleet per-lane quota gauges from real bank sources (#438)
-- host detectors — RAM per agent tree + orphan-class metrics in the flow exporter (#436)
-- flow exporter + local Prometheus/Grafana Phase A stack + war-room dashboard (#1196) (#433)
-- flow-runs.jsonl collection substrate — append lib (bash+TS twins) + cadence/armed/vitals emitters (#1192) (#430)
-- /contra skill + luna template v0.3.0 (CONTRA layer) (#428)
-- stray-sweep for de-registered worktree husks in clean-garden prune (#1190) (#426)
-- WSL-station arm backend — interop schtasks arm relaunches claude inside the distro (#1189) (#425)
-- /cr-tune self-evolution miner + free-critic probation swap (#415)
-- daily codex orphan-sweep cadence — teardown seam closed at the himmel layer (#405)
-- CodeRabbit CLI finding pass; Claude reviewer agents opt-in (#402)
-- bank-aware implementor-dispatch guard (PreToolUse on Agent) (#1167) (#401)
-- manifest + target-keyed state + status probe engine (#395)
-- /check-ci token-free merge-gate watcher + resolved-threads CR gate (#389)
-- merge gate - block gh pr merge on unresolved CodeRabbit remarks (#391)
-- pipeline-cadence per-leg --model pins + frequency shift (#383)
-- cheap pre-spawn triage for group messages (#381)
-- open the deepseek-hermes lane (bulk one-shots) + untrusted-tier guard parity (#379)
-- install wizard T0-T5b + bootstrap shims + uninstall (#376)
-- fork + install-from-fork wiring (SHA-pinned, foreign-install-safe) (#371)
-- arm-resume proxy leg (#367)
-- check-graph-freshness guard (#366)
-- codex orphan-tree sweep — client-side pipe-token liveness (#365)
-- durable degraded-data signal in ReviewArtifact (#361)
-- fold-chat-history.py gemini provider (#358)
-- .graphify-backend file declaration for in-session LLM-free update runs (#355)
-- session queue locks + cross-machine arms registry (phase 1) (#352)
-- qmd installs from the himmel fork (clone+build+junction) (#351)
-- vmsdk physical-station entries — per-entry host + key auth for the SSH-generic surface (#346)
-- lean plugin profile is the shipped default — installer honors false flags (#345)
-- fleet-wide upstream drift guard — registry-driven coverage for all carried upstreams (#344)
-- adopter preflight — toolchain checks, standalone entry point + jira-CLI build in adopt (#343)
-- OpenRouter free-tier watcher — catalog snapshot diff + pinned-model probe feeding critics.local.json suggestions (#340)
-- adopter-safe registry — universal defaults + operator-local overlay + opt-in provider routing (#338)
-- adopter-safe registry — universal defaults + operator-local overlay + opt-in provider routing (#334)
-- host->VM claude-session trigger seam (SSH via vmsdk) (#335)
-- fold-chat-history — provider chat-history importer (ChatGPT export -> luna chats/) (#333)
-- deterministic destructive-command floor across Claude + Codex lanes (#332)
-- fold-chat-history — provider chat-history importer (ChatGPT export -> luna chats/) (#329)
-- shared HTTP-singleton qmd MCP — vendored plugin + daemon ensure hook (#327)
-- host->VM claude-session trigger seam (SSH via vmsdk) (#324)
-- fresh Alibaba anchor + parallel OpenRouter free member; drop exhausted models (#322)
-- graphmap-cadence.sh — separate scheduler for refresh-graph-map (Option B) (#319)
-- graphify map cadence + enricher-gap harvest flag (#316)
-- shared-branch mode, ig-enrich cadence, handover-state deepseek cell (#313)
-- copilot-cli dispatch chokepoint (allow-list guard + granular grants) (#310)
-- deliverable 3 - lesson-loop enforcement-path write-fence (#307)
-- deliverable 2 - sample-audit precision gate (>=90%) + runbook (#306)
-- lesson provenance schema v1 - validator + writer wire-ins (#304)
-- triviality gate wired + critic fallback chain + dark-chain fix (#303)
-- reddit full comment tree + --include-evidence (#299)
-- reddit + ig-media enrich rungs (#296)
-- register hermes-oneshot + free-bank lanes (antigravity, ollama local/cloud, openrouter) (#287)
-- register GitHub Copilot CLI free-tier lane (#286)
-- structural graphify data-egress fence (matrix-driven, fail-closed) (#285)
-- Phase 1 observability - unified fleet aggregator + read-only page (#284)
-- owned data-egress matrix (corpus x provider x purpose) (#282)
-- startup-health detector - surface degraded codex starts (#270)
-- Task 4.1 - wiring switch to the hud renderer (#267)
-- SessionStart worktree nudge - surface worktree need up front (#266)
-- parity_guard universal across all profiles (ensure mode) (#265)
-- claude-down ship lane - external CR runner + main-checkout ship-branch (#264)
-- 1M context-window + HUD-config seed parity (#262)
-- dispatch-trusted.sh — named escape hatch for the external-writes opt-in (#261)
-- port 4 deny-guard GAPs into hermes parity_guard (WS5 Task 6) (#260)
-- codex adversarial-review pass in /pr-check step 3.1 (availability-gated) (#254)
-- alibaba free-tier grants + live probe touchpoint (qwen piggyback) (#252)
-- WS5 harness lane parity - index + seed-check + hermes contract + free-tier SOUL (#250)
-- alibaba lane - Prometheus probe + critic quota-exhaustion fallback (#248)
-- per-bank 5h/weekly cap state, GLM inline dispatcher, gemini de-list (#247)
-- tiered lean MCP profiles (strict-mcp-config generator) (#240)
-- CI-orchestrator P3 + WS7 validation gates + PHI write-fence (#239)
-- X follow-list scorer + injection-screen hardening (#233)
-- keys-only .env <-> 1Password Environment parity checker (#232)
-- gh carve-out on the GLM lane + himmel-ops 0.4.0 delivery bump (#219)
-- GLM-lane external-write deny hook (classifier substitute) (#218)
-- GLM worker spawn+inspect offload loop (#216)
-- omniroute config-lint + claude-routed launcher (WS2) (#214)
-- soft-check claude in adopt + sanitize external-plugin hooks.json (#199)
-- low-urgency .agents/skills wrappers + cavecrew dispatch note (#196)
-- .agents/skills wrappers for the handover-flow cluster (#195)
-- port SessionEnd hooks to Codex Stop event (#193)
-- fire advisory SessionStart hooks under Codex (#191)
-- user-global installer to enable himmel plugins under Codex (#190)
-- propagation-drift detector — public-facing C10 doctor + seed wiring (#188)
-- block raw scheduler-arms of claude that bypass arm-resume.sh (#186)
-- security-scanning lane + push-on-main trigger (#178)
-- add /memory-compound — auto-memory to vault compaction skill (#177)
-- backfill --recrystallize (crystallize content-bearing uncrystallized notes) (#171)
-- session-end crystallization + reheal + cadence auto-approve injection (#164)
-- outside no-token /morning-report command (#162)
-- Codex driver-command skills (#161)
-- flip statusline ledger segment default to ON (opt-out) (#158)
-- clip lifecycle 3-state — daily timeline + telegram wiring (#153)
-- clip lifecycle 3-state model (hygiene + generative subjects) (#152)
-- per-var help in fill-env + .env docs walkthrough (#142)
-- nightly multi-OS CI + un-skip install-symmetry e2e (#141)
-- VM-control SDK + e2e probes + /retitle helper (#137)
-- where-are-we ledger (L1b-L3 + status line), VM posture, handover arm naming (#136)
-- e2e VM infra, public CI, where-are-we ledger, cross-OS luna-upgrade (#128)
-- merged-PR commit guard + branch/worktree uniqueness + doctor C7 (#124)
-- /himmel-doctor diagnostic + runtime node-resolver fix (#123)
-- block feature-branch edits in the primary checkout (#122)
-- himmel guardrails fire+block under Codex (#120)
-- vault-first link reading + clip-lookup (#119)
-- autonomy-resilience epic (C1-C5) (#118)
-- log estimated codex critic token usage (#117)
-- Windows VM setup gate + provisioner + Dependabot (#107)
-- prompt-injection guard for the CR critic prompt (#105)
-- adapt CR critic prompt per model family (#103)
-- generate GPT-adapted AGENTS.md from CLAUDE.md (#102)
-- add codex (gpt-5.5) as opt-in paid CR critic (#101)
-- multi-vault luna template upgrade sweep + backup/restore (#98)
-- himmel-native full-range session analyzer (#97)
-- install/uninstall symmetry + user-scope universal hooks (#96)
-- doc-guard catalog-sync gate + CHANGELOG generator (#93)
-- block-docker-privesc — root-equivalent container guard (#89)
-- block-read-secrets recurse into bash -c / sh -c bodies (#88)
-- CR->bug-tracker bridge (#87)
-- execute-leg auto-handoff (the execute seam) (#86)
-- shared leg grammar + resolver + gate profiles (#85)
-- standing operator actions in the morning report (#84)
-- land update leg on public + venv pip self-heal (#82)
-- backfill past Claude sessions into the vault + compounding guide (#81)
-- Jira CLI completeness + Confluence support (#80)
-- add explicit Telegram bot-token rule to gitleaks (#77)
-- honor .single-writer opt-out in vault guardrails (#72)
-- /himmel-update plugin install-state gap report + migration helper (#70)
-- bug tracker + resume + bugs dashboard + lessons sweep (#69)
-- Skill-tool hook injects critic on any brainstorm/plan trigger (Piece 2) (#68)
-- F2 P2+P3 — bug tracker, resume surfacing, dashboard + lessons (#67)
-- sanction non-destructive Jira ops in the bridge prompt (#66)
-- opt-in HIMMEL_INITIATIVE drive-to-ship SessionStart hook (#65)
-- remote /arm auto-actions (B2) (#64)
-- /minerva pipeline skill — brainstorm→critic→spec→critic→plan (Piece 1) (#63)
-- F2 P1 — CR-findings ledger + active-item resolver (#62)
-- rename /update to /himmel-update + add /himmel-update-all combo (#61)
-- /luna-upgrade --check version-nudge ( Phase 3) (#60)
-- free-cloud diversity CR panel + correctness ledger (#55)
-- /luna-upgrade skill + generic template resolver (Phase 2) (#56)
-- multi-vault routing for end-session-wiki (#52)
-- consolidated vault-agnostic Obsidian vault-lint skill (#49)
-- .single-writer opt-in for block-edit-on-main (#48)
-- /update helper + update-process doc (#44)
-- pre-trust arm cwd + worktree isolation (#42)
-- dashboard charts + per-day daylight + p<0.001 fix (#41)
-- M3 correlation dashboard — lag-sweep + FDR + offline factors (#37)
-- setup propagates marketplace autoUpdate to new users (#36)
-- CR follow-ups — table robustness, conflict provenance, merge warning (#34)
-- health-series substrate (vault -> 50-Vitals CSVs) (#32)
-- add offline health-factor correlation MCP plugin (#29)
-- sessions-reindex.sh — connect captures into the vault graph (#26)
-- Bitbucket Cloud forge support ( + followups) (#24)
-- arm-resume per-handover multislot dedup (#22)
-- end-session-wiki vault-path fix + configurable target vault (#21)
-- portable bootstrap — de-hardcode operator state repo, add /handover-setup + dotenv config (#18)
-- one-click adopt.sh installer (profiles x scope) (#15)
-- vendor claude-statusline into himmel + rewire setup to in-repo copy (#13)
-- choose user vs project plugin install scope (#9)
+- measure the uncapped skill-routing listing
+- make review spend visible and review records correctable
+- qmd index ship transport — build local, RECEIVE remote
+- luna graph-regen process (glm backend) + throttle knob
+- graphify map cadence + enricher-gap harvest flag
+- Codex driver-command skills
+- Windows VM setup gate + provisioner + Dependabot
+- Jira CLI completeness + Confluence support
+
+#### Codex
+- **Startup-health detector - surface degraded codex starts**
+- **.agents/skills wrappers for the handover-flow cluster**
+- **User-global installer to enable himmel plugins under Codex**
+- **Himmel guardrails fire+block under Codex**
+
+#### Obsidian triage
+- **Reddit + ig-media enrich rungs**
+- **X follow-list scorer + injection-screen hardening**
+- **Clip lifecycle 3-state — daily timeline + telegram wiring**
+- **Clip lifecycle 3-state model (hygiene + generative subjects)**
+- **Vault-first link reading + clip-lookup**
+
+#### Setup
+- **Qmd installs from the himmel fork (clone+build+junction)**
+- **Per-var help in fill-env + .env docs walkthrough**
+- **Setup propagates marketplace autoUpdate to new users**
+- **Choose user vs project plugin install scope**
+
+#### Telegram
+- **Cheap pre-spawn triage for group messages**
+
+#### Updates
+- **/update helper + update-process doc**
 
 ### Fixed
-- leg 13 wave batch — 12 private squashes ( et al.) (#562)
-- arms-registry keys on a canonical handover identity, written and consumed in lockstep (#561)
-- alert fatigue — page once per new stall, and fix the C19 false-clean contradiction (#560)
-- wave 2g — sweep client-liveness hardening, pwsh absolute-path launch, deferred-nits batch (#546)
-- leg-16 wave — graphify corpus feedback-loop kill, guardrail-block status --json, qmd ship-index stop sweep (#543)
-- leg-12 wave — dependabot bumps, codex-adv background harvest, review-contract taxonomy, graphify promote fence (#540)
-- bound full-suite concurrency, and make the caps enforce (#538)
-- reap MCP fleets superseded under a live app-server (#532)
-- disable the windows_exporter service collector (#535)
-- teach the Telegram operator floor about anonymous group admins (#534)
-- two fail-open guards that never actually guarded (#529)
-- never triage away an operator message; tell the classifier what its verdicts actually do (#526)
-- cadence/CR robustness pass — escaping, resolver pinning, prose parsing, hang bounds (#523)
-- resolve Git Bash explicitly + read the bridge .env the docs point at (#519)
-- make the --time smart bank wall configurable (RESUME_SLOT_THRESHOLD) (#517)
-- /end-session-wiki-setup GLOBAL wires ~/.claude/settings.json, not the repo .env (#516)
-- unblock post-/luna-upgrade vault commits (#510) + re-record the claude-hud vendored pin (#512)
-- de-list DeepSeek + Alibaba from vault egress; sanctioned set = GLM/Claude/Codex (#508)
-- backport CR #470/#1295 fixes to public originals (#507)
-- batch-clear 6 deferred-CR issues (#1149 #1130 #1129 #1128 #1127) (#506)
-- bump plugin version 0.4.0->0.4.1 (#504)
-- _tg_note_signature — preserve literal embed text (#500)
-- spawn-glm/claudex --help + bare-flag short-circuit before dispatch (#495)
-- batch deferred CodeRabbit nits + #1295 propagation catch-up (#492)
-- collection-scope the qmd MCP carve-out on the GLM/hermes lanes (fail-closed) (#488)
-- x-media provenance splice + --repair-provenance (traversal + substring hardened) (#485)
-- compute PR merge conflict locally via git merge-tree (#481)
-- load Z.ai key from .env + merge local critic overlay + minerva paid-fallback (#479)
-- default terminal branch for unmapped clip types (#477)
-- harden the gitleaks fixture allowlist + handover recovery docs (#467)
-- robust to transient codex OAuth refresh gap (pre-launch auth preflight) (#464)
-- inject where-are-we as a pointer, not the full digest (#445)
-- set cc-codex auto-compact window to codex 272k ceiling (#443)
-- WSL-station .bat launch quoted the -d value — wsl.exe resolves the quotes into the distro name (#435)
-- installer uses pinned release artifacts — no winget/msiexec on the default path (#1197) (#434)
-- ledger lib self-heals PATH when invoked via bare usr/bin bash.exe (#1195) (#432)
-- armed-resume .bat flow-run tmp path lost its backslash-f to a printf form-feed escape (#1194) (#431)
-- graphify install carries the mcp dep; WSL shares the Windows graph store (#429)
-- queue-lock takeover + re-acquire CAS get the noclobber owner-file arbiter (#421)
-- stamp probe covers codex-sweep + graphmap runners; readers probe all three homes with emitter-parity resolution (#1191) (#427)
-- rtk hook wiring - auto-patch, guard reconcile after clone, transactional restore (#424)
-- rtk hook wiring — auto-patch, guard reconcile after clone, transactional restore (#1186) (#422)
-- zombie CodeRabbit check-run override — success status + clean threads unblocks the merge gate (#420)
-- critic-panel anchor pin follows the free-critic swap (#418)
-- T25 lost-update root cause — noclobber arbiter (both mutex twins) + test-adopt hermetic ln (#416)
-- station-env isolation — apt-node /usr/bin collision + at-less hosts + hook-type provisioning docs (#414)
-- guard-implementor-dispatch: absent-model dispatch = DENY at hard threshold (#409)
-- check-ci.sh un-maskable verdict line — piped callers misread exit code (#408)
-- arm-resume V-test schtasks stub + AGENTS.md Fable debrand + MD056 docs rows (#406)
-- bound the WSL probe + temp-clone git ops in coderabbit-review.sh + real-timeout T4 (#404)
-- daemon dead on 8181 - bun-js-first resolution, node-side binding self-heal, logon boot task (#403)
-- locale-adaptive schtasks /sd + post-arm NextRunTime verify (#1165) (#400)
-- drop @() double-wrap on Get-BlindClientPids caller - blind-client gate always refused -Kill (#1161) (#399)
-- drop no-op bg-wait ceiling from cadence runners + jarvis-subsystems doc nits (#1160) (#398)
-- deflake critic-panel J1/K1/K2 + preserve failed-suite logs (#1159) (#397)
-- qwenor picks a live free-tier model dynamically (chain + budget + routed fallbacks) (#394)
-- repoint panel anchor to qwenor + thread ANCHOR_PROVIDER through fallback rows (#392)
-- migrate deepseek lane to v4 model names before 07-24 retirement (#390)
-- qwen seat refresh - qwen-flash pin, responding-model ledger, seat dropped until healed (#388)
-- CodeRabbit #1126 findings - ExecutionPolicy, REPO_ROOT pinning, winget UX, PS5 probe (#387)
-- carve agent-instruction file content out of diff-mode injection rule (#386)
-- graphify-bin has_graphify asserts - env outside bash -c so PATH survives the dot-source (#380)
-- public CI red - stale test assertions (887) + adopt fixture stub (911) (#378)
-- pin qmd fork install to immutable commit SHA (891 precedent, fail-closed) (#374)
-- serialize concurrent promotions per out-dir (mkdir-atomic promote lock) (#373)
-- destructive-floor spec fixes, parity-locked (U1-U3, O1 + 7 adversarial rounds) (#372)
-- refresh stamps manifest.json + .graphify_root (transactional, scratch-walked) (#370)
-- split IG_MEDIA_FRAME_TIMEOUT seam (frame site only) (#369)
-- warn on dataPoint with no typed payload field (#362)
-- adopt claude-hud upstream PRs #650 + #646 — display correctness + context-usage dedup (#360)
-- arms registry lifecycle — consume-on-acquire + owner-token mutex (856 phase 2) (#357)
-- case-fold + normalization-hardened shared secret-basename predicate (#354)
-- shared hermetic-path lib; preflight-adopter suite keeps bash resolvable (#353)
-- test-adopt hermetic PATH scrub keeps bash resolvable (#350)
-- block-edit-on-main exempts untracked+gitignored files (#349)
-- check-plugin-drift honors its never-false-all-current contract (#348)
-- graphify-fence bare-word + hook-cwd + backend-parse gaps (#342)
-- graphify-fence _abs drive-relative + backslash-form bypass ( port) (#337)
-- port .exe + config-url fence fixes into parity_guard.py (#336)
-- PS 5.1 native-exit-code checks — Invoke-Fatal section + per-call Invoke-NonFatal (#331)
-- registry-driven reap for codex-exec MCP-server fleets + at-source EXIT-trap reap (#330)
-- serialize concurrent same-lane reseeds — per-config mkdir lock, all four launcher twins (#328)
-- graphify-fence _abs drive-relative + backslash-form bypass ( port) (#326)
-- port .exe + config-url fence fixes into parity_guard.py (#325)
-- exclude machine-generated .manifest.json from pre-commit auto-fixers (#321)
-- harden lane seed/reseed path — TOCTOU race + full staleness/deletion mirroring (#320)
-- claude-routed.ps1 stale-sentinel guard parity + T17c (#318)
-- exit-4 seed-contract parity for claude-glm.ps1 (#317)
-- lane config auto-reseed, nested-handover fence pin, state-in-vault default (#315)
-- inject-initiative double-fire dedup + checkGlmGuards pin un-stale (#314)
-- lesson-write-fence _abs path-classification bypasses (POSIX backslash + drive-relative) (#312)
-- cover 2026-07-08 lane-table phrasings in debrand (3 Fable leaks) (#311)
-- honest OLLAMA_NO_CLOUD guarantee (#309)
-- install-himmel-profile.ps1 traps native exit codes (#308)
-- free-bank lane probes installed->path + buildCtx lockstep guard (#305)
-- installer syncs model_aliases root->profile (#302)
-- codex-exec lane - dispatch chokepoint with allow-list guard (#301)
-- sleep semantics + degraded-stage contract (#300)
-- soundless-video screenshot fallback (#297)
-- pr-check step-3.1 companion resolution - bash glob + cygpath, never ls (#295)
-- graphify-fence MSYS normalization + staged-copy corpus declaration (#294)
-- Google Health pull - pageSize + fail-closed early-stop pagination (#293)
-- antigravity probe binary is agy + ollama zero-egress pin (#291)
-- ollama-cloud limits per verified pricing page (#288)
-- terminal write-fence guard + through-adapter e2e proofs (#281)
-- wire qmd end-to-end in adopt flow + un-crash canonical install (#279)
-- make test-parity-guard git-commit cases cwd-hermetic (#278)
-- GLM-lane CR salvage batch - guard order, log-append isolation, fail-closed salus stat, comment anchors (#274)
-- C13-plugin-hooks resolve check + T17b seed-copy red-path test (#272)
-- MCP-fleet orphan reaper + companion liveness probe (#271)
-- himmel-update codex phase - durable hooks.json sanitize (#269)
-- resolve 7 CR-suggestion issues (statusline cluster) (#268)
-- pointer-prompt dispatch + window preflight + prompt-too-long classification (#263)
-- recognize Alibaba 403 AllocationQuota.FreeTierOnly as quota exhaustion (#259)
-- lane-aware auto-arm-on-cap + codex worktree ACL normalizer (#257)
-- resume-slot accepts epoch resets_at (auto-arm torn at cap) (#256)
-- scoped-key bootstrap + live-run fixes (policy name, prom URL, fail-closed rotation) (#255)
-- cap-reset-time accepts epoch resets_at (statusline schema drift) (#253)
-- ws5-invariants base-ref fallback for shallow CI checkouts (#251)
-- exhaustion-signature precision - bare AccessDenied never triggers critic fallback (#249)
-- reporter dead-letter + error classification + workflow-scoped observe (#241)
-- track bun.lock for reproducible prod install + green CI (#237)
-- raise CRITIC_TIMEOUT_SECS default 150 to 240s (#227)
-- paid codex critic reviews as SENIOR, not junior SOUL (#226)
-- pr-check honors CR_PROFILE structurally — paid critic no longer scoped out (#225)
-- statusline pricing + where-are-we To-Do digest flood (#224)
-- cr-deferred sweep F6-F9 — dup-key lint parity, seed exit-4, header refs (#223)
-- rules parity + --limit guard (#222)
-- cr-deferred sweep F1-F5 (#221)
-- genericize operator paths in spawn-glm test/comment (#217)
-- claude-glm deferred-CR sweep (#215)
-- crystallizer model pin claude-opus-4-8 + env-over-config switch (#212)
-- renumber backfill dedup cases (tmpdir collision) (#211)
-- debrand Fable identity/quota/effort claims in AGENTS.md (#206)
-- full-body detach jira-nudge-on-end (SessionEnd "Hook cancelled") (#207)
-- portable mapfile + public-aware C10 doctor test (#204)
-- end-session-wiki BSD date +%s%3N no longer crashes success path (#202) (#203)
-- compute_duration works on macOS/BSD date (#192) (#201)
-- minerva skill resolves himmel-ops scripts dir without CLAUDE_PLUGIN_ROOT (#200)
-- default --limit 250, drop [1,25] clamp (#198)
-- PostToolUse exit-2 -> additionalContext (#189)
-- cross-platform BAT_DIR runner home for pipeline-cadence (#183)
-- cross-platform default --vault for pipeline-cadence (#182)
-- harden memory-compound slim step against dangling links (#181)
-- wrap bun MCP servers through a runtime resolver (#121 C6) (#180)
-- full-body-detach SessionEnd hooks so the preamble can't trip 'Hook cancelled' (#176)
-- arm-resume scheduler (exec-bit + CI at/atd) + detach jira-nudge SessionEnd relay (#175)
-- npm-licenses gate skips bun-managed packages + document jira-mutation breadcrumbs (#174)
-- statusline locale + setup/hermes PATH-robustness (GH #121, #156) (#172)
-- wire plugin security guards into .codex/hooks.json (#165)
-- single-writer repos commit handover state on main, never branch (#160)
-- resolve telegram digest chat + reply target from composite msg ids (#155)
-- bucket daily-timeline promotions by local day, not UTC (#154)
-- surface In-Progress tickets (jira --limit 25 truncation) (#148)
-- fresh-macOS adopter install failures (bun bootstrap + claude-obsidian HTTPS) (#143)
-- stop pre-commit rewriting vault .md + autosync retry on auto-fixer (#99)
-- forward-slash + quote user-scope hook paths so Windows hooks fire (#95)
-- persist scaffolded luna vault path + global himmel-update commands (#94)
-- create parent dir before luna vault scaffold (#90)
-- canonicalize claude-obsidian + harden installer + luna git autosync (#83)
-- clause-aware command-position secret-read matcher (#79)
-- scrub leaked bot username + real chat/user ids (#76)
-- install all @himmel plugins + per-profile getting-started commands (#75)
-- drop un-installable obsidian (kepano SHA-pin) from marketplace (#74)
-- make claude-obsidian @himmel-installable (tag pin) + track true upstream (#73)
-- prune merged worktrees that carry only untracked strays (#71)
-- route sibling scan through the same template-pick gate (#59)
-- critic retry + opt-in parallel panel (#58)
-- standalone idempotent reconcile for rtk hook registration (#47)
-- anchor block-edit-on-main to the edited file's repo (#45) (#46)
-- block-edit-on-main set -e crash on feature-branch primary edits (#43)
-- plugin-test.sh — self-bootstrapping green baseline for marketplace plugins (#39)
-- wire statusLine via shared helper; setup/adopt install plugins+statusline (#33)
-- arm-resume launcher self-cleans its scheduler entry on fire (#28)
-- label transient run failures (529) as transient, not usage cap (#25)
-- harden discoverMetadata — /search/jql endpoint + warn on dropped project key (#16)
-- roadmap-clips dedups against configured Jira projects (no hardcoded LUNA/HIMMEL) (#14)
-- make himmel-jira plugin project-portable (no hardcoded HIMMEL/LUNA) (#12)
-- smooth new-user install (gitleaks false-positive + first-commit block) (#8)
-- bump claude-obsidian pin past prompt-type SessionStart hook (#7)
-- harden pre-push gates (fail-closed base + _branch + default_branch tie-break) (#6)
+- arms-registry keys on a canonical handover identity, written and consumed in lockstep
+- bound full-suite concurrency, and make the caps enforce
+- npm-licenses gate skips bun-managed packages + document jira-mutation breadcrumbs
+- fresh-macOS adopter install failures (bun bootstrap + claude-obsidian HTTPS)
 
-### Changed
-- chore(propagate): re-baseline public snapshot to private 45c59cd2 (#576)
-- chore(deps-dev): bump vitest from 4.1.11 to 5.0.0 in /scripts/jira (#573)
-- chore(deps-dev): bump vitest from 4.1.11 to 5.0.0 in /scripts/himmel-run (#572)
-- chore(deps-dev): bump vitest from 4.1.11 to 5.0.0 in /scripts/bitbucket (#571)
-- chore(deps-dev): bump vitest from 4.1.11 to 5.0.0 in /plugins/himmel-jira (#570)
-- chore(deps-dev): bump vitest from 4.1.11 to 5.0.0 in /plugins/himmel-gh (#569)
-- chore(deps-dev): bump the minor-and-patch group across 3 directories with 1 update (#568)
-- chore(deps): bump the minor-and-patch group across 4 directories with 2 updates (#566)
-- chore(deps): bump the minor-and-patch group across 6 directories with 2 updates (#565)
-- chore(deps-dev): bump the minor-and-patch group across 3 directories with 1 update (#563)
-- chore: bump graphify pin 0.9.32 -> 0.9.36 (fork-drift #518) (#558)
-- chore: bump graphify 0.9.32 + cli-proxy-api 7.2.115 (fork-drift #518) (#549)
-- chore(deps): bump the minor-and-patch group across 4 directories with 2 updates (#547)
-- chore: propagate the 2026-07-30 wave — CR-gate hardening, HUD fixes, cadence + worker-lane robustness (#539)
-- docs(cr): record the codex+glm panel as himmel's default review lane (#531)
-- docs: trim the always-loaded context surface + close the debrand-coverage hole (#527)
-- docs: arm-resume dedup is per-handover, not prefix-wide — correct the runbooks (#525)
-- chore(deps): bump playwright from 1.61.1 to 1.62.0 in /marketplace/plugins/obsidian-triage/tools in the minor-and-patch group across 1 directory (#524)
-- chore: daily qmd reindex cadence (update + embed + completeness assert) (#520)
-- docs: configuration doc follow-ups + js-yaml bump (#515)
-- docs: canonical configuration + workflow-chain doc (docs/configuration.md) (#514)
-- chore: bump graphify pin 0.9.23 -> 0.9.25 (closes #511) (#513)
-- chore: bump graphify pin 0.9.22 -> 0.9.23 (#509)
-- chore: re-vendor claude-hud to upstream e39bafc (jj status indicators) (#502)
-- chore: CodeRabbit comment-triggered + non-blocking; drop Mergeable bot (#501)
-- docs: luna-second-brain template _CLAUDE.md — Golden-Rule save + graph-integrity invariant (#490)
-- chore(ci): enable setup-node npm caching (node-suites + security-scan) (#489)
-- chore(propagation): resolve fork-drift #469 — graphify de-fork + claude-hud v0.6.0 + claude-statusline removal (#483)
-- docs: archive claude-statusline fork refs; verify statusline under claude-hud (#484)
-- chore(propagation): consolidation catch-up (2026-07-20c) (#482)
-- docs(glm-offload): update propagation step to the ship model (#480)
-- chore(propagation): consolidation catch-up (2026-07-20b) (#478)
-- chore(propagation): consolidation catch-up (2026-07-20) (#476)
-- chore(deps): bump actions/setup-node from 6 to 7 (#475)
-- chore(propagation): consolidation catch-up (2026-07-19b) (#474)
-- chore(propagation): consolidation catch-up (2026-07-19) (#471)
-- chore(propagation): sync private->public consolidation catch-up (2026-07-18) (#470)
-- refactor(dispatch): drop feature-dev:code-architect fallback, rely on Plan/minerva (#462)
-- chore(security): allowlist local proxy token in luna gitleaks template (#460)
-- chore(setup): disable hookify + claude-md-management in the adopter settings template (#457)
-- refactor(handover): thin-router handover SKILL.md + per-op reference files (#456)
-- docs(context): canonical context-lean architecture doc + collapse root ENFORCEMENT block (#455)
-- refactor(handover): script-driven /handover-resume (drop 47KB skill load) (#454)
-- chore: gitignore handovers/.locks/ arm-resume lock clutter (#442)
-- chore(setup): cli-proxy-lane bring-up script + checksheet for the codex lane (#441)
-- docs: memory-compound 2026-07-14 — adopter-generic gotchas + skill runbook update (#439)
-- chore(deps-dev): bump the minor-and-patch group across 2 directories with 1 update (#413)
-- chore(deps): bump actions/upload-artifact from 4 to 7 (#412)
-- chore(obs): silence progress rendering in install-stack.ps1 (#437)
-- test(cr): merge-gate stub fixtures carry pageInfo — un-red the allow cases (#1188) (#423)
-- docs(setup): correct tokensave failure-mode — generator fails loudly, only routing degrades silently (#419)
-- docs(setup): tokensave + graphify MCP onboarding for new users (#417)
-- docs(setup): WSL station auxiliary post-install items (#411)
-- chore(repo): normalize tracked exec bits — .sh files 100644 -> 100755 (#410)
-- docs: refusal-fallback [1m] trap + CodeRabbit quiet-incremental gate (#407)
-- docs(windows): WSL station profile + 3 measured WSL traps ( ADR follow-up) (#396)
-- docs(himmelctl): lead adopter docs with himmelctl; collapse adopt.sh flag-matrix mirror (#393)
-- chore(setup): remove claude-squad (cs) optional install integration (#385)
-- docs(jarvis): adopter usage reference for agentic-OS subsystems (#384)
-- chore(cr): add .coderabbit.yaml review settings (#382)
-- chore(deps): mirror typescript 7.0.2 bumps (4 dirs) (#377)
-- chore(codex): --reasoning-effort passthrough (GPT-5.6 delta) (#375)
-- chore(marketplace): bump claude-obsidian pin to v1.9.2-himmel.3 (#368)
-- docs(memory-compound): propagation-review gate + adopter-generic doc landings (#364)
-- test(claude-hud): salvage win2 CR-round delta — id-less dedup fallback comment + 3 covering tests (#363)
-- test(hermes): tighten TRUSTED_RE to require glm-5.2[1m] + bad_bare_glm negative test (#359)
-- chore(marketplace): bump claude-obsidian pin to v1.9.2-himmel.2 (#347)
-- docs(claude-md): Sonnet 5 -> default implementor for well-specified briefs (#339)
-- docs(setup): windows-clean-machine runbook — remote-driven full setup incl. lane fleet (#341)
-- test: fix test-graphmap-cadence Linux hang + silent fake no-op ( followup) (#323)
-- docs(env): complete operator flag map in .env.example (#298)
-- docs(policy): defer temperature (Claude-API-only) (#292)
-- docs(policy): Sonnet/Opus effort spread - implementor candidate + scale-down range (#290)
-- docs(policy): un-cap top-tier effort - full per-dispatch effort/temperature scale (#289)
-- chore(adopt): graphify divergence remnant - gitignore + CLAUDE.md routing section (#283)
-- docs(fleet): record worker-spawn matrix smoke-proof results (#280)
-- docs(fleet): fold ratified approval-window contract into worker-spawn matrix (#277)
-- docs(fleet): codex-as-orchestrator readiness audit (#275)
-- docs(fleet): worker-spawn matrix - native hermes vs external lanes (#273)
-- chore(hermes): SOUL single-writer rule scoped to per-artifact (#258)
-- docs(hermes): alibaba Model Studio free lane - activation + wiring (#246)
-- chore: rename luna-medic/medic-vault -> salus across the public tree (#245)
-- chore: drift reconciliation — sync features + changelog + tooling-catalog (#244)
-- chore: propagate statusline to claude-hud migration (#243)
-- chore(deps): bump the minor-and-patch group across 4 directories with 2 updates (#242)
-- docs(orchestration): WS3 orchestration layer (#238)
-- chore: propagate merged work — CI orchestrator P2, lane registry, PHI egress fence, lazy MCP (#236)
-- chore: propagate caveman Fable note + CR critic swap (#235)
-- docs(luna): Salus health-series substrate design spec (#229)
-- chore(propagate): sync public mirror — headroom + GLM subsystems, reverse-leak removal (#228)
-- test(glm): cr-deferred test-only sweep (#220)
-- chore(propagate): cr-deferred sweep - (#213)
-- test(telegram): backfill missing test block + genericize vault name (#210)
-- chore(propagate): 2026-07-03 batch — WS1/WS6, 662, 663, 667, 671 (#208)
-- docs(rules): re-apply Fable-5 subagent tuning + launch preamble (#205)
-- docs(codex): G1 guards live-verified under Codex + docs/setup/codex.md (#197)
-- docs(codex): AskUserQuestion degradation + safety-gate conversational fallback (#194)
-- chore(hooks): sync public settings.json hook wiring to private parity (#187)
-- test(handover): make handover-link T7 hermetic for public CI (#185)
-- chore(public): reconcile mirror — residual backlog (#184)
-- chore(public): reconcile mirror — propagate shipped backlog (#179)
-- chore(deps-dev): bump @types/node from 20.19.41 to 26.0.1 in /scripts/jira (#170)
-- chore(deps-dev): bump @types/node from 20.19.43 to 26.0.1 in /scripts/bitbucket (#169)
-- chore(deps): bump the minor-and-patch group across 2 directories with 3 updates (#168)
-- docs: salus as the public example name (genericize personal vault/repo names) (#167)
-- docs: docs/ audit refresh + hermes new-user install/config how-to (#163)
-- docs(contributing): document Co-Authored-By trailer opt-out via attribution setting (#159)
-- docs(luna): document auto-memory to vault compounding + capture map (#151)
-- docs(operator-conventions): append adopter-generic operator conventions (#150)
-- docs(internals): environment-gotchas reference (#149)
-- chore(ci): guard luna-correlate lockfile drift (#145)
-- chore(deps): regenerate luna-correlate bun.lock to match… (#144)
-- chore(deps): bump env-paths 3->4 in himmel-run (dependabot #134) (#140)
-- chore(deps): dependabot sync — CI actions (checkout v7 / setup-node v6) + @types/node ^26 (#139)
-- docs(getting-started): single-audience onboarding path (#138)
-- docs: note the 2026-06-15 headless billing split is PAUSED (#129)
-- docs: update/upgrade + uninstall lifecycle + llms.txt front door (#127)
-- chore(luna-template): sync template to v0.2.0 (#126)
-- docs(readme): clarify qmd embeds files→pointers, not extracted facts (Camp 2) (#125)
-- chore(deps): bump commander from 12.1.0 to 15.0.0 in /scripts/bitbucket (#111)
-- chore(deps): bump the minor-and-patch group across 5 directories with 2 updates (#108)
-- chore(deps): bump commander from 12.1.0 to 15.0.0 in /scripts/jira (#116)
-- chore(deps): bump commander from 12.1.0 to 15.0.0 in /scripts/himmel-run (#113)
-- chore(deps-dev): bump typescript from 5.9.3 to 6.0.3 in /scripts/jira (#115)
-- chore(deps-dev): bump typescript from 5.9.3 to 6.0.3 in /scripts/bitbucket (#112)
-- chore(deps-dev): bump typescript from 5.9.3 to 6.0.3 in /scripts/himmel-run (#114)
-- chore(deps): bump js-yaml from 4.1.1 to 5.0.0 in /marketplace/plugins/obsidian-triage/tools (#110)
-- chore(deps-dev): bump typescript from 5.9.3 to 6.0.3 in /marketplace/plugins/luna-correlate (#109)
-- docs(changelog): regenerate for epic (#106)
-- docs(internals): audit Cursor/Copilot/Gemini frame + port decisions (#104)
-- docs(internals): harness compatibility matrix (himmel under Codex) (#100)
-- chore(luna): ignore /.worktrees/ in vault template gitignore (#92)
-- chore(setup): self-document env.example + HIMMEL_REPO default-by-install (#91)
-- chore: proper AGENTS.md (CLAUDE.md pointer) + gitignore codex artifacts (#78)
-- chore: remove WARP/OZ offload surface (#57)
-- docs(gemini): correct gemini-cli OAuth-sunset auth prerequisites (#51)
-- docs(handover): central handover folder convention + remove bitbucket spec (#50)
-- chore(hooks): block stray-artifact leakage into commits (gitignore + pre-commit hook) (#40)
-- docs(llms): index forge support (GitHub + Bitbucket Cloud) (#38)
-- chore(setup): propagate setup-script follow-ups (#35)
-- chore(github): add bug-report and feature-request issue templates (#31)
-- refactor(luna-correlate): own KpPoint in kp.ts, derive AggMetric (#30)
-- docs(forge): surface GitHub + Bitbucket Cloud forge support (#27)
-- chore(end-session-wiki): ~/-expansion test + vault-config doc cross-links (#23)
-- chore: de-personalize yotam slug — docs/<USER_SLUG>, manifests/yotamleo, tests/generated (#20)
-- docs: de-personalize handover state-repo refs + getting-started /handover-setup (#19)
-- docs: lead getting-started with the adopt path + prerequisites (#17)
-- docs: add copy-paste direct plugin install (marketplace + scope) (#11)
-- docs: point getting-started at the user/project plugin scope choice (#10)
-- docs(luna): complete public vault install path in luna-second-brain template (#5)
-- docs: add standalone marketplace landing page (one-item install) (#4)
-- chore: remaining diff-base main-hardcoders → main+master (code sync) (#3)
-- chore: main+master branch protection + user-slug + audit-fix (code sync) (#2)
-- chore: add CODEOWNERS (@yotamleo) (#1)
+#### Graphify
+- **Serialize concurrent promotions per out-dir (mkdir-atomic promote lock)**
+
+#### Jira
+- **Make himmel-jira plugin project-portable (no hardcoded HIMMEL/LUNA)**
+
+#### Obsidian triage
+- **Soundless-video screenshot fallback**
+- **Resolve telegram digest chat + reply target from composite msg ids**
+- **Bucket daily-timeline promotions by local day, not UTC**
+- **Roadmap-clips dedups against configured Jira projects (no hardcoded LUNA/HIMMEL)**
+
+#### Setup
+- **Wire statusLine via shared helper; setup/adopt install plugins+statusline**
+
+#### Telegram
+- **Scrub leaked bot username + real chat/user ids**
+- **Label transient run failures (529) as transient, not usage cap**
 
 ### Other
-- leg-13 wave: adopter installs, lane trust, template safety, telegram + status hardening (#541)
-- ci: back the working-tree gate convention with a CI invariant job (#533)
-- Fix: /handover-resume as a bare command (#453)
-- Lean-floor: drop atlassian + add /handover-resume command (#452)
-- propagate: chat-note enrichment + GLM await watchdog (#356)
-- Fleet quota-gauge rename + statusline backfill & K/M/B formatting (#231)
-- <title> (#173)
-- Session-end crystallizer fix, vault-required capture, doc-freshness check, cadence hardening (#166)
-- Propagate: trust-write race + vault upgrade (Phase 0+1) (#54)
-- Propagate himmel batch 2026-06-19 (#53)
+- Lean-floor: drop atlassian + add /handover-resume command
+- propagate: chat-note enrichment + GLM await watchdog
+- <title>
+- Propagate: trust-write race + vault upgrade (Phase 0+1)
+- Propagate himmel batch 2026-06-19
 - initial public release
+
+### Under the hood
+
+Internal work and changes too technical to describe here; the git log has the per-commit record.
+
+- Chore: 20 changes
+- Cr: 36 changes
+- Handover: 24 changes
+- Hooks: 30 changes
+- Other: 49 changes
+- Everything else: 340 changes across 96 areas

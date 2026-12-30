@@ -274,3 +274,16 @@ test("the HTTP front records curl-shaped calls and takes only the made-up token"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.if(posix)("a relative --json path lands in the caller's folder and survives cleanup", async () => {
+  const caller = mkdtempSync(join(tmpdir(), "tg-e2e-reljson-"));
+  try {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--rows", "1.1", "--json", "rel.json"], { cwd: caller, stdout: "pipe", stderr: "pipe" });
+    expect(await p.exited).toBe(0);
+    const rows = JSON.parse(readFileSync(join(caller, "rel.json"), "utf8")) as { id: string; status: string }[];
+    expect(rows.map((r) => r.id)).toEqual(["1.1"]);
+    expect(rows[0]!.status).not.toBe("fail");
+  } finally {
+    rmSync(caller, { recursive: true, force: true });
+  }
+});
