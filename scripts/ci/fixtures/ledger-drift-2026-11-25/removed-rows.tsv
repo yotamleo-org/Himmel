@@ -44,3 +44,4 @@ scripts/handover/chief-kit/test-launches-parallel.sh	18
 scripts/handover/chief-kit/test-proof-launch.sh	126
 scripts/handover/test-headed-arm-signer.sh	24
 scripts/station-ops/test-bypass-secret-sync.sh	24
+scripts/eval/lane-quality/pilot-4869/test-pilot.sh	53
