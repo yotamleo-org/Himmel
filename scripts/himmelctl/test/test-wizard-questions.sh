@@ -560,6 +560,7 @@ printf '#!/bin/sh\necho "$*" >> "$GW_CRON_CALLS"\ncase "$1" in -l) [ -f "$GW_CRO
 printf '#!/bin/sh\nexit 0\n' > "$GW/alert-stub.sh"
 chmod +x "$GW/stubs/graphify" "$GW/stubs/crontab" "$GW/alert-stub.sh"
 build_hermetic_bin "$GW/stubs-nog" jq python3 npm git; cp "$GW/stubs/crontab" "$GW/stubs-nog/crontab"
+printf '#!/bin/sh\necho "2.1.357 (Claude Code)"\n' > "$GW/stubs/claude"; chmod +x "$GW/stubs/claude"; cp "$GW/stubs/claude" "$GW/stubs-nog/claude"
 ACME=$(cd "$GW/repos/acme" && pwd -P); MYPROJ=$(cd "$GW/repos/My Project" && pwd -P); PLAIN=$(cd "$GW/repos/plain" && pwd -P)
 GW_PATH="$GW/stubs:$PATH"
 GW_NO_GRAPHIFY_PATH="$GW/stubs-nog:$(scrub_path "$PATH" graphify)"
