@@ -12,7 +12,8 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$PWD"
 . scripts/lib/prim.sh || fail "no scripts/lib/prim.sh"
 out="$(tmpdir)" || fail "no temp dir"
-trap 'rm -rf "$out"' EXIT
+disk="$repo/proof-tmp.$$"
+trap 'rm -rf "$out" "$disk"' EXIT
 
 echo "1. the plan job runs on a scheduled run"
 python3 -I - "$out/step" <<'PY' || fail "the plan job or its shard step is for pull requests only"
@@ -46,8 +47,8 @@ echo "4. a spent run budget with no failed suite"
 mkdir -p "$out/box/scripts" || fail "no sandbox"
 printf '#!/usr/bin/env bash\nsleep 3\n' > "$out/box/scripts/test-a.sh"
 printf '#!/usr/bin/env bash\ntrue\n' > "$out/box/scripts/test-b.sh"
-said="$(cd "$out/box" && SUITE_RUN_BUDGET=1 SUITE_TIMEOUT=60 SUITE_JOBS=1 SUITE_ROTATE=0 SUITE_LOCK_DIR="$out/lock" bash "$repo/scripts/ci/run-shell-tests.sh" "$out/box/scripts" 2>&1)"
-printf '%s\n' "$said" | grep -A3 -E 'run budget of 1s expired|^ran out of time' | sed "s|$out|.|g"
+said="$(cd "$out/box" && HIMMEL_TMP_ROOT="$disk" SUITE_RUN_BUDGET=1 SUITE_TIMEOUT=60 SUITE_JOBS=1 SUITE_ROTATE=0 SUITE_LOCK_DIR="$out/lock" bash "$repo/scripts/ci/run-shell-tests.sh" "$out/box/scripts" 2>&1)"
+printf '%s\n' "$said" | grep -E 'run budget of 1s expired|^ran out of time'
 grep -q '^ran out of time: no suite failed' <<< "$said" || fail "nothing says it ran out of time"
 grep -q '/scripts/test-b\.sh$' <<< "$said" || fail "the unrun suite is not named"
 
