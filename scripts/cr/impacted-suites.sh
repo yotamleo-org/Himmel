@@ -2163,37 +2163,46 @@ if [ "$selector_miss" -eq 1 ]; then
 fi
 
 js_ci_refusal() {
-    local cmd
-    if ! cmd=$(runner_for "$1" 2>/dev/null); then # swallow-ok: a failed lookup is the refusal below; its stderr repeats it
-        echo "CI has no runner for it: run it locally (step 3.6 names the command)"
+    local cmd=""
+    REPLY=""
+    if ! runner_for "$1" > "$work/runner.cmd" 2>/dev/null; then # swallow-ok: a failed lookup is the refusal below; its stderr repeats it
+        REPLY="CI has no runner for it: run it locally (step 3.6 names the command)"
         return 0
     fi
+    IFS= read -r cmd < "$work/runner.cmd" || io_fail "reading the runner command"
     case "$1" in
         scripts/jira/live/jira-live.test.ts)
-            echo "CI skips it (describe.skipIf: CI has no live Jira credentials): run it locally"; return 0 ;;
+            REPLY="CI skips it (describe.skipIf: CI has no live Jira credentials): run it locally"; return 0 ;;
         scripts/telegram/transcribe-integration.test.ts)
-            echo "CI skips it (test.skip unless WHISPER_INTEGRATION_TEST is set): run it locally"; return 0 ;;
+            REPLY="CI skips it (test.skip unless WHISPER_INTEGRATION_TEST is set): run it locally"; return 0 ;;
         scripts/config-ui/tests/design-layer.test.ts)
-            echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
+            REPLY="CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
         scripts/lib/tests/*.test.mjs)
-            echo "CI runs it only inside its shell suite, so CI writes no line for it: run it locally"; return 0 ;;
+            REPLY="CI runs it only inside its shell suite, so CI writes no line for it: run it locally"; return 0 ;;
     esac
     case "$cmd" in
         *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*|"bash scripts/handover/chief-kit/readiness-adapter-suite.sh")
-            [ "$(node_suites_gate)" = true ] ||
-                echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
+            node_suites_gate
+            if [ "$REPLY" = true ]; then
+                REPLY=""
+            else
+                REPLY="the node_suites gate is off for this diff, so CI does not run it: run it locally"
+            fi ;;
     esac
     return 0
 }
 
 node_suites_gate() {
     local f="$work/node-suites.gate" tools="$work/plan-tools"
+    REPLY=${gate_value-}
+    [ -z "${gate_value+x}" ] || return 0
     if [ ! -f "$f" ]; then
         { mkdir -p "$tools" &&
             git archive --format=tar "$mb" -- scripts/ci/pr-plan.sh scripts/ci/pr-job-gates.txt scripts/ci/impacted-selection.sh 2>/dev/null | tar -x -C "$tools" 2>/dev/null &&
             bash "$tools/scripts/ci/pr-plan.sh" "$mb" "$head_sha" 2>/dev/null < /dev/null | sed -n 's/^run_node_suites=//p' > "$f"; } || : > "$f"
     fi
-    cat "$f" 2>/dev/null
+    gate_value=$(cat "$f") || io_fail "reading the node_suites gate"
+    REPLY=$gate_value
 }
 
 fl_trusted_base() {
@@ -3441,19 +3450,21 @@ if [ "$plan" -eq 1 ]; then
     : > "$plan_ci"
     : > "$plan_cand"
     : > "$plan_fast"
+    load_set "$work/diff.changed"
+    changed_set=$REPLY
     while IFS= read -r s; do
         if [ "${HIMMEL_SUITES_LOCAL:-0}" != 0 ]; then
             printf 'LOCAL %s (HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally)\n' "$s" >> "$plan_local" || io_fail "writing the plan"
             continue
         fi
-        if grep -Fxq -- "$s" "$work/diff.changed"; then
+        case "$changed_set" in *$'\n'"$s"$'\n'*)
             printf 'LOCAL %s (changed: failing-first proof required)\n' "$s" >> "$plan_local" || io_fail "writing the plan"
-            continue
-        fi
+            continue ;;
+        esac
         case "${s##*/}" in
             test-*.sh) printf '%s\n' "$s" >> "$plan_cand" || io_fail "writing the plan candidates" ;;
             *)
-                why=$(js_ci_refusal "$s")
+                js_ci_refusal "$s"; why=$REPLY
                 if [ -n "$why" ]; then
                     printf 'LOCAL %s (%s)\n' "$s" "$why" >> "$plan_local" || io_fail "writing the plan"
                 else
@@ -3468,14 +3479,12 @@ if [ "$plan" -eq 1 ]; then
         cov_rc=0
         bash "$top/scripts/handover/suite-coverage.sh" "${plan_args[@]}" > "$work/plan.cov" 2> "$work/plan.cov.err" || cov_rc=$?
         case "$cov_rc" in 0|3) ;; *) io_fail "suite-coverage.sh (rc ${cov_rc}: $(head -n 1 "$work/plan.cov.err"))" ;; esac
-        while IFS= read -r s; do
-            line=$(awk -v p="$s: " 'index($0, p) == 1 { print substr($0, length(p) + 1); exit }' "$work/plan.cov") || io_fail "reading suite-coverage.sh's answer"
-            case "$line" in
-                "runs in PR CI"*) printf 'CI %s\n' "$s" >> "$plan_ci" || io_fail "writing the plan" ;;
-                "") printf 'LOCAL %s (unknown: suite-coverage.sh printed no line for it)\n' "$s" >> "$plan_local" || io_fail "writing the plan" ;;
-                *) printf 'LOCAL %s (%s)\n' "$s" "$line" >> "$plan_local" || io_fail "writing the plan" ;;
-            esac
-        done < "$plan_cand"
+        awk -v ci="$plan_ci" -v loc="$plan_local" '
+            FILENAME == ARGV[1] { i = index($0, ": "); if (i) { k = substr($0, 1, i - 1); if (!(k in why)) why[k] = substr($0, i + 2) } next }
+            index(why[$0], "runs in PR CI") == 1 { print "CI " $0 >> ci; next }
+            why[$0] == "" { print "LOCAL " $0 " (unknown: suite-coverage.sh printed no line for it)" >> loc; next }
+            { print "LOCAL " $0 " (" why[$0] ")" >> loc }
+        ' "$work/plan.cov" "$plan_cand" || io_fail "reading suite-coverage.sh's answer"
         awk 'FILENAME==ARGV[1] {fast[$0]=1;next} {i=index($0,": runs in PR CI"); if(i>0 && substr($0,1,i-1) in fast) print substr($0,1,i-1)}' "$fl_class" "$work/plan.cov" | sort -u > "$plan_fast" || io_fail "classifying head fast-local coverage"
     fi
     if [ "${HIMMEL_SUITES_LOCAL:-0}" = 0 ]; then
@@ -3562,7 +3571,7 @@ while IFS= read -r s; do
     case "${s##*/}" in
         test-*.sh) ;;
         *)
-            why=$(js_ci_refusal "$s")
+            js_ci_refusal "$s"; why=$REPLY
             if [ -n "$why" ]; then
                 refuse_ci "$s" "$why"
             else
@@ -3608,7 +3617,7 @@ comm -23 "$work/skip.sorted" "$work/ruled.sorted" | comm -23 - "$work/pass.sorte
 : > "$work/skip.refused"
 while IFS= read -r s; do
     case "${s##*/}" in test-*.sh) continue ;; esac
-    why=$(js_ci_refusal "$s")
+    js_ci_refusal "$s"; why=$REPLY
     [ -n "$why" ] || continue
     printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
     printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
