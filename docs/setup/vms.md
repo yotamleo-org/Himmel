@@ -71,6 +71,15 @@ are in the header comment of its script.
 The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
+**Install and update on your own machine.**
+`bash scripts/vm/install-update-e2e.sh [--from <old ref>] [<commit>]` runs a fresh
+project-scope install and uninstall, then `himmel update` from an older release
+and an uninstall that must leave nothing of Himmel, each in its own home folder,
+and lists what changed there. It runs over ssh on the `ssh` entry of
+[`vm.places`](vm-mode.md#test-places), a throwaway Linux machine or Mac VM with
+git, node, jq, python3 and claude; it refuses a machine that already has Himmel
+or Claude settings, and starts nothing when no place is set. It makes no model call.
+
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
 the first run records the model's artifact (one call), later runs with the same
