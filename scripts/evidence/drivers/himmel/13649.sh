@@ -17,11 +17,17 @@ trap 'rm -rf "$case_dir"' EXIT
 suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh rows-are-sound shipped-rows-are-sent 2>&1)"
 rc=$?
 echo "the client's own suite, the shipped table: exit $rc"
-grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
-[ "$rc" = 0 ] || fail "shipped-rows-exit-$rc"
+missing=""
 for part in c f g h i j k; do
-    grep -Fxq "PASS shipped-rows-are-sent: test-ready-check-$part.sh is one of them" <<<"$suite" || fail "part-$part-not-picked"
+    said=yes
+    grep -Fxq "PASS shipped-rows-are-sent: test-ready-check-$part.sh is one of them" <<<"$suite" || { said=no; missing="$missing$part"; }
+    echo "part $part picked: $said"
 done
-grep -Fxq 'PASS shipped-rows-are-sent: a head that edits a shared helper keeps its suites' <<<"$suite" || fail shared-helper-head-not-kept
+kept=yes
+grep -Fxq 'PASS shipped-rows-are-sent: a head that edits a shared helper keeps its suites' <<<"$suite" || kept=no
+echo "shared library edit stays here: $kept"
+[ -z "$missing" ] || fail "parts-not-picked-$missing"
+[ "$kept" = yes ] || fail shared-helper-head-not-kept
+[ "$rc" = 0 ] || fail "shipped-rows-exit-$rc"
 
 echo "EVIDENCE-CLAIM holds"
