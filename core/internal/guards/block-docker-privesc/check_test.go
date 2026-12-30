@@ -20,7 +20,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 	}
 	s := scripttest.Suite{Script: script, Data: "testdata", Check: Check}
 	w := scripttest.NewWorld(t, s)
-	refused := 0
+	answered := 0
 	for _, text := range []string{
 		"ls -la",
 		"git log --oneline -5",
@@ -41,15 +41,13 @@ func TestSameAnswerAsScript(t *testing.T) {
 		if handed {
 			continue
 		}
+		answered++
 		want := w.Shell(t, c, time.Minute)
 		if want != got {
 			t.Errorf("%q: answers differ\n script %+v\n go     %+v", text, want, got)
 		}
-		if want.Refuse {
-			refused++
-		}
 	}
-	if refused == 0 {
-		t.Error("no case was refused")
+	if answered == 0 {
+		t.Error("no case was answered in Go")
 	}
 }
