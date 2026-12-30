@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the last look of a check on a test machine goes over the mounted filesystems the machine lists, so a file the check's user left on another disk is found
 # verify: fix
-# mutate: scripts/cr/pr-check-offbox-keeper.sh::no places+=
+# mutate: scripts/cr/pr-check-offbox-keeper.sh::places+=
 # not-shown: a real machine, a real left file and the time the look takes; a made-up mount table and stand-ins for sudo and find answer, and the look is cut out of the program that runs the check
 set -u
 
