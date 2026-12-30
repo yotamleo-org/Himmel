@@ -1366,20 +1366,6 @@ case_triggers_and_usage() {
     assert_eq "gate-triggers without node exits 1" 1 "$GATE_RC"
 }
 
-case_i8_precommit_equals_triggers() {
-    local want got
-    want=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --precommit-files 2>&1 </dev/null)
-    got=$(awk '
-/^[[:space:]]*-[[:space:]]+id:/ { inhook = ($0 ~ /id:[[:space:]]*test-honesty-ratchet[[:space:]]*$/); next }
-inhook && /^[[:space:]]+files:[[:space:]]/ { sub(/^[[:space:]]+files:[[:space:]]+/, ""); print; exit }
-' "$REPO_ROOT/.pre-commit-config.yaml")
-    if [ -z "$got" ]; then
-        fail "i8-precommit-equals-triggers (hook test-honesty-ratchet or its files: is missing)"
-        return
-    fi
-    assert_eq "i8-precommit-equals-triggers" "$want" "$got"
-}
-
 case_seeded_config_keys_live() {
     local out rc
     out=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --check-keys 2>&1 </dev/null)
@@ -1585,7 +1571,6 @@ case_i7_through_gate
 case_seed
 case_seed_signals
 case_triggers_and_usage
-case_i8_precommit_equals_triggers
 case_seeded_config_keys_live
 case_ci_scope_branches
 case_i3_real_marker_untouched

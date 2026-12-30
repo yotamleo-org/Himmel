@@ -120,12 +120,11 @@ under `scripts/config-ui/`, once `scripts/verify/e2e-active` turns `browser` on:
 1. Every registered browser journey whose coverage matches a changed path is required; the check finds them itself, so naming them is optional. For a path no journey covers, add a new row in the same PR.
 2. On a `feat` title, register at least one new journey: a distinct test in the required set.
 3. The latest `config-ui e2e` run at the exact head is green, and each required test passed in one attempt.
-4. Check 25 takes a driver, or `Evidence: none (class: browser-tui; paths: scripts/config-ui/) — browser proof is the registered journeys`, scoped to config UI only.
+4. The journeys are the proof of a config UI change: name them under `## Proof` in the pull request text.
 5. Every remaining runtime path goes to Check 26.
 6. Only a generated dependency-only PR may lack a ticket key.
 
 ```text
-Evidence: none (class: browser-tui; paths: scripts/config-ui/) — browser proof is the registered journeys
 E2E: browser report-the-morning-report-page-day-selector-five, report-the-five-tiles-share-one-line-at-1280-px
 E2E: browser report-the-shift-page-bar-stays-empty-after-the, report-the-four-settings-show-on-configure-save
 ```

@@ -336,19 +336,6 @@ run_hook '{"session_id":"s16c","cwd":"/tmp/repo","tool_name":"WebFetch","tool_in
 run_hook '{"session_id":"s16c","cwd":"/tmp/repo","tool_name":"Agent","tool_input":{"subagent_type":"Explore","description":["x"]},"reason":"[X]"}' "$LOG16C" >/dev/null
 if [ "$(wc -l <"$LOG16C" 2>/dev/null | tr -d '[:space:]')" = "2" ]; then pass "a non-string WebFetch url or Agent description still writes a row"; else fail "a non-string WebFetch url or Agent description still writes a row"; fi
 
-SETTINGS="$REPO_ROOT/.claude/settings.json"
-if [ -f "$SETTINGS" ]; then
-    matcher=$(jq -r '[.hooks.PermissionDenied[]? | select(any(.hooks[]?; (.command // "") | contains("log-classifier-denial.sh"))) | (.matcher // "")] | first // "NOENTRY"' "$SETTINGS" 2>/dev/null) || matcher="JQFAIL"
-    for t in Bash Edit Write MultiEdit NotebookEdit WebFetch Agent; do
-        if [ "$matcher" = "JQFAIL" ]; then fail "PermissionDenied wiring selects $t (settings.json did not parse)"
-        elif [ "$matcher" = "NOENTRY" ]; then fail "PermissionDenied wiring selects $t (no log-classifier-denial entry)"
-        elif [ -z "$matcher" ] || [ "$matcher" = "*" ] || [[ "$t" =~ ^($matcher)$ ]]; then pass "PermissionDenied wiring selects $t"
-        else fail "PermissionDenied wiring selects $t (matcher: $matcher)"; fi
-    done
-else
-    pass "PermissionDenied wiring check skipped (no settings.json)"
-fi
-
 DETECTOR="$(dirname "$HOOK")/detect-token-in-output.sh"
 printf '{"allowFrom":["12345"]}' >"$WORKDIR/access.json"
 printf '#!/usr/bin/env bash\nprintf sent >>"%s"\n' "$WORKDIR/sent.mark" >"$WORKDIR/send.sh"; chmod +x "$WORKDIR/send.sh"

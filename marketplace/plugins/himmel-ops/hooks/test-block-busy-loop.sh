@@ -2,9 +2,7 @@
 # test-block-busy-loop.sh — suite for the PreToolUse sleepless busy-loop deny.
 # The suite is the spec.
 #
-# Every case runs the INSTALLED hooks.json command with CLAUDE_PLUGIN_ROOT on
-# this plugin dir, so a wiring that points at $CLAUDE_PROJECT_DIR/scripts/hooks/
-# (an --optional no-op outside himmel) reads as allow and fails the deny rows.
+# The hook is on no list. Every case starts it the way a plugin list would.
 #
 # Usage: bash marketplace/plugins/himmel-ops/hooks/test-block-busy-loop.sh
 set -uo pipefail
@@ -18,7 +16,8 @@ trap 'rm -rf "$TMP"' EXIT
 git init -q "$TMP/repo"
 LOG="$TMP/deny.jsonl"
 
-plugin_cmd=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("block-busy-loop.sh"))' "$PLUGIN_DIR/hooks/hooks.json")
+# shellcheck disable=SC2016  # the started shell expands the plugin root
+plugin_cmd='command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"'
 
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 

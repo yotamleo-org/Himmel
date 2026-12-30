@@ -54,9 +54,6 @@ ROW_NEW="j3	browser	$SPEC::three	^scripts/config-ui/a\\.ts\$"
 ROW_OTHER="j3	browser	$SPEC::three	^scripts/config-ui/c\\.ts\$"
 ROW_ALIAS="j4	browser	$SPEC::one	^scripts/config-ui/a\\.ts\$"
 ROW_VM='v1	vm	{"harness":"scripts/verify/h.sh","argv":["scripts/verify/h.sh"],"asserts":["boots"]}	^scripts/vm/'
-OPT_UI='Evidence: none (class: browser-tui; paths: scripts/config-ui/) — browser proof is the registered journeys'
-OPT_VM='Evidence: none (class: vm; paths: scripts/vm/) — the guest run is the registered journey'
-OPT_ORD='Evidence: none (class: comment-only; paths: scripts/, .github/) — fixture: no recordable path'
 
 g() { git -C "$REPO" "$@"; }
 wr() { mkdir -p "$(dirname "$REPO/$1")" && printf '%s\n' "${@:2}" > "$REPO/$1"; }
@@ -157,14 +154,13 @@ deny() {
 }
 verified() { check "$1: verified paths" "$(tr '\n' ' ' < "$E2E/verified" 2>/dev/null)" "$2"; }
 
-ui_pr() { proof "$KP-100" "$OPT_UI" "E2E: browser j1"; pr scripts/config-ui/a.ts; green; }
+ui_pr() { proof "$KP-100" "E2E: browser j1"; pr scripts/config-ui/a.ts; green; }
 
 case_25e_optout_ui() {
     ui_pr
-    proof "$KP-100" "$OPT_UI"
+    proof "$KP-100"
     pass "25e-optout-ui control"
     verified "25e-optout-ui control" "scripts/config-ui/a.ts "
-    contains "25e-optout-ui control: Check 25 exempt" "$out" "[PASS] 25. evidence: not required"
     att 5 1 '.tests[0].statuses = ["failed"]'
     go
     check "25e-optout-ui" "$rc|${line%% on run*}" "1|[FAIL] 25e. journey j1 did not pass once"
@@ -221,11 +217,11 @@ case_25e_browser() {
     g checkout -q --detach "$BASE"; wr scripts/config-ui/a.ts changed; commit "fix(x): [$KP-100] thing"; seal; green
     deny "25e-browser toolchain-not-main: workflow differs from main" "toolchain-not-main (.github/workflows/config-ui-e2e.yml)"
     main_reset
-    proof "$KP-100" "$OPT_UI" "$OPT_ORD" "E2E: browser j1"
+    proof "$KP-100" "E2E: browser j1"
     pr scripts/config-ui/a.ts scripts/evidence/e2e-attest.mjs; green
     deny "25e-browser toolchain-not-main: attester edited at the head" "toolchain-not-main (scripts/evidence/e2e-attest.mjs)"
 
-    proof "$KP-100" "$OPT_UI" "E2E: browser j1"; pr scripts/config-ui/a.ts
+    proof "$KP-100" "E2E: browser j1"; pr scripts/config-ui/a.ts
     for order in "tied 2026-01-01T00:00:00Z 2026-01-01T00:00:00Z" "missing - -" "newer 2026-01-02T00:00:00Z 2026-01-01T00:00:00Z"; do
         read -r pair t1 t2 <<< "$order"
         [ "$t1" != - ] || { t1=""; t2=""; }
@@ -260,7 +256,7 @@ case_25e_browser() {
 
 case_25e_tree() {
     local kind
-    proof "$KP-100" "$OPT_UI" "$OPT_ORD" "E2E: browser j1"
+    proof "$KP-100" "E2E: browser j1"
     for kind in symlink directory absent; do
         g checkout -q --detach "$BASE"; wr scripts/config-ui/a.ts changed; g rm -q "$SPEC"
         case "$kind" in
@@ -277,7 +273,7 @@ case_25e_tree() {
 case_25e_vm() {
     local edit f two="fix(x): [$KP-100] [$KP-200] thing"
     mainline scripts/verify/e2e-active vm
-    proof "$KP-100" "$OPT_VM" "E2E: vm v1"
+    proof "$KP-100" "E2E: vm v1"
     pr scripts/vm/x.sh
     receipt "$KP-100" v1 "$ROW_VM"
     ROLLUP=$GREEN_ROLLUP
@@ -296,11 +292,11 @@ case_25e_vm() {
     "$REAL_RM" "$E2E/verify/$SHA/t2/$KP-100/v1.json"
     deny "25e-vm missing" "vm journey v1 has no passing receipt"
 
-    proof "$KP-100" "$OPT_VM" "E2E: vm v1"; proof "$KP-200" "$OPT_VM" "E2E: vm v1"
+    proof "$KP-100" "E2E: vm v1"; proof "$KP-200" "E2E: vm v1"
     receipt "$KP-200" v1 "$ROW_VM"
     TITLE=$two go
     contains "25e-vm named on two keys, the second holds the receipt" "$line" "[PASS] 25e."
-    proof "$KP-200" "$OPT_VM"
+    proof "$KP-200"
     TITLE=$two go
     contains "25e-vm a receipt under a key that never named the row" "$line" "[FAIL] 25e. vm journey v1 has no passing receipt"
     main_reset
@@ -313,11 +309,11 @@ case_25e_feat() {
     TITLE=$feat deny "25e-feat no added row" "a feat must register a new journey"
     g checkout -q --detach "$BASE"; wr scripts/config-ui/a.ts changed
     wr scripts/verify/e2e-proofs.tsv "$ROW_A" "$ROW_PKG" "$ROW_VM" "$ROW_NEW"; commit "feat(x): [$KP-100] thing"; seal; green
-    proof "$KP-100" "$OPT_UI" "E2E: browser j1, j3"
+    proof "$KP-100" "E2E: browser j1, j3"
     TITLE=$feat pass "25e-feat added covering row"
     g checkout -q --detach "$BASE"; wr scripts/config-ui/a.ts changed
     wr scripts/verify/e2e-proofs.tsv "$ROW_A" "$ROW_PKG" "$ROW_VM" "$ROW_OTHER"; commit "feat(x): [$KP-100] thing"; seal; green
-    proof "$KP-100" "$OPT_UI" "E2E: browser j1"
+    proof "$KP-100" "E2E: browser j1"
     TITLE=$feat deny "25e-feat added row covering another path" "a feat must register a new journey"
     g checkout -q --detach "$BASE"; wr scripts/config-ui/a.ts changed
     wr scripts/verify/e2e-proofs.tsv "$ROW_A" "$ROW_PKG" "$ROW_VM" "$ROW_ALIAS"; commit "feat(x): [$KP-100] thing"; seal; green
@@ -356,12 +352,12 @@ case_25e_inputs() {
     local two="fix(x): [$KP-100] [$KP-200] thing" code answer blob save obj
     ui_pr
     pass "25e-inputs control"
-    proof "$KP-200" "$OPT_UI"
+    proof "$KP-200"
     TITLE=$two pass "25e-inputs two-key control"
     "$REAL_RM" "$tmp/mirror/$KP-200.md"; mkdir "$tmp/mirror/$KP-200.md"
     TITLE=$two deny "25e-inputs second proof unreadable" "unread proof $KP-200"
     rmdir "$tmp/mirror/$KP-200.md"
-    proof "$KP-200" "$OPT_UI"
+    proof "$KP-200"
 
     stub_kit
     export RUN_SCRIPT="$KIT/scripts/handover/chief-kit/ready-check.sh"
@@ -382,10 +378,10 @@ ROWS
     unset RUN_SCRIPT
 
     mainline scripts/verify/e2e-proofs.tsv -
-    proof "$KP-100" "$OPT_UI"
+    proof "$KP-100"
     pr scripts/config-ui/a.ts; green
     deny "25e-inputs main registry absent" "no registered browser journey covers scripts/config-ui/a.ts"
-    proof "$KP-100" "$OPT_ORD"
+    proof "$KP-100"
     pr README.md
     pass "25e-inputs absent main registry, nothing owed"
     main_reset
@@ -466,7 +462,7 @@ case_25e_keyless() {
     go
     contains "25e-keyless keyed PR with an empty proof" "$line" "[PASS] 25e. required journeys passed at the head: j1"
 
-    proof "$KP-100" "$OPT_UI" "$OPT_ORD"
+    proof "$KP-100"
     g checkout -q --detach "$BASE"; mkdir -p "$REPO/docs"; g mv scripts/config-ui/a.ts docs/old.md; g rm -q scripts/config-ui/b.ts
     commit "fix(x): [$KP-100] move"; seal; green
     pass "25e-keyless a rename and a deletion, nobody named"
