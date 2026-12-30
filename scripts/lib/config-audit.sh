@@ -748,8 +748,12 @@ function rereadAgrees(snap, ps) {
 }
 
 const lossesOf = (snap, live) => (snap ? problems(snap, live).filter(isLoss) : []);
+// The same names as TELEGRAM_OLD_KEYS in himmel-doctor.sh. Losing only these does not
+// make a file seen for the first time an unrecorded change.
+const RETIRED_KEYS = ["TELEGRAM_GROUP_CHAT_ID", "TELEGRAM_ALERTS_CHAT_ID", "TELEGRAM_STATUS_CHAT_ID"];
 function observed(snap, live) {
-  const losses = lossesOf(snap, live), lost = new Set(losses.map((p) => path.resolve(p.path)));
+  const losses = lossesOf(snap, live);
+  const lost = new Set(losses.filter((p) => p.kind !== "lost keys" || p.lost.some((k) => !RETIRED_KEYS.includes(k))).map((p) => path.resolve(p.path)));
   const rows = Object.entries(live).map(([n, is]) => {
     const file = path.resolve(is.path), was = snap && snap[n] && path.resolve(snap[n].path) === file ? snap[n] : null;
     const d = was && was.digests ? diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))) : diff();
@@ -781,7 +785,7 @@ function recordDrift(live, snap) {
   } catch {}
   const fresh = r.open.filter((d) => d.id > told);
   if (!fresh.length) return true;
-  const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? first.filter((f) => f.loss).map((f) => f.path) : []);
+  const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? lossesOf(snap, live).map((p) => path.resolve(p.path)) : []);
   const tell = fresh.filter((d) => !covered.has(d.path));
   const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
   if (lossTold) {
