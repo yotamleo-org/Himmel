@@ -382,7 +382,13 @@ cat > "$id2/bin/node" <<'STUB'
 #!/usr/bin/env bash
 echo "NODE $*" >> "${NODE_LOG:?}"
 case "$1" in
-  -p) printf '%s\n' "${STUB_NODE_PLATFORM_ARCH:-linux-x64}" ;;
+  -p)
+    if [[ "$2" == *process.versions.node* ]]; then
+      [ "${STUB_NODE_VERSION_RC:-0}" -eq 0 ] || exit 1
+      printf '%s\n' "${STUB_NODE_OLD:-false}"
+    else
+      printf '%s\n' "${STUB_NODE_PLATFORM_ARCH:-linux-x64}"
+    fi ;;
   */prebuild-install/bin.js)
     [ "${STUB_NODE_FETCH_RC:-0}" -eq 0 ] || exit "$STUB_NODE_FETCH_RC"
     mkdir -p build/Release
@@ -794,6 +800,14 @@ assert "missing binding: preserves load failure" grep -q 'stub binding load fail
 rc=0
 STUB_NODE_PROBE_OK=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
 assert "advisory discovery: successful loader overrides absent candidates" test "$rc" -eq 0
+
+touch "$prebuild_home/.himmel/qmd-fork/bun.lock" || exit 1
+rc=0
+STUB_NODE_VERSION_RC=1 STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+assert "failed Node version query still requires a working binding" test "$rc" -eq 1
+rc=0
+STUB_NODE_OLD=true STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+assert "known old Node with a Bun-only checkout uses Bun" test "$rc" -eq 0
 
 echo "[test-qmd-bin] qmd_register_collection() add / idempotent-skip / warn"
 id3="$tmpdir/register"
