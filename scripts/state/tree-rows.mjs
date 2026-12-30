@@ -313,8 +313,10 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
   const once = () => {
     const { rows } = readState(R, false);
     const mine = (r) => r.body.host === os.hostname();
+    // The other computer's rows are of the checkout the rows are kept for, not of any other repository here.
+    const ours = rows.some((r) => mine(r) && r.body.repo === common);
     const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
-      && (mine(r) ? r.body.repo === common && inside : r.body.head === head));
+      && (mine(r) ? r.body.repo === common && inside : ours && r.body.head === head));
     const changes = rows.filter((r) => r.state !== 'gone' && shut.some((b) => r === b
       || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo
         && ((mine(r) ? holds.get(r.body.path) : undefined) ?? r.body.branch) === branch)))

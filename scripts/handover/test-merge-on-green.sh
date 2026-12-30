@@ -1670,7 +1670,10 @@ assert_audit_has "11h: audit records the prune outcome" "prune=removed branch=de
 # shellcheck disable=SC2317,SC2329
 mog_rows_setup() {
     mkdir -p "$1/scripts/state"
-    printf 'import fs from "node:fs";\nfs.appendFileSync(new URL("../../rows.log", import.meta.url), process.argv.slice(2).join(" ") + "\\n");\n' > "$1/scripts/state/tree-rows.mjs"
+    printf '%s\n' 'import fs from "node:fs";' 'import { execFileSync } from "node:child_process";' \
+        'const log = new URL("../../rows.log", import.meta.url);' \
+        'fs.appendFileSync(log, process.argv.slice(2).join(" ") + "\n");' \
+        'try { fs.appendFileSync(log, execFileSync("git", ["worktree", "list"], { stdio: ["ignore", "pipe", "ignore"] })); } catch {}' > "$1/scripts/state/tree-rows.mjs"
 }
 # shellcheck disable=SC2317,SC2329
 mog_rows_broken_setup() { mkdir -p "$1/scripts/state" && echo 'process.exit(2);' > "$1/scripts/state/tree-rows.mjs"; }
@@ -1678,6 +1681,10 @@ MOG_ANCHOR_SETUP=mog_rows_setup STUB_SHA="feedface14" STUB_HEAD_BRANCH="feat/row
 if grep -qx 'merged --branch feat/rows --head feedface14 --pr 77' "$LAST_TMP/rows.log" 2>/dev/null; then pass; else fail "14521: the rows were not closed for the merged branch ($(cat "$LAST_TMP/rows.log" 2>/dev/null))"; fi
 MOG_ANCHOR_SETUP=mog_rows_broken_setup STUB_SHA="feedface14" run_mog 0 "14521: a failed close does not fail the merge"
 assert_err_has "14521: the failed close is said" "were not closed"
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_ANCHOR_SETUP=mog_rows_setup MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "14521: rows close while the work tree is still there"
+if grep -qF '[feat/mog-prune]' "$LAST_TMP/rows.log" 2>/dev/null; then pass; else fail "14521: the work tree was pruned before the rows were closed"; fi
 MOG_ANCHOR_SETUP=mog_rows_setup STUB_SHA="feedface14" STUB_CROSS_REPO=true run_mog 0 "14521: a fork's pull request merges"
 if [ -e "$LAST_TMP/rows.log" ]; then fail "14521: a fork's branch name closed rows here"; else pass; fi
 

@@ -3423,8 +3423,8 @@ if [ "$merge_rc" -ne 0 ]; then
     fi
     if [ "$post_state" = "MERGED" ]; then
         _ic_receipt_once merged merged "$post_head"
+        close_tree_rows "$head_branch" "$sha"  # before the prune: it reads which checkout holds the branch
         prune_merged_worktree "$head_branch" "$sha"
-        close_tree_rows "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
@@ -3478,8 +3478,8 @@ if [ "$merge_rc" -eq 0 ]; then
     fi
     if [ "$final_state" = "MERGED" ]; then
         _ic_receipt_once merged merged "$final_head"
+        close_tree_rows "$head_branch" "$sha"  # before the prune: it reads which checkout holds the branch
         prune_merged_worktree "$head_branch" "$sha"
-        close_tree_rows "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
         go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
