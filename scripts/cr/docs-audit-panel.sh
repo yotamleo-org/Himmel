@@ -38,11 +38,11 @@
 # Env:
 #   CR_PROFILE - "none" disables the panel (same precedence as step 3.0 - an
 #                explicit claude-only opt-out wins). Otherwise the critic runs
-#                whatever CR_REQUIRE_CROSS_MODEL says: ready-check
-#                item 4 and the merge gate's hard reviewer need its row at the
-#                head, and the inline audit's `avail claude` row cannot be it.
+#                whatever CR_REQUIRE_CROSS_MODEL says: the merge
+#                gate's hard reviewer needs its row at the head, and the
+#                inline audit's `avail claude` row cannot be it.
 #                With CR_PROFILE=none and the policy off, the marker clears and
-#                the merge gate passes, but item 4 still fails that head.
+#                the merge gate passes.
 #
 # stdout/stderr contract (do not merge these streams):
 #   stdout - ONLY the panel's findings text (docs_audit_panel_findings in the

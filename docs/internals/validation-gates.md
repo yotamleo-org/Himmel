@@ -429,15 +429,6 @@ decisions, and at least 30 shadow merges are confirmed; `SHADOW MISS` (exit 1) w
 those fails; `SHADOW INCOMPLETE` (exit 2), which outranks a miss, when a log, merge or
 evidence record cannot be read, matched or reconciled.
 
-| Route | Result |
-|---|---|
-| A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
-| A manifest from an older head | That run's `head_sha` differs, so item 19 refuses it |
-| A `workflow_dispatch` run on the branch | Its aggregator is `shell-unit (dispatch verify) (...)`, which the pick never selects |
-| A PR edits `ci.yml`, a CI script, the JS reporter or writer, `check-hook-lib-suites.sh` or the reader | Trust paths (`scripts/ci/ci-trust-paths.txt`, read from main): the merge needs a trust-reviewed GO |
-| A second writer inside `shell-unit-manifest-*`: the `claude-startup` job publishes its suites' manifest there | CI writes it, but item 19 reads every artifact the glob matches, so a PR's own code could add one more (an open follow-up narrows the read to the artifacts the run expects) |
-| A vitest failure not tied to one file (an unhandled error, a crash after the report) leaves `ran 0` for the files that passed | **Closed:** a JS manifest counts only when its producing job concluded `success` |
-| A PR's own code writes a false line from a test or a source file a job runs | **Open**, ceiling row C-0039 |
 | A PR changes a package's `test` script, `vitest.config.*` or `bunfig.toml`, so a step runs less and stays green | **Open**, ceiling row C-0039 |
 | The impacted list recorded at step 3.6: a branch copy's list does not stand (`lister moved`); a recorder written to print the anchor's lister id, or one that under-lists to an empty list, passes, no wider than a forged `SUITE <p> = PASS` line | **Open**, ceiling row C-1303 |
 

@@ -125,7 +125,6 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
         [ "$CI_STATE" = running ] || return 1
         case "$1" in
             '[FAIL] 2. statusCheckRollup: no checks reported yet'* | '[FAIL] 2. statusCheckRollup: not-green — '*) return 0 ;;
-            '[FAIL] 19. suite evidence: '*'(no settled CI run (latest '*) [[ $1 != *': unreadable'* ]] ;;
             *) return 1 ;;
         esac
     }

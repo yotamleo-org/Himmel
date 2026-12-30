@@ -170,7 +170,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `judge-ladder.sh breakglass <class>` routes it to the operator at once.
 - **A per-page docs review is a helper, not a judge**: it goes to `sonnet` per the
   helper table in [`running-a-chief.md`](../running-a-chief.md#helper-subagents).
-- **A clean merge of main keeps the recording and the lane verdict**: ready-check items 22 and 25 accept one
+- **A clean merge of main keeps the lane verdict**: ready-check item 22 accepts one
   made at an earlier head on the first-parent line when `clean-merge-forward` proves the way to this head and
   the merged main commit is in the base GitHub names. A conflict solved by hand, also in a version line or a
   table row, keeps nothing. A judge's yes for GitHub tests still names the exact head.
