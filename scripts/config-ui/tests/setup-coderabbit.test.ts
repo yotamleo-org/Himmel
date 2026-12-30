@@ -1,7 +1,7 @@
 // The Setup page's CodeRabbit step: what it is, that it is an optional add-on, how to install the GitHub App, a
 // real installed check (a stub `gh` on PATH), and an example value on every secret the page can set.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -18,6 +18,7 @@ function boot(gh: string) {
   const dir = mkdtempSync(join(tmpdir(), "setup-cr-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project"), bin = join(dir, "bin");
   for (const d of [home, root, project, bin]) mkdirSync(d);
+  symlinkSync("/bin/bash", join(bin, "bash"));
   if (gh !== "none") {
     writeFileSync(join(bin, "gh"), gh === "fail" ? "#!/bin/sh\nexit 1\n" : `#!/bin/sh\necho ${gh.split(":")[1]}\n`);
     chmodSync(join(bin, "gh"), 0o755);

@@ -176,9 +176,6 @@ def bank_rels(repo, questions):
 
 
 def bank_deny(repo, questions):
-    """Read deny rules, the second layer behind the scratch export: the bank paths of this repo, and any
-    copy of the committed banks anywhere on the filesystem (sibling worktrees). Claude Code applies Read
-    rules to Grep and Glob as well (best effort); `//` anchors the rule at the filesystem root."""
     rules = ["Read(/%s)" % os.path.join(repo, r) for r in bank_rels(repo, questions)]
     return rules + ["Read(//**/%s/questions*.jsonl)" % BANK_DIR.replace(os.sep, "/")]
 
@@ -192,10 +189,6 @@ def file_digest(path):
 
 
 def export_without_bank(repo, questions, dest, rev="HEAD"):
-    """A scratch export of the repo's `rev` (git archive, so no ignored or untracked file comes along) with
-    the question bank removed: by path, and by content wherever else a copy of it is tracked. Glob in a
-    session lists gitignored files too, so denying the bank's paths is not enough; a tree that holds no
-    bank bytes is. Raises Usage when the archive cannot be taken."""
     p = subprocess.Popen(["git", "-C", repo, "archive", "--format=tar", rev], stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL)
     try:
@@ -255,14 +248,12 @@ def build_prompt(q, arm, text):
 
 
 def build_session_prompt(q):
-    """The same prompt for every realistic arm: the route output is a tool result, never in here."""
     return ("Question about the himmel repository: %s\n\nName the file(s) that answer it. "
             "Finish with exactly one line: ANSWER: [\"path1\", ...] -- a JSON array of at most %d "
             "repo-relative file paths that answer the question, no other text on that line." % (q, MAX_NAMED))
 
 
 def parse_answer(result):
-    """The paths of the last ANSWER: line, at most MAX_NAMED; [] when there is none."""
     found = re.findall(r"ANSWER:\s*(\[.*\])\s*$", result or "", re.M)
     if not found:
         return []
@@ -279,7 +270,6 @@ def session_tokens(u):
 
 
 def usage_split(u):
-    """(input, output, cache_read, cache_creation) of a usage object."""
     return tuple(int(u.get(k) or 0) for k in
                  ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
 
@@ -290,9 +280,6 @@ def weighted(u, model=None):
 
 
 def price_usage(d, model):
-    """(usd, True) for a print-mode JSON result priced from its usage split by model-price.mjs;
-    (None, False) when a model has no price row or the price script cannot run. Several models
-    in modelUsage (a hook's helper call) are priced each at its own row."""
     mu = d.get("modelUsage")
     if isinstance(mu, dict) and len(mu) > 1:
         split = (d.get("usage") or {}).get("cache_creation") or {}
@@ -367,7 +354,6 @@ class Sweep:
         return r.returncode == 0 and "PROCEED" in r.stdout.splitlines()
 
     def mcp_config(self, arm):
-        """The --mcp-config file of a realistic arm: empty for vanilla, else the one route server."""
         if arm not in self.mcp:
             servers = {}
             if arm != "vanilla":
@@ -387,8 +373,6 @@ class Sweep:
         return self.mcp[arm]
 
     def session_argv(self, arm, cap, sess=None):
-        """A realistic session: everything but --mcp-config and --allowedTools is the same for every arm.
-        A warm session (`sess`) persists: its first call opens the id, the later ones resume it."""
         allowed = SESSION_TOOLS if arm == "vanilla" else "%s,%s" % (SESSION_TOOLS, ROUTE_TOOL)
         keep = ["--no-session-persistence"] if sess is None else ["--resume" if sess["n"] else "--session-id", sess["id"]]
         return [self.claude, "-p", "--model", self.a.model, "--permission-mode", "dontAsk",
@@ -397,9 +381,6 @@ class Sweep:
                 "--append-system-prompt-file", PREFACE]
 
     def ask(self, q, arm, text, tag=None, sess=None, prime=False):
-        """One answerer call -> a result row (labelled `tag` when given), or None when the sweep must stop.
-        `sess` is a warm session {id, n}: n counts its good calls and the row's pos is n + 1, so a question
-        that had to open a fresh session after a failed call counts as question 1 of it, not a warm one."""
         cap = min(PER_RUN_USD, self.a.max_usd - self.spent)
         if cap <= 0:
             self.stopped = "max-usd %s reached before %s/%s" % (self.a.max_usd, q["id"], arm)
@@ -467,10 +448,9 @@ class Sweep:
 
 
 def qmd_search(ev, q, types, rerank, timeout, k, collection):
-    """One qmd query with only the given search types (arm_qmd cannot send lex-only or vec-only
-    plus rerank) -> (files, text, failure or None). Same seam and parsing as arm_qmd."""
     args = {"searches": [{"type": t, "query": q} for t in types], "collections": [collection],
             "limit": k, "intent": q, "rerank": rerank}
+    ev.billed_qmd_ok(args)
     cmd = os.environ.get("RETRIEVAL_EVAL_QMD_CMD")
     if cmd:
         out, to, rc = ev.run_cmd(shlex.split(cmd), timeout, stdin=json.dumps(args))
@@ -497,8 +477,6 @@ def qmd_search(ev, q, types, rerank, timeout, k, collection):
 
 
 def retrieve(ev, a, q, repo, need):
-    """arm name -> output text, for the arms in need (each retrieval run once per question).
-    'fused-files' is the rank-fused file list of the fused route."""
     k, to = a.k, a.retrieval_timeout
     out = {}
     if {"grep", "fused"} & need:
@@ -532,8 +510,6 @@ def retrieve(ev, a, q, repo, need):
 
 
 def trim_route(label, files, text, n=ROUTE_FILES, cap=ROUTE_EXCERPT):
-    """The route answer: the top n files, each with at most cap characters of the retrieval text that
-    names it (from its first mention), whitespace collapsed. The raw dumps were about 8k tokens a call."""
     low, out = text.lower(), []
     for f in files[:n]:
         i = low.find(f.lower())
@@ -556,7 +532,6 @@ def route_text(ev, a, kind, repo, query):
 
 
 def cmd_route_server(a):
-    """MCP stdio server with one tool, route: lines of JSON-RPC in, lines out."""
     ev = load_eval()
     repo = os.path.abspath(a.repo)
     kind = a.kind
@@ -612,8 +587,6 @@ def sample(qs, pool):
 
 
 def arm_stats(rs):
-    """Run-level numbers of one arm's rows. Costs are None when a call is unpriced; an errored call
-    has no usage to price, so it is counted in errors and left out of the cost, turns and time."""
     ok = sum(r["file_hit"] for r in rs)
     tot = sum(r["tokens"] for r in rs)
     good = [r for r in rs if not r["error"]]
@@ -631,8 +604,6 @@ def arm_stats(rs):
 
 
 def with_prime(rs, ps):
-    """(prime_usd, cost_usd_with_prime, cost_per_file_hit_with_prime) of an arm: its measured calls `rs` plus the
-    cold priming calls `ps`. All None when no prime call ran or any call is unpriced."""
     s = arm_stats(rs)
     good = [r for r in ps if not r["error"]]
     if not good or s["cost_usd"] is None or not all(r["priced"] for r in good):
@@ -645,7 +616,6 @@ POS_GROUPS = (("1", "pos1", lambda n: n == 1), ("2-k", "pos2k", lambda n: n > 1)
 
 
 def pos_stats(rs):
-    """Mean per-call cost and cache mix of the priced, good calls in `rs`; None when there are none."""
     good = [r for r in rs if not r["error"] and r["priced"]]
     if not good:
         return None
@@ -656,7 +626,6 @@ def pos_stats(rs):
 
 
 def warm_table(rows, arms):
-    """Question 1 of a session against questions 2..k, per arm."""
     lines = ["\t".join(["arm", "position", "n", "cost_mean", "cache_read_mean", "cache_creation_mean", "cached_share"])]
     for arm in arms:
         rs = [r for r in rows if r["arm"] == arm and not r["prime"]]
@@ -722,7 +691,6 @@ def pair_setup(a, ev, arms, qs, repo):
 
 
 def ledger_row(ev, a, sw, arms, repo, pair_cfg):
-    """The eval-runs row: per-arm metrics, the insample / heldout split, per-question cases."""
     metrics, cases = {}, {}
     rows = [r for r in sw.rows if r["arm"] in arms and not r["prime"]]
     for arm in arms:
@@ -787,7 +755,6 @@ def ledger_row(ev, a, sw, arms, repo, pair_cfg):
 
 
 def drop_session(sid):
-    """A warm session persists its transcript under the claude config dir; remove what this run created."""
     base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     for f in glob.glob(os.path.join(glob.escape(base), "projects", "*", sid + "*")):
         if os.path.isdir(f):
@@ -800,8 +767,6 @@ def drop_session(sid):
 
 
 def run_warm(sw, a, real, qsel):
-    """a.warm_session questions in ONE session per arm. Question j of every arm is asked before question j+1,
-    so each arm's cached prefix is touched about once a minute and stays inside the 5-minute cache window."""
     k = a.warm_session
     for g, i in enumerate(range(0, len(qsel), k)):
         sessions = {arm: {"id": str(uuid.uuid4()), "n": 0} for arm in real}
@@ -859,6 +824,11 @@ def cmd_run(a):
     if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", a.rev + "^{commit}"],
                       capture_output=True).returncode != 0:
         raise Usage("--rev %s is not a commit of %s" % (a.rev, repo))
+    if any(x != "vanilla" for x in real):
+        try:
+            ev.billed_qmd_ok({"searches": [], "rerank": True})
+        except ev.Refuse as e:
+            raise Refuse(str(e)) from e
     if real:
         check_prompt_target(a.model)
     os.makedirs(a.out, exist_ok=True)

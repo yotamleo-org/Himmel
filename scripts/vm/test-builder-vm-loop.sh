@@ -549,13 +549,14 @@ out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: after a refused sync a restored file is still on the guest" test "$rc" -eq 0 -a -f "$G/rm-then.txt"
 rm -rf "$WT/esc3"; rm "$WT/rm-then.txt"
 loop sync --session "$sess" >/dev/null
-mkdir -p "$WT/big"; long=$(printf 'n%.0s' $(seq 1 220))
-for i in $(seq 1000 2199); do : > "$WT/big/$long$i"; done
+long=$(printf 'n%.0s' $(seq 1 240))
+mkdir -p "$WT/big/$long"
+for i in $(seq 1000 1599); do : > "$WT/big/$long/$long$i"; done
 loop sync --session "$sess" >/dev/null
 rm -r "$WT/big"; mkdir -p "$WT/esc4"; printf 'new\n' > "$WT/esc4/c.txt"
 ln -s "$WORK/guest-outside" "$G/esc4"
 out=$(loop sync --session "$sess" 2>&1); rc=$?
-check "sync: a long plan refused under a guest link deletes nothing first" test "$rc" -eq 3 -a -f "$G/big/${long}1000"
+check "sync: a long plan refused under a guest link deletes nothing first" test "$rc" -eq 3 -a -f "$G/big/$long/${long}1000"
 rm -f "$G/esc4"; rm -rf "$WT/esc4"
 loop sync --session "$sess" >/dev/null
 

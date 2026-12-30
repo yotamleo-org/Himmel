@@ -287,7 +287,7 @@ class StreamFixture(unittest.TestCase):
 
     def unsampleable_sleep_env(self, **extra):
         nap = self.root / 'nap'
-        shutil.copy2(shutil.which('sleep'), nap)
+        (os.symlink if sys.platform == 'darwin' else shutil.copy2)(shutil.which('sleep'), nap)
         env = dict(self.env, **extra)
         env['BASH_FUNC_sleep%%'] = f'() {{  {nap} "$@"\n}}'
         kind = subprocess.run(['bash', '-c', 'type -t sleep'], env=env, capture_output=True, text=True).stdout.strip()
@@ -796,7 +796,7 @@ echo 'HANDLED close-wrapped'
 
     def test_operator_digest_queued_is_not_a_receipt_and_lost_response_reconciles(self):
         row = dict(op='add', id='o1', ts='2026-11-17T00:00:00Z', epoch=1, chief='chief',
-                   kind='ruling', text='operator action overdue', actor='operator', action='notify', event='operator-digest')
+                   kind='ruling', text='operator action overdue', actor='operator', action='notify')
         ledger = self.root / 'owed.jsonl'
         ledger.write_text(json.dumps(row) + '\n')
         self.env['CHIEF_WAIT_OWED_SEND'] = self.script('send', 'echo "$*" >> "$TEST_ROOT/sends"\necho queued\n')
@@ -980,7 +980,7 @@ echo 'HANDLED close-wrapped'
     def test_operator_digest_receipt_closes_only_delivered_notification(self):
         ledger = self.root / 'owed.jsonl'
         row = dict(op='add', id='o1', ts='2026-11-17T00:00:00Z', epoch=1, chief='chief',
-                   kind='ruling', text='operator owes step', actor='operator', action='notify', event='operator-digest')
+                   kind='ruling', text='operator owes step', actor='operator', action='notify')
         ledger.write_text(json.dumps(row) + '\n')
         self.env['TEST_DOC'] = str(self.doc)
         self.env['CHIEF_WAIT_OWED_SEND'] = self.script('send', 'echo "$*" >> "$TEST_ROOT/sends"\necho "- DELIVERED t2-o1 msg=77 chat=123" >> "$TEST_DOC"\necho "delivered msg=77"\n')
@@ -1978,21 +1978,30 @@ class StackedWorker(StreamFixture):
         self.assertEqual(output.read_text().count('succession complete'), 1)
 
     def test_the_successor_replay_leaves_no_writer_behind_for_tearDown_on_two_runs(self):
+        outer = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outer, True)
+        pids = outer / 'pids'
         writer = ('if [ ! -e "$TEST_ROOT/writer-started" ]; then touch "$TEST_ROOT/writer-started"\n'
-                  '  ( n=0; while [ "$n" -lt 3000 ]; do echo x >> "$TEST_ROOT/consoles/late-$n"; n=$((n + 1)); sleep .002; done ) '
-                  '>/dev/null 2>&1 &\nfi\n')
+                  '  ( n=0; while [ "$n" -lt 30000 ]; do echo x >> "$TEST_ROOT/consoles/late-$((n % 3000))"; n=$((n + 1)); sleep .002; done ) '
+                  f'>/dev/null 2>&1 &\n  echo "$!" >> "{pids}"\nfi\n')
 
         class Loaded(StackedWorker):
             def setUp(self):
                 super().setUp()
-                body = Path(self.env['CHIEF_WAIT_WORKER_EVENT']).read_text().split('\n', 1)
-                self.script('event', body[1].replace('line=$(cat)', 'line=$(cat)\n' + writer, 1))
+                body = Path(self.env['CHIEF_WAIT_WORKER_EVENT']).read_text().split('\n', 1)[1]
+                patched = body.replace('line=$(cat)', 'line=$(cat)\n' + writer, 1)
+                self.assertNotEqual(patched, body)
+                self.script('event', patched)
 
         self.maxDiff = None
         for attempt in (1, 2):
             result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(
                 unittest.TestSuite([Loaded('test_successor_chief_replays_each_worker_once_through_the_relay')]))
             self.assertEqual((result.testsRun, [e for _, e in result.errors], [f for _, f in result.failures]), (1, [], []), f'run {attempt}')
+            started = [int(pid) for pid in pids.read_text().split()] if pids.exists() else []
+            self.assertEqual(len(started), attempt, f'run {attempt}: the writer did not start')
+            with self.assertRaises(ProcessLookupError, msg=f'run {attempt}: the writer outlived the run'):
+                os.kill(started[-1], 0)
 
     def relay_rows(self):
         path = self.path('relaylog')

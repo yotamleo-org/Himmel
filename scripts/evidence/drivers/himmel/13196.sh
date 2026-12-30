@@ -17,11 +17,11 @@ trap 'rm -rf "$tmp"' EXIT
 # shellcheck disable=SC2016,SC2028
 {
     awk '/^ws_fleet\(\) \{/ { exit } { print }' "$src"
-    echo 'reset_stub'
     awk '/^tl_line\(\) \{/ { on = 1 } /^if \[ "\$\{1:-\}" = --ticklog-only \]/ { on = 0 } on' "$src" |
         sed 's/^    stop_waiter "\$WPID"$/    sleep 3; stop_waiter "$WPID"/'
     awk '/^dr_tick\(\) \{/ { on = 1 } /^dr_today=/ { on = 0 } on' "$src" |
         sed '/check "(dr6) one claim file/i : > "$WORK/dr-state/drift-wake-stray.0000-00-00"'
+    echo 'side_end'
     echo 'printf "%d failure(s)\n" "$fails"; [ "$fails" -eq 0 ]'
 } > "$tmp/slice.sh"
 

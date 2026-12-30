@@ -112,7 +112,8 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   `bun <himmel>/scripts/handover/chief-kit/ask-question.ts ask` and answered with `bun <himmel>/scripts/handover/chief-kit/ask-question.ts answer`.
   In such a file only the answer paragraph is the operator's words. **Never pick `<d>` by hand** (a chief and a T3 thread did, on one station, and gave two rulings one
   number): take it with `bash <himmel>/scripts/handover/chief-kit/rulings-in-force.sh next-id --bucket <bucket>`, which
-  reserves the next free number under a lock and prints it, then write the file with that number and `record` it;
+  reserves the next free number under a lock, notes the time and prints it, then write the file with that number and `record` it.
+  Take the number after the round it answers: `round-critical`, `round-reset`, `round-extension` and `round-override` refuse one taken before it, or not taken with `next-id`;
   `record` refuses a number whose file or ledger row sits at another path. A `round-critical ... --restores` record, for a reverses-ruling finding whose fix restores a
   ruling on record, needs neither the key in the decision file nor a fresh file: the finding must say it reverses
   that decision, the quote must be in the file byte for byte, and the finding's kind's next round, which opens by
@@ -155,7 +156,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   authority or coverage repair. Use current Bun (`.bun-version`) and compatible
   Jira source/built dist and verifier dependencies in the recording checkout;
   retain that checkout while signatures depend on it. File, ledger, manifest,
-  decision-mtime or decision filename selection drift can stale them. Build briefs
+  decision content or decision filename selection drift can stale them; a changed file time alone does not. Build briefs
   retain full provenance and require separate coverage for `spec:F1` and `plan:F1`.
   A signature of two or more keys, or of a one-key spec the shipped verifier refuses, is the separate v2 route: see
   "Ledger-bound capped carry (proof v2)" below.
@@ -204,8 +205,20 @@ each flag once. Both together, an empty, repeated or trailing-comma key, or a mi
 `--verbatim-file` for a spec the operator marked as his, and `--source-root <path>` names where the spec's citations
 are read: the primary or a registered live linked worktree of this repository (default: the primary).
 
+A later critic return that read another paper of the ticket refuses the signature (`ambiguous or unaccounted latest
+return`). The chief can read it and name it: `--read-return <absolute path>=<sha256>`, once per return, on
+`release operator spec` with a chief signature and `HIMMEL_CONSOLE=1`; the `--verbatim-file` must hold each sha256. The
+verifier takes the same flag with `--keys`. The
+signed proof pins each named return, the command prints it with its last line, and the signature goes stale when
+a named return changes or another one arrives. A return is refused when it read the paper being signed, belongs to another
+ticket or has another hash, when its one `Reviewed:` line is anything but `spec <sha256>` or `spec <sha256>, plan <sha256>` (a plan
+return needs both), or when its last line is no verdict of its kind. The refusal names one later return at a time, so look for all
+of them before you write the decision's text. `release sign-check` and `sign-launch.sh` have no such flag, so no
+signer is started for such a paper.
+
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal
-residual-disposition check has refused. One key runs the shipped `--key` verifier first; only when that verifier exits
+residual-disposition check has refused. One key runs the shipped `--key` verifier first (with `--read-return` it
+goes straight to v2); only when that verifier exits
 non-zero does the engine try `--keys <K>` (v2). Two or more keys go to v2 only. A timeout, a spawn error (no `bun`, output
 over the bound), a child killed by a signal, output that is not JSON, and a proof that fails validation, the binding to
 the signing inputs or the pin check are final and never retried on v2. When v2 was tried, a refusal reads

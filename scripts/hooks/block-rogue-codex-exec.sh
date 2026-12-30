@@ -22,23 +22,28 @@ set -uo pipefail
 
 INPUT="$(cat 2>/dev/null || true)"
 
-_WG_RAW_CHOKEPOINT=1
+_WG_RAW_CHOKEPOINT=
+_to_ask=0
 if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
     # shellcheck source=../lib/workflow-guards.sh
     . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
-    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec; then
+    _to_ask=1
+fi
+_ask_chokepoint() {
+    [ -z "$_WG_RAW_CHOKEPOINT" ] || return 0
+    _WG_RAW_CHOKEPOINT=1
+    if [ "$_to_ask" = 1 ] && command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec </dev/null; then
         _WG_RAW_CHOKEPOINT=0
     fi
-fi
-[ "${CODEX_EXEC_RAW_OK:-0}" = "1" ] && _WG_RAW_CHOKEPOINT=0
-INPUT_LC="$(printf '%s' "$INPUT" | tr '[:upper:]' '[:lower:]')"
+    [ "${CODEX_EXEC_RAW_OK:-0}" != "1" ] || _WG_RAW_CHOKEPOINT=0
+}
 HAVE_TOKENS=1
-case "$INPUT_LC" in
-    *codex*) : ;;
+case "$INPUT" in
+    *[Cc][Oo][Dd][Ee][Xx]*) : ;;
     *) HAVE_TOKENS=0 ;;
 esac
-case "$INPUT_LC" in
-    *exec*) : ;;
+case "$INPUT" in
+    *[Ee][Xx][Ee][Cc]*) : ;;
     *) HAVE_TOKENS=0 ;;
 esac
 
@@ -47,6 +52,7 @@ _block() {
     exit 2
 }
 
+if ! [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] || ! command -v jq >/dev/null 2>&1; then _ask_chokepoint; fi
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-rogue-codex-exec.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     [ "$HAVE_TOKENS" = "1" ] || exit 0
@@ -56,6 +62,7 @@ fi
 
 CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)" || {
     [ "$HAVE_TOKENS" = "1" ] || exit 0
+    _ask_chokepoint
     echo "block-rogue-codex-exec: hook stdin unparseable while carrying codex+exec tokens - failing closed" >&2
     exit 2
 }
@@ -154,6 +161,7 @@ _has_unsafe_codex_flags() {
     return 1
 }
 _judge() {
+    _ask_chokepoint
     # shellcheck source=../lib/codex-unsafe-flags.sh
     if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" && command -v codex_unsafe_bypass_flag >/dev/null; }; then
         echo "block-rogue-codex-exec: cannot load lib/codex-unsafe-flags.sh - refusing raw 'codex exec' (fail closed)" >&2
@@ -200,8 +208,10 @@ _scan_script() {
     return 0
 }
 
-CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD"
-OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
+CMD_OPS="$CMD"
+case "$CMD" in *command*) CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD" ;; esac
+OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"
+    [[ $CMD_OPS != */* ]] || printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
 _n=0
 _t=0
 while IFS= read -r _m; do

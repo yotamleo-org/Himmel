@@ -19,8 +19,9 @@ every request (about two minutes on the station, most of it the doctor).
   and never on a timer. The page asks again when you come back to Config or the
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
-  the newest one at once and refreshes it behind the scenes after 30 s. An
-  action drops it: the next feed waits for a report started after the action.
+  the newest one at once and refreshes it behind the scenes after 15 min.
+  An action or a change to the review gate, roles, graph choices, fleet cap or
+  VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
 
@@ -410,11 +411,8 @@ whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 out.
 
 **Polling.** The fleet and chief-board routes send a weak `ETag` and answer `304`
-when nothing changed; the fleet is re-read when a session file, journal, T3 store,
-bus directory or worker doc moves, and at least every 30 s. The bus edges (one
-entry per from→to pair, most of the body on a busy station) are not in that
-answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so a new edge
-alone never resends the fleet rows (a change to a row's own bus counts still does). A focused tab polls
+when nothing changed; the fleet is re-read when a session file, journal, T3 store
+or worker doc moves, and at least every 30 s. A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 
@@ -510,8 +508,14 @@ never the password. The process env never overrides it, and a locked keyring, or
 500, not 404. A login file
 from before the keyring, `~/.himmel/state/ui-login`, is read once with a deprecation notice, moved into the keyring
 and removed; a symlink or a file others can read is refused.
-`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie that lasts one
-hour. Sessions live in memory, so a restart logs you out. After five failed logins in 15 minutes every login
+`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie. A session
+ends after 12 hours without use, and 7 days after the login at the latest. An open page reads the server by itself,
+and that counts as use. The always-on service keeps its sessions in `~/.himmel/state/ui-sessions` (mode 600), so a restart does not
+log you out; the last use is written at most every ten minutes, so after a restart the 12 hours can end that much sooner. One
+always-on service per home folder: two would not hear of each other's log outs. `POST /api/logout` answers 500 when the file can be
+neither written nor removed; the server then tries again with each request. The file holds a hash of each cookie and never a value that logs somebody in; a symlink, a file others can
+read or a damaged file is refused, and everybody logs in again. Other servers hold sessions in memory. Setting the login again ends
+every session. After five failed logins in 15 minutes every login
 gets 429 with `Retry-After`, even one with the right password. The limit is global because every client
 reaches the loopback server from the same address. `POST /api/logout` ends the session. `/api/*` accepts
 either the session or the launch token. The token stays for automation and for the printed URL, but in

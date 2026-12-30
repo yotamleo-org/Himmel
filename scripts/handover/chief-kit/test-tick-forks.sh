@@ -14,6 +14,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../lib/portable-time.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -56,7 +57,7 @@ read -r fleet_key fleet_born fleet_value < "$fleet_cache"
 same 'fleet runtime caches the empty answer' "$fleet_value" '-'
 fleet_born=$((fleet_born - 180))
 printf '%s %s 35 7\n' "$fleet_key" "$fleet_born" > "$fleet_cache"
-touch -d '180 seconds ago' "$fleet_cache" || exit 1
+portable_touch_ago 3 "$fleet_cache" || exit 1
 touch -r "$fleet_cache" "$W/fleet-old-stamp" || exit 1
 ln "$fleet_cache" "$W/fleet-old-answer" || exit 1
 bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1 || exit 1
