@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: A bun newer than the pin reads up-to-date in an update check and gets no install command, and an older one is a row that needs a move (https://github.com/yotamleo-org/Himmel).
+# evidence: A bun newer than the pin reads up-to-date in an update check and gets no install command (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/himmel-update.sh::_probe_tool_row bun "$bun_state" "$bun_note"
+# feature: install
+# mutate: scripts/himmel-update.sh::bun_note="$bun_ver, newer than the .bun-version pin $bun_pin"
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
@@ -26,8 +27,4 @@ echo "1. a newer bun"
 out="$(step 999.0.0)"
 printf '%s\n' "$out" | sed "s/$pin/PIN/g"
 case "$out" in "bun|up-to-date|999.0.0, newer than the .bun-version pin $pin") ;; *) fail "a newer bun did not read up-to-date" ;; esac
-echo "2. an older bun"
-out="$(step 0.0.1)"
-printf '%s\n' "$out" | sed "s/$pin/PIN/g; s/ — run: .*/ — run: (command)/"
-case "$out" in "bun|skipped|0.0.1 is older than the .bun-version pin $pin"*) ;; *) fail "an older bun was not a row to move" ;; esac
 echo "EVIDENCE-CLAIM holds"

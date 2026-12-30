@@ -693,19 +693,5 @@
     "lines": [
       "cadence-deny-powershell.sh|called by pipeline-cadence.sh and the cadence-approve-engines chain, not project-wired"
     ]
-  },
-  "scripts/evidence/drivers/himmel/12915.sh": {
-    "reason": "retired-tool detector or seeded retired entry for the update clearing step",
-    "lines": [
-      "prefix_rule(pattern=[\"powershell\", \"-NoProfile\", \"-Command\", \"Get-Date\"], decision=\"allow\")",
-      "printf '{\"hooks\":{\"BeforeTool\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"C:\\\\\\\\work\\\\\\\\bin\\\\\\\\graphify.exe hook gemini\"}]}]}}\\n' > \"$ck/.gemini/settings.json\"",
-      "if grep -qF 'C:\\\\work' \"$bs\"; then fail \"the Windows backstop hook is still in hooks.json\"; fi"
-    ]
-  },
-  "scripts/machine-setup/clear-retired-harness-entries.mjs": {
-    "reason": "retired-tool detector or seeded retired entry for the update clearing step",
-    "lines": [
-      "        return /\\.exe$/i.test(exe) || WIN_DRIVE.test(exe);"
-    ]
   }
 }

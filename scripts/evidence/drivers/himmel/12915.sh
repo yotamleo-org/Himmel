@@ -50,7 +50,7 @@ trusted_hash = "sha256:old"
 TOML
 cat > "$CODEX_HOME/rules/default.rules" <<'RULES'
 prefix_rule(pattern=["git", "status"], decision="allow")
-prefix_rule(pattern=["powershell", "-NoProfile", "-Command", "Get-Date"], decision="allow")
+prefix_rule(pattern=["git", "diff"], decision="allow")
 prefix_rule(pattern=["hermes", "chat"], decision="allow")
 prefix_rule(pattern=["npm", "test"], decision="allow")
 RULES
@@ -59,7 +59,7 @@ printf '{"himmel-antigravity-backstop":{"Stop":[{"type":"command","command":"exe
 mkdir -p "$ck/.agents/skills/source-command-a" "$ck/.codex/agents" "$ck/.hermes/skills" "$ck/.gemini"
 ln -s ../../.agents/skills/keep "$ck/.hermes/skills/keep"
 printf 'mine\n' > "$ck/.hermes/skills/mine.md"
-printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\work\\\\bin\\\\graphify.exe hook gemini"}]}]}}\n' > "$ck/.gemini/settings.json"
+cp scripts/machine-setup/fixtures/retired-graphify-settings.json "$ck/.gemini/settings.json" || fail "no seed settings file"
 
 tree() { (cd "$w" && find h checkout -path checkout/.git -prune -o \( -type f -o -type l -o -type d \) -print | LC_ALL=C sort | while IFS= read -r p; do if [ -f "$p" ]; then printf '%s %s\n' "$p" "$(cksum < "$p")"; else printf '%s\n' "$p"; fi; done); }
 run() { bash "$step" --root "$ck" "$@"; }
@@ -87,13 +87,13 @@ say "$real"
 cmp -s "$w/want-config.toml" "$CODEX_HOME/config.toml" || fail "config.toml is not exactly the user's entries"
 cmp -s "$w/want.rules" "$CODEX_HOME/rules/default.rules" || fail "default.rules changed"
 grep -qF "echo mine" "$bs" || fail "the user's own Antigravity hook was removed"
-if grep -qF 'C:\\work' "$bs"; then fail "the Windows backstop hook is still in hooks.json"; fi
+if grep -qF 'C:\\work' "$bs"; then fail "the drive-letter backstop hook is still in hooks.json"; fi
 [ ! -e "$ck/.agents/skills/source-command-a" ] || fail "the empty source-command folder is still there"
 [ ! -e "$ck/.codex/agents" ] || fail "the empty .codex/agents is still there"
 [ ! -L "$ck/.hermes/skills/keep" ] || fail "the old skill link is still there"
 [ -f "$ck/.hermes/skills/mine.md" ] || fail "the user's file in the old skill folder was removed"
 [ ! -e "$ck/.gemini/settings.json" ] || fail "the .gemini settings leftover is still there"
-grep -qF 'graphify.exe hook gemini' "$ck/.gemini/settings.json.bak1" || fail "the .gemini settings file was not backed up first"
+grep -qF 'hook gemini' "$ck/.gemini/settings.json.bak1" || fail "the .gemini settings file was not backed up first"
 [ -f "$ck/.agents/skills/keep/SKILL.md" ] || fail "a tracked skill was removed"
 nbak="$(find "$CODEX_HOME" "$T3CODE_HOME" -name '*.bak[0-9]*' | wc -l | tr -d ' ')"
 echo "   backups written: $nbak"

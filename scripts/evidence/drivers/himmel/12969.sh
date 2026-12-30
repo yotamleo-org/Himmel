@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An update asks the drift guard once per tool, prints a numbered line per step off a terminal, starts the Claude CLI only for plugins that are behind, and reports one the update did not move as still behind (https://github.com/yotamleo-org/Himmel).
 # verify: feature
+# feature: install
 # mutate: scripts/himmel-update.sh::drift_out=$(bash "$guard" --only "$name"
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u

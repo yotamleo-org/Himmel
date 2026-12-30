@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
+# verify: feature
 # mutate: scripts/himmel-update.sh::uninstall of $name@himmel failed; it stays installed
 # not-shown: live CLI behavior, test-VM provisioning and macOS
 set -uo pipefail
