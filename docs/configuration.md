@@ -860,11 +860,9 @@ To clear a choice back to detection: `git config --unset himmel.tracker` (or
 `TICKET_ID_REQUIRED=0`, so commits need no ticket ID. Forcing it back on
 (`TICKET_ID_REQUIRED=1` with `tracker=none` and no `TICKET_ID_PATTERN`) is a
 contradiction: there is no pattern to require, so the commit-message gate
-refuses it with rc 2 and names both settings. himmel's own workflows pin it:
-`.github/workflows/ci.yml` and `.github/workflows/pr-title-lint.yml` each set
-`TICKET_ID_REQUIRED: '1'`. An adopter on `tracker=none` edits those two lines
-to `'0'`, or the CI range gate and the PR-title lint refuse every commit and
-title.
+refuses it with rc 2 and names both settings. himmel's own `.github/workflows/ci.yml`
+pins `TICKET_ID_REQUIRED: '1'`. An adopter on `tracker=none` edits that line
+to `'0'`, or the CI range gate refuses every commit.
 
 **Review & merge (the automated review loop)**
 
