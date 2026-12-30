@@ -48,6 +48,15 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   `docs/internals/enforcement.md`, "Own settings").
 - A malformed settings file is refused (rc 2) and left untouched.
 
+## Composed entries
+
+`--compose <a,b> --reason <why>` makes one profile from reviewed parts with
+`scripts/lanes/compose-profile.mjs` and writes only its entry, `claudeAgent_x-<a>-<b>`, with what every
+Claude entry gets (worker mark, temp folder, limits switch, backup, one atomic write). A part that is
+refused writes nothing. A later update makes the profile again from its noted parts, so the entry
+follows what the parts are then. When that is refused, or there is no note, the entry is kept as it
+is and the update says so.
+
 ## Retired entries
 
 A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,

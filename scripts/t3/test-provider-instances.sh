@@ -3,6 +3,7 @@
 # shellcheck disable=SC2015,SC2016
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+THREAD_GUARD="$HERE/../hooks/guard-t3-thread-tools.sh"
 # shellcheck source=scripts/lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
 T="$(himmel_tmp_mkdir t3pi)" || exit 1
@@ -89,6 +90,7 @@ mk_repo() {
         cp -R "$HERE/../$d" "$r/scripts/$d" || return 1
     done
     cp "$HERE/../chokepoints.json" "$r/scripts/chokepoints.json" || return 1
+    mkdir -p "$r/scripts/hooks" && cp "$HERE/../hooks/run-hook-with-bash.js" "$HERE/../hooks/hook-integrity.js" "$r/scripts/hooks/" || return 1
     for d in "$HERE"/../../marketplace/plugins/*/.mcp.json; do
         [ -f "$d" ] || continue
         d="${d%/.mcp.json}"
@@ -1977,6 +1979,15 @@ w_reset broken
 out="$(w_run --apply)"; rc=$?
 w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
 expect_eq "Wd no id is offered for the narrow list when nothing is written" "$(narrow_part "$out")" ""
+w_reset broken
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --compose worker-impl,design-motion --reason "animate the status page under the build worker limits" --settings-file "$WS" 2>&1)"; rc=$?
+cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
+expect_eq "Wd a made entry that waits: rc 5" "$rc" 5
+expect_ok "Wd its printed command makes it again" grep -q -- '--compose worker-impl.*design-motion --reason .* --settings-file' <<<"$cmd"
+expect_fail "Wd and names no entry by id" grep -q -- '--only' <<<"$cmd"
+w_reset idle
+env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash -c "$cmd" >/dev/null 2>&1; rc=$?
+expect_eq "Wd the printed command adds the made entry" "$rc|$(jq -r '.providerInstances | has("claudeAgent_x-worker-impl-design-motion")' "$WS")" "0|true"
 w_reset working
 out="$(w_run --apply --close-working-sessions)"; rc=$?
 w_applied "We the explicit option with a working session"
@@ -2162,6 +2173,49 @@ expect_eq "Rt a thread opened during the run ends it with rc 2" "$rc" 2
 expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claudeAgent_worker-gcp)" true
 expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
 
+
+CM="$T/composed.json"; echo '{"providerInstances":{}}' > "$CM"
+CM_ID=claudeAgent_x-worker-impl-design-motion
+why="animate the status page under the build worker limits"
+out="$(bash "$RGEN" --apply --compose worker-impl,design-motion --reason "$why" --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm a made profile gets an entry: rc 0" "$rc" 0
+[ "$rc" = 0 ] || printf '%s\n' "$out" | grep -v '^ *at ' | head -n 25 | sed 's/^/     why: /'
+expect_eq "Cm exactly that entry is written" "$(jq -r '.providerInstances | keys | join(" ")' "$CM")" "$CM_ID"
+expect_eq "Cm it carries the worker mark" "$(env_of "$CM" "$CM_ID" HIMMEL_CONSOLE_LEG)" t3
+cm_before="$(cksum < "$CM")"
+out="$(bash "$RGEN" --apply --compose worker-impl,chief --reason "$why" --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm a chief part: rc 2" "$rc" 2
+expect_eq "Cm a refused profile writes nothing" "$(cksum < "$CM")" "$cm_before"
+expect_ok "Cm a later update runs" env T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --settings-file "$CM"
+expect_eq "Cm a later update keeps the entry" "$(jq -r --arg i "$CM_ID" '.providerInstances | has($i)' "$CM")" true
+
+cm_settings() { jq -r --arg i "$CM_ID" '.providerInstances[$i].config.launchArgs | split(" ")[1]' "$CM"; }
+cm_plays() { jq -r '.enabledPlugins["playground@claude-plugins-official"] == true' "$(cm_settings)"; }
+cm_guard() {
+    mkdir -p "$T/cm-t3/userdata" && cp "$CM" "$T/cm-t3/userdata/settings.json" || return 9
+    printf '{"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"%s"}}}' "$CM_ID" \
+        | env -u HIMMEL_PROFILE_SETTINGS_DIR T3CODE_HOME="$T/cm-t3" bash "$THREAD_GUARD" >/dev/null 2>&1
+}
+cm_guard; rc=$?
+expect_eq "Cm the thread guard takes the made entry" "$rc" 0
+cp "$(cm_settings)" "$T/cm-settings.saved"
+printf 'x' >> "$(cm_settings)"
+cm_guard; rc=$?
+expect_eq "Cm control: the same guard refuses it once its file is edited" "$rc" 2
+cp "$T/cm-settings.saved" "$(cm_settings)"
+
+expect_eq "Cm the made profile has a plugin of its part" "$(cm_plays)" true
+cp "$REALREPO/scripts/lanes/plugin-profiles.json" "$T/cm-registry.saved"
+jq '.profiles["design-motion"].enable -= ["playground@claude-plugins-official"]' "$T/cm-registry.saved" > "$REALREPO/scripts/lanes/plugin-profiles.json"
+jq --arg i "$CM_ID" '.providerInstances.zz_alias = .providerInstances[$i]' "$CM" > "$CM.new" && mv "$CM.new" "$CM"
+out="$(bash "$RGEN" --apply --compose '' --reason '' --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm an empty list of parts is refused: rc 2" "$rc" 2
+expect_ok "Cm an update after a part lost it runs" env T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --settings-file "$CM"
+expect_eq "Cm the made entry lost it too" "$(cm_plays)" false
+cp "$T/cm-registry.saved" "$REALREPO/scripts/lanes/plugin-profiles.json"
+jq --arg i "$CM_ID" 'del(.providerInstances[$i])' "$CM" > "$CM.new" && mv "$CM.new" "$CM"
+bash "$RGEN" --apply --compose worker-impl,design-motion --reason "$why" --settings-file "$CM" >/dev/null 2>&1; rc=$?
+expect_eq "Cm asked for while only an alias names its file, it is still written" "$rc|$(jq -r --arg i "$CM_ID" '.providerInstances | has($i)' "$CM")" "0|true"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
