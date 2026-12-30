@@ -27,7 +27,8 @@ EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/atq"
 chmod +x "$w/bin/crontab" "$w/bin/atq"
 export PATH="$w/bin:/usr/local/bin:/usr/bin:/bin"
-fix="$w/fix"
+uninstall_home="$w/home-no-ledger"
+fix="$uninstall_home/fix"
 mkdir -p "$fix/scripts" || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 ln -s "$repo/scripts/lib" "$fix/scripts/lib"
 ln -s "$repo/scripts/luna" "$fix/scripts/luna"
@@ -52,8 +53,7 @@ if [ "$arm_rc" -ne 0 ]; then
         exit 1
     fi
 fi
-mkdir -p "$w/home-no-ledger" || { echo "EVIDENCE-CLAIM fails: no scratch home without a ledger"; exit 1; }
-export HOME="$w/home-no-ledger"
+export HOME="$uninstall_home"
 echo "   uninstall runs from a home with no install ledger: the row is not recorded there (a lost or never-written ledger)"
 echo "   crontab before uninstall ($(rows) HIMMEL-TmpReap row(s)):"
 show_tab
