@@ -58,10 +58,12 @@ done
 MY_PID="$PID_DIR/$$.pid"
 printf '%s' "$$" > "$MY_PID" 2>/dev/null || true
 SNAP_TMP=""
+TR_TMP=""
 # shellcheck disable=SC2317,SC2329  # invoked via trap
 _cleanup() {
     rm -f "$MY_PID" 2>/dev/null || true
     if [ -n "$SNAP_TMP" ]; then rm -f "$SNAP_TMP" 2>/dev/null || true; fi
+    if [ -n "$TR_TMP" ]; then rm -f "$TR_TMP" 2>/dev/null || true; fi
 }
 trap _cleanup EXIT
 
@@ -93,6 +95,13 @@ _refresh_valid() {
     grep -qF '> [!note]- Raw conversation' "$1" 2>/dev/null || return 1
     return 0
 }
+
+if ! { TR_TMP="$(mktemp -t crystallize-tr.XXXXXX 2>/dev/null)" \
+    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null; }; then
+    echo "crystallize-note: skipped, no redacted copy of the transcript could be made -- note untouched" >&2
+    exit 0
+fi
+TRANSCRIPT_PATH="$TR_TMP"
 
 if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
@@ -258,12 +267,12 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     else
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${NOTE_PATH}.stamp.$$"
-        if awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
             { print }
-        ' "$NOTE_PATH" > "$STAMP_TMP" 2>/dev/null; then
+        ' > "$STAMP_TMP" 2>/dev/null; then
             # prim-ok: publish the completed stamp without another allocation and retain its umask-derived mode.
             mv -f "$STAMP_TMP" "$NOTE_PATH" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
         else
