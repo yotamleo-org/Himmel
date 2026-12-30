@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: uninstall unloads the recorded Telegram LaunchAgent and removes its plist, but keeps user entries
 # verify: fix
 # mutate: scripts/uninstall.sh::&& ledger_teardown_bridge_agent
