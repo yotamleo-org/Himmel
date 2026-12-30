@@ -263,7 +263,7 @@ const fileId = (p) => { const st = fs.lstatSync(p, { bigint: true, throwIfNoEntr
 
 function refuseMovedDatabase(db) {
   const file = writerFiles.get(db);
-  if (file && fileId(file.path) !== file.id) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; nothing was written; start the client again`);
+  if (file && (!file.id || fileId(file.path) !== file.id)) throw new StateDbError('database-moved', `${file.path} is no longer the file this writer opened; nothing was written; start the client again`);
 }
 
 export function openWriter(dbPath, { create = false } = {}) {
@@ -273,6 +273,7 @@ export function openWriter(dbPath, { create = false } = {}) {
     fs.chmodSync(dbPath, 0o600);
     checkDbFiles(dbPath);
   }
+  const id = fileId(dbPath);
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA busy_timeout=10000');
   for (let i = 0; ; i++) {
@@ -281,7 +282,8 @@ export function openWriter(dbPath, { create = false } = {}) {
   db.exec('PRAGMA synchronous=FULL');
   db.exec('PRAGMA foreign_keys=ON');
   db.exec('PRAGMA recursive_triggers=ON');
-  writerFiles.set(db, { path: dbPath, id: fileId(dbPath) });
+  writerFiles.set(db, { path: dbPath, id });
+  try { refuseMovedDatabase(db); } catch (e) { db.close(); throw e; }
   return db;
 }
 
@@ -335,6 +337,7 @@ const SYSTEM = { actor: 'himmel-state', actor_role: 'system', trust: 'system', s
 
 export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {
   const files = listMigrations(dir);
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const hasMeta = db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='meta'").get();
@@ -499,6 +502,7 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
   if (!lifecycle && !rows && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
   seam('before-begin');
   const t0 = performance.now();
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   const t1 = performance.now();
   try {
@@ -780,6 +784,7 @@ export function rowLog(db, { type = null, id = null } = {}) {
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
+  refuseMovedDatabase(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const state = readState(db);

@@ -231,6 +231,10 @@ test('a writer left open across a restore is refused and the restored store keep
   refused(() => open(f.db, 'stale row'));
   refused(() => M.write(f.db, [ev('hold.gone', 's/n1', { slug: 's', name: 'n1' })], { fence: f.fence }));
   refused(() => M.acquireLease(f.db, 'run-2'));
+  refused(() => M.releaseLease(f.db, 'run-1'));
+  refused(() => M.migrate(f.db));
+  refused(() => M.transact(f.db, () => assert.fail('the build ran'), { lifecycle: true }));
+  refused(() => M.write(f.db, [], { fence: { generation: 99, run: 'gone' } }));
   f.db.close();
   open(fresh, 'fresh 2');
   assert.deepEqual(fresh.prepare('SELECT body FROM rows ORDER BY event_id').all().map((x) => JSON.parse(x.body).text), ['fresh 1', 'fresh 2']);
