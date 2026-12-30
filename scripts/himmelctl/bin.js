@@ -3968,7 +3968,7 @@ async function cmdStatus(args) {
   const givenHere = stateLib.listTargets({ forDir: here }).length > 0;
   const fromClone = scope === 'project' && !legacyUserSettings && !cachedAnswers.devOverlay && !givenHere && projectTargetIsHimmelCheckout();
   const installs = fromClone ? stateLib.listTargets() : [];
-  const emptyClone = fromClone && !args.items && !stateLib.load().targets[here];
+  const emptyClone = fromClone && !args.items && !stateLib.load().targets[stateLib.targetKeyForScope(scope, here)];
 
   const report = installs.length > 0 || emptyClone
     ? statusReportLib.installedProjectsReport({ manifest, answers: cachedAnswers, itemIds: args.items, projects: installs })
@@ -4489,7 +4489,7 @@ async function cmdEnsure(args) {
   }
 
   const scope = cachedAnswers.scope;
-  const targetKey = scope === 'user' ? 'user' : path.resolve(process.cwd());
+  const targetKey = stateLib.targetKeyForScope(scope);
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
   const state = stateLib.load();
@@ -4957,8 +4957,8 @@ async function cmdScopeSet(args) {
 
   const oldBaseTargetPath = oldScope === 'user' ? repoRoot() : path.resolve(process.cwd());
   const newBaseTargetPath = newScope === 'user' ? repoRoot() : path.resolve(process.cwd());
-  const oldTargetKey = oldScope === 'user' ? 'user' : path.resolve(process.cwd());
-  const newTargetKey = newScope === 'user' ? 'user' : path.resolve(process.cwd());
+  const oldTargetKey = stateLib.targetKeyForScope(oldScope);
+  const newTargetKey = stateLib.targetKeyForScope(newScope);
 
   const state = stateLib.load();
 

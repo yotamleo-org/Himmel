@@ -47,7 +47,7 @@ function trackerIsExplicitlyNotJira(targetPath) {
 
 function ctxForItem(item, answers, targetPath, scope, deadline, profile) {
   const resolvedTargetPath = item.id === 'luna-vault-scaffold'
-    ? expandHome(answers.vault && answers.vault.path)
+    ? expandHome(answers?.vault?.path)
     : targetPath;
   const ctx = { repoRoot: repoRoot(), targetPath: resolvedTargetPath, scope, profile, env: process.env, jiraChain: item.id === 'jira-env-keys' && !trackerIsExplicitlyNotJira(targetPath) };
   if (deadline !== null) ctx.deadline = deadline;
@@ -81,9 +81,9 @@ function reportProbe(item, ctx) {
 function projectRows({ manifest, projectPath, itemIds, answers }) {
   const byId = new Map(manifest.items.map((it) => [it.id, it]));
   const deadline = probesLib.statusDeadline(process.env);
-  const recorded = stateLib.load().targets[path.resolve(projectPath)];
+  const recorded = stateLib.load().targets[stateLib.targetKeyForScope('project', projectPath)];
   const profile = recorded && (recorded.profileSource === 'explicit' || recorded.profile === 'all')
-    ? recorded.profile : stateLib.recordedProfileCategory(answers);
+    ? recorded.profile : stateLib.recordedProfileCategory(answers || {});
   return itemIds.map((id) => {
     const item = byId.get(id);
     if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
@@ -93,7 +93,11 @@ function projectRows({ manifest, projectPath, itemIds, answers }) {
   });
 }
 
-function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState, legacyUserSettings }) {
+function explicitSearch(target) {
+  return target?.profileSource === 'explicit' && (target.profile === 'all' || target.profile === 'luna');
+}
+
+function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState, legacyUserSettings, given }) {
   let items = manifest.items;
   if (itemIds) {
     const wanted = new Set(itemIds);
@@ -101,7 +105,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   }
 
   const state = passedState || stateLib.load();
-  const targetKey = scope === 'user' ? 'user' : path.resolve(targetPath);
+  const targetKey = stateLib.targetKeyForScope(scope, targetPath);
   const scopedAnswers = Object.assign({}, answers, { scope });
   const target = state.targets[targetKey] || stateLib.deriveTarget(manifest, scopedAnswers, targetPath);
 
@@ -122,7 +126,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   const selected = optInFlags(answers, { repoRoot: repoRoot(), scope });
   const fork = process.env.QMD_FORK_DIR || path.join(process.env.HOME || os.homedir(), '.himmel', 'qmd-fork');
   const triedSearch = selected.includes('--with-qmd') || fs.existsSync(fork);
-  const searchOff = answers.qmd === false && !selected.includes('--with-qmd');
+  const searchOff = scopedAnswers.qmd === false && !selected.includes('--with-qmd') && !explicitSearch(target);
   const results = [];
   for (const item of items) {
     if (configLoadError && CONFIG_OVERRIDE_ITEM_IDS.has(item.id)) {
@@ -135,8 +139,9 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     }
     const entry = target.items[item.id];
     const optIn = OPT_IN_ITEM_FLAGS[item.id];
-    const named = (namedByUser || []).includes(item.id);
-    if (optIn === '--with-qmd' && searchOff && !named) {
+    const installed = given?.has(item.id);
+    const requested = installed || namedByUser?.includes(item.id);
+    if (optIn === '--with-qmd' && searchOff && !requested) {
       results.push({ id: item.id, kind: item.kind, desired: false, actual: null, severity: 'n/a', detail: 'search disabled at install' });
       continue;
     }
@@ -144,7 +149,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     const cfgDesired = configDesiredOverride(item.id, configDoc);
     const recordedOverlay = !passedState && !persistedDesired && !cfgDesired
       && stateLib.recordedDesired(target, entry, item, scopedAnswers, targetPath);
-    const desired = persistedDesired || cfgDesired || recordedOverlay;
+    const desired = installed || persistedDesired || cfgDesired || recordedOverlay;
     if (!desired) {
       results.push({
         id: item.id, kind: item.kind, desired: false, actual: null,
@@ -165,7 +170,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       severity = 'degraded';
     } else {
       severity = 'red';
-      if (item.id === 'graphify-mcp' && !probe.configError) {
+      if (item.id === 'graphify-mcp' && !installed && !probe.configError) {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (adopt.sh --with-graphify / claude mcp add graphify)`;
       }
@@ -268,12 +273,12 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       }
     }
     if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon') // t13b-ok: compares manifest row ids, starts nothing
-        && severity !== 'green' && !triedSearch && !named && !which('bun', ctx.env)
+        && severity !== 'green' && !triedSearch && !requested && !which('bun', ctx.env)
         && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
     }
-    if (optIn && !named && scope === 'project' && target.profile === 'core' && !answers.devOverlay
+    if (optIn && !requested && scope === 'project' && target.profile === 'core' && !scopedAnswers.devOverlay
         && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
         && !(optIn === '--with-qmd' ? triedSearch : selected.includes(optIn))) {
       severity = 'n/a';
@@ -309,19 +314,26 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
 function installedProjectsReport({ manifest, answers, itemIds, projects }) {
   const state = stateLib.load();
   const station = Object.keys(OPT_IN_ITEM_FLAGS).filter((id) => !itemIds || itemIds.includes(id));
-  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station, state: { targets: {} } });
-  report.gone = [];
+  const shared = new Set();
+  const live = [];
+  const gone = [];
   for (const project of projects) {
-    if (!fs.existsSync(project.path)) { report.gone.push(project.path); continue; }
+    if (!fs.existsSync(project.path)) { gone.push(project.path); continue; }
+    live.push(project);
+    const target = state.targets[project.path];
+    for (const id of station) {
+      const required = OPT_IN_ITEM_FLAGS[id] === '--with-qmd' && explicitSearch(target) && target.items[id]?.enabled;
+      if (project.items.includes(id) || required) shared.add(id);
+    }
+  }
+  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station, state: { targets: {} }, given: shared });
+  report.gone = gone;
+  for (const project of live) {
     const expected = new Set(project.items);
     if (expected.has('wiring-pretooluse')) expected.add('guardrail-scope');
-    if (fs.existsSync(path.join(project.path, '.pre-commit-config.yaml'))) expected.add('pre-commit');
-    const target = state.targets[project.path];
-    for (const [id, entry] of Object.entries(target?.items || {})) {
-      if (entry.enabled) expected.add(id);
-    }
+    if (expected.has('pre-commit-hooks') && fs.existsSync(path.join(project.path, '.pre-commit-config.yaml'))) expected.add('pre-commit');
     const ids = [...expected].filter((id) => !OPT_IN_ITEM_FLAGS[id] && (!itemIds || itemIds.includes(id)));
-    const one = statusReport({ manifest, scope: 'project', targetPath: project.path, answers, itemIds: ids });
+    const one = statusReport({ manifest, scope: 'project', targetPath: project.path, answers, itemIds: ids, state, given: expected });
     report.items.push(...one.items.map((row) => Object.assign(row, { project: project.path })));
     for (const key of Object.keys(report.summary)) report.summary[key] += one.summary[key];
   }

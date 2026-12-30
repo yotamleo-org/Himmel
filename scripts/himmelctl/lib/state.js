@@ -63,8 +63,8 @@ function save(state) {
   });
 }
 
-function targetKeyForScope(scope) {
-  return scope === 'user' ? 'user' : path.resolve(process.cwd());
+function targetKeyForScope(scope, dir = process.cwd()) {
+  return scope === 'user' ? 'user' : givenKey(dir);
 }
 
 function itemMembership(item, profile, scope, cachedAnswers, targetPath = process.cwd()) {
@@ -382,7 +382,7 @@ function cli(argv) {
 }
 
 module.exports = {
-  load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
+  load, save, targetKeyForScope, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedProfileCategory, recordedDesired, additiveReconcile, dropRetiredItems,
   addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,
 };
