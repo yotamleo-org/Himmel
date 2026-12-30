@@ -30,7 +30,7 @@ function machine(chain: Array<[string, ...string[]]>, registry: unknown = REGIST
     db.prepare('INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?)').run(`p-${thread}`, JSON.stringify({ nativeThreadRef: { nativeId: session } }));
   }
   db.close();
-  if (registry !== undefined) writeFileSync(join(root, '.himmel', 'state', 'cp', 'chief-target.json'), JSON.stringify(registry));
+  if (registry !== null) writeFileSync(join(root, '.himmel', 'state', 'cp', 'chief-target.json'), JSON.stringify(registry));
   return { procRoot, pid: 100, home: root, origin: () => 'git@github.com:Acme/App.git', env: {} };
 }
 
@@ -62,12 +62,12 @@ describe('chiefCall', () => {
   });
 
   it.each<[string, unknown]>([
-    ['is missing', undefined],
+    ['is missing', null],
     ['has another version', { ...REGISTRY, v: 2 }],
     ['holds a retired entry', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, state: 'retired' } } }],
     ['names another repository', { v: 1, chiefs: { now: { ...REGISTRY.chiefs.now, nwo: 'acme/else' } } }],
   ])('refuses when the registry %s', (_name, registry) => {
-    expect(chiefCall({ ...machine(t3('S-chief'), registry === undefined ? null : registry), env: marked }).chief).toBe(false);
+    expect(chiefCall({ ...machine(t3('S-chief'), registry), env: marked }).chief).toBe(false);
   });
 
   it('keeps the variable for a chief outside T3 and for Antigravity', () => {

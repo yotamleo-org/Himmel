@@ -756,8 +756,8 @@ export function registerRelease(program: Command): void {
       const ctx = ctxFor(release, o.mirrorRoot);
       if (o.chiefReason !== undefined) {
         const reason = chiefReasonOf(ctx, o.chiefReason);
-        await neverOut(ctx, o.key, ver(o.to));
         const { thread } = chiefCall();
+        await neverOut(ctx, o.key, ver(o.to));
         Object.assign(evidence, { chief_placement: { reason, ...(thread && { thread }), ts: ctx.now().toISOString() } });
       }
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
