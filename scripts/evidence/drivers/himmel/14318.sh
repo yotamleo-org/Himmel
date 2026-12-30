@@ -2,7 +2,7 @@
 # verify: fix
 # tools: bun
 # evidence: The web app's server, run by Bun (https://bun.com/docs/runtime) on a loopback port with a made-up password, is asked before and after a new password is set: what it handed out at its start is refused afterwards, by the running server too, and a sign-in with the new password works at once
-# mutate: scripts/config-ui/login.ts::if (!o.createOnly) writePrivateFile
+# mutate: scripts/config-ui/login.ts::if (!o.createOnly) for (const f of
 # not-shown: the page in a browser (the Playwright suite, https://playwright.dev, drives that), the operating system's own password store, and the installed service
 set -u
 
