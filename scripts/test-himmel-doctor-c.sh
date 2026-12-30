@@ -2778,17 +2778,17 @@ out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 unknown that is not a list -> WARN"; else fail "C100 unknown not a list -> $(printf '%s' "$out" | head -3)"; fi
 
 echo "== C100: an anchor with attempts and no manifest to ask -> WARN; a fleet two levels deeper is not walked =="
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r '{"a1":{"attempt_id":"a1","manifest":"/no/such/manifest.fleet.json"}}'
 rm -f "$c100_t/root/u/r/chief.fleet.json"
 printf '%s' "$c100_clean" > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'manifest' && ! grepq "$out" 'OK   C100'; then pass "C100 no resolvable manifest -> WARN"; else fail "C100 no manifest -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r/deeper "$c100_attempts"
 out="$(c100_run)"
 if grepq "$out" 'INFO C100-fleet' && ! grepq "$out" -E '(OK  |WARN) C100'; then pass "C100 only <root>/<user>/<repo> anchors are walked"; else fail "C100 depth -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r "$c100_attempts"
 echo "== C100: the real read-only ack on a fleet it cannot read is a WARN, never OK =="
 out="$(HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_TIMEOUT=20 bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1)"
