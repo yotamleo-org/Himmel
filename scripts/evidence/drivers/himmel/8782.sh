@@ -6,6 +6,7 @@
 # not-shown: live station processes outside the synthetic proc tree and browser rendering of the run view (https://playwright.dev)
 set -u
 umask 077
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -36,7 +37,7 @@ const s = startServer({
   onIdle: () => {},
   port: 0,
   token,
-  env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env },
+  env: { PATH: process.env.PATH, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", ...fx.env },
 });
 const get = (run: string) => fetch(`http://127.0.0.1:${s.port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", "X-Himmel-Token": token } });
 
