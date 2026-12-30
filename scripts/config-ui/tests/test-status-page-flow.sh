@@ -125,7 +125,9 @@ merged() {
 }
 
 check() {
-    (cd "$MUH_REPO" && muh_run env HIMMEL_REPO="$MUH_REPO" HANDOVER_DIR="$MUH_HOME/handovers" JIRA_PROJECT_KEY=MADE GH_REPO=made-up/repo \
+    local root
+    root="$(cd "$MUH_ROOT" && pwd -P)" || return 1
+    (cd "$MUH_REPO" && muh_run env HIMMEL_TMP_ROOT="$root" HIMMEL_STATE_DB_DIR="$root/state-db" HIMMEL_REPO="$MUH_REPO" HANDOVER_DIR="$MUH_HOME/handovers" JIRA_PROJECT_KEY=MADE GH_REPO=made-up/repo \
         bun "$MUH_ROOT/check.ts" "$1" "$MUH_SRC/scripts/config-ui/server.ts")
 }
 
