@@ -52,11 +52,11 @@ lacks "green: no audit offer" "$out" "Run the full audit"
 printf '%s\n' \
   '{"sev":"WARN","id":"C50-qmd-fork-stamp","msg":"qmd fork stale build","remedy":"re-run himmel-update"}' \
   '{"sev":"OK","id":"C56-qmd-orphans","msg":"none","remedy":""}' \
-  '{"sev":"WARN","id":"C40-second-row","msg":"a second warning","remedy":"x"}' > "$TMP/doctor-red.json"
+  '{"sev":"WARN","id":"C33-alert-delivery","msg":"an alert was not delivered","remedy":"x"}' > "$TMP/doctor-red.json"
 sed "s#doctor-green.json#doctor-red.json#" "$TMP/doctor-green.sh" > "$TMP/doctor-red.sh"
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-red.sh")"
 has "doctor WARN qmd row surfaced" "$out" "C50-qmd-fork-stamp"
-has "a second doctor WARN row surfaced" "$out" "C40-second-row"
+has "doctor WARN undelivered alert surfaced" "$out" "C33-alert-delivery"
 has "doctor remedy printed" "$out" "re-run himmel-update"
 lacks "doctor OK row not listed" "$out" "C56-qmd-orphans"
 has "offer printed" "$out" "Run the full audit"

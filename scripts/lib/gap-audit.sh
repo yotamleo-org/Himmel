@@ -23,7 +23,7 @@ _ga_check_doctor() {
     if [ -n "${GAP_AUDIT_DOCTOR_CMD:-}" ]; then
         json="$($GAP_AUDIT_DOCTOR_CMD 2>/dev/null)"
     else
-        json="$(bash "$root/scripts/himmel-doctor.sh" --json --no-color --only C8,C40,C49,C50,C56 2>/dev/null)"
+        json="$(bash "$root/scripts/himmel-doctor.sh" --json --no-color --only C8,C33,C40,C49,C50,C56 2>/dev/null)"
     fi
     [ -n "$json" ] || { _ga_skip "doctor rows (no output)"; return 0; }
     rows="$(printf '%s\n' "$json" | jq -r 'select(.sev == "WARN" or .sev == "FAIL") | "\(.id)\t\(.msg)\t\(.remedy)"' 2>/dev/null)" || { _ga_skip "doctor rows (unreadable output)"; return 0; }
