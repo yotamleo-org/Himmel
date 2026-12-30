@@ -1690,8 +1690,9 @@ pr_files() (
     printf '%s\n' "$files"
 )
 
-# shellcheck disable=SC2034
 MERGE_CLASSES="tests"
+# shellcheck disable=SC2034
+MERGE_CLASSES+=" code"
 
 pr_class() (
     LC_ALL=C

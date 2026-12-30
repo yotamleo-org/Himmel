@@ -85,7 +85,7 @@ reset_stubs
 . "$HERE/../../lib/timeout-bin.sh"
 REAL_TIMEOUT="$_TIMEOUT_BIN"
 if [ -z "$REAL_TIMEOUT" ]; then
-  echo "ok - deadline rows skipped: no GNU timeout on this host (ready-check runs without the deadline there)"
+  echo "SKIP deadline rows: no GNU timeout on this host (ready-check runs without the deadline there)"
 else
 mkdir -p "$tmp/dl-bin"
 cat > "$tmp/dl-bin/timeout" <<STUB
