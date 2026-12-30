@@ -1130,6 +1130,7 @@ def _(w):
     w.look("--wake")
     check("the approval message names the parent's loss despite the open child", (1, True),
           (len(w.calls()), "your own background run job" in "".join(w.messages())))
+    check("both rows say so", {"lead": "lost-run:woken", "kid": "approval:woken"}, w.verdicts())
     w.turn("lead", 2, start=0, end=0)
     w.child("lead", "kid", "completed")
     w.approval("kid", status="resolved")
@@ -1178,15 +1179,29 @@ def _(w):
     w.turn("lead", status="failed", error=CLOSED)
     w.thread("kid", parent="lead")
     w.turn("kid", status="running")
+    w.child("lead", "kid", "running")
     w.approval("kid", minutes=30)
-    check("the approval waits for the cut-off turn", (["approval:wait", "cut-off:wait"], []),
-          (sorted(w.look("--wake").split()), w.calls()))
+    for option in ((), ("--wake",)):
+        check("the approval waits for the cut-off turn", (["approval:wait", "cut-off:open-child"], []),
+              (sorted(w.look(*option).split()), w.calls()))
     w.later(100)
     w.look("--wake")
     check("then one message names both", (1, True, True),
           (len(w.calls()), "task_cancel" in w.messages()[-1], "your turn run-lead-1 was cut off" in w.messages()[-1]))
     w.look()
     check("the turn counts as delivered", "cut-off:already-woken", w.verdicts().get("lead"))
+
+
+@case("approval: a parent that has to wait takes no place of another")
+def _(w):
+    w.family("kid")
+    w.turn("lead", status="failed", error=CLOSED)
+    w.approval("kid", minutes=30)
+    for n in range(10):
+        w.family(f"kid{n}", parent=f"lead{n}")
+        w.approval(f"kid{n}", f"other-{n}")
+    w.look("--wake")
+    check("the ten others are told in this run", (10, "approval:wait", 0), (len(w.calls()), w.verdicts()["kid"], w.out.count("next-time")))
 
 
 @case("approval: nothing else is open")
@@ -1238,6 +1253,7 @@ def _(w):
     w.lost(lead={})
     w.thread("kid", parent="lead")
     w.turn("kid", status="running")
+    w.child("lead", "kid", "running")
     w.approval("kid")
     w.look("--wake")
     check("one message covers the child and the parent's own loss", (1, 1, 1),
