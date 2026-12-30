@@ -32,6 +32,8 @@ cat > "$W/bin/threads" <<'SH'
 jq -c --arg t "$2" '{threads: [.threads[] | select(.threadId == $t)]}' "$GH_STAND/threads"
 SH
 chmod +x "$W/bin/gh" "$W/bin/threads"
+: > "$W/.env"
+export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r CHIEF_TARGET_THREAD_LIST="$W/bin/threads"
 
 SHA=1111111111111111111111111111111111111111
@@ -60,7 +62,7 @@ state() { jq -r "$1" "$W/cp/red-main.json"; }
 claim() { state ".episodes[] | select(.id == \"$1\") | .claim"; }
 started() { red started "$1" "$2" "$(claim "$1")"; }
 orders() { grep -c '^ORDER delegate' <<< "$out"; }
-close() { red close "$1" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
+close() { red close "$1" "$(claim "$1")" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
 
 fresh
 red event 'x1; rm'
@@ -112,7 +114,7 @@ if [ "$(state '.lines | length')" = 0 ]; then ok "a sent line is dropped"; else 
 close e1 defect
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close while main is red"; else bad "no close while main is red"; fi
 green 14
-red close e1 "#5" suite defect "" "done" why
+red close e1 "$(claim e1)" "#5" suite defect "" "done" why
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close with a part of the lesson missing"; else bad "no close with a part of the lesson missing"; fi
 close e1 "defect flake"
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "a class is one word of the list"; else bad "a class is one word of the list"; fi
@@ -193,7 +195,11 @@ has "a worker that is gone is reported" "ended without closing"
 has "and replaced for the same episode" "ORDER delegate e1"
 started e1 w-2
 threads "$(t chief-1 running),$(t w-2 running)"
-red hand e1 "with the database owner"
+red hand e1 1 "with the database owner"
+if [ "$rc" = 2 ]; then ok "a replaced worker cannot hand the episode on"; else bad "a replaced worker cannot hand the episode on"; fi
+red close e1 1 "#5" s defect p open why
+if [ "$rc" = 2 ]; then ok "nor close it"; else bad "nor close it"; fi
+red hand e1 "$(claim e1)" "with the database owner"
 red next
 hasnt "a handed-on episode gets no worker" "ORDER delegate"
 run 27 docs
@@ -244,7 +250,7 @@ started e1 w-1
 threads "$(t chief-1 running),$(t w-1 running)"
 run 40 docs
 red event 40
-red hand e1 "to the chief"
+red hand e1 "$(claim e1)" "to the chief"
 ack
 red next
 hasnt "a hand-over drops what waited for the old worker" "ORDER send w-1"
@@ -281,7 +287,7 @@ RED_MAIN_NOW=3000 red next
 has "a claim nobody took up is given out again" "ORDER delegate e1"
 red failed e1 1
 if [ "$rc" = 2 ]; then ok "the old claim is dead"; else bad "the old claim is dead"; fi
-red close e1 " " s defect p open why
+red close e1 "$(claim e1)" " " s defect p open why
 if [ "$rc" = 2 ]; then ok "a blank part is no lesson"; else bad "a blank part is no lesson"; fi
 
 fresh
@@ -292,6 +298,22 @@ printf '{"conclusion":"failure"}\n' > "$W/gh/actions_runs_44_attempts_1"
 red event 44
 has "a job cut off by its time limit is named" "- shell-unit-shard (ubuntu-latest, 1)"
 hasnt "without its aggregate beside it" "- shell-unit (ubuntu-latest)"
+
+sched() {
+    printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_ci_yml_runs_branch_main_event_schedule_status_completed_per_page_50"
+    printf '{"jobs":[{"name":"guard-corpus-full","conclusion":"%s","id":1}]}\n' "$2" > "$W/gh/actions_runs_${1}_jobs_per_page_100"
+}
+fresh
+run 50 guard-corpus-full
+sched 50 failure
+green 51
+red event 50
+has "a later green push does not end a red nightly guard replay" "ORDER delegate e1"
+close e1 defect
+if [ "$rc" = 2 ]; then ok "and it cannot be closed"; else bad "and it cannot be closed"; fi
+sched 52 success
+close e1 defect
+if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it"; else bad "a later run that passed the replay ends it"; fi
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

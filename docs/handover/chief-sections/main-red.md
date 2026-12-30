@@ -34,8 +34,12 @@ The script reads everything from GitHub and keeps the open episode in
   A class seen twice puts its prevention at the front of the work. The third
   `stale-run` (the PR's run was older than a suite `main` gained before the
   merge) goes to the operator: may an old green run still merge?
-- `red-main.sh hand <episode> "<line>"` passes an episode to someone else; a
-  worker that is gone is replaced by `red-main.sh next`.
+- `red-main.sh hand <episode> <claim> "<line>"` passes an episode to someone
+  else; a worker that is gone is replaced by `red-main.sh next`. `hand` and
+  `close` take the episode's current claim number (in the worker's brief; 0 once
+  no worker has it), so a replaced worker is refused.
+- After a red `guard-corpus-full` job (nightly only), `main` counts as green
+  only once a later run has run that job and passed it.
 
 The task's settings: a webhook schedule with the signature and the repository,
 branch, workflow and conclusion filters; coalesce key `{{body.workflow_run.id}}`;

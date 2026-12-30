@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$HERE/../../.." && pwd -P)"
 # shellcheck source=../../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || { echo "red-main: cannot load scripts/lib/prim.sh" >&2; exit 1; }
+GH_READ_BIN="$ROOT/scripts/lib/gh-read.sh"
 CP_DIR="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
 FILE="$CP_DIR/red-main.json"
 LIST="$CP_DIR/red-episodes.tsv"
@@ -13,7 +14,7 @@ CLASSES="stale-run merge-skew timing environment selector-miss workflow defect f
 CLAIM_SECONDS=900
 die() { echo "red-main: $2" >&2; exit "$1"; }
 usage() {
-    die 2 "usage: red-main.sh event <run id> | next | started <episode> <thread> <claim> | failed <episode> <claim> | line <text> | sent <key> | hand <episode> <line> | close <episode> <merges> <suites> <class> <prevention> done|open <in list, ran there, why unseen>"
+    die 2 "usage: red-main.sh event <run id> | next | started <episode> <thread> <claim> | failed <episode> <claim> | line <text> | sent <key> | hand <episode> <claim> <line> | close <episode> <claim> <merges> <suites> <class> <prevention> done|open <in list, ran there, why unseen>"
 }
 now() { printf '%s\n' "${RED_MAIN_NOW:-$(date +%s)}"; }
 
@@ -76,7 +77,7 @@ drop_line() {
 failed_checks() {
     local run="$1" attempt="$2" d concl name id os log suites suite rc
     d="$(tmpdir)" || return 1
-    gh api "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate \
+    "$GH_READ_BIN" api "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate \
         --jq '.jobs[] | [.conclusion // "none", .name, .id] | @tsv' > "$d/jobs" || { rm -rf "$d"; return 1; }
     : > "$d/suites"; : > "$d/plain"
     while IFS=$'\t' read -r concl name id; do
@@ -85,7 +86,7 @@ failed_checks() {
         case "$name" in
             "shell-unit-shard"*)
                 os="${name#*(}"; os="${os%%,*}"; os="${os%)}"
-                if ! log="$(gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs")"; then
+                if ! log="$("$GH_READ_BIN" api--allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs")"; then
                     echo "red-main: no log for job $id; the shard job is the check" >&2
                     log=""
                 fi
@@ -111,7 +112,7 @@ failed_checks() {
 }
 
 green_shas() {
-    gh api "repos/$REPO/actions/workflows/$1/runs?branch=main&status=success&per_page=50" \
+    "$GH_READ_BIN" api "repos/$REPO/actions/workflows/$1/runs?branch=main&status=success&per_page=50" \
         --jq ".workflow_runs[] | select(.id >= $2 and .event != \"pull_request\") | .head_sha"
 }
 
@@ -125,18 +126,35 @@ green_commit() {
     return "$rc"
 }
 
+guard_passed() {
+    local ids id concl
+    ids="$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=50" \
+        --jq ".workflow_runs[] | select(.id >= $1) | .id")" || return 2
+    for id in $ids; do
+        concl="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --paginate \
+            --jq '.jobs[] | select(.name == "guard-corpus-full") | .conclusion // "none"')" || return 2
+        case "$concl" in ''|skipped|cancelled) ;; success) return 0 ;; *) return 1 ;; esac
+    done
+    return 1
+}
+
+green_and_guard() {
+    green_commit "$1" "$2" || return
+    [ "$3" = 0 ] || guard_passed "$3"
+}
+
 green_after() {
     case "$1" in
-        ci.yml) green_commit "$2" 0 ;;
-        *) green_commit 0 "$2" ;;
+        ci.yml) green_and_guard "$2" 0 "$3" ;;
+        *) green_and_guard 0 "$2" "$3" ;;
     esac
 }
 
 green_since() {
-    local ci tree
-    read -r ci tree <<< "$(get --arg e "$1" '.episodes[] | select(.id == $e)
-        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf != "ci.yml") | .id] | max // 0)"')"
-    green_commit "$ci" "$tree"
+    local ci tree guard
+    read -r ci tree guard <<< "$(get --arg e "$1" '.episodes[] | select(.id == $e)
+        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf != "ci.yml") | .id] | max // 0) \(.guard // 0)"')"
+    green_and_guard "$ci" "$tree" "$guard"
 }
 
 reap() {
@@ -209,10 +227,10 @@ after it.
    see it; what prevents this KIND of failure. A small prevention goes into your pull request; else one
    row with an owner in specs/status/state/open-work.tsv of the state repo, and the status is open.
 6. When main is green again:
-   bash $HERE/red-main.sh close $e "<merges>" "<suites>" <class> "<prevention>" done|open "<in list, ran there, why unseen>"
+   bash $HERE/red-main.sh close $e $claim "<merges>" "<suites>" <class> "<prevention>" done|open "<in list, ran there, why unseen>"
    with class one of: $CLASSES (stale-run: the pull request's run was older than a suite that
    main gained before the merge). Then you end.
-   If you cannot finish: bash $HERE/red-main.sh hand $e "<where it stands, who has it>", send, end.
+   If you cannot finish: bash $HERE/red-main.sh hand $e $claim "<where it stands, who has it>", send, end.
 - Two hours after you started without a result: send the chief one line saying where you stand.
 TASK
 EOF
@@ -237,10 +255,10 @@ fill() {
 }
 
 do_event() {
-    local run="$1" info repo head branch event path attempt concl sha workflow checks check cur rc new='[]'
+    local run="$1" info repo head branch event path attempt concl sha workflow checks check cur rc guard=0 new='[]'
     case "$run" in ''|0*|*[!0-9]*) die 2 "run id is not a number" ;; esac
     [ "${#run}" -le 18 ] || die 2 "run id is not a number"
-    info="$(gh api "repos/$REPO/actions/runs/$run" --jq '[(.repository.full_name // "-" | ascii_downcase),
+    info="$("$GH_READ_BIN" api"repos/$REPO/actions/runs/$run" --jq '[(.repository.full_name // "-" | ascii_downcase),
         (.head_repository.full_name // "-" | ascii_downcase), .head_branch // "-", .event // "-", .path // "-",
         .run_attempt, .conclusion // "none", .head_sha // "-"] | @tsv')" || die 1 "cannot read run $run"
     IFS=$'\t' read -r repo head branch event path attempt concl sha <<< "$info"
@@ -250,7 +268,7 @@ do_event() {
     case "$workflow" in ci.yml|main-tree-checks.yml) ;; *) die 2 "run $run is of another workflow" ;; esac
     if [ "$concl" = none ] && [ "$attempt" -gt 1 ]; then
         attempt=$((attempt - 1))
-        concl="$(gh api "repos/$REPO/actions/runs/$run/attempts/$attempt" --jq '.conclusion // "none"')" || die 1 "cannot read run $run"
+        concl="$("$GH_READ_BIN" api"repos/$REPO/actions/runs/$run/attempts/$attempt" --jq '.conclusion // "none"')" || die 1 "cannot read run $run"
     fi
     case "$concl" in failure|timed_out|startup_failure) ;; *) die 2 "run $run is not red ($concl)" ;; esac
     checks="$(failed_checks "$run" "$attempt")" || die 1 "cannot read the jobs of run $run"
@@ -269,7 +287,8 @@ do_event() {
             cur=""
         fi
     fi
-    green_after "$workflow" "$run"; rc=$?
+    ! grep -Fxq guard-corpus-full <<< "$checks" || guard="$run"
+    green_after "$workflow" "$run" "$guard"; rc=$?
     [ "$rc" != 2 ] || die 1 "cannot read main's runs"
     [ "$rc" != 0 ] || { echo "main has been green since run $run; ignored"; return 0; }
     if [ -z "$cur" ]; then
@@ -286,15 +305,21 @@ do_event() {
                       (if ($add | length) > 0 then "new in this episode: \($add | join(", "))" else "the same failures" end))}
                   else empty end]'
     fi
-    upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" \
-        '.episodes |= map(if .id == $e then .checks = (.checks + $new | unique) | .runs += [{id: $id, attempt: $att, wf: $wf}] else . end)'
+    upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" --argjson g "$guard" \
+        '.episodes |= map(if .id == $e then .guard = ([.guard // 0, $g] | max) | .checks = (.checks + $new | unique) | .runs += [{id: $id, attempt: $att, wf: $wf}] else . end)'
 }
 
-known() { [ "$(get --arg e "$1" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $1"; }
+known() {
+    [ "$(get --arg e "$1" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $1"
+    case "$2" in ''|0?*|*[!0-9]*) die 2 "not a claim" ;; esac
+    [ "$(get --arg e "$1" --argjson c "$2" 'any(.episodes[]; .id == $e and .claim == $c)')" = true ] ||
+        die 2 "claim $2 on $1 is not current"
+}
 
 do_close() {
     local e="$1" field rc key n note=""
-    known "$e"
+    known "$e" "$2"
+    set -- "$e" "${@:3}"
     for field in "$@"; do
         [ -n "${field//[[:space:]]/}" ] || die 2 "every part of the lesson is needed"
     done
@@ -330,7 +355,7 @@ run_locked() {
         STATE="$(jq -ce 'select(.v == 1 and (.episodes | type) == "array")' "$FILE")" || die 1 "$FILE is unreadable; nothing written"
     fi
     REPO="${RED_MAIN_SLUG:-$(get '.repo // empty')}"
-    [ -n "$REPO" ] || REPO="$(cd "$ROOT" && gh repo view --json nameWithOwner --jq .nameWithOwner)"
+    [ -n "$REPO" ] || REPO="$(cd "$ROOT" && "$GH_READ_BIN" repo view --json nameWithOwner --jq .nameWithOwner)"
     [ -n "$REPO" ] || die 1 "cannot tell which repository this is"
     upd --arg r "$REPO" '.repo = $r'
     case "$cmd" in
@@ -363,15 +388,15 @@ run_locked() {
             [ "$#" -eq 1 ] || usage
             drop_line "$1" ;;
         hand)
-            [ "$#" -eq 2 ] || usage
-            known "$1"
-            upd --arg e "$1" --arg l "$(flat "$2")" '(.episodes[] | select(.id == $e) | .thread) as $t
+            [ "$#" -eq 3 ] || usage
+            known "$1" "$2"
+            upd --arg e "$1" --arg l "$(flat "$3")" '(.episodes[] | select(.id == $e) | .thread) as $t
                 | .lines |= map(select($t == null or .to != $t)) | .episodes |= map(if .id == $e then
                     (if .state == "past" then . else .state = "handed" end) | .thread = null | .claimed = 0 | .claim = 0 else . end)
                 | .lines += [{text: $l}]'
             flush_lines ;;
         close)
-            [ "$#" -eq 7 ] || usage
+            [ "$#" -eq 8 ] || usage
             do_close "$@"; flush_lines ;;
     esac
     save
