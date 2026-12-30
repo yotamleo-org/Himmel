@@ -1053,7 +1053,7 @@ want_skipped cache_fixed_warm scripts/zzc/f.sh scripts/zzc/a.sh
 
 psweep() {
   : > "$T/stub.log"
-  STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$1" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
+  STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" GITHUB_EVENT_NAME=pull_request SHELLCHECK_RESULT_CACHE="$1" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
 }
 cache_fixture; csweep
 w scripts/zzc/g.sh '#!/usr/bin/env bash

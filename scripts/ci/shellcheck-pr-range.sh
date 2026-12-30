@@ -61,7 +61,7 @@ sc_blk() { awk '/^[^[:space:]#]/ { top = ($0 !~ /^repos:/); on = 0 } /^  - repo:
 run_all() {
   echo "shellcheck-pr-range: ALL FILES ($1)" >&2
   if [ "$dry" = 1 ]; then echo "ALL $1"; exit 0; fi
-  cache_ok=1
+  [ "${GITHUB_EVENT_NAME:-}" != pull_request ] || cache_ok=1
   sweep_all
 }
 
