@@ -352,10 +352,10 @@ if ! cmp -s "$own/sources" "$own/copy"; then
     differs=$(comm -z -3 "$own/sources" "$own/copy" | tr '\0\n' '\n ' | sed -n '1{s/^\t//;p;}')
     die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
 fi
-[ ! -f "$kept/bin/goroot/go.env" ] || { sed "s|^GOMODCACHE=.*|GOMODCACHE=$kept/bin/gomod|" "$kept/bin/goroot/go.env" >"$own/go.env" &&
-    sudo -n install -m 644 "$own/go.env" "$kept/bin/goroot/go.env"; } ||
-    die "cannot point Go at the kept module cache"
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
+[ ! -L "$kept/bin" ] && [ ! -L "$kept/bin/goroot" ] && [ ! -L "$kept/bin/goroot/go.env" ] || die "the folder of the programs is refused: Go's settings are a link"
+sed "s|^GOMODCACHE=.*|GOMODCACHE=$kept/bin/gomod|" "$kept/bin/goroot/go.env" >"$own/go.env" && sudo -n install -m 644 "$own/go.env" "$kept/bin/goroot/go.env" ||
+    die "cannot point Go at the kept module cache"
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
