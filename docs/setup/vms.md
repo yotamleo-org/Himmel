@@ -180,7 +180,7 @@ Before anything is sent, gitleaks looks at it, whichever service is used: the
 commit, changed and new files, the files of an upload check, files inside a `.tar`
 and the words of the command. The rules are those of the default branch as you last
 fetched it (InstaBox: as it is on GitHub now), or those of
-the Himmel checkout when the folder has none. A finding ends the start with exit
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
 code 125, and so does a scan that cannot run. A commit that was scanned clean is not
 scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
 marker still counts.

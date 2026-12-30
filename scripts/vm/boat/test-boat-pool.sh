@@ -3270,8 +3270,6 @@ POLICY
     done
     mv "$CASE/whole.pack" "$CASE/payload/tree.pack"
     places instabox boat
-    touch "$CASE/home/hit"
-    rm "$CASE/home/hit"
     : >"$F/second"
     : >"$CASE/payload/models.tar"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
