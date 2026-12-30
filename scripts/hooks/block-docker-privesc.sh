@@ -64,15 +64,11 @@ if ! input=$(cat); then
     # swallow-ok: read -d '' returns 1 at EOF
     IFS= read -r -d '' rest || true
     input+=$rest
-    whole=${input%"${input##*[![:space:]]}"}
-    case "$whole" in
-        "{"*"}") ;;
-        *)
-            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
-            echo "block-docker-privesc: cat failed and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
-            exit 2
-            ;;
-    esac
+    if ! printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
+        [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+        echo "block-docker-privesc: cat failed and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
+        exit 2
+    fi
 fi
 
 refuse_unread() {

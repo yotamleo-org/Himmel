@@ -255,6 +255,11 @@ printf '#!/bin/sh\nif [ -e "%s/used" ]; then exit 126; fi\ncase "$*" in *.tool_i
 chmod +x "$BROKEN/cat-eats/cat" "$BROKEN/jq-once/jq"
 assert_rc "cat loses part of the input: refused"             2 "$(broken_rc cat-eats "$priv")"
 assert_rc "jq stops after the input is read: refused"        2 "$(broken_rc jq-once "$(j_bash 'docker ps')")"
+if grep -q 'jq ended with status 126' "$BROKEN/err"; then echo "PASS the late refusal is the one about jq"; else echo "FAIL the late refusal is not the one about jq"; FAILED=$((FAILED + 1)); fi
+mkdir "$BROKEN/cat-cuts"
+printf '#!/bin/sh\nprintf %%s %s\ncommand -p cat >/dev/null\nexit 1\n' "'{\"tool_name\":\"Bash\",\"tool_input\":{}'" > "$BROKEN/cat-cuts/cat"
+chmod +x "$BROKEN/cat-cuts/cat"
+assert_rc "cat cuts the input at an inner brace: refused"    2 "$(broken_rc cat-cuts "$priv")"
 assert_rc "lower-case --cap-add=cap_sys_admin refused"       2 "$(run_case "$(j_bash 'docker run --cap-add=cap_sys_admin img sh')")"
 
 echo ""
