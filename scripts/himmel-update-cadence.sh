@@ -253,7 +253,7 @@ cmd_status() {
     load_state "$platform" || return 1
     if armed_"$platform"; then
         local dup="" n=0
-        [ "$platform" != cron ] || n=$(cron_entry | grep -c .)
+        [ "$platform" != cron ] || n=$(cron_entry | grep -vc '^[[:space:]]*#')
         [ "$n" -le 1 ] || dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($platform)$dup"
         if [ "$platform" = systemd ]; then

@@ -190,6 +190,9 @@ has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out"
 printf '5 * * * * again # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status flags a doubled entry" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
+printf '# 6 * * * * old # HIMMEL-Update\n' >> "$FAKE_CRON"
+AUTOUPD_PLATFORM=cron cad status
+has "status does not count a commented-out copy" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
 AUTOUPD_PLATFORM=cron cad disarm
 check "disarm exits 0" 0 "$rc"
 lacks "disarm removes the line" "HIMMEL-Update" "$FAKE_CRON"
