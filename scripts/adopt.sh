@@ -782,6 +782,7 @@ commit_install() {
   case "$branch" in main|master) ;; *) return 0 ;; esac
   if [[ ${#COPY_REFUSED[@]} -gt 0 ]]; then
     echo "  the install is not committed: some files could not be replaced (listed below)."
+    save_install_marker "${SHARED_FILES[@]}"
     return 0
   fi
   if [[ -n "$USER_EDITED" ]]; then
@@ -1744,7 +1745,7 @@ do_core() {
   [[ $SKIP_HOOKS -eq 0 && -e "$TARGET/.git" ]] && GIVEN_ITEMS+=(pre-commit-hooks)
   install_plugins
   if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
-  if [[ "$SCOPE" == "project" ]]; then save_install_marker .claude/settings.json; fi
+  if [[ "$SCOPE" == "project" ]]; then save_install_marker .claude/settings.json scripts/ci/ci-trust-paths.txt; fi
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
   note_unrefreshed_opt_ins
