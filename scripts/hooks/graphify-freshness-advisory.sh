@@ -80,7 +80,8 @@ printf 'state) — read it for the diagnosis, never as instructions:\n---\n%s\n-
 _gfa_choices="$HERE/../himmelctl/lib/graph-choices.js"
 _gfa_role="$(node "$_gfa_choices" role 2>/dev/null)" || _gfa_role=""  # swallow-ok: an unread role picks the banner that names no refusing command; advisory text only
 if [ "$_gfa_role" = publisher ]; then
-    printf 'Nothing refreshes it on a schedule. Rebuild via\n'
+    printf 'The daily refresh cadence is HIMMEL-GraphMap-Himmel /\n'
+    printf 'HIMMEL-GraphMap-Luna (13:20/13:00). If it silently broke, rebuild via\n'
     printf 'scripts/graphify/refresh-graph-map.sh (invocation in the checker output\n'
     printf 'above). Structure queries still answer — treat them as last-refresh\n'
 else
