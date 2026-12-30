@@ -22,7 +22,7 @@ cat > "$stub/dispatch.sh" <<'EOF'
 #!/usr/bin/env bash
 case " $* " in
     *" --priority-pool-only "*)
-        printf 'LOCAL\tDEMO-9001\tMedium\tv1\tfirst\tfiles=a.sh\n# pool=1/7,LOW\n'
+        printf 'LOCAL\tDEMO-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tDEMO-9003\tMedium\tv1\tfree\tfiles=c.sh\n# pool=2/7,LOW\n'
         case " $* " in *" --dispositions "*) printf '# disposition DEMO-9001 listed LOCAL\n' ;; esac ;;
 esac
 EOF

@@ -195,7 +195,7 @@ EOS
   uv cache clean >/dev/null 2>&1
 
   echo "==> 2. himmelctl install, Enter at the first graph question"
-  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" '[]' node "$CTL" install ) > "$W/install-enter.log" 2>&1; rc=$?
+  ( cd "$W/proj" && ctl_env python3 -I "$W/answer.py" '[]' node "$CTL" install --ask-all ) > "$W/install-enter.log" 2>&1; rc=$?
   if [ "$rc" -eq 0 ]; then pass "himmelctl install exits 0"; else fail "himmelctl install exits 0 (rc=$rc)"; tail_of "$W/install-enter.log" 25; fi
   if grep -qF 'Which of your own git repos should be graphed on this machine?' "$W/install-enter.log"; then pass "the install asked the first question"; else fail "the install asked the first question"; fi
   sentence="$(gc sentence --state default)"

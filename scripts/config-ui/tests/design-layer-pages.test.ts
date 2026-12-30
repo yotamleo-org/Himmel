@@ -212,7 +212,8 @@ const OLD71 = REAL71
 
 test("an older shift and its chiefs are named on the page as in the tables, not on the chart", () => {
   const spend = real71(OLD71);
-  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables below, not on this chart.</p>');
+  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables, not on this chart.</p>');
+  expect(spend).not.toContain("in the tables below");
   expect(spend).not.toContain("OLD1");
   expect(spend).toContain("2 shifts: ");
 });

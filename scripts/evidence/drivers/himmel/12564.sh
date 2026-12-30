@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: guard alone denies five cases outside himmel; guard plus himmel-ops runs each once inside; template leaves it off
 # not-shown: a live Claude Code session, a marketplace install, and reconcile of an existing station
-# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh:44
+# mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh::*) verdict=0; exit 0 ;;
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

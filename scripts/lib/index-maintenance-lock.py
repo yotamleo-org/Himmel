@@ -196,12 +196,9 @@ class Maintenance:
         self.temp = canonical(os.environ.get("HIMMEL_TMP_ROOT") or tempfile.gettempdir())
         local = original.parent / ".maintenance.marker"
         real = self.db.parent / ".maintenance.marker"
-        if args.family == "qmd":
-            cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-            family = Path(os.environ.get("QMD_MAINTENANCE_MARKER") or
-                          cache / "qmd/.maintenance.lock.marker")
-        else:
-            family = Path(os.environ.get("HERMES_MAINTENANCE_MARKER") or real)
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        family = Path(os.environ.get("QMD_MAINTENANCE_MARKER") or
+                      cache / "qmd/.maintenance.lock.marker")
         family = canonical(family.parent) / family.name
         self.markers = list(dict.fromkeys([family, canonical(local.parent) / local.name, real]))
         stem = family.name[:-7] if family.name.endswith(".marker") else family.name
@@ -422,7 +419,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("preflight", "run", "enter", "backup", "verify",
                         "rollback", "leave", "recover", "check-holders", "check-disk", "lock", "check-lock"))
-    parser.add_argument("--family", choices=("qmd", "hermes"), required=True)
+    parser.add_argument("--family", choices=("qmd",), required=True)
     parser.add_argument("--db", required=True)
     parser.add_argument("--backup-dir")
     parser.add_argument("--manifest")

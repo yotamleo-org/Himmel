@@ -74,6 +74,45 @@ if [ "$_find_rc" -ne 0 ]; then
     emit NEW
 fi
 
+evidence_since() {
+    find "$CLIPS/_evidence" -maxdepth 1 -type f -name '*.md' -exec awk -v ref="$1" '
+        FNR == 1 { fm = /^---[[:space:]]*$/; next }
+        !fm { next }
+        /^---[[:space:]]*$/ { fm = 0; next }
+        /^triaged_at:/ {
+            fm = 0
+            if (!match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) next
+            day = substr($0, RSTART, RLENGTH)
+            if (day > ref) print "after " FILENAME
+            else if (day == ref) print "same-day " FILENAME
+        }
+    ' {} + 2>/dev/null
+}
+
+if [ -d "$CLIPS/_evidence" ]; then
+    _ref_day=""
+    if [ -n "$REF" ] && ! _ref_day=$(date -r "$REF" +%Y-%m-%d 2>/dev/null); then
+        echo "synth-input-check: could not read the date of $REF — cannot decide, proceeding" >&2
+        emit NEW
+    fi
+    _evidence=$(evidence_since "$_ref_day") || {
+        echo "synth-input-check: could not inspect every clip in $CLIPS/_evidence — cannot decide, proceeding" >&2
+        emit NEW
+    }
+    while IFS= read -r _row; do
+        _clip=${_row#* }
+        case "$_row" in
+            "after "*) ;;
+            "same-day "*) [ "$_clip" -nt "$REF" ] || continue ;;
+            *) continue ;;
+        esac
+        echo "synth-input-check: new triaged evidence since the reference ${REF:-none} (first: $_clip)" >&2
+        emit NEW
+    done <<EOF
+$_evidence
+EOF
+fi
+
 TRIAGED=0 NOT_TRIAGED=1 COULD_NOT_INSPECT=2
 is_triaged() {
     [ -r "$1" ] || return "$COULD_NOT_INSPECT"

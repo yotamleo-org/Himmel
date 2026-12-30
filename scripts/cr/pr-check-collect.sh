@@ -5,6 +5,8 @@
 set -uo pipefail
 
 die() { echo "pr-collect: $2" >&2; exit "$1"; }
+# shellcheck source=scripts/cr/suite-list-dir.sh
+. "$(dirname "${BASH_SOURCE[0]}")/suite-list-dir.sh" || die 2 "cannot load suite-list-dir.sh"
 
 prepublish=0 auto_finish=0 pr_given=0 pr_arg=""
 while [ "$#" -gt 0 ]; do
@@ -37,7 +39,7 @@ reap() {
     for p in "$pan_pid" "$imp_pid"; do
         [ -z "$p" ] || { kill_tree "$p"; wait "$p" 2>/dev/null; }
     done
-    rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites"
+    rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites" "$errf.pass" "$errf.rows" "$errf.rec"
 }
 trap 'reap' EXIT
 trap 'exit 130' INT TERM HUP
@@ -93,14 +95,19 @@ elif [ ! -e "$marker" ] && [ "$no_marker_review" != "yes" ]; then
 fi
 [ "$lane" != "docs-audit" ] || die 10 "docs-audit lane: run the runbook's step 2.5, not the full-matrix collect"
 
+list_cr=$(suite_list_dir "$himmel_repo" "$himmel_dir" "origin/$base" "$head")
 overlap="${PR_CHECK_OVERLAP:-$prepublish}"
 if [ "$overlap" = 1 ]; then
-    bash "$cr/impacted-suites.sh" "origin/$base..$head" > "$impf" 2> "$impf.err" &
+    bash "$list_cr/impacted-suites.sh" "origin/$base..$head" > "$impf" 2> "$impf.err" &
     imp_pid=$!
 fi
 
 pan_rc=0
-bash "$cr/panel-first-pass.sh" --branch "$branch" > "$panf" 2> "$errf" &
+echo "--- panel (live) ---"
+{
+    { bash "$cr/panel-first-pass.sh" --branch "$branch" 2>&1 1>&3 | tee "$errf" >&2; exit "${PIPESTATUS[0]}"; } 3>&1 | tee "$panf"
+    exit "${PIPESTATUS[0]}"
+} &
 pan_pid=$!
 wait "$pan_pid" || pan_rc=$?
 pan_pid=""
@@ -113,7 +120,7 @@ if [ -n "$imp_pid" ]; then
     imp_pid=""
     impacted_out=$(cat "$impf")
 else
-    impacted_out=$(bash "$cr/impacted-suites.sh" "origin/$base..$head" 2> "$impf.err") || imp_rc=$?
+    impacted_out=$(bash "$list_cr/impacted-suites.sh" "origin/$base..$head" 2> "$impf.err") || imp_rc=$?
 fi
 imp_err=$(cat "$impf.err")
 if [ -n "$impacted_out" ] && [ -n "$imp_err" ]; then
@@ -158,7 +165,7 @@ echo "pr-collect: impacted_rc=$imp_rc"
 echo "pr-collect: pr=${pr_num:-none} state=$pr_state"
 echo "pr-collect: threads_rc=$threads_rc"
 echo "--- panel (stdout) ---"
-printf '%s\n' "$panel"
+echo "(printed above, under --- panel (live) ---)"
 echo "--- panel (stderr) ---"
 printf '%s\n' "$panel_err"
 echo "--- impacted suites ---"
@@ -178,12 +185,23 @@ if [ "$auto_finish" = 1 ]; then
         grep -q "^## $h (0 found)\$" <<<"$panel" || skip="${skip:+$skip }open-findings"
     done
     ! grep -Eq '^## (REVIEW NOT PERFORMED|Note:|Already Dispositioned|Dropped Citations)' <<<"$panel" || skip="${skip:+$skip }panel-not-clean"
+    ! grep -qx '## CodeRabbit (advice)' <<<"$panel" || skip="${skip:+$skip }coderabbit-advice"
     if [ -n "$skip" ]; then
         echo "pr-collect: auto_finish=skipped ($skip)"
         exit "$first_rc"
     fi
     printf '@aggregate\n' > "$errf.verdicts"
-    printf '%s\n' "$impacted_out" | grep -E '^[A-Za-z0-9._/+-]+$' | sed 's/$/ = CI/; s/^/SUITE /' > "$errf.suites"
+    : > "$errf.pass"
+    rec="$(git rev-parse --git-common-dir)/fast-local/$head.tsv"
+    if [ -f "$rec" ] && cp "$rec" "$errf.rec" && rec_mb=$(git merge-base "origin/$base" "$head") && list_id=$(bash "$list_cr/impacted-suites.sh" --lister-id); then
+        awk -F '\t' '$1 ~ /(^|\/)test-[^\/]+\.sh$/' "$errf.rec" > "$errf.rows"
+        names=$(cut -f1 "$errf.rows" | LC_ALL=C sort -u | git hash-object --stdin)
+        want=$(printf 'head\t%s\nlister\t%s\nmb\t%s\nschema\t2\nstatus\tcomplete\nsuites_blob\t%s' "$head" "$list_id" "$rec_mb" "$names")
+        got=$(awk -F '\t' '$1 ~ /^(head|lister|mb|schema|status|suites_blob)$/ {if ($0=="status\tpartial") $0="status\tcomplete"; print}' "$errf.rec" | LC_ALL=C sort)
+        [ "$got" != "$want" ] || awk -F '\t' 'NF==6 && $2=="pass" {print $1}' "$errf.rows" > "$errf.pass"
+    fi
+    printf '%s\n' "$impacted_out" | grep -E '^[A-Za-z0-9._/+-]+$' \
+        | awk 'FILENAME==ARGV[1] {ok[$0]; next} {print "SUITE " $0 " = " (($0 in ok) ? "PASS" : "CI")}' "$errf.pass" - > "$errf.suites"
     fin_args=(--prepublish --head "$head" --verdicts "$errf.verdicts" --suites "$errf.suites")
     [ -z "$pr_arg" ] || fin_args+=(--pr "$pr_arg")
     fin_rc=0

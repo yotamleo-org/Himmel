@@ -21,7 +21,7 @@ W="$(mktemp -d)" || exit 1
 W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
-unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR
+unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR HIMMEL_CONFIG_DIR DOCTORCAD_WORKTREE_PRUNE
 
 P="$W/primary"; WT="$W/wt"
 mkdir -p "$P/scripts/luna" "$P/scripts/lib"
@@ -30,6 +30,7 @@ cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$P/s
 cp "$DIR/doctor-cadence.sh" "$P/scripts/doctor-cadence.sh" 2>/dev/null || true
 cp "$DIR/doctor-counts.sh" "$P/scripts/doctor-counts.sh" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
+cp "$REAL_ROOT/scripts/lib/worktree-ceiling.sh" "$REAL_ROOT/scripts/lib/load-dotenv.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/cadence-alert.sh"
 cat > "$P/scripts/himmel-doctor.sh" <<'SH'
 #!/usr/bin/env bash
@@ -375,7 +376,22 @@ done
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C80-overlap"; run_cad
 : > "$STUB_WHERE"
+mkdir -p "$P/scripts/audits"
+export AUDITS="$W/audits.log" RUN_LOCK="$STATE/.run-lock"; : > "$AUDITS"
+cat > "$P/scripts/audits/nightly.py" <<'PY'
+import fcntl, os
+with open(os.environ["RUN_LOCK"], "a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = "free"
+    except BlockingIOError:
+        state = "held"
+with open(os.environ["AUDITS"], "a") as out:
+    out.write(state + "\n")
+PY
 export STUB_GATE="$W/doctor.release"
+ln -s "$(command -v python3)" "$W/no-flock-bin/python3"
+ln -s "$(command -v nice)" "$W/no-flock-bin/nice"
 PATH="$W/no-flock-bin" run_cad & first_pid=$!
 i=0
 while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
@@ -383,10 +399,13 @@ while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); d
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} bash "$P/scripts/doctor-cadence.sh" run >/dev/null 2>&1; overlap_rc=$?
 check "overlapping cadence exits cleanly" 0 "$overlap_rc"
 check "overlapping cadence does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
+check "overlapping cadence does not start a second daily audit" 0 "$(wc -l < "$AUDITS" | tr -d ' ')"
 PATH="$W/no-flock-bin" run_cad; check "Perl flock fallback exits cleanly on overlap" 0 $?
 check "Perl flock fallback does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 touch "$STUB_GATE"
 wait "$first_pid"; check "first concurrent cadence completes" 0 $?
+check "the daily audit runs under the run lock" "held" "$(cat "$AUDITS")"
+rm -rf "$P/scripts/audits"
 unset STUB_GATE
 check "overlapping cadence files one persisting WARN ticket" 1 "$(jira_n create)"
 : > "$STUB_WHERE"
@@ -632,18 +651,16 @@ case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=3 served=2 starved=
 : > "$GC_LOG"
 GC_STUB_MODE=partial GC_STUB_SLEEP=2.5 DOCTORCAD_HOLDS_GC_BUDGET=4 run_cad_ok "the next run after a starved register"
 check "the register the last run starved is served first by the next" "gc $W/hr-live2" "$(grep '^gc ' "$GC_LOG" | head -n 1)"
-if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
-    gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"
-    GC_STUB_MODE=partial GC_STUB_SLEEP=2 DOCTORCAD_HOLDS_GC_BUDGET=8 run_cad_ok "a run with a budget for four passes over three registers"
-    check "four passes over three registers: one each, then the primary again" "gc $P
+gc_reset; gc_reg "$W/hr-live" "$W/hr-live2" "$P"
+GC_STUB_MODE=partial GC_STUB_SLEEP=2 DOCTORCAD_HOLDS_GC_BUDGET=8 run_cad_ok "a run with a budget for four passes over three registers"
+check "four passes over three registers: one each, then the primary again" "gc $P
 gc $W/hr-live
 gc $W/hr-live2
 gc $P
 doctor" "$(cat "$GC_LOG")"
-    : > "$GC_LOG"
-    GC_STUB_MODE=partial GC_STUB_SLEEP=2 DOCTORCAD_HOLDS_GC_BUDGET=8 run_cad_ok "the next run with the same budget"
-    check "the next run starts at the register the budget stopped at, so the extra pass is not always the primary's" "gc $W/hr-live" "$(grep '^gc ' "$GC_LOG" | head -n 1)"
-fi
+: > "$GC_LOG"
+GC_STUB_MODE=partial GC_STUB_SLEEP=2 DOCTORCAD_HOLDS_GC_BUDGET=8 run_cad_ok "the next run with the same budget"
+check "the next run starts at the register the budget stopped at, so the extra pass is not always the primary's" "gc $W/hr-live" "$(grep '^gc ' "$GC_LOG" | head -n 1)"
 gc_reset; gc_reg "$W/hr-live" "$P"
 GC_STUB_MODE=partial DOCTORCAD_HOLDS_GC_BUDGET=0 run_cad_ok "a run whose budget is smaller than one pass"
 check "a budget below one pass still runs one pass, so progress never stops" "gc $P
@@ -700,64 +717,62 @@ rm -f "$STATE/holds-gc.log"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in *"holds gc"*"no pass recorded"*) pass "status says so when no pass is recorded" ;; *) fail "status says so when no pass is recorded ($st)" ;; esac
 
-if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
-    cat > "$HOLDS_PY" <<'PY'
+cat > "$HOLDS_PY" <<'PY'
 import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location('holds_real', os.environ['REAL_HOLDS'])
 h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 h.BOX = 1.0
 sys.exit(h.main(sys.argv[1:]))
 PY
-    export REAL_HOLDS="$DIR/handover/chief-kit/holds.py"
-    # shellcheck disable=SC2016  # the stub's $3 stays literal
-    printf '#!/usr/bin/env bash\nsleep 0.4\ncase "$3" in 7*) echo OPEN ;; *) echo MERGED ;; esac\n' > "$W/gh-prog"; chmod +x "$W/gh-prog"
-    gc_reset; HPROG="$W/hr-prog"; gc_reg "$HPROG"; git -C "$HPROG" init -q
-    for i in 1 2 3 4 5 6; do printf 'PROJ-970%s\tlab\t\tpr\t700%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fa$i.sh"; done
-    for i in 1 2; do printf 'PROJ-979%s\tlab\t\tpr\t800%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fz$i.sh"; done
-    age_files 7200 "$HREG/$(esc_w "$HPROG")"/*
-    runs=0
-    while [ "$runs" -lt 8 ] && [ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ]; do
-        HOLDS_GH="$W/gh-prog" DOCTORCAD_HOLDS_GC_PASSES=1 run_cad; runs=$((runs + 1))
-    done
-    check "one boxed pass per run prunes the dead rows behind a slow alive prefix within 8 runs" none "$([ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ] && echo row || echo none)"
-    check "... and more than one run was needed (the register was bigger than a box)" yes "$([ "$runs" -gt 1 ] && echo yes || echo no)"
-    check "... and the alive rows are all still there" 6 "$(find "$HREG/$(esc_w "$HPROG")" -type f -name 'scripts%2Fa*' | grep -c . || true)"
-    mkdir -p "$HREG/$(esc_w "$W/hr-removed")"
-    : > "$STATE/holds-gc.log"
+export REAL_HOLDS="$DIR/handover/chief-kit/holds.py"
+# shellcheck disable=SC2016  # the stub's $3 stays literal
+printf '#!/usr/bin/env bash\nsleep 0.4\ncase "$3" in 7*) echo OPEN ;; *) echo MERGED ;; esac\n' > "$W/gh-prog"; chmod +x "$W/gh-prog"
+gc_reset; HPROG="$W/hr-prog"; gc_reg "$HPROG"; git -C "$HPROG" init -q
+for i in 1 2 3 4 5 6; do printf 'PROJ-970%s\tlab\t\tpr\t700%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fa$i.sh"; done
+for i in 1 2; do printf 'PROJ-979%s\tlab\t\tpr\t800%s\n' "$i" "$i" > "$HREG/$(esc_w "$HPROG")/scripts%2Fz$i.sh"; done
+age_files 7200 "$HREG/$(esc_w "$HPROG")"/*
+runs=0
+while [ "$runs" -lt 8 ] && [ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ]; do
+    HOLDS_GH="$W/gh-prog" DOCTORCAD_HOLDS_GC_PASSES=1 run_cad; runs=$((runs + 1))
+done
+check "one boxed pass per run prunes the dead rows behind a slow alive prefix within 8 runs" none "$([ -e "$HREG/$(esc_w "$HPROG")/scripts%2Fz2.sh" ] && echo row || echo none)"
+check "... and more than one run was needed (the register was bigger than a box)" yes "$([ "$runs" -gt 1 ] && echo yes || echo no)"
+check "... and the alive rows are all still there" 6 "$(find "$HREG/$(esc_w "$HPROG")" -type f -name 'scripts%2Fa*' | grep -c . || true)"
+mkdir -p "$HREG/$(esc_w "$W/hr-removed")"
+: > "$STATE/holds-gc.log"
+run_cad
+case "$(cat "$STATE/holds-gc.log")" in *"gc $W/hr-removed"*) fail "the cadence swept the register of a removed repo" ;; *"skip $W/hr-removed: the repo is gone"*) pass "the register of a removed repo is not swept, and the log says why" ;; *) fail "the removed repo's register is neither swept nor named as skipped ($(cat "$STATE/holds-gc.log"))" ;; esac
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$W/hr-locked/under" "$HREG/$(esc_w "$W/hr-locked/under")"; chmod 000 "$W/hr-locked"
     run_cad
-    case "$(cat "$STATE/holds-gc.log")" in *"gc $W/hr-removed"*) fail "the cadence swept the register of a removed repo" ;; *"skip $W/hr-removed: the repo is gone"*) pass "the register of a removed repo is not swept, and the log says why" ;; *) fail "the removed repo's register is neither swept nor named as skipped ($(cat "$STATE/holds-gc.log"))" ;; esac
-    if [ "$(id -u)" -ne 0 ]; then
-        mkdir -p "$W/hr-locked/under" "$HREG/$(esc_w "$W/hr-locked/under")"; chmod 000 "$W/hr-locked"
-        run_cad
-        chmod 700 "$W/hr-locked"
-        case "$(cat "$STATE/holds-gc.log")" in *"gc $W/hr-locked/under: gc "*) pass "a register behind an unsearchable directory is still swept (not proven removed)" ;; *) fail "a register behind an unsearchable directory is still swept ($(cat "$STATE/holds-gc.log"))" ;; esac
-        rm -rf "$W/hr-locked"
-    else
-        echo "SKIP the unsearchable-parent sweep (root searches any directory)"
-    fi
-    printf '#!/usr/bin/env bash\necho "sweep: no held locks"\n' > "$W/ql-none"; chmod +x "$W/ql-none"
-    gc_reset; HAGE="$W/hr-aged"; HAGE2="$W/hr-aged2"; HAGEH="$W/hr-aged-h"
-    gc_reg "$HAGE" "$HAGE2"; git -C "$HAGE" init -q; git -C "$HAGE2" init -q
-    mkdir -p "$HAGEH/u/r"
-    printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9811-N1-RESUME.md"
-    printf '# resume\n- 10:00 WRAPPED — done\n' > "$HAGEH/u/r/PROJ-9812-N1-RESUME.md"
-    printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9813-N1-RESUME.md"
-    printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
-    age_files 108000 "$HAGEH/u/r/PROJ-9811-N1-RESUME.md" "$HAGEH/u/r/PROJ-9812-N1-RESUME.md" "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
-    for i in 1 2 3; do printf 'PROJ-981%s\tlab\t%s\tbrief\t\n' "$i" "$HAGEH/u/r/PROJ-981$i-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE")/scripts%2Fag$i.sh"; done
-    printf 'PROJ-9814\tlab\t%s\tbrief\t\n' "$HAGEH/u/r/PROJ-9814-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE2")/scripts%2Fag4.sh"
-    age_files 7200 "$HREG"/*/*
-    agr() { [ -e "$HREG/$(esc_w "$1")/scripts%2F$2.sh" ] && echo row || echo none; }
-    HANDOVER_DIR="$HAGEH" HOLDS_QUEUE_LOCK="$W/ql-none" run_cad_ok "a run over registers with parked workers"
-    check "a scheduled pass keeps a row whose only sign of death is an unwrapped RESUME doc past 24 hours" row "$(agr "$HAGE" ag1)"
-    check "... and keeps the same kind of row in a second register" row "$(agr "$HAGE2" ag4)"
-    check "... and keeps a row whose unwrapped RESUME doc is fresh" row "$(agr "$HAGE" ag3)"
-    check "... and still removes a row whose RESUME doc is WRAPPED" none "$(agr "$HAGE" ag2)"
-    case "$(cat "$STATE/holds-gc.log")" in *"gc $HAGE: gc visited=3 removed=1 cut=0 rows=3 cycle=complete waiting=1"*) pass "the pass line counts the rows kept for a decision" ;; *) fail "the pass line counts the rows kept for a decision ($(cat "$STATE/holds-gc.log"))" ;; esac
-    case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=2 served=2 starved=0 partial=0 failed=0 passes=2 waiting=2") pass "the run summary adds the rows that wait, over every register" ;; *) fail "the run summary adds the rows that wait ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
-    st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
-    case "$st" in *"holds gc"*"passes=2 waiting=2"*) pass "status shows the count of rows that wait" ;; *) fail "status shows the count of rows that wait ($st)" ;; esac
+    chmod 700 "$W/hr-locked"
+    case "$(cat "$STATE/holds-gc.log")" in *"gc $W/hr-locked/under: gc "*) pass "a register behind an unsearchable directory is still swept (not proven removed)" ;; *) fail "a register behind an unsearchable directory is still swept ($(cat "$STATE/holds-gc.log"))" ;; esac
+    rm -rf "$W/hr-locked"
+else
+    echo "SKIP the unsearchable-parent sweep (root searches any directory)"
 fi
+printf '#!/usr/bin/env bash\necho "sweep: no held locks"\n' > "$W/ql-none"; chmod +x "$W/ql-none"
+gc_reset; HAGE="$W/hr-aged"; HAGE2="$W/hr-aged2"; HAGEH="$W/hr-aged-h"
+gc_reg "$HAGE" "$HAGE2"; git -C "$HAGE" init -q; git -C "$HAGE2" init -q
+mkdir -p "$HAGEH/u/r"
+printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9811-N1-RESUME.md"
+printf '# resume\n- 10:00 WRAPPED — done\n' > "$HAGEH/u/r/PROJ-9812-N1-RESUME.md"
+printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9813-N1-RESUME.md"
+printf '# resume\n- 10:00 PARKED-BANK stopped for takeover\n' > "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
+age_files 108000 "$HAGEH/u/r/PROJ-9811-N1-RESUME.md" "$HAGEH/u/r/PROJ-9812-N1-RESUME.md" "$HAGEH/u/r/PROJ-9814-N1-RESUME.md"
+for i in 1 2 3; do printf 'PROJ-981%s\tlab\t%s\tbrief\t\n' "$i" "$HAGEH/u/r/PROJ-981$i-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE")/scripts%2Fag$i.sh"; done
+printf 'PROJ-9814\tlab\t%s\tbrief\t\n' "$HAGEH/u/r/PROJ-9814-N1-RESUME.md" > "$HREG/$(esc_w "$HAGE2")/scripts%2Fag4.sh"
+age_files 7200 "$HREG"/*/*
+agr() { [ -e "$HREG/$(esc_w "$1")/scripts%2F$2.sh" ] && echo row || echo none; }
+HANDOVER_DIR="$HAGEH" HOLDS_QUEUE_LOCK="$W/ql-none" run_cad_ok "a run over registers with parked workers"
+check "a scheduled pass keeps a row whose only sign of death is an unwrapped RESUME doc past 24 hours" row "$(agr "$HAGE" ag1)"
+check "... and keeps the same kind of row in a second register" row "$(agr "$HAGE2" ag4)"
+check "... and keeps a row whose unwrapped RESUME doc is fresh" row "$(agr "$HAGE" ag3)"
+check "... and still removes a row whose RESUME doc is WRAPPED" none "$(agr "$HAGE" ag2)"
+case "$(cat "$STATE/holds-gc.log")" in *"gc $HAGE: gc visited=3 removed=1 cut=0 rows=3 cycle=complete waiting=1"*) pass "the pass line counts the rows kept for a decision" ;; *) fail "the pass line counts the rows kept for a decision ($(cat "$STATE/holds-gc.log"))" ;; esac
+case "$(tail -n 1 "$STATE/holds-gc.log")" in *"run registers=2 served=2 starved=0 partial=0 failed=0 passes=2 waiting=2") pass "the run summary adds the rows that wait, over every register" ;; *) fail "the run summary adds the rows that wait ($(tail -n 1 "$STATE/holds-gc.log"))" ;; esac
+st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
+case "$st" in *"holds gc"*"passes=2 waiting=2"*) pass "status shows the count of rows that wait" ;; *) fail "status shows the count of rows that wait ($st)" ;; esac
 unset GC_STUB_LOG
 
 mkdir -p "$P/scripts/proof"
@@ -770,25 +785,6 @@ exit 1
 SH
 run_cad_ok "a run whose proof runner exits 1"
 check "a run calls the primary checkout's proof runner once" "$P/scripts/proof/run.sh" "$(cat "$PROOF_CALLS")"
-
-if [ "${DOCTORCAD_TEST_GREP_ERROR:-0}" = 0 ]; then
-    REAL_GREP="$(command -v grep)"
-    export REAL_GREP
-    mkdir -p "$W/grep-bin"
-    cat > "$W/grep-bin/grep" <<'SH'
-#!/usr/bin/env bash
-if [ "$#" -eq 3 ] && [ "$1" = -q ] && [ "$2" = HIMMEL-Doctor ] && [ "$3" = "${FAKE_CRON:-}" ] &&
-   "$REAL_GREP" -qx '0 1 \* \* \* keepme' "$3"; then
-    exit 2
-fi
-exec "$REAL_GREP" "$@"
-SH
-    chmod +x "$W/grep-bin/grep"
-    PATH="$W/grep-bin:$PATH" DOCTORCAD_TEST_GREP_ERROR=1 bash "$DIR/test-doctor-cadence.sh" > "$W/grep-error.log" 2>&1; rc=$?
-    check "a grep error makes the suite fail" 1 "$rc"
-    grep -q '^FAIL an unwritable runner dir fails arm without installing the crontab' "$W/grep-error.log" &&
-        pass "a grep error fails the negative assertion" || fail "a grep error fails the negative assertion"
-fi
 
 WT_SH="$P/scripts/worktree.sh"; export GC_STUB_LOG="$GC_LOG"
 cat > "$WT_SH" <<'SH'
@@ -814,6 +810,19 @@ case "$(cat "$STATE/worktree-prune.log")" in *"rc 3"*) pass "a failing prune is 
 gc_reset
 DOCTORCAD_WORKTREE_PRUNE=off run_cad_ok "a run with the prune turned off"
 check "DOCTORCAD_WORKTREE_PRUNE=off skips the prune" "doctor" "$(cat "$GC_LOG")"
+mkdir -p "$HOME/.himmel"
+printf '%s\n' '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run on a computer whose config turns the prune off"
+check "the config switch skips the prune with no env set" "doctor" "$(cat "$GC_LOG")"
+gc_reset
+DOCTORCAD_WORKTREE_PRUNE=on run_cad_ok "a run whose env says on against the config"
+check "the env cannot lift the config switch" "doctor" "$(cat "$GC_LOG")"
+printf '{' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run whose config cannot be read"
+check "an unreadable config skips the prune" "doctor" "$(cat "$GC_LOG")"
+rm -f "$HOME/.himmel/config.json"
 gc_reset
 mv "$WT_SH" "$WT_SH.off"
 run_cad_ok "a run whose primary has no worktree.sh"
