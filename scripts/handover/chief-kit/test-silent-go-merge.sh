@@ -801,6 +801,10 @@ for code in 15 17 18 27; do
     check "(gs12) rc=$code retires the head: one press, one message" "1/1" "$(presses)/$(msgs "rc=$code")"
 done
 
+sreset; good 77; echo 17 > "$STUB/press.rc"; tick 0; tick 1; tick 20
+once="$(presses)"; sgo 77; tick 31
+check "(gs32) exit 17: the same GO is not pressed again, a newly signed one is" "1/2" "$once/$(presses)"
+
 for contract in no yes; do
     case "$contract" in no) jt="" want_no=1 ;; yes) jt=" --jira-transition" want_no=0 ;; esac
     sreset; good 77 "$contract"; echo 29 > "$STUB/press.rc"; tick 0; tick 30

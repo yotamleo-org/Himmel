@@ -134,8 +134,10 @@ say() { printf '%s\n' "$1"; printed=1; }
 row() { [ "$dry" -eq 1 ] || printf '%s %s\n' "$(now_s)" "$*" >> "$state"; }
 log_awk() { cat "$state" 2>/dev/null | awk "$@"; }
 hist() {
-    log_awk -v pr="$1" -v head="$2" '$3 == pr && $4 == head {
-            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|29|124)$/) r = 1; else if ($5 != "28" && $5 != "31") n++ }
+    local resigned=0 mark="$state.signed.$1.$2"
+    [ -e "$mark" ] && [ "${GOROOT:-}/.locks/go/$1.$2" -nt "$mark" ] && resigned=1
+    log_awk -v pr="$1" -v head="$2" -v resigned="$resigned" '$3 == pr && $4 == head {
+            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "17" && resigned) { } else if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|29|124)$/) r = 1; else if ($5 != "28" && $5 != "31") n++ }
             if ($2 == "start") { open = 1; ls = $1 }
             if ($2 == "tried") lt = $1
         }
@@ -258,14 +260,23 @@ gate() {
     [ "$WHY" != idle ] || WHY=""
 }
 merge_press() {
-    local pr="$1" head="$2" class="$3" contract="$4" out rc line leaks=0 retired rest jt=""
+    local pr="$1" head="$2" class="$3" contract="$4" out rc line leaks=0 retired rest jt="" mark again="" key=retired
     out="$(mktemp "${state}.press.XXXXXX")" || return
     row start "$pr" "$head" || { rm -f "$out"; return; }
     pressed=1
     [ "$contract" != yes ] || jt=--jira-transition
+    mark="$state.signed.$pr.$head"
+    touch -r "$GOROOT/.locks/go/$pr.$head" "$mark.now"
     MERGE_ON_GREEN_FULL_OUTPUT=1 HIMMEL_CONSOLE_DOC="$CHIEF_DOC" \
         press "$out" "$pr" ${jt:+"$jt"} --go "$GOROOT/.locks/go/$pr.$head"
     rc=$?
+    if [ "$rc" -eq 17 ]; then
+        mv -f "$mark.now" "$mark"
+        again=" until a new GO is signed"
+        key="retired-$(now_s)"
+    else
+        rm -f "$mark.now"
+    fi
     row end "$pr" "$head" "$rc"
     [ "$rc" -eq 28 ] || [ "$rc" -eq 31 ] || unhold "$pr" "$head"
     case "$rc" in
@@ -288,7 +299,7 @@ merge_press() {
             say "MERGE-FAILED pr=$pr head=$head class=$class rc=$rc"
             read -r retired rest <<< "$(hist "$pr" "$head")"
             [ "$retired" != 1 ] \
-                || row owed "$pr" "$head" retired "merge timer: the press of PR #$pr at $head ended rc=$rc; the timer does not press this head again" ;;
+                || row owed "$pr" "$head" "$key" "merge timer: the press of PR #$pr at $head ended rc=$rc; the timer does not press this head again$again" ;;
     esac
     while IFS= read -r line <&4; do
         case "$line" in

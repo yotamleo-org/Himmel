@@ -3528,10 +3528,10 @@ assert_gh_lacks "T1: the trust-path gate was not reached" "contents/scripts/ci/c
 assert_audit_has "T8: the wait bound ends the run" "SKIPPED reason=turn-busy"
 kill "$TURN_HOLDER" 2>/dev/null; wait "$TURN_HOLDER" 2>/dev/null
 
-turn_hold_for 3
+turn_hold_for 10
 run_mog 0 "T1: the second merge goes on when the turn is free"
 turn_checks 2 "T3: after a wait check-ci runs a second time"
-turn_hold_for 3
+turn_hold_for 10
 STUB_CI_RCS="0 1" run_mog 14 "T3: a check that went red during the wait → refused"
 no_merge_call "T3: no merge call"
 
@@ -3549,7 +3549,8 @@ cat >"$follow_hook" <<'EOF'
 git -C "$1" push -q origin "follow-next:refs/heads/$(git -C "$1" symbolic-ref --short HEAD)"
 EOF
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=follow_setup STUB_MERGE_HOOK="$follow_hook" run_mog 0 "T6: main moves by this merge"
-if [ "$(git -C "$LAST_TMP" rev-parse HEAD)" = "$(git -C "$LAST_TMP" rev-parse follow-next)" ]; then pass; else fail "T6: the main folder was not brought up to date after the merge"; fi
+follow_want="$(git -C "$LAST_TMP" rev-parse --verify -q follow-next)"
+if [ -n "$follow_want" ] && [ "$(git -C "$LAST_TMP" rev-parse HEAD)" = "$follow_want" ]; then pass; else fail "T6: the main folder was not brought up to date after the merge"; fi
 
 turn_setup() {
     local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"

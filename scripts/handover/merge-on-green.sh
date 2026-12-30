@@ -710,7 +710,11 @@ MOG_MERGED=0
 MOG_ANCHOR_OWN=0
 _turn_follow() {
     [ "$MOG_ANCHOR_OWN" -eq 1 ] || return 0
-    _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
+    local to
+    local -a cmd=(git -C "$himmel_repo" -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD)
+    for to in timeout gtimeout; do command -v "$to" >/dev/null 2>&1 && { cmd=("$to" -k 5 60 "${cmd[@]}"); break; }; done
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 \
+        "${cmd[@]}" >/dev/null 2>&1 5<&- 6>&- 7>&- \
         || echo "merge-on-green: merged PR #$pr_num, but the main folder cannot be brought up to date (see why with: git -C $himmel_repo status -sb)." >&2
 }
 _mog_exit_work() {
