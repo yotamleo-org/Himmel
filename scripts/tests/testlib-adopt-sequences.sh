@@ -42,12 +42,6 @@ ALLOWLIST_RE='^(home/\.himmel(/|$)|home/\.claude/himmel(/|$)|home/\.claude/plugi
 write_stub() {
   cat > "$1/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
-# Stateful pure-bash `claude plugin ...` stub. State lives in $STUB_STATE:
-# plugins.json [{id,scope,projectPath?}], marketplaces.json [{name,scope}].
-# `marketplace add` declares extraKnownMarketplaces[name] in the scope's
-# settings.json, `plugin install` writes enabledPlugins[spec]=true there, and
-# `marketplace remove` of a marketplace the scope's settings do not declare
-# fails ("not declared in <scope> settings"), as the real CLI does.
 set -u
 [ "${1:-}" != --version ] || { echo "${STUB_VERSION-2.1.357} (Claude Code)"; exit 0; }
 st="$STUB_STATE"
@@ -56,6 +50,10 @@ printf '%s\n' "$*" >> "$st/log"
 if [ -n "${STUB_FAIL_AT:-}" ] && [ "$n" -eq "$STUB_FAIL_AT" ]; then
   echo "$n" > "$st/injected"
   echo "stub: injected failure at call $n" >&2; exit 1
+fi
+if [ -n "${STUB_FAIL_INSTALL:-}" ] && [ "${1:-} ${2:-}" = "plugin install" ]; then
+  if [ "$STUB_FAIL_INSTALL" = edit ]; then printf 'private/\n' > "$HOME/proj/.gitignore"; fi
+  echo "stub: injected install failure" >&2; exit 1
 fi
 [ -s "$st/plugins.json" ] || echo '[]' > "$st/plugins.json"
 [ -s "$st/marketplaces.json" ] || echo '[]' > "$st/marketplaces.json"
@@ -183,7 +181,7 @@ fixture_env() {
   export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" STUB_STATE="$X/state" STUB_TEMPLATE="$R/docs/setup/settings-template.json" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel"
   export HIMMEL_LUNA_CONFIG_PATH="$X/home/.himmel/config.json"
   export PATH="$X/bin"
-  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION
+  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION STUB_FAIL_INSTALL
 }
 
 status_unexpected_red() {
@@ -279,6 +277,20 @@ v_commit_offered() {
   else row bad "$label: no commit offer: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
 }
 
+v_stopped() {
+  local label="$1" rc
+  ( cd "$X/home/proj" && STUB_FAIL_INSTALL="${2:-1}" bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  if [ "$rc" -ne 0 ] && grep -q 'stub: injected install failure' "$X/adopt.out"; then row ok "$label: adopt stopped at the plugin step (rc=$rc)"
+  else row bad "$label: adopt did not stop at the plugin step (rc=$rc)"; fi
+}
+
+v_commit_held() {
+  local label="$1" file="$2"
+  if grep -Fq "  $file already had uncommitted edits" "$X/adopt.out" && ! grep -q 'Commit it once with:' "$X/adopt.out"; then row ok "$label: held back, naming $file"
+  else row bad "$label: not held back for $file: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
+}
+
 v_no_claude() {
   local scope="$1" label="$2" rc
   rm -f "$X/bin/claude"
@@ -345,6 +357,16 @@ run_seq() {
       RA*) v_refused user "$id#$i $verb" "${verb#RA}" ;;
       RP*) v_refused project "$id#$i $verb" "${verb#RP}" ;;
       C)  v_commit_offered "$id#$i C" ;;
+      PF) v_stopped "$id#$i PF" ;;
+      PE) v_stopped "$id#$i PE" edit ;;
+      COPY) cp "$X/home/proj/scripts/ci/ci-trust-paths.txt" "$X/home/proj/.gitignore" || exit 1 ;;
+      SAVE) cp "$X/home/proj/.gitignore" "$X/ignore.saved" || exit 1 ;;
+      UNDO) cp "$X/ignore.saved" "$X/home/proj/.gitignore" || exit 1 ;;
+      EXEC) chmod +x "$X/home/proj/.gitignore" || exit 1 ;;
+      LEGACY) git -C "$X/home/proj" hash-object -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt > "$X/home/proj/.git/himmel-install-pending" || exit 1 ;;
+      E)  printf 'my-private-notes/\n' >> "$X/home/proj/.gitignore" ;;
+      H*) v_commit_held "$id#$i $verb" "${verb#H}" ;;
+      K)  if ! { git -C "$X/home/proj" add .gitignore && git -C "$X/home/proj" -c user.email=t -c user.name=t commit -q --no-verify -m ignore; }; then row bad "$id#$i K: fixture commit failed"; fi ;;
       G)  if ! { git -C "$X/home/proj" add .claude/settings.json && git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q -m settings; }; then row bad "$id#$i G: fixture commit failed"; fi ;;
       M)  export STUB_VERSION=2.1.295 ;;
       ZA) v_no_claude user "$id#$i ZA" ;;

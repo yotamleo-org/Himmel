@@ -113,7 +113,7 @@ run_case() {
     if [ "$SCOPE" = project ]; then
         check "the project itself enables himmel-ops" "" project_enables
         left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
-        check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
+        check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'already had uncommitted edits' "$dir/run2.log")" [ -z "$left" ]
     fi
     for log in ${failed[@]+"${failed[@]}"}; do
         grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$log"

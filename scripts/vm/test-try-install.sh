@@ -66,10 +66,10 @@ guest project-old <<'ADOPT'
 target="${*: -2:1}"
 case "$(claude --version)" in stable*) ;; *) echo x >"$target/.gitignore"; exit 1 ;; esac
 mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
-echo "  Commit your edits first, then re-run"
+echo "  .gitignore already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
 ADOPT
 row "guest: a project left uncommitted by the second run is red" test "$rc" -eq 1
-row "guest: it shows the file and the installer's own words" has "FAIL project-old: the second run leaves nothing uncommitted in the project: ?? .gitignore Commit your edits first"
+row "guest: it shows the file and the installer's own words" has "FAIL project-old: the second run leaves nothing uncommitted in the project: ?? .gitignore already had uncommitted edits"
 
 guest account-old <<'ADOPT'
 echo "ENOSPC: no space left on device"; exit 1

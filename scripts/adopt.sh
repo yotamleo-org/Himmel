@@ -1,78 +1,85 @@
 #!/usr/bin/env bash
-# adopt.sh — one-click installer: bring the himmel harness and/or the luna
-# vault scaffold into your own repo (project scope) or user scope, in one
-# command. Consolidates the three à-la-carte paths (setup.sh base,
-# install-plugins.sh, manual use-on-your-project copy, luna template) behind a
-# single profile + scope choice. The à-la-carte paths stay available for
-# partial installs.
-#
-# Usage:
-#   bash adopt.sh --profile <core|luna|all> --scope <project|user> \
-#                 [--target PATH] [--luna-target PATH] [--dry-run]
-#
-# Profiles (logical blocks):
-#   core   Portable hooks (block-edit-on-main, block-read-secrets,
-#          auto-approve-safe-bash) + guardrails lib + worktree commands
-#          (worktree/clean/clean-garden) + the marketplace plugins/skills +
-#          a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
-#   luna   The luna second-brain vault scaffold (templates/luna-second-brain).
-#   all    core + luna.
-#
-# Scope (applies to the `core` profile):
-#   project  Copy the portable scripts into <target>, wire the PreToolUse hooks
-#            into <target>/.claude/settings.json, place git gates, then install
-#            plugins --scope project.
-#   user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
-#            place git gates, then install plugins --scope user (native Git
-#            gates are copied).
-#
-# Flags:
-#   --target PATH       Where core lands (project scope) / vault dir for
-#                       `--profile luna`. Default: current directory.
-#   --luna-target PATH  Vault dir when `--profile all`. Default: ~/Documents/luna.
-#   --dry-run           Print actions instead of doing them.
-#   --fill-env          Interactively fill the himmel clone's .env (creates it
-#                       from .env.example if absent). Enter to skip a var.
-#   --with-user-rules   Install generic working principles (core/all, user scope).
-#   --with-qmd          Set up qmd search (core/all; needs bun). Off by default.
-#   --with-jira         Build the Jira CLI (core/all). Off by default.
-#   --with-guard-plugin Enable himmel-guard in the target's
-#                       .claude/settings.local.json. Off by default; needs
-#                       --scope project and a full core/all install. A "false"
-#                       the user set there is left alone.
-#   --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
-#                       Off by default — the adoption verdict stays open; installs
-#                       the CLI only, never over a foreign one (graphify-bin.sh).
-#   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
-#                       pre-push) in --target. On by default so a fresh adopt is
-#                       gated from its first commit; mirrors uninstall.sh. A target
-#                       with its own .pre-commit-config.yaml gets the framework
-#                       hooks (config untouched); one without gets himmel's native
-#                       gates with the core pack. Commits require gitleaks.
-#   --only-hooks        Place the git gate hooks and nothing else:
-#                       no settings wiring, plugins, marketplaces, CLAUDE.md,
-#                       statusline or bundle. What `himmelctl ensure --items
-#                       pre-commit-hooks` runs, so a hooks repair never
-#                       re-adopts the whole user scope. Core profile only;
-#                       not combinable with --skip-hooks.
-#   --commit-install    Project scope on main/master: commit the installed files
-#                       as the one allowed first commit (the git gates refuse
-#                       every later commit on main), so worktrees cut from main
-#                       carry scripts/. Without the flag an interactive run is
-#                       asked; a non-interactive run prints the command instead.
-#   --repair-matchers   Only widen the matcher of each himmel PreToolUse hook in
-#                       the target's settings.json and settings.local.json to
-#                       cover every tool it guards; nothing else is installed
-#                       and adopter entries are left as they are.
-#   --handover-mode <inline|external>
-#                       Gate for wire_handover_dir_luna's env.HANDOVER_DIR write.
-#                       external (default) wires it when a vault is scaffolded;
-#                       inline leaves settings.json untouched, handover state stays
-#                       in the repo-local handovers/ stub. The wizard passes
-#                       answers.handover.mode; a direct run defaults to external.
-#
-# Idempotent: re-running adds nothing already present.
+# adopt.sh: installs the himmel harness and/or the luna vault scaffold into a project or the user scope.
+# Usage: bash adopt.sh --profile <core|luna|all> --scope <project|user> [--target PATH]; --help lists the flags.
 set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+adopt.sh — one-click installer: bring the himmel harness and/or the luna
+vault scaffold into your own repo (project scope) or user scope, in one
+command. Consolidates the three à-la-carte paths (setup.sh base,
+install-plugins.sh, manual use-on-your-project copy, luna template) behind a
+single profile + scope choice. The à-la-carte paths stay available for
+partial installs.
+
+Usage:
+  bash adopt.sh --profile <core|luna|all> --scope <project|user> \
+                [--target PATH] [--luna-target PATH] [--dry-run]
+
+Profiles (logical blocks):
+  core   Portable hooks (block-edit-on-main, block-read-secrets,
+         auto-approve-safe-bash) + guardrails lib + worktree commands
+         (worktree/clean/clean-garden) + the marketplace plugins/skills +
+         a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
+  luna   The luna second-brain vault scaffold (templates/luna-second-brain).
+  all    core + luna.
+
+Scope (applies to the `core` profile):
+  project  Copy the portable scripts into <target>, wire the PreToolUse hooks
+           into <target>/.claude/settings.json, place git gates, then install
+           plugins --scope project.
+  user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
+           place git gates, then install plugins --scope user (native Git
+           gates are copied).
+
+Flags:
+  --target PATH       Where core lands (project scope) / vault dir for
+                      `--profile luna`. Default: current directory.
+  --luna-target PATH  Vault dir when `--profile all`. Default: ~/Documents/luna.
+  --dry-run           Print actions instead of doing them.
+  --fill-env          Interactively fill the himmel clone's .env (creates it
+                      from .env.example if absent). Enter to skip a var.
+  --with-user-rules   Install generic working principles (core/all, user scope).
+  --with-qmd          Set up qmd search (core/all; needs bun). Off by default.
+  --with-jira         Build the Jira CLI (core/all). Off by default.
+  --with-guard-plugin Enable himmel-guard in the target's
+                      .claude/settings.local.json. Off by default; needs
+                      --scope project and a full core/all install. A "false"
+                      the user set there is left alone.
+  --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
+                      Off by default — the adoption verdict stays open; installs
+                      the CLI only, never over a foreign one (graphify-bin.sh).
+  --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
+                      pre-push) in --target. Hooks are installed by default so a fresh adopt is
+                      gated from its first commit; mirrors uninstall.sh. A target
+                      with its own .pre-commit-config.yaml gets the framework
+                      hooks (config untouched); one without gets himmel's native
+                      gates with the core pack. Commits require gitleaks.
+  --only-hooks        Place the git gate hooks and nothing else:
+                      no settings wiring, plugins, marketplaces, CLAUDE.md,
+                      statusline or bundle. What `himmelctl ensure --items
+                      pre-commit-hooks` runs, so a hooks repair never
+                      re-adopts the whole user scope. Core profile only;
+                      not combinable with --skip-hooks.
+  --commit-install    Project scope on main/master: commit the installed files
+                      as the one allowed first commit (the git gates refuse
+                      every later commit on main), so worktrees cut from main
+                      carry scripts/. Without the flag an interactive run is
+                      asked; a non-interactive run prints the command instead.
+  --repair-matchers   Only widen the matcher of each himmel PreToolUse hook in
+                      the target's settings.json and settings.local.json to
+                      cover every tool it guards; nothing else is installed
+                      and adopter entries are left as they are.
+  --handover-mode <inline|external>
+                      Gate for wire_handover_dir_luna's env.HANDOVER_DIR write.
+                      external (default) wires it when a vault is scaffolded;
+                      inline leaves settings.json untouched, handover state stays
+                      in the repo-local handovers/ stub. The wizard passes
+                      answers.handover.mode; a direct run defaults to external.
+
+Idempotent: re-running adds nothing already present.
+USAGE
+}
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -145,7 +152,7 @@ while [[ $# -gt 0 ]]; do
     --commit-install) COMMIT_INSTALL=1; shift ;;
     --repair-matchers) REPAIR_MATCHERS=1; shift ;;
     --handover-mode)  HANDOVER_MODE="$2"; shift 2 ;;
-    -h|--help)        sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+    -h|--help)        usage; exit 0 ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -660,26 +667,59 @@ ensure_worktrees_ignored() {
   echo "  .gitignore: added ${missing[*]}"
 }
 
-PRE_EDITED=0
-shared_file_hashes() {
-  local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; do
-    [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
-  done
-  return 0
-}
+SHARED_FILES=(.gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt)
+USER_EDITED=""
+INSTALL_RECORDS=""
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+install_file_record() {
+  local f="$1" mode=100644 hash
+  [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]] || return 1
+  [[ ! -x "$TARGET/$f" ]] || mode=100755
+  hash=$(git -C "$TARGET" hash-object -- "$f") || return 1
+  printf '%s %s %s\n' "$f" "$mode" "$hash"
+}
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  [[ "$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt | wc -l)" -gt 0 ]] || return 0
-  local marker; marker="$(install_marker)"
-  if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; then
-    return 0
+  local marker f record paths=""
+  marker="$(install_marker)"
+  if [[ -f "$marker" ]]; then
+    INSTALL_RECORDS=$(cat "$marker")
+    if [[ -n "$INSTALL_RECORDS" && "$INSTALL_RECORDS" != *" "* ]]; then
+      for f in "${SHARED_FILES[@]}"; do [[ -f "$TARGET/$f" ]] && paths+=" $f"; done
+      INSTALL_RECORDS=$(awk -v paths="$paths" '
+        BEGIN { n = split(paths, file) }
+        { hash[NR] = $0 }
+        END { if (NR == n) for (i = 1; i <= n; i++) print file[i], "100644", hash[i] }
+      ' <<< "$INSTALL_RECORDS")
+    fi
   fi
-  PRE_EDITED=1
+  for f in "${SHARED_FILES[@]}"; do
+    [[ -n "$(git -C "$TARGET" status --porcelain -- "$f")" ]] || continue
+    if record=$(install_file_record "$f") && grep -qxF "$record" <<< "$INSTALL_RECORDS" && git -C "$TARGET" diff --cached --quiet -- "$f"; then
+      continue
+    fi
+    USER_EDITED="${USER_EDITED:+$USER_EDITED }$f"
+  done
+}
+save_install_marker() {
+  [[ $DRY_RUN -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  local f record records=""
+  # shellcheck source=scripts/lib/prim.sh
+  # shellcheck disable=SC1091
+  . "$SCRIPT_DIR/lib/prim.sh"
+  for f in "${SHARED_FILES[@]}"; do
+    if [[ " $USER_EDITED " == *" $f "* || " $* " != *" $f "* ]]; then
+      record=$(awk -v path="$f" '$1 == path' <<< "$INSTALL_RECORDS")
+    elif [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]]; then
+      record=$(install_file_record "$f")
+    else
+      continue
+    fi
+    [[ -z "$record" ]] || records+="$record"$'\n'
+  done
+  printf '%s' "$records" | atomic_write "$(install_marker)"
 }
 
 commit_install() {
@@ -688,9 +728,10 @@ commit_install() {
   local branch f ans
   branch="$(git -C "$TARGET" symbolic-ref --short -q HEAD || true)"
   case "$branch" in main|master) ;; *) return 0 ;; esac
-  if [[ $PRE_EDITED -eq 1 ]]; then
-    echo "  .gitignore or .claude/settings.json already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
-    echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
+  if [[ -n "$USER_EDITED" ]]; then
+    echo "  $USER_EDITED already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
+    echo "  Move your edits to a work branch, then re-run on $branch: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
+    save_install_marker "${SHARED_FILES[@]}"
     return 0
   fi
   local -a paths=()
@@ -710,7 +751,7 @@ commit_install() {
     if [[ $COMMIT_INSTALL -ne 1 ]]; then
       echo "  The install is uncommitted on $branch, which the git gates now refuse commits on."
       echo "  Commit it once with: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
-      [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
+      save_install_marker "${SHARED_FILES[@]}"
       return 0
     fi
   fi
@@ -1621,6 +1662,7 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
       wire_merge_gate "$merge_container_created"
     fi
+    save_install_marker .claude/settings.json scripts/ci/ci-trust-paths.txt
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio
