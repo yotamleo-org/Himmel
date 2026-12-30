@@ -26,10 +26,10 @@ for (const [name, size, change] of [["unchanged", 150, ""], ["moved", 150, "move
     return page;
   };
   try {
-    const got = new Set((await fetchAllComments("ACME-1", req as never)).map((c: { id: string }) => c.id));
-    console.log(`${name}: ${list.every((c) => got.has(c.id)) ? "all" : "LOST"}`);
+    const got = (await fetchAllComments("ACME-1", req as never)).map((c: { id: string }) => c.id);
+    console.log(`${name}: ${got.join() === list.map((c) => c.id).join() ? "all" : "LOST"}`);
   } catch (e) {
-    console.log(`${name}: refused`);
+    console.log(`${name}: ${String(e).includes("Comments changed while reading") ? "refused" : String(e)}`);
   }
 }
 TS
