@@ -43,6 +43,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   In doubt the judge leaves the option out and names the tests with the highest risk for this
   change, each with its reason; they run first on a rented machine, how many depends on the
   case; GitHub runs the other affected tests before the merge.
+  A change to what chooses, runs or counts GitHub's tests gets no option either, and its
+  affected tests all run first on a rented machine, as before.
   The option needs `--route-id`; a new head needs a new GO.
   Run the jobs due here on Boat alone with
   `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
