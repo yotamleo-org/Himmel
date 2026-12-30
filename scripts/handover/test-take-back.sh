@@ -10,6 +10,7 @@ export ARMAUTOMERGE=1 USER_SLUG=u
 TB="$SCRIPT_DIR/take-back.sh"
 T="$MOG_SUITE_TMP/take-back"
 mkdir -p "$T/bin" "$T/root/.locks/go" || exit 1
+export GH_READ_ENV_ROOT="$T" # no .env there: reads stay on the stubbed gh with no token
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 printf '#!/usr/bin/env bash\ncase "$1 $2" in\n "repo view") printf owner/repo ;;\n "pr view") cat "%s/view" ;;\n "api "*"/pulls") [ ! -f "%s/prev" ] || cat "%s/prev" ;;\n "api graphql") cat "%s/opened"; printf "%%s\\n" "$@" > "%s/graphql.args" ;;\n "api "*"/git/commits/"*) cat "%s/tree" ;;\n "api "*"/git/commits") printf "%%s\\n" "$@" > "%s/commit.args"; printf newsha ;;\n "api -X") printf "%%s\\n" "$@" > "%s/ref.args" ;;\n *) exit 91 ;;\nesac\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/bin/gh"
 chmod +x "$T/bin/gh"

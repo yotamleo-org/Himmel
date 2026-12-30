@@ -8,6 +8,8 @@ _tb_here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 2
 git_env_scrub
 export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
 DIR=${TAKE_BACK_DIR:-$_tb_here/../..}
+GH_READ="$_tb_here/../lib/gh-read.sh"
+[ -f "$GH_READ" ] || GH_READ=gh
 
 refused() { printf 'REFUSED %s: %s\n' "$1" "$2"; exit 1; }
 unread() { echo "take-back: $1" >&2; exit 2; }
@@ -16,7 +18,7 @@ tb_git() { git -C "$DIR" -c core.hooksPath=/dev/null -c advice.graftFileDeprecat
 
 op=${1:-} pr=${2:-} head=${3:-}
 [[ $pr =~ ^[1-9][0-9]*$ ]] || usage
-info=$(cd "$DIR" && gh pr view "$pr" --json id,state,baseRefName,mergeCommit \
+info=$(cd "$DIR" && "$GH_READ" pr view "$pr" --json id,state,baseRefName,mergeCommit \
     --jq '[.id, .state, .baseRefName, (.mergeCommit.oid // "")] | @tsv') || unread "cannot read PR #$pr"
 IFS=$'\t' read -r id state base merge <<< "$info"
 [ "$state" = MERGED ] && [ "$base" = main ] && [[ $merge =~ ^[0-9a-f]{40}$ ]] \
@@ -41,7 +43,7 @@ This reverts commit $merge.
 Platforms tested: linux (only the state before #$pr, by the checks of that time; this head was not run before GitHub's run)
 Security reviewed: ad-hoc, no reader reviewed it: a reversal of #$pr that merges only after the proof from Git
 Promise: main holds again what it held before #$pr"
-        new=$(cd "$DIR" && tree=$(gh api "repos/{owner}/{repo}/git/commits/$at" --jq .tree.sha) \
+        new=$(cd "$DIR" && tree=$("$GH_READ" api "repos/{owner}/{repo}/git/commits/$at" --jq .tree.sha) \
             && sha=$(gh api "repos/{owner}/{repo}/git/commits" -f message="$msg" -f tree="$tree" -f "parents[]=$at" --jq .sha) \
             && gh api -X PATCH "repos/{owner}/{repo}/git/refs/heads/$ref" -f sha="$sha" -F force=false >/dev/null \
             && printf '%s' "$sha") \
@@ -57,7 +59,7 @@ main=$(tb_git rev-parse --verify -q 'refs/remotes/origin/main^{commit}') || unre
 read -r -a parents <<< "$(tb_git show -s --format=%P "$merge")"
 [ "${#parents[@]}" -eq 1 ] || refused not-squash "$merge does not have exactly one parent"
 tb_git merge-base --is-ancestor "$merge" "$main" || refused not-on-main "$merge is not on main"
-before=$(cd "$DIR" && gh api "repos/{owner}/{repo}/commits/${parents[0]}/pulls" --jq '.[].number') \
+before=$(cd "$DIR" && "$GH_READ" api "repos/{owner}/{repo}/commits/${parents[0]}/pulls" --jq '.[].number') \
     || unread "cannot read which PR made ${parents[0]}"
 if grep -qx "$pr" <<< "$before"; then refused not-squash "#$pr was merged as more than one commit"; fi
 

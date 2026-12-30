@@ -240,6 +240,8 @@ gate-edge	scripts/handover/merge-on-green.sh	bash "$clearer"	scripts/cr/clear-re
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/cr/cr-thread-recorder.sh"	scripts/cr/cr-thread-recorder.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover/chief-kit/worker-jira-status.sh"	scripts/handover/chief-kit/worker-jira-status.sh	unresolved word
+gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover/take-back.sh"	scripts/handover/take-back.sh	unresolved word
+gate-edge	scripts/handover/take-back.sh	"$GH_READ"	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	bash "$script"	scripts/testing/test-unwired-hooks.sh,scripts/observability/test-ledgers-registry.sh,scripts/ci/check-host-file-read-sinks.sh,scripts/ci/check-doc-byte-budgets.sh,scripts/ci/check-claude-md-budget.sh,scripts/lint/shell-lint.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node "$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node scripts/jira/dist/index.js	scripts/jira/src/index.ts	missing or untracked target
