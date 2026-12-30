@@ -30,7 +30,7 @@ tok="R-$(printf 'aB%.0s' {1..16})"
 echo "== the hook writes the note"
 printf '{"transcript_path":"%s","cwd":"%s","session_id":"s1","reason":"other","hook_event_name":"SessionEnd"}' "$w/t.jsonl" "$repo" |
     env OSTYPE=linux-gnu OS="" HOME="$w/h" LUNA_VAULT_PATH="$w/vault" OBSIDIAN_API_KEY="" \
-        CRYSTALLIZE_CLAUDE_BIN="true" CLAUDE_PROJECT_DIR="$repo" bash "$hook" >/dev/null 2>&1
+        CRYSTALLIZE_CLAUDE_BIN="true" CLAUDE_PROJECT_DIR="$repo" bash "$hook" >/dev/null 2>&1 || fail "the hook failed"
 note="$(find "$w/vault" -name '*.md' -print | head -n1)"
 [ -f "$note" ] || fail "no note was written"
 grep -F 'to the child.' "$note" | sed "s/$tok/TOKEN-STILL-THERE/g"
@@ -43,7 +43,7 @@ export CRYSTALLIZE_BACKEND="claude-api"
 env HOME="$w/h" \
     CRYSTALLIZE_CLAUDE_BIN="$stub" CRYSTALLIZE_PID_DIR="$w/pids" \
     STUB_MODE=success STUB_SUMMARY="Rewrote: $tok went to the child." STUB_TRANSCRIPT_DUMP="$w/seen" \
-    bash "$src/scripts/luna/crystallize-note.sh" "$note" "$w/t.jsonl" >/dev/null 2>&1
+    bash "$src/scripts/luna/crystallize-note.sh" "$note" "$w/t.jsonl" >/dev/null 2>&1 || fail "the rewrite step failed"
 grep -Fq "$tok" "$w/seen" && fail "the model was given the token"
 grep -Fq '[nonce]' "$w/seen" || fail "the model got no transcript"
 echo "the model read a transcript with the token hidden"

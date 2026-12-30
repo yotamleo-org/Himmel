@@ -119,6 +119,17 @@ if ! grep -Fq "$tok" "$SB/seen.jsonl" && grep -Fq 'Sent [nonce]' "$SB/seen.jsonl
 else
     fail "the model reads the retask token"
 fi
+write_note "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$SB/absent.jsonl" >/dev/null 2>"$SB/err"
+if [ ! -e "$SB/marker" ] && grep -q 'no redacted copy' "$SB/err"; then
+    pass "no model call without a redacted transcript"
+else
+    fail "the model ran without a redacted transcript"
+fi
+write_note "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Sent $tok to the child." \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
 if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; then
     pass "a retask token written by the model is hidden"
 else

@@ -96,11 +96,12 @@ _refresh_valid() {
     return 0
 }
 
-if [ -r "$TRANSCRIPT_PATH" ]; then
-    TR_TMP="$(mktemp "${TMPDIR:-/tmp}/crystallize-tr.XXXXXX" 2>/dev/null)" || exit 0
-    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null || exit 0
-    TRANSCRIPT_PATH="$TR_TMP"
+if ! { TR_TMP="$(mktemp "${TMPDIR:-/tmp}/crystallize-tr.XXXXXX" 2>/dev/null)" \
+    && sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$TRANSCRIPT_PATH" > "$TR_TMP" 2>/dev/null; }; then
+    echo "crystallize-note: skipped, no redacted copy of the transcript could be made -- note untouched" >&2
+    exit 0
 fi
+TRANSCRIPT_PATH="$TR_TMP"
 
 if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
