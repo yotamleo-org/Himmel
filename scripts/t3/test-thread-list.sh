@@ -815,13 +815,46 @@ fallback "L7 with two other names registered and a third asked" "$T/aliases" "$T
 
 mkdir -p "$T/noreg"
 live "$T/noreg"
+mkproc "$$" t3code 1 /srv
 mkproc 262 agy "$$" /elsewhere
 T3_USERDATA="$T/noreg" expect_rc "A1 a server named only by server-runtime.json lists" 0 bash "$LIST"
 expect_jq "A1 an Antigravity process under that server is owned" '[.owned[].pid]' '[262]'
+says "A1 the warning names the server with no registry record" "pid $$).*no provider registry record"
 rm "$T/noreg/server-owner.sqlite"
 T3_USERDATA="$T/noreg" expect_rc "A1 the same record with no ownership lock lists" 0 bash "$LIST"
 expect_jq "A1 a process under a server that is not shown live is not owned" '[.owned[].pid]' '[]'
 rm -rf "$T/proc/262"
+
+mkdir -p "$T/runtime/provider-processes"
+echo 'btime 1700000000' > "$T/proc/stat"
+runtime_ticks="$((5 * $(getconf CLK_TCK)))"
+mkproc 500 t3code 1 /srv "$runtime_ticks"
+mkproc 510 claude 500 /wt/run
+runtime_note() { printf '{"pid":%s,"startedAt":"%s"}\n' "$1" "$2" > "$T/runtime/server-runtime.json"; }
+runtime_started=2023-11-14T22:13:30.123Z
+runtime_list() { T3_USERDATA="$T/runtime" bash "$LIST"; }
+runtime_list > "$T/runtime-baseline.json" 2>/dev/null || bad "U1 baseline listing failed"
+runtime_note 500 "$runtime_started"
+expect_rc "U1 a running server with no registry record still lists" 0 runtime_list
+if [ "$(grep -c 'pid 500).*no provider registry record' "$T/err")" = 1 ]; then ok "U1 one warning names the server PID"; else bad "U1 stderr: $(cat "$T/err")"; fi
+if cmp -s "$T/out" "$T/runtime-baseline.json"; then ok "U1 stdout is unchanged"; else bad "U1 stdout changed"; fi
+T3_USERDATA="$T/runtime" expect_rc "U2 a list without processes still lists" 0 bash "$LIST" --no-procs
+if grep -q 'provider registry record' "$T/err"; then bad "U2 stderr: $(cat "$T/err")"; else ok "U2 no registry warning without a process walk"; fi
+
+for record in '999|2023-11-14T22:13:30.123Z' '500|2023-11-14T22:13:24.000Z' '"500"|2023-11-14T22:13:30.123Z'; do
+    runtime_note "${record%%|*}" "${record#*|}"
+    expect_rc "U3 a stale or malformed runtime record still lists ($record)" 0 runtime_list
+    if grep -q 'provider registry record' "$T/err"; then bad "U3 stderr: $(cat "$T/err")"; else ok "U3 no registry warning for $record"; fi
+done
+
+runtime_note 500 "$runtime_started"
+printf '{' > "$T/runtime/provider-processes/a.json"
+expect_rc "U4 a malformed registry still lists" 0 runtime_list
+says "U4 the warning identifies the unverifiable record" 'pid 500).*no verifiable provider registry record'
+printf '{"owner":{"pid":500,"startTime":"boot-1:%s"},"processes":[]}\n' "$runtime_ticks" > "$T/runtime/provider-processes/a.json"
+expect_rc "U5 a server with a registry record lists" 0 runtime_list
+if grep -q 'provider registry record' "$T/err"; then bad "U5 stderr: $(cat "$T/err")"; else ok "U5 a valid record suppresses the warning"; fi
+if cmp -s "$T/out" "$T/runtime-baseline.json"; then ok "U5 an empty registry leaves stdout unchanged"; else bad "U5 stdout changed"; fi
 
 mkdir -p "$T/scratch"
 TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1; rc_short=$?

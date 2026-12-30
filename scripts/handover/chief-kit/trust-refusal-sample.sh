@@ -16,7 +16,7 @@
 #            NEVER command text: the transcript snippet, input_head and the refused command are not read out.
 #   verdict  real (friction.py true-positive), false (friction.py over-deny), unsorted (every other row, every
 #            launch and merge refusal: sorted by hand in the record)
-# Sources: friction.py's per-refusal scan of the transcripts of both lanes (hook, gate, classifier, prompts),
+# Sources: friction.py's per-refusal scan of the allowed recorded transcripts (hook, gate, classifier, prompts),
 # classifier-denials.jsonl, launch-refusals.jsonl rows with outcome refused, and front-matter-refusals.jsonl in
 # --bucket. A refusal found in two of them is ONE row: a classifier denial (same session, same reason tag, within
 # 120 s) in a transcript and in the denial log; a brief-lint launch refusal and the front-matter refusal of the same
@@ -27,10 +27,9 @@
 # front-matter-refusals.jsonl is no refusal (brief-lint creates it on the first one); a missing denial log or
 # launch record is unread. Exit 2 usage.
 #
-# Defaults: --projects ~/.claude/projects and ~/.claude-codex/projects (at least one must exist),
-# --denials ~/.himmel/state/classifier-denials.jsonl (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals
-# ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket (handover_root, user_slug and the primary checkout name), --friction the
-# scripts/eval/friction/friction.py beside this repo's chief kit.
+# Defaults: --projects ~/.claude/projects (it must exist), --denials ~/.himmel/state/classifier-denials.jsonl
+# (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket
+# (handover_root, user_slug and the primary checkout name), --friction the scripts/eval/friction/friction.py beside this repo's chief kit.
 #
 # PLATFORM GUARD: the chief kit is Linux-only. Needs python3.
 set -uo pipefail
@@ -80,7 +79,7 @@ while [ "$#" -gt 0 ]; do
         *) usage ;;
     esac
 done
-[ "${#projects[@]}" -gt 0 ] || projects=("$HOME/.claude/projects" "$HOME/.claude-codex/projects")
+[ "${#projects[@]}" -gt 0 ] || projects=("$HOME/.claude/projects")
 [ -n "$bucket" ] || bucket="$(default_bucket)" || bucket=""
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"  # gnu-ok: chief kit is Linux-only
 
@@ -141,7 +140,10 @@ spec = importlib.util.spec_from_file_location('friction', os.environ['TR_FRICTIO
 fr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fr)
 unread = []
-tx = fr.scan_all([p for p in os.environ['TR_PROJECTS'].split('\n') if p], since, now, unread)
+try:
+    tx = fr.scan_all([p for p in os.environ['TR_PROJECTS'].split('\n') if p], since, now, unread)
+except fr.session_pick.Stop:
+    unread.append('no session may be read')
 if unread:
     print('UNKNOWN transcripts')
     sys.exit(3)

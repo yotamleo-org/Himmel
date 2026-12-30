@@ -11,6 +11,7 @@ export const READ_ONLY = [
   'scripts/jira/src/release/decision-apply.ts',
   'scripts/jira/src/release/door.ts',
   'scripts/jira/src/release/lines.ts',
+  'scripts/jira/src/release/stranded.ts',
   'scripts/jira/src/mcp.ts',
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/evidence/drivers/' + 'himmel/12547.sh',
