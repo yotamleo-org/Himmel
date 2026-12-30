@@ -3689,10 +3689,12 @@ one_answer() {
     echo planted-finding >"$CASE/payload/.ignorelist" && : >"$CASE/payload/.gitleaksignore"
     payload -- true
     refused_early "a file beside an ignore list"
-    for why in same other copied extra; do
+    for why in same other copied extra tail link; do
         payload_case "answer-pack-$why"
         base=$(git -C "$WT" rev-parse HEAD)
         [ "$why" != copied ] || { mkdir "$WT/new" && cp "$WT/a.txt" "$WT/new/copy.txt" && git -C "$WT" add new; } || exit 1
+        [ "$why" != link ] || { mkdir "$WT/sub" && link=$(git -C "$WT" -c user.name=t -c user.email=t@localhost commit-tree 'HEAD^{tree}' -m strange </dev/null) &&
+            git -C "$WT" update-index --add --cacheinfo "160000,$link,sub"; } || exit 1
         seq 2000 >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam numbers || exit 1
         tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
         commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
@@ -3700,6 +3702,7 @@ one_answer() {
             git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
         printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
         list=$(git -C "$WT" rev-list --objects "$commit" "^$base")
+        [ "$why" != link ] || list+=$'\n'$link
         [ "$why" != extra ] || list+=$'\n'$(echo extra | git -C "$WT" hash-object -w --stdin)
         packed=(-c pack.compression=9); [ "$why" = same ] || packed=(-c pack.compression=0)
         if [ "$why" = copied ]; then
@@ -3707,9 +3710,15 @@ one_answer() {
         else
             git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
         fi
+        [ "$why" != tail ] || python3 -I -c 'import hashlib, sys
+data = open(sys.argv[1], "rb").read() + b"strange"
+open(sys.argv[1], "wb").write(data + hashlib.sha1(data).digest())' "$CASE/payload/tree.pack" || exit 1
         (cd "$WT" && payload -- true && exit "$rc")
         rc=$?
-        if [ "$why" = extra ]; then refused_early "a pack with one object more"; else check "one answer: a pack ($why) runs" rc_is 0; fi
+        case "$why" in
+            extra | tail | link) refused_early "a pack ($why)" ;;
+            *) check "one answer: a pack ($why) runs" rc_is 0 ;;
+        esac
     done
     for why in error missing skipped unread; do
         new_case "answer-$why"

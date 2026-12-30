@@ -1379,7 +1379,7 @@ print(len(data) - 20)' "$dir/tree.pack") &&
         name=$(GIT_OBJECT_DIRECTORY="$SCRATCH/pack" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git index-pack --stdin --fix-thin <"$dir/tree.pack") &&
         git show-index <"$SCRATCH/pack/pack/pack-${name#*$'\t'}.idx" >"$SCRATCH/pack/index" &&
         { printf 'x x %s\n' "$commit" "$tree" && git ls-tree -r -t "$commit"; } >"$SCRATCH/pack/list" &&
-        awk -v end="$end" 'NR == FNR { own[$3]; next } $1 < end && !($2 in own) { bad = 1 } END { exit bad }' "$SCRATCH/pack/list" "$SCRATCH/pack/index"
+        awk -v end="$end" 'NR == FNR { if ($2 != "commit") own[$3]; next } $1 < end && !($2 in own) { bad = 1 } END { exit bad }' "$SCRATCH/pack/list" "$SCRATCH/pack/index"
 }
 
 payload_is_head() {
