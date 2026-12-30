@@ -154,9 +154,12 @@ printf 'x\n' > "$S/new.tmp"; printf 'x\n' > "$S/new.cache"; printf '999999999\n'
 HOME="$T/shome" bash "$SCRIPT" >/dev/null 2>&1
 exists "a dry run keeps an old temp file" "$S/old.tmp"
 HOME="$T/shome" reap >/dev/null
-for n in gone.lock old.tmp old.cache; do absent "$n is removed" "$S/$n"; done
-for n in live.lock empty.lock old.jsonl old.log link.cache sub.cache new.tmp new.cache new.lock; do exists "$n stays" "$S/$n"; done
+for n in gone.lock old.tmp; do absent "$n is removed" "$S/$n"; done
+for n in live.lock empty.lock old.cache old.jsonl old.log link.cache sub.cache new.tmp new.cache new.lock; do exists "$n stays" "$S/$n"; done
 exists "the target of a link stays" "$T/linked"
+printf 'x\n' > "$S/capped.tmp"; old "$S/capped.tmp"
+HOME="$T/shome" reap --max-reap 0 >/dev/null
+exists "a run capped at zero removes no state file" "$S/capped.tmp"
 
 echo "== no heredoc in the per-entry path =="
 body="$(awk '/^(in_use|env_named|disk_entry|disk_family_entry|disk_named|disk_in_use|disk_sweep)\(\) \{/ {p=1} p {print} /^}/ {p=0}' "$SCRIPT")"

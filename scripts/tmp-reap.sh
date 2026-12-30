@@ -751,24 +751,28 @@ EOF
 disk_sweep
 
 state_drop() {
+    budget || return 0
+    USED=$((USED + 1))
     if [ "$APPLY" = 0 ]; then printf 'REAP state %s (%s, dry-run)\n' "$1" "$2"
     elif rm -f -- "$1" 2>/dev/null; then printf 'REAP state %s (%s)\n' "$1" "$2"
     else printf 'SKIP state %s (rm failed)\n' "$1"; fi
 }
 state_sweep() {
     local f pid age
-    for f in "$HOME/.himmel/state"/*.tmp "$HOME/.himmel/state"/*.cache "$HOME/.himmel/state"/*.lock; do
+    for f in "$HOME/.himmel/state"/*.tmp "$HOME/.himmel/state"/*.lock; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         age=$((NOW - $(mtime "$f")))
         case "$f" in
             *.tmp) [ "$age" -le 172800 ] || state_drop "$f" "old temp file" ;;
-            *.cache) [ "$age" -le 1209600 ] || state_drop "$f" "old cache" ;;
             *)
                 [ "$age" -gt 86400 ] || continue
                 command -v himmel_flock >/dev/null 2>&1 || continue
                 pid="$(head -c 32 "$f" 2>/dev/null)"; pid="${pid#pid[=:]}"
                 case "$pid" in ''|*[!0-9]*) continue ;; esac
-                ! kill -0 "$pid" 2>/dev/null && ( himmel_flock -n 9 ) 9<"$f" && state_drop "$f" "lock of a gone process" ;;
+                kill -0 "$pid" 2>/dev/null && continue
+                exec 9<"$f" || continue
+                if himmel_flock -n 9; then state_drop "$f" "lock of a gone process"; fi
+                exec 9<&- ;;
         esac
     done
 }
