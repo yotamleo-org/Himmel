@@ -1976,6 +1976,19 @@ if [ "$(grep -c '"corpus":"salus"' "$LEDGER")" -eq 1 ]; then pass "L13 one ledge
 o_eval "L14 --eval judges a linked target by where it leads" 2 GRAPHIFY_SALUS_LOCAL_OK himmel-code "$LK/notes"
 ar_classify "$LK/vault"; ar_row "L15 --classify names where a link leads" luna-personal 0
 ar_walkup "$LK/notes"; ar_row "L16 --classify-walkup names where a link leads" salus 0
+mkdir -p "$LUNA/private" "$HIMMEL/inner-vault" "$WS/phi-linked"
+: > "$LUNA/private/x.md"; : > "$HIMMEL/inner-vault/n.md"
+ln -s "$LUNA/private" "$WS/private-link"; ln -s "$HIMMEL/inner-vault" "$WS/inner-link"
+printf '%s\n' "$WS/private-link" > "$WS/phi-linked/egress-denylist"
+run_fence deny no "$HIMMEL" "L17 a private folder listed through a link is private by its real name" \
+    "graphify update $LUNA/private/x.md --backend claude-cli" CLAUDE_GLM_CONFIG_DIR="$WS/phi-linked"
+run_fence deny no "$HIMMEL" "L18 a vault set through a link is the vault by its real name" \
+    "graphify update $HIMMEL/inner-vault/n.md" LUNA_VAULT_PATH="$WS/inner-link"
+L19_WORDS="$(printf 'why %.0s' {1..3000})"
+L19_T0="$(timer_start)"
+run_fence deny no "$HIMMEL" "L19 a long question before a refused folder is still refused" \
+    "graphify query $L19_WORDS; graphify update $NOWHERE/loose.md"
+echo "  L19 took $(timer_elapsed_ms "$L19_T0") ms"
 
 if [ "$failures" -eq 0 ]; then
     echo "OK: all cases passed"
