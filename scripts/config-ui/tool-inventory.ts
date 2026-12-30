@@ -238,5 +238,5 @@ export function readToolInventory(env: Env, now: number, rescan = false): Invent
 export async function answeredInventory(env: Env, now: number, rescan = false): Promise<Inventory> {
   const inv = readToolInventory(env, now, rescan);
   const live = scanToolInventory(env, now, { clis: false });
-  return { ...inv, servers: await answerServers(live.servers, asked.get(live) ?? [], env, env.HOME || homedir()) };
+  return { ...live, scanned_at: inv.scanned_at, clis: inv.clis, servers: await answerServers(live.servers, asked.get(live) ?? [], env, env.HOME || homedir()) };
 }

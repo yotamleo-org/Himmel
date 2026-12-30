@@ -156,6 +156,7 @@ test("a later request follows the settings as they are, without a rescan", async
   const inv = await answeredInventory(env, 0);
   expect(inv.servers.find((s) => s.name === "web")?.agents.map((a) => a.agent)).toEqual(["Codex"]);
   expect(up.seen.length).toBe(before);
+  expect(inv.tools.some((t) => t.kind === "mcp" && t.name === "locked")).toBe(false);
 });
 
 test("a project's plugin settings add to the user's, they do not replace them", async () => {
