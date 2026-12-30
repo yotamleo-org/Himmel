@@ -1,19 +1,21 @@
 name: Knockout gate
 
 on:
-  pull_request:
+  schedule:
+    - cron: '11 0 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: knockout-gate-${{ github.event.pull_request.number }}
+  group: knockout-gate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   knockout:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,7 +27,31 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+      - name: Install zsh
+        timeout-minutes: 13
+        run: |
+          if command -v zsh > /dev/null; then exit 0; fi
+          sudo rm -f /etc/apt/sources.list.d/google-chrome* /etc/apt/sources.list.d/microsoft-* /etc/apt/sources.list.d/azure-cli*
+          bash .github/scripts/apt-install.sh zsh
+          command -v zsh > /dev/null
+      - name: Pinned gitleaks
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: knockout gate (report mode)
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/ci/knockout-ci.sh --warn "$BASE_SHA..HEAD"
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            bash scripts/ci/knockout-ci.sh --warn origin/main..HEAD
+            exit
+          fi
+          commits=$(git rev-list --first-parent --max-count=10 --since='24 hours ago' HEAD)
+          for commit in $commits; do
+            [ "$SECONDS" -lt 17000 ] || break
+            bash scripts/ci/knockout-ci.sh --warn "$commit^..$commit"
+          done

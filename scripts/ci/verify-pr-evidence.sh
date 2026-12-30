@@ -31,12 +31,12 @@ def evidence_decisions(anchor, keys, paths, mirror):
             if not draft.is_file():
                 raise ValueError(f'policy: restore the ticket mirror for {key}')
             proof.write_text(proof_section(anchor, draft))
-            result = sp.run(['bash', anchor / 'evidence/required.sh', 'decide', '--proof', proof,
-                             '--changed', changed], cwd=anchor.parent, capture_output=True, check=True)
+            result = sp.run(['bash', anchor / 'evidence/required.sh', 'decide', '--changed', changed],
+                            cwd=anchor.parent, capture_output=True, check=True)
             answer = result.stdout.decode().rstrip('\n')
             if answer == 'evidence: required':
-                decision, reason = 'required', 'opt-out refused' if result.stderr else 'required'
-            elif re.fullmatch(r'evidence: not required \((exempt|opt-out): .+\)', answer):
+                decision, reason = 'required', 'required'
+            elif re.fullmatch(r'evidence: not required \(exempt: .+\)', answer):
                 decision, reason = 'not-required', answer.split('(', 1)[1][:-1]
             else:
                 raise ValueError('policy: unknown evidence decision')

@@ -2,20 +2,7 @@
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
 # consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
-#
-#   bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
-#                         [--only C<n>[,C<n>...]]
-#
-# Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
-# scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
-# --json: stdout carries ONLY one {sev,id,msg,remedy} object per
-# finding (one per emit() call, OK rows included); every other line goes to
-# stderr. Same checks, same exit code. Needs jq.
-# --only: run just the named checks (C29, or c29,C40), in-process
-# and serially. A subset run never publishes the statusline counts. A full run
-# runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
-# HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
-# row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -78,6 +65,35 @@ CLAUDE_DIR_R="${CLAUDE_DIR:-${HOME:-}/.claude}"
 SETTINGS="$CLAUDE_DIR_R/settings.json"
 REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
+for _tool in claude codex; do
+    command -v "$_tool" >/dev/null 2>&1 && continue
+    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin; do
+        if [ -x "$_dir/$_tool" ]; then PATH="$PATH:$_dir"; break; fi
+    done
+done
+
+usage() {
+    cat <<'USAGE'
+himmel-doctor.sh — diagnose common himmel-harness health problems, print a
+severity-grouped report with remediation, and (on request) file ONE
+consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+
+  bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
+                        [--only C<n>[,C<n>...]]
+
+Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
+scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
+--json: stdout carries ONLY one {sev,id,msg,remedy} object per
+finding (one per emit() call, OK rows included); every other line goes to
+stderr. Same checks, same exit code. Needs jq.
+--only: run just the named checks (C29, or c29,C40), in-process
+and serially. A subset run never publishes the statusline counts. A full run
+runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
+HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
+row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+USAGE
+}
+
 DO_FIX=0; DO_FILE=0; DO_JSON=0; REPO_FLAG=""; USE_COLOR=1; ONLY=""
 [ -t 1 ] || USE_COLOR=0
 while [ $# -gt 0 ]; do
@@ -97,7 +113,7 @@ while [ $# -gt 0 ]; do
         --root) [ -n "${2:-}" ] || { echo "himmel-doctor: --root needs a path" >&2; exit 2; }
                 shift ;;
         --no-color) USE_COLOR=0 ;;
-        -h|--help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "himmel-doctor: unknown arg '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -2114,6 +2130,15 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_graph_size() {
+    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
+    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || { emit WARN C33-graph-size "graph size not compared: graph-size.py failed" "bash scripts/himmel-update.sh"; return 0; }
+    [ -n "$line" ] || return 0
+    local what="graph shrunk" when="if the shrink was wanted"
+    case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac
+    emit WARN C33-graph-size "$what: $line" "$when: bash $(printf '%q' "$SELF_DIR")/graphify/check-graph-freshness.sh --out $(printf '%q' "$out") --accept-size   # if not, rebuild the graph; bash scripts/graphify/check-graph-freshness.sh --out <same dir> names how"
+}
+
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || [ -d "$mark" ] || return 0
@@ -2130,6 +2155,7 @@ check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
     _c33_station_delivery
+    _c33_graph_size
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -4494,6 +4520,22 @@ c65_native_hook() {
     done
 }
 
+c65_pack_version_advisory() {
+    local deployed="" current="" payload="$1/himmel-payload" common
+    if [ ! -f "$payload/VERSION" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -n "$common" ] || return 0
+        payload="$common/himmel-payload"
+    fi
+    [ -f "$payload/VERSION" ] || return 0
+    [ -f "$SELF_DIR/precommit-packs/VERSION" ] || return 0
+    deployed="$(sed -n 's/^packs=//p' "$payload/VERSION" | head -n 1 | tr -d ' \r')"
+    current="$(tr -d ' \r\n' < "$SELF_DIR/precommit-packs/VERSION")"
+    [ -n "$deployed" ] && [ "$deployed" != "$current" ] || return 0
+    emit WARN C65-pack-version "adopted pre-commit packs are v$deployed, this himmel ships v$current ($payload)" \
+        "bash \"$SELF_DIR/adopt.sh\" --only-hooks --target \"$REPO_ROOT\""
+}
+
 check_c65_git_gates() {
     local gh_bin="${HIMMEL_DOCTOR_GH:-gh}" hooks_dir missing="" foreign="" native="" h hp_out url nwo out rc n gh_to=""
     command -v timeout >/dev/null 2>&1 && gh_to="timeout 20"
@@ -4523,6 +4565,7 @@ check_c65_git_gates() {
     fi
     hooks_dir="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null)" || hooks_dir=""
     case "$hooks_dir" in /*) ;; *) hooks_dir="$(git -C "$REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; hooks_dir="$REPO_ROOT/$hooks_dir" ;; esac
+    c65_pack_version_advisory "$hooks_dir"
     for h in pre-commit commit-msg pre-push; do
         if [ ! -f "$hooks_dir/$h" ] || [ ! -x "$hooks_dir/$h" ]; then missing="$missing${missing:+, }$h"
         elif grep -q 'File generated by pre-commit' "$hooks_dir/$h" 2>/dev/null && grep -q -- "--hook-type=$h" "$hooks_dir/$h" 2>/dev/null; then :
@@ -4535,8 +4578,11 @@ check_c65_git_gates() {
     elif [ -n "$missing" ]; then
         emit FAIL C65-git-hooks "git gate hook(s) not installed or not executable in $hooks_dir: $missing — every commit/push skips those gates" \
             "pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # or: bash $REPO_ROOT/scripts/setup-hooks.sh"
-    elif [ -n "$native" ]; then
+    elif [ -n "$native" ] && [[ ", $native, " == *", pre-commit, "* ]] && ! grep -qF 'himmel-payload/packs/run.sh' "$hooks_dir/pre-commit"; then
         emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint and secret-scan hooks do not run" \
+            "bash $SELF_DIR/adopt.sh --only-hooks --target $REPO_ROOT   # adds the staged secret scan, needs gitleaks"
+    elif [ -n "$native" ]; then
+        emit WARN C65-git-hooks "himmel native gate(s) in $hooks_dir: $native — placed without the pre-commit framework, so its lint hooks do not run" \
             "install uv (https://astral.sh/uv) or pipx, then: uv tool install pre-commit (or pipx install pre-commit) && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push   # keeps the current hooks running as *.legacy"
     else
         emit OK C65-git-hooks "pre-commit, commit-msg and pre-push gates installed ($hooks_dir)"
@@ -4914,7 +4960,8 @@ check_c81_hook_layers() {
         [ -r "$2" ] || return 0
         jq -r --arg layer "$1" '(.hooks // {}) | to_entries[] | .key as $ev | (.value // [])[]? | (.hooks // [])[]? | (.command // "")
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
-            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$layer, $ev, .] | @tsv' "$2" 2>/dev/null
+            | (if test("^bash \"[^\"]*translate-tool-call[.]sh\" --himmel-skip ") then "skip:" + $layer else $layer end) as $l
+            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$l, $ev, .] | @tsv' "$2" 2>/dev/null
     }
     local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
     _c81_drop_quiet() {
@@ -4942,14 +4989,17 @@ check_c81_hook_layers() {
 $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         done
     fi
-    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { k = $2 "\t" $3; if (!((k SUBSEP $1) in seen)) { seen[k SUBSEP $1] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") $1 } }
-        END { for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { r[++m] = $0; if ($1 == "project" || $1 == "plugin:himmel-ops") other[$2 "\t" $3] = 1 }
+        END { for (i = 1; i <= m; i++) { split(r[i], f, "\t"); layer = f[1]; k = f[2] "\t" f[3]
+                if (sub(/^skip:/, "", layer) && (k in other)) continue
+                if (!((k SUBSEP layer) in seen)) { seen[k SUBSEP layer] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") layer } }
+            for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$dups" ]; then
         emit OK C81-hook-layers "no hook script is wired from more than one layer (user, project and local settings, enabled plugins)"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {
@@ -4994,36 +5044,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c85_self_heartbeat() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C85-self-heartbeat "jq not on PATH -- self-heartbeat hook scan skipped"; return 0; }
-    local f layers="" found="" off="" v=""
-    for f in "$REPO_ROOT/.claude/settings.local.json" "$REPO_ROOT/.claude/settings.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        v="$(jq -r 'if has("disableAllHooks") then (.disableAllHooks | tostring) else "unset" end' "$f" 2>/dev/null)" || continue
-        [ "$v" = unset ] && continue
-        [ "$v" = true ] && off="$f"
-        break
-    done
-    for f in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/.claude/settings.local.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        layers="$layers $f"
-        if [ -z "$found" ] && jq -e '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | (.command // "") | select(contains("queue-lock.sh") and contains("self-heartbeat"))] | length > 0' "$f" >/dev/null 2>&1; then
-            found="$f"
-        fi
-    done
-    if [ -n "$off" ]; then
-        emit FAIL C85-self-heartbeat "disableAllHooks is true in $off, so the queue lock self-heartbeat hook does not run and a long worker's lock goes stale after one TTL" \
-            "remove disableAllHooks from $off"
-        return 0
-    fi
-    if [ -n "$found" ]; then
-        emit OK C85-self-heartbeat "the queue lock self-heartbeat PostToolUse hook is wired for every tool ($found)"
-        return 0
-    fi
-    emit FAIL C85-self-heartbeat "no matcher-less PostToolUse hook runs queue-lock.sh self-heartbeat (looked in:${layers:- no readable settings file}), so a long worker's queue lock goes stale after one TTL" \
-        "run bash scripts/himmel-update.sh (it wires the entry), or node \"$REPO_ROOT/scripts/observability/wire-session-telemetry-hooks.mjs\" \"$REPO_ROOT/.claude/settings.json\" (restore a missing .claude/settings.json first with git checkout -- .claude/settings.json); on an operator station wire it VM-first"
 }
 
 check_c86_morning_report() {
@@ -6457,7 +6477,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C85 check_c85_self_heartbeat
 run_check C86 check_c86_morning_report
 run_check C88 check_c88_graph_api_optin
 run_check C87 check_c87_stub_handover_state

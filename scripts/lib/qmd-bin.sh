@@ -57,6 +57,9 @@
 # Named lib-dir var so the standalone-bundle closure walk follows this source.
 # Pure parameter expansion: a hermetic probe PATH may carry no dirname.
 _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
+if ! command -v bun >/dev/null 2>&1 && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
+  export PATH="${PATH:+$PATH:}${BUN_INSTALL:-$HOME/.bun}/bin"
+fi
 [ "$_QMDBIN_LIB_DIR" = "${BASH_SOURCE[0]}" ] && _QMDBIN_LIB_DIR=.
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$_QMDBIN_LIB_DIR/qmd-bounded.sh"
@@ -64,7 +67,7 @@ _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
 . "$_QMDBIN_LIB_DIR/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
 
 _qmd_fork_repo() { printf '%s\n' "${QMD_FORK_REPO:-https://github.com/yotamleo-org/qmd.git}"; } # env-literal-ok: the carried qmd fork identity
-_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-7855607d0256ef612af39f21f4adb30cd222c4bf}"; }
+_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-cbf4fe3642694974847222ab7468fad3bfb7e40a}"; }
 _qmd_fork_dir() { printf '%s\n' "${QMD_FORK_DIR:-$HOME/.himmel/qmd-fork}"; }
 _qmd_is_known_origin() {
   case "${1%/}" in
@@ -94,10 +97,15 @@ _qmd_sqlite_binding() {
 }
 
 _qmd_sqlite_binding_ok() {
-  local probe probe_out
+  local probe probe_out old_node
   _QMD_BINDING_PROBE_ERR=""
   command -v node >/dev/null 2>&1 || return 0
-  probe="$(_qmd_fork_dir)/.himmel-binding-probe.cjs"
+  probe="$(_qmd_fork_dir)"
+  if [ -f "$probe/bun.lock" ] && [ ! -f "$probe/package-lock.json" ] && command -v bun >/dev/null 2>&1 \
+     && old_node="$(node -p 'Number(process.versions.node.split(".")[0]) < 22' 2>/dev/null)" && [ "$old_node" = true ]; then
+    return 0
+  fi
+  probe="$probe/.himmel-binding-probe.cjs"
   printf "new (require('better-sqlite3'))(':memory:');\nconsole.log('qmd-binding-ok');\n" > "$probe" 2>/dev/null || return 1
   probe_out="$(node "$probe" 2>&1)"
   rm -f -- "$probe"

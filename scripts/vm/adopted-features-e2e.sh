@@ -9,13 +9,16 @@ REPO="$(cd -- "$HERE/../.." && pwd)"
 
 EXPECT_RED=0
 if [ "${1:-}" = "--expect-red" ]; then EXPECT_RED=1; shift; fi
+. "$REPO/scripts/lib/vm-mode.sh"
+vm_pool_load
+if [ -n "$VM_POOL_ERROR" ]; then echo "adopted-features-e2e.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2; exit 2; fi
 VM="${1:-}"
 case "$VM" in
-  himmel-ar-[0-9]|himmel-ar-[0-9][0-9]|himmel-ci-[0-9]|himmel-ci-[0-9][0-9]) ;;
+  "$VM_POOL_PREFIX"[0-9]|"$VM_POOL_PREFIX"[0-9][0-9]|himmel-ci-[0-9]|himmel-ci-[0-9][0-9]) ;;
   *) echo "usage: adopted-features-e2e.sh [--expect-red] <vm>  (vm: himmel-ar-N or himmel-ci-N, never the golden image)" >&2; exit 2 ;;
 esac
 
-SNAPSHOT="${HIMMEL_ADOPTED_E2E_SNAPSHOT:-suite-ready-v4}"
+SNAPSHOT="${HIMMEL_ADOPTED_E2E_SNAPSHOT:-$VM_POOL_SNAPSHOT}"
 REMOTE_DIR="/tmp/himmel-adopted-vm"
 STAGE_PATHS=(scripts .claude docs/setup marketplace .nvmrc templates/luna-second-brain)
 

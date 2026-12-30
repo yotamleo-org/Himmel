@@ -612,6 +612,18 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
+test('only the Antigravity chief loads the message bus and no profile loses another server', () => {
+  const agy = jget(REPO, AGY).profiles;
+  const { profiles: roles, mcpCatalog } = jget(REPO, ROLES);
+  const declared = (e) => [...(e.catalogMcpServers ?? []), ...(e.optionalMcpServers ?? []), ...Object.keys(e.mcpServers ?? {})];
+  assert.deepEqual(Object.keys(agy).filter((n) => declared(agy[n]).includes('himmel-bus')), ['chief']);
+  for (const [name, entry] of Object.entries(agy).filter(([, e]) => e.generated === true)) {
+    const role = roles[entry.fromProfiles[0]].mcpServers ?? [];
+    const lost = role.filter((s) => s !== 'himmel-bus' && s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
+    assert.deepEqual(lost, [], `${name} lost a server`);
+  }
+});
+
 test('live repo decides all 36 launch profiles', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -626,6 +638,15 @@ test('live repo decides all 36 launch profiles', () => {
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
   assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof !== 'none').length, 27, 'both harnesses emit, proven or not');
+});
+
+test('live repo marks a cell whose profile has no T3 entry', () => {
+  const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const cells = JSON.parse(r.stdout).cells;
+  const cell = (instance) => cells.find((c) => c.instance === instance);
+  assert.equal(cell('antigravity_lane-impl').t3Entry, false);
+  assert.equal(Object.hasOwn(cell('antigravity_worker'), 't3Entry'), false);
 });
 
 test('live repo names the tracking ticket of every missing cell', () => {

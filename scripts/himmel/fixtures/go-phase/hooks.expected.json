@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-identical-denied-retry.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-merge-compound.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-cr-marker-on-pr-create.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-fork-sync-pr.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-jira-compound-write.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-tail-pipe-on-gates.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bare-qmd-query.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-claude-schedule.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-chokepoint-env-prefix.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/require-quiet-run.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-write-into-main-checkout.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-subagent-release-operator.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-station-load-test.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unbounded-tmp-walk.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-pr-check-literal.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-ctl-role.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-outside-issue-create.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/allow-thread-resolve.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/approval-grant-check.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-identical-denied-retry.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-merge-compound.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-cr-marker-on-pr-create.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-fork-sync-pr.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-jira-compound-write.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-tail-pipe-on-gates.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bare-qmd-query.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-claude-schedule.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-chokepoint-env-prefix.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/require-quiet-run.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-write-into-main-checkout.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-subagent-release-operator.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-station-load-test.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unbounded-tmp-walk.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-pr-check-literal.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-ctl-role.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-outside-issue-create.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/allow-thread-resolve.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/approval-grant-check.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"; fi",
             "timeout": 180
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-claude-schedule.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-chokepoint-env-prefix.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-claude-schedule.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-chokepoint-env-prefix.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; fi",
             "timeout": 180
           }
         ]
@@ -26,133 +26,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh\"; fi",
             "timeout": 180
           }
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-decision-number.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-new-comment-edit.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=180 \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unexpanded-file-path.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-write-scope.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-live-settings.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-bank-lift-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-himmel-config-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-relay-writes.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bus-store.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-decision-number.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-new-comment-edit.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-write-hold.sh\"; fi",
-            "timeout": 180
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.orchestrator-inline-guard 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/orchestrator-inline-guard.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/orchestrator-inline-guard.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.block-worker-askuserquestion 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-askuserquestion.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-askuserquestion.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "ScheduleWakeup",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-worker-wakeup 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-wakeup.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-wakeup.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-worker-milestone-message 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-milestone-message.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-milestone-message.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-agent-model 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-agent-model.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-agent-model.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.record-subagent-state 10 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 13
-          }
-        ]
-      },
-      {
-        "matcher": "WebFetch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.redirect-webfetch-walled-hosts 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.block-t3code-unwatch-open-pr 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-t3code-unwatch-open-pr.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-t3code-unwatch-open-pr.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 37
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__t3-code__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-t3-thread-tools 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-t3-thread-tools.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-t3-thread-tools.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "Agent|mcp__t3-code__t3_thread_launch|mcp__t3-code__create_threads|mcp__t3-code__delegate_task|mcp__t3-code__tool_call",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-t3-route 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-t3-route.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-t3-route.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 37
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__plugin_atlassian_atlassian__.*|mcp__claude_ai_Atlassian_MCP__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.block-backend-tier 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-backend-tier.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-backend-tier.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__.*",
+        "matcher": "mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*",
         "hooks": [
           {
             "type": "command",
@@ -160,156 +40,11 @@
             "timeout": 22
           }
         ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.auto-arm-on-cap 60 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-arm-on-cap.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-arm-on-cap.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 67
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.guard-worker-context-handoff 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-context-handoff.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-worker-context-handoff.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" pre",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-start",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Grep|Glob",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0",
-            "timeout": 3
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Monitor",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PreToolUse PreToolUse.block-subagent-park 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-subagent-park.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-subagent-park.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
-            "timeout": 22
-          }
-        ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse auto-arm-on-subagent-cap 60 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-arm-on-subagent-cap.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-arm-on-subagent-cap.sh\"; fi'",
-            "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-end",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse record-subagent-state 10 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi'",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/trigger-cr-on-pr-create.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/trigger-cr-on-pr-create.sh\"; fi",
-            "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/trigger-cr-on-push.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/trigger-cr-on-push.sh\"; fi",
-            "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse detect-dirty-primary 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/detect-dirty-primary.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/detect-dirty-primary.sh\"; fi'",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse memory-bash-line-check 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-bash-line-check.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-bash-line-check.sh\"; fi'",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse inject-search-tools-note 15 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-search-tools-note.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-search-tools-note.sh\"; fi'",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" post",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse check-hook-file-parse 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-hook-file-parse.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-hook-file-parse.sh\"; fi'",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse record-read-clamp 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-read-clamp.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-read-clamp.sh\"; fi'",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "*",
+        "matcher": "Bash|Read",
         "hooks": [
           {
             "type": "command",
@@ -323,33 +58,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse claudex-inbox-hook 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/claudex-inbox-hook.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/claudex-inbox-hook.sh\"; fi'",
-            "timeout": 30
-          },
-          {
-            "type": "command",
             "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse bus-deliver-hook 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; fi'",
             "timeout": 30
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/handover/queue-lock.sh\" self-heartbeat; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/handover/queue-lock.sh\" self-heartbeat; fi",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/chief-precompact-snapshot.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/chief-precompact-snapshot.sh\"; fi",
-            "timeout": 10
           }
         ]
       }
@@ -359,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/graphify-freshness-advisory.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-index-state-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/claudex-inbox-sessionstart.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/graphify-freshness-advisory.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/memory-index-state-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/claudex-inbox-sessionstart.sh\"; fi",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/graphify-freshness-advisory.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/graphify-freshness-advisory.sh\"; fi",
             "timeout": 60
           },
           {
@@ -375,24 +85,6 @@
           {
             "type": "command",
             "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/chief-compact-reinject.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/chief-compact-reinject.sh\"; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" heartbeat",
             "timeout": 10
           }
         ]
@@ -422,7 +114,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-idle-guard.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-idle-guard.sh\"; fi",
+            "command": "[ -z \"${XDG_RUNTIME_DIR:-}\" ] || { set -- \"$XDG_RUNTIME_DIR\"/himmel-queue-lock/*; [ -e \"$1\" ] || exit 0; }; if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-idle-guard.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-idle-guard.sh\"; fi",
             "timeout": 10
           }
         ]
@@ -431,7 +123,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; fi",
+            "command": "[ -z \"${XDG_RUNTIME_DIR:-}\" ] || { set -- \"$XDG_RUNTIME_DIR\"/himmel-queue-lock/*; [ -e \"$1\" ] || exit 0; }; if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; fi",
             "timeout": 10
           }
         ]
@@ -440,38 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-telegram-reply.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-telegram-reply.sh\"; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SubagentStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi; exit 0",
+            "command": "[ -d \"$CLAUDE_PROJECT_DIR/.git\" ] || [ -n \"${HIMMEL_CONSOLE_DOC:-}\" ] || exit 0; if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-telegram-reply.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-telegram-reply.sh\"; fi",
             "timeout": 10
           }
         ]
@@ -479,17 +140,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" postfail",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "*",
+        "matcher": "Bash|Read",
         "hooks": [
           {
             "type": "command",
@@ -497,58 +148,9 @@
             "timeout": 60
           }
         ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp-failure.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/read-clamp-failure.sh\"; fi",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-subagent-state.sh\"; fi",
-            "timeout": 10
-          }
-        ]
       }
     ],
     "PermissionDenied": [
-      {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" denied",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/log-classifier-denial.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/log-classifier-denial.sh\"; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/approval-grant-request.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/approval-grant-request.sh\"; fi",
-            "timeout": 20
-          }
-        ]
-      },
       {
         "matcher": "Bash",
         "hooks": [
@@ -565,15 +167,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" permreq",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "[ -f \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" ] || { echo \"himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2; exit 2; }; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PermissionRequest PermissionRequest.permission-allow-gate-shapes 10 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/permission-allow-gate-shapes.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/permission-allow-gate-shapes.sh\"; fi'; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo \"himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh\" >&2 ;; esac; exit 2",
             "timeout": 15
           },
@@ -586,15 +179,6 @@
       }
     ],
     "Notification": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs\" notify",
-            "timeout": 10
-          }
-        ]
-      },
       {
         "hooks": [
           {

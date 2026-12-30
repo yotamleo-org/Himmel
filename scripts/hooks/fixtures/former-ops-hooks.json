@@ -1,0 +1,395 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/inject-minerva-critic.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=400 --each --himmel-scope --optional --fail-closed-when \"HIMMEL_READINESS=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-readiness-tools.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" --window-s=60 --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-merged-pr-commit.sh\" --window-s=60 --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unresolved-cr-merge.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_WORKER=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-codex-exec.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_LESSON_LOOP=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-kill.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh\" --window-s=10 \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-gate.sh\"",
+            "timeout": 400,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-merged-pr-commit.sh\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unresolved-cr-merge.sh\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": ".*Bash.+|.+Bash.*|PowerShell|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_WORKER=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_WORKER=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-codex-exec.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_LESSON_LOOP=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_LESSON_LOOP=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-implementor-dispatch.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_CONSOLE=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-dispatch.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-subagent-model.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|mcp__t3-code__delegate_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-retask-channel.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": ".*Bash.+|.+Bash.*|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": ".*Bash.+|.+Bash.*|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": ".*Bash.+|.+Bash.*|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": ".*Bash.+|.+Bash.*|Grep|mcp__.*qmd.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__t3-code__t3_background_wait",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/steer-t3-tool-calls.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "WebSearch|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-token-shaped-web-query.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_READINESS=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_READINESS=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-readiness-tools.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-gate.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-where-are-we.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-doc-freshness.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-worktree-nudge.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-hook-integrity.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/record-primary-baseline.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-resume.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_READINESS=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_READINESS=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh\" startup",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/refresh-where-are-we-on-end.sh\"",
+            "timeout": 3
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/jira-nudge-on-end.sh\"",
+            "timeout": 3
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/telegram-session-end.sh\"",
+            "timeout": 3
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_READINESS=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_READINESS=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/readiness-session.sh\" cleanup",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/telegram-notification.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-mark.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/phi-read-mark.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|mcp__t3-code__delegate_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-retask-channel.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-mark.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/phi-read-mark.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/suggest-missing-path.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

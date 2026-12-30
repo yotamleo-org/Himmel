@@ -227,8 +227,12 @@ run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .
 jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
 run_on "$script" </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
-reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
-[ -z "$reason" ] || refuse "$reason"
+said="$(jq -r 'select(.exitCode != 0) | .stderr // empty' "$out/exec.json" 2>/dev/null | tr -d '\000-\010\013-\037\177')"
+reason="$(sed -n 's/^EVIDENCE-REFUSED \([a-z].*\)$/\1/p' <<<"$said" | sed -n 1p)"
+if [ -n "$reason" ]; then
+    grep '^record: claim line read: ' <<<"$said" >&2
+    refuse "$reason"
+fi
 
 info </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
 history </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"

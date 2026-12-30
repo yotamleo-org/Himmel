@@ -66,9 +66,10 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | comment-sicko | agent | sonnet | medium | Read, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent comment-sicko` |
 | edit-runner | agent | haiku | medium | Read, Edit, Write, Bash, WebFetch, WebSearch | - | default | `claude --agent edit-runner` |
 | haiku-worker | agent | haiku | medium | -; deny: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task | - | default | `claude --agent haiku-worker` |
-| judge | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge` |
+| judge | agent | opus | medium | Read, Bash | - | default | `claude --agent judge` |
 | judge-ro | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
 | page-reviewer | agent | sonnet | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent page-reviewer` |
+| reader | agent | opus | medium | Read, Bash | - | default | `claude --agent reader` |
 | ticket-auditor | agent | haiku | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent ticket-auditor` |
 | audit | route | deep | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
 | browser-check | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind browser-check` |
@@ -112,7 +113,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-trial | antigravity | - | - | fromProfiles: design-trial | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-trial` |
 | lane-content | antigravity | - | - | fromProfiles: lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-content` |
 | lane-impl | antigravity | - | - | fromProfiles: lane-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-impl` |
-| worker | antigravity | - | - | fromProfiles: worker-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
+| worker | antigravity | - | - | fromProfiles: worker-impl, lane-impl, lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
 | worker-bus | antigravity | - | - | fromProfiles: worker-bus | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-bus` |
 | worker-docs | antigravity | - | - | fromProfiles: worker-docs | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-docs` |
 | worker-e2e | antigravity | - | - | fromProfiles: worker-e2e | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-e2e` |
@@ -125,7 +126,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 Overlaps found in the sources above. Nothing is pruned or changed here; a later decision owns that.
 
 - `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-gcp, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
-- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) have the same tools.
+- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds WebFetch, WebSearch, Write.
 - `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
 - Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
 
@@ -161,50 +162,24 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_lane-impl` | Claude | lane-impl | no | Dispatched lane implementation worker |
 | `claudeAgent_lane-review` | Claude | lane-review | no | Code review & critic worker |
 | `claudeAgent_maintainer-hooks` | Claude | maintainer-hooks | no | maintainer-hooks, operator only |
-| `claudeAgent_operator` | Claude | operator | no | - |
 | `claudeAgent_readiness` | Claude | readiness | no | Restricted readiness probe |
 | `claudeAgent_release-manager` | Claude | release-manager | no | Jira release manager |
 | `claudeAgent_signer` | Claude | signer | no | Slim spec signer |
 | `claudeAgent_t3-relay` | Claude | t3-relay | no | T3 thread bus relay |
 | `claudeAgent_telegram` | Claude | telegram | no | Telegram bridge session |
 | `claudeAgent_user` | Claude | user | no | Interactive operator full toolkit |
-| `claudeAgent_worker-bus` | Claude | worker-bus | no | Himmel-bus integration builds |
 | `claudeAgent_worker-docs` | Claude | worker-docs | no | Minerva software specs, implementation plans & docs |
 | `claudeAgent_worker-e2e` | Claude | worker-e2e | no | Headless browser & E2E verification builds |
-| `claudeAgent_worker-eval` | Claude | worker-eval | no | Evaluation & benchmark runs |
-| `claudeAgent_worker-gcp` | Claude | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
 | `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
 | `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
 | `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
 | `antigravity_code-ui` | Antigravity | code-ui | no | Playwright browser MCP add-on |
 | `antigravity_creative` | Antigravity | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs |
 | `antigravity_design` | Antigravity | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs |
-| `antigravity_design-a11y` | Antigravity | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
-| `antigravity_design-reference` | Antigravity | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
-| `antigravity_design-trial` | Antigravity | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
-| `antigravity_lane-content` | Antigravity | lane-content | no | Vault & content lane worker |
-| `antigravity_lane-impl` | Antigravity | lane-impl | no | Dispatched lane implementation worker |
 | `antigravity_worker` | Antigravity | worker | no | Code builds, Minerva software specs/plans, critics & research |
 | `antigravity_worker-bus` | Antigravity | worker-bus | no | Himmel-bus integration builds |
-| `antigravity_worker-docs` | Antigravity | worker-docs | no | Minerva software specs, implementation plans & docs |
 | `antigravity_worker-e2e` | Antigravity | worker-e2e | no | Headless browser & E2E verification builds |
-| `antigravity_worker-eval` | Antigravity | worker-eval | no | Evaluation & benchmark runs |
-| `antigravity_worker-gcp` | Antigravity | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
-| `antigravity_worker-vm` | Antigravity | worker-vm | no | Test-VM & infrastructure verification builds |
-| `codex_auditor` | Codex | auditor | no | Read-only codebase, security & graphify auditor (read-only unproven; no shell network) |
-| `codex_code-ui` | Codex | code-ui | no | Playwright browser MCP add-on |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |
-| `codex_design-a11y` | Codex | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
-| `codex_design-reference` | Codex | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
-| `codex_design-trial` | Codex | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
-| `codex_lane-content` | Codex | lane-content | no | Vault & content lane worker |
-| `codex_lane-impl` | Codex | lane-impl | no | Dispatched lane implementation worker |
-| `codex_lane-review` | Codex | lane-review | no | Code review & critic worker (read-only unproven; no shell network) |
-| `codex_worker-bus` | Codex | worker-bus | no | Himmel-bus integration builds |
-| `codex_worker-docs` | Codex | worker-docs | no | Minerva software specs, implementation plans & docs |
-| `codex_worker-e2e` | Codex | worker-e2e | no | Headless browser & E2E verification builds |
-| `codex_worker-eval` | Codex | worker-eval | no | Evaluation & benchmark runs |
-| `codex_worker-gcp` | Codex | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
-| `codex_worker-impl` | Codex | worker-impl | no | Code builds, bugfixes & test suites |
-| `codex_worker-vm` | Codex | worker-vm | no | Test-VM & infrastructure verification builds |
+
+Profiles with no T3 entry of their own: `claudeAgent_operator`, `claudeAgent_worker-bus` (use `claudeAgent_worker-impl`), `claudeAgent_worker-eval` (use `claudeAgent_worker-impl`), `claudeAgent_worker-gcp` (use `claudeAgent_worker-impl`), `antigravity_design-a11y`, `antigravity_design-reference`, `antigravity_design-trial`, `antigravity_lane-content` (use `antigravity_worker`), `antigravity_lane-impl` (use `antigravity_worker`), `antigravity_worker-docs` (use `antigravity_worker-bus`), `antigravity_worker-eval` (use `antigravity_worker-bus`), `antigravity_worker-gcp` (use `antigravity_worker-bus`), `antigravity_worker-vm` (use `antigravity_worker-bus`), `codex_auditor`, `codex_code-ui`, `codex_design-a11y`, `codex_design-reference`, `codex_design-trial`, `codex_lane-content`, `codex_lane-impl`, `codex_lane-review`, `codex_worker-bus`, `codex_worker-docs`, `codex_worker-e2e`, `codex_worker-eval`, `codex_worker-gcp`, `codex_worker-impl`, `codex_worker-vm`.

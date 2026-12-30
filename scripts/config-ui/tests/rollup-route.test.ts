@@ -95,12 +95,19 @@ test("rollup: an absent file is state absent; the route is token-gated and read-
 test("Health page: the Trends section shows the three cards, a sparkline and the sentence", async () => {
   const s = boot(ROWS);
   const rollup = await (await get(s.port)).json();
-  const html = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" }, rollup });
+  const html = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" }, rollup }, { fleetHref: "/agui/#t=tok" });
+  expect(html).toContain('<h2 id="h-trends"><a href="/agui/#t=tok&amp;tab=trends"');
   for (const t of ["Velocity", "Cost", "Health"]) expect(html).toContain(`<h3>${t}</h3>`);
   expect(html).toContain("Faster than last week and slower than last version");
   expect(html).toContain("<polyline");
   expect(html).toContain("+6 vs last week");
   expect(html).toContain("-10 vs last version");
+});
+
+test("Health page: unknown roll-up job renders a How to fill it link to cadences docs", async () => {
+  const unknown = await (await get(boot(undefined, `echo "boom" >&2; exit 1`).port)).json();
+  const html = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" }, rollup: unknown });
+  expect(html).toMatch(/<a href="https:\/\/yotamleo-org\.github\.io\/Himmel\/cadences\/"[^>]*>How to fill it<\/a>/);
 });
 
 test("Health page: no roll-up shows 'no data yet' in the Trends section; strings are escaped", () => {

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # test-semantic-update.sh — hermetic tests for semantic-update.sh
-# (the incremental semantic layer). Runs the script from a fake repo tree whose
-# scripts/guardrails/ is the REAL fence (so the salus/DENY rows exercise the
-# real egress matrix) while bank-preflight, seed-claude-config and `graphify`
-# are stubs — never a real extraction, never the real bank.
 # Run: bash scripts/graphify/test-semantic-update.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom
 set -u
@@ -27,6 +24,7 @@ done
 ln -s "$REAL_REPO/scripts/guardrails" "$REPO/scripts/guardrails"
 cp "$REAL_REPO/scripts/lib/prim.sh" "$REPO/scripts/lib/prim.sh"
 cp "$REAL_REPO/scripts/lib/llm-backend.sh" "$REPO/scripts/lib/llm-backend.sh"
+mkdir -p "$REPO/scripts/lanes" && cp "$REAL_REPO/scripts/lanes/routing-table.json" "$REPO/scripts/lanes/"
 cat > "$REPO/scripts/graphify/seed-claude-config.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0

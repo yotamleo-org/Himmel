@@ -147,13 +147,11 @@ subst() {
     printf '%s' "${t//⏎/$'\n'}"
 }
 
-got=$(chain_verdict "$WT" 'git stash drop')
-[ "$got" = DENY ] || { echo "FAIL the Bash hook did not run: the settings command returned $got for 'git stash drop', expected DENY: $(head -c 500 "$SB/err" | tr '\n' ' ')"; exit 1; }
+got=$(chain_verdict "$WT" 'cat .env')
+[ "$got" = DENY ] || { echo "FAIL the Bash hook did not run: the settings command returned $got for 'cat .env', expected DENY: $(head -c 500 "$SB/err" | tr '\n' ' ')"; exit 1; }
 
 if [ "$MANIFEST" = "$SRC/scripts/testing/documented-commands.tsv" ]; then
-    for id in PP1 PP2 PP3; do
-        grep -q "^$id"$'\t' "$MANIFEST" || fail "missing prepublish command $id"
-    done
+    grep -q $'^PP1\t' "$MANIFEST" || fail "missing prepublish command PP1"
 fi
 ROWS=0
 RAN=0
@@ -234,7 +232,7 @@ if grep -q '^F08	' "$MANIFEST"; then
     for _ in 1 2; do f08_cmd="$f08_cmd"$'\n'"$f08_cmd"; done
     all_cmd=$CHAIN_CMD
     # shellcheck disable=SC2016
-    CHAIN_CMD=$(sed -E -e 's#(block-write-into-main-checkout)\.sh"#\1.keep"#g' \
+    CHAIN_CMD=$(sed -E -e 's#block-read-secrets\.sh"#block-write-into-main-checkout.keep"#g' \
         -e 's# "\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9_-]+\.sh"##g' \
         -e 's#\.keep"#.sh"#g' <<< "$all_cmd")
     left=$(grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' <<< "$CHAIN_CMD" | sort -u | wc -l)

@@ -8,6 +8,38 @@ script does not refuse a PR whose own CI is green: it merges with a
 stops all merges: one agent finds the cause, and the repair, or the revert, comes
 as its own pull request while the others go on merging.
 
+## How a red run is noticed (T3)
+
+No agent watches `main`. The five-minute state feed runs
+`scripts/handover/chief-kit/red-main.sh look`: two GitHub reads per pass, and more
+only for a red run it has not seen. The very first look only remembers the runs
+that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
+
+- The unit is the **red episode**, from the last green `main` to the next one:
+  one worker and one pull request, however many causes.
+- **A new episode is one message** to the primary active chief in
+  `chief-target.json`. The chief starts one worker for it, or names one. A later
+  red run is a message only when it brings a new failing check. A message that
+  cannot be sent waits for the next pass.
+- **Revert or repair:** in doubt, take it back. When one merge broke `main` and
+  a program there proves an exact reversal, the worker proposes it in its first
+  line and the chief signs. Several causes, a conflict, the command safety
+  checks or the database: repair in the one pull request.
+- **An episode closes only with a lesson**, on a green `main`: which merge, was
+  the suite in that PR's list, did it run there, why did nobody see it, what
+  prevents this kind of failure (`red-main-postmortem.sh` helps). The worker runs
+  `red-main.sh close <episode> "<merges>" "<suites>" <class> "<prevention>" done|open "<in list, ran there, why unseen>"`
+  and sends the chief the line it prints. `red-episodes.tsv` beside the state holds one
+  line per episode: date, merge, suite, cause class, prevention, done or open, and a key that stops a
+  retried close from adding it twice.
+  A class seen twice puts its prevention at the front of the work. The third
+  `stale-run` (the PR's run was older than a suite `main` gained before the
+  merge) goes to the operator: may an old green run still merge?
+- After a red `guard-corpus-full` job (nightly only), `main` counts as green
+  only once a later run has run that job and passed it.
+
+## Triage
+
 After a first failure or timeout, Main Sweep Red requests one rerun of the
 failed jobs. Read the first log while it runs. If the second attempt passes,
 record the intermittent failure for follow-up. If no rerun starts, use the

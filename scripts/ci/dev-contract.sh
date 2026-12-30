@@ -50,16 +50,11 @@ def git(*argv, cwd=None):
     return sp.check_output(['git', *argv], cwd=cwd).decode().rstrip('\n')
 
 
-def select(paths, ticket):
+def select(paths):
     with tempfile.TemporaryDirectory() as work:
         changed = Path(work) / 'changed'
         changed.write_text('\n'.join(paths) + '\n')
-        proof = Path(work) / 'proof'
-        proof.write_bytes(ticket)
-        if ticket and (anchor / evidence).is_file():
-            proof.write_text(proof_section(anchor, proof))
-        decision = sp.check_output(['bash', anchor / 'evidence/required.sh', 'decide',
-                                    '--proof', proof, '--changed', changed], timeout=30)
+        decision = sp.check_output(['bash', anchor / 'evidence/required.sh', 'decide', '--changed', changed], timeout=30)
 
     policy = (anchor / 'cr/pr-check-context.sh').read_text()
     guarded = re.search(r'^cr_guarded="([^"]+)"$', policy, re.M)
@@ -67,8 +62,7 @@ def select(paths, ticket):
         raise ValueError('unknown guarded scope, restore anchor policy')
     guards = guarded[1].split() + ['.agents/skills/pr-check/SKILL.md', '.claude/commands/pr-check.md']
     suites = set()
-    opt_out_still_runs_evidence = decision.startswith(b'evidence: not required (opt-out:')
-    if decision == b'evidence: required\n' or opt_out_still_runs_evidence:
+    if decision == b'evidence: required\n':
         suites.add(evidence)
     elif not decision.startswith(b'evidence: not required (exempt:'):
         raise ValueError('unknown evidence scope, check anchor policy')
@@ -88,7 +82,7 @@ def select(paths, ticket):
         if path.startswith(('scripts/t3/provider-instances', 'scripts/codex/codex-profiles',
                             'scripts/verify/t3-registration', 'scripts/lanes/lanes.json')):
             suites.add(registration)
-    return sorted(suites), bool(ticket) and decision == b'evidence: required\n'
+    return sorted(suites)
 
 
 def validate_checkout():
@@ -120,7 +114,7 @@ def snapshot():
     keys = sorted(set(re.findall(r'\b[A-Z][A-Z0-9]+-[1-9][0-9]*\b', content['title'].decode())))
     if not keys:
         raise ValueError('include a ticket key in the PR title')
-    slow, explicit_requirement = select(paths, content.get('ticket', b''))
+    slow = select(paths)
     decisions = {}
     if (anchor / evidence).is_file():
         mirror = mirror_dir(anchor)
@@ -128,24 +122,12 @@ def snapshot():
             decisions = evidence_decisions(anchor, keys, paths, mirror)
             if evidence not in slow and any(t['decision'] == 'required' for t in decisions.values()):
                 slow = sorted([*slow, evidence])
-            if explicit_requirement and any(t['decision'] != 'required' for t in decisions.values()):
-                key = keys[0] if len(keys) == 1 else args.ticket_file.stem
-                lines = content['ticket'].decode().splitlines()
-                if lines[:1] == ['---'] and '---' in lines[1:]:
-                    for line in lines[1:lines.index('---', 1)]:
-                        if line.startswith('key:'):
-                            key = line[4:].strip().strip("'\"")
-                            break
-                if key not in decisions:
-                    raise ValueError('policy: identify the explicit ticket with its mirror key or KEY.md filename')
-                if decisions[key]['decision'] != 'required':
-                    raise ValueError('policy: explicit ticket requires evidence, refresh the mirror')
     required = [metadata, remainder, *ranges, *slow]
-    tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py',
+    tools = required + ['ci/dev-contract.sh', 'lib/dev-receipt.sh', 'lib/pr_user_summary.py', 'lib/release_note.py',
                         'lib/check-pr-title.sh', 'lib/ticket-id-internal.sh', 'hooks/check-commit-msg.sh',
                         'lib/review-default-base.sh', 'lib/attest-trailers.sh', 'lib/load-dotenv.sh',
                         'lib/project-mode.sh']
-    policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh']
+    policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh', 'release/audience.json']
     policy.append('evidence/required.sh')
     if evidence in slow:
         tools.extend(['evidence/record.sh', 'evidence/verify.py', 'verify/paths.tsv', 'lib/go-gate.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
@@ -233,8 +215,6 @@ def checks(inputs, content, tmp, storage):
         slow = name in inputs['triggers']
         if name == metadata:
             cmd += [tmp / 'title', tmp / 'body']
-            if 'ticket' in content:
-                cmd += ['--ticket-file', tmp / 'ticket']
         elif name == remainder:
             cmd = ['python3', '-I', anchor / name, '--full-units', ','.join(inputs['keys'])]
             stdin = content['body']

@@ -5,15 +5,28 @@ Helpers for the public-CI workflow (`.github/workflows/ci.yml`).
 Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
 `<base> <head>`) selects impacted suites on the real PR diff, then restores
 all non-test changes to the merge-base in a disposable worktree at the head.
-Every selected suite must first pass on the unchanged head; the scratch tree
+A suite is judged only if it first passes on the unchanged head; the scratch tree
 is recreated before knockout so baseline side effects cannot contaminate it.
-It exits 0 only when at least one suite then fails; baseline-red, all-green
-or zero selected suites exits 1, and usage errors exit 2. Test-only diffs are not applicable
+It exits 0 only when at least one suite then fails; all-green or zero selected
+suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
+unchanged head, is named `not-judged` and set aside; if nothing else fails, the
+gate exits 4 (no verdict). The last line reads `verdict can-fail`,
+`cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
-overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
-or interrupt. Suite runtimes must be installed. CI runs it on every PR through
-`knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
-a failed gate is a warning annotation, not a red check.
+overrides the per-suite cap for named suites. Each suite runs in its own process
+group, which is ended before its output is printed. Above 1 MiB per suite and
+stream the middle is left out and a line says so; the exit code stands. The checkout is untouched and scratch worktrees are removed on exit
+or interrupt. Suite runtimes must be installed. CI runs it every night, not on
+PRs, through `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): one
+run for each of the ten newest changes main gained in the last 24 hours (GitHub
+keeps ten notices of a step), newest first, and none starts after 17000 seconds.
+On a busy day the older ones are not judged. Report mode: a failed gate is a
+warning annotation, not a red check.
+
+`bash scripts/measurements/knockout-share.sh [--days <n>]` prints, from the nightly runs, the share of changes that
+changed a test and got a verdict, over the last 7 days and over the newest 50 of
+those; widen `--days` until it lists 50. A change that only touches tests is not
+applicable and is not counted; a run that left no record counts as no verdict.
 
 ---
 
@@ -42,6 +55,23 @@ jobs into one result.
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `unchecked-mktemp-range` (test ratchet) | The same group runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
+
+---
+
+## Reading a shell suite failure
+
+`run-shell-tests.sh` shows the last 100 lines of a failed suite's output.
+In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
+of dashes ends its log. The next verdict belongs to `test-pass.sh`.
+
+```text
+[FAIL] test-fail.sh
+----- last 100 lines -----
+    ...
+    1 FAILURES
+--------------------------
+[PASS] test-pass.sh
+```
 
 ---
 

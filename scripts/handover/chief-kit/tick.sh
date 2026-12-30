@@ -86,12 +86,20 @@ tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%
 
 tick_section_refresh() {
     local base="$1" gap="$2" tried wait_s pid end
+    local -a session=(setsid -w)
     shift 2
     mkdir -p "${base%/*}" 2>/dev/null || return 0
-    tried="$(stat -c %Y "$base.tried" 2>/dev/null)" || tried=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never tried reads old
+    # shellcheck source=../../lib/portable-time.sh
+    . "$HERE/../../lib/portable-time.sh"
+    # shellcheck source=../../lib/flock.sh
+    . "$HERE/../../lib/flock.sh"
+    tried="$(portable_mtime "$base.tried")"
     [ $(( $(date +%s) - ${tried:-0} )) -ge "$gap" ] || return 0
     touch "$base.tried"
-    pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
+    if ! command -v setsid >/dev/null 2>&1; then
+        session=(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+    fi
+    pid="$(tick_detach "${session[@]}" "${HIMMEL_FLOCK_BIN:-flock}" -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache
     wait_s="${TICK_SECTION_WAIT:-3}"; case "$wait_s" in '' | *[!0-9]*) wait_s=3 ;; esac
     tick_now_s
     end=$(( tick_now + wait_s ))
@@ -1153,7 +1161,7 @@ unresolved = []
 for key, reason in rows.items():
     owned = bool(re.match(r"(?:in-flight )?owned by (?!a live worker$).+", reason))
     inflight += int(owned)
-    holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith("held by fill-order ")
+    holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith(("held by fill-order ", "held by line "))
     blocker = bool(re.match(r"blocker-unknown [A-Z][A-Z0-9_]*-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z][A-Z0-9_]*-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
     sole = not (owned or holder or blocker) and key in decisions
     lh = hashlib.sha256(decisions[key].encode()).hexdigest()[:12] if sole else ""

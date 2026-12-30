@@ -1,11 +1,6 @@
 const BASE_URL = 'https://health.googleapis.com/v4';
-const PAGE_CAP = 100;
 const PAGE_SIZE = 1000;
-
-function pageCap(): number {
-  const env = Number(process.env.GOOGLE_HEALTH_PAGE_CAP);
-  return Number.isFinite(env) && env > 0 ? env : PAGE_CAP;
-}
+const RUNAWAY_PAGES = 10_000;
 
 /** Extract the civil date (YYYY-MM-DD) of one raw dataPoint; undefined if unparseable. */
 export type PointDate = (point: unknown) => string | undefined;
@@ -104,8 +99,7 @@ async function fetchList(
   const { dataTypeId, accessToken, earlyStop } = args;
   const allPoints: any[] = [];
   let pageToken: string | undefined;
-  let pages = 0;
-  const cap = pageCap();
+  const seenTokens = new Set<string>();
 
   let orderTrusted = true;
   let stopArmed = false;
@@ -121,12 +115,6 @@ async function fetchList(
   };
 
   while (true) {
-    if (pages >= cap) {
-      throw new Error(
-        `fetchDataPoints: page cap (${cap}) hit for dataTypeId "${dataTypeId}" — possible infinite pagination`,
-      );
-    }
-
     const url = new URL(`${base}/users/me/dataTypes/${dataTypeId}/dataPoints`);
     url.searchParams.set('pageSize', String(PAGE_SIZE));
     if (pageToken) {
@@ -134,7 +122,6 @@ async function fetchList(
     }
 
     const resp = await fetchImpl(url.toString(), { headers });
-    pages++;
 
     if (!resp.ok) {
       throw new Error(`fetchDataPoints: HTTP ${resp.status} for dataTypeId "${dataTypeId}"`);
@@ -174,6 +161,17 @@ async function fetchList(
     }
 
     pageToken = data.nextPageToken;
+    if (seenTokens.has(pageToken)) {
+      throw new Error(
+        `fetchDataPoints: repeated page token for dataTypeId "${dataTypeId}" — paging would never end`,
+      );
+    }
+    seenTokens.add(pageToken);
+    if (seenTokens.size >= RUNAWAY_PAGES) {
+      throw new Error(
+        `fetchDataPoints: no last page after ${RUNAWAY_PAGES} pages for dataTypeId "${dataTypeId}"`,
+      );
+    }
   }
 
   return allPoints;

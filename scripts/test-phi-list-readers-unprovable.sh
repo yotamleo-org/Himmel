@@ -14,6 +14,7 @@ W="$(mktemp -d "${TMPDIR:?}/phi-readers.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd -P)"
 cleanup() { chmod -R u+rwX "$W" 2>/dev/null; rm -rf "$W"; }
 trap cleanup EXIT
+export HIMMEL_ROUTE_LEDGER="$W/route-ledger.jsonl"
 
 R="$W/root"
 mkdir -p "$R" "$W/hand" "$W/qmdcfg" "$W/bin"

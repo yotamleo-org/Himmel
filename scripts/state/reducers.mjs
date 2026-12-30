@@ -10,7 +10,7 @@ export class StateDbError extends Error {
   }
 }
 
-export const CACHE_TABLES = ['skip_seen', 'ingest_runs', 'ingest_obs', 'scope_obs', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'cache_meta'];
+export const CACHE_TABLES = ['skip_seen', 'ingest_runs', 'ingest_obs', 'scope_obs', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'cache_meta', 'verdicts'];
 export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_seq', 'source', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'status_log_generation'];
 
 
@@ -20,7 +20,8 @@ const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data', 'log']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred', 'late']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
-export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
+export const PRE_PR_STEPS = ['reviewed', 'checks-passed', 'checks-refused'];
+export const GO_STEPS = [...PRE_PR_STEPS, 'recorded', 'ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 export const DRIFT_REASONS = ['unrecorded', 'write-not-applied', 'first-seen'];
 const SHA_FIELDS = ['sha', 'sha_before', 'sha_after', 'sha_recorded'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024, added: 8192, removed: 8192, changed: 8192 };
@@ -139,7 +140,7 @@ export function validateBody(kind, body) {
   }
   if (kind === 'pr.go_step') {
     if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
-    if (!(out.number > 0)) throw new StateDbError('bad-body', 'invalid pr number');
+    if (!(out.number > 0 || (out.number === 0 && PRE_PR_STEPS.includes(body.step)))) throw new StateDbError('bad-body', 'invalid pr number');
     if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
   }
   if (kind.startsWith('config.')) {
@@ -298,7 +299,9 @@ export const reducers = {
     for (const [k, v] of [['enabled', '0'], ['generation', '0'], ['lifecycle_seq', '0'], ['source', 'files'], ['status_log_generation', '1'], ['roster_dirty', '0']]) setMeta(tx, k, v);
   },
   'state.cache-reset'(tx) {
-    for (const t of CACHE_TABLES) tx.run(`DELETE FROM ${t}`);
+    for (const t of CACHE_TABLES) {
+      if (tx.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", t)) tx.run(`DELETE FROM ${t}`);
+    }
   },
   'ticket.record'(tx, row) {
     const b = row.body;
