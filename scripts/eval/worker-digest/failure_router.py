@@ -76,8 +76,10 @@ covered) ends skipped:covered carrying that ref; neither calls Jira. A class wit
 its window ends skipped:no-evidence (a missing record, not a table verdict). A class that ends on
 another skipped:<why> stays pending and is retried by the next backfill.
 
---intake-batch FILE (any run) replaces the per-ticket intake notification with one line per filed
-ticket appended to FILE: <key><TAB><class><TAB><last-seen date>. The chief summary still goes once.
+--intake-batch FILE (read and append access) replaces the per-ticket intake notification with one line per filed
+ticket appended to FILE: <key><TAB><class><TAB><last-seen date>. The chief summary still goes once. A line
+whose append fails is kept in the class's state as `owed`, the run exits 1, and the next --intake-batch run
+writes it. A part-written line is cut off again, and a line the file already holds is not written twice.
 """
 
 import argparse
@@ -448,6 +450,41 @@ def append_inbox(path, line):
     with open(path, "a", encoding="utf-8") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         fh.write(line + "\n")
+
+
+def queue_owed(a, state):
+    """Deliver pending rows together, retaining them in state until the batch closes successfully."""
+    pending = {cls: c["owed"].encode() for cls, c in state["classes"].items() if c.get("owed")}
+    if not pending:
+        return True
+    try:
+        with open(a.intake_batch, "a+b", buffering=0) as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            fh.seek(0)
+            have = fh.read()
+            tail = have.rpartition(b"\n")[2]
+            if tail and any(line.startswith(tail) for line in pending.values()):
+                have = have[:-len(tail)]
+                fh.truncate(len(have))
+            rows = set(have.splitlines(True))
+            data = b"\n" if have and not have.endswith(b"\n") else b""
+            data += b"".join(line for line in pending.values() if line not in rows)
+            if data:
+                try:
+                    if fh.write(data) != len(data):
+                        raise OSError("short write")
+                except OSError:
+                    fh.truncate(len(have))
+                    raise
+    except OSError as e:
+        for cls, line in pending.items():
+            print("failure-router: %s %s is filed but its intake batch line was not written, "
+                  "kept for the next --intake-batch run: %s" % (cls, line.decode().split("\t")[0], e))
+        return False
+    for cls in pending:
+        del state["classes"][cls]["owed"]
+    save_state(a.state, state)
+    return True
 
 
 def notify(a, *args):
@@ -881,11 +918,11 @@ def route(a):
     go = go_path()
     a.preview = not a.dry_run and not os.path.isfile(go)
     reads_only = a.dry_run or a.preview
-    if a.intake_batch and not a.dry_run:
+    if a.intake_batch and not reads_only:
         try:
-            open(a.intake_batch, "a", encoding="utf-8").close()
+            open(a.intake_batch, "a+b").close()
         except OSError as e:
-            print("failure-router: cannot write the intake batch file, nothing routed: %s" % e, file=sys.stderr)
+            print("failure-router: cannot read or write the intake batch file, nothing routed: %s" % e, file=sys.stderr)
             return 1
     jbin = [a.jira_bin] if a.jira_bin else default_jira()
     lock = None
@@ -934,6 +971,8 @@ def route(a):
             if state_ok and cls not in state["classes"]:
                 state["classes"][cls] = carried(state["classes"], cls)
             c = state["classes"][cls] if state_ok else {}
+            if a.intake_batch and not reads_only and c.get("owed"):
+                continue
             if "last_legs" in c:
                 c.pop("last_legs")
             if not special and set(workers) <= set(c.get("acted", [])):
@@ -983,6 +1022,8 @@ def route(a):
                                         "ticket": ticket}])
             if state_ok:
                 c["last_decision"], c["last_workers"] = dec, workers
+                if dec == "filed" and a.intake_batch:
+                    c["owed"] = "%s\t%s\t%s\n" % (ticket, cls, max(r["ts"] for r in counted)[:10])
                 save_state(a.state, state)
             decisions += 1
             failed = failed or dec in ("skipped:search-error", "skipped:jira-error", "skipped:log-error",
@@ -992,9 +1033,7 @@ def route(a):
                 print("failure-router: %s reason: %s" % (cls, JIRA_ERR))
             if dec in ("filed", "commented", "reopened"):
                 sent.append((dec, cls, ticket))
-            if dec == "filed" and a.intake_batch:
-                with open(a.intake_batch, "a", encoding="utf-8") as fh:
-                    fh.write("%s\t%s\t%s\n" % (ticket, cls, max(r["ts"] for r in counted)[:10]))
+        unqueued = a.intake_batch and state_ok and not reads_only and not queue_owed(a, state)
         for dec, cls, ticket in sent:
             if dec == "filed" and not a.intake_batch:
                 notify(a, "intake", ticket, "the daily failure review filed it: class %s recurred in distinct workers" % cls)
@@ -1004,9 +1043,9 @@ def route(a):
             write_plan(a, table, project, jbin, go, planned)
         elif not a.dry_run:
             print("failure-router: decisions=%d" % decisions)
-            if not failed:
+            if not (failed or unqueued):
                 print("failure-router: nothing here needs the operator")
-        return 0
+        return 1 if unqueued else 0
     finally:
         if lock:
             lock.close()
