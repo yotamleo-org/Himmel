@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { reportsAround, countedReport } from "./reports-around";
 import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 // @ts-expect-error CommonJS module without types
 import { defaultConfig, configPath } from "../../himmelctl/lib/luna-config.js";
@@ -39,9 +40,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function boot() {
+function boot(extra: Record<string, string | undefined> = {}) {
   expect(configPath().startsWith(tmpdir())).toBe(true);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { HOME: process.env.HOME, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...login.env } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { HOME: process.env.HOME, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...login.env, ...extra } });
   stop = () => s.stop();
   return s.port;
 }
@@ -86,6 +87,14 @@ test("POST local saves vm.mode=local and leaves every other section as it was", 
   const after = read();
   expect(after.vm).toEqual({ mode: "local" });
   expect(withoutVm(after)).toEqual(withoutVm(before));
+});
+
+test("saving a vm setting keeps vm.places", async () => {
+  const places = [{ kind: "boat", never: ["unpublished"] }];
+  seed({ vm: { places } });
+  const port = boot();
+  expect((await post(port, { mode: "none" })).status).toBe(200);
+  expect(read().vm).toEqual({ mode: "none", places });
 });
 
 test("POST remote saves ssh, numeric port and identity", async () => {
@@ -177,4 +186,10 @@ test("a token-only write refuses a remote target that landed just before the wri
   const child = Bun.spawnSync([process.execPath, "-e", call], { env: { ...process.env } });
   expect(child.stdout.toString().trim()).toBe("403");
   expect(read().vm).toEqual(raced.vm);
+});
+
+test("14316: saving a vm setting invalidates the cached health report", async () => {
+  seed();
+  const port = boot(countedReport(dir));
+  expect(await reportsAround(`http://127.0.0.1:${port}`, TOKEN, () => operatorPost(port, { mode: "none" }))).toEqual({ status: 200, reports: [1, 2] });
 });

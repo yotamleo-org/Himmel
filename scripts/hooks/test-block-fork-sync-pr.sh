@@ -155,7 +155,7 @@ run_hook "a plain command is untouched" 0 "ls -la"
 FORK_SYNC_PR_OK=1 run_hook "FORK_SYNC_PR_OK=1 bypasses" 0 "$CORE3"
 
 REPO_ROOT="$(cd "$HOOK_DIR/../.." && pwd)"
-if jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | test("[ +]block-fork-sync-pr\\.sh(\\+|$)")' \
+if jq -e '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command] | any(test("[ +]block-fork-sync-pr\\.sh(\\+|$)"))' \
     "$REPO_ROOT/.codex/hooks.json" > /dev/null; then pass "Codex Bash chain runs the guard"; else fail "Codex Bash chain must name block-fork-sync-pr.sh"; fi
 jq -n --arg c "$CORE3" --arg d "$SANDBOX" \
     '{hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:$c}, cwd:$d}' > "$SANDBOX/payload.json"

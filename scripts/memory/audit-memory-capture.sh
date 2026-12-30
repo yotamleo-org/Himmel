@@ -83,6 +83,7 @@ if [ "$MODE" = lost ]; then
         git_clean -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
             t="$(git_clean -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
             [ "$t" = blob ] || continue
+            if secret_named "$n"; then : > "$TMP/base/$n" || exit 1; continue; fi
             git_clean -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
         done || { printf 'memory-capture audit: cannot read commit %s\n' "$SNAP" >&2; exit 2; }
         SNAP="$TMP/base"
@@ -90,6 +91,7 @@ if [ "$MODE" = lost ]; then
     body_lines() {
         local d="$1" n
         store_files "$d" | while IFS= read -r n; do
+            ! secret_named "$n" || continue
             awk '{ sub(/\r$/, "") }
                  FNR==1 { fm = ($0 == "---") ? 1 : 0; if (fm) next }
                  fm == 1 { if ($0 == "---") fm = 2; next }
@@ -100,16 +102,42 @@ if [ "$MODE" = lost ]; then
     body_lines "$SNAP" | sort > "$TMP/snap" || lost_fail
     body_lines "$MEMDIR" | sort > "$TMP/cur" || lost_fail
     comm -23 "$TMP/snap" "$TMP/cur" > "$TMP/lost" || lost_fail
+    size_of() { find "$1" -prune -ls | awk '{ print $7 }'; }
+    store_files "$SNAP" | while IFS= read -r n; do
+        secret_named "$n" || continue
+        [ -f "$MEMDIR/$n" ] && ! [ "$MEMDIR/$n" -nt "$SNAP/$n" ] && ! [ "$MEMDIR/$n" -ot "$SNAP/$n" ] \
+            && [ "$(size_of "$SNAP/$n")" = "$(size_of "$MEMDIR/$n")" ] && continue
+        printf 'sensitive-named note %s: gone, changed or not comparable; not opened\n' "$n"
+    done >> "$TMP/lost"
     if [ -n "${EXPLAINED+x}" ]; then
         awk '{ pos = 0; base = 0
                while ((q = index(substr($0, base + 1), " :: ")) > 0) { pos = base + q; base = pos }
-               if (pos > 0 && substr($0, pos + 4) !~ /^[[:space:]]*$/) print substr($0, 1, pos - 1) }' \
-            < "$EXPLAINED" > "$TMP/exp" || lost_fail  # read-sink-ok: the operator-named explained-drops file is matched as data, its text never printed
-        awk 'FILENAME == ARGV[1] { e[$0] = 1; next } !($0 in e)' "$TMP/exp" "$TMP/lost" > "$TMP/unexplained" || lost_fail
+               if (pos == 0) next
+               why = substr($0, pos + 4); sub(/[[:space:]]+$/, "", why); home = "="
+               low = tolower(why); sub(/^[^a-z0-9]+/, "", low)
+               kind = low; gsub(/[[:space:]_-]+/, " ", kind)
+               lead = kind; sub(/:.*/, "", lead)
+               if (why == "" || kind ~ /^(pure )?status([^a-z0-9]|$)/) home = "!"
+               else if (lead ~ /(^|[^a-z0-9])open work([^a-z0-9]|$)/) {
+                   home = substr(why, index(why, " -> ") + 4)
+                   if (low !~ /^open work -> ./ || home !~ /^([A-Z][A-Z0-9]+-[0-9]+|\/[^\t]*)$/) home = "!"
+                   else if (home !~ /^\//) home = "="
+               }
+               print home "\t" substr($0, 1, pos - 1) }' \
+            < "$EXPLAINED" > "$TMP/entries" || lost_fail  # read-sink-ok: the operator-named explained-drops file is matched as data, its text never printed
+        while IFS= read -r rec; do
+            home="${rec%%$'\t'*}"
+            [ "$home" = "=" ] || { [ -f "$home" ] && [ -s "$home" ]; } || home="!"
+            printf '%s\t%s\n' "$home" "${rec#*$'\t'}"
+        done < "$TMP/entries" > "$TMP/exp" || lost_fail
+        awk 'FILENAME == ARGV[1] { t = index($0, "\t"); old = substr($0, t + 1); e[old] = 1
+                                   if (substr($0, 1, t - 1) == "!") refused[old] = 1; next }
+             !($0 in e) || ($0 in refused)' "$TMP/exp" "$TMP/lost" > "$TMP/unexplained" || lost_fail
         n_all="$(awk 'END{print NR+0}' "$TMP/lost")"
         n_lost="$(awk 'END{print NR+0}' "$TMP/unexplained")"
+        n_refused="$(awk '/^!\t/ { n++ } END { print n+0 }' "$TMP/exp")"
         cat "$TMP/unexplained"
-        printf 'memory-capture audit: %s lost line(s), %s explained, %s unexplained\n' "$n_all" "$((n_all - n_lost))" "$n_lost" >&2
+        printf 'memory-capture audit: %s lost line(s), %s explained, %s unexplained, %s refused entries\n' "$n_all" "$((n_all - n_lost))" "$n_lost" "$n_refused" >&2
         [ "$n_lost" -eq 0 ] && exit 0
         exit 1
     fi

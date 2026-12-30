@@ -91,6 +91,13 @@ run_test "skipexists plugin asset alone passes (rc=0)" '
   expect_rc 0 bash "$SCRIPT"
 '
 
+run_test "the seed-only .obsidian/app.json marker alone passes (rc=0)" '
+  setup_repo && cd "$R" || exit 1; mk_market "$MP" 0.1.0; git add "$MP"; git commit -qm seed;
+  mkdir -p templates/luna-second-brain/.obsidian; : > templates/luna-second-brain/.obsidian/app.json;
+  git add templates/luna-second-brain/.obsidian/app.json;
+  expect_rc 0 bash "$SCRIPT"
+'
+
 run_test "user-content (skip catch-all) alone passes (rc=0)" '
   setup_repo && cd "$R" || exit 1; mk_market "$MP" 0.1.0; git add "$MP"; git commit -qm seed;
   : > templates/luna-second-brain/Some-User-Note.md;

@@ -161,6 +161,16 @@ func (s *SessionRecord) file(path string, needsPin bool) (*reading, error) {
 	return r, nil
 }
 
+// Same reports whether a project file has these bytes, by the sum that the
+// comparison with the session record computes.
+func (s *SessionRecord) Same(rel, blob string) (Identity, bool) {
+	r, err := s.file(filepath.Join(s.project, rel), false)
+	if err != nil || r.digest != blob {
+		return Identity{}, false
+	}
+	return r.Identity, true
+}
+
 func (s *SessionRecord) Holds(rel string) bool {
 	return s.pins[rel] != ""
 }
@@ -224,10 +234,16 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 }
 
 func (s *SessionRecord) VerifyToolFiles() error {
+	return s.VerifyPresent(runnerToolFiles...)
+}
+
+// VerifyPresent checks files that a run may read. A record, where there is one,
+// must vouch for each that is there or that it names.
+func (s *SessionRecord) VerifyPresent(rels ...string) error {
 	if s.pins == nil {
 		return nil
 	}
-	for _, rel := range runnerToolFiles {
+	for _, rel := range rels {
 		path := filepath.Join(s.project, rel)
 		if s.pins[rel] == "" && !isFile(path) {
 			continue

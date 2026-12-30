@@ -1,32 +1,12 @@
-# promtool unit tests over recorded series for
-# alerts.rules.yml. Run from THIS directory (rule_files is relative to this
-# file), with the FULL PATH to promtool:
-#   cd scripts/observability
-#   "$LOCALAPPDATA/himmel/observability/prometheus-<ver>/promtool.exe" \
-#       test rules alerts.rules.test.yml
-#
-# promtool ships inside the Prometheus release the stack installer downloads, so
-# no separate install is needed on a station that has run the stack installer
-# once — but it is NOT placed on PATH. `command -v promtool` therefore returns
-# nothing on a station where it is present and working. Three separate workers
-# concluded "promtool is absent, this file has never been executable here" from
-# exactly that check and skipped validation; it was installed the whole time.
-# Probe the install path above, never PATH.
+# promtool unit tests over recorded series for alerts.rules.yml (run from scripts/observability).
+# Usage: promtool test rules alerts.rules.test.yml
+# Windows bundled path (not on PATH): "$LOCALAPPDATA/himmel/observability/prometheus-<ver>/promtool.exe" test rules alerts.rules.test.yml
 rule_files:
   - alerts.rules.yml
 
 evaluation_interval: 1m
 
 tests:
-  # HimmelFlowRunTruncated/Error alert on RECENCY of the last
-  # failure (flow_run_last_failure_timestamp, epoch seconds), not on increase()
-  # over the sliding-window flow_run_outcome_total. promtool's synthetic clock
-  # starts near zero, so an "old" failure is a large negative timestamp (same
-  # trick as HimmelFlowLastSuccessAgeExceeded below) and a "new" one is a value
-  # a few seconds behind the evaluation time.
-  #
-  # (a) expiry of an old failure does not page: a stale timestamp stays silent,
-  # and when the ledger row ages out the series just disappears.
   - interval: 1m
     input_series:
       - series: 'flow_run_last_failure_timestamp{flow="pipeline-harvest",outcome="truncated"}'
@@ -39,10 +19,6 @@ tests:
         alertname: HimmelFlowRunTruncated
         exp_alerts: []
 
-  # (b) a new failure pages exactly once: the timestamp jumps at t=5m (value
-  # 290 = 10s before the t=5m sample), pages while the failure is inside the
-  # 15m recency window, and resolves once it ages out; the unchanged timestamp
-  # never re-triggers it.
   - interval: 1m
     input_series:
       - series: 'flow_run_last_failure_timestamp{flow="pipeline-harvest",outcome="truncated"}'
@@ -73,8 +49,6 @@ tests:
         alertname: HimmelFlowRunTruncated
         exp_alerts: []
 
-  # The expiry-masking defect: an old failure ages out of the ledger (series
-  # drops) while a different flow's new failure lands — the new one still pages.
   - interval: 1m
     input_series:
       - series: 'flow_run_last_failure_timestamp{flow="old-flow",outcome="truncated"}'
@@ -92,7 +66,6 @@ tests:
             exp_annotations:
               summary: 'Flow new-flow run truncated in the last 15m'
 
-  # HimmelFlowRunError: same shape, outcome=error.
   - interval: 1m
     input_series:
       - series: 'flow_run_last_failure_timestamp{flow="pipeline-old",outcome="error"}'
@@ -118,22 +91,6 @@ tests:
         alertname: HimmelFlowRunError
         exp_alerts: []
 
-  # HimmelFlowRunStalled is a LEVEL check, not increase(), so a
-  # persistent stall is NOT silent: once its `for` pending window elapses, any
-  # non-zero stalled series pages on every subsequent evaluation while it
-  # stays non-zero. `for` was raised from 0m to 10m (damps a
-  # transient count — see alerts.rules.yml's own comment for the full
-  # incident this is fixing) and added `keep_firing_for: 30m`, covered by its
-  # own gap test below. Every check here carries a 1m buffer past the 10m
-  # `for` boundary so promtool's whole-minute sampling can't make the
-  # boundary assertion flaky.
-  #
-  # pipeline-vitals is stalled from t=0, so its pending window elapses at
-  # t=10 (checked at t=11). pipeline-harvest only goes non-zero at t=5, so ITS
-  # window elapses at t=15 (checked at t=16). armed-resume rises identically
-  # to harvest and is excluded at every eval_time by the rule's
-  # flow!="armed-resume" matcher — its absence from every expectation below is
-  # what pins the alert-fatigue fix.
   - interval: 1m
     input_series:
       - series: 'flow_run_stalled_current{flow="pipeline-vitals"}'
@@ -168,17 +125,6 @@ tests:
             exp_annotations:
               summary: 'Flow pipeline-vitals has a run stalled past its deadline'
 
-  # keep_firing_for absorbs a scrape gap — the exact shape that
-  # turned one real stall into 51 resolve/fire pairs a night before the
-  # prometheus.yml scrape_timeout fix made the gaps rare. pipeline-ghost-gap
-  # holds stalled=1 long enough to actually fire (past `for: 10m`), then the
-  # series goes fully absent for 10 consecutive samples (`_`) — long enough to
-  # outrun Prometheus's own 5m staleness lookback, so the expression
-  # genuinely evaluates to no data partway through the gap, not just a
-  # same-value read carried forward — before resuming. Without
-  # keep_firing_for, the alert would resolve as soon as the expression first
-  # reads empty; with the 30m grace (comfortably longer than this 10m gap) it
-  # must still be firing throughout, and after the series resumes.
   - interval: 1m
     input_series:
       - series: 'flow_run_stalled_current{flow="pipeline-ghost-gap"}'
@@ -192,10 +138,6 @@ tests:
               severity: page
             exp_annotations:
               summary: 'Flow pipeline-ghost-gap has a run stalled past its deadline'
-      # t=27: 8m past the last real sample (t=19) — outside the 5m staleness
-      # lookback, so PromQL itself sees no data here. Only keep_firing_for
-      # (30m grace, started ~t=24 when the lookback last covered t=19) keeps
-      # this firing.
       - eval_time: 27m
         alertname: HimmelFlowRunStalled
         exp_alerts:
@@ -213,10 +155,6 @@ tests:
             exp_annotations:
               summary: 'Flow pipeline-ghost-gap has a run stalled past its deadline'
 
-  # (c) the stalled alert clears once the stall is no longer
-  # current — the run completed (gauge drops to 0) or the row aged out of the
-  # exporter's stalled TTL (series absent). keep_firing_for 30m holds the page
-  # past the last 1, so the clear is asserted at t=50m, past that grace.
   - interval: 1m
     input_series:
       - series: 'flow_run_stalled_current{flow="completed-later"}'
@@ -241,11 +179,6 @@ tests:
         alertname: HimmelFlowRunStalled
         exp_alerts: []
 
-  # HimmelFlowLastSuccessAgeExceeded: last_success_timestamp held at a fixed
-  # value far enough in the past (relative to promtool's own synthetic
-  # clock, which starts near zero — not wall-clock time) that
-  # `time() - timestamp` is already deep past 2x the 3600s cadence
-  # (7200s) by the first evaluation.
   - interval: 1m
     input_series:
       - series: 'flow_run_last_success_timestamp{flow="pipeline-vitals"}'
@@ -262,8 +195,6 @@ tests:
             exp_annotations:
               summary: 'Flow pipeline-vitals last success is older than 2x its cadence'
 
-  # A flow with no declared flow_cadence_seconds never fires this rule, no
-  # matter how stale — the join drops it (dark, not alerting; design §1.3).
   - interval: 1m
     input_series:
       - series: 'flow_run_last_success_timestamp{flow="pipeline-uncadenced"}'
@@ -273,9 +204,6 @@ tests:
         alertname: HimmelFlowLastSuccessAgeExceeded
         exp_alerts: []
 
-  # HimmelQuietRunOrphans: the Linux /proc gauge. Each
-  # kind alerts on its own series; a 0 series and a platform with no series at
-  # all both stay quiet.
   - interval: 1m
     input_series:
       - series: 'quiet_run_orphan_count{kind="suite"}'
@@ -312,8 +240,6 @@ tests:
             exp_annotations:
               summary: 'quiet-run tail orphan count is 3'
 
-  # A transient orphan (a reparent window, a follower racing its writer's
-  # exit) that clears inside `for:` never pages.
   - interval: 1m
     input_series:
       - series: 'quiet_run_orphan_count{kind="tail"}'
@@ -323,8 +249,6 @@ tests:
         alertname: HimmelQuietRunOrphans
         exp_alerts: []
 
-  # HimmelWatcherDown: flow-exporter job goes to 0 (down) and stays down past
-  # the 10m grace (was 5m).
   - interval: 1m
     input_series:
       - series: 'up{job="flow-exporter"}'
@@ -342,13 +266,6 @@ tests:
             exp_annotations:
               summary: 'Exporter job flow-exporter is down'
 
-  # HimmelLunaInboxBacklogRising: backlog holds at 5 for exactly 3 days
-  # (4320 one-minute samples, index 0..4319) then jumps to 40. The series
-  # interval matches the global evaluation_interval (1m) so the `for: 1h`
-  # duration has continuous data to accumulate against — a coarser series
-  # interval than the evaluation interval starves the `for` timer between
-  # samples (Prometheus's default 5m staleness window drops it to no-data).
-  # offset 3d at t=4320m (day 3) looks up t=0m, still in the value=5 block.
   - interval: 1m
     input_series:
       - series: 'luna_inbox_backlog{stage="unprocessed"}'
@@ -366,11 +283,6 @@ tests:
             exp_annotations:
               summary: 'Luna inbox backlog stage unprocessed has risen over the last 3 days'
 
-  # HimmelSessionDead: a stale-transcript unpaired-start session, gauge-based
-  # (no increase()) — present from minute 0 in this fixture, same shape as
-  # HimmelFlowRunStalled. Severity downgraded page -> warn (see
-  # the rule's own comment). for: 10m debounces the crossing
-  # (was 0m).
   - interval: 1m
     input_series:
       - series: 'session_dead_total{host="workstation1"}'
@@ -388,11 +300,6 @@ tests:
             exp_annotations:
               summary: 'Host workstation1 has 1 dead session(s)'
 
-  # keep_firing_for: 10m holds both alerts through a sub-window
-  # flap. `axN` yields N+1 samples, so each series is bad for t=0..12m (past
-  # for: 10m, so it fires), good for t=13..17m, then bad again; at 14m (1m
-  # into the good gap) the alert must still be firing instead of resolving
-  # and re-entering pending.
   - interval: 1m
     input_series:
       - series: 'session_dead_total{host="workstation1"}'
@@ -416,7 +323,6 @@ tests:
               severity: page
             exp_annotations:
               summary: 'Exporter job flow-exporter is down'
-      # t=18m: the bad samples have resumed, so the alert is still firing.
       - eval_time: 18m
         alertname: HimmelSessionDead
         exp_alerts:
@@ -434,8 +340,6 @@ tests:
             exp_annotations:
               summary: 'Exporter job flow-exporter is down'
 
-  # Once healthy for longer than keep_firing_for (10m) the
-  # alerts resolve. Last bad sample is t=12m; at 30m the grace is long gone.
   - interval: 1m
     input_series:
       - series: 'session_dead_total{host="workstation1"}'
@@ -450,10 +354,6 @@ tests:
         alertname: HimmelWatcherDown
         exp_alerts: []
 
-  # HimmelHookChainBudgetPressure — skip > 10, sustained
-  # past `for: 5m` fires; a boundary value of exactly 10 must NOT fire
-  # (proves `>`, not `>=`); a spike under the 5m grace must not fire either;
-  # and a `deny`-labeled spike must never trigger this (skip-only) rule.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="skip"}'
@@ -471,8 +371,6 @@ tests:
             exp_annotations:
               summary: '11 hook-chain members skipped their budget in the last 10m — early warning for a spawn-storm hang'
 
-  # Boundary: exactly 10 (the threshold value itself) never crosses `> 10`,
-  # no matter how long it holds.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="skip"}'
@@ -482,18 +380,6 @@ tests:
         alertname: HimmelHookChainBudgetPressure
         exp_alerts: []
 
-  # Above threshold but for less than the 5m `for` grace, then genuinely
-  # drops back below threshold: the trailing 0x10 makes the series actually
-  # read < 10 again, rather than just stop being sampled — Prometheus's 5m
-  # staleness lookback would otherwise keep the last `11x3` sample "live"
-  # past t=3, and evaluating only at 3m (mid-spike, before `for: 5m` could
-  # even elapse) proved only that it hadn't fired YET, not that it never
-  # would. The 3m check still pins that (mid-spike, `for: 5m` still pending —
-  # this is what would fail loudly if `for` regressed to 0m, since the spike
-  # itself is genuinely above threshold there); the 6m check — past where
-  # `for: 5m` would have fired had the spike genuinely persisted, and after
-  # the real decline — is what proves the short spike never fires, not
-  # merely that it hadn't fired yet.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="skip"}'
@@ -506,7 +392,6 @@ tests:
         alertname: HimmelHookChainBudgetPressure
         exp_alerts: []
 
-  # A `deny` spike must never fire the skip-only pressure rule.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="deny"}'
@@ -516,10 +401,6 @@ tests:
         alertname: HimmelHookChainBudgetPressure
         exp_alerts: []
 
-  # HimmelHookChainBudgetDenials — deny > 2, same shape as
-  # the pressure rule above: positive case, exact-threshold boundary, `for`
-  # grace, and cross-action isolation (a `skip` spike must not fire this
-  # deny-only rule).
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="deny"}'
@@ -537,7 +418,6 @@ tests:
             exp_annotations:
               summary: '3 hook-chain must-run guards were denied fail-closed in the last 10m'
 
-  # Boundary: exactly 2 never crosses `> 2`.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="deny"}'
@@ -547,14 +427,6 @@ tests:
         alertname: HimmelHookChainBudgetDenials
         exp_alerts: []
 
-  # Above threshold but for less than the 5m `for` grace, then genuinely
-  # drops back below threshold — same reasoning as the pressure rule's
-  # equivalent fixture above: the trailing 0x10 makes the series actually
-  # read <= 2 again instead of merely going unsampled (which the 5m
-  # staleness lookback would read as still-live). The 3m check pins the
-  # mid-spike pending state (would fail loudly if `for` regressed to 0m); the
-  # 6m check, after the real decline, proves the spike never fires rather
-  # than that it hadn't fired yet.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="deny"}'
@@ -567,7 +439,6 @@ tests:
         alertname: HimmelHookChainBudgetDenials
         exp_alerts: []
 
-  # A `skip` spike must never fire the deny-only rule.
   - interval: 1m
     input_series:
       - series: 'hook_chain_budget_events_recent{action="skip"}'
@@ -577,9 +448,6 @@ tests:
         alertname: HimmelHookChainBudgetDenials
         exp_alerts: []
 
-  # CR follow-up: HimmelHookChainLogUnreadable — the health
-  # gauge for the reader above. Fires above 0, sustained past the 10m `for`
-  # grace; a value of exactly 0 never fires, no matter how long it holds.
   - interval: 1m
     input_series:
       - series: 'hook_chain_skip_log_unreadable'
@@ -596,8 +464,6 @@ tests:
             exp_annotations:
               summary: '1 hook-chain skip log(s) unreadable — hook_chain_budget_events_recent may be under-counting'
 
-  # Boundary: exactly 0 (the healthy value) never fires, no matter how long
-  # it holds.
   - interval: 1m
     input_series:
       - series: 'hook_chain_skip_log_unreadable'
@@ -607,17 +473,6 @@ tests:
         alertname: HimmelHookChainLogUnreadable
         exp_alerts: []
 
-  # Above threshold but for less than the 10m `for` grace, then genuinely
-  # drops back to 0: the trailing 0-samples make the series actually read 0
-  # again, rather than just stop being sampled — Prometheus's 5m staleness
-  # lookback would otherwise keep the last non-zero sample "live" past the
-  # spike (the vacuous-fixture trap already caught on this file: a series
-  # that simply stops still satisfies an instant query for that lookback
-  # window). The 8m check pins the mid-spike pending state (would fail loudly
-  # if `for` regressed to 0m, since the spike itself is genuinely above
-  # threshold there); the 12m check — past where `for: 10m` would have fired
-  # had the spike genuinely persisted, and after the real decline — proves
-  # the short spike never fires, not merely that it hadn't fired yet.
   - interval: 1m
     input_series:
       - series: 'hook_chain_skip_log_unreadable'
@@ -630,8 +485,6 @@ tests:
         alertname: HimmelHookChainLogUnreadable
         exp_alerts: []
 
-  # HimmelEvalRegression: fires only while the gauge reads 1 for
-  # the full 10m `for`; a gauge of 0 (within the noise band) never fires.
   - interval: 1m
     input_series:
       - series: 'himmel_eval_metric_regression{eval="lane-quality",metric="accept_rate"}'
@@ -652,9 +505,6 @@ tests:
             exp_annotations:
               summary: 'eval lane-quality metric accept_rate regressed beyond its noise band vs baseline'
 
-  # HimmelEvalStale: a scheduled eval (qmd-quality) 15 days old
-  # fires after the 1h `for`; evals outside the scheduled regex (lane-quality
-  # at the same age, guard-corpus at 13d) never fire. 1209600s = 14d.
   - interval: 1m
     input_series:
       - series: 'himmel_eval_last_run_age_seconds{eval="qmd-quality"}'
@@ -676,11 +526,6 @@ tests:
             exp_annotations:
               summary: 'eval qmd-quality has had no run for more than 14 days'
 
-  # HimmelEvalAbsent: a scheduled eval (qmd-quality) with no age
-  # series at all (never ran, or its ledger is gone) while the exporter is up
-  # fires once the 1h `for` has elapsed (absent_over_time is true from the
-  # first evaluation when the series never existed); the HimmelEvalStale test
-  # above cannot see this, there is no series to compare.
   - interval: 1m
     input_series:
       - series: 'up{job="flow-exporter"}'
@@ -698,9 +543,6 @@ tests:
             exp_annotations:
               summary: 'scheduled eval qmd-quality has no ledger series: it never ran or its ledger is gone'
 
-  # Control: a fresh series for the scheduled eval fires nothing; and with the
-  # exporter itself down (HimmelWatcherDown's job) the absence is not blamed
-  # on the eval.
   - interval: 1m
     input_series:
       - series: 'up{job="flow-exporter"}'
@@ -721,8 +563,6 @@ tests:
         alertname: HimmelEvalAbsent
         exp_alerts: []
 
-  # HimmelGuardDenialShareHigh fires when a guard's distinct-session
-  # share exceeds 0.25 for the 10m grace: 3 of 10 sessions = 0.3.
   - interval: 1m
     input_series:
       - series: 'himmel_tool_denial_sessions{guard="guard-x",project="himmel"}'
@@ -740,7 +580,6 @@ tests:
             exp_annotations:
               summary: 'guard guard-x denied 30% of himmel sessions in the last day'
 
-  # Exactly 0.25 and below stay silent.
   - interval: 1m
     input_series:
       - series: 'himmel_tool_denial_sessions{guard="guard-x",project="himmel"}'
@@ -752,7 +591,6 @@ tests:
         alertname: HimmelGuardDenialShareHigh
         exp_alerts: []
 
-  # A zero denominator never divides: silent.
   - interval: 1m
     input_series:
       - series: 'himmel_tool_denial_sessions{guard="guard-x",project="himmel"}'
@@ -764,7 +602,6 @@ tests:
         alertname: HimmelGuardDenialShareHigh
         exp_alerts: []
 
-  # HimmelGuardDenialRepeat: one session denied 3 times by one guard fires, 2 does not.
   - interval: 1m
     input_series:
       - series: 'himmel_tool_denial_max_per_session{guard="guard-x",project="himmel"}'
@@ -781,3 +618,194 @@ tests:
               project: himmel
             exp_annotations:
               summary: 'one himmel session was denied 3 times by guard guard-x in the last day'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '_x6 1x24'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '_x6 0x24'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '_x6 0x24'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
+        values: '_x6 0x24'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HimmelWatcherDown
+        exp_alerts:
+          - exp_labels:
+              job: flow-exporter
+              severity: page
+            exp_annotations:
+              summary: 'Exporter job flow-exporter is down'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HimmelHookChainLogUnreadable
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: '1 hook-chain skip log(s) unreadable — hook_chain_budget_events_recent may be under-counting'
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []

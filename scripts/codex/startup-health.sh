@@ -33,8 +33,8 @@
 #    "<system-reminder>\n_where-are-we ...\n\n# Where are we\n..." (a healthy one
 #    is ~4 KiB; e.g. rollout-2026-07-07T11-56-16-...jsonl was 4138 bytes).
 #
-# logs_2.sqlite is read WITHOUT a sqlite dependency (mirroring the read-the-bytes
-# approach of scripts/telegram/quota-gauge-codex.ts): sqlite stores TEXT inline
+# logs_2.sqlite is read WITHOUT a sqlite dependency (read-the-bytes
+# approach): sqlite stores TEXT inline
 # as UTF-8, so printable-run extraction (grep -aoE) + a thread_id filter scopes
 # matches to the MOST-RECENT session. That scoping matters: the DB is append-only,
 # so a since-FIXED misconfig's stale rows persist forever; filtering by the newest

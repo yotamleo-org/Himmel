@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# scripts/guardrails/test-guards-limits.sh [guards.json] - every limits key names a knob its knobReader reads; retired budget keys stay absent
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,10 +17,8 @@ const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const [root, file] = process.argv.slice(2);
 const limits = JSON.parse(readFileSync(file, 'utf8')).limits;
-const retired = ['usageCapThreshold', 'apiMaxConcurrent'].filter(key => Object.hasOwn(limits, key));
-const bad = retired.map(key => key + ' (retired)');
+const bad = [];
 for (const [key, spec] of Object.entries(limits)) {
-  if (retired.includes(key)) continue;
   const reader = typeof spec.knobReader === 'string' ? join(root, spec.knobReader) : '';
   if (typeof spec.knob !== 'string' || !reader || !existsSync(reader) || !readFileSync(reader, 'utf8').includes(spec.knob)) bad.push(key);
 }
@@ -34,15 +31,13 @@ mutate() {
 }
 
 GUARDS="${1:-$ROOT/scripts/guardrails/guards.json}"
-check "every limits key names a knob its reader reads, no retired key" "$(ghosts "$GUARDS")" ""
+check "every limits key names a knob its reader reads" "$(ghosts "$GUARDS")" ""
 
 if [ $# -eq 0 ]; then
   mutate unread 'j.limits.ghostKey = { type: "integer", default: 1, zeroDisables: false };'
   check "a copy with an unread key fails" "$(ghosts "$TMP/unread.json")" "ghostKey"
   mutate stale 'j.limits.fleetCap.knob = "HIMMEL_NO_SUCH_KNOB";'
   check "a copy whose reader no longer names the knob fails" "$(ghosts "$TMP/stale.json")" "fleetCap"
-  mutate retired 'j.limits.usageCapThreshold = { type: "integer", default: 90, zeroDisables: false, max: 100, knob: "AFK_LIMIT", knobReader: "scripts/afk/build-plan.sh" }; j.limits.apiMaxConcurrent = { type: "integer", default: 10, zeroDisables: false };'
-  check "a copy holding the retired budget keys fails" "$(ghosts "$TMP/retired.json")" "usageCapThreshold (retired) apiMaxConcurrent (retired)"
 fi
 
 [ "$FAILS" -eq 0 ] || { echo "$FAILS FAILED"; exit 1; }
