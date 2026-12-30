@@ -30,7 +30,7 @@ const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
 const LANDS = ["status", "shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
 
-export const TILES = ["secrets", "review", "tracker", "scope"];
+export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
 
 export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
