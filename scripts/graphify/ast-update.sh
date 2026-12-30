@@ -77,7 +77,7 @@
 #   `graphify update` itself ran and exited non-zero (its real exit code is
 #   logged to stderr, NEVER reused as this script's own exit status, and the
 #   graph it failed on is kept as graph.refused.<UTC>.json, newest three), or the
-#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted,
+#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted or its size recorded,
 #   have its restored semantic nodes set aside before the rebuild, or get them
 #   back after it, or the snapshot left by an interrupted rebuild could not be
 #   restored (that snapshot is kept, and every later run exits 5 until it
