@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
-# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
+# Usage: pr-check-offbox.sh enabled | place | left-out | room | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here or room cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
 BOAT_RUN_SECS=""
@@ -26,6 +26,26 @@ place() {
 }
 left_out() {
     [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
+}
+room() {
+    local user home day="" entry said rc=0 here=${BASH_SOURCE[0]%/*}/..
+    user=$(/usr/bin/id -un) && [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] && eval "home=~$user" && [ -d "$home" ] || return 2
+    local -a bare=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
+    entry=$("${bare[@]}" /bin/bash "$here/lib/vm-places.sh" entry boat </dev/null) || rc=$?
+    case "$rc" in
+        0) day=$(jq -r '.startsPerDay // empty | select(type == "number") | floor' <<<"$entry") || return 2 ;;
+        3) ;;
+        *) return 2 ;;
+    esac
+    said=$("${bare[@]}" /bin/bash "$here/vm/boat/boat-pool.sh" status --json --pool prepublish-google </dev/null |
+        jq -r --argjson stop "$BOAT_HOURS_STOP" --argjson day "${day:-null}" '
+            .remote.vm_hours_remaining as $h
+            | ([.sandboxes[] | select(.state == "warm" and .idle_seconds < .idle_ttl)] | length) as $idle
+            | if ($h | type) != "number" then empty
+              elif $h <= $stop then "shut \($h | floor) hours are left in the Boat plan and the last check stops at \($stop)"
+              elif $day != null and $idle == 0 and .starts_last_day >= $day then "shut \(.starts_last_day) of \($day) Boat starts of the day are used and no sandbox is idle"
+              else "open \($h | floor) hours left, \(.starts_last_day) starts in the last day, \($idle) idle sandboxes" end') && [ -n "$said" ] || return 2
+    printf '%s\n' "$said"
 }
 policy_tests_here() {
     local at said value
@@ -54,7 +74,8 @@ tests_here() {
 case "$*" in
     place) place; exit 0 ;;
     left-out) left_out; exit 0 ;;
-    tests-here | "run --mode all "* | "judge "*) ;;
+    room) room; exit ;;
+    tests-here |"run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
 

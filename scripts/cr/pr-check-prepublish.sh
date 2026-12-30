@@ -205,6 +205,22 @@ drop_certificate() {
     [ "$files_only" = 0 ] || return 0
     rm -f "$cert" || die "cannot invalidate certificate"
 }
+pool_room() {
+    local at=$order said
+    if [ "$tests_github" = 1 ]; then
+        [ "$rows_left" = 1 ] || return 0
+        at=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 0
+        [ "$at" = boat ] || at=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 0
+    fi
+    case "$at" in boat | boat-google) ;; *) return 0 ;; esac
+    if ! said=$(bash "$anchor/cr/pr-check-offbox.sh" room 2> /dev/null); then
+        note pool "the state of the Boat pool cannot be read"
+    elif [ "$at" = boat ] && [[ "$said" == shut* ]]; then
+        defer pool "${said#shut }" "take no turn now, rerun when the pool has room"
+    else
+        note pool "$said"
+    fi
+}
 clean() {
     local state
     state=$(git status --porcelain) && [ -z "$state" ] &&
@@ -1230,6 +1246,7 @@ check() {
         start_phase suite-rows
         suites_rows || fail suites "$suites_why" "$suites_fix"
     fi
+    [ "$files_only" = 0 ] || pool_room
     [ "$failed" = 0 ] || finish
     if [ "$files_only" = 1 ]; then
         [ "$rows_left" = 0 ] || note suites "a suite GitHub leaves out still needs a test machine: $(cut -f 1 "$tmp/open" | paste -sd ' ' -)"

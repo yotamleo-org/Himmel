@@ -1737,7 +1737,27 @@ has 'FAIL review:'
 git update-ref -d refs/remotes/origin/topic
 check 2 --files-only --trial google
 has 'do not go together'
-rm "$cert"
+mkdir -p "$HIMMEL_REPO/scripts/vm/boat" "$HOME/.himmel"
+echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' > "$HOME/.himmel/config.json"
+pool_says() {
+    printf 'echo %s\n' "'{\"remote\":{\"vm_hours_remaining\":$1},\"sandboxes\":[],\"starts_last_day\":$2}'" > "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"
+}
+pool_says 5 1
+check 75 --files-only
+has 'DEFER pool: 5 hours are left'
+cp "$HIMMEL_REPO/scripts/lib/vm-places.sh" "$tmp/vm-places.saved"
+echo 'echo "{\"startsPerDay\":3}"' > "$HIMMEL_REPO/scripts/lib/vm-places.sh"
+pool_says 500 3
+check 75 --files-only
+has 'DEFER pool: 3 of 3 Boat starts'
+pool_says 500 2
+check 0 --files-only
+has 'NOTE pool: open 500 hours left'
+cp "$tmp/vm-places.saved" "$HIMMEL_REPO/scripts/lib/vm-places.sh"
+rm -r "$HIMMEL_REPO/scripts/vm/boat"
+check 0 --files-only
+has 'NOTE pool: the state of the Boat pool cannot be read'
+rm "$HOME/.himmel/config.json" "$cert"
 check 0 --files-only
 [ ! -e "$cert" ] || fail "a files-only run wrote a certificate"
 run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
