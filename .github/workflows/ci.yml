@@ -179,27 +179,6 @@ jobs:
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
-      - name: Picker beside today's choice, for the summary only
-        if: ${{ github.event_name == 'pull_request' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          git -c core.quotePath=false diff --name-only --no-renames "$PR_BASE_SHA...HEAD" | bash scripts/ci/pick-tests.sh > "$RUNNER_TEMP/picked.tsv"
-          export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA"
-          if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
-          today=$(bash scripts/ci/run-shell-tests.sh --list . | grep -c '^\[RUN \] ' || true)
-          {
-            echo "### Test choice: the picker beside today's (nothing is chosen from this)"
-            echo "today: $today shell suites"
-            echo "picker: $(grep -c '' "$RUNNER_TEMP/picked.tsv" || true) entries, of them $(cut -f 1 "$RUNNER_TEMP/picked.tsv" | grep -c '\.sh$' || true) shell suites"
-            echo '```'
-            cat "$RUNNER_TEMP/picked.tsv"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
   # The short checks run as step groups of this ONE job, so they
   # take one runner and one setup instead of eight (19 of 42 PR jobs finished
