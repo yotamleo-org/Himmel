@@ -220,8 +220,11 @@ function facts(opts) {
   // Asks about the one commit, so the age of its merge does not matter; null = the question got no answer.
   const landed = (oid, tipOnly) => readable(() => {
     if (opts.merged) return JSON.parse(read(opts.merged)).some((p) => p.headRefOid.startsWith(oid));
-    const heads = json(tried('gh', ['api', `repos/{owner}/{repo}/commits/${oid}/pulls`, '--jq', '[.[] | select(.merged_at != null) | .head.sha]'], { cwd: repo }));
-    return heads === null ? null : tipOnly ? heads.includes(oid) : heads.length > 0;
+    const asked = spawnSync('gh', ['api', `repos/{owner}/{repo}/commits/${oid}/pulls`, '--jq', '[.[] | select(.merged_at != null) | .head.sha]'], { cwd: repo, encoding: 'utf8' });
+    // GitHub answers 422 for a commit it has never seen, so that one was never merged there.
+    if (asked.status !== 0) return asked.stderr?.includes('(HTTP 422)') ? false : null;
+    const heads = JSON.parse(asked.stdout);
+    return tipOnly ? heads.includes(oid) : heads.length > 0;
   });
   const waits = opts.bucket ? source('the owed ledger', () => JSON.parse(run('bash', [path.join(HERE, '../handover/chief-kit/owe.sh'), 'list', '--bucket', opts.bucket, '--json'])).filter((w) => w.kind === 'step'), []) : [];
   const words = opts.doc ? source('the chief doc', () => [...read(opts.doc).matchAll(/\b(?:SHIFT|GOAL)\b +(?:(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)|\d\d:\d\d)/g)].map((m) => m[1] ?? null), []) : [];

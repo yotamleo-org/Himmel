@@ -108,6 +108,20 @@ test('drift names outside work, an unmanned front line, a settled owner, a lying
     'outside: PROJ-9 stray build (thread:stray) is on no line',
     'settled owner: unmanned: thread:gone is not an open thread of this project',
   ].sort());
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  const github = (body) => {
+    fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--repo', repo, '--bucket', bucket],
+      { HIMMEL_STATE_NOW: '2026-12-01T12:00:00.000Z', PATH: `${bin}:${process.env.PATH}` });
+  };
+  const answers = github(`case "$2" in *${squashed}*) echo '["${squashed}"]';; *) echo 'gh: No commit found for SHA (HTTP 422)' >&2; exit 1;; esac`);
+  assert.match(answers, /^lying: l-\d+ left behind: /m);
+  assert.match(answers, /^no taker: merge the fix: /m);
+  assert.doesNotMatch(answers, /already (in|merged)/);
+  const silent = github("echo 'no network' >&2; exit 1");
+  assert.match(silent, /^not checked: l-\d+ left behind: whether branch feat\/left was merged$/m);
+  assert.match(silent, /^not checked: merge the fix: /m);
   fs.writeFileSync(doc, '- 18:19 as the SHIFT 18:11 said\n- GOAL 2026-12-01T09:00:00Z\nnew order, SHIFT 05:50\n');
   assert.match(run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--merged', merged, '--repo', repo, '--doc', doc]),
     /^not checked: 2 SHIFT or GOAL words in the chief doc carry no date$/m);
