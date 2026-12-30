@@ -3416,17 +3416,20 @@ SH
 }
 
 scans_once() {
-    local pid
+    local pid name mark tree base commit
     cat >"$CASE/bin/gitleaks" <<'FAKE'
 #!/usr/bin/env bash
 case "$1" in
     stdin) cat >/dev/null ;;
     version) cat "$HOME/scan-version" 2>/dev/null || true ;;
+    git) [ -d "${!#}" ] ;;
     dir)
         [ "${!#}" = . ] || exit 0
         find . -type f | LC_ALL=C sort >"$HOME/listed"
         echo scan >>"$HOME/scan-count"
         [ ! -e "$HOME/scan-slow" ] || sleep 3
+        [ ! -e "$HOME/scan-swap" ] || echo '# swapped' >>"$0"
+        [ ! -e "$HOME/scan-error" ] || exit 126
         ! grep -rq planted-finding . ;;
 esac
 FAKE
@@ -3457,6 +3460,21 @@ FAKE
     rm "$WT/b.txt"; commit clean
     listed
     check "scan once: clean again runs" rc_is 0
+    echo again >"$WT/c.txt"; commit "scanner error"
+    touch "$CASE/home/scan-error"
+    listed
+    check "scan once: a scan that ends in an error is refused" said "gitleaks hit"
+    rm "$CASE/home/scan-error"
+    listed
+    check "scan once: a commit whose scan ended in an error is scanned again" only ./c.txt
+    echo swap >"$WT/c.txt"; commit swap
+    cp "$CASE/bin/gitleaks" "$CASE/gitleaks.kept"
+    touch "$CASE/home/scan-swap"
+    listed
+    rm "$CASE/home/scan-swap"
+    cp "$CASE/gitleaks.kept" "$CASE/bin/gitleaks"
+    listed
+    check "scan once: a scan during which the program changed is no base" only ./c.txt
     echo 2 >"$CASE/home/scan-version"
     listed
     check "scan once: another version of the scan program scans whole" whole
@@ -3492,6 +3510,23 @@ FAKE
     check "scan once: the first start of a commit runs" rc_is 0
     check "scan once: two starts of one commit scan once" test "$(grep -c scan "$CASE/home/scan-count")" = 1
     rm "$CASE/home/scan-slow"
+    tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+    base=$(git -C "$WT" rev-parse HEAD~1)
+    commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+        GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+        git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+    printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+    printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+    for name in first second; do
+        (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "scan once: the $name upload of a commit that was scanned runs" rc_is 0
+    done
+    mkdir "$WT/sub"
+    git -C "$WT" update-index --add --cacheinfo "160000,$base,sub" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm submodule || exit 1
+    rm -rf "$CASE/pool/scans"
+    listed; listed
+    check "scan once: a commit with a name that was not read gets no mark" test -e "$CASE/home/listed"
 }
 
 if [ -z "$groups" ]; then
