@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/lib/tests-github.sh::does not say in its header that GitHub may test this version
 # not-shown: the suites GitHub leaves out (https://github.com/yotamleo-org/Himmel)
-# not-shown: binding the GO to its pull request and the merge check, which test-verify-judge-route-t3.sh and test-ready-check-g.sh cover (https://github.com/yotamleo-org/Himmel)
+# not-shown: binding the GO to its pull request and the merge check, which test-verify-judge-route-t3.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES

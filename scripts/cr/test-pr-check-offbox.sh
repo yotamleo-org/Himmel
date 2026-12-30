@@ -693,7 +693,7 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
-    for part in b c d e f g h i j k 25e; do
+    for part in b c d e h i j k 25e; do
         check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
             grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
     done
