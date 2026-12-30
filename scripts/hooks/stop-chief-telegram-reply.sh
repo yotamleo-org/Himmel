@@ -62,15 +62,6 @@ finish() {
 }
 trap finish EXIT
 
-# shellcheck disable=SC2329  # run by needs_check()
-caller_is_chief() {
-    if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then "$NEEDS_YOU_CHIEF_PROBE" "$1"; return $?; fi
-    local home
-    # shellcheck source=t3-maintainer-lib.sh
-    . "$HERE/t3-maintainer-lib.sh" 2>/dev/null || return 1
-    home="$(_t3m_account_home)" && [ -n "$home" ] || return 1
-    _t3m_ask chief "$home" "$REPO" "$1" >/dev/null
-}
 
 fields="$(printf '%s' "$payload" | _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),
