@@ -48,7 +48,7 @@ trap 'rm -rf "$TMP" "$w"' EXIT
 cfg="$w/state"
 export HOME="$w/home" CLAUDE_CONFIG_DIR="$cfg" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" HERMES_HOME="$w/no-hermes" STUB_LOG="$w/calls.log" STUB_DIR="$w/stub"
 unset CLAUDE_USER_SETTINGS
-export USERPROFILE=''
+export USERPROFILE='' HIMMEL_UPDATE_LOG_DIR="$w/logs"
 repo="$w/repo"
 plug="$cfg/plugins"
 mp="$plug/marketplaces/extmp"
@@ -116,7 +116,7 @@ echo "Stub plugin update calls: $calls"
 bad=""
 [ "$calls" = 2 ] || bad="$bad calls"
 grep -q 'still behind: hall@himmel' <<<"$out" || bad="$bad still-behind"
-grep -qh 'OK: nothing to remove' "$HOME"/.himmel/logs/himmel-update-*.log || bad="$bad clean-up-step"
+grep -qh 'OK: nothing to remove' "$HIMMEL_UPDATE_LOG_DIR"/himmel-update-*.log || bad="$bad clean-up-step"
 grep -q '1 updated, 1 still behind' <<<"$out" && echo "Summary: 1 updated, 1 still behind" || bad="$bad summary"
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"
