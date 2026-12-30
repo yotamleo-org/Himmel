@@ -82,6 +82,16 @@ cp "$W/before" "$W/local/.claude/settings.local.json"
 out="$(step "$W/local")"
 gone "$(file local)" && gone "$W/local/.claude/settings.local.json" && pass "the project's local settings file is cleaned too" || fail "local settings: $out"
 
+project held
+cp "$W/before" "$W/one.json"
+sleep 60 & holder=$!
+echo "$holder" > "$(file held).lock"
+( sleep 1; printf '{"enabledPlugins": {"graphify@himmel": true}, "theirs": 1}\n' > "$(file held)"; rm "$(file held).lock" ) &
+out="$(step "$W/held" "$W/one.json")"
+kill "$holder" 2>/dev/null
+case "$(cat "$(file held)")" in *graphify@himmel*) fail "held lock: the switch is still there: $out" ;; *'"theirs"'*) pass "a himmel writer that holds the settings lock keeps what it saved" ;; *) fail "held lock: $(cat "$(file held)") $out" ;; esac
+[ ! -e "$(file held).lock" ] && gone "$W/one.json" && pass "a settings file can be named by itself, and no lock stays" || fail "named file: $out"
+
 project race
 race="$(cd "$W/race/.claude" && pwd -P)/settings.json"
 WITH=(RACE="$race")

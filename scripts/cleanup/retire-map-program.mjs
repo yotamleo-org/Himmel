@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// retire-map-program.mjs [--check] [project-dir...]: himmel-update runs this once per run.
+// retire-map-program.mjs [--check] [project-dir | settings-file.json ...]: himmel-update runs this once per run.
 // Takes the switch of the graphify plugin that Himmel wrote (`"graphify@himmel": true`) out of the user's settings and
 // of the projects Himmel knows, and keeps a copy of each file it changes. Nothing else in a file changes its value.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { withSettingsLock } from '../lib/settings-lock.mjs';
 
 const args = process.argv.slice(2);
 const check = args[0] === '--check';
-const projects = check ? args.slice(1) : args;
+const places = check ? args.slice(1) : args;
 const home = process.env.HOME || homedir();
 const PLUGIN = 'graphify@himmel';
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
@@ -33,22 +34,33 @@ function replaceUnlessChanged(file, before, after) {
   }
 }
 
+// The text without the switch, or null when there is nothing to take out.
+function without(before) {
+  const doc = JSON.parse(before);
+  if (doc?.enabledPlugins?.[PLUGIN] !== true) return null;
+  delete doc.enabledPlugins[PLUGIN];
+  const indent = before.match(/^[ \t]+(?=")/m)?.[0];
+  const text = JSON.stringify(doc, null, indent) + (before.endsWith('\n') ? '\n' : '');
+  return before.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
+}
+
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
-for (const file of new Set([user, ...projects.flatMap((dir) => ['settings.json', 'settings.local.json'].map((name) => join(dir, '.claude', name)))])) {
-  let before;
-  let doc;
+const files = places.flatMap((place) => (place.endsWith('.json') ? [place]
+  : ['settings.json', 'settings.local.json'].map((name) => join(place, '.claude', name))));
+for (const file of new Set([user, ...files])) {
   try {
-    before = readFileSync(file, 'utf8');
-    doc = JSON.parse(before);
+    if (without(readFileSync(file, 'utf8')) === null) continue;
   } catch {
     continue;
   }
-  if (doc?.enabledPlugins?.[PLUGIN] !== true) continue;
-  delete doc.enabledPlugins[PLUGIN];
   try {
-    const indent = before.match(/^[ \t]+(?=")/m)?.[0];
-    const text = JSON.stringify(doc, null, indent) + (before.endsWith('\n') ? '\n' : '');
-    if (!check) replaceUnlessChanged(file, before, before.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text);
+    if (!check) {
+      await withSettingsLock(file, () => {
+        const before = readFileSync(file, 'utf8');
+        const after = without(before);
+        if (after !== null) replaceUnlessChanged(file, before, after);
+      });
+    }
     changed.push(file);
   } catch (e) {
     failed.push(`${file} (${e.code || e.message})`);

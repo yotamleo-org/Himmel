@@ -1266,14 +1266,14 @@ EOF
 }
 
 retire_map_program() {
-    local script="$ROOT/scripts/cleanup/retire-map-program.mjs" dir dirs=()
+    local script="$ROOT/scripts/cleanup/retire-map-program.mjs" dir dirs=("$ROOT/.claude/settings.local.json")
     [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
     while IFS= read -r dir; do
         [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
     done <<EOF
 $(_listed_projects)
 EOF
-    node "$script" "$@" ${dirs[@]+"${dirs[@]}"}
+    node "$script" "$@" "${dirs[@]}"
 }
 
 _rewire_statusline_file() {
