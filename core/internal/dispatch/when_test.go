@@ -31,7 +31,7 @@ func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 		"git --exec-path=. status", "rg --pre sh x", "rg --pre=sh x", "rg --hostname-bin sh x", "ls \r", "ls ü",
 		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||", "cat =ls", "cat ^x", "cat a#",
 		"make x", "npm run x", "tar -xf a --checkpoint-action=exec=rm", "sed e x", "git x", "git log | make",
-		"grep --filter=*:rm x y", "grep --pager=rm x", "grep --view=rm x", "grep --config=c x", "grep ---c x",
+		"grep --filter=*:rm x y", "grep --pager=rm x", "grep --pag=rm x","grep --view=rm x", "grep --config=c x", "grep ---c x",
 	} {
 		if p, sure := parseCommand(c, new(guards.Shared).File); sure {
 			t.Errorf("%q: sure, %+v", c, p)

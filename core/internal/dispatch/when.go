@@ -114,6 +114,8 @@ var runsNoWords = map[string]bool{
 	"pwd": true, "rg": true, "rm": true, "sleep": true, "tail": true, "touch": true, "true": true, "wc": true,
 }
 
+var startingSearch = []string{"--config", "--filter", "--pager", "--view"}
+
 var readingGit = map[string]bool{"diff": true, "log": true, "ls-files": true, "rev-parse": true, "show": true, "status": true}
 
 // parseCommand reads a command made of plain calls, joined by ; & && || and
@@ -188,23 +190,21 @@ func (p *parsed) call(c *syntax.CallExpr) bool {
 			return false
 		}
 	case "rg":
-		if startsAny(args, "--pre", "--hostname-bin") {
+		if slices.ContainsFunc(args, func(a string) bool {
+			return strings.HasPrefix(a, "--pre") || strings.HasPrefix(a, "--hostname-bin")
+		}) {
 			return false
 		}
 	case "grep":
-		if startsAny(args, "--filter", "--pager", "--view", "--config", "---") {
+		if slices.ContainsFunc(args, func(a string) bool {
+			return strings.HasPrefix(a, "---") || slices.ContainsFunc(startingSearch, func(f string) bool { return isFlag(a, f) })
+		}) {
 			return false
 		}
 	}
 	p.programs = append(p.programs, name)
 	p.words = append(p.words, words...)
 	return true
-}
-
-func startsAny(args []string, starts ...string) bool {
-	return slices.ContainsFunc(args, func(a string) bool {
-		return slices.ContainsFunc(starts, func(s string) bool { return strings.HasPrefix(a, s) })
-	})
 }
 
 // literalWord gives the text of a word that Bash passes on as it is written,
