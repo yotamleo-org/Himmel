@@ -148,7 +148,7 @@ ROOM_OK	none	scripts/worktree.sh:874	an internal variable or option flag, not an
 R_OK	none	scripts/himmel-doctor.sh:1923	os.R_OK, a python access constant, not a switch
 SHA_OK	none	scripts/handover/chief-kit/cut-tag.sh:144	an internal variable or option flag, not an env switch
 SKILL_TELEMETRY_DISABLE	floor	scripts/lib/telemetry.sh:27	an env off-switch or override read at its source; not registered, so no go code grants it
-SKIP_ALERT_COUNT	none	scripts/luna/post-merge-refresh.sh:122	an internal variable or option flag, not an env switch
+SKIP_ALERT_COUNT	none	scripts/luna/post-merge-refresh.sh:61	an internal variable or option flag, not an env switch
 SKIP_CHECKS	none	marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh:91	an internal variable or option flag, not an env switch
 SKIP_CONVENTIONAL	none	scripts/hooks/check-commit-msg.sh:162	a local set by the commit-message check itself
 SKIP_FIXERS	none	scripts/luna/vault-stall-cadence.sh:350	an internal variable or option flag, not an env switch

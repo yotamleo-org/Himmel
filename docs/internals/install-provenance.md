@@ -164,6 +164,7 @@ verdict of `keep already-base` / `surgical *`. Every other state — including
 `keep user-modified` and bare `keep already-absent` — holds its backup, and
 `prov_read_prune_backups` / `uninstall.sh --purge-state`'s scan both refuse to
 delete a held backup.
+When an installed plugin has no ledger entry, uninstall keeps the settings it needs and holds their backups under the reason `unrecorded-plugin`.
 
 The same predicate governs a unit's `.ours` snapshot (S2c): `prov_read_prune_backups`
 deletes a resolved unit's `eff_snap` together with its backup (a snap-only unit, such

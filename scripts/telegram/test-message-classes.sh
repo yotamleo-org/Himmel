@@ -425,8 +425,6 @@ chmod +x "$T/nodeshim/node"
 export LINT_STUB_PATH="$T/stub:/usr/bin:/bin:$T/nodeshim"
 cat > "$T/emitters" <<'EM'
 bash scripts/luna/qmd-cadence.sh arm --dry-run
-bash scripts/luna/graphmap-cadence.sh arm --with-publish --vault "$LINT_VAULT" --dry-run
-bash scripts/luna/graphmap-cadence.sh arm --luna-only --with-luna-semantic --api-account A --vault "$LINT_VAULT" --dry-run
 bash scripts/luna/pipeline-cadence.sh arm --vault "$LINT_VAULT" --dry-run
 bash scripts/upstreams/upstream-watch-cadence.sh arm --dry-run
 EM
@@ -539,17 +537,17 @@ mut "$T/vault-silent.json" '[r.update({"class":"silent"}) for r in t["kinds"] if
 lint_dirty "cadence:vault-stall set to silent fails the lint" "cadence:vault-stall is silent" --table "$T/vault-silent.json" --only cadence-silent
 
 lint_clean "the two family rows are long enough" --table "$TABLE" --only family
-for bad in 'cadence:*' 'cadence:grafana-*' 'cadence:graphmap-*'; do
-  mut "$T/fam.json" "t['kinds'].append({'kind':'$bad','class':'monitor','sender':'scripts/luna/graphmap-cadence.sh'})"
+for bad in 'cadence:*' 'cadence:grafana-*' 'cadence:qmd-*'; do
+  mut "$T/fam.json" "t['kinds'].append({'kind':'$bad','class':'monitor','sender':'scripts/luna/qmd-cadence.sh'})"
   lint_dirty "a family row $bad fails the lint" "is not a family row" --table "$T/fam.json" --only family
 done
 
 lint_clean "every cadence worker found at a call site has a row" --table "$TABLE" --only workers1
 mut "$T/no-doctor.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="cadence:himmel-doctor"]'
 lint_dirty "a call-site worker with no row fails the lint" "cadence worker himmel-doctor" --table "$T/no-doctor.json" --only workers1
-lint_clean "every worker in the four emitters' runner bodies has a row" --table "$TABLE" --only workers2 --emitters-file "$T/emitters"
-emitter 'printf "%s\n" "x/cadence-alert.sh fail graphmap-new \"rc-\$_rc\" \"\$log\""'
-lint_dirty "a fixture runner printing fail graphmap-new with no row fails the lint" "graphmap-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
+lint_clean "every worker in the three emitters' runner bodies has a row" --table "$TABLE" --only workers2 --emitters-file "$T/emitters"
+emitter 'printf "%s\n" "x/cadence-alert.sh fail qmd-new \"rc-\$_rc\" \"\$log\""'
+lint_dirty "a fixture runner printing fail qmd-new with no row fails the lint" "qmd-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
 emitter 'printf "%s\n" "x/cadence-alert.sh fail fetch-new probe-bad \"\$log\""'
 lint_dirty "a fixture runner printing fail fetch-new probe-bad with no row fails the lint" "fetch-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
 emitter 'echo nothing to see'

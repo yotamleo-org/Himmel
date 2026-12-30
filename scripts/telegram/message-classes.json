@@ -525,56 +525,6 @@
       }
     },
     {
-      "kind": "cadence:graphmap-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-semantic-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:graph-config-unreadable",
       "class": "monitor",
       "sender": "scripts/graphify/refresh-graph-map.sh",
