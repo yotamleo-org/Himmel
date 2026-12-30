@@ -14,7 +14,7 @@ stub="$PWD/claude-stub.sh"
 cd "$src" || exit 2
 [ -f "$hook" ] || { echo "setup: hook script absent"; exit 2; }
 
-w=$(mktemp -d "${TMPDIR:?}/ev-13299.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
+w=$(mktemp -d "${TMPDIR:?}/ev-14540.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
 trap 'rm -rf "$w"' EXIT
 repo="$w/repo"
 setup_fail() { echo "setup: no fixture repo"; exit 2; }
