@@ -921,7 +921,7 @@
         }
       ],
       "synced": {
-        "commit": "1e5a3e0fc325c6c92ddb1d263bff01418de0b145",
+        "commit": "be4d5ed28c9803a1494612d25b07569281e1b20c",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -929,18 +929,18 @@
           },
           {
             "path": "scripts/state/ingest.mjs",
-            "blob": "b9544306da9a320aaa1dd02a0533e9fa73a02263"
+            "blob": "d6ec4099a534a5309e31d4d9cf8963b16242a1bb"
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "e568c81c9907e34c1cdd2aff446bda4546a1c675"
+            "blob": "77f9929dd519d6441eca25f577019c416ca71e8a"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "763355156d3622b093fc743de1b63de60d855d73"
+            "blob": "8091495503e696efa68ed932c815ced5e23523fc"
           }
         ],
-        "note": "re-matched to the code at 1e5a3e0fc325"
+        "note": "re-read at main: observe.sh unchanged, processEntry, pr.seen and pr.gone unchanged; the new ingest code records merge rows only"
       },
       "replay": [
         {
