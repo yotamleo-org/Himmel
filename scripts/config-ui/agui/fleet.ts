@@ -553,7 +553,7 @@ export function t3TicketRuns(opts: { script: string; env: Record<string, string 
 
 export async function t3Owners(opts: { script: string; env: Record<string, string | undefined> } & OwnedSeams, redact: (s: string) => string): Promise<Pick<Fleet, "t3Tree" | "t3Threads">> {
   const store = t3StoreOf(opts);
-  const tree = store ? t3TreeOf(store.rows, opts.env, redact) : null;
+  const tree = store ? t3TreeOf(store, opts.env, redact) : null;
   return { t3Tree: tree, t3Threads: store && tree ? t3ThreadsOfTree(tree, await ownedOf(opts, store)) : null };
 }
 
