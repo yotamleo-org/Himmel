@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/handover/chief-kit/go.sh::0) BMINE="$BMINE$bf"$'\n' ;;
+# mutate: scripts/lib/go-gate.sh::mv -f "$import_tmp" "$target" || exit 2
 # evidence: a plain chief approval of a pull request (https://docs.github.com/en/pull-requests) is refused when a signed judge NO-GO was recorded for its branch, and is written when no such record exists
 # not-shown: a live pull request and the merge after it (https://cli.github.com/manual/gh_pr_merge), and macOS
 set -uo pipefail

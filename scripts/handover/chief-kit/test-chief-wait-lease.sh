@@ -29,6 +29,7 @@ printf 'TICK 03:00 hb=1m workers=N1:FREE livestate=ok procs=2 models=x ceiling=o
 
 mkdir -p "$WORK/in/consoles"
 inbox="$WORK/in/consoles/c.md"; : > "$inbox"
+: > "$inbox.announced"
 chief="$WORK/chief.md"
 rmdoc="$WORK/rm-run-doc.md"
 HOST="$(uname -n)"
@@ -44,7 +45,10 @@ state_json() {
 run_waiter() {
     bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
     local wp=$! n=0
-    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
+    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do
+        if [ "${3:-}" = cleared ] && [ ! -e "$inbox.wait.rmlease" ]; then break; fi
+        sleep 0.1; n=$((n+1))
+    done
     if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; return 1; fi
     wait "$wp" 2>/dev/null
 }
@@ -83,15 +87,16 @@ state_json 416 false "$rmdoc" 600
 run_waiter "$WORK/l8a.out" 60 > /dev/null
 if grep -q 416 "$inbox.wait.rmlease" 2>/dev/null; then pass 'a wake puts the epoch in the marker'; else fail 'a wake left no marker'; fi
 state_json 416 true "$rmdoc" 600
-run_waiter "$WORK/l8b.out" 30 > /dev/null
+run_waiter "$WORK/l8b.out" 30 cleared > /dev/null
 if [ -e "$inbox.wait.rmlease" ]; then fail 'a released lease left the marker'; else pass 'a released lease clears the marker'; fi
 
 reset
 state_json 417 false "$rmdoc" 600
 run_waiter "$WORK/l9a.out" 60 > /dev/null
+grep -q 417 "$inbox.wait.rmlease" 2>/dev/null || fail 'the pre-takeover wake left no epoch marker'
 : > "$rmdoc"
 state_json 418 false "$rmdoc" 1
-run_waiter "$WORK/l9b.out" 30 > /dev/null
+run_waiter "$WORK/l9b.out" 30 cleared > /dev/null
 if [ -e "$inbox.wait.rmlease" ]; then fail 'a taken-over lease left the marker'; else pass 'a taken-over lease clears the marker'; fi
 
 reset

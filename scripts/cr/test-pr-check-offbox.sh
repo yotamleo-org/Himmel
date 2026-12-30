@@ -37,6 +37,9 @@ js_file() { printf '%s\n' "${@:2}" >"$WORK/tree/$T/$1"; }
 build_tree() {
     mkdir -p "$WORK/tree/$T" && cp -R "$REPO/scripts/ci" "$REPO/scripts/lib" "$WORK/tree/scripts/" || return 1
     find "$WORK/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + || return 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
+        '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
+        >"$WORK/tree/scripts/test-tarball-install-vm.sh"
     suite ok '[ -z "${SUITE_ROTATE:-}" ]'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
@@ -245,7 +248,8 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; '"$(command -v pkill)"' "$@" && rm -f "$2"; exit; fi
+while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
@@ -278,7 +282,8 @@ case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
-    program "$login/apt-get" '[ "$1" = download ] || exit 0
+    program "$login/apt-get" '[ "$1" != install ] || { echo install >>"$HOME/.machine/ssh-calls" && cp "'"$login"'/sshd" "$HOME/.machine/sshd-bin"; }
+[ "$1" = download ] || exit 0
 want=${!#}
 [ ! -e "$HOME/.machine/gone-${want%%=*}" ] || exit 1
 cp "'"$WORK"'/debs/${want%%=*}" "./${want%%=*}.deb"
@@ -288,6 +293,13 @@ for deb in "$@"; do
     name=${deb##*/}
     [ -s "$deb" ] && cat "'"$WORK"'/debs/${name%.deb}" || exit 1
 done >>"$HOME/.machine/packages"'
+    program "$login/usermod" ':'
+    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
+[ ! -e "$HOME/.machine/sshd-mute" ] || exit 0
+nohup sleep 120 >/dev/null 2>&1 &
+echo "$!" | tee "$(sed -n "s/^PidFile //p" "$2")" >"$HOME/.machine/sshd-pid"'
+    program "$login/systemctl" '[ "$1" != mask ] || echo mask >>"$HOME/.machine/ssh-calls"
+[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -408,6 +420,8 @@ esac'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
+    swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -2453,7 +2467,40 @@ case_machine_tools() {
         cp "$CASE/pins.broken" "$CASE/pins.kept" || exit 1
     machine_tool_case "without claude" CLAUDE_VERSION 0.0.0 "not run: claude wanted 0.0.0, found none"
 }
-
+case_install_guest() {
+    local suite=scripts/test-tarball-install-vm.sh
+    install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    echo 215 >"$CASE/money"
+    jobs_are ok
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
+    printf 'js\t%s\n' "$suite" >"$CASE/jobs"
+    ask google
+    check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
+    check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
+    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a -e /proc/self/cwd -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
+    check "install-guest: nothing is left" clean_machine "$MB"
+    : >"$MB/sshd-fails"
+    ask google
+    check "install-guest: without a guest the suite is red" test "$(install_row)" = "red 3"
+    check "install-guest: nothing is left of a half-made guest" clean_machine "$MB"
+    rm "$MB/sshd-fails" && : >"$MB/sshd-stays"
+    ask google
+    check "install-guest: a server that will not stop leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    kill "$(cat "$MB/sshd-pid")"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-stays" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    : >"$MB/sshd-mute" && cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: a server that leaves no pid file leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-mute" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    printf 'active\ninactive\n' >"$MB/ssh-state"
+    ask google
+    check "install-guest: the system ssh service is masked before it is installed" test "$(tr '\n' ' ' <"$MB/ssh-calls")" = "mask install "
+    check "install-guest: a system ssh service that does not stop gives no guest" test ! -e "$MB/sshd-config" -a "$(install_row)" = "red 3"
+    check "install-guest: and leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+}
 case_install_fails() {
     local name="${1:-}"
     real_places
@@ -2622,7 +2669,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

@@ -15,7 +15,7 @@
 #
 # WHY: himmel's shell suites build throwaway git repos
 # (init/commit/clone) by the dozen, and git's fsync-per-object dominates their
-# runtime. Measured on Windows over 15 init+commit+clone cycles: default 84.8s
+# runtime. Measured over 15 init+commit+clone cycles: default 84.8s
 # -> core.fsync=none + core.fsyncMethod=batch 32.9s -> plus empty
 # init.templateDir 28.2s (3.0x). Process spawn is NOT the cost; fsync is.
 # Pinning those three settings here lets every suite inherit them by sourcing

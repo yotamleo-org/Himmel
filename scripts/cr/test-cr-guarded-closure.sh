@@ -136,6 +136,7 @@ scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
+scripts/cr/pr-check-offbox-keeper.sh -> scripts/test-tarball-install-vm.sh x1
 scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3"
 

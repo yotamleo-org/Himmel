@@ -298,7 +298,7 @@ run_watch() {
     HOME="$state/home" \
     HIMMEL_CONFIG_DIR="$state/home/.himmel" \
     HIMMEL_QUOTA_DIR="$state/quota" \
-    UPSTREAM_WATCH_SLEEP="$state/stubbin/sleep" \
+    UPSTREAM_WATCH_SLEEP="$state/retry-sleep" \
     GH_TOKEN=fixture_main \
     GITHUB_TOKEN=fixture_main \
     CREDENTIALS_DIRECTORY="" \
@@ -322,8 +322,8 @@ new_scratch() {
   printf '#!/bin/sh\nexit 1\n' > "$state/stubbin/secret-tool"
   chmod +x "$state/stubbin/curl" "$state/stubbin/secret-tool"
   # shellcheck disable=SC2016
-  printf '#!/bin/sh\necho "$1" >> "%s/waits"\ntouch "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$state" "$state" "$state" > "$state/stubbin/sleep"
-  chmod +x "$state/stubbin/sleep"
+  printf '#!/bin/sh\necho "$1" >> "%s/waits"\ntouch "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$state" "$state" "$state" > "$state/retry-sleep"
+  chmod +x "$state/retry-sleep"
   jq -n --arg path "$state/empty-root" \
     '{repos: {himmel: {path: $path, user: "testuser", bucket_name: "himmel"}}}' \
     > "$state/registry.json"
