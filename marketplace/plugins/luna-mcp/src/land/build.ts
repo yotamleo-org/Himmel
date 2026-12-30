@@ -83,16 +83,18 @@ type Kind = "file" | "dir" | "other" | "none";
 class Tree {
   readonly overlay = new Map<string, string | null>();
   readonly #listed = new Map<string, Map<string, Entry>>();
-  constructor(
-    private readonly repo: LandRepo,
-    private readonly base: string,
-  ) {}
+  readonly #repo: LandRepo;
+  readonly #base: string;
+  constructor(repo: LandRepo, base: string) {
+    this.#repo = repo;
+    this.#base = base;
+  }
 
   async #entries(dir: string): Promise<Map<string, Entry>> {
     let found = this.#listed.get(dir);
     if (found) return found;
     found = new Map();
-    const result = await git(["-C", this.repo.path, "ls-tree", "-z", `${this.base}:${dir}`]);
+    const result = await git(["-C", this.#repo.path, "ls-tree", "-z", `${this.#base}:${dir}`]);
     for (const line of result.code === 0 ? result.out.split("\0").filter(Boolean) : []) {
       const tab = line.indexOf("\t");
       const [mode, , sha] = line.slice(0, tab).split(" ") as [string, string, string];
@@ -130,7 +132,7 @@ class Tree {
     const over = this.overlay.get(segments.join("/"));
     if (typeof over === "string") return over;
     const entry = (await this.#entries(segments.slice(0, -1).join("/"))).get(segments[segments.length - 1] as string) as Entry;
-    return must(["-C", this.repo.path, "cat-file", "blob", entry.sha]);
+    return must(["-C", this.#repo.path, "cat-file", "blob", entry.sha]);
   }
 }
 
