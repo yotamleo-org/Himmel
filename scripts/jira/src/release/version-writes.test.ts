@@ -121,6 +121,7 @@ describe('writer table', () => {
       "import { setFixVersion as stamp } from './versions.js';\nawait stamp(key, 'add', v);",
       `curl -X PUT -d '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
       'await put(p, { fields: { fixVersions: wanted } });',
+      `curl --json '{"update":{"fixVersions":[{"add":{"name":"v1"}}]}}' "$url"`,
       "await request('POST', '/issue', { fields: { fixVersions: wanted } });",
     ]) expect(unclassified({ [file]: `${ticket}\n${write}` }), write).toEqual([file]);
   });

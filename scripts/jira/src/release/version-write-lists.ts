@@ -87,7 +87,7 @@ const namedExempt = (path: string, text: string): boolean => {
 };
 
 const madeUpTickets = (path: string, text: string): boolean =>
-  /^scripts\/evidence\/drivers\/himmel\//.test(path) && !/fix-version|[a-z]FixVersion|\bP(?:U|OS)T\b|\bp(?:u|os)t\(|rest\/api/.test(text);
+  /^scripts\/evidence\/drivers\/himmel\//.test(path) && !/fix-version|[a-z]FixVersion|\bP(?:U|OS)T\b|\bp(?:u|os)t\(|\bcurl\b|\bfetch\(|rest\/api/.test(text);
 
 export const unclassified = (files: Record<string, string>): string[] => Object.entries(files)
   .filter(([f, text]) => scrutinised(text) && !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f) && !namedExempt(f, text) && !madeUpTickets(f, text))
