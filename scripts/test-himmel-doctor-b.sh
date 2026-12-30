@@ -2731,6 +2731,13 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" 
 else
     fail "C148 plugin -> rc=$rc $out"
 fi
+codex_stub_home "$t/untrusted-checkout" "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+rc=0; out="$(c148_run untrusted-checkout)" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'Codex lists no project hook entry for this checkout'; then
+    pass "C148 beside an unapproved plugin entry the untrusted checkout is still named"
+else
+    fail "C148 untrusted checkout -> rc=$rc $out"
+fi
 rc=0; out="$(c148_run ok "$t/no-such-codex")" || rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && ! grepq "$out" 'OK   C148'; then
     pass "C148 with no codex says it did not check, never OK"
