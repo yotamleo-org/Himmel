@@ -49,12 +49,13 @@ export function workflow(model) {
   for (const [id, name, text] of LINE) {
     const step = make("li");
     step.dataset.ship = id;
-    step.append(make("h2", "", name), make("p", "", text), make("div", "w21-took", (id === "merge" && took(model.shipped)) || "Time today: not measured."), ...openAt(model, id));
+    const time = id === "merge" ? took(model.shipped) : "";
+    step.append(make("h2", "", name), make("p", "", text), ...(time ? [make("div", "w21-took", time)] : []), ...openAt(model, id));
     line.append(step);
   }
   for (const [name, text] of BESIDE) {
     const item = make("li");
-    item.append(make("b", "", name), make("p", "", text), make("div", "w21-took", "Time today: not measured."));
+    item.append(make("b", "", name), make("p", "", text));
     beside.append(item);
   }
   root.append(line, make("h2", "w21-besideh", "Beside this line, on main"), beside);

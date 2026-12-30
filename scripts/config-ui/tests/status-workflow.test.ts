@@ -49,9 +49,9 @@ test("an unread list is not shown as empty", () => {
 });
 
 test("a time stands only where the record measured one", () => {
-  const took = (root: El) => steps(root).map((s) => s.all().find((e) => e.className === "w21-took")!.textContent);
-  expect(new Set(took(draw()))).toEqual(new Set(["Time today: not measured."]));
-  const measured = took(draw({ shipped: { minutes: 25, changes: 12 } }));
-  expect(measured.at(-1)).toBe("From upload to merged: typically 25 minutes, over 12 changes merged in the last 24 hours.");
-  expect(new Set(measured.slice(0, -1))).toEqual(new Set(["Time today: not measured."]));
+  const took = (root: El) => root.all().filter((e) => e.className === "w21-took").map((e) => e.textContent);
+  expect(took(draw())).toEqual([]);
+  const measured = draw({ shipped: { minutes: 25, changes: 12 } });
+  expect(took(measured)).toEqual(["From upload to merged: typically 25 minutes, over 12 changes merged in the last 24 hours."]);
+  expect(took(steps(measured).at(-1)!)).toEqual(took(measured));
 });
