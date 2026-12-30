@@ -103,7 +103,7 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
         fi
         lost=0
         {
-        if [ ! -s "$red" ]; then
+        if ! grep -qs . "$red"; then
             printf 'red-main run %s unknown: no failing-suite list (selector-miss-ledger artifact absent or empty)\n' "$id" || lost=1
         elif [ -z "$prev" ]; then
             printf 'red-main run %s unknown: no earlier completed main run, so the merge range is unknown\n' "$id" || lost=1
