@@ -65,7 +65,7 @@ async function open(page: Page, tracker: TrackerKind = "jira", tile?: string) {
   if (tile) await page.locator(`button.tile[data-tile="${tile}"]`).click();
 }
 
-test("J3. the page is Configure: its rail entry and title, then the five tiles in order, one open at a time", async ({ page }) => {
+test("J3. the page is Configure: its rail entry and title, then the four tiles in order, one open at a time", async ({ page }) => {
   await open(page);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("#h-configure")).toHaveText("Configure");
