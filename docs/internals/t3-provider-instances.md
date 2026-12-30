@@ -17,11 +17,11 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   path stays valid after the registry changes. Re-run the script after a registry
   change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
-- `operator` resolves to no settings file, so its `claudeAgent_operator` instance gets a
-  settings file holding only the resolver's default for a profile that sets nothing: the
-  Artifact tool denied. The built-in default instance, `providerInstances.claudeAgent`
-  (created when absent, its other `config` kept), gets the same file, so a T3 thread on
-  either writes local HTML like a terminal session. A `launchArgs` the user set on
+- `operator` resolves to no settings file and has no instance of its own. The built-in
+  default instance, `providerInstances.claudeAgent` (created when absent, its other
+  `config` kept), gets a settings file holding only the resolver's default for a profile
+  that sets nothing: the Artifact tool denied. So a T3 thread on it writes local HTML like
+  a terminal session. A `launchArgs` the user set on
   `claudeAgent` is left alone with a warning (only a `--settings .../<12 hex>/artifact-deny.json`
   of the shape the script writes is refreshed), and that entry never counts as covering a profile. A profile
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
@@ -70,7 +70,7 @@ An instance this script writes is named `<harness> (<profile> — <purpose>)`, f
 `Claude (design — <the design purpose>)`; the three examples below show the bare form.
 The purposes come from each registry through `plugin-profiles.mjs --purposes`,
 `antigravity-profiles.sh --purposes` and `codex-profiles.sh --purposes`. A profile with no
-purpose (`operator`) keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
+purpose keeps the bare `<harness> (<profile>)`. If a `--purposes` call fails,
 nothing is written (rc 2).
 
 A later run refreshes a display name, on an existing entry too, when it still has the

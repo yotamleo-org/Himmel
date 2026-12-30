@@ -280,8 +280,8 @@ expect_ok "unprefixed instance named like a profile: apply" env T3_PI_PROFILES=a
 expect_eq "an instance that merely shares a profile's name gets no limits switch" "$(limits_of "$L3" alpha)" null
 L2="$T/limits2.json"
 printf '{"providerInstances":{}}' > "$L2"
-expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
-expect_eq "deny-only profile instance has the limits switch off" "$(limits_of "$L2" claudeAgent_operator)" false
+expect_ok "the null profile: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
+expect_eq "the null profile gets no instance" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$L2")" false
 
 cp "$S" "$T/after1.json"
 expect_ok "second apply exits 0" bash "$GEN" --apply --settings-file "$S"
@@ -322,7 +322,7 @@ expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.
 expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
 
 eo_out="$(env T3_PI_PROFILES="alpha,operator" bash "$GEN" --settings-file "$S" 2>&1)"; eo_rc=$?
-expect_eq "empty-resolving profile gets the deny-only instance, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|1"
+expect_eq "a profile with no entry is not resolved, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|0"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
 G="$T/gcp.json"
@@ -482,7 +482,7 @@ A="$T/artifact.json"; printf '{"providerInstances":{"claudeAgent":{"driver":"cla
 env T3_PI_PROFILES="user,code,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
 expect_eq "default instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent)")" 0
 expect_eq "default instance keeps its other config" "$(jq -r '.providerInstances.claudeAgent.config.binaryPath' "$A")" /opt/claude
-expect_eq "no-settings profile instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_operator)")" 0
+expect_eq "the null profile has no instance beside the default one" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$A")" false
 expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code)")" 0
 expect_eq "artifact: true profile (user) keeps Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_user)")" null
 printf '{"providerInstances":{}}' > "$A"

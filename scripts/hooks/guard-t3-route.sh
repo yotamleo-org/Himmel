@@ -338,7 +338,7 @@ roles_for_kind() {
 
 profile_map=$(jq -c '{map: (.claude_instances // empty), kinds: [.rows[].kinds[]]}' "$repo/scripts/lanes/routing-table.json" 2>/dev/null) || profile_map=""  # swallow-ok: an unreadable map refuses the bare instance below
 
-retired_map=$(jq -nr --slurpfile c "$repo/scripts/lanes/plugin-profiles.json" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" '({claudeAgent: $c[0], antigravity: $a[0]} | to_entries[]) | .key as $h | .value.profiles | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | "\($h)_\(.key)=\(if .value.replacedBy then "\($h)_\(.value.replacedBy)" else "" end)"' 2>/dev/null) || retired_map=""  # swallow-ok: an unreadable registry names no retired entry, T3 itself refuses a launch on a removed one
+retired_map=$(jq -nr --slurpfile c "$repo/scripts/lanes/plugin-profiles.json" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" '({claudeAgent: $c[0], antigravity: $a[0]} | to_entries[]) | .key as $h | .value.profiles | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | "\($h)_\(.key)=\(if .value.replacedBy then "\($h)_\(.value.replacedBy)" else "" end)"' 2>/dev/null) || retired_map=""  # swallow-ok: an unreadable registry names no retired entry, T3 itself refuses a launch on a removed one
 
 check_retired() {
     local row
