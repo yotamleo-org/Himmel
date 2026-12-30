@@ -107,7 +107,7 @@ async function textOrNull(file: string): Promise<string | null> {
   }
 }
 
-async function replaceFile(file: string, data: string | Buffer): Promise<void> {
+export async function replaceFile(file: string, data: string | Buffer): Promise<void> {
   const temp = `${file}.tmp`;
   await rm(temp, { force: true });
   const handle = await open(temp, "wx", 0o600);
