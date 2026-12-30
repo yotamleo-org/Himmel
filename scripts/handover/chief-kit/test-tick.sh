@@ -808,7 +808,7 @@ case "$unconfirmed_out" in
 esac
 
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
-printf '%s\n' '# worker' '- LIVE — working' '## Results (newest at the bottom)' \
+printf '%s\n' '# worker' '## Results (newest at the bottom)' '- LIVE — working' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' > "$n61doc"
 relayed_out="$(DOC="$kdoc" bash "$SUT")"
 contains 'an unrotated worker that accepted this chief reads nonces=RELAYED (relay without rotation is valid)' "$relayed_out" 'nonces=RELAYED:N61'

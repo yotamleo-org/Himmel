@@ -557,3 +557,5 @@ gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤for (const r
 gate-edge	scripts/cr/review-round.sh	bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh"	scripts/handover/chief-kit/cr-disposition.sh	unresolved word
 gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$REPO_ROOT/scripts/lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced from the computed repository root
 gate-edge	scripts/vm/lib/vm-clone.sh	. "$(dirname "${BASH_SOURCE[0]}")/../../lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced beside this library
+gate-edge	scripts/lib/worker-tail-status.sh	. "${BASH_SOURCE[0]%/*}/status-marker.sh"	scripts/lib/status-marker.sh	sources its sibling marker reader
+gate-edge	scripts/lib/worker-tail-status.sh	. ./status-marker.sh	scripts/lib/status-marker.sh	sources its sibling marker reader
