@@ -83,9 +83,9 @@ if [ -n "$plugin_version" ] && [ "$plugin_version" = "$package_version" ]; then 
 if grep -qE '"name"[[:space:]]*:[[:space:]]*"luna-mcp"' "$HERE/.claude-plugin/plugin.json"; then pass "plugin.json names luna-mcp"; else fail "plugin.json does not name luna-mcp"; fi
 
 pin() { grep -qE "\"$1\"[[:space:]]*:[[:space:]]*\"$2\"" "$HERE/package.json"; }
-if pin '@modelcontextprotocol/server' '2\.4\.0'; then pass "the v2 server SDK is pinned exactly"; else fail "@modelcontextprotocol/server is not pinned to 2.4.0"; fi
+if pin '@modelcontextprotocol/server' '2\.6\.0'; then pass "the v2 server SDK is pinned exactly"; else fail "@modelcontextprotocol/server is not pinned to 2.6.0"; fi
 if pin zod '4\.6\.7'; then pass "zod is pinned exactly"; else fail "zod is not pinned to 4.6.7"; fi
-if pin typescript '7\.0\.2'; then pass "typescript is pinned exactly"; else fail "typescript is not pinned to 7.0.2"; fi
+if pin typescript '7\.1\.2'; then pass "typescript is pinned exactly"; else fail "typescript is not pinned to 7.1.2"; fi
 if pin yaml '2\.9\.1'; then pass "yaml is pinned exactly"; else fail "yaml is not pinned to 2.9.1"; fi
 if grep -q '"node_modules/yaml"' "$HERE/package-lock.json"; then pass "the lockfile resolves yaml"; else fail "the lockfile lacks yaml"; fi
 if grep -q 'parseDocument' "$HERE/src/paths.ts"; then pass "frontmatter is read with the yaml parser"; else fail "paths.ts does not use the yaml parser"; fi

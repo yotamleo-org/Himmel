@@ -121,8 +121,8 @@ never the project file. Outside a git repo there is no project file.
   `load_dotenv` applies the same rule to the policy keys it serves, even
   one the process environment set, so `pr-check-env.sh` shows the project
   file's tightening the gate enforces.
-  A project `ARMAUTOMERGE=0` governs only the default `arm-resume.sh` reads
-  through `load_policy`. It does not stop `headed-arm.sh`, which launches
+  A project `ARMAUTOMERGE=0` governs only what
+  `merge-on-green.sh` reads through `load_policy`. It does not stop `headed-arm.sh`, which launches
   with `ARMAUTOMERGE=1`, or an `ARMAUTOMERGE=1` passed to `merge-on-green.sh`
   in its environment.
 - **Secret keys** are never read from the project file. A token written there
@@ -471,6 +471,12 @@ count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
 not lift it. The config UI shows both values and the live count read-only beside
 the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
 numbers.
+
+The hourly job uses the same alarm setting but counts every registered
+worktree except the main checkout. After the first successful prune, it
+alerts if the count has grown since the previous successful run, exceeds
+the alarm, and no worktree was removed. A removed checkout counts even
+when Git kept the branch.
 
 On a btrfs disk with the `btrfs` program, `scripts/lib/own-tree.sh` gives each
 of these a file tree (subvolume) of its own, so making and removing its files

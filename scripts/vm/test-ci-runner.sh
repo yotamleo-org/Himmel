@@ -105,6 +105,9 @@ exit 0
 EOF
 chmod +x "$TMP/bin/VBoxManage"
 cat > "$TMP/vmlib.sh" <<'EOF'
+if [ -z "${STUB_SSH_SLEEP:-}${STUB_SSH_HARD_SLEEP:-}" ]; then
+    sleep() { command sleep 0.05; }
+fi
 vm_env_init()  { VBOXMANAGE="$STUB_LOG/../bin/VBoxManage"; }
 vm_clone_ensure() { :; }
 vm_guest_assert_clean() { :; }

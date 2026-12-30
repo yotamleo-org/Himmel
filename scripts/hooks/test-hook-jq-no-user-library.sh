@@ -227,9 +227,6 @@ SITES_END
 IFS= read -r -d '' CHILDREN_TABLE <<'CHILDREN_END' || true
 scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
-scripts/handover/arm-resume.sh	text	scripts/hooks/block-rogue-claude-schedule.sh:157
-scripts/handover/arm-resume.sh	text	scripts/hooks/guard-chief-dispatch.sh:307
-scripts/handover/arm-resume.sh	text	scripts/hooks/auto-arm-on-cap.sh:953
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
