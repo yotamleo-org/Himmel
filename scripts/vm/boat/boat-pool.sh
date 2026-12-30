@@ -67,7 +67,7 @@ now() {
 }
 pause() {
     if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then now; printf '%s\n' $((NOW + $1)) >"$HIMMEL_BOAT_CLOCK"; return; fi
-    if [ -n "${POOL:-}" ] && { [ -p "$POOL/tick" ] || mkfifo "$POOL/tick" 2>/dev/null || [ -p "$POOL/tick" ]; }; then
+    if [ -n "${POOL:-}" ] && { [ -p "$POOL/tick" ] || mkfifo "$POOL/tick" 2>/dev/null || [ -p "$POOL/tick" ]; } && [ -r "$POOL/tick" ] && [ -w "$POOL/tick" ]; then
         read -r -t "$1" <>"$POOL/tick" || :
     else
         sleep "$1"
@@ -79,8 +79,18 @@ pool_text() {
 }
 holders_alive() {
     local rest="$1"
-    while [[ "$rest" =~ \"pid\":([0-9]+) ]]; do
+    while [[ "$rest" =~ \"pid\":[[:space:]]*([0-9]+) ]]; do
         kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || return 1
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
+}
+before_expiry() {
+    local rest="$1" due
+    REPLY="$2"
+    now
+    while [[ "$rest" =~ \"until\":[[:space:]]*([0-9]+) ]]; do
+        due=$((BASH_REMATCH[1] + 1 - NOW))
+        [ "$due" -ge "$REPLY" ] || REPLY="$due"
         rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
 }
@@ -1201,7 +1211,8 @@ cmd_run() {
             *)
                 [ "$WAITED" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
                 left=$((WAIT - WAITED))
-                wait_change "$seen" 5 $((left < 60 ? left : 60))
+                before_expiry "$seen" $((left < 60 ? left : 60))
+                wait_change "$seen" 5 "$REPLY"
                 WAITED=$((WAITED + SLEPT))
                 tidy
                 continue ;;
