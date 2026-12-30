@@ -294,7 +294,8 @@ export function waiting(R = D.resolveRoot()) {
   try {
     for (const e of db.prepare("SELECT id, subject, ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
       const b = JSON.parse(e.body);
-      steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
+      if (!steps.has(b.number)) steps.set(b.number, []);
+      steps.get(b.number).push({ id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts });
     }
   } finally { db.close(); }
   const byHead = (list) => list.reduce((m, s) => m.set(s.head, [...(m.get(s.head) ?? []), s]), new Map());

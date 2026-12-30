@@ -31,7 +31,7 @@ export function branchesOf(rows: BranchRow[] | "unread" | null, threads: { threa
   const titles = new Map(threads.map((s) => [s.threadId, s.title]));
   return rows.map((r) => {
     const number = slug && /^\d+$/.test(r.pr) ? Number(r.pr) : null;
-    return { name: redact(r.name), ticket: r.ticket || null, title: (r.ticket && titleOf(r.ticket)) || null, who: r.who ? plain(titles.get(r.who) ?? r.who) : "",
+    return { name: redact(r.name), ticket: r.ticket || null, title: (r.ticket && titleOf(r.ticket)) || null, who: r.who ? plain(titles.get(r.who) || r.who) : "",
       next: r.wait, since: r.since, host: plain(r.host), repo: number ? slug : null, number };
   });
 }

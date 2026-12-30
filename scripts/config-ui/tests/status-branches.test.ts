@@ -87,6 +87,8 @@ function modelled(over: Partial<Facts>) {
 test("an owner thread is named by its title, also when it has ended and names no ticket", () => {
   const t3 = [{ threadId: "t-1", title: "Sort the old notes", state: "completed", createdAt: NOW.toISOString(), prs: [] }] as unknown as Facts["t3"];
   expect(modelled({ branches: given("t-1", "a"), t3 })[0].who).toBe("Sort the old notes");
+  t3![0].title = "";
+  expect(modelled({ branches: given("t-1", "a"), t3 })[0].who).toBe("t-1");
 });
 
 test("a branch name that looks like a file path stays readable", () => {
