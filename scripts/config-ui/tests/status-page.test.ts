@@ -199,7 +199,10 @@ test("a remount with a pending read cancels its retry and still asks for what th
     const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
     const through = world.fetch;
     let chains = 0;
-    world.fetch = (url, init) => (url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init));
+    world.fetch = (url, init) => {
+      if (url === "/api/step-times") return Promise.resolve(new Response("", { status: 500 }));
+      return url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init);
+    };
     const status = statusPage({ token: "t", onNeeds: () => {} });
     const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
     const retry = {} as ReturnType<typeof setTimeout>, cleared: unknown[] = [];
@@ -234,7 +237,7 @@ test("13711: in Live the header bar and the column heads count the same tickets,
       const unmount = status.mount();
       try {
         await status.load();
-        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.stage, Number(h.tags("b")[0].textContent)] as const);
+        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.s, Number(h.tags("b")[0].textContent)] as const);
         const bar = new Map(host.tags("button").filter((b) => b.dataset.stage).map((b) => [b.dataset.stage, Number(b.attrs["aria-label"].split(": ")[1])]));
         expect(heads.length).toBeGreaterThan(0);
         for (const [stage, n] of heads) expect([stage, bar.get(stage!) ?? 0]).toEqual([stage, n]);
