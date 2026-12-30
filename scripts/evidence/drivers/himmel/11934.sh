@@ -44,12 +44,13 @@ echo "follow-web rung from FOLLOW_WEB_HERMES: $rung"
 repo="$PWD"
 h="$(tmpdir)" || fail "no scratch folder for the update"
 clone="$h/clone"; home="$h/home"; bin="$h/bin"; calls="$h/calls.log"
-mkdir -p "$clone/scripts" "$clone/docs/setup" "$home/.hermes" "$home/cache" "$bin" || fail "cannot lay out the update fixture"
+mkdir -p "$clone/scripts" "$clone/docs/setup" "$home/.hermes" "$home/.codex" "$home/cache" "$bin" || fail "cannot lay out the update fixture"
 cp "$repo/scripts/himmel-update.sh" "$clone/scripts/" || fail "no updater"
-cp -R "$repo/scripts/lib" "$repo/scripts/guardrails" "$repo/scripts/himmelctl" "$repo/scripts/install" "$repo/scripts/hooks" "$clone/scripts/" || fail "cannot copy the updater's libraries"
+cp -R "$repo/scripts/lib" "$repo/scripts/guardrails" "$repo/scripts/himmelctl" "$repo/scripts/install" "$repo/scripts/hooks" "$repo/scripts/machine-setup" "$clone/scripts/" || fail "cannot copy the updater's libraries"
 cp -R "$repo/docs/setup/profiles" "$clone/docs/setup/" || fail "no setup profiles"
 rm -f "$clone/scripts/lib/qmd-bin.sh"
 cp "$repo/docs/setup/profiles/adopter-user.install-profile.json" "$home/cache/install-profile.json" || fail "no install profile"
+printf '[projects."%s/.hermes/hermes-agent"]\ntrust_level = "trusted"\n' "$home" > "$home/.codex/config.toml" || fail "no Codex trust entry"
 : > "$calls"
 for c in hermes systemctl claude codex npm bun uv uvx sudo crontab curl wget gh qmd brew rtk graphify pre-commit launchctl; do
     printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\nexit 0\n' "$c" "$calls" > "$bin/$c"
@@ -142,7 +143,8 @@ for mode in --check --versions "" "--only hermes"; do
             [ "$rc" -eq 0 ] && [ -z "$out" ] || fail "--only hermes is not a silent exit 0" ;;
         --check|"")
             grep -q '==> installer drift' <<< "$out" || fail "the installer drift step did not run"
-            ! grep -q 'status --json unavailable' <<< "$out" || fail "himmelctl status did not run for real" ;;
+            ! grep -q 'status --json unavailable' <<< "$out" || fail "himmelctl status did not run for real"
+            grep -q '==> retired harness entries' <<< "$out" || fail "the retired-entries step did not run" ;;
     esac
     all="$all$out"
     [ "$(cat "$skill/.graphify_version")" = 0.0.1 ] || fail "the graphify step rewrote the Hermes skill copy"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: no himmel command changes, starts or names the Hermes that a user installed themselves.
+# Promise: install, status, doctor and uninstall never change, start or name the Hermes that a user installed themselves (the update: evidence driver 11934).
 # Platform guard: bash 3.2+, git, jq, node.
 # selector: names adopt.sh uninstall.sh himmel-doctor.sh bin.js
 # shellcheck disable=SC2034,SC2154

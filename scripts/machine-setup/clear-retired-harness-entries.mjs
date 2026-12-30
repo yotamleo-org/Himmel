@@ -32,8 +32,13 @@ const WIN_DRIVE = /^[A-Za-z]:[\\/]/;
 const WIN_UNC = /^\\\\/;
 const WSL_MOUNT = /^\/mnt\/[a-z]\//;
 const RETIRED_SCRIPTS = /^(.*?)[\\/]scripts[\\/]hermes(?=[\\/]|$)/;
-const RETIRED_NAME = /hermes|claudex/i;
+const RETIRED_NAME = /claudex/i;
+const NEVER_NAMED = /hermes/i;
 const ADAPTER = /[\\/]scripts[\\/]hooks[\\/]antigravity-hook-adapter\.sh$/;
+
+function named(text) {
+    return RETIRED_NAME.test(text) && !NEVER_NAMED.test(text);
+}
 
 function isWindowsPath(text) {
     return WIN_DRIVE.test(text) || WIN_UNC.test(text) || WSL_MOUNT.test(text);
@@ -250,7 +255,7 @@ function planConfigToml(file) {
         const fields = body.filter((line) => !/^\s*(#|$)/.test(line));
         const generated = fields.length === 1 && /^\s*trusted_hash\s*=\s*["']sha256:[a-zA-Z0-9]+["']\s*$/.test(fields[0]);
         if (owner && generated) drop.push({ s, what: "hook record of a retired script in " + owner, cls: "retired" });
-        else if (kind && RETIRED_NAME.test(key)) notes.push("kept, may be yours: " + kind + " " + key + " in " + file);
+        else if (kind && named(key)) notes.push("kept, may be yours: " + kind + " " + key + " in " + file);
     }
     if (drop.length === 0) return;
     const dead = new Set();
@@ -265,7 +270,7 @@ function planConfigToml(file) {
 function nameKeptRules(file) {
     const text = readText(file);
     if (text === null) return;
-    const count = text.split("\n").filter((line) => !line.trimStart().startsWith("#") && RETIRED_NAME.test(line)).length;
+    const count = text.split("\n").filter((line) => !line.trimStart().startsWith("#") && named(line)).length;
     if (count) notes.push(`kept, may be yours: ${count} approval rule(s) naming a retired tool in ${file}`);
 }
 
@@ -447,9 +452,6 @@ function planLeftovers(repo) {
         let links = [];
         if (skillsStat.isSymbolicLink()) links = [oldSkills];
         else if (skillsStat.isDirectory()) links = fs.readdirSync(oldSkills).sort().map((n) => path.join(oldSkills, n));
-        if (!skillsStat.isSymbolicLink() && skillsStat.isDirectory()) {
-            for (const link of links.filter((l) => !ours(l))) notes.push(`kept, may be yours: ${link}`);
-        }
         links = links.filter(ours);
         for (const link of links) items.push({ what: `old skill link ${path.basename(link)}`, cls: "retired" });
         if (links.length > 0) {
