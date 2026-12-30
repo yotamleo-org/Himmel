@@ -83,8 +83,6 @@ export function readGit(repo, ssh = null) {
 
 const GIT_REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
 
-// A squash merge leaves no ancestry: the head of pull request N counts as merged when a subject on main ends with (#N).
-// Both sets hold each head and `#N`. `wait` holds the ones that cannot be told yet (the database still says open, or main here is behind origin): their rows are not closed.
 export function readSquashed(repo, open = new Set()) {
   const env = Object.assign({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }, process.env, { GIT_TERMINAL_PROMPT: '0' });
   for (const k of GIT_REDIRECTS) delete env[k];
@@ -172,9 +170,9 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const seen = [cur.body.head, `#${cur.body.pr}`]; // the head moves after the last pass; the number stays
+    const seen = [cur.body.head, `#${cur.body.pr}`];
     const landed = seen.some(onIt) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
-    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue; // closed as lost is for good, so an untold squash merge stays open
+    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue;
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -253,7 +251,6 @@ export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = proc
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
   let main = new Set(), blind = true, wait = new Set();
-  // Every checkout is read before origin is asked, so a branch seen as deleted was merged before the answer.
   const reads = sources.flatMap((s) => {
     try { return [{ s, git: readGit(s.repo, s.ssh) }]; } catch (e) { failed.push(e.message); return []; }
   });

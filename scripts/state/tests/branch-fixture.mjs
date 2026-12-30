@@ -7,7 +7,6 @@ import { seedStatusDb } from './status-fixture.mjs';
 
 const TREE_ROWS = new URL('../tree-rows.mjs', import.meta.url);
 
-// name, days since its last commit, seed state, pull request, owner thread
 export const BRANCHES = [
   ['docs/old-note', 12, 'underway'],
   ['feat/proj-3-repeat', 9, 'underway'],
@@ -48,7 +47,6 @@ export function seedBranches(scratch, { fill = true, now = new Date() } = {}) {
   if (fill) {
     const seed = path.join(scratch, 'branch-seed.tsv');
     fs.writeFileSync(seed, `${lines.join('\n')}\n`);
-    // the writer itself, in a child so it sees this environment; the made-up rows need no secret scan, and a runner may lack the scanner
     const fillIt = `import { readSeed, sync } from ${JSON.stringify(TREE_ROWS.href)}; sync({ repo: ${JSON.stringify(repo)}, seed: readSeed(${JSON.stringify(seed)}), key: 'PROJ', scan: () => {} });`;
     execFileSync('node', ['--input-type=module', '-e', fillIt], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   }
