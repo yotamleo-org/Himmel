@@ -43,7 +43,7 @@ and are outside the starter uninstall manifest.
 |---|---|---|---|---|---|
 | Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed | `git-hooks` |
 | Any hook of yours the install displaced, saved as `<hook>.himmel-backup` | `.git/hooks/` | project | you | Restored to `<hook>` when that name is free, otherwise kept beside the current hook; never deleted | `git-hook-backups` |
-| himmel's hooks, status line and `env` keys | `.claude/settings.json` | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
+| himmel's hooks and the enabled plugin; this machine's status line, `env` keys, copies of the guard hooks and session-start hook | `.claude/settings.json`; `.claude/settings.local.json` (git-ignored) | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
 | Helper scripts copied into the project (project scope) | `scripts/` | project | himmel | Kept, except the copies the install record lists, which are removed; drop the rest with git | `adopter-scripts` |
 | The Claude Code plugins of your plugin set | recorded in `.claude/settings.json`, or in `~/.claude/settings.json` at user scope | project or user | himmel | Removed, the ones the install record lists | `plugins` |
 | The marketplaces those plugins come from | `~/.claude/plugins/` | user | himmel | Removed once no installed plugin needs them | `marketplaces` |
@@ -63,6 +63,7 @@ and are outside the starter uninstall manifest.
 When you had no Bun, the starter install adds the pinned release in `~/.bun` and
 a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
 yourself.
+A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
@@ -109,7 +110,7 @@ let setup save your commit rules and other answers.
 | The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
 | The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
 | himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
-| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed; the lock folder when empty | `tmp-reap-files` |
+| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
 | The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
 | Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |

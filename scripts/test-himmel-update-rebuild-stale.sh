@@ -14,7 +14,7 @@ trap 'rm -rf "$TMP"' EXIT
 unset CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME HIMMEL_HOME HIMMEL_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME \
     HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_AUTOSTASH HIMMEL_UPDATE_LOG_DIR HIMMEL_UPDATE_VERBOSE HIMMEL_UPDATE_NO_SUDO \
     HIMMELCTL_CACHE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR HIMMEL_MARKETPLACE_JSON HIMMEL_INSTALLED_PLUGINS_JSON \
-    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS
+    HIMMEL_UPDATE_LIB HIMMEL_UPDATE_LOGGING CLAUDECODE NO_COLOR FORCE_COLOR RS_MOVE_HEAD RS_BUN_FAIL PS_ROWS HIMMEL_RS_OWN_GROUP
 export USERPROFILE=''
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -35,6 +35,7 @@ esac
     printf 'jira v3\n' > "$RS_MOVE_HEAD/scripts/jira/src/index.ts"
     git -C "$RS_MOVE_HEAD" add -f scripts/jira/src/index.ts && git -C "$RS_MOVE_HEAD" commit -q -m three || exit 1
 }
+[ -z "${RS_SEE_LOCK:-}" ] || [ "$(basename "$0") $*" != "bun run build" ] || cp "$HOME/.himmel/state/config-ui/write.lock" "$RS_SEE_LOCK" 2>/dev/null
 [ "$(basename "$0")" != systemctl ] || case "$*" in *is-active*) echo active ;; esac
 exit 0
 STUB
@@ -42,6 +43,7 @@ for tool in bun npm systemctl curl claude; do cp "$RS_BIN/logged-tool" "$RS_BIN/
 rm -f "$RS_BIN/logged-tool"
 cat > "$RS_BIN/ps" <<'STUB'
 #!/bin/sh
+case "$*" in *pgid=*) echo ' 4321'; exit 0 ;; esac
 [ -z "${PS_ROWS:-}" ] || printf '%s\n' "$PS_ROWS"
 exit 0
 STUB
@@ -178,6 +180,17 @@ sleep 0 & dead_pid=$!; wait "$dead_pid"
 printf '%s tok\n' "$dead_pid" > "$RS_HOME/.himmel/state/config-ui/write.lock"
 run_rs
 assert_contains "dead owner's lock: proceeds and builds" "bun|.*agui-web|run build" "$rs_log"
+
+echo "Test 5b: a running rebuild holds the Config UI write lock and frees it afterwards"
+make_rs_repo
+run_rs RS_SEE_LOCK="$RS_BASE/seen-lock"
+assert_eq "rebuild: write lock held during the build" "yes" "$([ -s "$RS_BASE/seen-lock" ] && echo yes || echo no)"
+assert_eq "rebuild: write lock freed afterwards" "no" "$([ -e "$RS_HOME/.himmel/state/config-ui/write.lock" ] && echo yes || echo no)"
+
+assert_eq "rebuild: an inherited process group is not recorded" "" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
+make_rs_repo
+run_rs RS_SEE_LOCK="$RS_BASE/seen-lock" HIMMEL_RS_OWN_GROUP=4321
+assert_eq "rebuild: write lock names its own process group, so a surviving build keeps it" "4321" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
 
 echo "Test 6: a failing bundle build is reported, the other components still run, rc 1"
 make_rs_repo

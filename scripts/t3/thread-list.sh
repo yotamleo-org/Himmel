@@ -667,6 +667,7 @@ def record(con, tid):
            "queued": any(s == "queued" for s, _ in runs)}
     if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
         out["settled"] = thread["settledOverride"] == "settled"
+    out["closed"] = is_closed(thread)
     lineage = thread.get("lineage")
     if isinstance(lineage, dict) and "parentThreadId" in lineage:
         out["parentThreadId"] = lineage["parentThreadId"]
@@ -713,6 +714,7 @@ def main(argv):
         con.execute("BEGIN")
         if unsettled:
             json.dump(open_threads(con), sys.stdout)
+            return
         elif one:
             json.dump({"threads": record(con, argv[3])}, sys.stdout)
             return

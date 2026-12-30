@@ -24,6 +24,7 @@ FIXTURE_NODE_BIN='6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a
 FIXTURE_CLAUDE_MANIFEST_LINUX_X64='b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5'
 FIXTURE_NVM_INSTALL='0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80  install.sh'
 FIXTURE_NVM_TAG_COMMIT='2c3c81460220c3164d991cfcd68f130dc85e25e2'
+FIXTURE_GH_CHECKSUMS='09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  gh_2.108.0_linux_amd64.tar.gz'
 FIXTURE_CERTIFI_WHEEL='7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f'
 FIXTURE_CERTIFI_SDIST='af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e'
 FIXTURE_TLA2TOOLS='936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar'
@@ -64,7 +65,9 @@ PINS
   if bun_sha256 1.5.0 bun-unknown 2>/dev/null; then bad "unknown target accepted"; else ok "unknown target refused"; fi
   check "Bun has no checksum download" no_match 'SHASUMS|curl ' "$repo_root/scripts/lib/bun-install.sh"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
-  check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
+  check "gh linux-amd64 sha256 (2.108.0)" test "${GH_LINUX_AMD64_SHA256:-}  gh_${GH_VERSION:-}_linux_amd64.tar.gz" = "$FIXTURE_GH_CHECKSUMS"
+  check "ubuntu.sh installs gh from its pin" grep -q 'GH_LINUX_AMD64_SHA256' "$ubuntu"
+  check "node tarball sha256" test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
   check "node binary sha256"   test "${NODE_BIN_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64/bin/node" = "$FIXTURE_NODE_BIN"
   check "claude linux-x64 sha256" test "${CLAUDE_LINUX_X64_SHA256:-}" = "$FIXTURE_CLAUDE_MANIFEST_LINUX_X64"
   check "nvm install.sh sha256" test "${NVM_INSTALL_SHA256:-}  install.sh" = "$FIXTURE_NVM_INSTALL"
@@ -110,7 +113,7 @@ EOF
   printf 'genuine bytes\n' > "$work/genuine"
   printf 'tampered bytes\n' > "$work/tampered"
   want=$( (sha256sum "$work/genuine" 2>/dev/null || shasum -a 256 "$work/genuine") | cut -d' ' -f1)
-  run_fetch() { ( PATH="$stubs:$PATH" PIN_TEST_SRC="$1" bash -c '. "$1"; pin_fetch https://example.invalid/x "$2" "$3"' _ "$pins" "$want" "$work/dest" ) >/dev/null 2>&1; }
+  run_fetch() { ( PATH="${fetch_path:-$stubs}:$PATH" PIN_TEST_SRC="$1" bash -c '. "$1"; pin_fetch https://example.invalid/x "$2" "$3"' _ "$pins" "$want" "$work/dest" ) >/dev/null 2>&1; }
   rm -f "$work/dest"
   check "genuine bytes accepted"          run_fetch "$work/genuine"
   check "genuine bytes left at dest"      test -s "$work/dest"
@@ -121,6 +124,19 @@ EOF
   rm -f "$work/dest"
   if run_fetch "$work/tampered"; then bad "tampered bytes rejected (pin_fetch returned 0)"; else ok "tampered bytes rejected (non-zero)"; fi
   check "tampered bytes removed from dest" test ! -e "$work/dest"
+  mkdir -p "$work/flaky"
+  cat > "$work/flaky/curl" <<'EOF'
+#!/usr/bin/env bash
+[ -e "$PIN_TEST_ONCE" ] || { : > "$PIN_TEST_ONCE"; exit 92; }
+exec "$PIN_TEST_CURL" "$@"
+EOF
+  chmod +x "$work/flaky/curl"
+  rm -f "$work/dest" "$work/once"
+  if ( export PIN_TEST_ONCE="$work/once" PIN_TEST_CURL="$stubs/curl"; fetch_path="$work/flaky:$stubs"; run_fetch "$work/genuine" ) && [ -s "$work/dest" ] && [ -e "$work/once" ]; then
+    ok "a download that fails once is fetched again"
+  else
+    bad "a download that fails once was not fetched again"
+  fi
 fi
 
 echo "Bun bootstrap: exercise extraction, verification and reuse without a network"

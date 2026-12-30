@@ -404,7 +404,8 @@ same selection env and skips the apt/bun/ffmpeg/gitleaks/pre-commit setup when
 it has not. The run step and manifest upload stay unconditional, so the
 aggregator's manifest verification is unchanged.
 
-On a pull request the plan also sizes the matrix.
+The plan also sizes the matrix, on a pull request and on a main-sweep, nightly or
+manual run (those over the full sweep).
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
 median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 32 when unset) whose
@@ -412,8 +413,9 @@ slowest shard stays under max(90 s, the makespan at that cap). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
 `--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
 at the cap. If the plan job times out or leaves no output, a pull request runs
-all 32 shards of 32. Nightly, main-sweep and manual runs have no plan and keep
-8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
+all 32 shards of 32, and a nightly, main-sweep or manual run 8. A shard that
+spends its 2700 s run budget says it ran out of time and names the suites that
+did not run. The two fallback counts are spelled at three sites in `ci.yml` (the
 matrix list, the run step and the aggregator's `SHARD_TOTAL`);
 `scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
 `scripts/ci/home-canary.sh`, so the honeytoken-HOME leak check shares the shard

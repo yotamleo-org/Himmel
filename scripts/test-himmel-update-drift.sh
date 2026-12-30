@@ -151,6 +151,17 @@ run_update drift-check
 [ ! -s "$FIX/ensure.log" ] && assert_pass "ensure NOT called in check mode" || assert_fail "ensure called in check mode: $(cat "$FIX/ensure.log")"
 grep -qi 'would converge.*pre-commit-hooks' <<< "$OUT" && assert_pass "check says it would converge pre-commit-hooks" || assert_fail "no would-converge line: $OUT"
 
+echo "full check: the status read started early still reaches the drift step"
+reset_fix
+git init --bare --quiet "$TMP/early.git"
+git -C "$CLONE" -c user.email=t@t.t -c user.name=t commit --quiet --allow-empty -m early
+git -C "$CLONE" remote add origin "$TMP/early.git"
+git -C "$CLONE" push --quiet -u origin HEAD 2>/dev/null
+RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" bash scripts/himmel-update.sh --check -v 2>&1)" || RC=$?
+git -C "$CLONE" remote remove origin
+grep -qi 'would converge.*pre-commit-hooks' <<< "$OUT" && assert_pass "full check reports the drifted item" || assert_fail "full check lost the drift rows: $OUT"
+if grep -q 'status --json unavailable' <<< "$OUT"; then assert_fail "full check claims status unavailable: $OUT"; else assert_pass "full check read the status"; fi
+
 echo "credential-only red: reported, never 'fixed'"
 reset_fix
 : > "$FIX/hooks/pre-commit"
