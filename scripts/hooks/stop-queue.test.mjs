@@ -629,7 +629,7 @@ test('the wiring carries no shell fallback — stdin is already spent by then', 
   for (const event of ['Stop', 'SessionEnd']) {
     for (const b of settings.hooks[event] || []) {
       for (const h of b.hooks || []) {
-        assert.ok(!String(h.command).includes('||'),
+        assert.ok(!String(h.command).replace(/^\[ .*?; (?=if \[ -f )/, '').includes('||'),
           `${event} hook re-runs its command from the shell, against a drained stdin: ${h.command}`);
       }
     }

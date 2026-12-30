@@ -1700,8 +1700,8 @@ mkdir -p "$CW_REAL/.claude" "$CW_REAL/scripts/handover/chief-kit" "$CW_REAL/mark
 cp "$KITROOT/.claude/settings.json" "$CW_REAL/.claude/settings.json"
 cp -R "$KITROOT/scripts/hooks" "$KITROOT/scripts/lib" "$KITROOT/scripts/guardrails" "$CW_REAL/scripts/"
 cp -R "$KITROOT/marketplace/plugins/himmel-ops/hooks" "$CW_REAL/marketplace/plugins/himmel-ops/hooks"
-mk_g g9 'scripts/lib/workflow-guards.sh scripts/lib/canon-path.sh scripts/hooks/block-worker-write-fence.sh' "$CW_REAL"
-lint_g '' "$tmp/g9.md"; g_refused "G9a the real wiring yields both sampled libs and a plugin-wired member" "$tmp/g9.md" 'scripts/lib/workflow-guards.sh' 'scripts/lib/canon-path.sh' 'scripts/hooks/block-worker-write-fence.sh'
+mk_g g9 'scripts/lib/bash-ast.sh scripts/hooks/lib/guard-unwrap.sh scripts/hooks/block-infra-destroy.sh' "$CW_REAL"
+lint_g '' "$tmp/g9.md"; g_refused "G9a the real wiring yields both sampled libs and a plugin-wired member" "$tmp/g9.md" 'scripts/lib/bash-ast.sh' 'scripts/hooks/lib/guard-unwrap.sh' 'scripts/hooks/block-infra-destroy.sh'
 lint_g 1 "$tmp/g9.md"; [ "$lint_rc" -eq 0 ] && ok "G9b and passes with the bypass" || bad "G9b (rc=$lint_rc): $err"
 mk_g g9c 'scripts/lib/no-such-lib.sh' "$CW_REAL"; lint_g '' "$tmp/g9c.md"; g_passed "G9.ctl a lib nothing sources passes on the same copy"
 mk_g g21 'scripts/lib/session-lane.sh' "$CW_REAL"; lint_g '' "$tmp/g21.md"; g_passed "G21 a lib reached only through the single-mode watchdog passes"
@@ -1719,13 +1719,13 @@ f = sys.argv[1]
 d = json.load(open(f))
 for groups in d['hooks'].values():
     for g in groups:
-        g['hooks'] = [h for h in g.get('hooks', []) if 'block-worker-write-fence.sh' not in h.get('command', '')]
+        g['hooks'] = [h for h in g.get('hooks', []) if 'block-infra-destroy.sh' not in h.get('command', '')]
 json.dump(d, open(f, 'w'))
 PY
 G_LINT="$tmp/kit15f/scripts/handover/chief-kit/brief-lint.sh"
 lint_g '' "$tmp/g9.md"
-{ [ "$lint_rc" -eq 3 ] && grep -Fq 'canon-path.sh' <<< "$err" && ! grep -Fq 'block-worker-write-fence.sh' <<< "$err"; } \
-    && ok "G9.ctl2 without the plugin command the write fence is no longer named" || bad "G9.ctl2 (rc=$lint_rc): $err"
+{ [ "$lint_rc" -eq 3 ] && grep -Fq 'bash-ast.sh' <<< "$err" && ! grep -Fq 'block-infra-destroy.sh' <<< "$err"; } \
+    && ok "G9.ctl2 without the plugin command its check is no longer named" || bad "G9.ctl2 (rc=$lint_rc): $err"
 G_LINT="$LINT"
 
 CW_G10="$tmp/cwd-g10"; mk_gw "$CW_G10" || exit 1; printf '{\n' > "$CW_G10/.claude/settings.json"
@@ -1749,7 +1749,7 @@ mk_g g14b "$tmp/g-link/scripts/lib/g-lib.sh" "$tmp/g-link"; lint_g '' "$tmp/g14b
 mk_g g14c "$CW_G/scripts/lib/"; lint_g '' "$tmp/g14c.md"; g_refused "G14c an absolute tree under the worktree is refused" "$tmp/g14c.md" 'scripts/lib/g-lib.sh'
 
 LONG="$tmp/$(printf 'a%.0s' {1..90})/$(printf 'b%.0s' {1..90})/$(printf 'c%.0s' {1..40})"; mkdir -p "$LONG"
-mk_g g15 'scripts/lib/' "$CW_REAL"; mv "$tmp/g15.md" "$LONG/g15.md"
+mk_g g15 'scripts/lib/ scripts/hooks/' "$CW_REAL"; mv "$tmp/g15.md" "$LONG/g15.md"
 lint_g '' "$LONG/g15.md"; l1="$(g_line1)"
 { [ "$lint_rc" -eq 3 ] && [ "${#l1}" -gt 600 ] && [[ "${l1:0:600}" == *"else drop them from Writes"* ]] && [[ "$l1" =~ and\ [0-9]+\ more$ ]]; } \
     && ok "G15 the fix survives the 600-character cut and the list ends with 'and <n> more'" || bad "G15 (rc=$lint_rc len=${#l1}): $err"

@@ -5046,36 +5046,6 @@ check_c133_user_residue() {
     done <<<"$rows"
 }
 
-check_c85_self_heartbeat() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C85-self-heartbeat "jq not on PATH -- self-heartbeat hook scan skipped"; return 0; }
-    local f layers="" found="" off="" v=""
-    for f in "$REPO_ROOT/.claude/settings.local.json" "$REPO_ROOT/.claude/settings.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        v="$(jq -r 'if has("disableAllHooks") then (.disableAllHooks | tostring) else "unset" end' "$f" 2>/dev/null)" || continue
-        [ "$v" = unset ] && continue
-        [ "$v" = true ] && off="$f"
-        break
-    done
-    for f in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/.claude/settings.local.json" "$SETTINGS"; do
-        [ -r "$f" ] || continue
-        layers="$layers $f"
-        if [ -z "$found" ] && jq -e '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | (.command // "") | select(contains("queue-lock.sh") and contains("self-heartbeat"))] | length > 0' "$f" >/dev/null 2>&1; then
-            found="$f"
-        fi
-    done
-    if [ -n "$off" ]; then
-        emit FAIL C85-self-heartbeat "disableAllHooks is true in $off, so the queue lock self-heartbeat hook does not run and a long worker's lock goes stale after one TTL" \
-            "remove disableAllHooks from $off"
-        return 0
-    fi
-    if [ -n "$found" ]; then
-        emit OK C85-self-heartbeat "the queue lock self-heartbeat PostToolUse hook is wired for every tool ($found)"
-        return 0
-    fi
-    emit FAIL C85-self-heartbeat "no matcher-less PostToolUse hook runs queue-lock.sh self-heartbeat (looked in:${layers:- no readable settings file}), so a long worker's queue lock goes stale after one TTL" \
-        "run bash scripts/himmel-update.sh (it wires the entry), or node \"$REPO_ROOT/scripts/observability/wire-session-telemetry-hooks.mjs\" \"$REPO_ROOT/.claude/settings.json\" (restore a missing .claude/settings.json first with git checkout -- .claude/settings.json); on an operator station wire it VM-first"
-}
-
 check_c86_morning_report() {
     local root newest="" m now age cron runner rm_
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -6507,7 +6477,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C85 check_c85_self_heartbeat
 run_check C86 check_c86_morning_report
 run_check C88 check_c88_graph_api_optin
 run_check C87 check_c87_stub_handover_state

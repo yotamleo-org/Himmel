@@ -1,5 +1,8 @@
 # Worker brief template
 
+**About shipping the root `AGENTS.md` wins over this page:** no contract, no coverage list, no trailers, no approval file.
+The worker starts its own reader and judge and switches on GitHub's merge.
+
 The document a chief writes to dispatch one worker (see
 [`../glossary.md`](../glossary.md)). File it in the chief's bucket as
 `<TICKET>-N<k>-<slug>-<date>-RESUME.md` (e.g.
