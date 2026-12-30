@@ -60,5 +60,7 @@ for f in scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh; do
 done
 if grep -q 'go_step_record.* go-signed' "$REPO/scripts/handover/chief-kit/go.sh"; then ok "go.sh records go-signed"; else bad "go.sh records go-signed"; fi
 if grep -q 'go_step_record.* merged' "$REPO/scripts/handover/merge-on-green.sh"; then ok "merge-on-green records merged"; else bad "merge-on-green records merged"; fi
+if grep -q 'record_checks checks-passed' "$REPO/scripts/cr/pr-check-prepublish.sh" && grep -q 'record_checks checks-refused' "$REPO/scripts/cr/pr-check-prepublish.sh"; then ok "the upload check records both answers"; else bad "the upload check records both answers"; fi
+if grep -q 'go_step_record.* recorded' "$REPO/scripts/evidence/publish.sh"; then ok "publish records the recording"; else bad "publish records the recording"; fi
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; fi
 echo "$fails failure(s)"; exit 1

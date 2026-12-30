@@ -912,9 +912,18 @@ evidence_steps() {
     done
     if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
 }
+record_checks() {
+    [ "$trial" = 0 ] && [[ "$branch" =~ [Hh][Ii][Mm][Mm][Ee][Ll]-([0-9]+) ]] || return 0
+    local ticket="HIMMEL-${BASH_REMATCH[1]}"
+    # shellcheck disable=SC1091
+    . "$anchor/lib/go-step-record.sh" 2>/dev/null || return 0  # swallow-ok: recording a step is advisory and never changes the check's result
+    go_step_record "$ticket" 0 "$tip" "$1"
+}
+
 finish() {
-    if [ "$failed" = 0 ]; then exit "$((trial * 9))"; fi
+    if [ "$failed" = 0 ]; then record_checks checks-passed; exit "$((trial * 9))"; fi
     if [ "$hard" = 0 ] && [ "$deferred" = 1 ]; then exit 75; fi
+    record_checks checks-refused
     exit 1
 }
 
