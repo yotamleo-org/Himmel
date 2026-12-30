@@ -121,7 +121,8 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when
   no usable disk temp root exists. A dry run prints `dry run scratch folder <path>` and one
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
-- The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
+- The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays. A Linux computer whose `/tmp` is in memory
+  can still have [Claude's scratch files on the disk](../setup/new-machine.md#claudes-scratch-files-on-the-disk).
 - `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories. An entry goes after a day
   without a change. It stays while a process has the directory or a folder in the entry as `TMPDIR`, works in the entry, has
   a file in it open or names it in its command line, and while the entry holds a registered worktree.
