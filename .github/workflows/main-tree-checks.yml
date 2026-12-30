@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

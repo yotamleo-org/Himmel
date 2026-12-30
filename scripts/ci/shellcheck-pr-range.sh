@@ -34,7 +34,6 @@ dry=0
 touched=0
 nobins=0
 cache_on=0
-cache_ok=0
 sweepfile=""
 while :; do
   case "${1:-}" in
@@ -139,7 +138,7 @@ sweep_plan() {
 cache_filter() {
   local cdir=${SHELLCHECK_RESULT_CACHE:-} cf cfgsha f selfsha usersha hookblk
   local -a shabin
-  [ "$cache_ok" = 1 ] && [ -n "$cdir" ] || return 1
+  [ -n "$cdir" ] || return 1
   [ -z "${SKIP:-}" ] || { echo "shellcheck-pr-range: result cache off (SKIP is set), full lint" >&2; return 1; }
   if command -v sha256sum > /dev/null 2>&1; then shabin=(sha256sum); elif command -v shasum > /dev/null 2>&1; then shabin=(shasum -a 256); else echo "shellcheck-pr-range: result cache off (no sha256 tool), full lint" >&2; return 1; fi
   [ -f .pre-commit-config.yaml ] || { echo "shellcheck-pr-range: result cache off (no .pre-commit-config.yaml), full lint" >&2; return 1; }
@@ -399,7 +398,6 @@ git() { command git -c core.quotePath=false "$@"; }
 if [ -n "$sweepfile" ]; then
   sweeplist=$(grep -v '^$' "$sweepfile" 2> /dev/null) || sweeplist="" # swallow-ok: an unreadable or blank list is refused just below
   [ -n "$sweeplist" ] || { echo "shellcheck-pr-range: --sweep list $sweepfile is missing or empty" >&2; exit 2; }
-  cache_ok=1
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
@@ -452,7 +450,6 @@ EOF
   [ -n "$files" ] || { echo "shellcheck-pr-range: no touched shell files" >&2; [ "$dry" = 1 ] && echo "FILES"; exit 0; }
   if [ "$dry" = 1 ]; then echo "FILES"; printf '%s\n' "$files"; exit 0; fi
   echo "shellcheck-pr-range: touched scope, $(printf '%s\n' "$files" | wc -l | tr -d ' ') changed shell files, no closure" >&2
-  cache_ok=1
   sweep_all "$files"
 fi
 
@@ -689,5 +686,4 @@ files=$(while IFS= read -r p; do if [ -f "$p" ]; then printf '%s\n' "$p"; fi; do
 
 if [ "$dry" = 1 ]; then echo "shellcheck-pr-range: selection took $((SECONDS - t_sel))s" >&2; echo "FILES"; printf '%s\n' "$files"; exit 0; fi
 echo "shellcheck-pr-range: $(printf '%s\n' "$files" | wc -l) files (changed + neighbours), selection took $((SECONDS - t_sel))s" >&2
-cache_ok=1
 sweep_all "$files"

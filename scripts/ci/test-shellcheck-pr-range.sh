@@ -1088,8 +1088,13 @@ cache_fixture
 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" bash "$SPR" --sweep "$T/clist" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
 [ ! -e "$CACHE" ] && ok "cache_off: no cache directory unless SHELLCHECK_RESULT_CACHE is set" || bad "cache_off: a cache was written without the variable"
 git ls-files > "$T/clist"
-STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"
-[ ! -e "$CACHE" ] && ok "cache_run_all_path: an ALL FILES fallback never reads or writes the cache" || bad "cache_run_all_path: the ALL FILES fallback wrote a cache"
+csweep
+w scripts/zzc/f.sh '#!/usr/bin/env bash
+echo FAILME
+'; commit_case cache_run_all; : > "$T/stub.log"
+STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" SHELLCHECK_RESULT_CACHE="$CACHE" bash "$SPR" "$BASE" > "$T/sweep.out" 2> "$T/sweep.err"; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'ALL FILES' "$T/sweep.err" && linted scripts/zzc/f.sh && ! linted scripts/zzc/a.sh \
+  && ok "cache_run_all_path: an ALL FILES fallback skips stored clean files and fails on a new faulty one" || bad "cache_run_all_path: rc $rc, stub got: $(head -c 200 "$T/stub.log"), err: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 grep -q 'SHELLCHECK_RESULT_CACHE=' "$ROOT/scripts/ci/shellcheck-sweep-parity.sh" && ok "cache_parity: the parity sweep runs with the cache off" || bad "cache_parity: the parity script does not pin the cache off"
 
 cache_fixture; CB=$(git rev-parse HEAD)
