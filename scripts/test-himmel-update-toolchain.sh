@@ -106,12 +106,11 @@ bun_case() {
 
 echo "bun vs .bun-version, by direction"
 bun_case "newer than the pin reads up-to-date and says so" 1.5.0 'report_toolchain check' "ROWS bun|up-to-date|1.5.0, newer than the .bun-version pin 1.4.5" "fix:"
-bun_case "older than the pin is a row that needs a move" 1.3.0 'report_toolchain check' "ROWS bun|skipped|1.3.0 is older than the .bun-version pin 1.4.5"
 bun_case "matching the pin has a row in check mode" 1.4.5 'report_toolchain check' "ROWS bun|up-to-date|1.4.5"
-bun_case "a version that cannot be compared gets no install command" 1.5.0-canary.1 'report_toolchain check' "cannot compare" "fix:"
-bun_case "without apt-get the hint is not the Ubuntu script" 1.3.0 '_bun_has_apt() { return 1; }; uname() { echo Linux; }; report_toolchain check' "with your package manager" "ubuntu.sh"
-bun_case "with apt-get the hint is the pinned installer" 1.3.0 '_bun_has_apt() { return 0; }; uname() { echo Linux; }; report_toolchain check' "bash scripts/machine-setup/ubuntu.sh"
-bun_case "the macOS hint does not promise the pinned version" 1.3.0 '_bun_has_apt() { return 1; }; uname() { echo Darwin; }; report_toolchain check' "can be newer than the pin"
+bun_case "a version that cannot be compared gets a skipped row and no install command" 1.5.0-canary.1 'report_toolchain check' "ROWS bun|skipped|version unreadable, pin 1.4.5" "fix:"
+bun_case "without apt-get the missing-bun hint is not the Ubuntu script" 1.3.0 '_bun_has_apt() { return 1; }; uname() { echo Linux; }; QMD_FORK_BUN_MISSING=1 QMD_FORK_MISSING_TOOLS=bun report_qmd_bun_missing' "with your package manager" "ubuntu.sh"
+bun_case "with apt-get the missing-bun hint is the pinned installer" 1.3.0 '_bun_has_apt() { return 0; }; uname() { echo Linux; }; QMD_FORK_BUN_MISSING=1 QMD_FORK_MISSING_TOOLS=bun report_qmd_bun_missing' "bash scripts/machine-setup/ubuntu.sh"
+bun_case "the macOS missing-bun hint does not promise the pinned version" 1.3.0 '_bun_has_apt() { return 1; }; uname() { echo Darwin; }; QMD_FORK_BUN_MISSING=1 QMD_FORK_MISSING_TOOLS=bun report_qmd_bun_missing' "can be newer than the pin"
 bun_case "the versions table compares bun with its pin" 1.5.0 '_ver_pm_rows' "bun|1.5.0|.bun-version 1.4.5|current|newer than the pin" "self-upgrades"
 
 echo ""

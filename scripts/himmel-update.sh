@@ -4422,10 +4422,12 @@ report_toolchain() {
         case "$bun_verdict" in
             match|ahead)
                 echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
-                if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi ;;
+                local bun_note="$bun_ver"
+                [ "$bun_verdict" != ahead ] || bun_note="$bun_ver, newer than the .bun-version pin $bun_pin"
+                if [ "$mode" != "held" ]; then _probe_tool_row bun up-to-date "$bun_note"; fi ;;
             unknown)
                 echo "    bun '$bun_ver' cannot be compared with the .bun-version pin $bun_pin — report only."
-                if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
+                if [ "$mode" != "held" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
         esac
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
