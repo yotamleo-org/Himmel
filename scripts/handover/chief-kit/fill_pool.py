@@ -144,6 +144,8 @@ def parse_listing(text, pool, managed=True):
             fill_order_line = ln[len('# fill-order '):]
         elif ln.startswith('# lines n='):
             fill_order_line = ln[len('# '):]
+        elif ln.startswith('# lines unreadable'):
+            return pool.stop('fill-order-unread', ln[len('# '):])
         elif ln.startswith('# why '):
             m = WHY_RE.match(ln)
             if m:

@@ -271,6 +271,9 @@ lst "$SRC" "$(T LOCAL ACME-111 High v1.0.1 x files=-)" "# why ACME-111 listed LO
 lacks "FP-lines: the lines' header is an order, not a missing fill order" "$out" "STOP"
 has "FP-lines: its row is a candidate" "$out" "CAND ACME-111 build fresh row=LOCAL"
 has "FP-lines: a held line is SKIP track-held" "$out" "SKIP ACME-116 track-held l-4 parked word:operator"
+lst "$SRC" "$(T LOCAL ACME-111 High v1.0.1 x files=-)" "# why ACME-111 listed LOCAL tier 1" "# lines unreadable timed out" "$FO"; rdr
+has "FP-lines: unreadable lines are STOP fill-order-unread" "$out" "STOP fill-order-unread"
+lacks "FP-lines: unreadable lines offer no candidate" "$out" "CAND ACME-111"
 
 lst "$SRC" "$(T LOCAL ACME-170 High v1.0.1 x files=scripts/x.sh)" "# overlap unknown for open PRs" "# why ACME-170 listed LOCAL tier 1" "$FO"; rdr
 has "FP-overlap: an unknown overlap is STOP overlap-unknown with its holder" "$out" "STOP overlap-unknown for open PRs"

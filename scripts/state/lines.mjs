@@ -146,7 +146,7 @@ export function main(argv) {
   console.log(orderText(current()));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (!(e instanceof Stop || e instanceof StateDbError)) throw e;
     console.error(e.message);
