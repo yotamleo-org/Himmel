@@ -42,7 +42,9 @@ test("an open pull request is marked at the step where it stands", () => {
 });
 
 test("an unread list is not shown as empty", () => {
-  expect(draw({ openPullRequests: null }).textContent).toContain("The open pull requests are not read yet.");
+  const github = (state: string) => ({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state, stale: false } } });
+  expect(draw(github("reading")).textContent).toContain("The open pull requests are still being read.");
+  expect(draw(github("error")).textContent).toContain("The open pull requests cannot be read here.");
   expect(draw().textContent).toContain("No pull request is open now.");
 });
 

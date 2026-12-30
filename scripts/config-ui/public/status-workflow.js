@@ -44,7 +44,7 @@ function openAt(model, id) {
 
 export function workflow(model) {
   const root = make("div", "w21-workflow w21-fv"), line = make("ol", "w21-ship"), beside = make("ul", "w21-beside"), open = model.openPullRequests;
-  const where = !open ? "The open pull requests are not read yet." : open.length ? `${many(open.length, "open pull request")} ${open.length === 1 ? "is" : "are"} marked where ${open.length === 1 ? "it stands" : "they stand"} now.` : "No pull request is open now.";
+  const where = !open ? (model.sources.github.state === "reading" ? "The open pull requests are still being read." : "The open pull requests cannot be read here.") : open.length ? `${many(open.length, "open pull request")} ${open.length === 1 ? "is" : "are"} marked where ${open.length === 1 ? "it stands" : "they stand"} now.` : "No pull request is open now.";
   root.append(make("p", "w21-intro", `Every change takes these ${LINE.length} steps, from top to bottom. ${where}`));
   for (const [id, name, text] of LINE) {
     const step = make("li");
