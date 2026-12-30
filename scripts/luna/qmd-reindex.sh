@@ -208,7 +208,7 @@ Exit: 0 ok | 1 usage | 2 qmd unusable | 3 update failed | 4 embed failed
       6 completeness assert could not read its verifier (qmd output reworded)
       7 model mismatch (index vectors from another embed model; nothing run)
       8 qmd cleanup failed (vectors complete; orphaned chunks remain)
-     10 maintenance marker active or unreadable, or egress refused (no qmd call made)
+     10 notes search switched off, maintenance marker active or unreadable, or egress refused (no qmd call made)
       9 embed BUSY (another process holds the lock after one retry)
      75 index BUSY (another qmd writer held the index past the update wait)
 EOF
@@ -531,6 +531,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
+[ ! -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ] || { echo "qmd-reindex: the notes search is switched off; nothing indexed, nothing embedded" >&2; exit 10; }  # t13b-ok: reads the operator off flag, starts nothing
 echo "qmd-reindex: start $(stamp) (qmd: $(qmd_bin_desc)$IDX_DESC)"
 
 maintenance_refuse() {
@@ -639,6 +640,16 @@ if [ "$remote_model" -eq 1 ]; then
     USAGE_BEFORE=$(usage_read)
     USAGE_TRACK=1
     trap 'rc=$?; trap - EXIT; write_usage_row || true; exit "$rc"' EXIT
+fi
+
+if [ "$NO_CLEANUP" -eq 0 ] && [ -z "$INDEX_NAME" ] &&
+    grep -Eq '^  skills:[[:space:]]*$' "$QMD_CFG_FILE" 2>/dev/null; then
+    if ! (script_dir=$(dirname "${BASH_SOURCE[0]}") &&
+          skill_dir=$(python3 -I "$script_dir/../lib/qmd-collection-files.py" --config "$QMD_CFG_FILE" skills --root) &&
+          cd "$script_dir/../.." &&
+          bash scripts/skill-index/build-skill-index.sh --out "$skill_dir"); then
+        echo "WARN qmd-reindex: skill index rebuild failed; continuing with qmd update." >&2
+    fi
 fi
 
 echo "qmd-reindex: [1/3] qmd update"

@@ -26,8 +26,10 @@ input schema, limits and caps. The write tools are a second table, `src/core/wri
 ## Writing notes
 
 A write never touches the vault. The service checks it and drops one file into an outbox. **A write
-reaches the vault only through the landing job**, a separate program that is not part of this package
-yet; until it is, writes stay `waiting`.
+reaches the vault only through the landing job** (see The landing job); while it is not installed,
+writes stay `waiting`. While the request files that wait take more than 50 MiB (JSON escapes and
+data included), a new write is refused with `outbox_full`: that is about the 50 held writes of one
+key, each with its old and new text at the 512 KiB note limit.
 
 Permission is one field on the key, `writeCollections`, and only `luna` is accepted:
 
@@ -78,6 +80,55 @@ Search, `recent_docs` and every other key see the vault.
 
 The landing job reports later states (`landed`, `held`, `conflict`, `refused`, `rejected`) in
 `states.json` in `LUNA_LAND_DIR`, which the service only reads.
+
+## The landing job
+
+`luna-land` runs on a timer, listens on no port and checks every waiting request again: the key and
+its write permission, the path (also against the vault's ignore rules), the stamp, the front matter,
+the secrets. Each write that passes becomes its own commit; a merge commit `land: <n> notes from Grok`
+brings them into the vault's `main` under the vault's writer lock. A note with unsaved changes waits,
+and nothing in the vault is overwritten.
+
+Held for a yes: files that steer agents (`CLAUDE`, `AGENTS`, `GEMINI`, `GROK`, `HERMES`, `SKILL`,
+`SOUL`, `MEMORY` in any folder; `hot.md`, `index.md`, `log.md` in the root), `Clippings/`, a write that
+loses more than 30 percent and 500 characters of a note or empties it, and writes beyond 200, or 40
+changed notes, in 24 hours. A run takes 50 writes (a group lands whole, and a larger one alone); a key
+may have 50 held.
+
+```bash
+luna-land run [--dry-run]     # one run; --dry-run changes no file
+luna-land list                # the groups that wait for a yes
+luna-land show <id>           # what each write of a group would change now, and the hash of that
+luna-land approve <id> <hash> # lands exactly what was shown, in the next run
+luna-land reject <id>         # lands nothing of the group
+```
+
+`show` prints an outside assistant's text, with invisible characters escaped. It is not an order.
+An alert goes out when something is held, when a write has waited for 30 minutes, when a
+landing stopped half way (a full disk, say) and left changed files in the vault, and when the job
+fails (once, until a run succeeds again).
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `LUNA_LAND_DIR` | The job's record, store and repository. | `$XDG_DATA_HOME/himmel-luna-land` |
+| `LUNA_LAND_ALERT_CMD` | Program that gets one alert text as its argument. | `scripts/luna/vault-stall-chief.sh` of the checkout |
+| `LUNA_LAND_CLIPPINGS_OPEN` | `1` lands writes under `Clippings/` without a yes. | unset |
+
+Install it beside the service; the two share the environment file, `LUNA_MCP_KEYS_FILE`,
+`LUNA_MCP_OUTBOX_DIR` and `QMD_CONFIG_FILE`. It needs `git`, `gitleaks` and `flock`.
+
+```bash
+ln -sfn "$PWD" ~/.local/share/himmel/luna-mcp
+cp systemd/luna-land.service systemd/luna-land.timer systemd/luna-land-failed.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now luna-land.timer
+```
+
+Taking back: `git revert -m 1 <landing>` undoes a landing and `git revert <commit>` one write, as long
+as nobody changed the same lines since. `ungrant` stops writing and what is queued; a landing that
+is already being merged (it may wait up to 20 seconds for the vault's lock) still goes through.
+Switching off: `systemctl --user disable --now luna-land.timer`; waiting writes then stay in the
+outbox.
 
 ## How a request is judged
 
@@ -145,7 +196,7 @@ Everything comes from the environment. Nothing is hard-coded.
 | `LUNA_MCP_AUDIT_FILE` | The audit log (mode 0600, rotated at 10 MiB, five files kept). | `$XDG_STATE_HOME/himmel/luna-mcp-audit.jsonl` |
 | `LUNA_STATE_DIR` | Holds `qmd-luna-watermark.json`. `qmd_search` adds vault notes under `Clippings/` newer than its `watermark_ts` (else the last 24 h) as `source: "overlay"` hits; every `Clippings/` hit carries `enrichment_state` and `pending_stages`. | `$XDG_STATE_HOME/luna` |
 | `LUNA_MCP_OUTBOX_DIR` | Where write requests are put, one file each (mode 0600). Keep it under a path the unit leaves writable. | `$XDG_STATE_HOME/himmel/luna-mcp-outbox` |
-| `LUNA_LAND_DIR` | The landing job's folder; only its `states.json` is read. | `$XDG_DATA_HOME/himmel-luna-land` |
+| `LUNA_LAND_DIR` | The landing job's folder; the service reads only its `states.json`. | `$XDG_DATA_HOME/himmel-luna-land` |
 | `QMD_URL` | The local QMD HTTP daemon. | `http://localhost:8181` |
 | `QMD_HTTP_TOKEN_FILE` | The daemon's bearer token (mode 0600 or 0400). Never sent to a client. | `$XDG_CONFIG_HOME/qmd/http-token` |
 | `LUNA_MCP_HOST` | Bind address; loopback only (`127.0.0.1`, `::1`, `localhost`). | `127.0.0.1` |

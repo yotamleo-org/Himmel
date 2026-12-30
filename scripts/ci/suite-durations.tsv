@@ -143,7 +143,6 @@ marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	1
 marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	1
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	0
-marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	0
 marketplace/plugins/obsidian-triage/tests/test-evidence-kind-cli.sh	0
 marketplace/plugins/obsidian-triage/tests/test-evidence-substrate.sh	0
 marketplace/plugins/obsidian-triage/tests/test-firecrawl-thin.sh	0
@@ -169,7 +168,6 @@ marketplace/plugins/obsidian-triage/tests/test-ig-media-enrich.sh	16
 marketplace/plugins/obsidian-triage/tests/test-ig-scrapling.sh	6
 marketplace/plugins/obsidian-triage/tests/test-ig-throttle.sh	1
 marketplace/plugins/obsidian-triage/tests/test-luna-ingest-skill.sh	0
-marketplace/plugins/obsidian-triage/tests/test-luna-upgrade-skill.sh	0
 marketplace/plugins/obsidian-triage/tests/test-migrate-clip-lifecycle.sh	1
 marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	0
 marketplace/plugins/obsidian-triage/tests/test-repo-security-scan.sh	3
@@ -182,8 +180,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	6
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	1
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	0
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	3
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0
@@ -245,7 +241,6 @@ scripts/ci/test-knockout-gate.sh	15
 scripts/ci/test-ledger-drift.sh	2
 scripts/ci/test-lockfile-advisory-floor.sh	0
 scripts/ci/test-macos-breakage.sh	1
-scripts/ci/test-macos-cadence-workflow.sh	1
 scripts/ci/test-main-sweep-red-issue.sh	3
 scripts/ci/test-main-sweep-red-workflow.sh	0
 scripts/ci/test-orphan-census.sh	0
@@ -253,7 +248,6 @@ scripts/ci/test-os-verify-workflow.sh	1
 scripts/ci/test-pages-workflow.sh	4
 scripts/ci/test-plan-shards.sh	4
 scripts/ci/test-pr-plan.sh	4
-scripts/ci/test-pr-title-lint-trigger.sh	0
 scripts/ci/test-queue-latency.sh	16
 scripts/ci/test-run-bun-tests-flake.sh	1
 scripts/ci/test-run-shell-tests-discovery.sh	23
@@ -271,8 +265,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	6
 scripts/ci/test-run-shell-tests-timing.sh	81
 scripts/ci/test-run-shell-tests.sh	176
 scripts/ci/test-shard-manifest-verify.sh	5
-scripts/ci/test-shell-extended-nightly-issue.sh	1
-scripts/ci/test-shell-unit-dispatch-name.sh	0
 scripts/ci/test-shellcheck-pr-range.sh	38
 scripts/ci/test-site-sidebar-slugs.sh	1
 scripts/ci/test-suite-concurrency.sh	180
@@ -325,7 +317,6 @@ scripts/cr/test-critic-pre-existing-tag.sh	1
 scripts/cr/test-dependabot-go.sh	10
 scripts/cr/test-doc-freshness-advisory.sh	0
 scripts/cr/test-docs-audit-panel.sh	3
-scripts/cr/test-emit-gate-fail.sh	0
 scripts/cr/test-evals-page-gen.sh	6
 scripts/cr/test-failure-classify.sh	2
 scripts/cr/test-file-deferred-issues.sh	6
@@ -346,10 +337,7 @@ scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
-scripts/cr/test-pr-check-prepublish.sh	105
-scripts/cr/test-pr-check-prepublish-b.sh	265
-scripts/cr/test-pr-check-prepublish-c.sh	195
-scripts/cr/test-pr-check-prepublish-d.sh	250
+scripts/cr/test-pr-check-prepublish.sh	66
 scripts/cr/test-pr-check-rounds-b.sh	220
 scripts/cr/test-pr-check-rounds-c.sh	220
 scripts/cr/test-pr-check-rounds-d.sh	220
@@ -459,7 +447,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	105
 scripts/graphify/test-refresh-graph-map-resume.sh	24
 scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
@@ -547,8 +534,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
 scripts/handover/chief-kit/test-ready-check-e.sh	481
-scripts/handover/chief-kit/test-ready-check-f.sh	253
-scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-h.sh	400
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
@@ -828,7 +813,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-agent-model.sh	4
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-chief-dispatch.sh	2
@@ -1119,8 +1103,6 @@ scripts/afk/test-suggest-allowlist.sh	0
 scripts/parity/test-guard-conformance.sh	0
 scripts/parity/test-t12-no-bloat-lib.sh	0
 scripts/parity/test-t13a-allowlist.sh	0
-scripts/parity/test-t13b-daemon-prose.sh	12
-scripts/parity/test-t13b-relocation.sh	0
 scripts/parity/test-ws5-invariants.sh	0
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	11
 scripts/qmd/test-ensure-qmd-daemon.sh	163
@@ -1292,7 +1274,6 @@ scripts/lib/test-cr-first-release.sh	44
 scripts/himmelctl/test/test-install-ui-handoff.sh	4
 scripts/guardrails/test-settings-waiter-allow.sh	1
 scripts/ci/test-billed-optin.sh	31
-scripts/ci/test-ci-go-gate.sh	0
 scripts/lanes/bench/scorecard/test-review-rounds.sh	0
 marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	1
 scripts/eval/steering-cull/test-steering-cull.sh	16
@@ -1302,8 +1283,6 @@ scripts/setup/test-dedupe-plugin-installs.sh	28
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	1
 scripts/handover/chief-kit/test-drift-summary.sh	2
 scripts/test-doctor-status-drift.sh	1
-scripts/ci/test-macos-cadence-concurrency.sh	0
-scripts/ci/test-macos-cadence-matrix.sh	0
 scripts/ci/test-yaml-to-json.sh	1
 scripts/lib/test-afk-sudo.sh	113
 scripts/lib/test-config-audit.sh	56
@@ -1550,7 +1529,7 @@ scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
-scripts/ci/test-budgets.sh	12
+scripts/ci/test-protected-limits.sh	1
 scripts/ci/test-dev-contract.sh	46
 scripts/ci/test-docs-check-workflow.sh	41
 scripts/ci/test-ship-gate-Judge-and-settle.sh	65
@@ -1603,7 +1582,7 @@ scripts/handover/chief-kit/test-proof-launch.sh	126
 scripts/handover/chief-kit/test-ready-check-25e.sh	322
 scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	132
 scripts/handover/chief-kit/test-ready-check-live.sh	67
-scripts/handover/chief-kit/test-ready-check-proof-wiring.sh	86
+scripts/handover/chief-kit/test-ready-check-fetch.sh	60
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
 scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13

@@ -1,6 +1,5 @@
 {
   "name": "luna-mcp",
-  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,13 +7,15 @@
   },
   "bin": {
     "luna-mcp-keys": "dist/src/cli/keys.js",
-    "luna-mcp-audit": "dist/src/cli/audit.js"
+    "luna-mcp-audit": "dist/src/cli/audit.js",
+    "luna-land": "dist/src/cli/land.js"
   },
   "scripts": {
     "build": "tsc",
     "start": "node dist/src/server.js",
     "keys": "node dist/src/cli/keys.js",
     "audit": "node dist/src/cli/audit.js",
+    "land": "node dist/src/cli/land.js",
     "pretest": "npm run build",
     "test": "node --test dist/tests/*.test.js && bash tests/test-luna-mcp.sh"
   },

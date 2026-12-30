@@ -2,20 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
-# Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
-# refresh-graph-map.sh --name luna ...) and HIMMEL-GraphMap-Himmel (daily
-# 13:20 -> refresh-graph-map.sh --name himmel ...). Unlike pipeline-cadence
-# these runners fire a DETERMINISTIC script (bash refresh-graph-map.sh ...),
-# NOT a claude session — so there is no --settings fragment, no NUL stdin, no
-# auto-approve hook to assert.
-#
-# Strategy (hermetic — mirrors test-pipeline-cadence.sh): replace the
-# scheduler with a fake — crontab via the GRAPHMAP_CRONTAB seam (a state-file
-# crontab supporting -l and - install); point GRAPHMAP_BAT_DIR at a temp dir
-# so the runners (.sh) are inspectable; put a fake `bash` first on PATH so arm
-# resolves the stub, never the real interpreter. HOME/USERPROFILE point at the
-# temp dir so nothing touches the real user profile. The POSIX path is forced
-# with an OSTYPE override.
+# It arms, reads and disarms the graph map tasks against a made-up scheduler.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -224,6 +211,11 @@ assert_contains "cron luna not armed"   "not armed  HIMMEL-GraphMap-Luna"   "$ou
 assert_contains "cron himmel not armed" "not armed  HIMMEL-GraphMap-Himmel" "$out"
 assert_contains "cron ast-luna not armed"   "not armed  HIMMEL-GraphMapAst-Luna"   "$out"
 assert_contains "cron ast-himmel not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
+
+echo "TEST: cron status reads a commented-out line as not armed"
+printf '# 15 * * * * /usr/bin/true # HIMMEL-GraphMapAst-Himmel\n' > "$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "cron a commented-out entry is not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
 
 echo "TEST: cron status ignores an unrelated LunaExtra-suffixed entry"
 printf '5 5 * * * /usr/bin/true # HIMMEL-GraphMapAst-LunaExtra\n' > "$CSTATE/crontab"
@@ -1932,6 +1924,22 @@ if [ "$(grep -cF "# $PM_TASK" "$PMSTATE/crontab")" -eq 1 ]; then pass "post_merg
 run_pm post-merge graph >/dev/null 2>&1 || true
 assert_registry "keyword_flow_only_in_both: back to graph drops the keyword flow" 'all(.flows[]; .name != "post-merge-keyword")'
 assert_registry "keyword_flow_only_in_both: back to graph keeps the task" "any(.expected_tasks[]; . == \"$PM_TASK\")"
+
+echo "TEST: post-merge search refreshes only the search index"
+rc=0; out=$(env OSTYPE=linux-gnu GRAPHMAP_CRONTAB="$PMCRON" GRAPHMAP_BAT_DIR="$PMDIR" PATH="$PATH_NOGRAPHIFY" "$REAL_BASH" "$SCRIPT" post-merge search 2>&1) || rc=$?
+assert_rc "post_merge_search: needs no graphify" 0 "$rc"
+assert_contains "post_merge_search: says that no job refreshes the code graph" "nothing now refreshes the himmel code graph" "$out"
+assert_contains "post_merge_search: the runner writes its mode" "# himmel-post-merge-mode: search" "$(pm_runner)"
+assert_contains "post_merge_search: the runner runs the search half only" "--halves search" "$(pm_runner)"
+assert_registry "post_merge_search: only the keyword flow is registered" 'any(.flows[]; .name == "post-merge-keyword") and all(.flows[]; .name != "post-merge-graph")'
+assert_contains "post_merge_search: status names the mode" "mode: search" "$(run_pm status 2>&1)"
+out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || true
+assert_contains "post_merge_search: the hourly map run is not covered by it" "would write $PMDIR/graphmap-ast-himmel.sh" "$out"
+rc=0; out=$(run_pm arm --vault "$VAULT" --rewrite-armed 2>&1) || rc=$?
+assert_rc "post_merge_search: --rewrite-armed exits 0" 0 "$rc"
+assert_contains "post_merge_search: --rewrite-armed keeps the mode" "--halves search" "$(pm_runner)"
+run_pm post-merge graph >/dev/null 2>&1 || true
+assert_registry "post_merge_search: back to graph brings the graph flow back" 'any(.flows[]; .name == "post-merge-graph") and all(.flows[]; .name != "post-merge-keyword")'
 
 echo "TEST: 2.3 the bare runner"
 PM_SCRIPT_Q=$(printf '%q' "$HIMMEL_ROOT_EXP/scripts/luna/post-merge-refresh.sh")

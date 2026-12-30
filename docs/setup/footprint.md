@@ -43,7 +43,7 @@ and are outside the starter uninstall manifest.
 |---|---|---|---|---|---|
 | Three git hooks: pre-commit, commit-msg and pre-push | `.git/hooks/` | project | himmel | Removed | `git-hooks` |
 | Any hook of yours the install displaced, saved as `<hook>.himmel-backup` | `.git/hooks/` | project | you | Restored to `<hook>` when that name is free, otherwise kept beside the current hook; never deleted | `git-hook-backups` |
-| himmel's hooks, status line and `env` keys | `.claude/settings.json` | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
+| himmel's hooks and the enabled plugin; this machine's status line, `env` keys, copies of the guard hooks and session-start hook | `.claude/settings.json`; `.claude/settings.local.json` (git-ignored) | project | himmel | Removed; keys himmel did not add stay | `project-settings` |
 | Helper scripts copied into the project (project scope) | `scripts/` | project | himmel | Kept, except the copies the install record lists, which are removed; drop the rest with git | `adopter-scripts` |
 | The Claude Code plugins of your plugin set | recorded in `.claude/settings.json`, or in `~/.claude/settings.json` at user scope | project or user | himmel | Removed, the ones the install record lists | `plugins` |
 | The marketplaces those plugins come from | `~/.claude/plugins/` | user | himmel | Removed once no installed plugin needs them | `marketplaces` |
@@ -58,15 +58,20 @@ and are outside the starter uninstall manifest.
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
 
-## Only if `bun` is installed
+## Local search and Bun
+
+When you had no Bun, the starter install adds the pinned release in `~/.bun` and
+a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
+yourself.
+A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
-| The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
+| The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes it only if install created it and you answer yes when asked. The index stays | `qmd-fork` |
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-With `bun`, the starter install downloads about 3 GB in all: the qmd clone
+Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
@@ -105,7 +110,7 @@ let setup save your commit rules and other answers.
 | The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
 | The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
 | himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
-| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed; the lock folder when empty | `tmp-reap-files` |
+| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/.himmel/state/tmp-reap.go`, `~/.himmel/state/tmp-reap.passes`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
 | The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
 | Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |

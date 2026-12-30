@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRoadmap } from "../roadmap";
-import { renderBoard, renderKanban, renderRoadmap } from "../public/roadmap.js";
+import { renderBoard } from "../public/roadmap.js";
 import { navLinks } from "../public/nav.js";
 import { startServer } from "../server";
 import { ISSUE_LIMIT, trackerSources } from "../tracker-sources";
@@ -123,17 +123,16 @@ test("trackerSources: TRACKER=none is listed as none, so the rail keeps the Boar
   expect(labels).toContain("Board");
 });
 
-test("TRACKER=none: /api/roadmap and both pages show the explicit no-tracker state, not an empty board", async () => {
+test("TRACKER=none: /api/roadmap and the Board show the explicit no-tracker state, not an empty board", async () => {
   const s = scratch();
   const { get } = serve({ ...s.env, TRACKER: "none" }, s.d);
   const r = await get("/api/roadmap");
   expect(r.source).toBe("none");
   expect(r.tickets).toEqual([]);
-  for (const html of [renderKanban(r, { hideDone: false, writes: true }), renderRoadmap(r, { writes: true }), renderBoard(r, { writes: true }, null)]) {
-    expect(html).toContain("No tracker is configured");
-    expect(html).not.toContain("rm-board");
-    expect(html).not.toContain("Jira mirror");
-  }
+  const html = renderBoard(r, { writes: true }, null);
+  expect(html).toContain("No tracker is configured");
+  expect(html).not.toContain("rm-board");
+  expect(html).not.toContain("Jira mirror");
   expect(s.jiraCalls()).toBe(false);
 });
 
@@ -183,15 +182,9 @@ test("an inherited-property label name is no status, and a malformed entry canno
   expect(r.tickets.map((t: { id: string; b: string }) => [t.id, t.b])).toEqual([["#31", "todo"], ["#32", "todo"]]);
 });
 
-test("the Roadmap page says when the issue list is truncated, as the Kanban does", () => {
-  const r = { ...readRoadmap({ mirrorDir: "", github: ISSUES, workers: { state: "absent" } }), sync: [], truncated: true };
-  expect(renderRoadmap(r, { writes: false })).toContain("older ones are missing");
-  expect(renderRoadmap({ ...r, truncated: false }, { writes: false })).not.toContain("older ones are missing");
-});
-
 test("the rail hides the Board when the sources are empty, keeps it otherwise or while unknown", () => {
   const labels = (sources?: string[]) => navLinks({ here: "console", token: TOKEN, current: "config", sources }).map((l: { label: string }) => l.label);
-  expect(labels([])).toEqual(["Status", "Configure", "Health", "Agent setup", "Docs"]);
+  expect(labels([])).toEqual(["Status", "Configure", "Judges", "Health", "Agent setup", "Docs"]);
   expect(labels(["github"])).toContain("Board");
   expect(labels(["jira"])).toContain("Board");
   expect(labels(undefined)).toContain("Board");
@@ -208,15 +201,6 @@ test("GitHub issues map to the roadmap: state and labels to columns, milestone t
   expect(r.versions[by[12].v].n).toBe("v1");
   expect(r.versions[by[14].v].n).toBe("(no milestone)");
   expect(r.themes[by[12].theme]).toBe("search");
-});
-
-test("GitHub cards render read-only, with their #number, and the page says so", () => {
-  const r = { ...readRoadmap({ mirrorDir: "", github: ISSUES, workers: { state: "absent" } }), sync: [] };
-  const html = renderKanban(r, { hideDone: false, writes: true });
-  expect(html).toContain("#12");
-  expect(html).toContain("read-only");
-  expect(html).not.toContain("draggable");
-  expect(html).not.toContain(`${KP}-12`);
 });
 
 test("GET /api/sources and /api/roadmap: a GitHub-issues project gets cards from gh, and no Jira CLI call is made", async () => {

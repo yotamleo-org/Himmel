@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# One read-only derivation of a worker's explicitly named hand-off successor.
-# Only the worker's Results markers count (every Results heading, as append-results writes them),
-# including its own EOF appends below ruling headings. A fenced quote or a filename in Notes proves nothing.
-# bash 3.2-safe. Source this library; it performs no close or message action.
+# One read-only derivation of a worker's explicitly named hand-off successor, from its Results markers only.
+# Source this library; it performs no close or message action.
 _WS_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/worker-identity.sh
 . "$_WS_HERE/worker-identity.sh"
@@ -22,7 +20,7 @@ worker_named_successor() {
         /^## / { keep = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
         !keep || !/^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|BLOCKED)([^A-Za-z0-9_]|$)/ { next }
         !/([Hh]and-?off|RESUME written:)/ { next }
-        /(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)[^A-Za-z0-9_][^;.]{0,30}[Hh]and-?off/ { next }
+        /(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)(, [^;.,]{0,30},)?[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off/ { next }
         {
             found = ""; text = $0
             while (match(text, /[^ \t`"<>():,;]+-RESUME\.md/)) {
@@ -71,6 +69,6 @@ worker_handoff_tail() {
         END { print l }' "$1")" || return 1
     grep -Eq '^- ([0-9]?[0-9]:[0-9][0-9][[:space:]]+)?(\*\*)?(WRAPPED|BLOCKED)([^A-Za-z0-9_]|$)' <<< "$last" || return 1
     grep -Eq '([Hh]and-?off|RESUME written:)' <<< "$last" || return 1
-    ! grep -Eq '(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)[^A-Za-z0-9_][^;.]{0,30}[Hh]and-?off' <<< "$last" || return 1
+    ! grep -Eq '(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)(, [^;.,]{0,30},)?[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off' <<< "$last" || return 1
     [ -n "$(worker_named_successor "$1")" ]
 }

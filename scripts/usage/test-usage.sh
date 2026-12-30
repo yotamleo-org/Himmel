@@ -596,7 +596,9 @@ jq -nc '[{id: 8001, name: "CI", run_attempt: 2, created_at: "2026-11-01T10:00:00
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
 jq -nc --argjson real "$REAL" '{"8001": ($real | .billable.UBUNTU.total_ms = 900000), "8002": ($real | .billable.UBUNTU.total_ms = 999000)}' > "$F6/timing.json"
 : > "$CD/gh.log"
-check "rerun listed again: writer exits 0" "0" "$(circ "$F6" "$S6" write)"
+RERUN_OUT="$(cim "$F6" "$S6" write 2>&1)"; rerun_rc=$?
+check "rerun listed again: writer exits 0" "0" "$rerun_rc"
+check "rerun-only summary distinguishes refreshed from appended" "yes" "$(grep -qF 'appended 0 run(s), refreshed 1 run(s)' <<<"$RERUN_OUT" && echo yes || echo no)"
 check "rerun: the run id is stored once" "" "$(jq -r '.run_id' "$LR" | sort | uniq -d)"
 check "rerun: two runs, two rows" "2" "$(nrows "$LR")"
 check "rerun: the row carries the new attempt's minutes" "15/6/2" "$(jq -r 'select(.run_id==8001) | "\(.billed_min)/\(.wall_min)/\(.run_attempt)"' "$LR")"
@@ -606,7 +608,9 @@ REP6="$(CIM_FIX="$F6" CIM_LOG="$CD/gh.log" bash "$CIM" report --repo o/r --days 
 check "report counts the rerun run once" "yes" "$(grep -qx 'minutes: billed=20 wall=11' <<<"$REP6" && grep -qx 'runs: 2  gh_total_count: 2' <<<"$REP6" && echo yes || echo no)"
 S7="$CD/store-legacy"; mkdir -p "$S7"
 printf '%s\n' '{"schema":1,"repo":"o/r","run_id":8001,"workflow":"CI","created_at":"2026-11-01T10:00:00Z","wall_min":4,"billed_min":7}' > "$S7/ci-minutes.jsonl"
-check "legacy row (no run_attempt): rerun writer exits 0" "0" "$(circ "$F6" "$S7" write)"
+MIX_OUT="$(cim "$F6" "$S7" write 2>&1)"; mix_rc=$?
+check "legacy row (no run_attempt): rerun writer exits 0" "0" "$mix_rc"
+check "mixed summary distinguishes appended and refreshed" "yes" "$(grep -qF 'appended 1 run(s), refreshed 1 run(s)' <<<"$MIX_OUT" && echo yes || echo no)"
 check "legacy row refreshed by a rerun" "15/6/2" "$(jq -r 'select(.run_id==8001) | "\(.billed_min)/\(.wall_min)/\(.run_attempt)"' "$S7/ci-minutes.jsonl")"
 check "legacy row: the run id is stored once" "" "$(jq -r '.run_id' "$S7/ci-minutes.jsonl" | sort | uniq -d)"
 check "no --repo is refused" "1" "$(CIM_FIX="$F4" CIM_LOG="$CD/gh.log" bash "$CIM" write --store "$CD/store-x" --gh "$CD/bin/gh" >/dev/null 2>&1; echo $?)"
@@ -1602,7 +1606,10 @@ ixsaved() {
   [ "$want" = "$got" ] && echo yes || echo no
 }
 ixsess "$IX1" ACME-9951-N1-a; ixsess "$IX2" ACME-9952-N2-b
+printf '# ACME-9951 \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** design\n\n> **Writes:** scripts/x/\n' > "$IX/handovers/ACME-9951-N1-a.md"
 check "saved state: a first run exits 0 and equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: the first ticket has a classified leg" "design" "$(jq -r 'select(.ticket=="ACME-9951") | .legs[0].leg_kind' "$IXA/records.jsonl")"
+mv "$IX/handovers" "$IX/docs"
 check "saved state: the checkpoint and the route-call state hold what a full read of the file gives" "yes" "$(ixsaved)"
 ixh="$(cksum < "$IXA/records.jsonl")"
 check "saved state: a run with nothing new equals a full-read run (control)" "0/0/same" "$(ixstep)"
@@ -1614,6 +1621,7 @@ check "saved state: a normal run with new rows does not read the record file" "u
 check "saved state: the changed ticket is appended once (control)" "2" "$(ixn ACME-9951)"
 check "saved state: the new route-call row is appended once (control)" "1/1" "$(ixr "$IX3")/$(ixr "$IX1")"
 check "saved state: after those appends the saved state still matches the file" "yes" "$(ixsaved)"
+check "saved state: without the directory the appended record keeps its leg kind" "design" "$(jq -rs '[.[] | select(.ticket=="ACME-9951")] | last | .legs[0].leg_kind' "$IXA/records.jsonl")"
 
 rm -f "$IXA/route-call-state.json"; ixturn "$IX1" 02
 check "saved state: a missing route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
@@ -1656,6 +1664,12 @@ ixturn "$IX1" 07
 check "saved state: a run with another --since equals a full-read run (control)" "0/0/same" "$(ixstep --since 2026-11-01T00:00:00Z)"
 check "saved state: another --since starts the checkpoint afresh and keeps the saved state" "yes/unread" "$(ixsaved)/$(ixread)"
 check "saved state: back without --since equals a full-read run and reads nothing" "0/0/same/unread" "$(ixstep)/$(ixread)"
+mv "$IX/docs" "$IX/handovers"
+rm "$IX/handovers/ACME-9951-N1-a.md"
+check "saved state: removing a classification matches a full read" "0/0/same" "$(ixstep)"
+mv "$IX/handovers" "$IX/docs"
+check "saved state: without the directory a cleared kind stays cleared" "0/0/same/unread" "$(ixstep)/$(ixread)"
+mv "$IX/docs" "$IX/handovers"
 
 ixdrop() {
   jq -cn --arg s "$IX1" '[inputs] as $a | ([$a | to_entries[] | select(.value.ticket == "ACME-9951") | .key] | last) as $t
@@ -1679,6 +1693,15 @@ check "saved state: a replacement during commit forces a rebuild" "0/0/same/read
 ixturn "$IX2" 23
 ixrc=0; FAULT=rename PATH="$ROOT/fault:$PATH" ixrun "$IXA" || ixrc=$?
 check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
+
+mkdir -p "$IX/badgrep"
+# shellcheck disable=SC2016  # the shim's own $vars
+printf '#!/bin/sh\ncase "$*" in *leg_kind*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v grep)" > "$IX/badgrep/grep"
+chmod +x "$IX/badgrep/grep"
+rm -f "$IXA.record-stamp"; ixturn "$IX2" 24
+ixrc=0; PATH="$IX/badgrep:$PATH" ixrun "$IXA" || ixrc=$?
+check "saved state: a failed leg kind read stops the run" "1" "$ixrc"
+check "saved state: and the next run equals a full-read run" "0/0/same" "$(ixstep)"
 
 ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
 ixh="$(cksum < "$IXA/records.jsonl")"
@@ -1888,6 +1911,56 @@ check "deleted file: a file deleted after the list was made and before it was re
   "$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$(dfsum)/$(dfcalls 2026-11-05)"
 dfgrow "$DFP/$LAT.jsonl"
 check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfsum)/$(dfcalls 2026-11-05)"
+
+DF="$M1/dfv"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
+# shellcheck disable=SC2016  # the stub's own $vars
+printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) [ -z "${VANISH:-}" ] || rm -f "$VANISH"; [ -z "${NOSIZE:-}" ] || exit 1; [ -z "${LOCKDIR:-}" ] || chmod a-x "$LOCKDIR" ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v stat)" > "$DF/bin/stat"; chmod +x "$DF/bin/stat"
+m1lg_write "$DF" a
+dfv=0; NOSIZE='' LOCKDIR='' VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
+check "vanished file: one removed between the listing and the size read is skipped" "0/gone/yes" \
+  "$dfv/$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$([ "$(dfcalls 2026-11-04)" -gt 0 ] && echo yes || echo no)"
+dfv=0; VANISH='' LOCKDIR='' NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
+check "vanished file: a present file whose size cannot be read still fails the run" "failed/yes" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+dfwant="failed/yes"; [ "$(id -u)" != 0 ] || dfwant="passed/no"
+dfv=0; VANISH='' NOSIZE='' LOCKDIR="$DF/projects" PATH="$DF/bin:$PATH" m1run "$DF/locked" "$DF/projects" || dfv=$?
+chmod u+x "$DF/projects"
+check "vanished file: a folder above that loses search permission still fails the run" "$dfwant" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+mkdir -p "$DF/away"; arow "$LAT" 2026-11-04T10:00:11.000Z ln1 "$OP" 10 1 100 0 0 > "$DF/away/t.jsonl"
+ln -s "$DF/away/t.jsonl" "$DFP/linked.jsonl"
+dfv=0; VANISH='' NOSIZE='' LOCKDIR="$DF/away" PATH="$DF/bin:$PATH" m1run "$DF/linked" "$DF/projects" || dfv=$?
+chmod u+x "$DF/away"; rm "$DFP/linked.jsonl"
+check "vanished file: a linked transcript whose folder cannot be searched still fails the run" "$dfwant" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+rm "$DF/bin/stat"
+
+cat > "$DF/vanish.cjs" <<'V'
+const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const open = fs.openSync;
+let seen = 0;
+fs.openSync = (path, ...rest) => {
+  if (String(path) === process.env.VANISH && ++seen === Number(process.env.VANISH_AT)) fs.rmSync(path);
+  return open(path, ...rest);
+};
+syncBuiltinESMExports();
+V
+printf '#!/usr/bin/env bash\ncase "$*" in *"window-pass.mjs window "*) exec "%s" --require "%s" "$@" ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v node)" "$DF/vanish.cjs" "$(command -v node)" > "$DF/bin/node"; chmod +x "$DF/bin/node"
+for case in "session:$LAT:1" "session:$LAT:4" "helper:$LAT/subagents/agent-la:4"; do
+  IFS=: read -r what rel at <<< "$case"
+  DF2="$DF/$what$at"; DFP2="$DF2/projects/slug"; m1lg_write "$DF2" a
+  { arow "$LAT" 2026-11-04T10:00:06.000Z a3 "$OP" 10 1 100 0 0 Agent '{"subagent_type":"general-purpose"}' | jq -c '.message.content[0].id = "toolu_v"'
+    jq -nc '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"toolu_v"}]},toolUseResult:{agentId:"la"}}'; } >> "$DFP2/$LAT.jsonl"
+  echo '{"agentType":"general-purpose","toolUseId":"toolu_v"}' > "$DFP2/$LAT/subagents/agent-la.meta.json"
+  dfv=0; VANISH="$DFP2/$rel.jsonl" VANISH_AT="$at" PATH="$DF/bin:$PATH" m1run "$DF2/store" "$DF2/projects" || dfv=$?
+  check "vanished file: a $what file removed at its open number $at in the window pass is skipped" "0/gone" \
+    "$dfv/$([ -e "$DFP2/$rel.jsonl" ] && echo there || echo gone)"
+  [ "$what" != helper ] || check "vanished file: the session of a removed helper file is still counted" "true" \
+    "$(m1rows "$DF2/store" | jq -s --arg s "$LAT" '[.[] | select(.session == $s) | .calls] | add > 0')"
+done
 }
 
 MAX_SECTIONS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"

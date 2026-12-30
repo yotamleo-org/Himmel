@@ -479,6 +479,39 @@ EOF
 OUT13C="$(bash "$LINT" "$B32P" 2>&1)"
 if grepq "$OUT13C" -F '[bash32]'; then fail "bash32 should not flag the leading-paren case form" "$OUT13C"; else pass "bash32 leaves the leading-paren case form alone"; fi
 
+printf '\nCase 13d: bash32 flags a double-quoted substitution with a quoted or escaped slash\n'
+B32Q="$TMP_ROOT/b32q.sh"
+B32U="$TMP_ROOT/b32u.sh"
+cat > "$B32Q" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+s="${s//\/\//\/}"
+u="${u/:/\/}"
+t="${t//"$d/"/x}"
+x="pre $(printf '%s' "${s//\/.\//\/}") post"
+refuse "${first//"$run/ev/driver.sh"/$path}" 1
+EOF
+tr -d '"' < "$B32Q" > "$B32U"
+OUT13D="$(bash "$LINT" "$B32Q" 2>&1)"
+for q_line in 3 4 5 6 7; do
+    if grepq "$OUT13D" -F "[bash32] line $q_line:"; then pass "bash32 flags the quoted form on line $q_line"; else fail "bash32 should flag line $q_line" "$OUT13D"; fi
+done
+OUT13E="$(bash "$LINT" "$B32U" 2>&1)"
+if grepq "$OUT13E" -F '[bash32]'; then fail "bash32 should pass the same text without double quotes" "$OUT13E"; else pass "bash32 passes the same text without double quotes"; fi
+B32S="$TMP_ROOT/b32s.sh"
+cat > "$B32S" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="${s//"$art_dir"/x/y}"
+b="${s//\//_}"
+c="${s%/*}/${s#*/}"
+d="${s/"${BASH_REMATCH[0]}"/}"
+f="${s//'\'//}"
+e='${s//\/\//\/}'
+EOF
+OUT13F="$(bash "$LINT" "$B32S" 2>&1)"
+if grepq "$OUT13F" -F '[bash32]'; then fail "bash32 should leave the portable quoted forms alone" "$OUT13F"; else pass "bash32 leaves the portable quoted forms alone"; fi
+
 printf '\nCase 14: echo-e detection\n'
 EFLAG="$TMP_ROOT/eflag.sh"
 cat > "$EFLAG" <<'EOF'
@@ -1183,7 +1216,7 @@ EOF
         fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
-HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
+HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
 GATE="$TMP_ROOT/gate"
@@ -1288,15 +1321,11 @@ fi
 
 OUT21J="$(cd "$REPO_ROOT" && bash scripts/lint/shell-lint.sh --baseline scripts/lint/shell-lint-baseline.tsv scripts/lint/shell-lint.sh scripts/lint/test-shell-lint.sh 2>&1)"; EC21J=$?
 if [ "$EC21J" -eq 0 ]; then pass "21j committed baseline: the lint's own files are clean"; else fail "21j expected exit 0, got $EC21J" "$OUT21J"; fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F "shell-lint.sh --changed"; then
-    pass "21k ci.yml runs shell-lint over the PR's changed files"
+if grepq "$(cat "$REPO_ROOT/scripts/ci/lint-changed.sh")" -E 'bash "scripts/lint/[$]1[.]sh" --changed "[$]base[.][.]HEAD"' &&
+    grepq "$(cat "$REPO_ROOT/.github/workflows/pr.yml")" -E 'bash "[$]lint" "[$]RUNNER_TEMP/lint-changed" HEAD\^1$'; then
+    pass "21k the lint job lints HEAD^1..HEAD, the PR's changed files, not a stale base sha range"
 else
-    fail "21k ci.yml has no shell-lint --changed step"
-fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F 'shell-lint.sh --changed "HEAD^1..HEAD"'; then
-    pass "21t ci.yml lints HEAD^1..HEAD, not a stale base sha range"
-else
-    fail "21t ci.yml shell-lint step does not use the merge-ref range HEAD^1..HEAD"
+    fail "21k the lint job does not run shell-lint over HEAD^1..HEAD"
 fi
 
 (
@@ -1357,7 +1386,7 @@ assert_contains "21s --staged lints a name holding a control byte" "ctl" "$OUT21
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
+PR_YML="$REPO_ROOT/.github/workflows/pr.yml"
 PC_YAML="$REPO_ROOT/.pre-commit-config.yaml"
 
 PIN_REV="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' "$PC_YAML")"
@@ -1398,10 +1427,10 @@ else
     printf '  SKIP: uv or network unavailable — 22c (pinned shellcheck) skipped\n'
 fi
 
-LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$CI_YML")"
+LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$PR_YML")"
 PIN_LN="$(grep -n 'requirements-shellcheck.txt' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
-SL_LN="$(grep -n 'shell-lint.sh --changed' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
-if [ -n "$PIN_LN" ] && [ -n "$SL_LN" ] && [ "$PIN_LN" -lt "$SL_LN" ]; then pass "22d lint job installs the pinned shellcheck before the shell-lint step"; else fail "22d pinned shellcheck install not before shell-lint step in ci.yml" "pin line=${PIN_LN:-none} shell-lint line=${SL_LN:-none}"; fi
+SL_LN="$(grep -n 'name: lints of the changed lines' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
+if [ -n "$PIN_LN" ] && [ -n "$SL_LN" ] && [ "$PIN_LN" -lt "$SL_LN" ]; then pass "22d lint job installs the pinned shellcheck before the shell-lint step"; else fail "22d pinned shellcheck install not before shell-lint step in pr.yml" "pin line=${PIN_LN:-none} shell-lint line=${SL_LN:-none}"; fi
 assert_contains "22d rev is read from .pre-commit-config.yaml" "pre-commit-config.yaml" "$LINT_JOB"
 assert_not_contains "22d no hand-copied rev in the lint job" "shellcheck-py==0." "$LINT_JOB"
 assert_contains "22d prints the shellcheck version" "shellcheck --version" "$LINT_JOB"
@@ -1435,16 +1464,19 @@ if [ "$EC22G" -ne 0 ]; then pass "22g --changed without shellcheck exits non-zer
 assert_contains "22g says shellcheck is required" "shellcheck is required" "$OUT22G"
 
 STEP22H="$TMP_ROOT/step22h.sh"
-awk '/- name: shell-lint changed files/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
+awk '/- name: lints of the changed lines/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
 STUB22H="$TMP_ROOT/stub22h"
-mkdir -p "$STUB22H/scripts/lint" "$STUB22H/bin"
-cat > "$STUB22H/scripts/lint/shell-lint.sh" <<'EOF'
-test "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1
+mkdir -p "$STUB22H/scripts/ci" "$STUB22H/bin"
+cat > "$STUB22H/bin/git" <<'EOF'
+#!/bin/sh
+[ "$1" != cat-file ]
 EOF
+chmod +x "$STUB22H/bin/git"
+cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
 for _v in 0.9.0 0.11.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
-    OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" SHELLCHECK_PIN=0.11.0.1 bash "$STEP22H" 2>&1)"; EC22H=$?
+    OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
         if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else

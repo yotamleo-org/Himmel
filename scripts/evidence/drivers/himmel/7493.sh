@@ -2,7 +2,7 @@
 # evidence: a himmel-ar clone of a source VM other than ubuntu_new is described by that VM's registry entry, so it logs in with that account.
 # not-shown: a real VirtualBox clone and its login; the machine's port rule is stood in (https://www.virtualbox.org/manual/ch06.html).
 # verify: fix
-# mutate: scripts/lib/vmsdk.py::source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM")
+# mutate: scripts/lib/vmsdk.py::kind, max_env, clone_max, source = "ar"
 set -u
 
 repo="${EVIDENCE_REPO:-$PWD}"

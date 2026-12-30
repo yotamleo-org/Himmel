@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a sandboxed runner on 24 CPUs with 24 GiB available takes 4 suite slots, a run-alone suite holds the host suite lock exclusively while it runs, and required evidence on a host with no sandbox fails the prepublish check.
+# evidence: a sandboxed runner on 24 CPUs with 24 GiB available takes 4 suite slots, and a run-alone suite holds the host suite lock exclusively while it runs.
 # verify: feature
 # mutate: scripts/ci/run-shell-tests.sh::case "$_mem_kib" in
 # not-shown: four real bwrap suite runs side by side, their RAM use and speed-up (CPU count, RAM, sandbox state and the non-Linux host are stubbed), and the parallel non-shell suites (https://github.com/util-linux/util-linux)
@@ -10,7 +10,6 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 runner="$PWD/scripts/ci/run-shell-tests.sh"
-publish="$PWD/scripts/cr/pr-check-prepublish.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13041.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 unset SUITE_SLOTS SUITE_JOBS SUITE_LOCK SUITE_LOCK_WAIT SUITE_HOST_LOCK HIMMEL_SUITE_LOCK_HELD HIMMEL_SUITE_HOST_LOCK_HELD
@@ -47,17 +46,5 @@ after="$(probe)"
 echo "host lock probe: before $before, inside the run-alone suite $inside, after $after"
 [ "$inside" = 75 ] || fail "a run-alone suite does not hold the host suite lock exclusively (probe $inside)"
 [ "$after" = 0 ] || fail "the host lock is not free after the run (probe $after)"
-
-fn="$(sed -n '/^evidence_sandbox() {/,/^}/p' "$publish")"
-[ -n "$fn" ] || fail "no sandbox check for required evidence"
-grep -qx '    evidence_sandbox "$key"' "$publish" || fail "required evidence does not run the sandbox check"
-refused="$(
-  uname() { echo Darwin; }
-  fail() { printf '%s: %s\n' "$1" "$2"; }
-  eval "$fn"
-  evidence_sandbox x-1
-)"
-echo "required evidence without a sandbox: ${refused:-passed over}"
-[ "$refused" = "evidence: no sandbox" ] || fail "required evidence that cannot be recorded is not refused"
 
 echo "EVIDENCE-CLAIM holds"

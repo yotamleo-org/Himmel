@@ -888,7 +888,33 @@ def issue_from_match(m, txt):
         **scope_of(body),
     }
 
-issues = {}
+def read_issue(name):
+    try:
+        txt = open(os.path.join(mirror, name), encoding='utf-8', errors='replace').read()
+    except OSError as e:
+        load_failure('mirror missing or unreadable (%s)' % e)  # a listed file that cannot be read is the same error
+    m = re.match(r'^---\n(.*?)\n---\n(.*)$', txt, re.S)
+    return issue_from_match(m, txt) if m else None
+
+class OnDemand(dict):
+    # --why-ticket: a ticket is read when the answer first asks for it. Only [], get and `in` read; iterating sees what was asked.
+    def __missing__(self, key):
+        issue = read_issue(key + '.md') if key in mirror_keys else None
+        if not issue or issue['key'] != key:
+            raise KeyError(key)
+        self[key] = issue
+        return issue
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key):
+        return self.get(key) is not None
+
+issues = OnDemand() if why_key else {}
 try:
     names = sorted(n for n in os.listdir(mirror) if re.match(r'^[A-Z]+-\d+\.md$', n))
     mirror_keys = {n[:-3] for n in names}
@@ -899,14 +925,9 @@ try:
 except OSError:
     mirror_age_min = -1  # swallow-ok: a file that vanished between the listing and the stat leaves the age unknown, shown as -1
 print('# source mirror_age_min=%d' % mirror_age_min)  # first on stdout, ahead of every warning
-for n in names:
-    try:
-        txt = open(os.path.join(mirror, n), encoding='utf-8', errors='replace').read()
-    except OSError as e:
-        load_failure('mirror missing or unreadable (%s)' % e)  # a listed file that cannot be read is the same error
-    m = re.match(r'^---\n(.*?)\n---\n(.*)$', txt, re.S)
-    if m:
-        issue = issue_from_match(m, txt)
+for n in () if why_key else names:
+    issue = read_issue(n)
+    if issue:
         issues[issue['key']] = issue
 
 if why_key and os.environ.get('ND_BODY_FILE'):
@@ -1313,7 +1334,7 @@ COMPLETES_RE = re.compile(r'^[ \t>*_-]*completes[ -]ticket[*_]*[ \t]*:[*_ \t]*(y
 CITED_KEY_RE = re.compile(r'(?<![\w-])([A-Z][A-Z0-9]*-\d+)(?![\w-])')
 SUBJECT_KEY_RE = re.compile(r'\[([A-Z][A-Z0-9]*-\d+)\]')
 SUBJECT_PR_RE = re.compile(r'\(#(\d+)\)\s*$')
-git_citations_memo = []
+git_citations_memo = {}
 git_answers = {}
 
 SENTENCE_COMPLETES_RE = re.compile(r'\bcompletes-ticket[*_]*[ \t]*:[*_ \t]*(yes|no)\b', re.I)
@@ -1356,15 +1377,22 @@ def remaining_keys(body):
             texts.append(line)
     return set(CITED_KEY_RE.findall(' '.join(texts)))
 
-def git_main_citations():
-    if not git_citations_memo:
+@functools.lru_cache(maxsize=None)
+def git_main_log():
+    try:
+        return '' if os.environ.get('ND_RESUME_ONLY') == '1' else subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--reverse', '--format=%H%x00%ct%x00%s%x00%b%x1e'],
+                                                                                 capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+def git_main_citations(only=why_key):
+    # only: the one key to work out (--why-ticket); '' is every ticket
+    if only not in git_citations_memo:
         cites = {}
-        try:
-            out = '' if os.environ.get('ND_RESUME_ONLY') == '1' else subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--reverse', '--format=%H%x00%ct%x00%s%x00%b%x1e'],
-                                                                                     capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = ''
-        for rec in out.split('\x1e'):
+        wanted = ({only} if only in issues else set()) if only else issues.keys()
+        for rec in git_main_log().split('\x1e'):
+            if only and only not in rec.upper():  # a commit that does not name the key says nothing about it
+                continue
             fields = rec.lstrip('\n').split('\x00', 3)
             if len(fields) < 4:
                 continue
@@ -1376,7 +1404,7 @@ def git_main_citations():
                 cites[k]['own_sha'], cites[k]['remaining'] = '', True
             for k in denied & cites.keys():
                 cites[k]['own_sha'], cites[k]['says_no'] = '', 'its own' if k in subject_keys else "another ticket's"
-            for k in (subject_keys | set(CITED_KEY_RE.findall(body)) | closed) & issues.keys():
+            for k in (subject_keys | set(CITED_KEY_RE.findall(body)) | closed) & wanted:
                 done_cov = _reader.coverage_done(body, k)
                 if k not in subject_keys and not done_cov:
                     continue
@@ -1397,11 +1425,11 @@ def git_main_citations():
                         st['own_sha'] = ''
                     elif k in subject_keys or k in closed:
                         st['own_sha'] = sha
-        git_citations_memo.append(cites)
-    return git_citations_memo[0]
+        git_citations_memo[only] = cites
+    return git_citations_memo[only]
 
 def fulfilling_commit(k):
-    return git_main_citations().get(k, {}).get('any_complete', False)
+    return git_main_citations(why_key and k).get(k, {}).get('any_complete', False)
 
 def lost_targets(handed):
     return [(t, issues[t]['status'].strip()) for t in dict.fromkeys(handed) if unfulfilled_closed_key(t) and not fulfilling_commit(t)]
@@ -1441,6 +1469,44 @@ if fo_path:
     fo_spec.loader.exec_module(fill_order)
     fo = fill_order.load(fo_path, done_key)
     fo_rank, fo_parked = fo.rank, fo.parked
+
+# Once the chief has switched the order of work to lines (lines.mjs cutover), the lines rank and hold in the
+# record's place. --fill-order still wins: it asks about that record.
+def lines_order():
+    r = subprocess.run(['node', os.path.join(repo, 'scripts', 'state', 'lines.mjs'), 'dispatch'],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
+    shown = json.loads(r.stdout)
+    if shown is None:
+        return None
+    places = ('front', 'behind', 'parked', 'dropped')
+    lines = sorted(shown, key=lambda l: (places.index(l['place']), int(l['rank'])))
+    rank, held = {}, {}
+    for n, line in enumerate(lines):
+        wait = line.get('runs', '')
+        kind, _, what = wait.partition(':')
+        typed = kind in ('merged', 'ended', 'word') and bool(what)
+        met = typed and kind == 'merged' and done_key(what)
+        live = line['place'] in ('front', 'behind') and (met or not typed)
+        for pos, key in enumerate(re.findall(r'\b[A-Z][A-Z0-9]*-[0-9]+\b', line.get('tickets', ''))):
+            if live:
+                rank.setdefault(key, (0, n, 0, pos))
+                held.pop(key, None)
+            elif key not in rank:
+                why = '%s %s%s' % (line['place'], wait, ', met' if met else '') if typed else line['place']
+                held.setdefault(key, (line['id'], why))
+    return len(lines), rank, held
+
+use_lines, lines_note = False, ''
+if not os.environ.get('ND_FILL_ORDER'):
+    try:
+        switched = lines_order()
+        if switched:
+            count, fo_rank, fo_parked = switched
+            use_lines, lines_note = True, '# lines n=%d' % count
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        lines_note = '# lines unreadable %s' % e
 parked_why = {}
 
 def fo_record(i):
@@ -1448,11 +1514,17 @@ def fo_record(i):
 
 def fo_reason(key):
     bucket, wake = fo_parked[key]
+    if use_lines:
+        return 'held by line %s (%s)' % (bucket, wake)
     return 'held by fill-order r%d: bucket %s (%s)' % (fo.rev, bucket, wake)
 
 def fill_order_header():
     # the last line of a normal listing, never of the stale pass: no positional reader sees it
     if gh_stale:
+        return
+    if lines_note:
+        print(lines_note)
+    if use_lines:
         return
     if fo is None:
         if fo_none:
@@ -1660,7 +1732,7 @@ def refusals(i, role, first=False):
 
 cands = []
 pool_named = []  # (ticket, (line kind, detail)) of tickets printed as a # pool-* line instead of a row
-for i in issues.values():
+for i in [issues[k] for k in (why_key,) if k in issues] if why_key else issues.values():
     if role_of(i) != 'To Do':
         continue
     r = refusals(i, 'To Do', first=True)
@@ -3657,13 +3729,13 @@ def pool_budget_line():
             raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
         budget = json.loads(r.stdout)
         caps, blocked = budget['caps'], list(budget['blocked'])
-        if len(parked) >= caps['parked_pr']:
+        if caps['parked_pr'] is not None and len(parked) >= caps['parked_pr']:
             blocked.append('parked-over-cap' if budget['over_cap']['parked'] else 'parked-full')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         return '# pool-budget unknown: %s' % printable(e)
     sys.stderr.write(r.stderr)
-    return '# pool-budget build=%s/%d parked=%s/%d%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'],
-                                                         '?' if pr_unknown else len(parked), caps['parked_pr'], ' blocked=' + ','.join(blocked) if blocked else '')
+    return '# pool-budget build=%s/%s parked=%s/%s%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'] or '-',
+                                                         '?' if pr_unknown else len(parked), caps['parked_pr'] or '-', ' blocked=' + ','.join(blocked) if blocked else '')
 
 if pool_only:
     rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
