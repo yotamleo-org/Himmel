@@ -9,9 +9,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter, resolveModel } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
-import { resolveModel } from '../route.mjs';
 import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
@@ -2414,6 +2413,9 @@ test('an older Claude model is no live lane: it is on no work chain, and its ver
   for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
     for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
       assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind, effort: 'medium', named: true }).refusal, `${id} for ${kind}`);
+    }
+    for (const chain of ['helper', 'api']) {
+      assert.ok(!resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind: chain, effort: 'medium', named: true }).refusal, `${id} stays on ${chain}`);
     }
     for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, id, 'high', REGISTRY), modelClass);
   }
