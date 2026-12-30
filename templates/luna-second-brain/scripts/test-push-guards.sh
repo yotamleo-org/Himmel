@@ -122,6 +122,13 @@ rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_DIV refs/heads/mai
 assert_eq "A10 relative call, CDPATH exported, force-main rc=1" "1" "$rc"
 assert_has "A10 explains" "Force-push to 'main' is not allowed" "$out"
 
+echo "TEST: A11 check-push-target, relative call with CDPATH exported, push to main -> refused"
+cp "$TARGET" "$REPO/rel/hooks/"
+rc=0; out=$(cd "$REPO" && printf '%s\n' "refs/heads/main $SHA_C3 refs/heads/main $SHA_C2" \
+    | CDPATH=. bash rel/hooks/check-push-target.sh 2>&1) || rc=$?
+assert_eq "A11 relative call, CDPATH exported, push to main rc=1" "1" "$rc"
+assert_has "A11 explains" "Direct push to 'main' is not allowed" "$out"
+
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"

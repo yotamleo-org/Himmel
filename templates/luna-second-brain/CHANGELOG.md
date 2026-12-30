@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.168] — 2026-12-30
+
+### Changed
+- The push-target check finds its own folder the same way whatever folder search path (CDPATH) the shell exports.
+
 ## [0.4.167] — 2026-12-30
 
 ### Changed
