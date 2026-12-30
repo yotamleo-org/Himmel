@@ -77,6 +77,11 @@ WITH=(NONE=1)
 case "$out" in *"still there"*"$(file two) (EACCES)"*) pass "the file that failed is named" ;; *) fail "failed file: $out" ;; esac
 cmp -s "$W/before" "$two" && no_temp two && pass "a failure leaves the file whole and no temp file" || fail "after a failure: $(ls "$W/two/.claude")"
 
+project local
+cp "$W/before" "$W/local/.claude/settings.local.json"
+out="$(step "$W/local")"
+gone "$(file local)" && gone "$W/local/.claude/settings.local.json" && pass "the project's local settings file is cleaned too" || fail "local settings: $out"
+
 project race
 race="$(cd "$W/race/.claude" && pwd -P)/settings.json"
 WITH=(RACE="$race")

@@ -34,7 +34,7 @@ function replaceUnlessChanged(file, before, after) {
 }
 
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
-for (const file of new Set([user, ...projects.map((dir) => join(dir, '.claude', 'settings.json'))])) {
+for (const file of new Set([user, ...projects.flatMap((dir) => ['settings.json', 'settings.local.json'].map((name) => join(dir, '.claude', name)))])) {
   let before;
   let doc;
   try {
