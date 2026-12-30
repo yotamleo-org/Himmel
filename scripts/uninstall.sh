@@ -3451,7 +3451,7 @@ qmd_put_back_own() {
   ! keep_for_index "$aside" || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would restore: $path (from $aside)"
-  elif guarded run mv -- "$aside" "$path" && { [ -s "$path/.himmel-moved-aside" ] || guarded run rm -f -- "$path/.himmel-moved-aside"; }; then
+  elif guarded run mv -- "$aside" "$path" && { [ "$(cat -- "$path/.himmel-moved-aside" 2>/dev/null)" != himmel ] || guarded run rm -f -- "$path/.himmel-moved-aside"; }; then
     echo "  restored: $path (your own qmd, moved aside at install)"
   else
     echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
