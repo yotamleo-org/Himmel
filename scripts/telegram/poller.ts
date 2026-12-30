@@ -1973,7 +1973,7 @@ export async function main(): Promise<void> {
   if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
   const configWatchTimer = setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
   if (typeof configWatchTimer.unref === "function") configWatchTimer.unref();
-  const specDayTick = guarded(() => sendSpecDay(root, operatorChat));
+  const specDayTick = guarded(() => sendSpecDay(root, operatorChatId(access)));
   specDayTick();
   const specDayTimer = setInterval(specDayTick, 60_000); // t13b-ok: unref'd daily list check in the existing poller process, no new service
   if (typeof specDayTimer.unref === "function") specDayTimer.unref();

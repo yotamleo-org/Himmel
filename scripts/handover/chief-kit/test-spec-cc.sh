@@ -47,6 +47,10 @@ bash "$SUT" O-v1-0002 "K-2,K-3" "$WORK/bare-spec.md" "$SHA" - >/dev/null 2>&1; r
 check "(b) a spec without a heading is listed by its file name" "$(printf '0:bare-spec.md\tK-2,K-3')" "$rc:$(listed | tail -n 1)"
 check "(b) and the first row stays" "2" "$(wc -l < "$LIST" | tr -d ' ')"
 
+mkdir -p "$WORK/salus" && printf '# Quiet\n' > "$WORK/salus/q.md"
+bash "$SUT" O-v1-0005 K-4 "$WORK/salus/q.md" "$SHA" - >/dev/null 2>&1
+check "(f) a private path keeps its marker in the list" "$(printf 'Quiet [salus]\tK-4')" "$(listed | tail -n 1)"
+
 BRIDGE_ROOT="" bash "$SUT" O-v1-0003 K-1 "$SPEC" "$SHA" - >/dev/null 2>&1; rc=$?
 check "(c) a test fixture with no BRIDGE_ROOT is refused" "77" "$rc"
 
