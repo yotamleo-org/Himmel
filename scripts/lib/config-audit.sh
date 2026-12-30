@@ -1107,8 +1107,6 @@ _ca_watch_pass() {
     done <<EOF
 $out
 EOF
-    # The loss alert arrived: what it named is known now. If it did not, the retry names the same changes again.
-    # A himmel write that moved watch.json in the meantime wins; the next pass catches up.
     if [ -f "$state/watch.next.json" ] && [ -n "$loss_fp" ] && [ "$(cat "$state/alerted" 2>/dev/null)" = "$loss_fp" ] \
         && [ ! "$state/watch.json" -nt "$state/watch.next.json" ]; then
         mv -f "$state/watch.next.json" "$state/watch.json"
