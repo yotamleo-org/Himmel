@@ -108,7 +108,7 @@ test('drift names outside work, an unmanned front line, a settled owner, a lying
     'outside: PROJ-9 stray build (thread:stray) is on no line',
     'settled owner: unmanned: thread:gone is not an open thread of this project',
   ].sort());
-  fs.writeFileSync(doc, '- 18:19 SHIFT 18:11 web first\n');
+  fs.writeFileSync(doc, '- 18:19 as the SHIFT 18:11 said\n- GOAL 2026-12-01T09:00:00Z\nnew order, SHIFT 05:50\n');
   assert.match(run(process.execPath, [path.join(STATE, 'lines.mjs'), 'drift', '--threads', threads, '--prs', file('prs.json', '[]'), '--merged', merged, '--repo', repo, '--doc', doc]),
-    /^not checked: the chief doc's SHIFT and GOAL words carry no date$/m);
+    /^not checked: 2 SHIFT or GOAL words in the chief doc carry no date$/m);
 });

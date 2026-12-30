@@ -178,6 +178,7 @@ export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, sai
     } else if (l.branch && threads && prs && !manned(l) && !prs.some((p) => p.headRefName === l.branch)) {
       const work = ahead(l.branch);
       if (work === null) found.push(`lying: ${name}: branch ${l.branch} is not known here`);
+      else if (work.unsure) found.push(`not checked: ${name}: whether branch ${l.branch} was merged`);
       else if (work.count && now - work.last > DAY_MS) found.push(`lying: ${name}: branch ${l.branch} has commits, no pull request and no agent for a day`);
     }
   }
@@ -185,12 +186,16 @@ export function drift(lines, log, now, { threads, prs, ahead, onMain, waits, sai
     const { taker, head } = w.metadata ?? {};
     if (!threads || !head || !THREAD_ID.test(taker ?? '') || open.has(taker)) continue;
     if (typeof head !== 'string') found.push(`not checked: ${oneLine(w.text)}: ${taker} is settled and drift cannot tell whether its patch is on main`);
-    else if (onMain(head) === false) found.push(`no taker: ${oneLine(w.text)}: ${taker} is settled and ${head} is not on main`);
+    else {
+      const there = onMain(head);
+      if (there === null) found.push(`not checked: ${oneLine(w.text)}: ${taker} is settled and whether ${head} is on main`);
+      else if (!there) found.push(`no taker: ${oneLine(w.text)}: ${taker} is settled and ${head} is not on main`);
+    }
   }
   const recorded = Math.max(0, ...log.map((w) => Date.parse(w.ts)));
   const late = said.filter((ts) => Date.parse(ts) > recorded).sort().at(-1);
   if (late) found.push(`old record: a SHIFT or GOAL word of ${late} is newer than the record`);
-  if (undated) found.push("not checked: the chief doc's SHIFT and GOAL words carry no date");
+  if (undated) found.push(`not checked: ${undated} SHIFT or GOAL words in the chief doc carry no date`);
   for (const key of lost) found.push(`not carried: ${key} is open, in the old chief's files and not in the successor's doc`);
   return found;
 }
@@ -212,11 +217,15 @@ function facts(opts) {
   };
   const threads = source(null, () => json(opts.threads ? read(opts.threads) : tried('bun', [path.join(HERE, 'drift-threads.ts'), process.env.HIMMEL_REPO || repo])), null);
   const prs = source(null, () => json(opts.prs ? read(opts.prs) : tried('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName,title'], { cwd: repo })), null);
-  const merged = source('the merged pull requests', () => json(opts.merged ? read(opts.merged) : tried('gh', ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'headRefOid'], { cwd: repo })), null);
-  const landed = (oid) => merged.some((p) => p.headRefOid?.startsWith(oid));
+  // Asks about the one commit, so the age of its merge does not matter; null = the question got no answer.
+  const landed = (oid, tipOnly) => readable(() => {
+    if (opts.merged) return JSON.parse(read(opts.merged)).some((p) => p.headRefOid.startsWith(oid));
+    const heads = json(tried('gh', ['api', `repos/{owner}/{repo}/commits/${oid}/pulls`, '--jq', '[.[] | select(.merged_at != null) | .head.sha]'], { cwd: repo }));
+    return heads === null ? null : tipOnly ? heads.includes(oid) : heads.length > 0;
+  });
   const waits = opts.bucket ? source('the owed ledger', () => JSON.parse(run('bash', [path.join(HERE, '../handover/chief-kit/owe.sh'), 'list', '--bucket', opts.bucket, '--json'])).filter((w) => w.kind === 'step'), []) : [];
-  const words = opts.doc ? source('the chief doc', () => [...read(opts.doc).matchAll(/^[-* ]*(?:\d\d:\d\d +)?(?:SHIFT|GOAL)\b *(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)?/gm)].map((m) => m[1] ?? null), []) : [];
-  const said = words.filter(Boolean), undated = words.length > 0 && !said.length;
+  const words = opts.doc ? source('the chief doc', () => [...read(opts.doc).matchAll(/\b(?:SHIFT|GOAL)\b +(?:(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)|\d\d:\d\d)/g)].map((m) => m[1] ?? null), []) : [];
+  const said = words.filter(Boolean), undated = words.length - said.length;
   const main = git('rev-parse', '--verify', '--quiet', 'origin/main') !== null;
   if (!main) unread.push('origin/main');
   const ahead = (branch) => {
@@ -225,16 +234,17 @@ function facts(opts) {
     const out = git('log', '--format=%ct', `origin/main..${branch}`);
     if (out === null) return null;
     const times = out.split('\n').filter(Boolean);
-    if (times.length && merged) {
-      const tip = git('rev-parse', branch)?.trim();
-      if (tip && landed(tip)) return { count: 0, last: 0 };
-    } else if (times.length) return { count: 0, last: 0 };
+    if (times.length) {
+      const tip = git('rev-parse', branch)?.trim(), gone = tip ? landed(tip, true) : null;
+      if (gone !== false) return { count: 0, last: 0, unsure: gone === null };
+    }
     return { count: times.length, last: times.length ? Number(times[0]) * 1000 : 0 };
   };
   const lost = opts.doc && opts.next ? source('the chief doc or the successor doc', () => dropped(opts.doc, opts.next), []) : [];
   const onMain = (head) => {
-    if (main && git('merge-base', '--is-ancestor', head, 'origin/main') !== null) return true;
-    return main && merged ? landed(head) : null;
+    if (!main) return null;
+    const full = git('rev-parse', '--verify', '--quiet', `${head}^{commit}`)?.trim() || head;
+    return git('merge-base', '--is-ancestor', full, 'origin/main') !== null || landed(full, false);
   };
   return { threads, prs, waits, said, undated, lost, unread, ahead, onMain };
 }
