@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, WebFetch, Skill
-description: Vault-first link reader — read the already-harvested luna clip for a URL before any live fetch. Never Grok.
+description: Vault-first link reader — read the harvested luna clip for a URL before any live fetch. Never Grok. Use when a pasted link may already be clipped.
 argument-hint: "<url>"
 ---
 

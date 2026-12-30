@@ -62,7 +62,7 @@ os.utime(sys.argv[1], (t, t))' "$1" "$2" || fail "could not backdate $1"
 
 runs() {
     local mir="$1" flag="$2"; shift 2
-    HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null
+    HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --classify "$@" 2>/dev/null
 }
 
 mkdoc() {
@@ -90,5 +90,5 @@ runcg() {
 
 runcg_with_cli() {
     local cli="$1" mir="$2"; shift 2
-    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" "$@" 2>/dev/null
+    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --classify "$@" 2>/dev/null
 }

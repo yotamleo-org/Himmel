@@ -68,29 +68,10 @@ if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
     _context_profile="${HEADED_ARM_CONTEXT_PROFILE:-chief}"
     _context_profiles="${HEADED_ARM_WORKER_PROFILES:-$_context_profiles}"
 fi
-_ab_autocompact=""
-_sonnet_autocompact=""
-_opus_autocompact=""
-_compact_dir=""
-if [ "${HEADED_ARM_CONTEXT_PID:-}" = "$$" ]; then
-    _ab_autocompact="${HEADED_ARM_AB_AUTOCOMPACT:-}"
-    _sonnet_autocompact="${HEADED_ARM_SONNET_AUTOCOMPACT:-}"
-    _opus_autocompact="${HEADED_ARM_OPUS_AUTOCOMPACT:-}"
-    if [ -z "$ROLE" ]; then
-        case ",$_context_profile," in *,worker-impl,*) _compact_dir="${HEADED_ARM_COMPACT_DIR:-}" ;; esac
-    fi
-fi
-unset HEADED_ARM_CONTEXT_PROFILE HEADED_ARM_WORKER_PROFILES HEADED_ARM_CONTEXT_PID HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
-unset HEADED_ARM_COMPACT_DIR HIMMEL_WORKER_COMPACT_DIR
-[ -z "$_compact_dir" ] || export HIMMEL_WORKER_COMPACT_DIR="$_compact_dir"
+unset HEADED_ARM_CONTEXT_PROFILE HEADED_ARM_WORKER_PROFILES HEADED_ARM_CONTEXT_PID
 if ! _context_json="$(node "$_context_profiles" "$_context_profile" --context)" \
-    || ! _profile_mode="$(printf '%s' "$_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')" \
-    || ! _profile_autocompact="$(printf '%s' "$_context_json" | jq -er '.autocompact | select(type == "number" and . >= 200000 and . <= 1000000 and floor == .)')"; then
+    || ! _profile_mode="$(printf '%s' "$_context_json" | jq -er '.contextMode | select(. == "standard" or . == "1m")')"; then
     echo "headed-arm: profile context resolver failed; refusing launch" >&2
-    exit 2
-fi
-if [ "$_profile_mode" = "standard" ] && [ "$_profile_autocompact" != "200000" ]; then
-    echo "headed-arm: standard profile must resolve autocompact 200000" >&2
     exit 2
 fi
 if [ "$#" -ge 7 ]; then
@@ -111,32 +92,8 @@ if ! chief_context_valid "$CONTEXT"; then
 fi
 if [ "$_context_profile" != "chief" ] && [ "$CONTEXT" = "1m" ] && [ "${CHIEF_CONTEXT:-}" != "1m" ] && [ "$_profile_mode" != "1m" ]; then
     usage
-    echo "headed-arm: refusing 1m context: set CHIEF_CONTEXT=1m in the launching shell to opt in; omit [context] or pass standard for the --autocompact 200000 default." >&2
+    echo "headed-arm: refusing 1m context: set CHIEF_CONTEXT=1m in the launching shell to opt in; omit [context] or pass standard for the default." >&2
     exit 2
-fi
-if [ -n "$_ab_autocompact" ] && { [ "$_ab_autocompact" != "400000" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ]; }; then
-    echo "headed-arm: refusing HEADED_ARM_AB_AUTOCOMPACT=$_ab_autocompact: only 400000 on a standard-context worker arm is accepted" >&2
-    exit 2
-fi
-if [ -n "$_sonnet_autocompact" ]; then
-    case "$_sonnet_autocompact" in
-        *[!0-9]*) _sonnet_bad=1 ;;
-        *) _sonnet_bad=0; { [ "$_sonnet_autocompact" -ge 200000 ] && [ "$_sonnet_autocompact" -le 850000 ]; } || _sonnet_bad=1 ;;
-    esac
-    if [ "$_sonnet_bad" = "1" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ] || [ -n "$_ab_autocompact" ]; then
-        echo "headed-arm: refusing HEADED_ARM_SONNET_AUTOCOMPACT=$_sonnet_autocompact: only 200000 to 850000 on a standard-context worker arm without the A/B marker is accepted" >&2
-        exit 2
-    fi
-fi
-if [ -n "$_opus_autocompact" ]; then
-    case "$_opus_autocompact" in
-        *[!0-9]*) _opus_bad=1 ;;
-        *) _opus_bad=0; { [ "$_opus_autocompact" -ge 200000 ] && [ "$_opus_autocompact" -le 850000 ]; } || _opus_bad=1 ;;
-    esac
-    if [ "$_opus_bad" = "1" ] || [ "$CONTEXT" != "standard" ] || [ "$_context_profile" = "chief" ] || [ -n "$_ab_autocompact" ] || [ -n "$_sonnet_autocompact" ]; then
-        echo "headed-arm: refusing HEADED_ARM_OPUS_AUTOCOMPACT=$_opus_autocompact: only 200000 to 850000 on a standard-context worker arm without the A/B or Sonnet marker is accepted" >&2
-        exit 2
-    fi
 fi
 _headed_model_is_fable=0
 if chief_context_model_is_fable "$MODEL"; then
@@ -146,13 +103,7 @@ MODEL="$(chief_context_strip_1m_suffix "$MODEL")"
 if [ "$_context_profile" != "chief" ] && [ "$CONTEXT" = "1m" ] && [ "$_profile_mode" = "1m" ] && [ "${CHIEF_CONTEXT:-}" != "1m" ]; then
     _headed_context_source="profile $_context_profile contextMode 1m"
 fi
-AUTOCOMPACT="$_profile_autocompact"
-if [ "$CONTEXT" = "standard" ]; then
-    AUTOCOMPACT="${_opus_autocompact:-${_sonnet_autocompact:-200000}}"
-    [ "$_ab_autocompact" != "400000" ] || AUTOCOMPACT="400000"
-elif [ "$_context_profile" = "chief" ] || [ "${CHIEF_CONTEXT:-}" = "1m" ]; then
-    AUTOCOMPACT="auto"
-fi
+AUTOCOMPACT="auto"
 if [ "$CONTEXT" = "1m" ]; then
     if [ "$_headed_model_is_fable" -eq 1 ]; then
         CONTEXT_REASON="context=1m ($_headed_context_source); model=$MODEL is Fable-family -- the CLI silently strips a [1m] suffix there, so it is NOT applied (autocompact=$AUTOCOMPACT still is)"
@@ -1352,19 +1303,7 @@ if [ "$sv_seen" -eq 1 ]; then
     fi
     if [ -n "$WAKER" ] && [ "$sv_alive" -eq 1 ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] && [ -f "$WAKER" ]; then
         if command -v setsid >/dev/null 2>&1; then
-            _compact_args=()
-            _waker_launch=(bash "$WAKER")
-            if [[ $_compact_dir == /* && $DOC == /* ]] && [ -d "$_compact_dir" ] &&
-                _compact_repo="$(cd -P -- "$REPO" && pwd -P)"; then
-                _compact_args=(--compact-dir "$_compact_dir" --compact-doc "$DOC" --compact-worktree "$_compact_repo")
-                _waker_launch=(env)
-                for _entry in "${TERM_ARGV[@]}"; do
-                    case "$_entry" in HOME=*|CLAUDE_CONFIG_DIR=*|HANDOVER_DIR=*) _waker_launch+=("$_entry") ;; esac
-                done
-                _waker_launch+=(bash "$WAKER")
-            fi
-            setsid "${_waker_launch[@]}" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
-                ${_compact_args[@]+"${_compact_args[@]}"} \
+            setsid bash "$WAKER" --name "$NAME" --service "org.kde.konsole-$KPID" --session "/Sessions/${TAB_SESSION:-1}" --pid "$waker_pid" \
                 >> "$LOG" 2>&1 < /dev/null &
         else
             echo "$(date +%F_%T) WARN: no setsid, bus-idle-waker not started for $NAME" >> "$LOG"

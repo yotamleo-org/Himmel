@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the embedded GitHub pattern detects a synthetic 36-character token on line two and ignores a 35-character near miss.
 # not-shown: Go execution, other patterns, prompt rendering and ticket refusal are covered by the guardprompt suite.
-# mutate: controlplane/internal/memory/guardprompt/secretscan/patterns.json:2
+# mutate: controlplane/internal/memory/guardprompt/secretscan/patterns.json::{"name":"github","match":"gh[opusr]_[0-9A-Za-z]{36}"},
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

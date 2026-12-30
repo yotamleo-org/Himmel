@@ -212,7 +212,7 @@ The operator confirms the cut; the chief then cuts it.
   --session <name>` (the brief names `n`), then `release apply` every
   older-epoch intent it lists in the state (resolved by readback; one Jira
   never saw is voided and its request reopened), then the armed verb.
-- Hand-off (after the verb, 45 % context or HALT): apply or void every intent,
+- Hand-off (after the verb or on HALT): apply or void every intent,
   `release lease release <R>`, write `<doc stem>-RM-HANDOFF.md` (release,
   epoch, chain heads, last STATUS path), append `WRAPPED — handoff <path>` and
   send the chief `WRAPPED <path>`.

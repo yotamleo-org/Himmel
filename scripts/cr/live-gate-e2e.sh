@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/live-gate-e2e.sh — on-demand LIVE end-to-end of the review gate
 # against a REAL throwaway GitHub repo.
-#
-# Drives one canned PR through: open; a posted review finding blocks
-# (ready-check check 3); the CR ledger row lands (check 4); resolving the thread
-# clears it; ready-check PASSes; merge-on-green --dry-run, run as a chief worker,
-# REFUSES and the PR stays OPEN. The shell suites only ever see stubbed gh; this
-# is the one run against the real API.
-#
 # Usage: bash scripts/cr/live-gate-e2e.sh [--repo <owner/name>]
 #   default repo: yotamleo/himmel-gate-e2e (private; created when absent).
 # Env: HIMMEL_REPO (required, the primary checkout: ledger-append and

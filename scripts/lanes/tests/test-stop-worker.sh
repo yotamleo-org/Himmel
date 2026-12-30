@@ -20,9 +20,11 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-stop-worker.XXXXXX")
 cleanup() { [ -n "${TMP_ROOT:-}" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT" 2>/dev/null; }
 trap cleanup EXIT
 
-export BRIDGE_ROOT="$TMP_ROOT/bridge"
-export STOP_WORKER_BRIDGE_ROOT_OVERRIDE="$BRIDGE_ROOT"
-mkdir -p "$BRIDGE_ROOT/claudex-sessions"
+new_registry() {
+    export BRIDGE_ROOT="$TMP_ROOT/bridge-$1"
+    export STOP_WORKER_BRIDGE_ROOT_OVERRIDE="$BRIDGE_ROOT"
+    mkdir -p "$BRIDGE_ROOT/claudex-sessions" || exit 1
+}
 
 mk_repo() {
     local d="$1"
@@ -64,6 +66,7 @@ set_pushurl() {
 pushurl_of() { git -C "$1" config --worktree --get remote.origin.pushurl 2>/dev/null; }
 
 echo "RUN A: registry resolution + refusals"
+new_registry A
 
 mk_session openrouter lane-done-1 "done" 0 lane/done >/dev/null
 out=$(run_stop nonexistent-session); rc=$?
@@ -107,6 +110,7 @@ else
 fi
 
 echo "RUN B: checkpoint-before-signal"
+new_registry B
 
 WT_B="$TMP_ROOT/wt-dirty"
 mk_repo "$WT_B"
@@ -198,6 +202,7 @@ else
 fi
 
 echo "RUN C: end-to-end stop of a live process"
+new_registry C
 
 WT_C="$TMP_ROOT/wt-live"
 mk_repo "$WT_C"
@@ -216,7 +221,7 @@ else
     fail "C0: fixture child never started"
 fi
 
-out=$(run_stop lane-live-1); rc=$?
+out=$(STOP_WORKER_GRACE_SECS=1 run_stop lane-live-1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "C1: stop-worker exits 0 on a live worker"; else fail "C1: expected rc=0, got $rc" "$out"; fi
 
 gone=0
@@ -256,6 +261,7 @@ case "$out" in
 esac
 
 echo "RUN C-TZ: end-to-end stop of a live process under a non-UTC TZ (judge J1396B)"
+new_registry C-TZ
 
 WT_CTZ="$TMP_ROOT/wt-live-tz"
 mk_repo "$WT_CTZ"
@@ -266,7 +272,7 @@ set +m
 LIVE_TZ_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 mk_session openrouter lane-live-tz-1 running "$LIVE_TZ_PID" lane/live-tz "$WT_CTZ" "$(printf '{"started_at":"%s"}' "$LIVE_TZ_STARTED_AT")" >/dev/null
 
-out=$(TZ=Europe/Berlin run_stop lane-live-tz-1); rc=$?
+out=$(TZ=Europe/Berlin STOP_WORKER_GRACE_SECS=1 run_stop lane-live-tz-1); rc=$?
 if [ "$rc" -eq 0 ]; then
     pass "C-TZ1: stop-worker exits 0 on a live worker when run under TZ=Europe/Berlin"
 else
@@ -287,6 +293,7 @@ kill -9 "$LIVE_TZ_PID" 2>/dev/null
 wait "$LIVE_TZ_PID" 2>/dev/null
 
 echo "RUN D: spawn-time identity correlation (recycled-pid refusal)"
+new_registry D
 
 WT_D="$TMP_ROOT/wt-mismatch"
 mk_repo "$WT_D"
@@ -318,6 +325,7 @@ wait "$MISMATCH_PID" 2>/dev/null
 echo "RUN E: leader confirmed-gone-before-any-signal records a truthful status"
 
 if [ -r "/proc/$$/winpid" ]; then
+    new_registry E
     WT_E="$TMP_ROOT/wt-alreadygone"
     mk_repo "$WT_E"
     set -m
@@ -353,6 +361,7 @@ else
 fi
 
 echo "RUN F: pid already gone BEFORE identity sampling records a truthful status"
+new_registry F
 
 WT_F="$TMP_ROOT/wt-gonebeforeidentity"
 mk_repo "$WT_F"
@@ -421,6 +430,7 @@ else
 fi
 
 echo "RUN G: registry-root override gating (CR, codex-1)"
+new_registry G
 
 mk_session openrouter lane-envonly-1 running 999005 lane/envonly >/dev/null
 out=$(unset STOP_WORKER_BRIDGE_ROOT_OVERRIDE; bash "$STOP" lane-envonly-1 2>&1); rc=$?
@@ -448,6 +458,7 @@ case "$out" in
 esac
 
 echo "RUN H: STOP_WORKER_GRACE_SECS validation (CR round 2)"
+new_registry H
 
 mk_session openrouter lane-badgrace-1 "done" 0 lane/badgrace >/dev/null
 out=$(STOP_WORKER_GRACE_SECS="notanumber" run_stop lane-badgrace-1); rc=$?
