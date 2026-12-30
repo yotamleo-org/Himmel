@@ -36,9 +36,8 @@ awk -F '\t' '
 shards="" shard_total=1
 if [ -s "$list" ]; then
     plan=$(bash "$here/plan-shards.sh" "${CI_MAX_SHARDS:-32}" . -- --only-list "$list") || exit 1
-    shards=$(sed -n 's/^shards=\[\(.*\)\]$/\1/p' <<< "$plan" | tr ',' ' ')
     shard_total=$(sed -n 's/^shard_total=//p' <<< "$plan")
-    [ -n "$shards" ] || shards=1
+    shards=$(seq 1 "$shard_total")
 fi
 parts=()
 for k in $shards; do parts+=("$k/$shard_total"); done

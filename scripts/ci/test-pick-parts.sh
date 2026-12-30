@@ -32,6 +32,9 @@ parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
 is "a suite the runner does not know goes to a runner, which turns red" 'picked=["scripts/ci/test-that-is-nowhere.sh"] parts=["1/1"] go= go_here= '
 parts scripts/hooks/test-check-cr-before-push-precommit.sh
 is "a suite whose tool is missing where the pick is made still goes to a runner" 'picked=["scripts/hooks/test-check-cr-before-push-precommit.sh"] parts=["1/1"] go= go_here= '
+printf '# no durations\n' > "$fx/empty.tsv"
+CI_MAX_SHARDS=3 SUITE_DURATIONS="$fx/empty.tsv" parts scripts/ci/test-pick-tests.sh scripts/hooks/test-check-cr-before-push-precommit.sh
+is "without durations every part starts, whatever the machine of the pick lacks" 'picked=["scripts/ci/test-pick-tests.sh","scripts/hooks/test-check-cr-before-push-precommit.sh"] parts=["1/3","2/3","3/3"] go= go_here= '
 here_all() { printf '%s\n' "$@" > "$fx/shell"; ( cd "$repo" && bash "$here/pick-parts.sh" --all-run-here "$fx/shell" ) > /dev/null 2> "$fx/err"; }
 if here_all scripts/ci/test-pick-tests.sh scripts/ci/test-plan-shards.sh; then pass "a part starts when the runner runs every picked test"; else fail "a part refused tests that run: $(cat "$fx/err")"; fi
 if here_all scripts/ci/test-pick-tests.sh packaging/aur/test-pkgbuild.sh; then fail "a part hides a picked test the runner leaves out"; else pass "a part is red when the runner leaves out one of several"; fi

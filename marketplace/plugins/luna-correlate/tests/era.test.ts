@@ -1,25 +1,26 @@
 import { expect, test } from "bun:test";
 import { splitEra, GALAXY_BOUNDARY } from "../src/era";
 
-const pts = [
-  { date: "2024-06-01", value: 7 },
-  { date: "2024-12-31", value: 6 },
-  { date: "2025-02-01", value: 8 },
-  { date: "2025-03-01", value: 7.5 },
-];
+const DAY = 86_400_000;
+const dayAfter = (date: string, n: number) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 
-test("splits at the Galaxy boundary into two named eras", () => {
-  const eras = splitEra("sleep_hours", pts);
-  expect(eras).toHaveLength(2);
-  expect(eras[0].name).toBe(`sleep_hours (pre ${GALAXY_BOUNDARY})`);
-  expect(eras[0].points.map(p => p.date)).toEqual(["2024-06-01", "2024-12-31"]);
-  expect(eras[1].name).toBe(`sleep_hours (${GALAXY_BOUNDARY}+)`);
-  expect(eras[1].points.map(p => p.date)).toEqual(["2025-02-01", "2025-03-01"]);
-});
-
-test("a single-era series yields one entry (no empty era)", () => {
-  const galaxyOnly = [{ date: "2025-02-01", value: 40 }, { date: "2025-03-01", value: 42 }];
-  const eras = splitEra("hrv_ms", galaxyOnly);
-  expect(eras).toHaveLength(1);
-  expect(eras[0].name).toBe(`hrv_ms (${GALAXY_BOUNDARY}+)`);
+test("law: a split keeps every sample exactly once, in the order given and on the right side of the boundary, with no empty period", () => {
+  for (const boundary of [undefined, "2024-02-29", "2026-01-01"]) {
+    const at = boundary ?? GALAXY_BOUNDARY;
+    for (const start of [-400, -2, -1, 0, 1, 400]) {
+      for (const count of [0, 1, 2, 3, 60]) {
+        for (const step of [1, 7]) {
+          const ascending = Array.from({ length: count }, (_, i) => ({ date: dayAfter(at, start + i * step), value: i }));
+          for (const [name, points] of [["sleep_hours", ascending], ["hrv_ms", [...ascending].reverse()]] as const) {
+            const before = points.filter((p) => Date.parse(p.date) < Date.parse(at));
+            const after = points.filter((p) => Date.parse(p.date) >= Date.parse(at));
+            expect(splitEra(name, points, boundary)).toEqual([
+              { name: `${name} (pre ${at})`, points: before },
+              { name: `${name} (${at}+)`, points: after },
+            ].filter((e) => e.points.length > 0));
+          }
+        }
+      }
+    }
+  }
 });

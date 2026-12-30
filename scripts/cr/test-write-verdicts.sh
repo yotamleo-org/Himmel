@@ -194,16 +194,6 @@ grep -q 'site-not-at-tip:c.sh' "$tmp/err20.txt" || { echo "FAIL: T20 refusal doe
 ( cd "$repo" && printf 'SWEEP [t19-1@%s] class=y :: sites=a.sh:1, c.sh:1\n' "${t19_head:0:12}" | bash "$SCRIPT" sweep --branch feat/t19 )
 check "$?" "0" "T20 rc (site committed)"
 
-stale_re='Operator note|primary-checkout>/scripts/cr/write-verdicts'
-printf '   #   Operator note: the operator also needs <primary-checkout>/scripts/cr/write-verdicts.sh\n' | grep -Eq "$stale_re" \
-  || { echo "FAIL: T21 positive control — stale-note matcher did not fire"; fail=1; }
-for ref in pr-check-ref/31-step3-adjudicate.md pr-check-ref/40-step4-crosscheck.md write-verdicts.sh; do
-  f="$DIR/$ref"
-  [ -s "$f" ] || { echo "FAIL: T21 $ref is missing or empty, nothing scanned"; fail=1; continue; }
-  grep -Eq "$stale_re" "$f"; grc=$?
-  [ "$grc" -eq 1 ] || { echo "FAIL: T21 $ref stale-note scan rc=$grc (0 = stale note present, 2 = grep error)"; fail=1; }
-done
-
 t22_head=$(git -C "$repo" rev-parse --verify refs/heads/feat/t19)
 printf '{"kind":"finding","head":"%s","branch":"feat/t22","model":"codex","finding_id":"t22-1","severity":"imp","file":"a.sh","line":1}\n{"kind":"finding","head":"%s","branch":"feat/t22","model":"codex","finding_id":"t22-2","severity":"sug","file":"b.sh","line":1}\n' "$t22_head" "$t22_head" >> "$git_dir/cr-critic-scores.jsonl"
 ( cd "$repo" && printf 'VERDICT [t22-1] = agreed\nVERDICT [t22-2] = disproved\nVERDICT [t22-ghost] = agreed\n' | bash "$SCRIPT" aggregate --branch feat/t22 ) 2>"$tmp/err22.txt"

@@ -76,6 +76,41 @@ while IFS=$'\t' read -r pattern targets _; do
 done < "$here/pick-tests.tsv"
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
+wrong=""
+while IFS= read -r manifest; do
+    case "$(cd "$repo" && bash "$pick" "$manifest" 2> /dev/null)" in *package:*) ;; *) continue ;; esac
+    folder=${manifest%/package.json}
+    command=$(jq -r '.scripts.test // ""' "$repo/$manifest")
+    if [ -f "$repo/$folder/bun.lock" ]; then
+        case "$command" in '' | 'bun test'*) ;; *) wrong="$wrong $folder($command)" ;; esac
+        case "$tree" in *$'\n'"$folder/"*.test.ts$'\n'*) ;; *) wrong="$wrong $folder(no tests)" ;; esac
+    elif [ -z "$command" ]; then
+        wrong="$wrong $folder(no test command)"
+    fi
+done < <(git -C "$repo" ls-files -- '*package.json' ':!*/fixtures/*')
+if [ -z "$wrong" ]; then pass "every package the pick names has tests that bun test or npm test runs"; else fail "the pick names packages it cannot test:$wrong"; fi
+
+mkdir -p "$fx/bin" "$fx/marketplace/plugins/obsidian-triage/tools"
+awk '/^      - name: Run them$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
+cat > "$fx/bin/bun" << 'STUB'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >> "$CALLS"
+STUB
+cp "$fx/bin/bun" "$fx/bin/node"
+chmod +x "$fx/bin/bun" "$fx/bin/node"
+cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
+echo deps >> "$CALLS"
+STUB
+echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
+starts() {
+    local label="$1" expected="$2" got
+    shift 2
+    printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
+    if ( cd "$fx" && PART=others CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
+}
+starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
+
 if awk '/^  [a-z-]+:$/ { job = $1 } job != "pick:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
 else
