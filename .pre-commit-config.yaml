@@ -567,6 +567,14 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: test-record-check
+        name: Every test and proof script has a feature on record
+        language: system
+        entry: node scripts/qa/qa-test-record.mjs check --branch
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: code-review-before-push
         name: Multi-agent code review (pr-review-toolkit) before push
         language: system
