@@ -143,7 +143,6 @@ marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	1
 marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	1
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	0
-marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	0
 marketplace/plugins/obsidian-triage/tests/test-evidence-kind-cli.sh	0
 marketplace/plugins/obsidian-triage/tests/test-evidence-substrate.sh	0
 marketplace/plugins/obsidian-triage/tests/test-firecrawl-thin.sh	0
@@ -169,7 +168,6 @@ marketplace/plugins/obsidian-triage/tests/test-ig-media-enrich.sh	16
 marketplace/plugins/obsidian-triage/tests/test-ig-scrapling.sh	6
 marketplace/plugins/obsidian-triage/tests/test-ig-throttle.sh	1
 marketplace/plugins/obsidian-triage/tests/test-luna-ingest-skill.sh	0
-marketplace/plugins/obsidian-triage/tests/test-luna-upgrade-skill.sh	0
 marketplace/plugins/obsidian-triage/tests/test-migrate-clip-lifecycle.sh	1
 marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	0
 marketplace/plugins/obsidian-triage/tests/test-repo-security-scan.sh	3
@@ -182,8 +180,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	6
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	1
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	0
-marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	3
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0

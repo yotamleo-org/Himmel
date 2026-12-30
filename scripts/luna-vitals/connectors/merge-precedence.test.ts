@@ -3,9 +3,6 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-// The order of the `--det` artifacts is the operator's only say in a disagreement: pass the
-// connector's artifact before the ones made from notes and the measured value wins.
-
 const ROOT = join(import.meta.dir, "..");
 const SOURCES = [
   { name: "connector", value: 7.5, source: "google-health:sleep:HEALTH_CONNECT" },

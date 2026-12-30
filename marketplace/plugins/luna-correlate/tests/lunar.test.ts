@@ -4,13 +4,12 @@ import { lunarIllumination, lunarPhaseSeries } from "../src/lunar";
 const DAY = 86_400_000;
 const dayAfter = (date: string, n: number) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 
-// Published dates (UTC), independent of the formula under test.
-const NEW_MOONS = ["2000-01-06", "2017-08-21", "2024-04-08", "2026-08-12"];
-const FULL_MOONS = ["2000-01-21", "2018-07-27", "2022-11-08", "2025-03-14", "2026-03-03"];
+const PUBLISHED_NEW_MOONS_UTC = ["2000-01-06", "2017-08-21", "2024-04-08", "2026-08-12"];
+const PUBLISHED_FULL_MOONS_UTC = ["2000-01-21", "2018-07-27", "2022-11-08", "2025-03-14", "2026-03-03"];
 
 test("law: it is dark at every published new moon and bright at every published full moon", () => {
-  for (const d of NEW_MOONS) expect(lunarIllumination(d), d).toBeLessThan(0.05);
-  for (const d of FULL_MOONS) expect(lunarIllumination(d), d).toBeGreaterThan(0.94);
+  for (const d of PUBLISHED_NEW_MOONS_UTC) expect(lunarIllumination(d), d).toBeLessThan(0.05);
+  for (const d of PUBLISHED_FULL_MOONS_UTC) expect(lunarIllumination(d), d).toBeGreaterThan(0.94);
 });
 
 test("law: from 1996 to 2036 every date stays in [0,1] and every 30-day cycle has a dark and a bright end", () => {

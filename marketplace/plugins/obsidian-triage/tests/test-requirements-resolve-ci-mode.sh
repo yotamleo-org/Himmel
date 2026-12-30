@@ -34,8 +34,6 @@ run() {
     "$bash_bin" "$suite" 2>&1); rc=$?
 }
 
-# Law: a check that can run runs; one that cannot fails when it is required and skips
-# when it is not. The stub uv writes no lock, so a check that runs ends with results and rc 1.
 for uv in nouv withuv; do
   for required in 1 ""; do
     for misses in 0 1 2 99; do

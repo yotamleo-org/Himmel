@@ -33,8 +33,6 @@ alert() {
 }
 
 printf 'ts=2026-10-31T01:05:00Z\nrc=0\nremaining=0\nlast_error=none\nsummary=0 unique hashes still need vectors\n' >"$TMP/clean-state"
-# Law: an explicit cause is quoted; without one only an rc-5 alert of qmd-reindex quotes the
-# state file, and only the state of a run that itself ended with 5; everything else is unknown.
 summary='370 unique hashes still need vectors; last provider error: embed: request failed status=503 provider=DeepInfra'
 for worker in qmd-reindex graphmap-luna; do
     for reason in rc-5 rc-3; do
@@ -161,10 +159,6 @@ else
     echo "SKIP R1-R3: the recovery rows need jq"
 fi
 
-# Law: over any sequence of skips, failures and recoveries of two workers, whatever the sender
-# answers, a worker is alerted on a failure and from its second skip in a row, until one alert is
-# delivered; only a delivery (0) ends the repeats, never a refusal (77) or a failed send (1); a
-# recovery starts that worker afresh and leaves the other one alone.
 W="$TMP/walk"; mkdir -p "$W"
 cat >"$W/sender.sh" <<EOF
 #!/usr/bin/env bash

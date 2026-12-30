@@ -92,9 +92,6 @@ grep -q 'NULL_LOGIN=null' <<<"$out2" && r=yes || r=no; assert "resolveGithub: lo
 
 echo "Test 3: verifyClaims law"
 
-# Matching evidence verifies, conflicting evidence contradicts, missing evidence leaves
-# the claim unverified: for every claim type, wherever the claim stands, and every way the
-# evidence can come back.
 cat > "$tmpdir/verify.mjs" <<EOF
 import { extractClaims, verifyClaims } from "$lib_url";
 const THROW = () => { throw new Error("unavailable"); };
