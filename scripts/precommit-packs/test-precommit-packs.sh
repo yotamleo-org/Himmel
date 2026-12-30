@@ -381,15 +381,17 @@ if [ "$have_gitleaks" -eq 1 ]; then
   printf 'seed\n' > "$r/seed.txt"
   git -C "$r" add seed.txt
   HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: seed" || fail "real commit: seed commit refused"
-  printf 'aws = "%s"\n' "$(aws_key)" > "$r/leak.txt"
-  git -C "$r" add leak.txt
-  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: path-limited" -- leak.txt >/dev/null 2>&1; rc=$?
+  printf 'aws = "%s"\n' "$(aws_key)" > "$r/seed.txt"
+  out="$(HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -m "feat: path-limited" -- seed.txt 2>&1)"; rc=$?
   [ "$rc" -ne 0 ] || fail "real commit: 'git commit <file>' skipped the scan (GIT_INDEX_FILE not preserved)"
-  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -a -m "feat: all" >/dev/null 2>&1; rc=$?
+  case "$out" in *REDACTED*) ;; *) fail "real commit: 'git commit <file>' was refused for another reason ($out)" ;; esac
+  out="$(HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q -a -m "feat: all" 2>&1)"; rc=$?
   [ "$rc" -ne 0 ] || fail "real commit: 'git commit -a' skipped the scan"
-  git -C "$r" rm -q --cached leak.txt || fail "real commit: failed to unstage fixture"
-  HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q --allow-empty -m "bad message" >/dev/null 2>&1; rc=$?
+  case "$out" in *REDACTED*) ;; *) fail "real commit: 'git commit -a' was refused for another reason ($out)" ;; esac
+  git -C "$r" checkout -q -- seed.txt || fail "real commit: failed to restore the fixture"
+  out="$(HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" git -C "$r" -c commit.gpgsign=false commit -q --allow-empty -m "bad message" 2>&1)"; rc=$?
   [ "$rc" -ne 0 ] || fail "real commit: commit-msg did not receive the message file"
+  case "$out" in *"conventional commit"*) ;; *) fail "real commit: the bad message was refused for another reason ($out)" ;; esac
   ok "real git commit paths: <file>, -a and commit-msg all reach the pack"
 fi
 
