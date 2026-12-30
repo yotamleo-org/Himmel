@@ -2,6 +2,7 @@
 import { READY, brief, byPlace, inView, says, weigh, whose, withItems } from "./status-items.js";
 import { filters, match } from "./status-breakdown.js";
 import { unreadMark } from "./status.js";
+import { droppedRows } from "./status-dropped.js";
 
 export const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -52,7 +53,7 @@ const link = (href, text) => {
 export const jiraLink = (model, key) => link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`, key);
 /** The ticket, or the number of a row of the list that has none. */
 export const idLink = (model, t) => (t.bare ? link("", t.key) : jiraLink(model, t.key));
-export const prLink =(model, pr) => link(model.prBase?.endsWith(`/${pr.repo}`) && `${model.prBase}/pull/${pr.number}`, `PR #${pr.number}`);
+export const prLink = (model, pr) => link(model.prBase?.endsWith(`/${pr.repo}`) && `${model.prBase}/pull/${pr.number}`, `PR #${pr.number}`);
 
 export const stageOf = (ticket) => ticket.step.split("/")[0];
 export const isOpen = (ticket) => stageOf(ticket) !== "done";
@@ -76,7 +77,7 @@ export function flowHead(grid, model, ui, go, tickets) {
   const stages = columns(model, ui), on = picked(ui), of = new Map();
   for (const t of tickets) of.set(t.step, (of.get(t.step) ?? 0) + weigh([t]));
   const choose = (ids, off) => { for (const id of ids) off ? on.delete(id) : on.add(id); go({ step: [...on].join(",") }); };
-  grid.append(make("div", "w21-gb w21-nogroup"));
+  grid.append(make("div", "w21-gb", "Tickets by stage"));
   for (const [label, ids] of GROUPS) {
     const n = stages.filter((s) => ids.includes(s.id)).length;
     if (!n) continue;
@@ -165,7 +166,7 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
   const name = tip(opens("w21-nm"), t.full ?? t.title), small = make("small"), n = waits.get(t.key), why = [says(t, ""), t.note].filter(Boolean).join(" · ") || (t.bare ? "" : "Open the ticket");
   r.dataset.ticket = t.key;
   name.append(make("span", "w21-nmt", t.title));
-  const facts = [t.type, ...t.prs.map((pr) => prLink(model, pr)), idLink(model, t), n && `${n} wait${n === 1 ? "s" : ""} on this`, whose(t)].filter(Boolean);
+  const facts = [t.type, ...t.prs.map((pr) => prLink(model, pr)), idLink(model, t), t.dropped && "dropped before", n && `${n} wait${n === 1 ? "s" : ""} on this`, whose(t)].filter(Boolean);
   small.append(...facts.flatMap((x, i) => (i ? [" · ", x] : [x])));
   cell.append(name, small);
   for (const s of working(t)) cell.append(tip(make("small", "w21-on", [KIND[s.kind], s.model, s.since && `since ${since(s.since)}`].filter(Boolean).join(" · ")), s.title));
@@ -197,7 +198,7 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
 let dragged = false;
 function zoomHead(grid, stage, cols, tickets, ui, go) {
   const lead = make("div", "w21-zl"), on = picked(ui);
-  lead.append(btn("w21-goback", "← Whole workflow", () => go({ zoom: "", step: "" })), make("div", "w21-legend", "Drag a step to reorder, or focus it and press the arrow keys. Click one to keep only its tickets."));
+  lead.append(btn("w21-goback", "← Whole workflow", () => go({ zoom: "", step: "" })), make("div", "w21-legend", "Tickets by step. Drag a step to reorder, or focus it and press the arrow keys. Click one to keep only its tickets."));
   grid.append(lead);
   const place = (id, to) => {
     if (!to || to === id) return;
@@ -298,6 +299,7 @@ export function live(given, ui, go) {
   };
   if (stage) {
     band(stage.id, `Inside “${stage.label}”`, !stage.unread && stage.steps.some((x) => x.live) ? fmt(weigh(mine)) : "–", INSIDE[stage.id], [...mine].sort(by));
+    root.append(...droppedRows(model, { ...ui, step: stage.id }, go));
     return root;
   }
 
@@ -313,7 +315,7 @@ export function live(given, ui, go) {
   add(design, design === 1 ? "needs a design" : "need a design", { view: "breakdown", step: "todo/design" });
   add(backlog, "in the backlog", { view: "breakdown", step: "todo/backlog" });
   const { prs, sessions } = model.counts.elsewhere;
-  root.append(foot, make("div", "w21-hint w21-elsewhere", `${many(prs, "pull request")} and ${many(sessions, "session")} on other versions or on none.`));
+  root.append(foot, make("div", "w21-hint w21-elsewhere", `${many(prs, "pull request")} and ${many(sessions, "session")} on other versions or on none.`), ...droppedRows(model, ui, go));
   if (work?.offRows?.length) {
     const line = make("div", "w21-hint w21-offrows", `${many(work.offRows.length, "open pull request")} on no row of the list: `);
     line.append(...work.offRows.flatMap((n, i) => [i ? ", " : "", link(model.prBase && `${model.prBase}/pull/${n}`, `#${n}`)]));

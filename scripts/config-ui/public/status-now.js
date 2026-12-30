@@ -55,7 +55,7 @@ export function nowWords(m, now = Date.now()) {
   const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length, unowned = faster.filter((r) => !r.who).length;
-  const first = faster.find((r) => r.state === "running");
+  const first = faster.find((r) => r.state === "running"), adrift = work.audit?.pieces.some((p) => p.state === "nobody");
   return {
     now: sentences([
       noList || lost,
@@ -79,12 +79,12 @@ export function nowWords(m, now = Date.now()) {
       unowned ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
       unowned && `The order of work names nobody for ${pieces(unowned)}.`,
       left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
-    ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
+    ]) : adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   };
 }
 
 const opened = new Set();
-function more(r) {
+export function more(r) {
   const said = [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);
   if (!said.length && !r.key) return [];
   const box = make("details"), p = make("p", "", said.join(" · "));
@@ -105,13 +105,13 @@ function rowOf(r, now, prBase) {
   li.dataset.place = String(r.place);
   const marks = [r.busy && make("small", "w21-busy", "A session works on it now"), ...r.prs.map((n) => link(prBase && `${prBase}/pull/${n}`, `#${n}`))].filter(Boolean);
   words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...marks, ...more(r));
-  const state = r.why === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.state === "open" ? "not started" : r.state;
+  const state = r.why === "nobody" || r.stage === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.stage || (r.state === "open" ? "not started" : r.state);
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);
   return li;
 }
 
-function block({ id, title, count, lead, written, rows, all, go }) {
+export function block({ id, title, count, lead, written, rows, all, go }) {
   const box = make("section", "w21-block"), head = make("h2", "", title), ul = make("ul");
   box.dataset.block = id;
   head.append(" ", make("span", "w21-count", count === null ? "–" : fmt(count)));

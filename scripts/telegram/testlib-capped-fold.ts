@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { closureMarker, ledgerVerify, parseFindings, returnSha, roundCritical, roundOverride, roundReset, roundSeed, sealRound } from './chief-route.ts';
@@ -37,6 +37,7 @@ export type SelectorRequest =
   | ({ builder: 'closure-carry'; scratchRoot: string } & ClosureCarryOptions)
   | { builder: 'fresh-single'; scratchRoot: string };
 
+const RULINGS_FILE = 'rulings-in-force.jsonl';
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const kindOf = (verdict: string) => /\.critic-(spec|plan)-r\d+\.md$/.exec(verdict)![1] as 'spec' | 'plan';
 
@@ -94,6 +95,7 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
     const path = join(specsRoot, 'decisions', `verbatim-decision-${decision}-fixture.txt`);
     await write(path, `${request.key} ${quote}\n`);
     const later = new Date(Date.now() + 2000); await utimes(path, later, later);
+    await appendFile(join(dirname(path), RULINGS_FILE), `${JSON.stringify({ id: Number(decision), reserved: true, taken: later.getTime() })}\n`);
   };
   for (const [index, r] of request.returns.entries()) {
     if ((r.kind !== 'spec' && r.kind !== 'plan') || r.round !== rounds[r.kind] + 1 || r.reads.length === 0) throw new Error('fixture rounds must be sequential with declared reads');

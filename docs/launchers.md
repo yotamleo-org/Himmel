@@ -50,7 +50,6 @@ model they are about to run:
 
 - `scripts/handover/chief-kit/headed-arm-worker.sh`: the worker preface and the
   lane preface
-- `scripts/handover/arm-resume.sh`: the Launch preamble of `docs/handover/afk-mode.md`
 - `scripts/cr/claude-floor-review.sh`: the floor reviewer's prompt
 - `scripts/eval/retrieval-eval/answer-ab.py`: the worker preface, in its session arms
 
@@ -77,7 +76,6 @@ prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and t
 | Launcher | Exit code of a refusal |
 |---|---|
 | `headed-arm-worker.sh` | 2 |
-| `arm-resume.sh` | 25 |
 | `claude-floor-review.sh` | 3, nothing spent |
 | `answer-ab.py` | 2, before the first call |
 
@@ -128,8 +126,8 @@ Key: `OPENROUTER_API_KEY`.
 (`provider_slugs.openrouter`, with its `context_window`) or in the `openrouter.models`
 list of `~/.himmel/config.json` (`{ "slug": "...", "context_window": N }`).
 Anything else, and every `:batch` or other suffixed slug, is refused (exit 2).
-The auto-compact window is the smallest `context_window` among the chosen
-slugs. The thinking extra-body is sent only when every tier is an Anthropic
+The launcher tells Claude Code the model's window: the smallest
+`context_window` among the chosen slugs. It sets no compaction size. The thinking extra-body is sent only when every tier is an Anthropic
 model.
 
 ### Blocking models for salus

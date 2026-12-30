@@ -98,11 +98,6 @@ case "$profile" in
         echo "enable-remote-control: $NAME is a release manager (bound to one release); a relaunch cannot restore that binding" >&2
         exit 4 ;;
 esac
-case "$line" in
-    *" ab_arm="*)
-        echo "enable-remote-control: $NAME is an A/B arm launch; a relaunch cannot restore the arm" >&2
-        exit 4 ;;
-esac
 chief=""; effort=""; effort_level=""; effort_flag=""; env_profile=""
 if [ ! -r "$PROC/$pid/environ" ]; then
     echo "enable-remote-control: cannot read $NAME's environment (pid $pid); not relaunching on a guess" >&2
@@ -115,9 +110,6 @@ while IFS= read -r -d '' kv; do
         CLAUDE_CODE_EFFORT_LEVEL=*) effort_level="${kv#*=}" ;;
         WORKER_SESSION_EFFORT_FLAG=*) effort_flag="${kv#*=}" ;;
         HIMMEL_WORKER_SESSION_PROFILE=*) env_profile="${kv#*=}" ;;
-        WORKER_SESSION_AUTOCOMPACT_AB=?*|HIMMEL_WORKER_SESSION_CONTEXT_MODE=?*)
-            echo "enable-remote-control: $NAME was launched with ${kv%%=*}, which a relaunch cannot restore" >&2
-            exit 4 ;;
     esac
 done < "$PROC/$pid/environ"  # read-sink-ok: the path is the scanned pid's own environ under the proc dir
 if [ -z "$env_profile" ] || [ "$env_profile" != "$profile" ]; then
@@ -136,7 +128,7 @@ launch+=("$NAME" "$doc" "$SIGNAL" "$DEADLINE" "$LOG" "$model")
 if [ -n "$effort_flag" ]; then effort="$effort_flag"; effort_level=""; fi
 if [ -n "$effort" ]; then export WORKER_SESSION_EFFORT="$effort"; else unset -v WORKER_SESSION_EFFORT; fi
 if [ -n "$effort_level" ]; then export CLAUDE_CODE_EFFORT_LEVEL="$effort_level"; else unset -v CLAUDE_CODE_EFFORT_LEVEL; fi
-unset -v WORKER_SESSION_HEADLESS WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HIMMEL_WORKER_SESSION_CONTEXT_MODE
+unset -v WORKER_SESSION_HEADLESS WORKER_SESSION_CONTEXT
 if ! "$LAUNCHER" --dry-run "${launch[@]}" >/dev/null 2>&1; then  # swallow-ok: the failure is reported on the next line and nothing is killed
     echo "enable-remote-control: the relaunch dry-run failed; $NAME was NOT ended (run the launcher with --dry-run by hand to see why)" >&2
     exit 7

@@ -4,7 +4,7 @@
 # Now run by the summary job of macos-cadence.yml (the os:macos
 # cadence), no longer by ci.yml's shell-unit; it certifies that a macOS job
 # actually passed, and reports any that failed. Original motivation:
-# shell-unit-shard set `continue-on-error: true` for macOS/windows so a red
+# shell-unit-shard set `continue-on-error: true` for macOS so a red
 # nightly worker stayed advisory, but that also meant the matrix ROLLUP the
 # shell-unit job reads never reflected a macOS failure — the nightly run can
 # read "success" while every macOS shard is red. This queries the Jobs API

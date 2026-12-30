@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:10",
+      "event": "PreToolUse",
+      "matcher": "WebFetch",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/redirect-webfetch-walled-hosts.sh",
+          "guard": "redirect-webfetch-walled-hosts",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

@@ -70,14 +70,16 @@ usage() {
     echo "usage: cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green,no-data-loss,no-weakened-guard]" >&2
     echo "       cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]" >&2
     echo "       cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]" >&2
+    echo "       cr-disposition.sh ruled <pr>|branch:<name> <head-sha> <finding_id>@<finding_head> [...]   (read-only: prints 'upheld <finding> <qid>' for each pushback a judge's signed GO at this head upholds; exit 0 all, 1 not all, 2 cannot evaluate)" >&2
 }
 ATTEST_ALL="ci-green,no-data-loss,no-weakened-guard"
 DRIFT_ID=""
 
 VERB="${1:-}"; shift 2>/dev/null || true
-case "$VERB" in record|check|drift) ;; *) usage; exit 2 ;; esac
+case "$VERB" in record|check|drift|ruled) ;; *) usage; exit 2 ;; esac
 PR="${1:-}"; SHA="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }
-case "$PR" in ''|0*|*[!0123456789]*) usage; exit 2 ;; esac
+BRANCH=""
+case "$VERB:$PR" in ruled:branch:?*) BRANCH=${PR#branch:}; PR="" ;; *:|*:0*|*:*[!0123456789]*) usage; exit 2 ;; esac
 case "$SHA" in *[!0123456789abcdef]*) usage; exit 2 ;; esac
 [ "${#SHA}" -eq 40 ] || { usage; exit 2; }
 PH=""
@@ -109,7 +111,7 @@ fi
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/gate-repo-resolver.sh" || { echo "cr-disposition: cannot load scripts/lib/gate-repo-resolver.sh" >&2; exit 2; }
-GATE_DIR=$(gate_repo_dir cr-disposition "" "") || exit 2
+if [ "$VERB" = ruled ]; then GATE_DIR=$PWD; else GATE_DIR=$(gate_repo_dir cr-disposition "" "") || exit 2; fi
 common=$(git -C "$GATE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty fails closed on the next line
 [ -n "$common" ] || { echo "cr-disposition: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 LEDGER="$common/cr-critic-scores.jsonl"
@@ -119,7 +121,7 @@ case "$CRD_T" in ''|*[!0-9]*) CRD_T=60 ;; esac
 _TIMEOUT_BIN=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN reads without the bound, as go.sh does
+. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN reads without the bound, as the GO script does
 CRD_TOK=main
 if [ -z "${GH_CMD:-}" ] && [ -f "$HERE/../../lib/gh-read.sh" ]; then
     # shellcheck source=scripts/lib/gh-read.sh
@@ -130,8 +132,22 @@ if [ -z "${GH_CMD:-}" ] && [ -f "$HERE/../../lib/gh-read.sh" ]; then
     GH="$HERE/../../lib/gh-read.sh"
     [ "$GH_ERRF" = /dev/null ] || export GH_READ_REFUSED_FILE="$GH_ERRF.refused"
 fi
+if [ "$VERB" = ruled ]; then
+    [ "$#" -gt 0 ] || { usage; exit 2; }
+    for key in "$@"; do
+        case "$key" in ?*@*) ;; *) usage; exit 2 ;; esac
+        case "${key##*@}" in ''|*[!0123456789abcdef]*) usage; exit 2 ;; esac
+    done
+    if [ -n "$BRANCH" ]; then
+        r=0
+        PR=$(cd "$GATE_DIR" && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$CRD_T"} "$GH" pr list --head "$BRANCH" --state open --json number -q '.[].number') || r=$?
+        case "$r:$PR" in 0:) ;; 0:0*|0:*[!0123456789]*|[!0]*) echo "cr-disposition: cannot read the one open PR of $BRANCH, so no judge ruling is read" >&2; exit 2 ;; esac
+    fi
+fi
 BRANCH_RC=0
-if [ "$CRD_T" -gt 0 ] && [ -n "$_TIMEOUT_BIN" ]; then
+if [ "$VERB" = ruled ]; then
+    BRANCH=${BRANCH:-"pr:$PR"}
+elif [ "$CRD_T" -gt 0 ] && [ -n "$_TIMEOUT_BIN" ]; then
     BRANCH=$(cd "$GATE_DIR" && "$_TIMEOUT_BIN" -k 5 "$CRD_T" "$GH" pr view "$PR" --json headRefName -q .headRefName 2>"$GH_ERRF") || BRANCH_RC=$?
 else
     BRANCH=$(cd "$GATE_DIR" && "$GH" pr view "$PR" --json headRefName -q .headRefName 2>"$GH_ERRF") || BRANCH_RC=$?
@@ -303,7 +319,12 @@ if [ "$VERB" = record ]; then
 fi
 
 TRUST=no VREPO=""
-while [ "$#" -gt 0 ]; do
+if [ "$VERB" = ruled ]; then
+    origin_name() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#(\.git)?/?$##; s#^.*[:/]([^/:]+/[^/:]+)$#\1#'; }
+    VREPO=$(origin_name "$GATE_DIR")
+    [ "$(printf '%s' "$VREPO" | tr '[:upper:]' '[:lower:]')" != "$(origin_name "$ANCHOR" | tr '[:upper:]' '[:lower:]')" ] || VREPO=""
+fi
+while [ "$VERB" != ruled ] && [ "$#" -gt 0 ]; do
     case "$1" in
         --trust-path) TRUST="${2:-}"; shift 2 2>/dev/null || shift "$#" ;;
         --repo) VREPO="${2:-}"; [ -n "$VREPO" ] || { usage; exit 2; }; shift 2 ;;
@@ -311,7 +332,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 case "$TRUST" in yes|no) ;; *) usage; exit 2 ;; esac
-[ -f "$LEDGER" ] || { echo "cr-disposition: no CR ledger at $LEDGER" >&2; exit 2; }
+[ "$VERB" = ruled ] || [ -f "$LEDGER" ] || { echo "cr-disposition: no CR ledger at $LEDGER" >&2; exit 2; }
 
 jira_get() {
     if [ -n "${JIRA_CMD:-}" ]; then
@@ -335,7 +356,12 @@ judge_ruled() {
         name=${f##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$snap" "$scope" "$1" "$name" || continue
         text=$(printf '%s' "$snap" | tr -d '\r')
-        [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
+        if [ -n "$PR" ]; then
+            [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
+        else
+            line=$(printf '%s\n' "$text" | go_header_lines /dev/stdin) || continue
+            if grep -q '^pr: ' <<< "$line" || ! grep -qxF "branch: $BRANCH" <<< "$line"; then continue; fi
+        fi
         if [ "${3:-}" != d1 ]; then
             [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
@@ -360,7 +386,7 @@ judge_ruled() {
     printf '%s\n' "$keys"
 }
 
-ROWS=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
+[ "$VERB" = ruled ] || ROWS=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
 const fs=require("fs"),e=process.env,SEP=String.fromCharCode(31);
 const rows=[];
 for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){ try{rows.push(JSON.parse(l))}catch{} }
@@ -412,10 +438,10 @@ ROOT="" ROOT_WHY=""
 if . "$HERE/../../lib/handover-path.sh" 2>/dev/null; then
     ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { ROOT_WHY=$(go_resolve_root "$ANCHOR" 2>&1 >/dev/null); ROOT=""; }  # swallow-ok: empty ROOT fails every judge source closed
 fi
-VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE=""
+VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE="" VC_REFUSED=""
 VC_QIDS=()
 verdict_context() {
-    local scope vdir q f r qids
+    local scope vdir q f r qids line go_here why
     [ "$VC_BUILT" -eq 0 ] || { [ -z "$VC_ERR" ]; return; }
     VC_BUILT=1
     if [ -z "$ROOT" ]; then
@@ -428,29 +454,101 @@ verdict_context() {
     fi
     vdir="$ROOT/$scope/verdicts"
     VC_VDIR=$vdir VC_SCOPE=$scope
-    r=0; VC_VETO=$(go_nogo_after "$vdir" "$PR" "$GATE_DIR" "$SHA") || r=$?
+    r=0; [ -z "$PR" ] || VC_VETO=$(go_nogo_after "$vdir" "$PR" "$GATE_DIR" "$SHA") || r=$?
     case "$r" in
         0) VC_VETO="" ;;
         1) q=$(printf '%s\n' "$VC_VETO" | sed -n 's/^verdict \([^ ]*\) holds a NO-GO .*/\1/p')
            VC_VETO="judge ${q:-?} holds a NO-GO for PR $PR at or after $SHA" ;;
         *) VC_ERR="$VC_VETO"; return 1 ;;
     esac
-    r=0; qids=$(go_pr_qids "$vdir" "$PR" "$SHA") || r=$?
+    r=0; qids=$(go_pr_qids "$vdir" "${PR:-0}" "$SHA") || r=$?
     [ "$r" -eq 0 ] || { VC_ERR="$qids"; return 1; }
     while IFS= read -r q; do
         [ -n "$q" ] || continue
+        go_here=0
         for f in "$vdir/$q"/*.md; do
             [ -e "$f" ] || continue
             go_verdict_snapshot "$f" || {
                 VC_ERR="the verdict record $f cannot be read whole (unreadable, empty or holds a NUL byte), so it may be a NO-GO"
                 return 1; }
+            line=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
+            case "$line" in "**GO** for head \`$SHA\`"*) go_here=1 ;; esac
+            [ -z "$PR" ] || continue
+            case "$line" in
+                "**NO-GO** for head \`$SHA\`"*) VC_VETO="judge $q holds a NO-GO at $SHA" ;;
+            esac
         done
-        go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" >/dev/null && VC_QIDS+=("$q")
+        r=0
+        if [ -n "$PR" ]; then
+            why=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO") || r=$?
+        else
+            why=$(go_trust_verdict --branch-record "$BRANCH" "$ROOT" "$q" "$SHA" "$ANCHOR" "" "$VREPO") || r=$?
+        fi
+        if [ "$r" -eq 0 ]; then
+            VC_QIDS+=("$q")
+        elif [ "$go_here" -eq 1 ]; then
+            VC_REFUSED="${VC_REFUSED:+$VC_REFUSED; }judge $q's GO at this head was not counted: $why"
+        fi
     done <<EOF
 $qids
 EOF
     return 0
 }
+
+pushback_ruling() {
+    local key="$1" q r qset qwhy only rule
+    shift
+    PB_HIT="" PB_RULE=""
+    if ! verdict_context; then
+        echo "cr-disposition: $VC_ERR (not a GitHub wait: repair the path or re-persist the record)" >&2
+        exit 2
+    fi
+    if [ -z "$PR" ] && [ -n "$VC_VETO" ]; then return 1; fi
+    for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+        case "$q" in lane-pr*) continue ;; esac
+        only=""
+        if [ -n "$VC_VETO" ]; then
+            r=0; _go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE" || r=$?
+            qset=$GO_NRG_OUT
+            if [ "$r" -eq 0 ]; then
+                [ "${qset##* }" = single ] || continue
+                only=${qset#* }; only=${only% *}
+                qset=$(go_supersede_from_snap "$GO_NRG_SNAP" "$only") || r=$?
+            fi
+            if [ "$r" -ne 0 ]; then
+                echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
+                exit 2
+            fi
+            r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
+            case "$r" in
+                0) ;;
+                1) continue ;;
+                *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
+                   exit 2 ;;
+            esac
+        fi
+        for rule in "$@"; do
+            judge_ruled "$q" "$key $rule" pb "$only" || continue
+            PB_HIT=$q PB_RULE=$rule
+            return 0
+        done
+    done
+    return 1
+}
+
+if [ "$VERB" = ruled ]; then
+    r=0
+    for key in "$@"; do
+        h=${key##*@}
+        if [ "${#h}" -eq 40 ] && pushback_ruling "$key" pushback-upheld; then
+            echo "upheld $key $PB_HIT"
+        else
+            r=1
+            echo "cr-disposition: no judge GO at $SHA carries $key pushback-upheld${VC_VETO:+; $VC_VETO}${VC_REFUSED:+; $VC_REFUSED}" >&2
+        fi
+    done
+    exit "$r"
+fi
 
 bad=0 n=0 OUT=""
 TAB=$(printf '\t')
@@ -460,46 +558,13 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
     n=$((n + 1))
     why="" block=0
     if [ "$disp" = pushback ]; then
-        if ! verdict_context; then
-            echo "cr-disposition: $VC_ERR (not a GitHub wait: repair the path or re-persist the record)" >&2
-            exit 2
-        fi
-        hit="" rule=""
-        for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
-            only=""
-            if [ -n "$VC_VETO" ]; then
-                r=0; _go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE" || r=$?
-                qset=$GO_NRG_OUT
-                if [ "$r" -eq 0 ]; then
-                    [ "${qset##* }" = single ] || continue
-                    only=${qset#* }; only=${only% *}
-                    qset=$(go_supersede_from_snap "$GO_NRG_SNAP" "$only") || r=$?
-                fi
-                if [ "$r" -ne 0 ]; then
-                    echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
-                    exit 2
-                fi
-                r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
-                case "$r" in
-                    0) ;;
-                    1) continue ;;
-                    *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
-                       exit 2 ;;
-                esac
-            fi
-            for rule in pushback-upheld pushback-fixed; do
-                if judge_ruled "$q" "$fid@$fhead $rule" pb "$only"; then hit=$q; break 2; fi
-            done
-        done
-        if [ -z "$hit" ] && [ -n "$VC_VETO" ]; then
-            why="pushback awaits a judge ruling; $VC_VETO"
-        elif [ -z "$hit" ]; then
-            why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
-        fi
-        if [ -z "$why" ]; then
-            OUT="${OUT}[OK] $sev $fid@$fhead: $rule (verdict:$hit)"$'\n'
+        if pushback_ruling "$fid@$fhead" pushback-upheld pushback-fixed; then
+            OUT="${OUT}[OK] $sev $fid@$fhead: $PB_RULE (verdict:$PB_HIT)"$'\n'
             continue
         fi
+        why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
+        [ -z "$VC_VETO" ] || why="pushback awaits a judge ruling; $VC_VETO"
+        why="$why${VC_REFUSED:+; $VC_REFUSED}"
     elif [ "$disp" = "-" ]; then
         why="deferred with no judge or chief disposition at this head (cr-disposition.sh record)"
     elif ! want=$(disp_mac "$fid" "$fhead" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
@@ -573,6 +638,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
             vwhy="$VC_VETO"
         fi
         why="$why; $vwhy"
+        [ "$disp" = pushback ] || why="$why${VC_REFUSED:+; $VC_REFUSED}"
     fi
     if [ -n "$why" ]; then
         OUT="${OUT}[OPEN] $sev $fid@$fhead: $why"$'\n'

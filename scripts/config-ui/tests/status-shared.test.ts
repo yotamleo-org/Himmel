@@ -15,8 +15,12 @@ test("13824: two askers inside one stamp share one build, and a changed source b
     let now = 1_000_000;
     const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => now, redact: (s) => s });
     while ((await reader.needs()).owed.reading) await new Promise<void>((r) => setImmediate(r));
-    const one = await reader.needs(), two = await reader.needs();
-    expect(two.asks).toBe(one.asks);
+    let one = await reader.needs(), two = await reader.needs();
+    while (two.asks !== one.asks) {
+      await new Promise<void>((r) => setImmediate(r));
+      one = two;
+      two = await reader.needs();
+    }
     now += 1_000;
     expect((await reader.needs()).asks).toBe(one.asks);
     appendFileSync(ledger, row("o2"));

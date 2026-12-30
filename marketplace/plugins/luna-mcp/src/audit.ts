@@ -16,9 +16,15 @@ export interface AuditEntry {
   tool: string;
   verdict: "allow" | "deny";
   reason: string | null;
+  beforeSha256: string | null;
+  afterSha256: string | null;
+  toPath: string | null;
+  agentClaimed: string | null;
 }
 
-export type AuditInput = Omit<AuditEntry, "ts">;
+type WriteFields = "beforeSha256" | "afterSha256" | "toPath" | "agentClaimed";
+
+export type AuditInput = Omit<AuditEntry, "ts" | WriteFields> & Partial<Pick<AuditEntry, WriteFields>>;
 
 export interface Audit {
   write(entry: AuditInput): Promise<void>;
@@ -31,7 +37,7 @@ export interface AuditOptions {
   keep?: number;
 }
 
-const FIELDS = ["reqId", "principal", "keyId", "role", "collection", "corpus", "provider", "purpose", "path", "tool", "verdict", "reason"] as const;
+const FIELDS = ["reqId", "principal", "keyId", "role", "collection", "corpus", "provider", "purpose", "path", "tool", "verdict", "reason", "beforeSha256", "afterSha256", "toPath", "agentClaimed"] as const;
 const PATH_LIMIT = 512;
 
 export function defaultAuditFile(env: NodeJS.ProcessEnv): string {
@@ -67,7 +73,7 @@ export function createAudit(opts: AuditOptions): Audit {
     const row: Record<string, unknown> = { ts: new Date(opts.now()).toISOString() };
     for (const field of FIELDS) {
       const value = entry[field] ?? null;
-      row[field] = field === "path" && typeof value === "string" ? value.slice(0, PATH_LIMIT) : value;
+      row[field] = (field === "path" || field === "toPath") && typeof value === "string" ? value.slice(0, PATH_LIMIT) : value;
     }
     const line = `${JSON.stringify(row)}\n`;
     await mkdir(dirname(opts.file), { recursive: true, mode: 0o700 });

@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, Edit, Write
-description: Autonomous triage pass over Clippings/ — summarize, tag, suggest related notes, extract action items, mark processed.
+description: Triage pass over Clippings/ — summarize, tag, suggest related notes, extract action items, mark processed. Use for the pipeline's triage stage.
 argument-hint: "[vault-path] [--dry-run] [--limit N]"
 ---
 
@@ -137,11 +137,9 @@ After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vaul
 
 ### Notes for the agent
 
-- **Skill invocations**: when this runbook says "use the `obsidian:obsidian-markdown` skill" or "use the `claude-obsidian:wiki-query` skill", invoke them via the `Skill` tool with the literal name as the `skill` argument. Do NOT write `[[skill-name]]` wikilink syntax into any file or treat it as a skill reference — that's vault-link syntax, not skill-invocation syntax.
+- **Skill invocations**: when this runbook says "use the `obsidian:obsidian-markdown` skill", invoke them via the `Skill` tool with the literal name as the `skill` argument. Do NOT write `[[skill-name]]` wikilink syntax into any file or treat it as a skill reference — that's vault-link syntax, not skill-invocation syntax.
 
 - **For OFM syntax** (wikilinks, callouts, properties): prefer the `obsidian:obsidian-markdown` skill if installed. If the user has only the conservative subset installed (no `obsidian:` plugin), use this fallback: `[[link-target]]` for wikilinks, `> [!note]\n> body` for callouts, YAML frontmatter for properties. Do NOT invent syntax beyond this subset — if uncertain, write plain markdown and log `triage-clips: <clip> — used plain markdown for OFM construct (install kepano/obsidian-skills for full OFM support)`.
-
-- **For richer link-graph traversal in Phase 4**: prefer the `claude-obsidian:wiki-query` skill if installed. Otherwise use the grep-based proximity described above.
 
 - This command is autonomous by design. Do NOT ask the user for confirmation between phases or per clip — the design contract is "runs end-to-end and reports."
 

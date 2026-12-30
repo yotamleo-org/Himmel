@@ -37,4 +37,36 @@ jobs:
             scripts/handover/chief-kit/test-next-dispatchable.sh
             scripts/cr/test-impacted-suites.sh
             scripts/handover/chief-kit/test-gen-briefs.sh
+            scripts/ci-orchestrator/tests/client.test.ts
+            scripts/ci-orchestrator/tests/lease.test.ts
+            scripts/ci-orchestrator/tests/ledger.test.ts
+            scripts/ci-orchestrator/tests/scheduler.test.ts
+            scripts/ci-orchestrator/tests/server.test.ts
+            scripts/handover/chief-kit/test-append-results.sh
+            scripts/handover/chief-kit/test-fleet-fill.sh
+            scripts/handover/chief-kit/test-go.sh
+            scripts/handover/chief-kit/test-headed-arm-worker-env.sh
+            scripts/handover/chief-kit/test-holds.sh
+            scripts/handover/chief-kit/test-inbox-audit.sh
+            scripts/handover/chief-kit/test-inbox-send.sh
+            scripts/handover/chief-kit/test-launch-confirm.sh
+            scripts/handover/chief-kit/test-relay-batch.sh
+            scripts/handover/chief-kit/test-status-drift-b.sh
+            scripts/handover/chief-kit/test-status-drift.sh
+            scripts/handover/chief-kit/test-succession-tracker.sh
+            scripts/handover/chief-kit/test-worker-jira-status.sh
+            scripts/handover/test-merge-on-green-static-recheck.sh
+            scripts/handover/test-pr-merge.sh
+            scripts/handover/test-queue-lock.sh
+            scripts/hooks/test-block-rogue-codex-exec.sh
+            scripts/hooks/test-check-write-hold.sh
+            scripts/jira/src/release/allowance.test.ts
+            scripts/lib/api-credit-state.test.mjs
+            scripts/lib/test-go-gate.sh
+            scripts/lib/test-ticket-status.sh
+            scripts/lib/test-workflow-guards.sh
+            scripts/lib/test-worktree-ceiling.sh
+            scripts/state/test-state-core.sh
+            scripts/state/test-state-ingest.sh
+            scripts/station-ops/test-bypass-launchd.sh
         run: bash scripts/ci/run-tree-invariant-suites.sh
