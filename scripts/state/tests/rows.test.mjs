@@ -514,6 +514,19 @@ test('L4 lines export and rebuild with zero differences', () => {
   assert.match(out, /zero differences/);
 });
 
+test('the heading takes no question verb, no other field and no secret', () => {
+  const s = sandbox(), who = { actor: 'a', role: 'chief' };
+  s.rowOk('heading', { ...who, data: { text: 'Phones first', why: 'asked' } });
+  const before = s.events();
+  assert.equal(s.row('claim', { ...who, id: 'heading' }).status, 1);
+  assert.equal(s.row('answer', { ...who, id: 'heading', data: { answer: 'x' } }).status, 1);
+  assert.equal(s.row('open', { ...who, type: 'heading', data: { text: 'x' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: 'x' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: 'x', why: 'w', place: 'front' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`, why: 'w' } }).status, 1);
+  assert.equal(s.events(), before);
+});
+
 test('L6 a move whose following read fails says it is saved', () => {
   const s = sandbox();
   const move = (env, what) => spawnSync(process.execPath, [path.join(STATE, 'lines.mjs'), 'shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead'], { env, encoding: 'utf8' });

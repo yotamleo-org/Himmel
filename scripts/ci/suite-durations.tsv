@@ -790,13 +790,11 @@ scripts/hooks/test-check-pr-mergeable.sh	2
 scripts/hooks/test-check-push-target.sh	0
 scripts/hooks/test-check-security-reviewed.sh	8
 scripts/hooks/test-check-settings-portability.sh	0
-scripts/hooks/test-check-template-himmel-plugins.sh	1
 scripts/hooks/test-check-tooling-catalog-drift.sh	1
 scripts/hooks/test-check-update-available.sh	13
 scripts/hooks/test-check-worktree-isolation.sh	0
 scripts/hooks/test-check-write-hold.sh	22
 scripts/hooks/test-ci-doc-invariants.sh	17
-scripts/hooks/test-cmdpos-clean.sh	0
 scripts/hooks/test-codex-adapter-e2e.sh	1
 scripts/hooks/test-codex-plugin-security-hooks.sh	3
 scripts/hooks/test-codex-run-hook.sh	1

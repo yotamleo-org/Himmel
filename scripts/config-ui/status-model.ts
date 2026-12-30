@@ -8,7 +8,9 @@ import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { liveRows, operatorItems } from "./status-asks";
 import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
+import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
+import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { recordLines, wayOf } from "./status-way";
@@ -214,7 +216,17 @@ function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   return placed.map((r) => ({
     title: plain(String(r.body.what)), keys: String(r.body.tickets ?? "").split(",").map((k) => k.trim()).filter(Boolean), place: r.state as OrderPlace,
     ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}),
+    ...waitWords(r.body, plain),
   }));
+}
+
+const TYPED: Record<string, OrderState> = { merging: "in review", "being built": "being built" };
+/** What a line says about itself: what it waits for in plain words, and the state its chief typed. */
+function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: string; typed?: OrderState } {
+  const wait = waitOf(typeof body.runs === "string" ? body.runs : ""), stage = stageOf(typeof body.sentence === "string" ? body.sentence : "", false).stage;
+  const [, kind, rest] = /^(merged|ended|word):(.+)$/.exec(wait ?? "") ?? [];
+  const words = kind === "merged" ? `${rest} to be on main` : kind === "ended" ? "another session to end" : kind === "word" ? `word from ${rest}` : wait;
+  return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
 }
 
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
@@ -277,15 +289,28 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (step === "done/merged") return "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
-    return step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
+    if (step === "todo/part" || db?.partial.has(key) || f.git?.get(key)?.length) return "part on main";
+    return (step === "todo/waits" || i.blockedBy.some(isOpenKey) || holdsOf.has(key)) && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
-  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined =>
-    states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built"
-      : states.every((s) => s === "merged" || s === "waits") ? "waits" : undefined;
-  /** A row stays when its tickets say nothing, so the numbers on the page are the record's. */
-  const withState = <T extends { keys: string[] }>(r: T) => {
-    const states = r.keys.map(orderState).filter((s) => s !== null), state = states.length ? rowState(states) : undefined;
-    return { ...r, ...(state ? { state } : {}) };
+  /** The state of the open rest; the tickets that are on main are counted beside it. */
+  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined => {
+    const rest = states.filter((s) => s !== "merged");
+    if (!rest.length) return states.length ? "merged" : undefined;
+    return rest.includes("in review") ? "in review" : rest.includes("being built") ? "being built" : rest.every((s) => s === "waits") ? "waits"
+      : rest.length < states.length || rest.includes("part on main") ? "part on main" : undefined;
+  };
+  /** What a row waits for when its line names nothing: the open tickets that block its own, else a hold. */
+  const blockedOn = (keys: string[]) => {
+    const open = [...new Set(keys.flatMap((k) => issues.get(k)?.blockedBy.filter(isOpenKey) ?? []))];
+    if (open.length) return `${open.join(", ")} to be on main`;
+    return keys.some((k) => holdsOf.has(k)) ? "a hold on the ticket" : undefined;
+  };
+  /** Every row says a state. A row stays when its tickets say nothing, so the numbers on the page are the record's. */
+  const withState = <T extends { keys: string[]; wait?: string; typed?: OrderState }>({ typed, wait, ...r }: T) => {
+    const states = r.keys.map(orderState).filter((s) => s !== null), merged = states.filter((s) => s === "merged").length;
+    const state = rowState(states) ?? (r.keys.length && !states.length ? "let go" : wait ? "waits" : typed ?? "not known");
+    const on = wait ?? (state === "waits" ? blockedOn(r.keys) : undefined);
+    return { ...r, state, ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);
@@ -355,6 +380,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
   const model: StatusModel = {
+    top: topOf(db?.rows ?? [], db?.orderLog === null ? null : db?.orderLog ?? [], plain, now),
     desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,

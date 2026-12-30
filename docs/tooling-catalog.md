@@ -142,7 +142,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `82d613b20a` | ON-DEMAND | `creative`, `design-motion` |
 | `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `3925157a3b`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
-| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/` | ON-DEMAND | `auditor`, `user` |
+| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/` | ON-DEMAND | none |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
@@ -494,6 +494,7 @@ The clipper-pipeline stages (harvest, triage, synthesize, archive) are slash **c
 | Tool | What it does |
 |------|-------------|
 | `component-scan.mjs` | gh-API deep repo component scanner for `luna-ingest --deep`. Inventories skills/commands/agents/tools/plugin manifests; upserts a cross-repo-deduped `30-Resources/Components/` library. No clone — gh tree + raw reads only. |
+| `ingest-clip-repos.py` | Selects saved GitHub projects for `/ingest-clip-repos`, checks redirects and skips existing notes and dismissed projects. |
 | `telegram-clip.mjs` | Telegram → `Clippings/` ingestion entry point. Maps one message (text / bare URL / forward) to a Web-Clipper-shaped clip note so `harvest-clips` ingests it; classifies by URL host, preserves sender/ts/msg-id provenance, idempotent per message-id. Pure Node, no runtime deps (the test uses the vendored `js-yaml`). |
 | `roadmap-aggregate.mjs` | Read-only cross-source roadmap-item aggregator for `roadmap-clips`. Scans daily-note action items, `_deferred.md` backlog, synthesis proposals, promotion candidates, and the component inventory; emits a JSON item inventory the skill clusters into a sequenced 60-Maps roadmap. Pure Node, no runtime deps. |
 | `clip-lookup.mjs` (+ `clip-lookup-cli.mjs`, `is-thin-cli.mjs`) | Single source of truth for *"is this URL already harvested (and enriched) in the vault?"* — filesystem-only canonical-URL/status-id match plus a per-type `isThinClipBody` thinness predicate. `telegram-clip.mjs` (`alreadyFiledByUrl`) and `dedup-sweep.mjs` (`indexVault`) derive their URL key from it; `/read-link` and `harvest-clips` shell out to the CLIs. No vault → returns `null` (never throws), so callers degrade to live fetch. Pure Node, no runtime deps. |
@@ -1583,8 +1584,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
-  naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. A push that fails on two runs in a row goes through the same
+  naming hook, file and reason: the live T3 chief first, else a live chief's
+  inbox; Telegram when no chief is live or the T3 send cannot be confirmed. A push that fails on two runs in a row goes through the same
   sink once per episode, saying to pull the remote branch and then push; while
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
@@ -1616,8 +1617,7 @@ no resident poller and no tokens. Pure bash + `gh` +
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
   secret, and commits nothing. A completed repair is reported in one line
-  (hook, files, what changed) to the live chief's inbox, Telegram only when no
-  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  (hook, files, what changed) to the same receivers in the same order (`scripts/luna/vault-stall-chief.sh`, kind
   `cadence:vault-stall-repair`). The cadence skips as `busy` while
   `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
   or another run holds its flock. Each class is

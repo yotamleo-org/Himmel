@@ -237,7 +237,7 @@ export function versionPick(model, go) {
 /**
  * The head of every view. `trail` is [[name, fn or null]], `sub` the nodes under the title.
  */
-export function pageHead({ ui, go, trail, title, sub, tail, back }) {
+export function pageHead({ ui, go, trail, title, sub, tail, back, over }) {
   const head = make("header", "w21-head"), bar = make("div", "w21-bar1"), crumbs = make("nav", "w21-crumbs"), views = make("div", "w21-seg w21-views");
   crumbs.setAttribute("aria-label", "Where you are");
   if (back) crumbs.append(back);
@@ -256,6 +256,6 @@ export function pageHead({ ui, go, trail, title, sub, tail, back }) {
   bar.append(crumbs, views);
   const line = make("div", "w21-sub");
   line.append(...sub);
-  head.append(bar, make("h1", "", title), line, ...tail);
+  head.append(bar, ...(over ? [make("p", "w21-goal", over)] : []), make("h1", "", title), line, ...tail);
   return head;
 }

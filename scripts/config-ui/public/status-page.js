@@ -5,7 +5,7 @@ import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { columns, deskMessages, kept, live } from "./status-live.js";
 import { weigh, withItems } from "./status-items.js";
-import { nowView, totalLine, writtenLine } from "./status-now.js";
+import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
@@ -171,7 +171,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);
@@ -193,7 +193,7 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
     }
     if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
@@ -367,13 +367,13 @@ export function statusPage(page) {
       etag = r.headers.get("ETag") ?? "";
       if (stale && first) {
         answer = next;
-        settle(name);
+        settle(name, v);
       }
       if (stale) await readClosed(name, gen);
       if (gen !== reads) return;
       answer = next;
       asked.more.clear();
-      settle(name);
+      settle(name, v);
     }
     report();
   }
@@ -381,11 +381,11 @@ export function statusPage(page) {
     const needs = needsOf(true);
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
-  function settle(name) {
+  function settle(name, asked) {
     compose();
-    const view = ui.view;
-    land();
-    if ((ui.v !== name || ui.view !== view) && readAddress()) {
+    adopt();
+    const now = readAddress();
+    if (now && (now.v === asked || now.v === name) && (now.v !== name || now.view !== ui.view)) {
       ui.v = name;
       history.replaceState(null, "", addressOf(ui));
     }

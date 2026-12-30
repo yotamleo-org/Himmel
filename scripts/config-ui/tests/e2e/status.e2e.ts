@@ -77,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "top" | "waves" | "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -411,6 +411,26 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
   } finally {
     try { process.kill(-writer.pid!, "SIGKILL"); } catch { problems = []; }
   }
+});
+
+if (!OWN) test("14259: a view picked while a read is landing is not written over", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/mode", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.route("**/api/status", async (route) => {
+    const response = await route.fetch();
+    await page.evaluate(() => history.replaceState(null, "", "#/status?view=needs"));
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await open(page, "jira");
+  expect(await page.evaluate(() => location.hash)).toContain("view=needs");
+  release();
+  await page.evaluate(() => dispatchEvent(new HashChangeEvent("hashchange")));
+  await expect(status(page)).toHaveAttribute("data-view", "needs");
+  expect(problems).toEqual([]);
 });
 
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
@@ -925,6 +945,32 @@ async function cardsKeepTheirShape(page: Page, width: number) {
   });
   expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
 }
+
+if (!OWN) test("Now opens with the goal and the order of work in words, on a wide window and on a phone", async ({ page }) => {
+  await open(page, "top");
+  await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone");
+  await expect(status(page)).toContainText("Where we're heading");
+  await expect(status(page)).toContainText(/The order last changed at \d\d:\d\d: “phones first”\./);
+  const part = (id: string) => page.locator(`[data-top="${id}"]`);
+  await expect(part("front").locator("b")).toHaveText(["Import events from a phone", "Draw the month faster", "Mail the weekly report", "Share a month"]);
+  await expect(part("moved").locator("li")).toHaveText(["Add a dark colour set", "Translate the menu"]);
+  await expect(part("parked").locator("li")).toHaveText(["A calendar for a whole team"]);
+  await expect(part("you")).toContainText("2 things wait for you now. First: Swap the account.1 more can wait.");
+  for (const [width, order] of [[1440, ["front", "moved", "parked", "you"]], [390, ["front", "you", "moved", "parked"]]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const seen = await page.evaluate(() => {
+      const parts = [...document.querySelectorAll<HTMLElement>("[data-top]")].map((e) => ({ id: e.dataset.top!, r: e.getBoundingClientRect() }));
+      const cut = [...document.querySelectorAll<HTMLElement>(".w21-plan *,.w21-head h1")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map((e) => e.textContent);
+      const over = parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map((b) => `${a.id} and ${b.id}`));
+      return { order: parts.sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left).map((p) => p.id), cut, over, sideways: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(seen, `at ${width} px`).toEqual({ order: [...order], cut: [], over: [], sideways: 0 });
+    await page.screenshot({ path: join(__dirname, `../../test-results/status-now-top-${width}.png`), fullPage: true });
+  }
+  await part("you").getByRole("button", { name: "Open your list" }).click();
+  await expect(status(page).locator("h1")).toHaveText("Needs you");
+  expect(problems).toEqual([]);
+});
 
 if (!OWN) test("Live draws the rows of the list as tracks between the tickets, and one place filter changes the total", async ({ page }) => {
   await open(page, "work");
