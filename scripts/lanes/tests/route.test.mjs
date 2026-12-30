@@ -2409,7 +2409,7 @@ test('the enrichment script default Claude model is the one the pending row keep
   assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
 });
 
-test('an older Claude model is no live lane: it is on no work chain, and its verdicts still have a class', () => {
+test('an older Claude model is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
   for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
     for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
       assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind, effort: 'medium', named: true }).refusal, `${id} for ${kind}`);

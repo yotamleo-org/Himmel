@@ -962,8 +962,8 @@ output is up to 128K, the reliable knowledge cutoff is Oct 2026, and the price p
 cache read, $2.50 for a 5-minute write and $4 for a 1-hour write: the same rate as the previous Sonnet
 ([overview](https://platform.claude.com/docs/en/models/sonnet-5-6/overview) and
 [migration guide](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide), read 2026-12-22).
-`claude-sonnet-5-5` stays selectable and stays ranked `standard` behind it, so earlier signed verdicts and fixtures
-that name it still resolve.
+`claude-sonnet-5-5` stays selectable on the helper and api chains and stays ranked `standard` behind it, so earlier
+signed verdicts and fixtures that name it still resolve.
 
 From [Prompting Claude Sonnet 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6)
 and the migration guide:

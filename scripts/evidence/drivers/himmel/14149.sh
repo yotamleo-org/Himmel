@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the model registry refuses Sonnet 5.5 and Opus 5.5 for build, planning and chief work, and a verdict either one wrote still has its judge class.
+# evidence: the native Claude lanes of the model registry refuse Sonnet 5.5 and Opus 5.5 for build, planning and chief work, and a verdict either one wrote still has its judge class.
 # verify: fix
 # mutate: scripts/lanes/lanes.json::          "chains": ["helper", "api"],
 # not-shown: a paid run that names one of the two models (https://platform.claude.com/docs/en/about-claude/models/overview; the script asks the registry, which needs no key and no network)
