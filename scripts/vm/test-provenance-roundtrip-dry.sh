@@ -271,7 +271,7 @@ else
     fail_case "D7c purge variant tag"; dump
 fi
 # shellcheck disable=SC2016 # $v is jq's
-ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'"'"
+ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed"}'"'"
 if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tmp/rt-work/profile-all-project.json")" -eq 1 ] \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-user.install-profile.json >/tmp/rt-work/profile-all-user.json")" -eq 1 ] \
    && grep '^SSH ' "$LOG" | grep 'profile-all-user.json' | grep -qF "$ov" \

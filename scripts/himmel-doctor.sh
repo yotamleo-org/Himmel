@@ -145,14 +145,11 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
-DOCTOR_REPO_CHECKS=" C33 C70 "
-DOCTOR_REPO_NAME="himmel"
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
-    local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project" repo=""
+    local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
     case "$DOCTOR_SHARED_CHECKS" in *" $cn "*) scope="shared" ;; esac
-    case "$DOCTOR_REPO_CHECKS" in *" $cn "*) repo="$DOCTOR_REPO_NAME" ;; esac
     case "$sev" in
         FAIL) col="$C_RED"; n_fail=$((n_fail+1)) ;;
         WARN) col="$C_YEL"; n_warn=$((n_warn+1)) ;;
@@ -160,8 +157,8 @@ emit() {
         OK)   col="$C_GRN" ;;
     esac
     if [ "$DO_JSON" = 1 ]; then
-        jq -cn --arg sev "$sev" --arg id "$id" --arg msg "$msg" --arg remedy "$remedy" --arg scope "$scope" --arg repo "$repo" \
-            '{sev: $sev, id: $id, msg: $msg, remedy: $remedy, scope: $scope} + (if $repo == "" then {} else {repo: $repo} end)' >&3
+        jq -cn --arg sev "$sev" --arg id "$id" --arg msg "$msg" --arg remedy "$remedy" --arg scope "$scope" \
+            '{sev: $sev, id: $id, msg: $msg, remedy: $remedy, scope: $scope}' >&3
     else
         printf '%s%-4s%s %s: %s\n' "$col" "$sev" "$C_0" "$id" "$msg"
         [ -n "$remedy" ] && printf '       %s→ %s%s\n' "$C_DIM" "$remedy" "$C_0"
@@ -408,7 +405,7 @@ check_c8() {
     uh="$(cadence_user_home)"
     while IFS='|' read -r label bat_dir rearm; do
         [ -n "$label" ] || continue
-        if ! ver="$(CADENCE_RUNNER_BASENAMES="$CADENCE_RUNNER_BASENAMES graph-choices" cadence_runner_stamp "$bat_dir")"; then
+        if ! ver="$(cadence_runner_stamp "$bat_dir")"; then
             continue
         fi
         saw_any=1
@@ -421,10 +418,8 @@ check_c8() {
         fi
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|bash scripts/luna/pipeline-cadence.sh arm --force
-graphmap-cadence|${GRAPHMAP_BAT_DIR:-$uh/.claude/graphmap-cadence}|bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed
 qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
-graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
@@ -1593,7 +1588,7 @@ check_c99_gemini_local() {
     local rule="$REPO_ROOT/.agents/rules/graphify.md" cfg="$REPO_ROOT/.gemini/settings.json" stale=0 node_bin rc
     if [ -f "$rule" ] && grep -Eq "(^|[[:space:]\`])graphify[[:space:]]+(query|explain|path|build|update|scan)([[:space:]\`]|$)" "$rule"; then
         emit WARN C99-gemini-local "stale .agents/rules/graphify.md recommends bare graphify" \
-            "use bash scripts/graphify/worker-graph.sh for repository structure; review the local rule manually"
+            "review the local rule manually"
         stale=1
     fi
     if [ -f "$cfg" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch -- .gemini/settings.json >/dev/null 2>&1; then
@@ -2091,19 +2086,6 @@ check_c32() {
         "bash $REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"
 }
 
-DOCTOR_C33_CADENCE_INTERVAL_S=$((6 * 3600))
-
-_c33_epoch() {
-    date -d "$1" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null  # gnu-ok: GNU date -d is paired with the BSD date -j fallback on this same line
-}
-
-_c33_age_human() {
-    local s="$1"
-    if [ "$s" -ge 86400 ]; then printf '%dd' $((s / 86400));
-    elif [ "$s" -ge 3600 ]; then printf '%dh' $((s / 3600));
-    else printf '%dm' $((s / 60)); fi
-}
-
 _c33_alert_delivery() {
     local mark="${HOME:-}/.himmel/state/cadence-alert-send-failed" what
     [ -s "$mark" ] || return 0
@@ -2119,26 +2101,6 @@ doctor_handover_root() {
     fi
 }
 
-_c33_ledger_lock() {
-    local cfg="${HIMMEL_API_CREDIT_CONFIG:-${HOME:-}/.himmel/state/api-credit/config.json}" ledger lock mtime age
-    ledger="$(jq -r '.ledger_path // empty' "$cfg" 2>/dev/null | tr -d '\r')"
-    lock="$ledger.lock"
-    [ -n "$ledger" ] && [ -d "$lock" ] || return 1
-    mtime="$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)" || return 1
-    age=$(($(date -u +%s) - mtime))
-    [ "$age" -gt 60 ] || return 1
-    printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
-}
-
-_c33_graph_size() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}" line
-    line="$(python3 "$SELF_DIR/graphify/graph-size.py" check "$out" 2>/dev/null)" || { emit WARN C33-graph-size "graph size not compared: graph-size.py failed" "bash scripts/himmel-update.sh"; return 0; }
-    [ -n "$line" ] || return 0
-    local what="graph shrunk" when="if the shrink was wanted"
-    case "$line" in "the size record"*) what="graph size unknown" when="to replace the record" ;; esac
-    emit WARN C33-graph-size "$what: $line" "$when: bash $(printf '%q' "$SELF_DIR")/graphify/check-graph-freshness.sh --out $(printf '%q' "$out") --accept-size   # if not, rebuild the graph; bash scripts/graphify/check-graph-freshness.sh --out <same dir> names how"
-}
-
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || [ -d "$mark" ] || return 0
@@ -2151,110 +2113,9 @@ _c33_station_delivery() {
     emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
 }
 
-check_c33_graph_stale() {
-    local root ledger
+check_c33_alert_delivery() {
     _c33_alert_delivery
     _c33_station_delivery
-    _c33_graph_size
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
-        if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
-            emit OK C33-graph-stale "graph-cadence: inline handover configured (the repo-local handovers/ dir is created on the first handover write) — no ledger yet"
-            return
-        fi
-        emit WARN C33-graph-stale "graph-cadence: handover root is broken (HANDOVER_DIR unresolvable) — graph-cadence.sh refuses to run against it, so no ledger can be written and staleness cannot be determined (this is NOT the same as healthy, nor the same as not yet armed)" "fix HANDOVER_DIR (see /handover-setup); the armed cadence's next fire then writes the ledger (bash scripts/luna/graphmap-cadence.sh status shows the armed task)"
-        return
-    fi
-    ledger="$root/.graph-cadence/ledger.jsonl"
-    if [ ! -f "$ledger" ]; then
-        emit OK C33-graph-stale "graph-cadence: ledger absent ($ledger) — cadence not yet armed or has not fired"
-        return
-    fi
-    local last_line tail_rc=0
-    last_line="$(tail -n 1 "$ledger" 2>/dev/null)" || tail_rc=$?
-    if [ "$tail_rc" -ne 0 ]; then
-        emit WARN C33-graph-stale "graph-cadence: ledger exists at $ledger but could not be READ (tail exited $tail_rc -- permissions or I/O), so staleness cannot be determined (this is NOT the same as healthy)" "check the ledger's permissions and ownership: ls -l $ledger"
-        return
-    fi
-    if [ -z "$last_line" ]; then
-        emit OK C33-graph-stale "graph-cadence: ledger present but empty — cadence has not completed a run yet"
-        return
-    fi
-    if ! command -v jq >/dev/null 2>&1; then
-        emit WARN C33-graph-stale "graph-cadence: jq not on PATH -- cannot read the ledger's last row, so staleness cannot be determined (this is NOT the same as healthy)" "install jq"
-        return
-    fi
-    local behind action ts age_s age_human
-    behind="$(printf '%s' "$last_line" | jq -r '.merges_behind // "?"' 2>/dev/null)"
-    action="$(printf '%s' "$last_line" | jq -r '.action // "?"' 2>/dev/null)"
-    ts="$(printf '%s' "$last_line" | jq -r '.ts // empty' 2>/dev/null)"
-    age_human="unknown"
-    local now_epoch ts_epoch stale_on_age=0 age_undetermined=1
-    now_epoch="$(date -u +%s)"
-    if [ -n "$ts" ] && ts_epoch="$(_c33_epoch "$ts")" && [ -n "$ts_epoch" ]; then
-        age_undetermined=0
-        age_s=$((now_epoch - ts_epoch))
-        [ "$age_s" -ge 0 ] || age_s=0
-        age_human="$(_c33_age_human "$age_s")"
-        [ "$age_s" -gt $((3 * DOCTOR_C33_CADENCE_INTERVAL_S)) ] && stale_on_age=1
-    fi
-    if [ "$action" = "failed" ]; then
-        local err why head_txt fail_remedy lock_now lock_age
-        err="$(printf '%s' "$last_line" | jq -r '.error // empty' 2>/dev/null)"
-        why="$(printf '%s' "$err" | sed -n 's/.*(refused: \([^)]*\)).*/\1/p' | head -n 1)"
-        fail_remedy="read the failing fire in the publish task's run log (bash scripts/luna/graphmap-cadence.sh status names it); once its cause is fixed, the armed cadence's next --semantic fire retries"
-        if [ -n "$why" ]; then
-            why=" (refused: $why)"
-        elif [ -n "$err" ]; then
-            case "$err" in
-                *"no account has room"*) why=" (no API account has credit room)" ;;
-                *"credit exhausted"*) why=" (API credit exhausted)" ;;
-                *) why=" (${err:0:160})" ;;
-            esac
-            case "$err" in
-                *"no account has room"*|*"credit exhausted"*)
-                    fail_remedy="no single command fixes a credit refusal: an API account needs credit room again (top it up or wait for its grant to reset, see docs/internals/api-lane.md); the armed cadence's next --semantic fire then submits the batch -- a run without --semantic only records a skipped row and hides this failure" ;;
-            esac
-        fi
-        case "$err" in
-            *"no account has room"*|*"ledger-locked-or-unwritable"*)
-                if lock_now="$(_c33_ledger_lock)"; then
-                    why=" (credit ledger locked: $lock_now)"
-                    fail_remedy="clear the lock before topping up any account; it is on disk now and may not be what failed that fire, so if the next fire still reports no room, check credit. The next ledger call reclaims an empty lock with no running holder once it is older than the call timeout (HIMMEL_API_CALL_TIMEOUT_S, default 3600s); for any other lock, with no other API-lane job running, confirm the process in the lock's .pid file is not running, then remove the lock folder (docs/internals/api-lane.md)"
-                else
-                    case "$err" in
-                        *"ledger-locked-or-unwritable"*)
-                            lock_age="$(printf '%s' "$err" | sed -n 's/.*\.lock age \([0-9][0-9]*s\),.*/\1/p' | head -n 1)"
-                            if [ -n "$lock_age" ]; then
-                                why=" (credit ledger locked at that fire: lock age $lock_age; no lock older than 60s found now)"
-                            else
-                                why=" (credit ledger locked or unwritable at that fire: lock age not recorded; no lock older than 60s found now)"
-                            fi
-                            fail_remedy="that fire could not use the ledger, which says nothing about credit: the armed cadence's next --semantic fire retries; if it fails the same way, check that the ledger folder is writable (docs/internals/api-lane.md)" ;;
-                    esac
-                fi ;;
-        esac
-        head_txt="graph stale: $behind commits behind main"
-        [ "$behind" = "?" ] && head_txt="graph publish failed (commits behind main not recorded)"
-        emit WARN C33-graph-stale "$head_txt / last cadence run $age_human ago FAILED$why" "$fail_remedy"
-        return
-    fi
-    if [ "$stale_on_age" -eq 1 ]; then
-        emit WARN C33-graph-stale "graph stale: $behind commits behind main / last cadence run $age_human ago (no run in over 3x the armed interval)" "check that the publish task is still armed and firing (bash scripts/luna/graphmap-cadence.sh status shows its next run and run log); a run without --semantic only records a skipped row and hides this"
-        return
-    fi
-    case "$action" in
-        skipped|refreshed|published|published-channel|merged)
-            if [ "$age_undetermined" -eq 1 ]; then
-                emit WARN C33-graph-stale "graph-cadence: last ledger row (action=$action) has a missing or unparseable timestamp -- its age cannot be established, so staleness cannot be ruled out (this is NOT the same as healthy)" "inspect $ledger directly"
-            else
-                emit OK C33-graph-stale "graph stale: $behind commits behind main / last cadence run $age_human ago (action=$action)"
-            fi
-            ;;
-        *)
-            emit WARN C33-graph-stale "graph-cadence: last ledger row's action is unrecognized or undetermined ('$action') -- the row may be malformed/unparseable; staleness cannot be established from it (this is NOT the same as healthy)" "inspect $ledger directly"
-            ;;
-    esac
 }
 
 _c34_subagent_guard_registered() {
@@ -2383,7 +2244,7 @@ check_c37_vendored_skill_dupes() {
 check_c38_uv() {
     local uv_bin="${HIMMEL_DOCTOR_UV:-uv}"
     if command -v "$uv_bin" >/dev/null 2>&1; then
-        emit OK C38-uv-graphify "uv on PATH (graphify can install/update via himmel-update)"
+        emit OK C38-uv "uv on PATH"
         return
     fi
     local hint
@@ -2391,7 +2252,7 @@ check_c38_uv() {
         Darwin) hint="brew install uv" ;;
         *) hint="curl -LsSf https://astral.sh/uv/install.sh | sh" ;;
     esac
-    emit WARN C38-uv-graphify "uv not on PATH — graphify is uv-managed and will never install/update (himmel-update reports 'graphify skipped uv missing')" \
+    emit WARN C38-uv "uv not on PATH — the Python tools that himmel installs and runs with uv are skipped or fail" \
         "$hint (see docs/setup/new-machine.md)"
 }
 
@@ -2407,7 +2268,7 @@ check_c39_gtimeout_darwin() {
             return
         fi
     done
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — graph refresh (refresh-graph-map.sh) runs unbounded and skips its bounded pre-pull auto-commit/fetch" \
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 
@@ -3479,99 +3340,6 @@ $rows
 EOF
 }
 
-check_c92_graph_key() {
-    local out tags unknown role route runners pinned walk="" walk_rc=0 l key gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    out="$(node "$SELF_DIR/lib/api-credit-state.mjs" accounts 2>/dev/null)" || out=""
-    case "$out" in
-        '['*) ;;
-        *) if [ -e "${HIMMEL_API_CREDIT_CONFIG:-${HOME:-}/.himmel/state/api-credit/config.json}" ]; then
-               emit INFO C92-graph-key "the API account roster cannot be read -- rejected keys not checked"
-           else
-               emit OK C92-graph-key "no API account is configured, so no key can be rejected"
-           fi
-           return 0 ;;
-    esac
-    # shellcheck source=lib/llm-backend.sh
-    . "$SELF_DIR/lib/llm-backend.sh"
-    tags="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\",.*\"tag\":\"key rejected\".*/\\1/p" | tr '\n' ' ')"
-    unknown="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\",.*\"tag\":\"unknown\".*/\\1/p" | tr '\n' ' ')"
-    [ -z "${unknown// /}" ] || emit INFO C92-graph-key "account(s) ${unknown% }: the credit ledger cannot be read, so a rejected key there is not checked"
-    if [ -z "${tags// /}" ]; then
-        [ -n "${unknown// /}" ] || emit OK C92-graph-key "no API account carries a rejected key"
-        return 0
-    fi
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    runners="$(node "$gc" lane-runners 2>/dev/null)" || runners=""
-    pinned="$(printf '%s\n' "$runners" | awk 'NF == 2 && $2 ~ /^[A-Z]$/ { printf "%s,", $2 }')"
-    if [ "$role" = adopter ]; then
-        route="$(node "$gc" route 2>/dev/null)" || route=""
-        case "$route" in *'"order":['*) ;; *) emit INFO C92-graph-key "the graph route cannot be read -- rejected keys (${tags% }) not judged"; return 0 ;; esac
-        walk="$(printf '%s' "$route" | sed -n 's/.*"order":\[\([^]]*\)\].*/\1/p' | tr -d '"')"
-    elif [ "$role" = unreadable ] && ! grep -q '^graphmap-publish-himmel.sh' <<< "$runners"; then
-        walk=""
-    else
-        walk="$(node "$SELF_DIR/lib/api-roles.mjs" walk graphify 2>/dev/null)" || walk_rc=$?
-        if [ "$walk_rc" -ne 0 ] && [ "$walk_rc" -ne 3 ]; then
-            emit INFO C92-graph-key "the graph walk cannot be read (api-roles.mjs walk graphify exit $walk_rc) -- rejected keys (${tags% }) not judged"
-            return 0
-        fi
-        [ "$walk_rc" -eq 0 ] || walk=""
-    fi
-    for l in $tags; do
-        key="$(printf '%s' "$out" | tr '{' '\n' | sed -n "s/^\"account\":\"$l\",.*\"key\":\"\\([^\"]*\\)\".*/\\1/p")"
-        case "$key" in ...?|...??|...???|...????) key="key $key" ;; *) key="key: none" ;; esac
-        case ",$walk,$pinned" in
-            *",$l,"*) emit WARN "C92-graph-key-$l" "account $l's API key ($key) was rejected by the provider (tag: key rejected), and the graph walk reaches $l" \
-                "rotate ~/.himmel/state/api-credit/key-$l.env, or remove $l from the route or the graphify role" ;;
-            *) if [ "$walk_rc" -eq 3 ]; then
-                   emit OK "C92-graph-key-$l" "account $l carries a rejected key, but the graph role map is broken, so the graph pass refuses and sends nothing (see C93)"
-               else
-                   emit OK "C92-graph-key-$l" "account $l carries a rejected key, but no graph walk reaches it"
-               fi ;;
-        esac
-    done
-}
-
-check_c93_graph_role() {
-    local out line state errors warn walk_rc=0 roles="${HIMMEL_API_CREDIT_CONFIG:+$(dirname "$HIMMEL_API_CREDIT_CONFIG")/roles.json}"
-    roles="${roles:-~/.himmel/state/api-credit/roles.json}"
-    out="$(node "$SELF_DIR/lib/api-roles.mjs" check 2>/dev/null)" || out=""
-    line="$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const j=JSON.parse(s);const w=j.warnings.filter((x)=>x==="no-configured-account:graphify");console.log([j.roleMap.state,j.roleMap.errors.join(", "),w.join(", ")].join("|"))}catch{}})' 2>/dev/null)"
-    if [ -z "$line" ]; then
-        emit INFO C93-graph-role "api-roles.mjs check gave no answer -- the role map was not checked"
-        return 0
-    fi
-    IFS='|' read -r state errors warn <<EOF
-$line
-EOF
-    node "$SELF_DIR/lib/api-roles.mjs" walk graphify >/dev/null 2>&1 || walk_rc=$?
-    if [ "$walk_rc" -eq 3 ]; then
-        emit WARN C93-graph-role "the API role map is $state (${errors}): the graph pass refuses on auto until it is fixed" \
-            "fix the graphify entry on the API roles card, or remove $roles"
-    elif [ "$state" = partial ] || [ -n "$warn" ]; then
-        emit WARN C93-graph-role "the API role map is $state (${errors:+$errors}${errors:+${warn:+, }}${warn}): the graph pass still runs on the letters the map keeps" \
-            "fix the entries named above on the API roles card, or remove $roles"
-    else
-        emit OK C93-graph-role "the API role map is $state"
-    fi
-}
-
-check_c94_graph_config() {
-    local gc="$SELF_DIR/himmelctl/lib/graph-choices.js" role chk head fix rest
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    case "$role" in
-        publisher|adopter) emit OK C94-graph-config "the graph config reads (this station is the $role)"; return 0 ;;
-        unreadable) ;;
-        *) emit INFO C94-graph-config "graph-choices.js gave no answer -- the graph config was not checked"; return 0 ;;
-    esac
-    chk="$(node "$gc" check 2>/dev/null)" || chk=""
-    head="$(printf '%s\n' "$chk" | grep -m 1 '^graph config unreadable')" || head=""
-    fix="$(printf '%s\n' "$chk" | awk '/^fix-line: / { sub(/^fix-line: /, ""); print; exit }')"
-    rest="$(printf '%s\n' "$chk" | awk '/^(role=|cause=|linked=|footprint=|graph config unreadable|fix=|fix-line: )/ { next } { printf "%s%s", (n++ ? "; " : ""), $0 }')"
-    emit WARN C94-graph-config "${head:-the graph config cannot be read}: no new semantic spend starts until it reads again" \
-        "${fix:-run node scripts/himmelctl/lib/graph-choices.js check}${rest:+; $rest}"
-}
-
 c95_repo_gone() {
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 "$(( $3 < 10 ? $3 : 10 ))"} python3 -I "$1" repo-gone --repo "$2" </dev/null >/dev/null 2>&1
 }
@@ -4094,22 +3862,6 @@ check_c51_firecrawl_parked() {
     emit WARN C51-firecrawl-parked "$n item(s) parked: Firecrawl unavailable (${reason:-unknown})" "parked items retry automatically on the next harvest once credits return (reset ${rd:-unknown})"
 }
 
-# billed-exempt: read-only diagnostic; it sources the llm-backend.sh resolver to name a backend and makes no model call
-check_c52_graphify_ollama() {
-    local backend
-    # shellcheck source=lib/llm-backend.sh
-    . "$SELF_DIR/lib/llm-backend.sh"
-    if ! backend="$(llm_backend_resolve "${GRAPH_CADENCE_SEMANTIC_BACKEND:-claude-cli}")"; then
-        emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND='${GRAPH_CADENCE_SEMANTIC_BACKEND}' is not accepted -- graph-cadence will refuse it" "set GRAPH_CADENCE_SEMANTIC_BACKEND to claude-cli or claude-api (local Ollama is not used)"
-        return 0
-    fi
-    if [ "$backend" != ollama ]; then
-        emit OK C52-graphify-ollama "graph-cadence semantic backend is $backend -- Graphify is NOT using local Ollama"
-        return 0
-    fi
-    emit WARN C52-graphify-ollama "GRAPH_CADENCE_SEMANTIC_BACKEND=ollama -- graph-cadence's semantic step would use local Ollama, which himmel does not use" "unset GRAPH_CADENCE_SEMANTIC_BACKEND (default claude-cli) or set it to claude-api or claude-cli"
-}
-
 check_c53_vm_mode() {
     # shellcheck source=lib/vm-mode.sh
     . "$SELF_DIR/lib/vm-mode.sh"
@@ -4258,76 +4010,6 @@ check_c71_verdict_scratch() {
             "run: bash $REPO_ROOT/scripts/handover/chief-kit/verdict-retention.sh prune --unproven-older-than 14 (dry run lists what it would remove and why; plain prune frees only scratch whose PR is provably closed), then re-run it with --apply"
     else
         emit OK C71-verdict-scratch "judge scratch at $dir is $((kb / 1024)) MB (warn above $((limit_kb / 1024)) MB)"
-    fi
-}
-
-check_c70_graph_semantic() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local check="${HIMMEL_DOCTOR_GRAPH_CHECK:-$SELF_DIR/graphify/check-graph-freshness.sh}"
-    local slug cadence_out station_last cadence_last role remedy gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    if [ "$role" != publisher ]; then
-        remedy="$(node "$gc" remedy 2>/dev/null)" || remedy=""
-        emit OK C70-graph-semantic "this station is not the graph publisher, so its himmel graph's semantic layer is not built here: ${remedy:-the himmel graph comes from us with each update}"
-        return 0
-    fi
-    graph_semantic_station_verdict
-    graph_data_station_verdict
-    slug="$(printf '%s' "$(basename "$REPO_ROOT")" | tr -c 'A-Za-z0-9._-' '-')"
-    cadence_out="${HIMMEL_DOCTOR_CADENCE_OUT:-$HOME/.claude/graph-cadence/$slug/graphify-out}"
-    [ "$cadence_out" != "$out" ] && [ -f "$cadence_out/semantic-runs.jsonl" ] && [ -f "$out/semantic-runs.jsonl" ] || return 0
-    station_last="$(bash "$check" --out "$out" 2>&1 | sed -n 's/^graph-freshness: semantic last=\([^ ]*\).*/\1/p' | head -1)" || true
-    cadence_last="$(bash "$check" --out "$cadence_out" 2>&1 | sed -n 's/^graph-freshness: semantic last=\([^ ]*\).*/\1/p' | head -1)" || true
-    if [ -n "$station_last" ] && [ -n "$cadence_last" ] && [ "$station_last" != "?" ] && [ "$cadence_last" != "?" ] && [[ "$cadence_last" > "$station_last" ]]; then
-        emit WARN C70-graph-semantic "the cadence graph at $cadence_out last merged semantic at last=$cadence_last, but the station graph $out stops at last=$station_last: the cadence never promotes its graph to the station graph, so workers read a frozen semantic layer" \
-            "nothing to run here: until the cadence promotes its graph, the station graph only gets structural (AST) refreshes"
-    fi
-}
-
-graph_data_station_verdict() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local status="${HIMMEL_DOCTOR_GRAPH_DATA_STATUS:-$SELF_DIR/graphify/graph-data-status.sh}"
-    local line rc=0
-    line="$(bash "$status" --repo "$REPO_ROOT" --out "$out" --remote origin \
-        --pause-marker "${GRAPHMAP_BAT_DIR:-$HOME/.claude/graphmap-cadence}/semantic.paused" 2>/dev/null)" || rc=$?
-    line="${line%%$'\n'*}"
-    case "$rc" in
-        1) emit WARN C70-graph-data "$line" "bash scripts/graphify/graph-cadence.sh   # publishes the live graph to graph-data with no model call" ;;
-        0|4) emit OK C70-graph-data "$line" ;;
-        *) emit INFO C70-graph-data "${line:-graph-data status unavailable (exit $rc)}" ;;
-    esac
-}
-
-graph_semantic_station_verdict() {
-    local out="${HIMMEL_DOCTOR_GRAPH_OUT:-$REPO_ROOT/graphify-out}"
-    local check="${HIMMEL_DOCTOR_GRAPH_CHECK:-$SELF_DIR/graphify/check-graph-freshness.sh}"
-    local res rc=0 line fail_line stuck_line stale_line
-    if [ ! -d "$out" ]; then
-        emit OK C70-graph-semantic "no graphify-out at $out -- semantic freshness check skipped"
-        return 0
-    fi
-    if [ ! -f "$out/semantic-runs.jsonl" ]; then
-        emit OK C70-graph-semantic "no semantic-runs.jsonl in $out -- no semantic run recorded, check skipped"
-        return 0
-    fi
-    res="$(bash "$check" --out "$out" 2>&1)" || rc=$?
-    line="$(printf '%s\n' "$res" | grep -m1 '^graph-freshness: semantic ')" || true
-    fail_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: FAIL //p' | head -1)"
-    stuck_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: STUCK //p' | head -1)"
-    stale_line="$(printf '%s\n' "$res" | sed -n 's/^graph-freshness: \(SEMANTIC-STALE .*\)/\1/p' | head -1)"
-    if { [ "$rc" -eq 3 ] || [ "$rc" -eq 1 ]; } && [ -n "$stuck_line" ]; then
-        emit WARN C70-graph-semantic "${line:-semantic line unavailable}; $stuck_line${stale_line:+; $stale_line}" \
-            "python3 $(printf '%q' "$SELF_DIR")/graphify/semantic-merge.py unstick --out $(printf '%q' "$out")   # then read bash scripts/handover/chief-kit/graph-pass-detached.sh status first (a series running or 'resumable, continuing' needs no second start) and run bash scripts/handover/chief-kit/graph-pass-detached.sh start only on none or any 'finished' (promoted, exhausted or failed); bash scripts/graphify/check-graph-freshness.sh --out $out names the stuck files"
-    elif { [ "$rc" -eq 3 ] || [ "$rc" -eq 1 ]; } && [ -n "$stale_line" ]; then
-        emit WARN C70-graph-semantic "${line:-semantic line unavailable}; $stale_line" \
-            "bash scripts/handover/chief-kit/graph-pass-detached.sh status   # run this first: a series running or reading 'resumable, continuing' (a capped pass, exit 4, resumes itself) needs no second start; only on none or any 'finished' (promoted, exhausted or failed) run bash scripts/handover/chief-kit/graph-pass-detached.sh start (the station's semantic pass series, detached so it outlives your window); bash scripts/graphify/check-graph-freshness.sh --out $out shows the bounds"
-    elif [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-        emit INFO C70-graph-semantic "graph-freshness check exited $rc, semantic freshness not judged: ${fail_line:-$(printf '%s\n' "$res" | head -1)}" \
-            "bash scripts/graphify/check-graph-freshness.sh --out $out"
-    elif [ -n "$line" ]; then
-        emit OK C70-graph-semantic "$line"
-    else
-        emit OK C70-graph-semantic "no semantic merge row in $out/semantic-runs.jsonl yet -- check skipped"
     fi
 }
 
@@ -5117,46 +4799,6 @@ check_c86_morning_report() {
             "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
     else
         emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
-}
-
-check_c88_graph_api_optin() {
-    local envfile keys="" lanes="" role state drop gc="$SELF_DIR/himmelctl/lib/graph-choices.js"
-    envfile="${HIMMEL_DOCTOR_ENV_FILE:-$(_doctor_env_file)}"
-    role="$(node "$gc" role 2>/dev/null)" || role=""
-    state="$(node "$gc" check 2>/dev/null | awk '/^(role=|fix=|fix-line: |backup=|consent |restore |.* will also be rolled back$)/ { next } { printf "%s%s", (n++ ? "; " : ""), $0 }')" || state=""
-    if [ -f "$envfile" ] && [ -r "$envfile" ]; then
-        # shellcheck source=lib/llm-backend.sh
-        . "$SELF_DIR/lib/llm-backend.sh"
-        keys="$(awk -v cls="$LLM_API_ACCOUNT_CLASS" '{ sub(/\r$/, "") } /^[[:space:]]*#/ { next } {
-            i = index($0, "="); if (i == 0) next
-            k = substr($0, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); sub(/^export[[:space:]]+/, "", k)
-            v = substr($0, i + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); gsub("\"", "", v); gsub("\047", "", v)
-            if (v != "" && !(k in seen) && (k == "ANTHROPIC_API_KEY" || k ~ ("^ANTHROPIC_ORG_" cls "_KEY$"))) { seen[k] = 1; printf "%s%s", (n++ ? ", " : ""), k }
-        }' "$envfile")"
-    fi
-    lanes="$(node "$gc" lane-runners 2>/dev/null | awk '{ printf "%s%s", (n++ ? ", " : ""), $1 }')" || lanes=""
-    if [ "$role" = unreadable ]; then
-        drop="see C94-graph-config for the repair; to drop the lane on purpose: bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --leave-publisher"
-    else
-        drop="bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed  (drops the lane)"
-    fi
-    if [ "$role" = publisher ]; then
-        emit OK C88-graph-api-optin "the graph cadence's API lane is opted in: this station builds and publishes the himmel graph (graphify.semantic_api_ok is true in ~/.himmel/config.json); to leave the role: remove the key, run bash scripts/lib/config-audit.sh accept, then bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --leave-publisher"
-    elif [ -n "$lanes" ] && [ -n "$keys" ] && [ "$role" = unreadable ]; then
-        emit WARN C88-graph-api-optin "the graph config cannot be read and $keys is in $envfile; an armed runner still bakes HIMMEL_API_LANE=on ($lanes), but semantic-update.sh refuses the API lane while the config is unreadable${state:+; graph state: $state}" \
-            "$drop"
-    elif [ -n "$lanes" ] && [ -n "$keys" ]; then
-        emit WARN C88-graph-api-optin "the API lane is not opted in, but $keys is in $envfile and an armed runner still bakes HIMMEL_API_LANE=on ($lanes): the cadence draws that key without an opt-in until it is re-rendered${state:+; graph state: $state}" \
-            "$drop"
-    elif [ -n "$lanes" ]; then
-        emit INFO C88-graph-api-optin "the API lane is not opted in and an armed runner bakes HIMMEL_API_LANE=on ($lanes), but .env holds no API key, so the cadence draws no key from .env (a key in the runner's own environment is not checked)${state:+; graph state: $state}" \
-            "$drop"
-    elif [ "$role" != adopter ]; then
-        emit WARN C88-graph-api-optin "the graph config cannot be read, so no semantic pass runs on this station: ${state:-graph-choices.js gave no state}" \
-            "fix ~/.himmel/config.json as the line above says, then bash scripts/lib/config-audit.sh accept (see C94-graph-config)"
-    else
-        emit OK C88-graph-api-optin "the API lane is not opted in (this station is not the graph publisher) and no armed runner carries it${keys:+; $keys in .env is never drawn by the cadence}${state:+; graph state: $state}"
     fi
 }
 
@@ -6458,7 +6100,7 @@ run_check C27 check_c27
 run_check C29 check_c29
 run_check C30 check_c30
 run_check C32 check_c32
-run_check C33 check_c33_graph_stale
+run_check C33 check_c33_alert_delivery
 run_check C34 check_c34
 run_check C35 check_c35
 run_check C36 check_c36_stray_tmp_git
@@ -6478,7 +6120,6 @@ run_check C49 check_c49_qmd_embed_model
 run_check C56 check_c56_qmd_orphans
 run_check C50 check_c50_qmd_fork_stamp
 run_check C51 check_c51_firecrawl_parked
-run_check C52 check_c52_graphify_ollama
 run_check C53 check_c53_vm_mode
 run_check C54 check_c54_hook_copy_reaper
 run_check C55 check_c55_project_mode
@@ -6492,7 +6133,6 @@ run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
 run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
-run_check C70 check_c70_graph_semantic
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
 run_check C73 check_c73_bun_compiled
@@ -6509,14 +6149,10 @@ run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
 run_check C85 check_c85_self_heartbeat
 run_check C86 check_c86_morning_report
-run_check C88 check_c88_graph_api_optin
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin
 run_check C91 check_c91_api_policy_refusals
-run_check C92 check_c92_graph_key
-run_check C93 check_c93_graph_role
-run_check C94 check_c94_graph_config
 run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key

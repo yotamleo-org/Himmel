@@ -165,7 +165,7 @@ const scopeFeed = {
     feedRow("plugin:himmel-guard@himmel", "plugin.enable", "himmel-guard@himmel", "enabled in the user-scope file"),
     feedRow("initiative:prcheck", "config.initiative", "prcheck", "HIMMEL_INITIATIVE has prcheck in .env"),
     feedRow("initiative:merge", "config.initiative", "merge", "HIMMEL_INITIATIVE has merge in .env"),
-    ...["pipeline", "graphmap", "qmd", "doctor"].map((t) => feedRow(`${t}-cadence`, "cadence.arm", t, `crontab line for ${t}`)),
+    ...["pipeline", "qmd", "doctor"].map((t) => feedRow(`${t}-cadence`, "cadence.arm", t, `crontab line for ${t}`)),
   ],
 };
 const scopeSetup = { ...setup, choices: { paths: [

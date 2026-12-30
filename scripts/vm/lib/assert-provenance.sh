@@ -263,11 +263,11 @@ if [ "$PROFILE" = all ]; then
     done
     CB="$D/crontab-B.txt"
     missing=""
-    for fam in Pipeline Qmd GraphMap; do
+    for fam in Pipeline Qmd; do
         [ -f "$CB" ] && grep -q "# HIMMEL-$fam" "$CB" || missing="$missing $fam"
     done
     if [ -z "$missing" ]; then
-        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd,GraphMap}* line is armed after install"
+        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd}* line is armed after install"
     else
         check precondition precondition FAIL cadence-crontab-armed-at-B "no armed line for:$missing (crontab-B.txt $([ -f "$CB" ] && echo "read" || echo absent)): cadence-crontab-removed cannot observe a leftover"
     fi

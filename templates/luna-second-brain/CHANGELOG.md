@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.176] — 2026-12-30
+
+### Changed
+- `docs/retrieval-routing.md` no longer tells you to schedule the vault graph: Himmel has no scheduled graph job any more.
+
 ## [0.4.175] — 2026-12-30
 
 ### Changed

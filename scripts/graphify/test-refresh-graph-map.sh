@@ -4005,8 +4005,8 @@ HIMMEL_PULL_LINE="refresh-graph-map: the himmel graph on this station comes from
 BACKEND_LINE="refresh-graph-map: no API account is chosen on this station; with no graph choice the semantic pass runs only on the subscription (--backend claude-cli)"
 STATE_UNREAD_LINE="refresh-graph-map: the graph choice state could not be read; no semantic call (graphify-out left untouched)"
 NONE_SENTENCE="With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost."
-SET_SENTENCE="This station's graph choice runs through its daily graph job on the repos it lists; this run makes no semantic call."
-INVALID_SENTENCE="The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; the doctor (C88) names the problem."
+SET_SENTENCE="This station's graph choice runs through bash scripts/graphify/graph-choices-pass.sh on the repos it lists; this run makes no semantic call."
+INVALID_SENTENCE="The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; node scripts/himmelctl/lib/graph-choices.js check names the problem."
 NC_NONE='{"graphify":{"choices":{"version":1,"corpora":[],"primary":"none"}}}'
 nc_cache() {
   printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":%s},"primaries_refreshed_at":%s,"account":"%s"}\n' \

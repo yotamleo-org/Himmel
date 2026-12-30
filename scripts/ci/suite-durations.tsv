@@ -1062,7 +1062,6 @@ scripts/luna/test-backfill-sessions.sh	33
 scripts/luna/test-cadence-alert.sh	1
 scripts/luna/test-crystallize-note.sh	4
 scripts/luna/test-fetch-health.sh	2
-scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	11
 scripts/luna/test-qmd-embed-model.sh	4
 scripts/luna/test-qmd-reindex.sh	44
@@ -1421,7 +1420,6 @@ scripts/lint/test-audit-prompt-sentence.sh	0
 scripts/luna/test-keyword-lag.sh	59
 scripts/machine-setup/test-setup-statechart.sh	1
 scripts/telegram/test-message-classes.sh	8
-scripts/test-himmel-update-graph-fetch.sh	14
 scripts/test-keyring-isolation.sh	5
 scripts/upstreams/test-pin-scan.sh	0
 scripts/vm/test-vm-maintain-cadence.sh	1

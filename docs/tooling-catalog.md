@@ -1229,7 +1229,7 @@ view into the vault — the bridge between the derived graph and the KB.
   1500+ of them) — too big to track; this extracts just the navigational value
   (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
   (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
-- `scripts/graphify/refresh-graph-map.sh` — schedulable orchestrator. Per corpus:
+- `scripts/graphify/refresh-graph-map.sh` — orchestrator. Per corpus:
   copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
   marker (fence-safe — extraction NEVER touches a live vault), runs
   `graphify --update` (incremental — only changed files re-extract) + `cluster-only`,
@@ -1238,9 +1238,8 @@ view into the vault — the bridge between the derived graph and the KB.
   curated MOC to the vault's `60-Maps/`. `--no-update` republishes from an
   existing report without re-extracting. DeepSeek peak-window advisory (never
   hard-refuses). Hermetic test: `test-refresh-graph-map.sh` (stubs graphify).
-- **Cost + cadence:** a full ecosystem sync is ~$2 (measured 2026-07-09);
-  `--update` is a fraction of that, so a **daily** off-peak run is affordable.
-  Schedule per corpus (example, via cron):
+- **Cost:** a full ecosystem sync is ~$2 (measured 2026-07-09);
+  `--update` is a fraction of that. Nothing schedules it. Per corpus:
   `bash scripts/graphify/refresh-graph-map.sh --name luna --corpus-root <vault> --backend claude-cli --maps-dir <vault>/60-Maps --title "Graphify Luna Vault Map" --slug graphify-luna-map --corpus-tag luna`
   (`--backend claude-cli` is the default/sanctioned luna extraction provider —
   the operating-substrate `anthropic` cell, plain `allow` on luna-personal;
@@ -1258,78 +1257,6 @@ view into the vault — the bridge between the derived graph and the KB.
   Model: the derived graph.json + full report stay repo-local (gitignored,
   regenerable); only the curated MOC is committed to the vault, so each refresh
   shows the map's drift as a small git diff.
-- `scripts/luna/graphmap-cadence.sh` — the scheduler that arms this refresh
-  (follow-up to the refresh script; cadence inverted since).
-  A SEPARATE OS-scheduler sibling of `pipeline-cadence.sh` (deliberately not a
-  pipeline-cadence job — that runner's invariant is "every task = a claude
-  session", and a graph refresh is a deterministic script, no claude).
-  `arm`/`status`/`disarm` manage up to **six** tasks, the Luna ones opt-in
-  (`arm --luna-only`; `HIMMEL-GraphSemantic-Luna` only with
-  `--with-luna-semantic`). `HIMMEL-GraphPublish-Himmel` refreshes, publishes
-  and auto-merges himmel's OWN graphify graph every 6h; see
-  [`docs/internals/graph-cadence.md`](internals/graph-cadence.md) for that
-  job's own arm/inspect/remove, ledger shape, and failure-surfacing detail,
-  and for `HIMMEL-GraphSemantic-Luna`. The semantic pair
-  (`HIMMEL-GraphMap-Luna` weekly, default Sunday 13:00 local; `-Himmel`
-  daily, default 13:20 local): the himmel row runs on the **`claude-api`** backend with
-  the API lane env (`HIMMEL_API_LANE=on`, the auto account walk) baked in, only on a station that opted in
-  (`graphify.semantic_api_ok`; otherwise it logs a skip line); the opt-in Luna map row
-  (`arm --luna-only`) stays on **`claude-cli`**, drawing the
-  subscription usage budget, gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh` (SKIPPED-BANK stops the run) — each firing
-  `refresh-graph-map.sh` for its corpus. A runner armed before the claude-api default keeps its
-  baked backend until `arm --rewrite-armed` (`status` flags it). The
-  structural/AST pair (`HIMMEL-GraphMapAst-Luna` / `-Himmel`) is **asymmetric**
-  since a later change: **himmel hourly** (:15 past), **luna daily** (00:05). Both
-  jobs are free; the asymmetry is about the artifact, not cost — luna is a live
-  vault with an auto-committer, so an hourly in-place update meant ~24 commits a
-  day of graph churn, while himmel has no auto-committer (`/graph-publish` owns
-  shipping its graph). The same decision gitignores luna's **top-level**
-  `graphify-out/`, so that vault's graph is now a per-machine artifact: a fresh
-  clone elsewhere has none until it refreshes there. Each job fires
-  `scripts/graphify/ast-update.sh <abs-path>` — a thin
-  wrapper that takes the semantic job's per-out-dir promote lock (skip-not-wait)
-  before running `graphify update <abs-path> --force` itself, so the free
-  structural AST re-parse can never race the weekly semantic refresh's write to
-  the same `graphify-out` (both sides resolve `GRAPHIFY_OUT` identically —
-  `refresh-graph-map.sh` honours the relative form and refuses an
-  absolute one, which its scratch-then-promote model cannot express): no LLM,
-  no subscription usage budget, no `usage-preflight`, never shells
-  `claude` — and is **free**. crontab (POSIX); dedup-guarded; hermetic test `test-graphmap-cadence.sh`. Arming is
-  an operator flip (the himmel semantic row spends the station's API key on the lane, the Luna row
-  draws the subscription usage budget — the AST pair costs nothing), not auto-armed. `arm
-  --luna-only` also FAILS FAST when `claude` is not resolvable on PATH at arm time — the
-  scheduler's minimal PATH carries neither `graphify` nor `claude` by default, and graphify's
-  claude-cli backend shells the local `claude` CLI internally at fire time; a himmel-only arm needs no
-  `claude` binary. claude-cli itself needs no
-  credential (it authenticates via the operator's own Claude Code
-  subscription) — the original credential gate (kimi ->
-  `MOONSHOT_API_KEY`) no longer applies now that kimi is retired, though the
-  gate's machinery (`.env`-only, no bare shell-export) still covers any
-  API-key backend an operator might hand-edit `BACKEND` to. Without the
-  PATH check an arm could report ARMED while every weekly run failed
-  unattended:
-  `bash scripts/luna/graphmap-cadence.sh arm` (`--luna-time` / `--himmel-time` /
-  `--vault` / `--force` / `--dry-run` / `--ast-only`). A bare arm registers the
-  HIMMEL rows only; the Luna graph tasks are off by default, until graphify shows value over qmd on the vault for its cost, and come only from `arm --luna-only`.
-  `--ast-only` arms/dedup-checks ONLY the free structural (AST) task of the
-  scope being armed (himmel's on a bare arm, Luna's with `--luna-only`),
-  skipping that scope's semantic task (and its backend credential
-  requirement) entirely — a pre-existing semantic task, if any, is left
-  untouched. Lets the free jobs re-arm independently of the choice of
-  semantic backend/egress. To ADD a missing semantic task later,
-  re-arm WITHOUT `--ast-only` and WITH `--force` — a plain re-arm (no
-  `--force`) dedup-blocks on the already-armed AST task instead of adding
-  the missing semantic task.
-  `status` also prints a per-log **run summary**: the
-  `tokens:` totals when the run finished, otherwise `NO tokens summary`, plus
-  the last chunk reached and the count of hollow responses (each of which graphify bisects), with
-  a `HOLLOW-BISECT STORM` marker past one chunk's worth (>15). graphify holds
-  its token counters in memory and prints them only on the normal write path,
-  so a run killed by the run deadline — or by a reboot, as on 2026-08-17 —
-  leaves no totals to emit; the summary is reconstructed from the log after the
-  fact so it survives any termination mode. The run itself is bounded by
-  `GRAPHIFY_RUN_DEADLINE_SECONDS` (default 7200) in `refresh-graph-map.sh`.
 
 ---
 
@@ -1339,7 +1266,7 @@ Keeps the qmd search index from going silently stale. The index once sat 5 days
 stale (luna `lastUpdated` 2026-06-22 with `needsEmbedding: 0`) while notes
 written that week were simply not searchable — every qmd-backed workflow
 (compounding, ingest, synthesis, recall) answered off a stale index and nothing
-signalled it. Same runner/scheduler split as the graphify pair above.
+signalled it. The runner and the scheduler are two scripts.
 
 - `scripts/luna/qmd-reindex.sh` — the RUNNER. `qmd update` (re-index changed
   files) then `qmd embed` (generate missing vectors), then a COMPLETENESS ASSERT:
@@ -1361,12 +1288,12 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
-  shape (the graphmap sibling, NOT a pipeline-cadence job): no claude session, no
+  shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
   (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
-  they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
+  they wrote instead of racing them).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
   test `test-qmd-cadence.sh`. Arming is an operator flip, never auto-armed:
@@ -1380,6 +1307,11 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/post-merge-refresh.sh` — updates the `himmel` collection and embeds
+  what is pending once merges have settled, with no claude session.
+  `scripts/luna/post-merge-cadence.sh on|off|status` keeps its crontab entry,
+  `HIMMEL-PostMergeRefresh`. Hermetic tests `test-post-merge-refresh.sh` and
+  `test-post-merge-cadence.sh`.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
@@ -1394,7 +1326,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
   collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`
-  to the vault's `.graphifyignore` (read by the hourly AST run), and with `--offload-root`
+  to the vault's `.graphifyignore` (read by the AST run), and with `--offload-root`
   MOVES the stale in-vault `graphify-out/` to `<root>/graphify-snapshots/` (never rm;
   refused while a promote lock is held or a file changed in the last 24 h). Dry-run unless
   `--apply`; idempotent. Operator-run:

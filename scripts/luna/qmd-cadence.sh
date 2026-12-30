@@ -9,17 +9,15 @@
 # assert); what was missing is the scheduler. This is that layer: one daily
 # OS-scheduler task that fires the runner off-peak.
 #
-# DESIGN: modelled on the sibling graphmap-cadence.sh, NOT on
-# pipeline-cadence.sh. pipeline-cadence fires interactive `claude "<prompt>" < NUL`
+# DESIGN: NOT modelled on pipeline-cadence.sh, which fires interactive `claude "<prompt>" < NUL`
 # bounded sessions, each wired with a --settings auto-approve fragment. THIS
 # scheduler fires a DETERMINISTIC SCRIPT — `bash <himmel>/scripts/luna/
 # qmd-reindex.sh --qmd-bin <qmd>` — so it has NO claude SESSION, NO NUL-stdin, NO
 # settings fragment and NO auto-approve hook. `qmd update` / `qmd embed` are plain
 # CLI calls, so the deterministic shape is the correct precedent.
 #
-# Headless-claude billing does NOT apply here, not even indirectly.
-# The graphmap sibling carries that caveat because its graphify backend shells the
-# `claude` CLI underneath; nothing in the qmd path invokes claude at all. That says
+# Headless-claude billing does NOT apply here, not even indirectly:
+# nothing in the qmd path invokes claude at all. That says
 # nothing about the network: the embed step uses the machine's CONFIGURED embed
 # model, which may be remote (the station runs openai:qwen/qwen3-embedding-8b on
 # OpenRouter). Read it with `bash scripts/luna/qmd-embed-model.sh check`; egress is
@@ -33,8 +31,7 @@
 # writing to the vault (HIMMEL-Pipeline-Harvest 02:00, -Synthesize 03:00,
 # -Health 04:00), so the reindex actually picks up what those workers just wrote
 # instead of racing them — a reindex scheduled before them would index the
-# previous day's vault. It is also clear of the graphmap slots (13:00 / 13:20)
-# and the 17:00 codex orphan sweep. Cost basis for daily: a full refresh
+# previous day's vault. It is also clear of the 17:00 codex orphan sweep. Cost basis for daily: a full refresh
 # measured 2026-07-25 ran in 16s (update) + 24s (embed) — daily is cheap, and
 # daily is what bounds the observed five-day staleness to under 24h.
 #
@@ -43,9 +40,6 @@
 # Resolving it HERE, at arm time, is what makes the failure visible — otherwise
 # the arm "succeeds" and every unattended fire dies in a log nobody reads. The
 # resolved ABSOLUTE invocation is passed to the runner as --qmd-bin (+ --qmd-js).
-# Unlike the graphmap sibling (which must PATH-prepend, because graphify spawns
-# `claude` itself), we invoke qmd directly, so passing the path is both simpler
-# and stricter.
 #
 # HOW it is resolved, and why that matters: via
 # scripts/lib/qmd-bin.sh's qmd_pinned_invocation, NOT a bare `command -v qmd`.
@@ -74,7 +68,7 @@
 # validates as a full HH:MM so one flag serves both cadences.
 #
 # OPERATOR FLIP: this NEVER auto-arms. `arm` registers the task only when
-# explicitly invoked, exactly like graphmap-cadence — arming is the operator's
+# explicitly invoked — arming is the operator's
 # decision, not a side effect of installing the harness.
 #
 # Usage:
@@ -86,7 +80,7 @@
 #   QMD_CADENCE_CRONTAB   — command invoked instead of `crontab`
 #   QMD_CADENCE_BAT_DIR   — where the persistent runner (.sh) lives
 #
-# Exit codes (mirrors graphmap-cadence.sh / pipeline-cadence.sh):
+# Exit codes (mirrors pipeline-cadence.sh):
 #   0  done (armed / status printed / disarmed / dry-run)
 #   1  usage / input error
 #   2  env unusable (no crontab; unsupported platform; runner or qmd
@@ -162,8 +156,7 @@ Flags (arm only, except --dry-run):
 
 WHY 05:00 local: it runs AFTER the pipeline-cadence workers that WRITE to the
 vault (Harvest 02:00, Synthesize 03:00, Health 04:00), so the reindex picks
-up what they wrote rather than racing them; and it is clear of the graphmap
-slots (13:00/13:20). A full refresh measured 16s + 24s, so daily is cheap.
+up what they wrote rather than racing them. A full refresh measured 16s + 24s, so daily is cheap.
 
 Collection scope is ALL configured collections — `qmd update` / `qmd embed`
 default to everything and take -c only to narrow, so nothing is hardcoded

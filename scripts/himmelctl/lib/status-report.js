@@ -153,10 +153,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (bash scripts/luna/pipeline-cadence.sh arm)`;
       }
-      if (item.id === 'graphmap-cadence') {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (bash scripts/luna/graphmap-cadence.sh arm); Luna graph tasks stay off unless you also run arm --luna-only`;
-      }
       if (item.id === 'doctor-cadence') {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (bash scripts/doctor-cadence.sh arm)`;

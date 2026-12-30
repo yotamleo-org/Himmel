@@ -122,11 +122,14 @@ assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.s
 
 echo "Test 2: --check behind=0 → reports up to date"
 make_repo_behind 0
+mkdir -p "$CHECKOUT_DIR/scripts/cleanup"
+printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR/scripts/cleanup/retire-map-jobs.sh"
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
-assert_contains "off a terminal the first step prints one plain line" "\\[1/27\\] checkout (" "$out"
-assert_contains "the step total matches the steps run" "\\[27/27\\] cron runners (" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
+assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0

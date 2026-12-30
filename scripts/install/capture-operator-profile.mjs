@@ -177,7 +177,6 @@ function capturePlugins(configDir, repoRoot) {
 
 const CADENCE_TASK_GROUPS = {
   pipeline: ['HIMMEL-Pipeline-FetchHealth', 'HIMMEL-Pipeline-Harvest', 'HIMMEL-Pipeline-Synthesize', 'HIMMEL-Pipeline-Health'],
-  graphmap: { prefix: 'HIMMEL-GraphMap-' },
   qmd: { prefix: 'HIMMEL-Qmd-' },
   'drift-fix': ['HIMMEL-DriftFix'],
   ggs: ['HIMMEL-Graphify-GgsUpdate'],
