@@ -24,7 +24,7 @@ import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
-import { journalStream, resolveJournal } from "./agui/sse";
+import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
@@ -32,6 +32,7 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
+import { readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
@@ -98,6 +99,7 @@ const STATIC: Record<string, [string, string]> = {
   "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
+  "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
@@ -824,12 +826,17 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env);
     const dirs = [join(home, ".claude", "sessions")];
     const paths = [...dirs, ...(store ? [store] : [])];
+    let journals: ReturnType<typeof resolveJournals> | undefined;
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
       if (r.pid !== null) paths.push(...dirs.map((d) => join(d, `${r.pid}.json`)), ...(proc ? [join(proc, String(r.pid), "cmdline")] : []));
       const run = r.run;
-      const journal = run ? await lookUp(`run:${run}`, () => resolveJournal(home, run).then((f) => ("path" in f ? f.path : null))) : null;
+      const journal = run ? await lookUp(`run:${run}`, async () => {
+        journals ??= resolveJournals(home, fleet.sessions.map((s) => s.run));
+        const found = (await journals).get(run);
+        return found && "path" in found ? found.path : null;
+      }) : null;
       if (journal) paths.push(...(await sessionFiles(journal)).paths);
     }));
     return paths.sort();
@@ -1114,6 +1121,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/step-times") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
+      }
+      if (path === "/api/judges" || path === "/api/judges/paper") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
+        if (path === "/api/judges") return json(redactOut(await readJudges(run)));
+        const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
+        return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

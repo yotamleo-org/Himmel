@@ -35,6 +35,14 @@ Per-script flags beyond that are in the table. Several cadences also register
 themselves with the observability registry so `/himmel-doctor` can warn when a
 task silently vanishes.
 
+Schedule the daily qmd refresh **on each computer that runs a qmd server**.
+Each computer has its own search index and crontab. Run
+`bash scripts/luna/qmd-cadence.sh status` there and, if it reports `not armed`,
+choose a time that avoids other long jobs and set it with
+`bash scripts/luna/qmd-cadence.sh arm --time HH:MM`.
+`/himmel-doctor` warns when the local server is running,
+the index is over two days old and no refresh is scheduled.
+
 ## Registry cadences (offered by the install wizard)
 
 | Id | Script | Offered when | What it does |
@@ -79,8 +87,8 @@ under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
-(`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. A failed pull request read is tried once more in the same run; the
+(`hold-auto-release.sh`), looks for new red runs of main (`red-main.sh look`) and
+runs the Codex reset alert, with no Claude session and no chief tick. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
 The same run copies the work lists into the database's rows, which
@@ -201,7 +209,7 @@ These have no wizard row; schedule them directly with the same three verbs.
 | `scripts/eval/guard-fp-cadence.sh` | Weekly guard false-positive eval (no model call, no budget draw): `guard-fp-eval.mjs` reads the hook-chain run logs and the Claude Code transcripts for the last 7 days and applies the Tool health verdict (`GUARD_FP_VERDICT`: refusals, joined refusals, reached-anyway share, and for write guards the no-write-verb share). Per flagged guard it comments on the open ticket naming it, else files one tuning Task (under the epic given to `arm --epic`, else standalone) with the numbers and the 5 most refused command shapes (first command word only, no arguments). Reads logs and writes Jira only; it never edits or relaxes a guard. A failed run raises the shared `cadence-alert.sh` alert; a clean run clears it | `arm [--epic KEY] [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Monday 08:00; `arm` needs `JIRA_PROJECT_KEY` set and keeps it in the runner, and a live run without it exits 2 before any Jira call), `status`, `disarm`; `run [--dry-run]` is one pass by hand. One crontab entry tagged `HIMMEL-GuardFpEval`. The skill is `guard-fp-eval` |
 | `scripts/eval/guard-refusals-cadence.sh` | Weekly refusal numbers per guard (no model call): `guard-replay.mjs weekly` counts the last 7 days of the hook run logs and prints refusals, runs, rate per 1,000 runs, ceiling and owner (`scripts/eval/guard-ceilings.tsv`), with a warning for guards over their ceiling. Report only: it files nothing and blocks nothing | `arm [--day 0-6] [--time HH:MM] [--dry-run]` (default Monday 08:30; the table goes to `~/.claude/guard-refusals.log`), `status`, `disarm [--dry-run]`, `run`. One crontab entry tagged `HIMMEL-GuardRefusals`. Cron only |
 | `scripts/eval/qmd-quality/qmd-quality-cadence.sh` | Weekly qmd retrieval-quality eval; appends metrics and alerts when MRR drops | `arm --golden <file> [--index <file>] [--day 0-6]`. The index snapshot is deleted after every run |
-| `scripts/luna/graphmap-cadence.sh post-merge` | Every 5 minutes, after merges settle, refreshes himmel's code graph (`graph`) or the code graph, the himmel keyword index and an embed of every pending collection (`both`) with no Claude session (the embed uses the configured embed model, at about the cost of the daily reindex). A bare runner: it moves its log aside once it passes 1 MB (checked before each fire), writes no flow rows and raises `post-merge-tick` when the tick exits non-zero. Details: [graph-cadence.md](internals/graph-cadence.md#the-post-merge-tick) | `post-merge graph\|both\|off [--dry-run]`. One crontab entry tagged `HIMMEL-PostMergeRefresh`, outside the `graphmap` family: `arm` and `arm --force` leave it alone, a full `disarm` removes it, `disarm --luna-only` keeps it |
+| `scripts/luna/graphmap-cadence.sh post-merge` | Every 5 minutes, after merges settle, refreshes himmel's code graph (`graph`), the himmel keyword index with an embed of every pending collection (`search`), or all of it (`both`) with no Claude session (the embed uses the configured embed model, at about the cost of the daily reindex). A bare runner: it moves its log aside once it passes 1 MB (checked before each fire), writes no flow rows and raises `post-merge-tick` when the tick exits non-zero. Details: [graph-cadence.md](internals/graph-cadence.md#the-post-merge-tick) | `post-merge graph\|search\|both\|off [--dry-run]`. One crontab entry tagged `HIMMEL-PostMergeRefresh`, outside the `graphmap` family: `arm` and `arm --force` leave it alone, a full `disarm` removes it, `disarm --luna-only` keeps it |
 | `scripts/handover/librarian-cadence.sh` | Every-15-minutes run of `librarian.sh`, which moves every unpinned top-level handover file group, old session notes and one-shot auto-arm-status notes into `archive/YYYY-MM/` by `git mv` or rename (never deletes). A failed run raises the shared `cadence-alert.sh` alert; a completed one clears it | `arm [--every-days N] [--apply] [--force] [--dry-run]` (default every 15 minutes, `8,23,38,53 * * * *`; `--every-days N` runs daily at 04:23 every N days), `status`, `disarm`. **Dry run unless scheduled with `--apply`**. One crontab entry tagged `HIMMEL-Librarian` |
 | `scripts/graphify/graph-choices-cadence.sh` | Daily fire of `graph-choices-pass.sh`, the graph pass over the repos and accounts you chose. Storing a choice spends nothing; this row is what fires the pass. `himmelctl install`'s graph question can schedule it for you | `arm [--time HH:MM] [--force] [--dry-run]` (default 04:40), `status`, `disarm`. One crontab entry tagged `HIMMEL-GraphChoices` |
 | `scripts/vm/vm-maintain-cadence.sh` | Weekly VM maintenance pass: keeps every test VM current, then the station. Linux only (VirtualBox and cron) | `arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Sunday 03:30), `status`, `disarm`; `run [--vms a,b]` is one pass by hand. One crontab entry tagged `HIMMEL-VmMaintain` |

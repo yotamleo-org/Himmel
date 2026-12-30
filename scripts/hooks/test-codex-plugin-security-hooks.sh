@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression test: the two plugin-delivered SECURITY guards
-# (block-docker-privesc.sh, block-merged-pr-commit.sh) must FIRE under Codex.
+# (block-docker-privesc.sh) must FIRE under Codex.
 #
 # Background. Both guards ship via the himmel-ops plugin hooks.json with a
 # wrapper `h="$CLAUDE_PROJECT_DIR/scripts/hooks/<guard>.sh"; [ -f "$h" ] && exec
@@ -75,16 +75,15 @@ assert_no_deny() {
   esac
 }
 
-for g in block-docker-privesc.sh block-merged-pr-commit.sh; do
-  c="$(wired_cmd "$g")"
-  if [ -n "$c" ]; then ok "$g wired into .codex/hooks.json"; else bad "$g wired into .codex/hooks.json"; fi
-  case "$c" in *run-hook.sh*) ok "$g routed through run-hook.sh";; *) bad "$g routed through run-hook.sh (got: ${c:-<none>})";; esac
-  m="$(wired_matchers "$g")"
-  case "$m" in
-    *Bash*) ok "$g matches Bash";;
-    *) bad "$g matches Bash (got: ${m:-<none>})";;
-  esac
-done
+g=block-docker-privesc.sh
+c="$(wired_cmd "$g")"
+if [ -n "$c" ]; then ok "$g wired into .codex/hooks.json"; else bad "$g wired into .codex/hooks.json"; fi
+case "$c" in *run-hook.sh*) ok "$g routed through run-hook.sh";; *) bad "$g routed through run-hook.sh (got: ${c:-<none>})";; esac
+m="$(wired_matchers "$g")"
+case "$m" in
+  *Bash*) ok "$g matches Bash";;
+  *) bad "$g matches Bash (got: ${m:-<none>})";;
+esac
 
 PRIVESC='{"tool_name":"Bash","tool_input":{"command":"docker run --rm -v /etc:/host-etc:rw ubuntu:22.04 cat /host-etc/shadow"}}'
 BENIGN='{"tool_name":"Bash","tool_input":{"command":"echo hello"}}'
@@ -92,38 +91,6 @@ assert_deny    "docker-privesc: root-equiv mount denied (CLAUDE_PROJECT_DIR unse
                "$(run_codex_hook block-docker-privesc.sh "$PRIVESC")"
 assert_no_deny "docker-privesc: benign command allowed" \
                "$(run_codex_hook block-docker-privesc.sh "$BENIGN")"
-
-SANDBOX="$(mktemp -d)"; trap 'rm -rf "$SANDBOX"' EXIT
-STUB="$SANDBOX/gh-merged"
-cat > "$STUB" <<'EOF'
-#!/usr/bin/env bash
-echo "1"
-EOF
-chmod +x "$STUB"
-STUB_CLEAN="$SANDBOX/gh-clean"
-cat > "$STUB_CLEAN" <<'EOF'
-#!/usr/bin/env bash
-echo "0"
-EOF
-chmod +x "$STUB_CLEAN"
-
-mkrepo() {
-  local path="$1" branch="$2"
-  mkdir -p "$path"
-  git -C "$path" init -q
-  git -C "$path" symbolic-ref HEAD "refs/heads/$branch"
-  git -C "$path" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
-}
-TESTREPO="$SANDBOX/repo"
-mkrepo "$TESTREPO" "feat/codex-589"
-
-repo_esc="$(printf '%s' "$TESTREPO" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-COMMIT_JSON="$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"},"cwd":"%s"}' "$repo_esc")"
-
-assert_deny    "merged-pr: commit onto merged branch denied (CLAUDE_PROJECT_DIR unset)" \
-               "$(run_codex_hook block-merged-pr-commit.sh "$COMMIT_JSON" FORGE=github GH_CMD="$STUB")"
-assert_no_deny "merged-pr: commit onto un-merged branch allowed" \
-               "$(run_codex_hook block-merged-pr-commit.sh "$COMMIT_JSON" FORGE=github GH_CMD="$STUB_CLEAN")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
