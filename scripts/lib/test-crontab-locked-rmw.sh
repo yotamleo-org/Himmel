@@ -129,7 +129,20 @@ wait "$holder"
 check "waiting run finishes once the lock frees (rc 0)" 0 "$rc"
 check "waiting run then wrote its change" 1 "$(has '1 1 * * * a # HIMMEL-A')"
 
-for t in SteeringCull FailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
+printf '4 4 * * * d # HIMMEL-D\n' | CRONTAB_WRITE_UNAME=Darwin crontab_write "$STUB" 2>"$W/err"
+if { : >/dev/tty; } 2>/dev/null; then
+    echo "SKIP macOS sentence on stderr (a terminal is attached, so it went there)"
+elif grep -qF "choose Don't Allow" "$W/err"; then
+    pass "macOS gets the sentence before the write"
+else
+    fail "macOS gets the sentence before the write"
+fi
+printf '#!/usr/bin/env bash\nkill -INT $$\nexit 0\n' > "$W/interrupted"
+chmod +x "$W/interrupted"
+crontab_write "$W/interrupted" < /dev/null >/dev/null 2>&1; rc=$?
+check "Ctrl-C reaches the running write" 130 "$rc"
+
+for t in SteeringCullFailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
     echo "0 1 * * * /bin/true # HIMMEL-$t"
 done > "$W/jobs"
 cat > "$W/hang" <<'SH'
