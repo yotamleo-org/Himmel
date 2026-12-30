@@ -2993,6 +2993,14 @@ else
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"
   remove_own_file "$_reap"
+  if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
+    for _archive in "$_reap.d"/run.????????.gz; do
+      [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
+      [ ! -L "$_archive" ] || continue
+      remove_own_file "$_archive"
+    done
+    remove_if_empty "$_reap.d"
+  fi
   remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
   remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
   remove_if_empty "$_htmp/locks"

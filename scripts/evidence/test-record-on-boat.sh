@@ -115,6 +115,7 @@ case "$verb" in
                 [ "$mode" != media ] || printf 'x\n' >> "$SUITE/remote/after/recording.mp4"
                 [ "$mode" != nomutant ] || rm -rf "$SUITE/remote/mutant"
                 [ "$mode" != rc ] || { printf '{"exitCode":1}\n'; exit 1; }
+                [ "$mode" != claim ] || { printf '{"exitCode":1,"stderr":"EVIDENCE-RECORDED side=before claim=fails\\nEVIDENCE-REFUSED claim-mismatch side=after exit=1\\nrecord: claim line read: fixture\\u001b last line\\nnoise\\n"}\n'; exit 1; }
                 printf '{"exitCode":0}\n' ;;
             *) echo setup >> "$SUITE/calls"; printf '%s' "$last" > "$SUITE/setup";printf '{"exitCode":0}\n' ;;
         esac ;;
@@ -153,6 +154,7 @@ case "$verb" in
     get) echo ask >> "$SUITE/calls"; echo '{"id":"m_t1","template":{"id":"agent-browser","version":"v1"}}' ;;
     history | output)
         echo ask >> "$SUITE/calls"
+        [ "$verb $(cat "$SUITE/mode")" != 'output claim' ] || exit 1
         jq -cn --rawfile c "$SUITE/stored.insta" --rawfile d "$SUITE/out" --arg v "$verb" '{id: "ex_t1", machineId: "m_t1", command: $c, status: "exited", exitCode: 0, timedOut: false, truncated: false, outputTruncated: false, startedAt: "2026-12-25T10:00:00Z", endedAt: "2026-12-25T10:01:00Z", stdoutBytes: ($d | utf8bytelength)} | if $v == "history" then {commands: [.]} else . + {stdout: $d} end' ;;
     pull) echo fetch >> "$SUITE/calls"; cp -r "$SUITE/remote" "$3" ;;
     rm) echo drain >> "$SUITE/calls" ;;
@@ -278,6 +280,11 @@ done
 
 reset tool; run
 if [ "$RC" -eq 2 ] && grep -qx 'EVIDENCE-REFUSED tool-checksum bun' <<<"$OUT" && grep -q '^pool acquire' "$SUITE/calls" && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14245 S2 a tool the machine refused is named, and no record is kept"; else bad "14245 S2 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+
+for p in boat instabox; do
+    reset claim; PLACE="$p"; run
+    if [ "$RC" -eq 2 ] && grep -qx 'EVIDENCE-REFUSED claim-mismatch side=after exit=1' <<<"$OUT" && grep -qx 'record: claim line read: fixture last line' <<<"$OUT" && ! grep -q 'boat-unproven' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ] && ! grep -qE '^(drain|pool drain)' "$SUITE/calls"; then pass "14558 $p: the recording's refusal and claim line are passed on"; else bad "14558 $p (rc=$RC; steps: $(steps); got: $(head3))"; fi
+done
 
 refused_before() {
     run

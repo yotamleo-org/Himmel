@@ -282,7 +282,7 @@ async function underKeyLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     try {
       return await withLockAsync(dir, () => { entered = true; return fn(); }, 0);
     } catch (e) {
-      if (entered || !/ is held; retry$/.test((e as Error).message)) throw e;
+      if (entered || !/ is held; retry(?: \(process .*\))?$/.test((e as Error).message)) throw e;
     }
     if (Date.now() >= deadline) throw new Error(`${key}: another Fix Version write is running; retry`);
     await new Promise((ok) => setTimeout(ok, 50));
