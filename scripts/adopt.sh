@@ -115,6 +115,7 @@ FILL_ENV=0
 WITH_USER_RULES=0
 WITH_GRAPHIFY=0
 WITH_QMD=0
+QMD_READY=0
 WITH_BUN=0
 WITH_JIRA=0
 WITH_GUARD_PLUGIN=0
@@ -939,6 +940,10 @@ wire_qmd_boot_unit() {
     return 0
   }
   [[ -f "$ensure" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf 'DRY: bash %q --install-boot-unit\n' "$ensure"
+    return 0
+  fi
   bash "$ensure" --install-boot-unit \
     || printf '  WARNING: qmd boot unit install failed — continuing. Retry: bash %q --install-boot-unit\n' "$ensure" >&2
 }
@@ -966,8 +971,10 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif ! qmd_fork_served; then
-    qmd_install || echo "  WARNING: qmd install failed — continuing without qmd." >&2
+  elif qmd_fork_served || qmd_install; then
+    QMD_READY=1
+  else
+    echo "  WARNING: qmd install failed — continuing without qmd." >&2
   fi
   if [[ $DRY_RUN -eq 0 && -x "$HOME/.local/bin/qmd" && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
     printf "  To use qmd in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "$HOME/.local/bin"
@@ -992,7 +999,7 @@ wire_qmd_core() {
     qmd_register_collection "$HIMMEL_ROOT" himmel || true
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
-    printf 'DRY: bash %q --install-boot-unit (Linux systemd user, unless qmd is switched off)\n' "$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: dry-run text naming the install script, starts nothing
+    wire_qmd_boot_unit
   elif has_qmd; then
     wire_qmd_boot_unit
     start_qmd_server
@@ -1712,7 +1719,7 @@ if [[ "$SCOPE" == project ]]; then
   reseed_worktrees
 fi
 copy_refused_exit
-if [[ $WITH_QMD -eq 1 && "${BUN_AVAILABLE:-1}" -eq 1 ]]; then
+if [[ $QMD_READY -eq 1 ]]; then
   echo "Local search uses small local models. To change them: bash $HIMMEL_ROOT/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote"
 fi
 echo "──── Done ────"

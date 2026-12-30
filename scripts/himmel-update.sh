@@ -988,7 +988,12 @@ if (!r || !Array.isArray(r.items)) process.exit(1);
 for (const i of r.items) {
   const bad = i.severity === "red" || i.severity === "degraded";
   const armedOff = i.id === "graphmap-cadence" && i.desired === false && i.actual === "present";
-  if (bad || armedOff) console.log([i.id, armedOff ? "armed-off" : i.severity, i.desired, i.actual, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
+  if (!bad && !armedOff) continue;
+  if (i.project != null && (typeof i.project !== "string" || !require("path").isAbsolute(i.project) || /[\x00-\x1f\x7f]/.test(i.project))) {
+    console.log("invalid-project\tred\t-\tinvalid project path");
+    continue;
+  }
+  console.log([i.id, armedOff ? "armed-off" : i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
 }' 2>/dev/null | if skipped hermes; then sed '/^hermes-/d'; else cat; fi
 }
 
@@ -1053,7 +1058,7 @@ for (const p of r.gone || []) console.log("    not checked: the recorded project
             while IFS= read -r project; do
                 ( [ "$project" = "-" ] || cd "$project" || exit 1
                   _drift_ctl_leaving_hermes ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
-            done < <(awk -F '\t' -v id="$id" '$1 == id { print $5 }' <<< "$pending")
+            done < <(awk -F '\t' -v id="$id" '$1 == id { print $3 }' <<< "$pending")
             local rejson renew
             if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then
                 pending="$renew"
@@ -1067,7 +1072,7 @@ for (const p of r.gone || []) console.log("    not checked: the recorded project
                 echo "    $id: re-check after ensure failed — not claiming convergence" >&2
             fi
         done
-        while IFS="$(printf '\t')" read -r id sev _ _ project detail; do
+        while IFS="$(printf '\t')" read -r id sev project detail; do
             local in_project=""
             if [ -n "$project" ] && [ "$project" != "-" ]; then
                 in_project="cd $(printf '%q' "$project") && "
@@ -1088,6 +1093,7 @@ for (const p of r.gone || []) console.log("    not checked: the recorded project
                 [ "$mode" = "check" ] && ! { [ "$id" = "qmd-index" ] && [ "$swap_held" = 1 ]; } && continue ;;
             esac
             case "$id" in
+                invalid-project) _drift_add "$detail" "check the recorded path with himmelctl projects --json" ;;
                 qmd-daemon) _drift_add "$id ($sev): $detail" "himmelctl status --items qmd-daemon" ;;
                 qmd-index) if [ "$swap_held" = 1 ]; then
                         _drift_add "$id ($sev): $detail (not converged: an embed-model swap holds the qmd lock)" "wait for qmd-embed-model.sh swap to finish, then: himmelctl ensure --items qmd-index"

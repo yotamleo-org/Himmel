@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 
 install_pinned_bun() {
-  local root="$1" want os arch asset base sha tmp rc=0
+  local root="$1" want os arch asset base sha tmp
   local dest="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+  case "$dest" in /*) ;; *) dest="$PWD/$dest" ;; esac
   want="$(tr -d '[:space:]' < "$root/.bun-version")" || return 1
   case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;;
     *) echo "  bun: no release for this system, install it from https://bun.sh" >&2; return 1 ;; esac
@@ -21,23 +22,23 @@ install_pinned_bun() {
     base="https://github.com/oven-sh/bun/releases/download/bun-v$want"
     echo "  Installing Bun $want into ${dest%/bin/bun} ..."
     mkdir -p "${dest%/*}" || return 1
-    tmp="$(TMPDIR="${dest%/*}" tmpdir)" || return 1
-    if pin_fetch "$base/$asset.zip" "$sha" "$tmp/bun.zip" \
-        && python3 -I -m zipfile -e "$tmp/bun.zip" "$tmp/x" \
-        && chmod 755 "$tmp/x/$asset/bun" \
-        && mv -f "$tmp/x/$asset/bun" "$dest"; then  # prim-ok: tmp sits beside dest, so this is a rename
-      :
-    else
-      rc=1
-    fi
-    rm -rf "$tmp"
-    [ "$rc" -eq 0 ] || return 1
+    (
+      tmp="$(TMPDIR="${dest%/*}" tmpdir)" || exit 1
+      trap 'rm -rf -- "$tmp"' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      pin_fetch "$base/$asset.zip" "$sha" "$tmp/bun.zip" &&
+        python3 -I -m zipfile -e "$tmp/bun.zip" "$tmp/x" &&
+        chmod 755 "$tmp/x/$asset/bun" &&
+        mv -f "$tmp/x/$asset/bun" "$dest"  # prim-ok: tmp sits beside dest, so this is a rename
+    ) || return 1
   fi
   "$dest" --version >/dev/null 2>&1 || return 1
   if mkdir -p "$HOME/.local/bin" && [ ! -e "$HOME/.local/bin/bun" ] && [ ! -L "$HOME/.local/bin/bun" ]; then
     ln -s "$dest" "$HOME/.local/bin/bun"
   fi
-  PATH="${dest%/*}:$PATH"
+  PATH="${dest%/*}${PATH:+:$PATH}"
   export PATH
   printf "  To use Bun in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "${dest%/*}"
 }
