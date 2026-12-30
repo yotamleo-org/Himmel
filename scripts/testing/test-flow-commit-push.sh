@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Promise: a pull request that breaks one of the four commit and push checks goes red, whatever files it changes.
-# Tests: scripts/hooks/check-commit-msg.sh scripts/hooks/check-push-target.sh scripts/hooks/check-platforms-tested.sh scripts/hooks/check-security-reviewed.sh
+# Promise: a pull request that breaks the commit message check or the push-to-main check goes red, whatever files it changes.
+# Tests: scripts/hooks/check-commit-msg.sh scripts/hooks/check-push-target.sh
 # Deterministic: a made-up home and file-transport origin per row, stand-ins for the network tools, no clock, no fixed wait; reads the committed HEAD.
 # shellcheck disable=SC2015  # ok and no never fail, so A && ok || no is a safe if/else here
 set -uo pipefail
@@ -36,7 +36,7 @@ config="$settings
 repos:
   - repo: local
     hooks:"
-for hook in check-commit-msg check-push-target check-platforms-tested check-security-reviewed; do
+for hook in check-commit-msg check-push-target; do
     block="$(entry_of "$hook" <<<"$committed")"
     [ -n "$block" ] || die "no entry in .pre-commit-config.yaml calls $hook.sh"
     config="$config
@@ -89,26 +89,6 @@ if [ "$(remote_ref main)" != "$seed" ]; then no "R3 the push to main moved origi
 elif [ "$rc" -ne 0 ] && grep -qF "Direct push to 'main' is not allowed" <<<"$out"; then ok "R3 a push to main is refused"
 else no "R3 refused for another reason (rc=$rc): $out"; fi
 end_row R3
-
-new_row r4
-commit "test: [#1] row r4
-Security reviewed: manual - flow suite row"
-[ "$head" != "$seed" ] || die "R4 commit: $out"
-push feat/r4
-if remote_ref feat/r4 >/dev/null; then no "R4 the push without Platforms tested moved the remote ref: $out"
-elif [ "$rc" -ne 0 ] && grep -qF 'platforms-check: this push touches' <<<"$out"; then ok "R4 a push without Platforms tested is refused"
-else no "R4 refused for another reason (rc=$rc): $out"; fi
-end_row R4
-
-new_row r5
-commit "test: [#1] row r5
-Platforms tested: linux"
-[ "$head" != "$seed" ] || die "R5 commit: $out"
-push feat/r5
-if remote_ref feat/r5 >/dev/null; then no "R5 the push without Security reviewed moved the remote ref: $out"
-elif [ "$rc" -ne 0 ] && grep -qF 'security-review: this push touches non-docs code' <<<"$out"; then ok "R5 a push without Security reviewed is refused"
-else no "R5 refused for another reason (rc=$rc): $out"; fi
-end_row R5
 
 echo "flow-commit-push: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

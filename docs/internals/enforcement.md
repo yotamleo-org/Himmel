@@ -861,7 +861,7 @@ shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
-`inject-where-are-we.sh`, `graphify-freshness-advisory.sh`) measured 0.3–0.9 s
+`inject-where-are-we.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
 to 2.2 s p95 with several benchmark and panel processes competing at once. Which
 hook is slowest changes run to run; the ceiling does not. Under real concurrent
@@ -1052,9 +1052,9 @@ resolves under all three.)
 
 ### SessionStart chaining — `--chain --lifecycle`
 
-The dispatcher's SessionStart half. Block 1's four warn-only injectors
-(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`,
-`graphify-freshness-advisory`) each ran as its own node launch; `--lifecycle`
+The dispatcher's SessionStart half. Block 1's three warn-only injectors
+(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`)
+each ran as its own node launch; `--lifecycle`
 (which **requires** `--chain`) collapses them to one entry, one launcher.
 SessionStart hooks are warn-only — Claude injects plain stdout as context and
 there is no permission gate — so the PreToolUse combining rules above are all
@@ -4090,6 +4090,11 @@ container, `--volumes-from` re-mounts, env-substituted paths it cannot
 resolve, `/proc/self/root`/symlinks, rootless podman (treated the same), and
 a container COMMAND arg that literally equals a privesc flag (rare FP → use
 the bypass). Spec: `scripts/hooks/test-block-docker-privesc.sh`.
+
+When `jq` cannot run (status 124 or higher), a call that names docker or podman
+is refused with `jq` and its status in the message; any other call passes. When
+`cat`, `tr` or `sed` cannot run, the check does that step in bash and applies
+its normal rules.
 
 ### `block-merged-pr-commit.sh` — merged-PR branch commit guard
 

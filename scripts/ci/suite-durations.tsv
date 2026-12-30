@@ -266,7 +266,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	6
 scripts/ci/test-run-shell-tests-timing.sh	81
 scripts/ci/test-run-shell-tests.sh	176
 scripts/ci/test-shard-manifest-verify.sh	5
-scripts/ci/test-shell-unit-dispatch-name.sh	0
 scripts/ci/test-shellcheck-pr-range.sh	38
 scripts/ci/test-site-sidebar-slugs.sh	1
 scripts/ci/test-suite-concurrency.sh	180
@@ -787,7 +786,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-rm-writes.sh	4
@@ -1472,7 +1470,7 @@ scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
-scripts/ci/test-budgets.sh	12
+scripts/ci/test-protected-limits.sh	1
 scripts/ci/test-dev-contract.sh	46
 scripts/ci/test-docs-check-workflow.sh	41
 scripts/ci/test-ship-gate-Judge-and-settle.sh	65
