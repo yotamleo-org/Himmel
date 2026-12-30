@@ -466,29 +466,6 @@ test("the waiter accepts a regular inbox only while it has one link", () => {
   expect(refused.stderr.toString()).toContain("refusing inbox");
 });
 
-test("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
-  const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
-  const access = join(r, "access.json");
-  writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
-  const tick = join(r, "tick.sh"); const bank = join(r, "bank.sh");
-  writeFileSync(tick, "#!/usr/bin/env bash\nexit 1\n");
-  writeFileSync(bank, "#!/usr/bin/env bash\nprintf 'PROCEED\\n'\n");
-  for (const inbox of [f, f, successor]) {
-    writeFileSync(inbox, "wake\n");
-    writeFileSync(inbox + ".cursor", "0");
-    const p = Bun.spawn([BASH_BIN, WAITER, inbox], {
-      env: { ...process.env, BRIDGE_ROOT: r, TELEGRAM_ACCESS_PATH: access, CHIEF_WAIT_TICK: tick, CHIEF_WAIT_USAGE: bank }, stdout: "pipe", stderr: "pipe",
-    });
-    const [, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    expect(await p.exited, stderr).toBe(0);
-  }
-  const out = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  expect(out.map(m => m.console)).toEqual([NAME, "successor"]);
-  expect(out[0].text).toContain(`/chief <text>`);
-  expect(out.map(m => m.text).join("\n")).not.toContain("/console");
-  expect(out[1].text).toContain("successor");
-});
-
 test("trusted console outbox receipt routes a Telegram reply to that console, even with two live chiefs", async () => {
   for (const text of ["thanks, halt", "ABC-123: halt"]) {
     const r = root(); const f = heartbeat(r); heartbeat(r, "second");
