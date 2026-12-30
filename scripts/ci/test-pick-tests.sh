@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
