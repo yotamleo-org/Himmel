@@ -13,6 +13,7 @@
 #
 # bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
+unset TEST_HIMMEL_ROOT
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WATCH="$SCRIPT_DIR/upstream-watch.sh"
@@ -292,7 +293,7 @@ run_watch() {
   local state="$1"; shift
   UPSTREAM_WATCH_GH="$state/gh" \
     UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-    UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+    UPSTREAM_WATCH_HIMMEL_ROOT="${TEST_HIMMEL_ROOT:-$state/empty-root}" \
     HANDOVER_DIR="$state/handover" \
     HANDOVER_REGISTRY="$state/registry.json" \
     HOME="$state/home" \
@@ -668,7 +669,7 @@ assert_eq 2 "$rc" "auth failure: exit code"
 assert_has "$out" "could not resolve identity" "auth failure: error names identity resolution"
 if [ -f "$state/himmel-state/last_seen.json" ]; then fail "auth failure: state file should not exist"; else pass "auth failure: no state file written"; fi
 
-echo "== test: node dependency guard =="
+echo "== test: runs without node on PATH (pure bash + gh + jq) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 
@@ -677,13 +678,20 @@ mkdir -p "$node_free_bin"
 missing_tool=""
 real_bash=$(command -v bash 2>/dev/null) || missing_tool="bash"
 if [ -n "$real_bash" ]; then
-  for tool in jq tr dirname git; do
+  for tool in bash sh jq tr dirname git stat awk date mkdir rm cat cp mv mktemp head tail chmod basename grep cut sed sort uniq wc env touch uname id ls find; do
     tpath=$(command -v "$tool" 2>/dev/null) || { missing_tool="$tool"; break; }
     printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$tool"
     chmod +x "$node_free_bin/$tool"
   done
+  for opt in flock perl timeout gtimeout; do
+    if tpath=$(command -v "$opt" 2>/dev/null); then
+      printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$node_free_bin/$opt"
+      chmod +x "$node_free_bin/$opt"
+    fi
+  done
 fi
 cp "$state/gh" "$node_free_bin/gh" 2>/dev/null && chmod +x "$node_free_bin/gh"
+cp "$state/stubbin/"* "$node_free_bin/" 2>/dev/null || true
 
 if [ -n "$missing_tool" ]; then
   echo "  SKIP — could not resolve '$missing_tool' on this host's PATH to build a node-free PATH"
@@ -693,11 +701,47 @@ else
       UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
+      HOME="$state/home" \
+      HIMMEL_CONFIG_DIR="$state/home/.himmel" \
+      HIMMEL_QUOTA_DIR="$state/quota" \
+      UPSTREAM_WATCH_SLEEP="$node_free_bin/sleep" \
+      GH_TOKEN=fixture_main \
+      GITHUB_TOKEN=fixture_main \
+      CREDENTIALS_DIRECTORY="" \
       PATH="$node_free_bin" \
       "$real_bash" "$WATCH" 2>&1); rc=$?
-  assert_eq 2 "$rc" "node guard: exit code"
-  assert_has "$out" "node is required but not on PATH" "node guard: error names node"
-  assert_not_has "$out" "no handover registry entry" "node guard: does NOT misreport as an unmatched registry entry"
+  assert_eq 10 "$rc" "no-node PATH: delta run exits 10 without node"
+  assert_not_has "$out" "node is required" "no-node PATH: no node dependency error"
+  report="$(report_path "$state")"
+  if [ -f "$report" ]; then pass "no-node PATH: report written via jq registry lookup"; else fail "no-node PATH: report missing"; fi
+fi
+
+echo "== test: jq dependency guard =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+jq_free_bin="$state/no-jq-bin"
+mkdir -p "$jq_free_bin"
+jq_missing=""
+real_bash=$(command -v bash 2>/dev/null) || jq_missing="bash"
+if [ -n "$real_bash" ]; then
+  for tool in tr dirname; do
+    tpath=$(command -v "$tool" 2>/dev/null) || { jq_missing="$tool"; break; }
+    printf '#!%s\nexec "%s" "$@"\n' "$real_bash" "$tpath" > "$jq_free_bin/$tool"
+    chmod +x "$jq_free_bin/$tool"
+  done
+fi
+if [ -n "$jq_missing" ]; then
+  echo "  SKIP — could not resolve '$jq_missing' on this host's PATH to build a jq-free PATH"
+else
+  out=$(UPSTREAM_WATCH_GH="$state/gh" \
+      UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+      HANDOVER_DIR="$state/handover" \
+      HANDOVER_REGISTRY="$state/registry.json" \
+      PATH="$jq_free_bin" \
+      "$real_bash" "$WATCH" 2>&1); rc=$?
+  assert_eq 2 "$rc" "jq guard: exit code"
+  assert_has "$out" "jq is required but not on PATH" "jq guard: error names jq"
 fi
 
 echo "== test: report-write failure leaves state untouched (retries next run) =="
@@ -802,15 +846,9 @@ seed_baseline "$state"
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 mkdir -p "$state/other-root"
 jq -n --arg other "$state/other-root" '{repos: {himmel: {path: $other, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
-cat > "$state/zero-ino.js" <<'EOF'
-const fs = require("fs");
-const real = fs.statSync;
-fs.statSync = function (p, o) {
-  if (o && o.bigint) return { dev: 1n, ino: 0n };
-  return real.apply(this, arguments);
-};
-EOF
-out=$(NODE_OPTIONS="--require $state/zero-ino.js" run_watch "$state" 2>&1); rc=$?
+printf '#!/bin/sh\necho "1:0"\n' > "$state/stubbin/stat"
+chmod +x "$state/stubbin/stat"
+out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 2 "$rc" "inode 0 on both sides: no identity match"
 assert_has "$out" "no handover registry entry" "inode 0: reported as unmatched"
 
@@ -827,6 +865,58 @@ assert_has "$out" "aaa-broken" "malformed registry entry: error names the offend
 assert_not_has "$out" "no handover registry entry" "malformed registry entry: NOT misreported as an unmatched registry entry"
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "malformed registry entry: state file untouched"
+
+echo "== test: empty registry and concatenated JSON objects fail closed as invalid JSON =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+: > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "empty registry: exit code"
+assert_has "$out" "not valid JSON" "empty registry: reported as invalid JSON, not unmatched"
+assert_not_has "$out" "no handover registry entry" "empty registry: not misreported as unmatched"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "empty registry: state untouched"
+jq -n --arg root "$state/empty-root" '{repos:{other:{path:"/no/such/path",user:"u",bucket_name:"b"}}}' > "$state/registry.json"
+jq -n --arg root "$state/empty-root" '{repos:{himmel:{path:$root,user:"testuser",bucket_name:"himmel"}}}' >> "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "concatenated registry: exit code"
+assert_has "$out" "not valid JSON" "concatenated registry: reported as invalid JSON"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "concatenated registry: state untouched"
+
+echo "== test: valid matching entry before a later malformed entry still writes report =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+jq -n --arg root "$state/empty-root" '{repos: {"aaa-himmel": {path: $root, user: "testuser", bucket_name: "himmel"}, "zzz-broken": null}}' > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "match before malformed entry: completes with exit 10"
+if [ -f "$(report_path "$state")" ]; then pass "match before malformed entry: report written"; else fail "match before malformed entry: report missing"; fi
+
+echo "== test: checkout path with newline survives jq registry lookup =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+nl_root="$state/dir"$'\n'"line2"
+mkdir -p "$nl_root"
+jq -n --arg root "$nl_root" '{repos: {"himmel": {path: $root, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
+out=$(TEST_HIMMEL_ROOT="$nl_root" run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "newline path: completes with exit 10"
+if [ -f "$(report_path "$state")" ]; then pass "newline path: report written"; else fail "newline path: report missing"; fi
+
+echo "== test: NUL byte in registry path is rejected as malformed, never splits fields =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+jq -n --arg p "$state/empty-root" '{repos: {"himmel": {path: ($p + "\u0000other-user"), user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "NUL in registry path: rejected with exit 2"
+assert_has "$out" "NUL" "NUL in registry path: diagnostic names NUL"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "NUL in registry path: state untouched"
+if [ -d "$state/handover/other-user" ]; then fail "NUL in registry path: routed under split user"; else pass "NUL in registry path: no split-field report written"; fi
 
 echo "== test: registry bucket_name '..' is rejected as an unsafe path component =="
 state=$(new_scratch)
