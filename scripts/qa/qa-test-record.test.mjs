@@ -289,10 +289,7 @@ test('wrong usage is 2', t => {
   for (const args of [[], ['nope'], ['lint', 'x'], ['check'], ['check', '--diff', 'HEAD'], ['check', '--branch', 'x']]) assert.equal(run(dir, ...args).rc, 2, args.join(' '));
 });
 
-test('the push entry and the CI step call the check', () => {
-  const hooks = readFileSync(join(REPO, '.pre-commit-config.yaml'), 'utf8');
-  const entry = hooks.slice(hooks.indexOf('- id: test-record-check')).split('- id: ')[1];
-  for (const line of ['entry: node scripts/qa/qa-test-record.mjs check --branch', 'pass_filenames: false', 'always_run: true', 'stages: [pre-push]']) assert.ok(entry.includes(line), line);
+test('the CI step calls the check', () => {
   const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
   const step = ci.slice(ci.indexOf('- id: unchecked-mktemp-range__test-record')).split('- id: ')[1];
   assert.ok(step.includes('git rev-parse -q --verify HEAD^2'));

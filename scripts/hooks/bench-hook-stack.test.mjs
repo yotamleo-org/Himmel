@@ -277,7 +277,7 @@ for (const config of CONFIGS) {
   });
 }
 
-test('exactly 5 PreToolUse matcher groups in .claude/settings.json match the Bash tool', (t) => {
+test('exactly 1 PreToolUse matcher group in .claude/settings.json matches the Bash tool', (t) => {
   const config = join(REPO, '.claude', 'settings.json');
   if (!existsSync(config)) return t.skip('config not present in this checkout');
   const settings = JSON.parse(readFileSync(config, 'utf8'));
@@ -285,6 +285,6 @@ test('exactly 5 PreToolUse matcher groups in .claude/settings.json match the Bas
   const bashGroups = groups.filter((g) => toolNamesFor(g.matcher).includes('Bash'));
   assert.deepEqual(
     bashGroups.map((g) => g.matcher),
-    ['Bash', '*', '*', 'Bash|Edit|Write|MultiEdit|NotebookEdit', 'Bash|Monitor'],
+    ['Bash'],
   );
 });

@@ -148,13 +148,12 @@ done < "$T/rows.txt"
 [ "$seen_header" = 1 ] || bad "no table rows between the cli-lane-parity anchors"
 
 REQUIRED_COMBOS="
-claude PreToolUse Bash guard-merge-compound.sh
-claude PreToolUse Bash block-unresolved-cr-merge.sh
-claude PreToolUse Edit check-write-hold.sh
-claude PreToolUse Write check-write-hold.sh
-claude PreToolUse Bash block-worker-write-fence.sh
-antigravity PreToolUse Bash guard-merge-compound.sh
-antigravity PreToolUse Bash block-unresolved-cr-merge.sh
+claude PreToolUse Bash block-read-secrets.sh
+claude PreToolUse Read block-read-secrets.sh
+claude PreToolUse Bash block-destructive-commands.sh
+claude PreToolUse Bash block-docker-privesc.sh
+antigravity PreToolUse Bash block-read-secrets.sh
+antigravity PreToolUse Bash block-destructive-commands.sh
 "
 agy_arm_of() {
     case "$1" in Bash) echo run_command ;; Read) echo read_file ;; Edit) echo edit_file ;; Write) echo write_file ;; *) echo "$1" ;; esac

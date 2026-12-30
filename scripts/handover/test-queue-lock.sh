@@ -975,21 +975,52 @@ rm -f "$ARMS_REGISTRY"
 
 HO28="$HANDOVER_DIR/ACME-856-test/next-session-28.md"
 : > "$HO28"
-{
-    printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28-mine"}\n' "$THIS_HOST" "$HO28"
-    t28_i=0
-    while [ "$t28_i" -lt 299 ]; do
-        printf '{"host":"other-host","handover":"bystander-%s.md","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28-b%s"}\n' "$t28_i" "$t28_i"
-        t28_i=$((t28_i + 1))
-    done
-} > "$ARMS_REGISTRY"
-t28_start=$(date +%s)
-bash "$LIB" acquire "$HO28" "session-t28" >/dev/null 2>&1
-t28_elapsed=$(( $(date +%s) - t28_start ))
-if [ "$t28_elapsed" -le 5 ]; then
-    pass "T28: 300-line registry rewrite completed in ${t28_elapsed}s (<=5s)"
+t28_real_bash=$(type -P bash)
+t28_shim_dir="$TMPDIR_ROOT/t28-shims"
+t28_fork_log="$TMPDIR_ROOT/t28-forks.log"
+mkdir -p "$t28_shim_dir"
+cat > "$t28_shim_dir/_shim" <<SHIM_EOF
+#!${t28_real_bash}
+cmd="\${0##*/}"
+[ -n "\${T28_FORK_LOG:-}" ] && printf '%s\n' "\$cmd" >> "\$T28_FORK_LOG"
+real_bin=\$(PATH="\${T28_REAL_PATH:-/usr/local/bin:/usr/bin:/bin}" type -P "\$cmd") || exit 127
+exec "\$real_bin" "\$@"
+SHIM_EOF
+chmod +x "$t28_shim_dir/_shim"
+for t28_cmd in tr sed awk grep jq realpath readlink python3 python perl node bun git timeout sha256sum shasum cut cat head tail wc date stat uname hostname basename dirname mkdir rmdir mv rm cp touch sleep env sh bash dash chmod find sort uniq mktemp id ps kill; do
+    type -P "$t28_cmd" >/dev/null 2>&1 && ln -sf "$t28_shim_dir/_shim" "$t28_shim_dir/$t28_cmd"
+done
+_t28_write_reg() {
+    local _n="$1" _i=0
+    {
+        printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28-mine"}\n' "$THIS_HOST" "$HO28"
+        while [ "$_i" -lt "$_n" ]; do
+            printf '{"host":"other-host","handover":"bystander-%s.md","fire-at":"202601010000","task-name":"HIMMEL-Resume-t28-b%s"}\n' "$_i" "$_i"
+            _i=$((_i + 1))
+        done
+    } > "$ARMS_REGISTRY"
+}
+t28_real_path="$PATH"
+_t28_write_reg 29
+: > "$t28_fork_log"
+t28_rc_30=0
+T28_FORK_LOG="$t28_fork_log" T28_REAL_PATH="$t28_real_path" PATH="$t28_shim_dir:$t28_real_path" \
+    "$t28_real_bash" "$LIB" acquire "$HO28" "session-t28-30" >/dev/null 2>&1 || t28_rc_30=$?
+t28_forks_30=$(wc -l < "$t28_fork_log" | tr -d ' ')
+bash "$LIB" release "$HO28" "session-t28-30" >/dev/null 2>&1
+rm -f "$ARMS_REGISTRY"
+
+_t28_write_reg 299
+: > "$t28_fork_log"
+t28_rc_300=0
+T28_FORK_LOG="$t28_fork_log" T28_REAL_PATH="$t28_real_path" PATH="$t28_shim_dir:$t28_real_path" \
+    "$t28_real_bash" "$LIB" acquire "$HO28" "session-t28" >/dev/null 2>&1 || t28_rc_300=$?
+t28_forks_300=$(wc -l < "$t28_fork_log" | tr -d ' ')
+t28_fork_delta=$((t28_forks_300 - t28_forks_30))
+if [ "$t28_rc_30" -eq 0 ] && [ "$t28_rc_300" -eq 0 ] && [ "$t28_forks_30" -gt 0 ] && [ "$t28_forks_300" -gt 0 ] && [ "$t28_fork_delta" -le 5 ]; then
+    pass "T28: 300-line rewrite stayed O(1) in external forks (30-line=${t28_forks_30}, 300-line=${t28_forks_300}, delta=${t28_fork_delta} <=5)"
 else
-    fail "T28: 300-line rewrite took ${t28_elapsed}s (>5s -- O(n)-forks regression?)"
+    fail "T28: 300-line rewrite fork count regressed (rc30=${t28_rc_30}, rc300=${t28_rc_300}, 30-line=${t28_forks_30}, 300-line=${t28_forks_300}, delta=${t28_fork_delta} -- O(n)-forks regression?)"
 fi
 if [ "$(wc -l < "$ARMS_REGISTRY")" -eq 299 ] && ! grep -q 't28-mine' "$ARMS_REGISTRY"; then
     pass "T28: all 299 bystanders survive, the matching record was consumed"
@@ -997,7 +1028,8 @@ else
     fail "T28: registry wrong after big rewrite ($(wc -l < "$ARMS_REGISTRY") lines)"
 fi
 bash "$LIB" release "$HO28" "session-t28" >/dev/null 2>&1
-rm -f "$ARMS_REGISTRY"
+rm -f "$ARMS_REGISTRY" "$t28_fork_log"
+rm -rf "$t28_shim_dir"
 
 t28b_lease=$(sed -n 's/^_QL_ARMS_MUTEX_STALE_SECS=\([0-9][0-9]*\).*/\1/p' "$LIB" | head -1)
 if [ -z "$t28b_lease" ]; then
@@ -1832,7 +1864,7 @@ if ! grepq "$out" 'token read from'; then
 else
     fail "T63: force-release consulted the token file: $out"
 fi
-rm -f "$P_TOKDIR"/*
+rm -f "${P_TOKDIR:?}"/*
 
 P_XDG_BAD="$TMPDIR_ROOT/2813-xdg-bad"
 mkdir -p "$P_XDG_BAD/himmel-queue-lock"

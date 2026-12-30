@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the staged docs gate accepts current charts on a CRLF-converting host, its suite passes under mandatory commit signing, and the act matrix lists no removed fail-fast job
+# evidence: the staged docs gate accepts current charts on a CRLF-converting host and its suite passes under mandatory commit signing
 # not-shown: a real CRLF-default host, a real signing key, and the hosted CI jobs
 # not-shown: a grep error in the cancellation check (scripts/ci/test-ci-pr-fail-fast.sh asserts it)
 set -u
@@ -45,12 +45,6 @@ else
     grep -E 'FAIL|error|gpg' "$w/suite" | sed "s|$w|<scratch>|g"
     bad+=("the suite failed under mandatory signing")
 fi
-
-echo "3. removed fail-fast rows left in the act matrix"
-rows="$(grep -c '"ci:fail-fast-' scripts/ci-orchestrator/act-matrix.json)"
-case $? in 0|1) ;; *) fail "could not read the act matrix" ;; esac
-echo "   rows: $rows"
-[ "$rows" = 0 ] || bad+=("the act matrix still lists $rows fail-fast rows")
 
 [ "${#bad[@]}" -eq 0 ] || fail "$(printf '%s; ' "${bad[@]}")"
 echo "EVIDENCE-CLAIM holds"

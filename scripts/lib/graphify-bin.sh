@@ -1052,7 +1052,7 @@ function reprice(file, replacement) {
     const remaining = entry.hooks.filter((h) => !isGuard(h));
     if (remaining.length > 0) next.push({ ...entry, hooks: remaining });
   }
-  if (replacement) next.splice(at < 0 ? next.length : at, 0, replacement);
+  if (replacement && at >= 0) next.splice(at, 0, replacement);
   if (JSON.stringify(next) === JSON.stringify(pre)) return 'already priced: ' + file;
   data.hooks.PreToolUse = next;
   atomicWrite(file, JSON.stringify(data, null, 2) + '\n');
