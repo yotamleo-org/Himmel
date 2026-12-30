@@ -364,11 +364,12 @@ contains "B-J7 a carried GO does not count" "$out" "$j_fail"
 j_t3="$j_hdr"$'\nprovider: claudeAgent\nroute_id: '"$c22_crid"
 j_launch() { HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" lane-c22 bare claude-t3 judge "t3:lane-claude-22" claude-opus-5-5 "$c22_crid" high --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1; }
 j_run() { HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run; }
+ln -s "$REPO_ROOT/scripts/lib/verify-judge-route.mjs" "$TP_ANCHOR/scripts/lib/" || exit 1
 mixed codex-w22; j_launch; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_t3"; j_run
 contains "B-J8 a GO from a judge's thread passes" "$out" "judge jt3 ruled GO for $SHA"
 mixed lane-claude-22; j_launch; j_verdict jt3 GO "$SHA" t3:lane-claude-22 "$j_t3"; j_run
 contains "B-J9 the same thread as author: refused" "$out" "$j_fail"
-rm -rf "$j_dir"
+rm -rf "$j_dir" "$TP_ANCHOR/scripts/lib/verify-judge-route.mjs"
 l_reset
 
 
