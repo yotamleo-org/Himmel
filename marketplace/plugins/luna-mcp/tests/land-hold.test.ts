@@ -55,7 +55,7 @@ async function both(steps: Step[]): Promise<string[][]> {
 
 describe("held files", () => {
   it("names what steers agents, in any folder and case", () => {
-    for (const path of ["CLAUDE.md", "sub/claude.md", "x/_CLAUDE.md", "Agents.md", "g/GEMINI.md", "grok.md", "hermes.md", "a/Skill.md", "SOUL.md", "memory.md", "CLAUDE.local.md", "AGENTS.override.md", "sub/claude.LOCAL.md", "sub/_agents.md", "hot.md", "Index.md", "log.md"]) assert.equal(isSteering(path), true, path);
+    for (const path of ["CLAUDE.md", "sub/claude.md", "x/_CLAUDE.md", "Agents.md", "g/GEMINI.md", "grok.md", "hermes.md", "a/Skill.md", "SOUL.md", "memory.md", "CLAUDE.local.md", "AGENTS.override.md", "sub/claude.LOCAL.md", "sub/_agents.md", "hot.md", "Index.md", "log.md", "\u017foul.md", "a/\u017fkill.md", "agent\u017f.md"]) assert.equal(isSteering(path), true, path);
     for (const path of ["claudette.md", "30-Resources/claude/x.md", "sub/hot.md", "sub/index.md", "sub/log.md"]) assert.equal(isSteering(path), false, path);
   });
 
