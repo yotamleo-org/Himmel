@@ -59,7 +59,7 @@ chmod +x "$BIN/gh"
 
 newcase() {
   STUB="$TMP/$1"; mkdir -p "$STUB"; export STUB
-  cp "$FIX/run-38401182192-macos-cadence-red.tsv" "$STUB/run.tsv"
+  sed 's/^CI (os:macos cadence)/proofs-nightly/' "$FIX/run-38401182192-macos-cadence-red.tsv" > "$STUB/run.tsv"
   cp "$FIX/jobs-38401182192-macos-cadence-red.tsv" "$STUB/jobs.tsv"
   printf '[]\n' > "$STUB/issues.json"
   : > "$STUB/gh.log"
@@ -83,7 +83,7 @@ report
 if [ "$rc" -eq 0 ]; then ok "red/no-issue exits 0"; else bad "red/no-issue exit=$rc; out: $out"; fi
 has "gh issue create" "$log" "red/no-issue -> creates the issue"
 has "--label ci-red" "$log" "created with the ci-red label"
-has "wf:ci-os-macos-cadence" "$log" "created with the wf:<slug> label"
+has "wf:proofs-nightly" "$log" "created with the wf:<slug> label"
 hasnt "gh issue close" "$log" "red never closes"
 n_create="$(grep -c 'gh issue create' "$STUB/gh.log")"
 if [ "$n_create" -eq 1 ]; then ok "exactly one issue created"; else bad "created $n_create issues"; fi
