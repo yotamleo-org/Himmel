@@ -110,7 +110,7 @@ if [ "$mode" = key ]; then
     while IFS= read -r suite; do
         "${key_env[@]}" timeout -k 5 900 bash "$suite" </dev/null >"$run/one.log" 2>&1
         code=$?
-        [ "$code" != 0 ] || ! awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/ { found = 1 } END { exit !found }' "$run/one.log" || code=77
+        [ "$code" != 0 ] || ! awk '{ gsub(/\033\[[0-9;]*m/, "") } /^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ || /^[ \t]*\[SKIP\]/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/ { found = 1 } END { exit !found }' "$run/one.log" || code=77
         jq -cn --arg suite "$suite" --argjson rc "$code" --rawfile log "$run/one.log" '{suite: $suite, rc: $rc, log: $log[-60000:]}' >>"$run/rows" ||
             die "cannot collect the result"
     done <"$payload/list"

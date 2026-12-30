@@ -1386,6 +1386,7 @@ case_key_jobs() {
     printf 'shell\t%s\nkey\t%s\n' "$T/test-ok.sh" "$daily" >"$CASE/jobs"
     ask google
     check "key-jobs: the other jobs keep their place" ran_at google
+    check "key-jobs: the audit line names that place" test "$(audit .place)" = google
     check "key-jobs: both have their answer" says ok pass 0
     check "key-jobs: the key suite passes" says daily pass 0
     check "key-jobs: a start of its own" asked 1 1
@@ -2468,13 +2469,22 @@ case_key_guest() {
     swap "$CLIENT" '-- bash -l guest.sh' '-- env OPENROUTER_TEST_API_KEY=ibsec_made bash guest.sh'
     publish "$CASE_NAME"
     write "$T/test-keyed.sh" '[ "$OPENROUTER_TEST_API_KEY" = ibsec_made ] && [ -z "${HIMMEL_TMP_ROOT:-}" ] && echo seen'
-    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" "$T/test-skip.sh" >"$CASE/jobs"
+    write "$T/test-colour.sh" 'printf "\033[33mSKIP\033[0m - no tool\n"'
+    write "$T/test-tag.sh" 'echo "[SKIP] no tool"'
+    printf 'key\t%s\n' "$T/test-keyed.sh" "$T/test-red.sh" "$T/test-skip.sh" "$T/test-colour.sh" "$T/test-tag.sh" >"$CASE/jobs"
     ask google
     check "key-guest: the key suites run at InstaBox's turn" ran_at instabox
     check "key-guest: the suite gets the placeholder and passes" says keyed pass 0
     check "key-guest: a red suite is red" says red red 7
     check "key-guest: a suite that skips itself is red" says skip red 77
     check "key-guest: the output comes back" grep -qx seen "$OUT/logs/scripts_t_test-keyed.sh.log"
+    check "key-guest: a coloured skip line is red" says colour red 77
+    check "key-guest: a tagged skip line is red" says tag red 77
+    swap "$CLIENT" 'OPENROUTER_TEST_API_KEY=ibsec_made bash' 'OPENROUTER_TEST_API_KEY=sk-made-up bash'
+    publish "$CASE_NAME-plain-key"
+    printf 'key\t%s\n' "$T/test-keyed.sh" >"$CASE/jobs"
+    ask google
+    check "key-guest: a key that is not the machine's placeholder: no run" test "$rc" = 75
 }
 case_install_guest() {
     local suite=scripts/test-tarball-install-vm.sh

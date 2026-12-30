@@ -656,8 +656,9 @@ send_key() {
     jq -e --arg nonce "$nonce" '.nonce == $nonce and (.rows | type) == "array"' "$got" >/dev/null 2>&1 || { why="the result is malformed or of another run"; return 1; }
 }
 ask_key() {
-    local got="$tmp/key-answer" suite code verdict
+    local got="$tmp/key-answer" first=$place suite code verdict
     place=instabox why=""
+    cp "$tmp/stderr" "$tmp/stderr-first" || refuse "cannot write the output"
     if ! send_key; then
         printf 'OFFBOX not run at instabox: %s\n' "$why" >&2
         [ -s "$jobs_file" ] || refuse "no result from a test machine (instabox: $why)"
@@ -674,6 +675,7 @@ ask_key() {
         fi
         row "$suite" "$verdict" "${code:--}" - "" >>"$out/verdicts" || refuse "cannot write the result"
     done <"$tmp/keys"
+    [ -z "$first" ] || { place=$first && cp "$tmp/stderr-first" "$tmp/stderr"; } || refuse "cannot write the output"
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
