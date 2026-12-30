@@ -1147,7 +1147,7 @@ instabox_scan_tree() {
 # A mark names a commit whose files were all clean under one key: rules, program and arguments. Only the files that
 # differ from the newest such commit are scanned; without one, or when anything is unclear, every file is.
 instabox_scan_once() (
-    local scans="$1" key mark base="" file from=(-a) want
+    local scans="$1" key mark base="" file from=(-a) want list
     shift
     unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
     export GIT_NO_REPLACE_OBJECTS=1
@@ -1163,7 +1163,7 @@ instabox_scan_once() (
     base="${base##*/}" base="${base%-"$key"}"
     if [[ "$base" =~ ^[0-9a-f]{40}$ ]] &&
         git -C "$repo" diff-tree -r --quiet "$base" "$head" -- ':(top,glob)**/.gitleaksignore' ':(top,glob)**/.gitattributes' &&
-        ! git -C "$repo" ls-tree -r "$head" | grep '^160000 ' >/dev/null &&
+        list=$(git -C "$repo" ls-tree -r "$head") && ! grep -q '^160000 ' <<<"$list" &&
         git -C "$repo" diff-tree -r -z --name-only --no-renames --diff-filter=d "$base" "$head" >"$SCRATCH/differ"; then
         from=(-z --stdin)
     else
