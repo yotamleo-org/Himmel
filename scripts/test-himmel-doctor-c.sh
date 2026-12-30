@@ -2709,7 +2709,7 @@ chmod 644 "$c100_doc"
 mkdir -p "$c100_t/archive/2026-01"
 mv "$c100_doc" "$c100_t/archive/2026-01/real-doc.md"
 out="$(c100_run)"
-if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -F 'attempt end'; then pass "C100 launched doc moved to a monthly archive -> OK without release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F "never ended, and its document was already moved to $c100_t/archive/2026-01/real-doc.md" && grepq "$out" -F -- '--attempt-id a5 --reason' && ! grepq "$out" -F 'cannot be read' && ! grepq "$out" -F 'OK   C100'; then pass "C100 launched doc moved to a monthly archive -> WARN never ended, with release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
 mv "$c100_t/archive/2026-01/real-doc.md" "$c100_t/archive/2026-01/other.md"
 out="$(c100_run)"
 if grepq "$out" -F 'WARN C100-fleet' && grepq "$out" -F "$c100_doc" && ! grepq "$out" -F 'OK   C100'; then pass "C100 an unrelated archived doc leaves the missing doc warning intact"; else fail "C100 missing doc -> $(printf '%s' "$out" | head -4)"; fi

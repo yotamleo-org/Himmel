@@ -1861,7 +1861,7 @@ c100_python_error() {
 }
 
 check_c100_fleet() {
-    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
+    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader held
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     root="$(doctor_handover_root 2>/dev/null)" || root=""
     if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -1945,16 +1945,16 @@ import glob, os, re, sys, json
 def readable(path):
     return os.path.isfile(path) and os.access(path, os.R_OK)
 
-def readable_doc(doc):
-    if not isinstance(doc, str) or not doc or '\x00' in doc:
-        return False
-    if os.path.lexists(doc):
-        return readable(doc)
+def archived_copy(doc):
+    if not isinstance(doc, str) or not doc or '\x00' in doc or os.path.lexists(doc):
+        return None
     parent, name = os.path.split(doc)
     archive = os.path.join(parent, 'archive')
-    return any(readable(os.path.join(month, name))
-               for month in glob.iglob(os.path.join(glob.escape(archive), '*'))
-               if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)))
+    for month in sorted(glob.glob(os.path.join(glob.escape(archive), '*'))):
+        path = os.path.join(month, name)
+        if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)) and readable(path):
+            return path
+    return None
 
 def clean(value):
     text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
@@ -1980,12 +1980,16 @@ for item in data['legacy_unknown']:
     print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
 for item in data['launched']:
     doc = item.get('doc')
-    if not readable_doc(doc):
+    moved = archived_copy(doc)
+    if moved:
+        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
+    elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -1994,7 +1998,9 @@ PY
                              "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
                 LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
                 UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
-                            "the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
+                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
             esac
         done <<< "$picked"
         if [ "$legacy_n" -gt 0 ]; then
