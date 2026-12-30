@@ -16,7 +16,7 @@ export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
   blockedBy: string[]; type: string; priority: string; parent: string | null; created: string; proof?: Base["proof"];
 };
-export type Recorded = { before?: StepId; building?: StepId; proof?: StepId };
+export type Recorded = { before?: StepId; building?: StepId; proof?: StepId; blocked?: boolean };
 export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean; record?: Recorded };
 export type OwedRow = { kind: string; actor?: string; action?: string };
 /** null = the source never gave anything. slug is the repository the worker records and git belong to. */
@@ -82,6 +82,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
   if (said && !(bucket === "prog" && (inDesign || runs("design")))) return (said === "agent/building" && facts.record?.building) || said;
   if (/^backlog$/i.test(issue.sn.trim())) return "todo/backlog";
   if (facts.record?.before) return facts.record.before;
+  if (facts.record?.blocked) return "agent/blocked";
   if (facts.openBlockers.length || facts.held) return "todo/waits";
   if (facts.record?.proof) return facts.record.proof;
   const phase = PHASES.find(([label]) => issue.labels.includes(label));
@@ -174,7 +175,8 @@ function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const recommended = new Set((f.owed ?? []).filter((r) => r.action === "validate-proof").map((r) => r.key));
   return (key, holds) => ({
     before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : unsigned.has(key) ? "todo/sign" : undefined,
-    building: blocked.has(key) ? "agent/blocked" : limit.has(key) ? "built/limit" : undefined,
+    building: limit.has(key) ? "built/limit" : blocked.has(key) ? "agent/blocked" : undefined,
+    blocked: blocked.has(key),
     proof: recommended.has(key) ? "todo/decide" : proofs.has(key) ? "todo/proof" : undefined,
   });
 }
@@ -187,6 +189,7 @@ function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: 
   if (state === "wrapped" && !openSubtasks) return "done/merged";
   if (record.before || held) return record.before ?? "todo/waits";
   if (["live", "idle", "parked", "IDLE-HELD"].includes(state)) return record.building ?? "agent/building";
+  if (record.blocked) return "agent/blocked";
   if (record.proof) return record.proof;
   return state === "wrapped" || partial ? "todo/part" : "todo/ready";
 }

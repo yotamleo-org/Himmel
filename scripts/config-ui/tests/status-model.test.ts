@@ -267,6 +267,8 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
     ["a proof run of a ticket that is built again", PROG, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }, "agent/building"],
     ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
     ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
+    ["a blocked start of a ticket Jira still shows as to do", {}, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }, "agent/blocked"],
+    ["a review limit under an old blocked start", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]), rounds: limit.rounds }), t3: [node("PROJ-1 Build it")] }, "built/limit"],
     ["a review limit with an open pull request", PROG, { db: open, waits: limit }, "checks/unknown"],
     ["a review limit on a branch that is merged", PROG, { db: db({ gone: [{ repo: "example/repo", branch: "feat/proj-1-x" }] }), waits: limit }, "agent/building"],
     ["a review limit on a ticket that nobody builds", {}, { waits: limit }, "todo/ready"],
