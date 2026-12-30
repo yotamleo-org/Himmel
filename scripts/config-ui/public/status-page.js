@@ -369,13 +369,13 @@ export function statusPage(page) {
       etag = r.headers.get("ETag") ?? "";
       if (stale && first) {
         answer = next;
-        settle(name);
+        settle(name, v);
       }
       if (stale) await readClosed(name, gen);
       if (gen !== reads) return;
       answer = next;
       asked.more.clear();
-      settle(name);
+      settle(name, v);
     }
     report();
   }
@@ -383,11 +383,11 @@ export function statusPage(page) {
     const needs = needsOf(true);
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
-  function settle(name) {
+  function settle(name, asked) {
     compose();
-    const view = ui.view;
-    land();
-    if ((ui.v !== name || ui.view !== view) && readAddress()) {
+    adopt();
+    const now = readAddress();
+    if (now && (now.v === asked || now.v === name) && (now.v !== name || now.view !== ui.view)) {
       ui.v = name;
       history.replaceState(null, "", addressOf(ui));
     }
