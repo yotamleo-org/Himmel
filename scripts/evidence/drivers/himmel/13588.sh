@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
+# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times, with the old times of the suites removed since, balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-l.sh
 # not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
@@ -77,7 +77,8 @@ sort "$T/sequences" > "$T/sorted" || fail "cannot sort the sequences"
 uniq -d "$T/sorted" > "$T/twice" || fail "cannot compare the sequences"
 [ ! -s "$T/twice" ] || fail "a sequence stands twice"
 echo "4. the slowest shard of the old runs, 1 is best, 1.3 the limit"
-bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger scripts/ci/suite-durations.tsv > "$T/balance" 2>&1
+cat scripts/ci/suite-durations.tsv scripts/ci/fixtures/ledger-drift-2026-11-25/removed-rows.tsv > "$T/ledger.tsv" || fail "no duration file"
+bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger "$T/ledger.tsv" > "$T/balance" 2>&1
 rc=$?
 sed -n 's/.*slowest.floor=\([0-9.]*\).*/   \1 with this list/p' "$T/balance"
 [ "$rc" -le 1 ] || { cat "$T/balance"; fail "the balance check could not finish, rc $rc"; }

@@ -70,24 +70,40 @@ program
   .option('--on-stderr-match <re>', 'recovery trigger pattern')
   .option('--then-cmd <cmd>', 'DEPRECATED — use --then-cmd-json. Comma-separated args (no shell quoting, no commas-in-args).')
   .option('--then-cmd-json <json>', 'recovery command as JSON array, e.g. \'["node","script.js","--flag"]\'')
-  .option('--redact-regex <patterns>', 'comma-sep regex patterns', (v) => v.split(','))
+  .option('--redact-regex <patterns>', 'comma-sep regex patterns (use --redact-regex=-- for a literal --)', (v) => v.split(','))
   .option('--no-cache', "don't write index entry")
   .option('--inspect <runId>', 'replay log for runId then exit')
   .allowUnknownOption(false)
-  .action(async (tag: string, opts) => {
-    const dashIdx = process.argv.lastIndexOf('--');
+  .allowExcessArguments()
+  .action(async (tag: string, opts, command) => {
+    const dashIdx = process.argv.indexOf('--', 2);
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
+
+    for (let i = 2; i < dashIdx; i++) {
+      const arg = process.argv[i];
+      if (!program.options.some((option) => option.required && option.long === arg)) continue;
+      i++;
+      if (i === dashIdx) {
+        console.error(`himmel-run: ${arg} needs a value. For a literal -- use ${arg}=--`);
+        return process.exit(2);
+      }
+    }
+
+    if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
+      console.error('himmel-run: only the tag and options may stand before the first --');
+      return process.exit(2);
+    }
 
     if (opts.inspect) {
       const { inspect } = await import('./inspect.js');
       const out = await inspect(tag, opts.inspect);
       process.stdout.write(out);
-      process.exit(0);
+      return process.exit(0);
     }
 
     if (wrapped.length === 0) {
       console.error('himmel-run: missing wrapped command after --');
-      process.exit(2);
+      return process.exit(2);
     }
 
     const res = await run({
@@ -100,7 +116,7 @@ program
       onStderrMatch: opts.onStderrMatch,
       thenCmd: resolveThenCmd(opts.thenCmd, opts.thenCmdJson),
       redactRegex: opts.redactRegex,
-      noCache: opts.noCache,
+      noCache: opts.cache === false,
     });
 
     const line = `exit=${res.exitCode} | ${res.summary} | run=${res.runId}`;
@@ -129,5 +145,5 @@ const isEntryPoint = (() => {
   }
 })();
 if (isEntryPoint) {
-  program.parseAsync(process.argv);
+  await program.parseAsync(process.argv);
 }

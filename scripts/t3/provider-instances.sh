@@ -603,7 +603,8 @@ BACKSTOP_JQ='
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
+        else ($caps + (if $id == "claudeAgent_graphify" then [{name:"ENABLE_TOOL_SEARCH",value:"false"}] else [] end)) as $defaults
+          | $env + [$defaults[] | select(.name as $n | $have | index($n) | not)] end))'
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
@@ -795,6 +796,9 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
         [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
+        if command -v own_tree_create >/dev/null 2>&1; then
+            (umask 077 && mkdir -p "${tdir%/*}" && own_tree_create "$tdir") || :
+        fi
         { (umask 077 && mkdir -p "$tdir") && chmod 700 "$tdir"; } || die 2 "cannot create $tdir (settings not written)"
     done <<EOF
 $TDIRS
