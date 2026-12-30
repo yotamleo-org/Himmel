@@ -96,6 +96,8 @@ Read by the full sha only: check
 does not; never a refspec fetch, which the primary-checkout guard refuses),
 then `git diff origin/main...<sha>` and `git show <sha>:<path>`, never FETCH_HEAD.
 
+For a PR whose driver says `# verify: refactor`, apply the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`: any finding it names is a NO-GO.
+
 ## Writing a verdict file
 
 Every verdict, unless the dispatch says not to: your parent may wrap before it

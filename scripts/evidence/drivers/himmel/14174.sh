@@ -2,7 +2,7 @@
 # evidence: pr-check-prepublish.sh check --tests github gives a branch with an ordinary merge its certificate; a branch that holds a merge of three branches at once gets none, and the check says that merges take two branches each.
 # verify: fix
 # mutate: scripts/cr/pr-check-prepublish.sh::a merge with more than two parents
-# not-shown: the range checks, the two scanners, the evidence decision, the suite selection and the review, which are stand-ins that pass here; test-pr-check-prepublish.sh covers them, and commits that git cannot list (https://github.com/yotamleo-org/Himmel)
+# not-shown: the range checks, the two scanners, the signed-spec gate for core files, the evidence decision, the suite selection and the review, which are stand-ins that pass here; test-pr-check-prepublish.sh covers them, and commits that git cannot list (https://github.com/yotamleo-org/Himmel)
 # not-shown: the check without --tests github, which this change leaves as it is (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -19,6 +19,7 @@ repo=$case_dir/repo
 cert=$repo/.git/cr-prepublish/topic
 mkdir -p "$home/scripts/cr" "$HOME" || fail setup-folders
 cp -R scripts/lib scripts/hooks "$home/scripts/" || fail setup-programs
+echo 'core_spec_default() { echo "SKIP stand-in"; }' >> "$home/scripts/lib/core-spec-gate.sh"
 cp scripts/cr/pr-check-prepublish.sh "$home/scripts/cr/" || fail setup-programs
 cat >> "$home/scripts/lib/ticket-status.sh" <<'KEYS'
 ticket_keys_from_title() { echo sample > "$tmp/proofs"; }

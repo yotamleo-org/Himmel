@@ -97,6 +97,7 @@ function gitStdout(result) {
 }
 
 const LOCK_MAX_WAIT_MS = 200;
+const LOCK_WAIT_BUDGET_MS = 1000;
 const LOCK_POLL_MS = 10;
 
 function lockNamespace() {
@@ -170,9 +171,16 @@ function reclaimIfDead(lockDir) {
   return true;
 }
 
+let lockWaitSpent = 0;
 function acquireRecordLock(recordPath) {
+  const start = Date.now();
+  const lockDir = takeRecordLock(recordPath, start + Math.max(LOCK_MAX_WAIT_MS, LOCK_WAIT_BUDGET_MS - lockWaitSpent));
+  lockWaitSpent += Date.now() - start;
+  return lockDir;
+}
+
+function takeRecordLock(recordPath, deadline) {
   const lockDir = `${recordPath}.lock`;
-  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
   for (;;) {
     let created = false;
     try {
@@ -448,6 +456,50 @@ function anchorLineAccepts(gitDir, tip, relPath, actual, pinned) {
   return { ok: false, reason: `disk bytes are not on the first-parent anchor line ${window}` };
 }
 
+const REPIN_MAX_ATTEMPTS = 4;
+const RECORD_MOVED = Symbol('record moved');
+const RECORD_UNLOCKED = Symbol('record lock not taken');
+
+function repinBasis(current, relPath) {
+  return JSON.stringify([current.anchor, current.anchor_ref, current.git_dir, (recordPins(current) || {})[relPath]]);
+}
+
+function anchorTipNow(gitDir, ref) {
+  const inPacked = (text) => {
+    const end = text.indexOf(` ${ref}\n`);
+    return end < 0 ? '' : text.slice(text.lastIndexOf('\n', end) + 1, end);
+  };
+  const read = (file) => {
+    try {
+      return fs.readFileSync(path.join(gitDir, file), 'utf8');
+    } catch (e) {
+      return e.code === 'ENOENT' ? null : '';
+    }
+  };
+  let own = read(ref);
+  let packed = '';
+  if (own === null) {
+    packed = inPacked(read('packed-refs') || '');
+    own = read(ref);
+  }
+  const sha = own === null ? packed : own.trim();
+  return /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha) ? sha : '';
+}
+
+function underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, write) {
+  const lockDir = acquireRecordLock(recordPath);
+  try {
+    const fresh = loadIntegrityRecord(sessionId);
+    const freshPins = recordPins(fresh);
+    if (freshPins && freshPins[relPath] === actual) return { ok: true };
+    if (!lockDir) return RECORD_UNLOCKED;
+    const current = isV2Record(fresh) && freshPins ? fresh : record;
+    return repinBasis(current, relPath) === basis ? write(current) : RECORD_MOVED;
+  } finally {
+    if (lockDir) releaseRecordLock(lockDir);
+  }
+}
+
 function resolveMismatchInner(context) {
   const { projectDir, relPath, actual, record, sessionId } = context;
   const deny = (reason) => ({ ok: false, relPath, reason: reason || null });
@@ -459,15 +511,7 @@ function resolveMismatchInner(context) {
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return deny(null);
 
-  const lockDir = acquireRecordLock(recordPath);
-  if (!lockDir) {
-    const fresh = loadIntegrityRecord(sessionId);
-    const freshPins = recordPins(fresh);
-    if (freshPins && freshPins[relPath] === actual) return { ok: true };
-    return deny(`could not take the record lock at ${recordPath}.lock`);
-  }
-
-  try {
+  for (let attempt = 0; attempt < REPIN_MAX_ATTEMPTS; attempt += 1) {
     const fresh = loadIntegrityRecord(sessionId);
     const freshPins = recordPins(fresh);
     if (freshPins && freshPins[relPath] === actual) return { ok: true };
@@ -499,21 +543,28 @@ function resolveMismatchInner(context) {
     ]));
     if (!history) return deny('pinned blob is not on the anchor line');
 
-    const next = { ...current, pins: { ...pins, [relPath]: actual }, anchor: tip };
-    try {
-      persistIntegrityRecord(recordPath, next);
-      const verified = loadIntegrityRecord(sessionId);
-      const verifiedPins = recordPins(verified);
-      if (!verifiedPins || verifiedPins[relPath] !== actual || verified.anchor !== tip) {
+    const asked = anchorTipNow(gitDir, current.anchor_ref)
+      ? '' : gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
+    const basis = repinBasis(current, relPath);
+    const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
+      if ((anchorTipNow(gitDir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
+      const next = { ...held, pins: { ...recordPins(held), [relPath]: actual }, anchor: tip };
+      try {
+        persistIntegrityRecord(recordPath, next);
+        const verified = loadIntegrityRecord(sessionId);
+        const verifiedPins = recordPins(verified);
+        if (!verifiedPins || verifiedPins[relPath] !== actual || verified.anchor !== tip) {
+          return deny(`could not persist the re-pin under ${hookIntegrityDir()}`);
+        }
+      } catch (_e) {
         return deny(`could not persist the re-pin under ${hookIntegrityDir()}`);
       }
-    } catch (_e) {
-      return deny(`could not persist the re-pin under ${hookIntegrityDir()}`);
-    }
-    return { ok: true };
-  } finally {
-    releaseRecordLock(lockDir);
+      return { ok: true };
+    });
+    if (outcome === RECORD_UNLOCKED) return deny(`could not take the record lock at ${recordPath}.lock`);
+    if (outcome !== RECORD_MOVED) return outcome;
   }
+  return deny(`could not take the record lock at ${recordPath}.lock before the record changed again (${REPIN_MAX_ATTEMPTS} tries)`);
 }
 
 const BYPASS_AUDIT_FILE = 'hook-integrity-bypass.jsonl';
@@ -1128,13 +1179,7 @@ function adoptUnpinnedLib(context) {
   }
   const recordPath = integrityRecordPath(sessionId);
   if (!recordPath) return deny('no record path');
-  const lockDir = acquireRecordLock(recordPath);
-  if (!lockDir) {
-    const fresh = recordPins(loadIntegrityRecord(sessionId));
-    if (fresh && fresh[relPath] === actual) return { ok: true, walk: true };
-    return deny(`could not take the record lock at ${recordPath}.lock`);
-  }
-  try {
+  for (let attempt = 0; attempt < REPIN_MAX_ATTEMPTS; attempt += 1) {
     const fresh = loadIntegrityRecord(sessionId);
     const current = isV2Record(fresh) && recordPins(fresh) ? fresh : record;
     const pins = recordPins(current) || {};
@@ -1144,15 +1189,19 @@ function adoptUnpinnedLib(context) {
     if (!tip) return deny(`the anchor ref ${current.anchor_ref} could not be resolved`);
     const inRecorded = (args) => gitInRecordedRepo(current.git_dir, args);
     if (!onAnchorLine(inRecorded, tip, relPath, actual)) return deny('it is on no commit of the anchor line');
-    try {
-      persistIntegrityRecord(recordPath, { ...current, pins: { ...pins, [relPath]: actual } });
-    } catch (_e) {
-      return deny(`could not persist its pin under ${hookIntegrityDir()}`);
-    }
-    return { ok: true, walk: true };
-  } finally {
-    releaseRecordLock(lockDir);
+    const basis = repinBasis(current, relPath);
+    const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
+      try {
+        persistIntegrityRecord(recordPath, { ...held, pins: { ...recordPins(held), [relPath]: actual } });
+      } catch (_e) {
+        return deny(`could not persist its pin under ${hookIntegrityDir()}`);
+      }
+      return { ok: true };
+    });
+    if (outcome === RECORD_UNLOCKED) return deny(`could not take the record lock at ${recordPath}.lock`);
+    if (outcome !== RECORD_MOVED) return outcome.ok ? { ok: true, walk: true } : outcome;
   }
+  return deny(`could not take the record lock at ${recordPath}.lock before the record changed again (${REPIN_MAX_ATTEMPTS} tries)`);
 }
 
 const REPAIR_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;

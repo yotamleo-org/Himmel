@@ -115,12 +115,11 @@ failed suites, and merges. A run that is being re-run counts by its previous
 attempt. It prints `main-red: <class> (<suites>)` on every red it
 classifies (`cap-only`, `assertion`, `cap-overlap`, `cap-unverified`,
 `unclassified`: defined in [`ci-merge-flow.md`](../../internals/ci-merge-flow.md),
-section "Main red after a green merge"). Exit 22 is left for main's CI state
-being unknown: an unreadable run list, a full 50-run window with no completed
-run, or a re-run whose previous attempt cannot be read. The gate is advisory, so the HOLD on a real
-blocker is yours: withhold the GO of every PR while main is genuinely broken
-(a GO file written before main went red stays valid until you delete it), and
-read the `MAIN-RED advisory:` lines of the merges that did land. The fix PR's
+section "Main red after a green merge"). A main CI state that cannot be read
+(an unreadable run list, a full 50-run window with no completed run, or a re-run
+whose previous attempt cannot be read) is advice too, audited `main-red=unknown`.
+A red main never stops all merges: keep giving GOs, have one agent find the
+cause, and read the `MAIN-RED advisory:` lines of the merges that land. The fix PR's
 `Fixes-main-red:` line and `bash scripts/handover/chief-kit/go.sh --fix-main-red <red-run-id> <pr> <head>`
 are now audit labels only (`via=<declaration>`), not required. After an advisory
 merge, or one on the declared-fix or fix-GO path, the script
@@ -239,6 +238,8 @@ To cut a pre-release tag yourself, run `bash scripts/handover/chief-kit/cut-tag.
 To drain the hosted CI queue on an operator order, run `bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the flag, or add `--keep-sha <sha>`): a dry run that prints the count; add `--live` to cancel. A keep is required (`--all` keeps nothing); protected runs, the per-call cap, the pacing (a 100-run drain takes about half an hour) and the exit codes are in its header. Run one drain at a time: two at once do not see each other's cancels live. It refuses (exit 3) in a worker
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as
 Interfere With Workloads.
+
+To give open PRs a CI run on today's `main`, run `bash scripts/handover/chief-kit/fresh-ci.sh <pr>...` (`--dry-run` first to see the plan). It closes and reopens each PR, twice where GitHub's merge commit is behind `main`, and names the `main` commit the new run tests, or says that the run's checkout log is not readable yet. It refuses, without closing, a PR that is not open, not based on `main`, armed for auto-merge, in conflict, or already green or running on today's `main`. If GitHub refuses the reopen for about 10 minutes, it stops with `THE PR IS CLOSED` and the command that reopens it.
 
 ## Outside-PR full review (ready-check item 16)
 

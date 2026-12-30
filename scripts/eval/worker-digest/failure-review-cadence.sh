@@ -49,9 +49,21 @@ keep_history() {
     mv -f "$log.new" "$log.2"
 }
 
+slow_tickets() {
+    local mode=--dry-run arg rc=0 step=(python3 "$SCRIPT_DIR/slow_tests.py")
+    for arg in "$@"; do [ "$arg" != --live ] || mode=--live; done
+    [ -z "${FAILURE_REVIEW_SLOW_TESTS:-}" ] || step=("$FAILURE_REVIEW_SLOW_TESTS")
+    # shellcheck source=../../lib/timeout-bin.sh
+    # shellcheck disable=SC1091
+    . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 1800} "${step[@]}" collect "$mode" --alert-log "$RUNNER_DIR/failure-review-cadence.log" || rc=$?
+    [ "$rc" -eq 0 ] || echo "failure-review-cadence: slow-test step failed (exit $rc), the review goes on"
+}
+
 cmd_run() {
     local verdict rc
     keep_history
+    slow_tickets "$@"
     verdict="$(bash "${FAILURE_REVIEW_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}" 2>/dev/null | tail -n 1)"
     echo "failure-review-cadence: bank preflight ${verdict:-<none>}"
     case "$verdict" in

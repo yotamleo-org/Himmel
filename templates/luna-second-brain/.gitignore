@@ -43,7 +43,7 @@ __pycache__/
 # now has no graph at all until it runs a refresh there, where before it
 # inherited the last committed one (stale, but present). The graph became a
 # per-machine local artifact rather than a synced one. Regenerate with
-# `graphify update <vault> --force`, or the himmel cadence's structural leg.
+# `graphify update <vault> --force`, or the himmel cadence's structural worker.
 graphify-out/
 
 # Claude worktrees
@@ -80,7 +80,7 @@ graphify-out/
 .obsidian/graph.json
 chats/*/_assets/
 
-# Browser-profile / tool state a leg can leave under a handover bucket.
+# Browser-profile / tool state a worker can leave under a handover bucket.
 # A Chrome user-data dir holds tokens in Default/Preferences, so the secret scan
 # refused every commit while one sat in the tree. Anchored on Chrome's own layout
 # so an ordinary note (Preferences.md, notes/Cache.md) is never hidden.
@@ -92,11 +92,11 @@ chats/*/_assets/
 **/Default/GPUCache/
 **/Default/**/*-journal
 
-# Judge/leg scratch dirs (probe scripts, extracted repo trees) — never vault content.
+# Judge/worker scratch dirs (probe scripts, extracted repo trees) — never vault content.
 handovers/**/verdicts/*/scratch/
 
 # Bulk raw station copies (a mirror of Jira state, logs) written under a handover
-# bucket by recovery/audit legs. Gitleaks scans every file on each sync and one
+# bucket by recovery/audit workers. Gitleaks scans every file on each sync and one
 # false positive refuses the commit, stalling github-sync. Keep curated summaries
 # (RESULT.md, README.md, DISPOSITIONS.md) beside the copy; only a directory named
 # exactly station-copy is ignored, so an ordinary note stays visible.

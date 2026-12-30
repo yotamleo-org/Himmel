@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check refuses a head whose ledger holds another station's critic row until a bundle signed by that station's trusted key is imported, and then names the station and key on the pass.
 # verify: feature
-# mutate: scripts/cr/claude-floor.mjs:356
+# mutate: scripts/cr/claude-floor.mjs::bad.push(`${station}: ${missing} row(s), ${cause}`);
 # not-shown: a second physical station, the live T3 peer fetch and the periodic pass, and macOS; the bundle signature is ed25519 (https://www.rfc-editor.org/rfc/rfc8032).
 set -u
 
