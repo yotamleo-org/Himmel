@@ -132,6 +132,13 @@ check "RED42 INDEX_PATH is a link loop: the folder stays" "$([ -d "$HOME/.claude
 check "RED42 INDEX_PATH is a link loop: the reason is the true one" \
   "$(_has42 "$out42" "kept: $HOME/.claude/himmel (could not be searched for an index")" "1"
 
+new_case newline-folder
+_nl42="$HOME/.claude/himmel/two"$'\n'"lines/index.sqlite"
+_index42 "$_nl42"
+out42=$(INDEX_PATH="$_nl42" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 index under a folder with a newline: exit status" "$rc42" "0"
+check "RED42 index under a folder with a newline: the index is untouched" "$(_same42 "$_nl42")" "same"
+
 new_case linked-folder
 mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence"
 _index42 "$HOME/.claude/himmel/search.db"

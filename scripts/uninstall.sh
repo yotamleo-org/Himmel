@@ -590,6 +590,7 @@ index_path_dirs() {
       [ "$hops" -lt 40 ] || return 2
       hops=$((hops + 1))
       to=$(readlink -- "$to") || return 2
+      case "$to" in *$'\n'*) return 2 ;; esac
       case "$to" in /*) cur=/; to="${to#/}" ;; esac
       rest="$to${rest:+/$rest}"
     elif [ -d "$to" ]; then
