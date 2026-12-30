@@ -734,6 +734,7 @@ assert_contains "27f: the main folder's own script speaks for a worktree" "core.
 assert_eq_hook "27g: another project's bare clone is its own choice" "rc=0" "$(CB_HOOK="$HOOK" cb_run)"
 git clone -q --bare "$cb" "$TMP/other.git"
 assert_contains "27i: an inherited GIT_DIR of another repository does not silence it" "core.bare=true is set on the shared git config ($cb/.git/config)" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/no-such.git")"
+assert_contains "27i: an inherited GIT_CONFIG does not silence it" "core.bare=true is set" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_CONFIG=/dev/null)"
 git -C "$cb" config core.bare false
 assert_eq_hook "27i: an inherited GIT_DIR of a bare repository does not raise it" "rc=0" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/other.git")"
 assert_eq_hook "27h: the old map notice is a silent stub" "rc=0" "$(CB_HOOK="$(dirname "$HOOK")/graphify-freshness-advisory.sh" cb_run)"

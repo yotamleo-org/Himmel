@@ -45,8 +45,8 @@ function without(before) {
 }
 
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
-const files = places.flatMap((place) => (place.endsWith('.json') ? [place]
-  : ['settings.json', 'settings.local.json'].map((name) => join(place, '.claude', name))));
+const files = places.flatMap((place) => (statSync(place, { throwIfNoEntry: false })?.isDirectory()
+  ? ['settings.json', 'settings.local.json'].map((name) => join(place, '.claude', name)) : [place]));
 for (const file of new Set([user, ...files])) {
   try {
     if (without(readFileSync(file, 'utf8')) === null) continue;

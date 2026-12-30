@@ -53,7 +53,7 @@
 # The core.bare warning is no update check: it stands before the off switch and the error trap, so it always speaks.
 # Only for the repository this script lies in: this hook also runs in other projects, where a bare clone with worktrees is a choice.
 _cb_dir="${CLAUDE_PROJECT_DIR:-$PWD}"
-_cb_git() ( unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git -C "$@" 2>/dev/null )
+_cb_git() ( unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG; git -C "$@" 2>/dev/null )
 _cb_common() { _cb_git "$1" rev-parse --path-format=absolute --git-common-dir; }
 if [ "$(_cb_git "$_cb_dir" config --local --type=bool --get core.bare)" = true ] &&
     [ "$(_cb_common "$_cb_dir")" = "$(_cb_common "$(dirname "${BASH_SOURCE[0]}")")" ]; then
