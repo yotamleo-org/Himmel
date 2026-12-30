@@ -220,8 +220,8 @@ async function commitAll(repo: LandRepo, scratch: string, base: string, placed: 
   let tip = base;
   for (const { request, after } of placed) {
     const blob = (await run(["hash-object", "-w", "--stdin"], after)).trim();
-    if (request.from !== null) await run(["update-index", "--force-remove", "--", request.from]);
-    await run(["update-index", "--add", "--cacheinfo", `100644,${blob},${request.path}`]);
+    const gone = request.from === null ? "" : `0 ${"0".repeat(blob.length)}\t${request.from}\0`;
+    await run(["update-index", "-z", "--index-info"], `${gone}100644 ${blob}\t${request.path}\0`);
     const tree = (await run(["write-tree"])).trim();
     const message = `luna-mcp: ${request.action} a note\n\n${TRAILER}: ${request.id}\nLuna-Key: ${request.keyId}\n`;
     tip = (await run(["commit-tree", tree, "-p", tip, "-F", "-"], message, { GIT_AUTHOR_NAME: authorOf(request.agent), GIT_AUTHOR_EMAIL: AUTHOR_EMAIL })).trim();

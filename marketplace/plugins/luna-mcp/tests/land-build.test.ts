@@ -9,7 +9,7 @@ import { put } from "./helpers.js";
 import { makeVault, request, type Vault } from "./land-helpers.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
-const NOTE = lines("one", "two", "three", "four", "five", "six", "seven");
+const NOTE = lines("one", "-", "two", "-", "three", "-", "four", "-", "five", "-", "six", "-", "seven");
 const FIRST = NOTE.replace("one", "ONE");
 const SECOND = FIRST.replace("four", "FOUR");
 const THIRD = SECOND.replace("seven", "SEVEN");

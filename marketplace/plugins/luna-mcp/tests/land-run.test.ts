@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { approveGroup, listGroups, rejectGroup, runOnce, showGroup, SHOW_FIRST_LINE, type LandDeps } from "../src/land/run.js";
 import { openRecord, withLandLock } from "../src/land/record.js";
 import { createOutbox, requestFileName, type WriteRequest, type WriteState } from "../src/outbox.js";
-import { keyRecord, makeClock, makeWorld, put, WRITE_REFUSED, writeKeysRaw, type Clock } from "./helpers.js";
+import { keyRecord, makeClock, makeWorld, withScanConfig, WRITE_REFUSED, writeKeysRaw, type Clock } from "./helpers.js";
 import { KEY, makeVault, request, scanOf, stamped, type Vault } from "./land-helpers.js";
 
 const MINUTE = 60_000;
@@ -91,7 +91,12 @@ describe("landing", () => {
   });
 
   it("refuses a lost grant, a dead key, a wrong stamp, an ignored path and every refused path", async (t) => {
-    const r = await rig(t);
+    const r = await rig(t, { "a.md": FULL, "30-Resources/plain.md": "x\n", "Clippings/old.md": "x\n" });
+    await symlink(join(r.v.root, "a.md"), join(r.v.root, "link-out.md"));
+    await symlink(r.v.base, join(r.v.root, "linkdir"));
+    r.v.git("add", "-A");
+    r.v.git("commit", "-q", "-m", "links");
+    const before = r.commits();
     const stampless = await create(r, "s.md", stamped("x\n", "other-key"));
     const ignored = await create(r, "ignored.md");
     const hand: WriteRequest[] = [];
@@ -101,7 +106,7 @@ describe("landing", () => {
     }
     await r.run();
     for (const q of [stampless, ignored, ...hand]) assert.equal(await r.state(q), "refused", `${q.path} ${q.from} ${await r.reason(q)}`);
-    assert.equal(r.commits(), 0);
+    assert.equal(r.commits(), before);
     for (const over of [{ writeCollections: undefined }, { revoked: true }, { expiresAt: new Date(0).toISOString() }]) {
       const q = await create(r, "n.md");
       await writeKeysRaw(r.keys, [keyRecord("token", r.clock, { keyId: KEY, allowedCollections: ["luna"], writeCollections: ["luna"], ...over })]);
@@ -137,8 +142,6 @@ describe("landing", () => {
       await rm(join(r.v.root, "renamed.md"), { force: true });
       assert.equal((await r.run()).landed.length, 2);
       r.v.git("reset", "-q", "--hard", "HEAD~1");
-      r.v.git("reset", "-q", "--hard", "HEAD");
-      await r.v.commit("b.md", small(FULL, "bot"));
     }
   });
 
@@ -166,7 +169,7 @@ describe("landing", () => {
     delete r.deps.afterStep;
     assert.equal(await r.v.read("note.md"), "mine\n");
     assert.deepEqual((await r.run()).landed, [clean.id]);
-    assert.equal(await r.state(upper), "conflict");
+    assert.equal(await r.state(upper), "conflict", (await r.reason(upper)) ?? "");
     await r.v.put("Fresh/x.md", "x\n");
     const folder = await create(r, "fresh/y.md");
     await r.run();
@@ -356,9 +359,9 @@ describe("limits and alerts", () => {
   it("shows the job's reasons through the service", async (t) => {
     const w = await makeWorld(t);
     const { token, keyId } = await w.mint({ collections: ["luna"], writeCollections: ["luna"] });
-    const lunaRoot = w.deps.roots.get("luna") as string;
-    await put(lunaRoot, "x.md", "x\n");
-    await w.ops("create_note", { path: "30-Resources/n.md", content: "hello\n" }, token);
+    await withScanConfig(w.deps.roots.get("luna") as string);
+    const sent = await w.ops("create_note", { path: "30-Resources/n.md", content: "hello\n" }, token);
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
     const made = await openRecord(w.landDir, w.clock.now);
     await made.takeIn(w.outboxDir);
     const [only] = made.live();
@@ -369,7 +372,16 @@ describe("limits and alerts", () => {
     assert.equal((only as WriteRequest).keyId, keyId);
   });
 
-  it("refuses the 51st held write of a key, makes the 51st write wait and keeps clean paths landing", async (t) => {
+  it("makes the 51st write of a run wait", async (t) => {
+    const r = await rig(t);
+    const sent: WriteRequest[] = [];
+    for (let i = 0; i <= 50; i++) sent.push(await create(r, `n${i}.md`));
+    assert.equal((await r.run()).landed.length, 50);
+    assert.equal(await r.state(sent[50] as WriteRequest), "waiting");
+    assert.deepEqual((await r.run()).landed, [sent[50]?.id]);
+  });
+
+  it("refuses the 51st held write of a key and keeps clean paths landing", async (t) => {
     const r = await rig(t, { "a.md": FULL });
     const first = await change(r, FULL, big(FULL));
     let last = first;
@@ -378,8 +390,6 @@ describe("limits and alerts", () => {
       last = await change(r, big(FULL), small(big(FULL), `n${i}`), "a.md", last.id);
       sent.push(last);
     }
-    await r.run();
-    assert.equal(await r.state(last), "waiting");
     await r.run();
     assert.equal(await r.state(sent[49] as WriteRequest), "held");
     assert.equal(await r.state(last), "refused");
