@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+tests_github_routed=""
+tests_github_remember() { tests_github_routed=$1; }
+
 tests_github_refusal() {
     local base=$1 mb=$2 tip=$3 branch=${4:-} pr=${5:-} dir rc=0
     dir=$(tmpdir) || { echo "no scratch directory"; return 1; }
@@ -115,6 +118,13 @@ tests_github_live_run() {
     said=$(grep '^live-run:' <<< "$text") && [[ $said =~ ^live-run:\ $2\ passed\ [1-9][0-9]*\ red\ 0\ sha256\ [0-9a-f]{64}$ ]]
 }
 
+tests_github_route() {
+    local key="$4 $3"$'\n'"$1"
+    if [ -n "$tests_github_routed" ] && [ -f "$tests_github_routed" ] && [ "$(< "$tests_github_routed")" = "$(printf '%s' "$key")" ]; then return 0; fi
+    go_check_verdict_route "$1" "$2" "$3" "$4" "" "$5" || return
+    [ -z "$tests_github_routed" ] || printf '%s' "$key" > "$tests_github_routed" || true
+}
+
 tests_github_yes() (
     branch=$1 head=$2 pr=${3:-} lines=${4:-} need=${5:-} why="no judge's signed GO names this version"
     LC_ALL=C
@@ -174,7 +184,7 @@ tests_github_yes() (
             elif grep -q '^pr:' <<< "$header" || ! grep -Fxq "branch: $branch" <<< "$header"; then why="$entry is not for branch $branch before its pull request"
             elif grep -q '^origin:' <<< "$header" && ! grep -Fxq "origin: $origin" <<< "$header"; then why="$entry is for another repository"
             elif grep -Eiq '^[[:blank:]]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[[:blank:]]*:|^delta:' <<< "${snap//$'\r'/}"; then why="$entry judges only a part"
-            elif said=$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" "" "$checkout"); then echo "$entry"; exit 0
+            elif said=$(tests_github_route "$snap" "$anchor" "$head" "$qid" "$checkout"); then echo "$entry"; exit 0
             else why=$said; fi
         done
     done <<< "$qids"
