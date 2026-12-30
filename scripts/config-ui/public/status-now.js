@@ -140,7 +140,11 @@ export function placeChips(ui, go) {
 export function listBlocks(m, ui, go, now = Date.now()) {
   const { work } = m, el = [];
   el.push(placeChips(ui, go));
-  const add = (id, title, rows, lists, lead) => el.push(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now, m.prBase)), all: ui.all, go }));
+  const add = (id, title, rows, lists, lead) => el.push(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => {
+    const li = rowOf(r, now, m.prBase);
+    if (id === "faster") delete li.dataset.place;
+    return li;
+  }), all: ui.all, go }));
   const kept = (rows) => rows.filter(inPlace(ui));
   add("dropped", "Dropped or without an owner", kept(work.dropped), ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
   if (work.unstarted.length) add("unstarted", "Not started yet", kept(work.unstarted), ["ledger"]);

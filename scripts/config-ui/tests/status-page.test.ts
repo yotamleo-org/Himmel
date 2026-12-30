@@ -770,3 +770,9 @@ test("the total, the groups and a place filter are the same rows", () => {
   expect(el.marked("block", "running")[0].textContent).toContain("A session works on it now");
   expect(el.marked("block", "offrows")[0].textContent).toContain("#9");
 });
+
+test("the rows that make our own work faster get no place headings", () => {
+  const m = withWork({ faster: [piece("f1", { place: 1 }), piece("f2", { place: 9 })] });
+  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  expect(el.marked("block", "faster")[0].find((e) => e.className === "w21-place")).toEqual([]);
+});

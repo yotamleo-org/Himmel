@@ -55,7 +55,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     for (const n of prs) onRows.add(n);
     return {
       id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), wakes: say(r.body.wakes),
-      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, ref: text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id, named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
+      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, ref: plain(text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id), named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
     };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);

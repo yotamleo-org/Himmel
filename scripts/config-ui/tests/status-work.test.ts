@@ -118,3 +118,8 @@ test("14470: a line for nobody that somebody has claimed is shown as theirs", ()
   const seen = new Map([...w.faster, ...w.dropped].map((r) => [r.id, [r.who, r.stage]]));
   expect([seen.get("a"), seen.get("b")]).toEqual([["", "nobody"], ["worker-1", undefined]]);
 });
+
+test("the reference of a row goes through the path filter", () => {
+  const w = workOf([list("ledger", 1), row("x", "open", { kind: "improve", src: "ledger:/srv/notes/plan.md" })], [], (s) => s.replace(/\/srv\/\S+/, "[path]"), NOW)!;
+  expect(w.faster.map((r) => r.ref)).toEqual(["[path]"]);
+});
