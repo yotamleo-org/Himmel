@@ -821,6 +821,11 @@ remove_git_exclude() {
     && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
     && guarded mv -f -- "$tmp" "$f"; then
     echo "  removed himmel's lines from $f"
+    local p open=""
+    for p in .env .claude/settings.local.json; do
+      if [ -e "$HOOKS_REPO_ROOT/$p" ] && ! git -C "$HOOKS_REPO_ROOT" check-ignore -q -- "$p"; then open="$open $p"; fi
+    done
+    [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
     return 0
   fi
   rm -f -- "$tmp"

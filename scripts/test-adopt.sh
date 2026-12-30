@@ -200,6 +200,7 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" --
 echo "ok: a repeat after a stopped install commits the install"
 
 printf 'my-own-notes/\n' >> "$ts/.git/info/exclude"
+printf 'KEY=fixture\n' > "$ts/.env"
 out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/channels/telegram" \
   BRIDGE_ROOT="$un_home/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$un_home/.claude/himmel" \
   HIMMEL_PROVENANCE_DIR="$un_home/.himmel" \
@@ -208,7 +209,8 @@ out_un=$(cd "$ts" && HOME="$un_home" TELEGRAM_CHANNEL_DIR="$un_home/.claude/chan
 grep -qxF 'my-own-notes/' "$ts/.git/info/exclude" || fail "uninstall dropped the user's own exclude line"
 grep -qF -e 'HIMMEL:exclude' -e '.claude/settings.local.json' "$ts/.git/info/exclude" \
   && fail "himmel's exclude lines survived uninstall"
-echo "ok: uninstall removes himmel's exclude lines and keeps the user's"
+grepq "$out_un" -F 'git no longer ignores: .env' || fail "uninstall did not warn that .env is no longer ignored: $out_un"
+echo "ok: uninstall removes himmel's exclude lines, keeps the user's and names what is no longer ignored"
 
 for when in before between; do
   tu="$work/trial-stopped-$when"; mkdir -p "$tu/.claude"
