@@ -150,6 +150,13 @@ out="$(c45_refresh)"
 if grepq "$out" 'WARN C45-qmd-refresh'; then
     pass "C45 warns when the nonempty WAL is newer than the index but also stale"
 else fail "C45 stale nonempty WAL -> $out"; fi
+mv "$t/refresh-stamp" "$t/stamp-target"
+touch -t 202201010000 "$t/stamp-target"
+ln -s "$t/stamp-target" "$t/refresh-stamp"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 uses the age of the refresh stamp even through a new symlink"
+else fail "C45 symlink to a stale stamp -> $out"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
