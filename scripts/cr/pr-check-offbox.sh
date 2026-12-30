@@ -658,7 +658,10 @@ send_key() {
 ask_key() {
     local got="$tmp/key-answer" suite code verdict
     place=instabox why=""
-    send_key || printf 'OFFBOX not run at instabox: %s\n' "$why" >&2
+    if ! send_key; then
+        printf 'OFFBOX not run at instabox: %s\n' "$why" >&2
+        [ -s "$jobs_file" ] || refuse "no result from a test machine (instabox: $why)"
+    fi
     mkdir -p "$out/logs" || refuse "cannot write the result"
     while IFS= read -r suite; do
         code="" verdict=cut

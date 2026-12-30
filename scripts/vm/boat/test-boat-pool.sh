@@ -3022,6 +3022,7 @@ SH
     : >"$F/second"
     : >"$F/calls.log"
     run --model-key --pool alone -- true
+    check "model key: the run succeeds" rc_is 0
     check "model key: InstaBox takes the run although Boat comes first" said "provider=instabox"
     check "model key: the machine gets that secret alone" grep -qE '^create .*--no-vault --secrets OPENROUTER_TEST_API_KEY ' "$F/second"
     check "model key: Boat is never called" no_calls
@@ -3040,7 +3041,6 @@ SH
     check "model key without InstaBox: nothing rented" rc_is 125
     pool drain --model-key --pool alone
     check "model key with another verb: refused" rc_is 2
-    places instabox boat
     places instabox
     echo 124 >"$F/exit"
     run --pool alone -- true

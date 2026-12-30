@@ -723,7 +723,7 @@ ox_case_offbox_scan_no_list() {
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
 off-as-today certificate-v3 skips boat-not-measured trial replay-owed tests-here
-evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast key-suite key-suite-red"
+evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast key-suite key-suite-red key-suite-unlisted"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
         git push -q "$ox/public.git" "HEAD:refs/heads/$1" && git update-ref "refs/remotes/origin/$1" HEAD) || ox_fail "cannot publish the copy in use"
@@ -933,8 +933,19 @@ ox_case_google_down() {
         gx_verify ok
     done
 }
+gx_key_listed() {
+    gx_own && swap "$oxa/scripts/cr/pr-check-prepublish.sh" 'key_suites="scripts/statusline/test-usage-fetch-scheduled.sh"' 'key_suites="scripts/t/test-daily.sh"' && gx_publish "$CASE_NAME"
+}
+ox_case_key_suite_unlisted() {
+    gx google
+    gx_plan ok daily
+    ox_write scripts/ci/suite-reasons.tsv $'key\tscripts/t/test-daily.sh\tmade up'
+    ox_check 0
+    gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-daily.sh' 'skip documented-commands no-docs-skills-hooks'
+}
 ox_case_key_suite() {
     gx google
+    gx_key_listed
     gx_plan ok daily
     ox_write scripts/ci/suite-reasons.tsv $'key\tscripts/t/test-daily.sh\tmade up'
     ox_check 0
@@ -946,6 +957,7 @@ ox_case_key_suite() {
 }
 ox_case_key_suite_red() {
     gx google
+    gx_key_listed
     gx_plan ok daily
     ox_write scripts/ci/suite-reasons.tsv $'key\tscripts/t/test-daily.sh\tmade up'
     echo 'code() { echo 1; }' > "$S/boat.edit"
