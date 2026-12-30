@@ -4467,10 +4467,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
 fi
 tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
-if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
-    : >> "$inbox"
-    timeout -k 2 15 bun "$REPO/scripts/telegram/chief-route.ts" announce "$inbox" 9>&- >/dev/null 2>&1 || true  # gnu-ok: Linux-only kit
-fi
+: >> "$inbox"
 while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
