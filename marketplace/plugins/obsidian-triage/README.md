@@ -23,8 +23,8 @@ The **enrich** stage runs `fxtwitter-enrich.mjs` (X) and `ig-embed-enrich.mjs` (
 
 `tools/harvest-clip-body-batch.py <vault> --extract-body-repos [--resolve-redirects] [--api-budget N] [--limit N] [--stamp-limit N] [--dry-run]` scans harvested clips across `Clippings/` (including `_done/` and `_evidence/`, excluding `_synthesis/`) for `github.com/<owner>/<repo>` links (with or without `https://`) in clip bodies, matches against existing vault notes by `source:` URL (all notes outside `Clippings/`, so a project that only has a clip of its own is still listed) and filename slug (tool notes only), optionally resolves canonical repo names, stars, and 404s via `gh api` (`--resolve-redirects`, bounded by `--api-budget`, default 20), and ranks missing candidates by distinct authors, mentions (including prior stamped clips), stars, and clip verdict/folder signal. Clips are stamped (`body_repos_extracted: true`, `body_repos: [...]`) under `_clip_lock` only when `--resolve-redirects` is active and `--dry-run` is off, up to `--stamp-limit` (default 50), and only for harvested clips with body links whose repos resolved or returned 404 and were not truncated by `--limit`. A clip stays unstamped, and its repositories come back on every run, while any repository it names is outside the 20 lookups or the 25 rows (in `--extract-body-repos`, `--limit 0` falls back to 25); raise both `--api-budget` and `--limit` to lift those caps. Before the first clip is stamped, the listed missing repositories are appended as one JSON line to `<vault>/.harvest-body-repos.jsonl`. A clip that already has a `body_repos` or `body_repos_extracted` key without being stamped `true` is left alone and reported; delete both keys to have a clip read again. A clip stamped while its harvest was partial is not read again after its text is filled in, unless both keys are deleted. Linked (symlinked) clips are skipped. A GitHub 404 is stamped as gone, though it can also mean the credentials lack access. Extraction saves ranked proposals for a separate ingest run.
 
-Run `/ingest-clip-repos <vault> [--api-budget N] [--dry-run]` to write Tech
-notes for up to four saved projects with `luna-ingest`. It reads harvests in
+Run `/ingest-clip-repos <vault> [--api-budget N] [--dry-run]` to write a
+Tech note for one saved project per run with `luna-ingest`. It reads harvests in
 order, preserves their ranking, checks redirects and skips existing notes.
 The selector makes up to 20 GitHub lookups by default. Each ingest can make
 its own calls and follows up to one README reference. Use `--dry-run` to
@@ -82,7 +82,7 @@ means the Instagram probe was skipped without sending a request. The run can
 still succeed. Missing credentials and missing CLIs produce classified health
 failures. Current status and the preserved last-success epoch are written
 atomically to `~/.himmel/fetch-health.json` (override:
-`HIMMEL_FETCH_HEALTH_STATE`) and exported by the existing passive flow exporter
+`HIMMEL_FETCH_HEALTH_STATE`) and, except for `cooldown`, exported by the existing passive flow exporter
 at `http://127.0.0.1:9877/metrics` as `clip_fetch_source_status` and
 `clip_fetch_source_last_success_timestamp`.
 
