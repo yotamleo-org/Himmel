@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Friction measurement: every worker refusal by source, class and cost.
 
-Reads (never writes) session transcripts of both lanes and the worker handover docs,
+Reads (never writes) session transcripts and the worker handover docs,
 classifies each refusal into source x class x verdict, and aggregates per class:
 count, distinct workers (sessions), median recovery minutes, chief turns,
 operator interrupts.  Output: JSON (machine) and Markdown (ranked table).
@@ -16,6 +16,9 @@ unclear, over_deny_share and over_deny:<source>/<class> per class), so the eval 
 (scripts/eval/lib/eval_feedback.py) can raise a change on it and re-measure it on the next run.
 Transcript text is reduced to a normalised <=140 char snippet with token-shaped
 strings masked; raw tool output is never written out.
+WHICH SESSIONS. It lists no transcript itself: scripts/lib/session_pick.py says which ones a count may open (use
+numbers, main checkout in), and is asked again directly before each opening. Without its answer nothing is written and
+the run ends with exit 2. The folder is ~/.claude/projects unless --projects names another.
 """
 import argparse
 import collections
@@ -30,9 +33,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib'))
 import eval_runs  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
+import session_pick  # noqa: E402
 
 HOME = os.path.expanduser('~')
-DEFAULT_PROJECTS = [HOME + '/.claude/projects', HOME + '/.claude-codex/projects']
+DEFAULT_PROJECTS = [HOME + '/.claude/projects']
 DEFAULT_REPORTS = os.environ.get('HIMMEL_USER_REPORTS') or HOME + '/.himmel/state/user-reports.jsonl'
 RECOVERY_CAP_S = 1800
 
@@ -684,6 +689,7 @@ def render_md(agg, meta):
     lines = ['# Friction measurement (last %s days)' % meta['days'], '',
              '%d transcript refusals, %d worker-doc BLOCKED/FINDING bullets.' % (meta['refusals'], meta['doc_rows']),
              'ci-wait: %d CI re-polls (not refusals, left out of the totals).' % meta['ci_wait'],
+             sessions_line(meta),
              'hook unclear: %d of %d hook refusals (%s).' % (
                  meta['hook_unclear'], meta['hook_refusals'],
                  'n/a' if meta['hook_unclear_share'] is None else '%.1f %%' % (100 * meta['hook_unclear_share'])), '',
@@ -722,24 +728,42 @@ def render_md(agg, meta):
 
 
 def scan_all(projects, since, until=None, unreadable=None, counts=None):
-    """Rows from every transcript in the window; unreadable paths go to unreadable.
-    counts optionally accumulates tool_calls: every in-window tool_result, including successes and failures."""
+    """Rows from every transcript in the window that session_pick names; unreadable paths go to unreadable.
+    counts optionally accumulates tool_calls (every in-window tool_result, including successes and failures) and
+    sessions_in, sessions_left_out and folders_left_out. Raises session_pick.Stop when nothing may be read."""
     rows = []
+    days = [max(since.astimezone().date().isoformat(), session_pick.FIRST_DAY), dt.date.today().isoformat()]
     for pdir in projects:
         lane = 'claudex' if 'codex' in pdir else 'native'
-        for path in glob.glob(os.path.join(pdir, '*', '*.jsonl')):
-            if os.path.getmtime(path) < since.timestamp():
-                continue
-            got = scan_transcript(path, lane, since, until, counts)
-            if got is None:
-                if unreadable is not None:
-                    unreadable.append(path)
-                continue
-            rows.extend(got)
+        taken, left = session_pick.select('numbers', days, records=pdir, main_checkout=True)
+        out = sum(left['sessions'].values())
+        for sid, files, _ in taken:
+            read = 0
+            for path in (p for p in files if os.path.basename(p) == sid + '.jsonl'):
+                if not session_pick.still_ok(sid, files):
+                    break
+                got = scan_transcript(path, lane, since, until, counts)
+                if got is None:
+                    if unreadable is not None:
+                        unreadable.append(path)
+                    continue
+                read = 1
+                rows.extend(got)
+            out += 1 - read
+            if counts is not None:
+                counts['sessions_in'] += read
+        if counts is not None:
+            counts['sessions_left_out'] += out
+            counts['folders_left_out'] += sum(left['folders'].values())
     return rows
 
 
-def render_section(tx, prior_tx, docs, days, top=5):
+def sessions_line(counts):
+    return 'sessions: %d read, %d left out; folders of sessions left out: %d.' % (
+        counts['sessions_in'], counts['sessions_left_out'], counts['folders_left_out'])
+
+
+def render_section(tx, prior_tx, docs, days, counts, top=5):
     """The digest subsection: top classes by refusals with the trend against the prior window, and the
     top escalations by hold. Docs carry only HH:MM stamps, so their window is the file mtime and they
     have no prior-window trend."""
@@ -747,7 +771,7 @@ def render_section(tx, prior_tx, docs, days, top=5):
     prior = collections.Counter((r['source'], r['class']) for r in prior_tx if r['source'] != 'ci-wait')
     now_n = collections.Counter((r['source'], r['class']) for r in tx if r['source'] != 'ci-wait')
     verdict = {(r['source'], r['class']): r['verdict'] for r in tx}
-    out = ['### Friction (last %d days)' % days, '']
+    out = ['### Friction (last %d days)' % days, '', '- ' + sessions_line(counts)]
     if not now_n:
         out.append('- no refusals in the window')
     if totals['ci_wait']:
@@ -790,7 +814,7 @@ def record(tx, docs, days, since, repo, ledger=None, projects=None, unreadable=0
     metrics['user_reported_over_deny'] = len(user_reports)
     for r in user_report_counts(user_reports):
         metrics['user_over_deny:%s/%s' % (r['source'], r['class'])] = r['count']
-    config = {'friction_v': 1, 'days': days}
+    config = {'friction_v': 2, 'days': days}
     if projects:
         config['projects'] = projects
     row = eval_runs.make_row('friction', 'scripts/eval/friction/friction.py', config, metrics, n=len(tx), repo=repo,
@@ -825,20 +849,25 @@ def main(argv=None):
     projects = a.projects or DEFAULT_PROJECTS
     unreadable = []
     counts = collections.Counter()
-    tx = scan_all(projects, since, now, unreadable, counts)
+    try:
+        tx = scan_all(projects, since, now, unreadable, counts)
+        prior = scan_all(projects, since - dt.timedelta(days=a.days), since) if a.section else []
+    except session_pick.Stop as err:
+        print('friction: no session may be read: %s' % err, file=sys.stderr)
+        return 2
     docs = scan_docs(a.docs, since, names)
     reports = scan_reports(a.reports, since, now)
     if a.record:
         record(tx, docs, a.days, since, a.repo, a.eval_ledger, a.projects, len(unreadable), reports,
                tool_calls=counts['tool_calls'])
     if a.section:
-        prior = scan_all(projects, since - dt.timedelta(days=a.days), since)
-        sys.stdout.write(render_section(tx, prior, docs, a.days))
+        sys.stdout.write(render_section(tx, prior, docs, a.days, counts))
         return 0
     table = aggregate([r for r in tx if r['source'] != 'ci-wait'], docs)
     table['user_reports'] = user_report_counts(reports)
     meta = {'days': a.days, 'since': since.isoformat(), 'tx_rows': len(tx), 'doc_rows': len(docs),
-            'user_reports': len(reports), **refusal_totals(tx)}
+            'user_reports': len(reports), **refusal_totals(tx),
+            **{k: counts[k] for k in ('sessions_in', 'sessions_left_out', 'folders_left_out')}}
     if a.json:
         with open(a.json, 'w') as f:
             json.dump({'meta': meta, **table}, f, indent=1)
