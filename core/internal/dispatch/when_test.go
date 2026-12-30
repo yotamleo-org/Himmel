@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"himmel/core/internal/guards"
+	"himmel/core/internal/integrity"
 )
 
 func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
@@ -15,7 +16,7 @@ func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 		"ls -la", "git status --short", "git -C d log -1", `rg "a b" core && cat x | wc -l`,
 		"echo 'bash -c rm' > out 2>&1", "cd d; rm -rf e", "cat a\ncat b", "echo \"a\nb\"",
 	} {
-		if _, sure := parseCommand(c); !sure {
+		if _, sure := parseCommand(c, new(guards.Shared).File); !sure {
 			t.Errorf("%q: unsure", c)
 		}
 	}
@@ -28,9 +29,9 @@ func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 		"[ -v 'a[$(rm x)]' ]", "printf -v 'a[$(rm x)]' 1", "export A=1", "cat <<E\nrm\nE", "cat <<<rm", "ls > $f",
 		"ls {fd}>x", "ls # rm", "ls\n# rm", "git -c a.b=!rm status", "git push", "git fetch --upload-pack=rm",
 		"git --exec-path=. status", "rg --pre sh x", "rg --pre=sh x", "rg --hostname-bin sh x", "ls \r", "ls ü",
-		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||",
+		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||", "cat =ls", "cat ^x", "cat a#",
 	} {
-		if p, sure := parseCommand(c); sure {
+		if p, sure := parseCommand(c, new(guards.Shared).File); sure {
 			t.Errorf("%q: sure, %+v", c, p)
 		}
 	}
@@ -55,10 +56,12 @@ func TestWhenMatches(t *testing.T) {
 		{When{Paths: []string{".env"}}, `cat .e""nv`, true},
 		{When{Paths: []string{".env"}}, "ls > .env", true},
 		{When{Paths: []string{".env"}}, "cat a", false},
+		{When{Paths: []string{".env"}}, "cat d/.ENV", true},
+		{When{Paths: []string{"d/x"}}, "cat d/./x", true},
 		{When{Paths: []string{".env"}}, "cd d && cat a", true},
 		{When{Paths: []string{".env"}}, "git -C d show a", true},
 	} {
-		p, sure := parseCommand(c.command)
+		p, sure := parseCommand(c.command, new(guards.Shared).File)
 		if !sure || c.when.matches(p) != c.want {
 			t.Errorf("%+v on %q: sure %v, want %v", c.when, c.command, sure, c.want)
 		}
@@ -84,11 +87,22 @@ var replayed = []string{
 	"bash -c 'cat secret'", "env rm x", "cat s*", "X=secret; cat $X", "cat <<E\nsecret\nE", "ls # secret",
 }
 
+// handBack is a Go check that leaves every answer to its script.
+func handBack(guards.Input, string) (guards.Decision, error) {
+	return guards.Decision{}, guards.ErrNoAnswer
+}
+
+// stand records handBack as the Go check of the script as it is now.
+func (p *portTrial) stand(name string) {
+	rel := "scripts/hooks/" + name
+	ports[name] = port{handBack, []guards.PortedFile{{Path: rel, Blob: integrity.GitBlobSHA1(p.read(rel))}}}
+}
+
 // replay answers every call with the rows' triggers and without them, and gives
 // the calls whose answers differ and the number of checks that were left out.
 func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 	t.Helper()
-	p := newPortTrial(t, 5000, func(guards.Input, string) (guards.Decision, error) { return guards.Decision{}, nil })
+	p := newPortTrial(t, 5000, handBack)
 	refusal := func(patterns string) string {
 		return "IFS= read -r -d '' p\ncase $p in " + patterns + ") echo refused >&2; exit 2;; esac\nexit 0\n"
 	}
@@ -96,6 +110,9 @@ func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 	p.write("scripts/hooks/path.sh", refusal(`*secret*`))
 	p.write("scripts/hooks/force.sh", refusal(`*' --force '*`))
 	p.chain = []string{"remove.sh", "path.sh", "force.sh"}
+	for _, name := range p.chain {
+		p.stand(name)
+	}
 	for _, command := range replayed {
 		quoted, err := json.Marshal(command)
 		if err != nil {
@@ -135,4 +152,28 @@ func TestReplayWithAndWithoutTriggers(t *testing.T) {
 	if differ, _ := replay(t, when); !slices.Contains(differ, "cat secret") {
 		t.Errorf("a trigger that is too narrow went unseen: %q", differ)
 	}
+}
+
+func TestATriggerLeavesOutOnlyAComparedScriptInAKnownFolder(t *testing.T) {
+	p := newPortTrial(t, 5000, handBack)
+	p.write("scripts/hooks/path.sh", "exit 0\n")
+	p.chain = []string{"path.sh"}
+	p.when = map[string]string{"path.sh": `{"paths":["secret"]}`}
+	ran := func(want int, what string) {
+		t.Helper()
+		p.record()
+		if e, err := p.run(); err != nil || len(e.Ran) != want {
+			t.Errorf("%s: %+v, %v", what, e, err)
+		}
+	}
+	ran(1, "a script without a Go check")
+	p.stand("path.sh")
+	ran(0, "a compared script")
+	p.cwd = "/x/secret"
+	ran(1, "a call made in a folder the row names")
+	p.cwd = ""
+	ran(1, "a call without a folder")
+	p.cwd = p.dir
+	p.write("scripts/hooks/path.sh", "exit 0 # changed\n")
+	ran(1, "a script changed since it was compared")
 }

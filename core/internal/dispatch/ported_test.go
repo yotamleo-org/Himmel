@@ -46,6 +46,7 @@ type portTrial struct {
 	dir, home string
 	limit     int
 	command   string
+	cwd       string
 	chain     []string
 	when      map[string]string
 }
@@ -60,6 +61,7 @@ func sumOf(body []byte) string { return fmt.Sprintf("%x", sha256.Sum256(body)) }
 func newPortTrial(t *testing.T, limit int, answer func(guards.Input, string) (guards.Decision, error)) *portTrial {
 	t.Helper()
 	p := &portTrial{t: t, dir: t.TempDir(), home: t.TempDir(), limit: limit, command: "ls", chain: []string{"ported.sh"}}
+	p.cwd = p.dir
 	p.write(portScript, ". \"${BASH_SOURCE[0]%/*}/lib/part.sh\"\necho from bash >&2\nexit 2\n")
 	p.write(portLib, "part=1\n")
 	p.write(wrapperRel, "exit 0\n")
@@ -132,7 +134,7 @@ func (p *portTrial) record() {
 func (p *portTrial) run() (Entry, error) {
 	return RunEntry(Options{Harness: "claude", Event: "PreToolUse", Project: p.dir, IndexPath: p.index(),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + p.home}},
-		[]byte(`{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"`+p.command+`"}}`))
+		[]byte(`{"session_id":"s1","hook_event_name":"PreToolUse","cwd":"`+p.cwd+`","tool_name":"Bash","tool_input":{"command":"`+p.command+`"}}`))
 }
 
 func (p *portTrial) refusedBy(label, words string) {

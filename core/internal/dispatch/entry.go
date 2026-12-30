@@ -79,8 +79,8 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var fault error
 	var command parsed
 	sure := false
-	if r.call.Tool == "Bash" && slices.ContainsFunc(members, func(m member) bool { return m.index.When != nil }) {
-		command, sure = parseCommand(r.call.Command)
+	if slices.ContainsFunc(members, func(m member) bool { return m.index.When != nil }) {
+		command, sure = r.parsedCommand()
 	}
 	for i := range members {
 		m := &members[i]
@@ -92,7 +92,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 				return Entry{}, err
 			}
 		}
-		if sure && m.index.When != nil && !m.index.When.matches(command) {
+		if sure && m.index.When != nil && !m.index.When.matches(command) && r.ported(m.base) {
 			continue
 		}
 		out, err := r.runCheck(m, len(members) > 1)
