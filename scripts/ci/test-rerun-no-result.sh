@@ -168,6 +168,7 @@ for key in runner_timeout token_in_output env_read witness account_home; do
 done
 : > "$status"
 clean 1 "an empty status file"
+rm -f "$status"
 mkdir "$status" || exit 1
 clean 1 "a directory"
 
