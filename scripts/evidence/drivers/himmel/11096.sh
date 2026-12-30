@@ -30,7 +30,8 @@ export HOME="$w/user"
 export HIMMEL_HOOK_INTEGRITY_DIR="$w/integrity" HIMMEL_PRIMARY_BASELINE_DIR="$w/baseline"
 export RUN_HOOK_CHAIN_RUN_LOG="$w/runs.jsonl" RUN_HOOK_CHAIN_SKIP_LOG="$w/skips.jsonl"
 export HIMMEL_ANTIGRAVITY_PROJECT_DIR="$mine" BUSY_LOOP_LOG="$w/busy.jsonl"
-export HIMMEL_ROUTE_LEDGER="$w/routes.jsonl" HIMMEL_ROUTE_CLASS=himmel-code
+export HIMMEL_ROUTE_LEDGER="$w/routes.jsonl"
+export HIMMEL_ROUTE_CLASS="himmel-code"
 
 send() {
     jq -cn --arg e "$1" --arg t "$2" --argjson a "$3" --arg cwd "$wt" \
