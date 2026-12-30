@@ -106,6 +106,7 @@ make_claude_reinstall_stub() {
 #!/bin/sh
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
+pwd >> "$2.cwd"
 case "\$*" in
   "plugin install "*@himmel|"plugin install "*"@himmel --scope "*)
     n="\${3%@himmel}"
@@ -902,6 +903,11 @@ assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-
 assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
 if [ "$rc_d" -eq 0 ]; then assert_pass "(U1) the refresh ends with 0"; else assert_fail "(U1) rc=$rc_d — out: $out_d"; fi
 if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) the kept copy equals the checkout"; else assert_fail "(U1) the kept copy is still old"; fi
+assert_contains "(U1) the calls run in the project's folder" "proj-u1" "$(cat "$log_drift.cwd" 2>/dev/null)"
+project_new u1gone
+rm -rf "$p1c"
+drift_run
+assert_contains "(U1) a missing kept copy is installed again" "plugin install p1@himmel --scope project" "$log_d"
 project_new u1fail
 cat > "$TMP/claude-install-fails" <<'EOF'
 #!/bin/sh

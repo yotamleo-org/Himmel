@@ -572,6 +572,10 @@ if grepq "$out" -F 'open Codex threads must be restarted'; then pass "X1 says wh
 S="$TMP/X2"; fix_state "$S" 2.0.0
 frun "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "plugin add" "X2 equal files add nothing"
+mkdir -p "$ops_cache/2.0.0/.codex-plugin/migrated-command-skills/c"
+: > "$ops_cache/2.0.0/.codex-plugin/migrated-command-skills/c/SKILL.md"
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin add" "X2 the skills Codex writes into its copy add nothing"
 echo old > "$ops_copy"
 out="$(frun "$S" --dry-run)"
 assert_log_lacks "$S/calls.log" "plugin" "X2 --dry-run changes nothing"

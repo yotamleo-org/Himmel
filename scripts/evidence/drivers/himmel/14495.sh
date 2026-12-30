@@ -38,6 +38,8 @@ case "$1 ${2:-} ${3:-}" in
     "plugin marketplace list") echo "himmel /stub" ;;
     "plugin list ") echo "handover@himmel installed, enabled" ;;
     "plugin add handover@himmel") cp -R "$STUB_SRC/." "$STUB_COPY/" ;;
+    "mcp get qmd") exit 1 ;;
+    "mcp add qmd") printf '[mcp_servers.qmd]\nurl = "%s"\n' "$5" >>"$CODEX_HOME/config.toml" ;;
 esac
 exit 0
 SH
@@ -46,7 +48,8 @@ export CODEX_BIN="$w/codex" STUB_COPY="$PWD/$copy"
 export STUB_SRC="$repo/marketplace/plugins/handover"
 
 echo "1. the plugin's number is 1.0.0 in the checkout and in Codex's copy, the hook file differs"
-bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=handover 2>&1 | grep -F "handover@himmel"
+said="$(bash "$repo/scripts/codex/install-himmel-codex.sh" --plugins=handover 2>&1)" || { printf '%s\n' "$said" | tail -n 3; fail "the installer ended in an error"; }
+printf '%s\n' "$said" | grep -F "handover@himmel"
 echo "2. the hook file in Codex's copy:"
 cat "$copy/hooks/guard.sh"
 [ "$(cat "$copy/hooks/guard.sh")" = "new hook" ] || fail "Codex's copy still holds the old hook"

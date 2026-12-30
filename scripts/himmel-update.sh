@@ -4201,7 +4201,7 @@ EOF
             if [ "$have" = "$want" ]; then
                 [ "$has_user" -eq 0 ] || continue
                 _project_enables "$ppath" "$name@himmel" "$scope" || continue
-                [ -n "$path" ] && [ -d "$path" ] || continue
+                [ -n "$path" ] || continue
                 tree="$ROOT/marketplace/$src"
                 failed=0
                 drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
