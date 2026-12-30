@@ -45,6 +45,11 @@ own settings file: put in the entry that setup and upgrade print.
 If every call is refused, close the session and run `bash scripts/setup.sh --medical`
 in the vault from a terminal; it puts the check's file back.
 
+If calls are still refused, close the session and repair the check from the terminal:
+`bash` must be found, the entry must be the one setup prints, and the check must answer
+within its time limit. Leave `onFailure` in: without it a broken check lets calls
+through. Do no medical work until calls go through again.
+
 ## Trusted processors
 Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
 Gemini harness; operator decision 1259). API-key Gemini and untrusted clouds stay
