@@ -367,11 +367,107 @@ check "R4b: a newline-less cut-off last line is ignored -> X still open -> rc 1"
 contains "R4b: names X" "$out" "LIVE-SUBAGENT X judge-ro Judge q1"
 contains "R4b: from the record" "$out" "live-subagents-source=record"
 
-reset_session; reset_record; make_fixproj
-session_line; rec_line open agent:X
-jq 'del(.hooks.SubagentStop)' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
+# The rows below write the record by hand: they pin how the reader treats it.
+start_X() { reset_record; make_fixproj; session_line; rec_line open agent:X; }
+edit_wiring() { jq "$1" "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"; }
+
+reset_session
+start_X
+rec_line open agent:OLD '{"ts":"2026-10-29T12:00:00.000Z"}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3a: open with no stop -> rc 1" "$rc" "1"
+contains "R3a: names X" "$out" "LIVE-SUBAGENT X judge-ro"
+contains "R3a: a 30-day-old open still counts" "$out" "LIVE-SUBAGENT OLD"
+contains "R3a: source record" "$out" "live-subagents-source=record"
+contains "R3a: the turn-end line" "$out" "live-subagents: a child that ended without a stop record clears when this session's turn ends"
+start_X
+rec_line open call:toolu_H
+rec_line sweep 'call:*' '{"why":"turn-ended","held":["workflow"],"dead":[]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3b: a turn-end sweep that holds a task -> X still live" "$rc" "1"
+contains "R3b: the turn-end line names the held label" "$out" " while no workflow task is listed"
+not_contains "R3b: the open call is swept" "$out" "LIVE-SUBAGENT toolu_H"
+start_X
+rec_line sweep '*' '{"why":"no-agent-task","dead":[]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3d: an all-clear sweep by the same process -> rc 0" "$rc" "0"
+contains "R3d: count 0" "$out" "live-subagents=0"
+start_X
+rec_line sweep '*' '{"why":"no-agent-task","proc":"5000@60000","dead":[]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3e: an all-clear sweep by another process -> X still live" "$rc" "1"
+start_X
+rec_line sweep '*' '{"why":"no-agent-task","proc":"5000@60000","dead":["4000@50000"]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3f: another process that names X's process dead -> rc 0" "$rc" "0"
+start_X
+rec_line open call:toolu_N '{"in":"X"}'
+rec_line sweep 'call:*' '{"why":"turn-ended","held":["subagent"],"dead":[]}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3k: a nested call survives the call sweep while X is open" "$out" "LIVE-SUBAGENT toolu_N"
+rec_line close agent:X '{"why":"stopped"}'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3k: close agent:X closes its nested call too -> rc 0" "$rc" "0"
+
+start_X
+mkdir -m 700 "$POISON"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3l: a poison dir without a marker for this session -> the record answers" "$rc" "1"
+: > "$POISON/$SID"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3l: a marker for this session -> rc 2" "$rc" "2"
+contains "R3l: says the append failed" "$out" "live-subagents: unknown - an append to the subagent record of session $SID failed ($POISON/$SID) - cannot decide"
+start_X
+mkdir -m 755 "$POISON"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3p: a poison dir others can read -> rc 2" "$rc" "2"
+start_X
+mkdir -m 700 "$W/elsewhere"; ln -s "$W/elsewhere" "$POISON"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+check "R3p: a pre-made symlink poison dir -> rc 2" "$rc" "2"
+rm -f "$POISON"
+R_FN="$(awk '/^poison_dirs\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$LS")"
+pd_out() { (unset HIMMEL_SUBAGENT_STATE_DIR; eval "$R_FN"; if [ "$1" = set ]; then XDG_RUNTIME_DIR="$W/xdg"; else unset XDG_RUNTIME_DIR; fi; poison_dirs) 2>/dev/null; }
+check "R3p: the poison dirs do not depend on XDG_RUNTIME_DIR" "$(pd_out set)" "$(pd_out unset)"
+contains "R3p: the /tmp poison dir is uid-named" "$(pd_out unset)" "/tmp/himmel-subagent-poison-$(id -u)"
+
+start_X
+edit_wiring 'del(.hooks.SubagentStop)'
 rc=0; out=$(read_rec 2>&1) || rc=$?
 contains "R3n: wiring removed -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+printf '{"disableAllHooks":true}\n' > "$FIXPROJ/.claude/settings.local.json"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: disableAllHooks in settings.local.json -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+edit_wiring '.hooks.PreToolUse[0].matcher = "Bash"'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a PreToolUse entry that no longer matches Agent -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+edit_wiring '.hooks.PreToolUse[0].matcher = "Agent|Bash" | .hooks.SubagentStart[0].matcher = ".*"'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: matchers that still match every Agent call keep the record" "$out" "live-subagents-source=record"
+start_X
+edit_wiring '.hooks.SubagentStart[0].matcher = "judge-ro"'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a SubagentStart entry narrowed to one agent type -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+edit_wiring '.hooks.SubagentStop[0].matcher = "^(|general-purpose|judge-ro|startup|compact|x)$"'
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a SubagentStop matcher listing some agent types -> the fallback answers" "$out" "live-subagents-source=fallback"
+
+start_X
+printf '# changed\n' >> "$FIXHOOK"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3r: the cwd's recorder changed -> the fallback answers" "$out" "live-subagents-source=fallback"
+start_X
+session_line SessionStart:compact 0000
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3r: a later session line with another rh -> the fallback answers" "$out" "live-subagents-source=fallback"
+reset_record; make_fixproj
+session_line SessionStart:startup ""; rec_line open agent:X
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3r: an empty rh -> the fallback answers" "$out" "live-subagents-source=fallback"
 reset_record
 
 if [ "$fails" -ne 0 ]; then
