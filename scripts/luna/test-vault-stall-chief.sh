@@ -87,7 +87,7 @@ assert_eq "C9 an unconfirmed T3 send goes to the operator" \
 home_bridge="$TMP/home/.claude/handover/bridge"
 mkdir -p "$home_bridge/consoles"
 printf '{}\n' > "$home_bridge/consoles/live-chief.json"
-rc="$(unset BRIDGE_ROOT T3_SEND_BIN; export HOME="$TMP/home"; chief_case cadence:vault-stall "$CHIEF_LINE" 'from a suite')"
+rc="$(unset BRIDGE_ROOT T3_SEND_BIN HIMMEL_TEST_FIXTURE; export HOME="$TMP/home"; chief_case cadence:vault-stall "$CHIEF_LINE" 'from a suite')"
 assert_eq "C10 a suite with a stub inbox and no bridge root never reaches the home T3 chief" \
     '0 1 0' "$rc $(count "$TMP/inbox.log") $(count "$home_bridge/t3.log")"
 
