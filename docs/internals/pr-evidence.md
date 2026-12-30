@@ -130,7 +130,7 @@ No machine check proves that behaviour is unchanged. So a change whose driver sa
 
 | Profile | Caller | Reuse |
 |---|---|---|
-| `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
+| `collect`, `prepublish` | by hand | A signed receipt and a signed Before cache are reused. |
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
 | `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 for `refactor`, with both outputs compared; After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 

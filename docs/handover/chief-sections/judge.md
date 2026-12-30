@@ -30,8 +30,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   refused write.
 - **A judge says whether GitHub may test a change to protected files**: with
   `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
-  record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
-  exactly that head. "Protected" is a changed path, old or new name, on
+  record's header, for exactly that head. "Protected" is a changed path, old or new name, on
   `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt` of
   `origin/main`. The chief puts the question into the brief, and the judge passes the option
   only when both hold:
@@ -46,10 +45,6 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   A change to what chooses, runs or counts GitHub's tests gets no option either, and its
   affected tests all run first on a rented machine, as before.
   The option needs `--route-id`; a new head needs a new GO.
-  Run the jobs due here on Boat alone with
-  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
-  This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
-  and stops without running tests here if Boat cannot take the change.
 - **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
   for each test that no machine runs signs `suite-skip: <test>` into the header. The last
   check then takes the test as a skip, never as a pass, and the pull request's text says
@@ -105,9 +100,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
   A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
-  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
-  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
-  it. `queue-lock` and `succession-tracker` still report without a replay.
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. Neither the
+  check before the upload nor the ready check asks for that run. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
