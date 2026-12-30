@@ -102,7 +102,7 @@ for h in $HARNESSES; do
 done
 
 # shellcheck disable=SC2016
-LAUNCHABLE='($hs | split(" ")) as $on | .cells[] | select((.harness as $h | $on | index($h)) and (.decision == "generate" or .decision == "hand"))'
+LAUNCHABLE='($hs | split(" ")) as $on | .cells[] | select((.harness as $h | $on | index($h)) and (.decision == "generate" or .decision == "hand") and .t3Entry != false)'
 SELECTED=""
 if [ -n "$CELLS" ]; then
     for c in $CELLS; do
