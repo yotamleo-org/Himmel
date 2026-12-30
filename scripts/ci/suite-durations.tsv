@@ -819,7 +819,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-agent-model.sh	4
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-chief-dispatch.sh	2
