@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +54,16 @@ func TestRunVersionJSON(t *testing.T) {
 	}
 	if want := runtime.GOOS + "-" + runtime.GOARCH; v.Triple != want {
 		t.Errorf("triple = %q, want %q", v.Triple, want)
+	}
+}
+
+func TestRunVersionText(t *testing.T) {
+	var out bytes.Buffer
+	if err := RunVersion(nil, &out); err != nil {
+		t.Fatalf("RunVersion: %v", err)
+	}
+	if !strings.HasPrefix(out.String(), "himmel "+Version+" ") {
+		t.Errorf("text output = %q", out.String())
 	}
 }
 

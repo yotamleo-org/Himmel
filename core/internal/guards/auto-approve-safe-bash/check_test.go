@@ -525,6 +525,20 @@ func borrowed(t *testing.T) []testCase {
 			out = append(out, testCase{name: fmt.Sprintf("%s-%d", filepath.Base(filepath.Dir(filepath.Dir(f))), i), payload: c.Payload()})
 		}
 	}
+	if dir := os.Getenv("P3_CAPTURE"); dir != "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, testCase{name: "suite-" + e.Name(), payload: string(raw)})
+		}
+		t.Logf("%d calls recorded from the suites", len(entries))
+	}
 	return distinct(out)
 }
 

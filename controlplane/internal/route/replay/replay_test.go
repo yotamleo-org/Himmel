@@ -94,6 +94,15 @@ func TestGoldenReportAndPinnedPrograms(t *testing.T) {
 	}
 }
 
+func TestTwoRunsPrintTheSameReport(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Pinned = echoPinned{}
+	a, b := mustRun(t, cfg), mustRun(t, cfg)
+	if a.Text != b.Text {
+		t.Fatalf("reports differ:\n%s\n---\n%s", a.Text, b.Text)
+	}
+}
+
 func TestRefusesWithoutInputDirectories(t *testing.T) {
 	for _, cfg := range []Config{{}, {FixturesDir: "testdata"}, {CorpusDir: "testdata/samples"}} {
 		cfg.RepoRoot = repoRoot

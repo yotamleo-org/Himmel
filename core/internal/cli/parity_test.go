@@ -123,17 +123,6 @@ func copyFile(t *testing.T, from, to string) {
 
 func helperParity(t *testing.T, source, root, home string, env []string) {
 	t.Helper()
-	write := func(path, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	transcript := filepath.Join(home, "transcript.jsonl")
-	write(transcript, "{}\n")
 	audit := filepath.Join(home, "audit")
 	env = append(env, "HIMMEL_CONFIG_AUDIT_DIR="+audit)
 	for _, tc := range []struct {
@@ -147,7 +136,7 @@ func helperParity(t *testing.T, source, root, home string, env []string) {
 	} {
 		t.Run(tc.guard, func(t *testing.T) {
 			guard := filepath.Join(root, "scripts", "hooks", tc.guard+".sh")
-			doc := map[string]any{"hook_event_name": "PreToolUse", "tool_name": tc.tool, "tool_input": tc.input, "cwd": root, "transcript_path": transcript}
+			doc := map[string]any{"hook_event_name": "PreToolUse", "tool_name": tc.tool, "tool_input": tc.input, "cwd": root}
 			payload, _ := json.Marshal(doc)
 			node := exec.Command("node", filepath.Join(source, "scripts", "hooks", "run-hook-with-bash.js"), "--chain", guard)
 			node.Dir, node.Env, node.Stdin = root, env, bytes.NewReader(payload)
