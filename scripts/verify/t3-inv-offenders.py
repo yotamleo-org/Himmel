@@ -31,8 +31,10 @@ def describe(t):
 home_a, home_b = meta("vanilla", "home.meta"), meta("uninstalled", "home.meta")
 tmp_a, tmp_b = meta("vanilla", "tmp.meta"), meta("uninstalled", "tmp.meta")
 out = []
+def allowed(rx, path):
+    return not path.endswith("\n") and rx.search(path) is not None
 def emit(path, kinds):
-    if not (allow_re.search(path) or (dirs_re.search(path) and kinds and all(k == "d" for k in kinds))):
+    if not (allowed(allow_re, path) or (allowed(dirs_re, path) and kinds and all(k == "d" for k in kinds))):
         out.append(path)
 def lists(line, head, names):
     m = re.match(r"== %s: %s$" % (re.escape(head), " ".join(r"%s=(\[.*\])" % re.escape(n) for n in names)), line)
@@ -72,6 +74,12 @@ for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
         if head is None:
             die("unknown section: " + line)
         name, vals = LISTS[head][0], lists(line, *LISTS[head])
+        if name == "/etc":
+            added, removed, changed = vals
+            added, changed = ([p for p in v if not allowed(allow_re, p)] for v in (added, changed))
+            if added or removed or changed:
+                out.append("== /etc: added=%r removed=%r changed=%r" % (added, removed, changed))
+            continue
         if name != "tmp.meta":
             if any(vals):
                 out.append(line)

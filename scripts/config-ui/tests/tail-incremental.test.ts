@@ -165,6 +165,34 @@ test("replacing a published tool does not change the next fold", async () => {
   expect((await fold(f)).view.tools.tool.name).toBe("Bash");
 });
 
+test("a large fold keeps duplicate IDs and pending tools across idle and growing reads", async () => {
+  const f = join(tmp("fold-"), "j.jsonl"), timestamp = "2026-01-01T00:00:00Z";
+  const call = (n: number) => JSON.stringify({ type: "assistant", uuid: "a" + n, timestamp, message: {
+    role: "assistant", id: "m" + n, usage: { input_tokens: 1 }, content: [
+      { type: "text", text: "go" }, { type: "tool_use", id: "t" + n, name: "Bash", input: { command: "pwd" } },
+    ],
+  } }) + "\n";
+  writeFileSync(f, Array.from({ length: 1600 }, (_, i) => call(i)).join(""));
+  const first = await fold(f);
+  const before = foldStats.bytes;
+  expect((await fold(f)).view.eventCount).toBe(first.view.eventCount);
+  expect(foldStats.bytes).toBe(before);
+  const result = JSON.stringify({ type: "user", timestamp, message: { role: "user", content: [
+    { type: "tool_result", tool_use_id: "t0", content: "ok" },
+  ] } }) + "\n";
+  const add = call(0) + result + call(1600);
+  appendFileSync(f, add);
+  const next = await fold(f);
+  expect(foldStats.bytes - before).toBe(Buffer.byteLength(add));
+  expect(next.tally?.calls).toBe(1601);
+  expect(next.view.tools.t0.status).toBe("done");
+  expect(first.view.tools.t0.status).toBe("running");
+  resetFolds();
+  const cold = await fold(f);
+  expect(next.view.eventCount).toBe(cold.view.eventCount);
+  expect(next.view.tools.t1600).toEqual(cold.view.tools.t1600);
+});
+
 test("twenty sessions with nothing new: the second round reads no byte", async () => {
   const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
   expect(await taken(round)).toBeGreaterThan(0);

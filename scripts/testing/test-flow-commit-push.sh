@@ -30,7 +30,7 @@ entry_of() {
         END { flush() }'
 }
 
-committed="$(git -C "$MUH_SRC" show HEAD:.pre-commit-config.yaml)" || die "no .pre-commit-config.yaml in HEAD"
+committed="$(git -C "$MUH_SRC" show HEAD:scripts/hooks/fixtures/former-commit-checks.yaml)" || die "no .pre-commit-config.yaml in HEAD"
 settings="$(awk '/^[^ \t#-]/ { keep = !/^repos:/ } keep && !/^[[:space:]]*#/' <<<"$committed")"
 config="$settings
 repos:

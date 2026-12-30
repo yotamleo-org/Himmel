@@ -1411,7 +1411,7 @@ queue_lock_heartbeat() {
         echo "queue-lock: heartbeat FAILED -- owner.json could not be rewritten atomically (the previous heartbeat stays in effect)" >&2
         return 1
     fi
-    _ql_warn_aging "$hb_prev_age" "$hb_ttl" "it was AGING until this refresh; heartbeat more often on long sessions (the PostToolUse self-heartbeat hook does this; operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs rewrites settings.json); never from a worker)"
+    _ql_warn_aging "$hb_prev_age" "$hb_ttl" "it was AGING until this refresh; heartbeat more often on long sessions (the PostToolUse self-heartbeat hook does this; operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs --on rewrites settings.json); never from a worker)"
     return 0
 }
 
@@ -1667,7 +1667,7 @@ queue_lock_release() {
     rel_age=$(_ql_hb_age "$lockdir")
     _ql_test_pause release-verified
     _ql_release_remove "$lockdir" "$rel_gen" "$rel_arbiter" || return "$?"
-    _ql_warn_aging "$rel_age" "$rel_ttl" "the lock was AGING when released: the worker outran half its TTL without a heartbeat and was takeable meanwhile (operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs rewrites settings.json); never from a worker)"
+    _ql_warn_aging "$rel_age" "$rel_ttl" "the lock was AGING when released: the worker outran half its TTL without a heartbeat and was takeable meanwhile (operator: wire the self-heartbeat hook VM-first (wire-session-telemetry-hooks.mjs --on rewrites settings.json); never from a worker)"
     _ql_token_forget "$ho" "$session"
     [ "$ho_raw" = "$ho" ] || _ql_token_forget "$ho_raw" "$session"
     _ql_emit_close_evidence

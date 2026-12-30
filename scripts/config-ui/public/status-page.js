@@ -3,7 +3,7 @@ import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, l
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
-import { columns, kept, live } from "./status-live.js";
+import { columns, deskMessages, kept, live } from "./status-live.js";
 import { weigh, withItems } from "./status-items.js";
 import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
@@ -255,6 +255,8 @@ export function statusPage(page) {
     if (!old || !shownModel) return draw();
     const now = Date.now();
     old.replaceWith(sourceLine(shownModel, at, now, failed));
+    const desks = host.querySelector(".w21-desks");
+    if (desks) desks.replaceWith(deskMessages(shownModel, now)[1]);
     for (const e of host.querySelectorAll("[data-since]")) e.textContent = span(now - Date.parse(e.dataset.since));
   }
 

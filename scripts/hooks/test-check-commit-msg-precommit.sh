@@ -13,7 +13,7 @@
 #
 # This test therefore drives `git commit` through a REAL
 # `pre-commit install --hook-type commit-msg`, using the conventional-commit-msg
-# entry EXTRACTED FROM THE REPO'S OWN .pre-commit-config.yaml — so re-adding
+# entry EXTRACTED FROM fixtures/former-commit-checks.yaml — so re-adding
 # `pass_filenames: false` to that file turns this suite red rather than
 # silently restoring the vacuous gate.
 #
@@ -45,7 +45,7 @@ REPO_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
 HOOK="$SCRIPT_DIR/check-commit-msg.sh"
 LOADER="$REPO_ROOT/scripts/lib/load-dotenv.sh"
 MODE_LIB="$REPO_ROOT/scripts/lib/project-mode.sh"
-CONFIG="$REPO_ROOT/.pre-commit-config.yaml"
+CONFIG="$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml"
 ENV_EXAMPLE="$REPO_ROOT/.env.example"
 KEY_PFX=HIMMEL
 

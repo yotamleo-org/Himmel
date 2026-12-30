@@ -143,39 +143,39 @@ move_matcher() {
 }
 
 r="$(fresh_root m)"
-move_matcher "$r" .claude/settings.json guard-merge-compound.sh Edit
+move_matcher "$r" .claude/settings.json block-destructive-commands.sh Edit
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Bash, guard-merge-compound.sh)' <<< "$out"; then
-    pass "(m) merge guard moved off Bash fails naming the combination"
+if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Bash, block-destructive-commands.sh)' <<< "$out"; then
+    pass "(m) delete guard moved off Bash fails naming the combination"
 else
     fail "(m) rc=$rc out=$out"
 fi
 
 r="$(fresh_root n)"
-move_matcher "$r" marketplace/plugins/himmel-ops/hooks/hooks.json block-worker-write-fence.sh Read
+move_matcher "$r" marketplace/plugins/himmel-ops/hooks/hooks.json block-docker-privesc.sh Read
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Bash, block-worker-write-fence.sh)' <<< "$out"; then
-    pass "(n) worker-write guard moved off Bash fails naming the combination"
+if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Bash, block-docker-privesc.sh)' <<< "$out"; then
+    pass "(n) docker guard moved off Bash fails naming the combination"
 else
     fail "(n) rc=$rc out=$out"
 fi
 
 r="$(fresh_root o)"
-move_matcher "$r" .claude/settings.json check-write-hold.sh Bash
+move_matcher "$r" .claude/settings.json block-read-secrets.sh Edit
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Edit, check-write-hold.sh)' <<< "$out" \
-    && grep -qF 'combination (claude, PreToolUse, Write, check-write-hold.sh)' <<< "$out"; then
-    pass "(o) write-hold guard moved off Edit and Write fails naming both combinations"
+if [ "$rc" -eq 1 ] && grep -qF 'combination (claude, PreToolUse, Bash, block-read-secrets.sh)' <<< "$out" \
+    && grep -qF 'combination (claude, PreToolUse, Read, block-read-secrets.sh)' <<< "$out"; then
+    pass "(o) secrets guard moved off Bash and Read fails naming both combinations"
 else
     fail "(o) rc=$rc out=$out"
 fi
 
 r="$(fresh_root p)"
 ad="$r/scripts/hooks/antigravity-hook-adapter.sh"
-grep -v '^            guard-merge-compound\.sh \\$' "$ad" | sed '0,/^            block-edit-on-main\.sh \\$/s//&\n            guard-merge-compound.sh \\/' > "$r/x" && mv "$r/x" "$ad"
+grep -v '^ *block-destructive-commands\.sh \\$' "$ad" | awk '{ print } /build_claude_payload Edit file/ { print "        : block-destructive-commands.sh" }' > "$r/x" && mv "$r/x" "$ad"
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -qF 'combination (antigravity, PreToolUse, Bash, guard-merge-compound.sh)' <<< "$out"; then
-    pass "(p) antigravity merge guard moved from run_command to edit_file fails naming the combination"
+if [ "$rc" -eq 1 ] && grep -qF 'combination (antigravity, PreToolUse, Bash, block-destructive-commands.sh)' <<< "$out"; then
+    pass "(p) antigravity delete guard moved from run_command to edit_file fails naming the combination"
 else
     fail "(p) rc=$rc out=$out"
 fi
