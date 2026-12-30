@@ -100,7 +100,7 @@ test('SC1 migrate creates every table, view, index and kind once', () => {
   assert.deepEqual(names('view'), VIEWS);
   assert.deepEqual(names('index'), INDEXES);
   assert.deepEqual(names('trigger'), ['events_no_delete', 'events_no_update']);
-  assert.equal(meta(db, 'schema_version'), '3');
+  assert.equal(meta(db, 'schema_version'), '4');
   assert.equal(meta(db, 'writer_min_version'), '1');
   assert.deepEqual(rows(db, 'SELECT kind FROM event_kinds ORDER BY kind').map((r) => r.kind), [...KINDS].sort());
   assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
@@ -318,7 +318,7 @@ test('SC8 all 39 kinds, replay: owned tables and meta byte-equal, caches empty',
   for (const t of ['ticket_holds', 'holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'queue_holds', 'prs']) assert.ok(dump(src.db, t).length > 0, `${t} is exercised`);
   for (const k of M.META_EVENT_KEYS) assert.equal(meta(dst, k), meta(src.db, k), k);
   for (const k of ['lifecycle_seq', 'roster_confirmed', 'roster_dirty', 'generation', 'enabled', 'clock_start', 'clean_since']) assert.notEqual(meta(src.db, k), undefined, k);
-  assert.equal(meta(dst, 'schema_version'), '3');
+  assert.equal(meta(dst, 'schema_version'), '4');
   for (const t of M.CACHE_TABLES) assert.equal(count(dst, `SELECT count(*) c FROM ${t}`), 0, t);
   assert.equal(M.verifyChain(dst).ok, true);
   const holds = rows(src.db, "SELECT released_event, review_by FROM ticket_holds WHERE ticket='PROJ-1' ORDER BY event_id");
@@ -471,7 +471,7 @@ test('SC15 two processes migrate one empty file', async () => {
   assert.match(b.out, /ok/, b.err);
   const db = M.openWriter(r.dbPath);
   assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
-  assert.equal(meta(db, 'schema_version'), '3');
+  assert.equal(meta(db, 'schema_version'), '4');
 });
 
 test('SC16 a routine transaction queued behind a disabling lifecycle one is skipped', async () => {

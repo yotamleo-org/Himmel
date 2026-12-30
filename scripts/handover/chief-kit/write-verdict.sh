@@ -1229,6 +1229,10 @@ else
     echo "write-verdict: writing '$TARGET' failed" >&2
     exit 5
 fi
+if command -v node >/dev/null 2>&1; then
+    node --no-warnings "$HERE/../../state/verdicts.mjs" add "$TARGET" >/dev/null ||
+        echo "write-verdict: warning - the paper is written but has no database row; 'node scripts/state/verdicts.mjs import $VERDICTS' adds it" >&2
+fi
 # the evidence sat in a judge dir (<judge scratch root>/j<PR>[a-z]/...): the verdict is
 # written, so release that dir to tmp-reap.sh even while its holder (an in-process judge shares
 # the chief's pid) lives. only the PR's own dir (j<PR> or j<PR><a-z>, the --pr value)
