@@ -61,6 +61,7 @@ export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 export CACHE_TEST_W="$W"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
 export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc"
+export TICK_NO_SCAN=1
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester TICK_RMQ_CLI="$W/index.js"
@@ -74,7 +75,7 @@ printf '%s\n' '{}' > "$W/usage.json"
 
 state() { printf '{"status":"OK","versions":["v1.1.3"],"lease":null,"requests":{"open":%s,"claimed":[],"oldest_open":null}}\n' "$1" > "$W/state.json"; }
 mkdoc() { printf '# chief\nrelease: %s\n' "$1" > "$W/handover/chief.md"; }
-reset() { rm -f "$W/state-calls" "$W/census-calls"; rm -rf "$W/state"; }
+reset() { rm -f "$W/state-calls" "$W/census-calls" "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*; }
 calls() { if [ -e "$1" ]; then grep -c '' "$1"; else echo 0; fi; }
 tick() { bash "$SUT" --doc "$W/handover/chief.md" 2>/dev/null; }
 field() {
