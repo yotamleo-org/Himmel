@@ -257,7 +257,7 @@ admit_start() {
             (("minute", "hour", "day") as $k | $l.starts[$k] as $w
                 | start_limit($l; $k; $wallet) as $limit
                 | if ($limit | num) and ($w.used | num)
-                    then (if $w.used + 1 <= $limit then empty else "remote-window-" + $k end) else "missing-counter" end),
+                    then (if $w.used + 1 <= (if ($l.nextStartDollars // 0) > 0 then ($limit * 0.8 | floor) else $limit end) then empty else "remote-window-" + $k end) else "missing-counter" end),
             ((if $plan == "trial"
                 then (if ($l.trialComputeUsedSeconds | num) and ($l.trialComputeCapSeconds | num)
                     then ($l.trialComputeCapSeconds - $l.trialComputeUsedSeconds) / 3600 else null end)
@@ -486,6 +486,14 @@ reuse_one() {
     fi
     log "reused $id (1 start)"
 }
+matching_busy() {
+    state_read | jq -e --arg c "$CONFIG" 'any(.sandboxes[]; .state == "warm" and .busy != null and .config == $c)' >/dev/null
+}
+still_allowed() {
+    local missing
+    missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    return 0
+}
 lease() {
     local out old_id old_slot reason rc
     CAPACITY=""
@@ -524,8 +532,7 @@ lease() {
         start)
             start_one hold || {
                 rc=$?
-                [ "$rc" = 4 ] && [ -n "$CAPACITY" ] &&
-                    state_read | jq -e --arg c "$CONFIG" 'any(.sandboxes[]; .state == "warm" and .busy != null and .config == $c)' >/dev/null || return "$rc"
+                [ "$rc" = 4 ] && [ -n "$CAPACITY" ] && matching_busy || return "$rc"
                 return 3
             }
             LEASE_ID="$NEW_ID" LEASE_WT="" ;;
@@ -538,7 +545,8 @@ lease() {
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 [ "$rc" != 5 ] || { log "$reason"; return 5; }
                 refused_start "$reason" "; idle $old_id is kept"
-                return 4
+                [ -n "$CAPACITY" ] && matching_busy || return 4
+                return 3
             fi
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
             forget "$old_slot" || die 2 "$MALFORMED"
@@ -1232,12 +1240,13 @@ instabox_payload() {
 }
 
 instabox_eligible() {
-    local repo="${WT:-.}" origin texts barred branch changes aliases main rule
+    local repo="${WT:-.}" origin texts barred branch changes aliases main rule named names
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
     [ -n "$WT" ] || [ "$PLACES" = instabox ] || grep -q '^head=' "$SCRATCH/payload/meta" 2>/dev/null || return 1
     head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) ||
         { log "instabox refused: cannot read the commit or its origin"; return 1; }
     branch=$(git -C "$repo" symbolic-ref -q --short HEAD) || branch=""
+    [ -n "$WT$branch" ] || { log "instabox refused: a payload needs a branch"; return 1; }
     case "$origin" in
         git@github.com:*) origin="https://github.com/${origin#git@github.com:}" ;;
         ssh://git@github.com/*) origin="https://github.com/${origin#ssh://git@github.com/}" ;;
@@ -1262,8 +1271,12 @@ instabox_eligible() {
         { log "instabox refused: cannot check barred tickets"; return 1; }
     aliases=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
     texts="$branch $texts"
-    [ -n "$branch" ] || git -C "$repo" merge-base --is-ancestor "$head" "$main" || texts="$texts $aliases"
-    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
+    named="$texts"
+    if [ -z "$branch" ] && ! git -C "$repo" merge-base --is-ancestor "$head" "$main"; then
+        names=$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname:short)' refs/heads refs/remotes) || return 1
+        named="$named $names" texts="$texts $aliases"
+    fi
+    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$named" | sed -n '1s/.*-//p')
     if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
@@ -1362,6 +1375,7 @@ cmd_run() {
                 before_expiry "$seen" $((left < 60 ? left : 60))
                 wait_change "$seen" 5 "$REPLY"
                 WAITED=$((WAITED + SLEPT))
+                still_allowed
                 tidy
                 continue ;;
         esac
@@ -1460,6 +1474,7 @@ cmd_fanout() {
         if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
             pause 5
             WAITED=$((WAITED + 5))
+            still_allowed
             tidy
             continue
         fi

@@ -281,11 +281,17 @@ check "a paid next start: refused" said "next-start-paid"
 fake '.nextStartDollars = 0 | .starts.day.used = 200'
 pool acquire --billed
 check "the day window full: refused" said "remote-window-day"
-fake '.starts.day.used = 3 | .starts.hour.used = 60'
+fake '.starts.day.used = 3 | .starts.hour.used = 59'
+pool acquire --billed --pool hour-last
+check "one start left in the hour window: admitted" rc_is 0
+fake '.starts.hour.used = 60'
 pool acquire --billed
 check "the hour window full: exit 4" rc_is 4
 check "the hour window full: refused" said "admission refused: remote-window-hour"
-fake '.starts.hour.used = 0 | .starts.minute.used = 12'
+fake '.starts.hour.used = 0 | .starts.minute.used = 11'
+pool acquire --billed --pool minute-last
+check "one start left in the minute window: admitted" rc_is 0
+fake '.starts.minute.used = 12'
 pool acquire --billed
 check "the minute window full: exit 4" rc_is 4
 check "the minute window full: refused" said "admission refused: remote-window-minute"
@@ -409,7 +415,7 @@ a price above the balance|.nextStartDollars = 6|wallet-empty
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 200|remote-window-day
-the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 6000}}}|remote-window-day
+the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
 ROWS
 check "wallet: all rows were read" test "$n" = 14
 check "wallet: a refusal sends no start" calls_are new 0
@@ -3412,6 +3418,9 @@ SH
     git -C "$WT" checkout -q --detach
     run --pool alone -- true
     check "no branch name: the ticket of a branch that holds the commit" said "provider=instabox machine=pool-$ticket-"
+    (cd "$WT" && payload --pool alone -- true && exit "$rc")
+    rc=$?
+    check "no branch name, a payload: InstaBox refuses" said "a payload needs a branch"
     echo "$ticket" >"$CASE/home/.himmel/state/never-boat"
     run --pool alone -- true
     check "no branch name, barred ticket: refused" said "instabox refused: barred ticket"
@@ -3432,6 +3441,10 @@ SH
     run --pool alone -- true
     check "no branch name and no ticket: refused" rc_is 125
     check "no branch name and no ticket: reason" said "unknown ticket"
+    git -C "$WT" branch plain-held
+    git -C "$WT" worktree add -q "$CASE/himmel-$ticket-folder" plain-held
+    run --pool alone -- true
+    check "a folder name that holds a ticket number supplies no ticket" said "unknown ticket"
     git -C "$WT" checkout -q "feat/himmel-$ticket-test"
     git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
     git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
