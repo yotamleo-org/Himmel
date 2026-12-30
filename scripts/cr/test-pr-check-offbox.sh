@@ -430,6 +430,7 @@ esac'
     ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
     swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
+    swap "$keeper" 'rented=/etc/' 'rented="$HOME"/.machine/'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
