@@ -40,6 +40,20 @@ For a stacked PR add `--base <branch>`, the branch it will merge into. A core ch
 with no signed spec fails the `core` step before any suite runs, unless `release
 core-check` answers that the ticket carries a bypass.
 
+The gates that read only files on your computer run first and report together,
+before any test machine is asked: the core spec, the text, the consent for a
+protected path, the range checks, the secret scan, the review and, with
+`--tests github`, the ruled-skip lines. Run them alone before you wait for an
+upload turn:
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --files-only
+```
+
+It takes the same other options as `check`, writes no certificate and proves
+nothing to the push hook. A `NOTE conflict` line names the files that no longer
+join the default branch.
+
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries
 `# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed

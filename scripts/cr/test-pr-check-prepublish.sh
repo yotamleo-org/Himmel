@@ -115,10 +115,11 @@ REVIEW=14 OPEN_PR=5 check 1
 for step in range-gates body; do has "FAIL $step:"; done
 for gate in check-test-ratchet check-host-file-read-sinks check-unchecked-mktemp check-commit-range \
     'check-hooks-on-pr-range.sh platforms' check-new-comments check-history-comments; do has "FAIL range-gates: $gate"; done
-for later in 'FAIL documented-commands' 'FAIL suites' 'FAIL review' 'INFO ready' 'PASS suites'; do
-    if [[ "$out" == *"$later"* ]]; then fail "cheap failure still ran $later: $out"; fi
+has 'FAIL review:'
+for later in 'FAIL documented-commands' 'FAIL suites' 'INFO ready' 'PASS suites'; do
+    if [[ "$out" == *"$later"* ]]; then fail "a file gate failure still ran $later: $out"; fi
 done
-[ ! -s "$LOG" ] || fail "cheap failure still ran the review, ShellCheck or ready-check: $(cat "$LOG")"
+if grep -Eq '^(runner|ran|ready) ' "$LOG"; then fail "a file gate failure still ran suites or ready-check: $(cat "$LOG")"; fi
 [ ! -e "$cert" ] || fail "a cheap failure left a certificate"
 
 git checkout -q main
@@ -1720,15 +1721,35 @@ grep -Fxq 'v 2' "$cert"
 grep -Fxq 'step coderabbit app' "$cert"
 if grep -q '^ready ' "$LOG"; then fail "check ran the advisory ready-check"; fi
 rm "$HIMMEL_REPO/scripts/cr/coderabbit-local.mjs"
+cp "$cert" "$tmp/whole"
+: > "$LOG"
+check 0 --files-only
+has 'FILES-ONLY:'
+cmp -s "$cert" "$tmp/whole" || fail "a files-only run changed the certificate"
+if grep -Eq '^(runner|ran|record|doccmd) ' "$LOG"; then fail "a files-only run started suites: $(cat "$LOG")"; fi
+REVIEW=14 check 1 --files-only
+has 'FAIL review:'
+[[ "$out" != *'FILES-ONLY:'* ]] || fail "a failed files-only run said no gate failed: $out"
+cmp -s "$cert" "$tmp/whole" || fail "a failed files-only run changed the certificate"
+rm "$cert"
+check 0 --files-only
+[ ! -e "$cert" ] || fail "a files-only run wrote a certificate"
+run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
+has missing-certificate
 : > "$LOG"
 GATE=1 check 1
 has 'FAIL body:'
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad body still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
+if grep -Eq '^(runner|ran) ' "$LOG"; then fail "a bad body still ran suites: $(cat "$LOG")"; fi
+: > "$LOG"
+GATE=1 REVIEW=14 check 1
+has 'FAIL body:'
+has 'FAIL review:'
+if grep -Eq '^(runner|ran) ' "$LOG"; then fail "two file gate failures still ran suites: $(cat "$LOG")"; fi
 echo none > "$title"
 : > "$LOG"
 check 1
 has 'FAIL evidence: no ticket key'
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a missing ticket still ran suites: $(cat "$LOG")"; fi
+if grep -Eq '^(runner|ran) ' "$LOG"; then fail "a missing ticket still ran suites: $(cat "$LOG")"; fi
 echo "fix: [$JIRA_PROJECT_KEY-1] adjust test" > "$title"
 mv "$mirror" "$tmp/mirror"
 check 1
@@ -1751,7 +1772,7 @@ commit driver
 DECIDE=required check 1
 has 'FAIL evidence: touched fix driver has no # mutate:'
 if grep -q '^record ' "$LOG"; then fail "a policy failure still ran a side: $(grep '^record ' "$LOG")"; fi
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad driver header still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
+if grep -Eq '^(runner|ran) ' "$LOG"; then fail "a bad driver header still ran suites: $(cat "$LOG")"; fi
 DECIDE=required check 2 --mutate scripts/sample/code:1
 has '--mutate is retired'
 printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n# mutate: scripts/sample/code:1\n: x\n' > scripts/evidence/drivers/himmel/1.sh
@@ -1763,7 +1784,7 @@ DECIDE=required check 1
 has 'FAIL evidence: no sandbox'
 [[ "$out" != *'PASS evidence'* && "$out" != *'SKIP evidence'* ]] || fail "unrecorded required evidence was passed over: $out"
 [ ! -e "$cert" ] || fail "unrecorded required evidence was certified"
-if grep -Eq '^(runner|ran|cgroup|review|record) ' "$LOG"; then fail "unrecordable evidence still ran suites: $(cat "$LOG")"; fi
+if grep -Eq '^(runner|ran|record) ' "$LOG"; then fail "unrecordable evidence still ran suites: $(cat "$LOG")"; fi
 check 0
 has 'SKIP evidence evidence: not required'
 [ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "not-required evidence: $(sed -n '10p' "$cert")"
@@ -1792,7 +1813,7 @@ rm -rf .git/evidence
 DECIDE=required MUTANT=1 check 1
 has 'FAIL evidence: claim-mismatch'
 for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
-if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a surviving mutant still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
+if grep -Eq '^(runner|ran) ' "$LOG"; then fail "a surviving mutant still ran suites: $(cat "$LOG")"; fi
 rm -rf .git/evidence
 DECIDE=required BEFORE_REFUSE=timeout check 1
 has 'FAIL evidence: unread timeout'
@@ -2396,6 +2417,20 @@ fi
     }
     wb_planted
     wb_row "WB a planted key is refused"
+    wb_all_at_once() {
+        wb_new && wb_key > docs/note && commit key || return 1
+        REVIEW=14 wb_check
+        wb_refused secret-scan '' && wb_refused review ''
+    }
+    wb_all_at_once
+    wb_row "WB a planted key and a missing review are named by the same run"
+    wb_files_only() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        [ "$rc" = 0 ] && [ ! -e "$wcert" ] && [[ "$out" == *'FILES-ONLY:'* ]] && wb_only_shellcheck
+    }
+    wb_files_only
+    wb_row "WB a files-only run passes, writes no certificate and starts no suite, command or replay"
     wb_removed() {
         wb_new && wb_key > docs/note && commit key && git rm -q docs/note && echo ok > docs/other && commit removed || return 1
         wb_check
@@ -2885,6 +2920,8 @@ PLACE
     wb_row "RS6 the change renames the suite away: refused and named"
     rs_change rs7 && rs_yes rs7 "$head" "$hop" && { body=$plain_body wb_check; wb_refused suites "Ruled skip: $hop"; } && rs_still
     wb_row "RS7 the text does not say it: refused, and the missing line is printed"
+    rs_change rs7b && rs_yes rs7b "$head" "$hop" && { body=$plain_body REVIEW=14 wb_check; wb_refused suites "Ruled skip: $hop" && wb_refused review ''; } && rs_still
+    wb_row "RS7 a missing ruled skip line and a missing review: both named by one run, no machine asked"
     rs_change rs8 && rs_yes rs8 "$head" "$hop" && sy_sign rs8n NO-GO "$head" topic - && rs_no "$hop" "says NO to this version"
     wb_row "RS8 another judge's NO beside the GO: refused"
     rs_change rs9 && pg_hand && sed -i.kept "s,^ran github $near\$,ran skip $near ruled skip\, decision 2595\, rs9/judge," "$wcert" && rm -f "$wcert.kept" &&

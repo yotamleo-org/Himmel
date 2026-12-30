@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE [--base BRANCH] [--tests github|boat | --trial google|boat-google|boat]
+# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE [--base BRANCH] [--tests github|boat | --trial google|boat-google|boat] [--files-only]
 # For this call, --tests boat sends shell, JS, fast and documented jobs due here to Boat alone. GitHub keeps its jobs.
 # It and --trial boat require PREPUBLISH_LEFT_OUT=boat in both configs. A trial never certifies a change.
 
@@ -40,9 +40,9 @@ tip=$(git rev-parse --verify HEAD) || exit 2
 branch=$(git symbolic-ref --quiet --short HEAD) || die "need a named branch"
 export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
-locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
+locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites" here="" without="run check without --tests"
+way="" order="" trial=0 files_only=0 rows_left=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites" here="" without="run check without --tests"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -75,7 +75,7 @@ stop_workers() {
 cleanup() {
     stop_workers
     rm -rf "$tmp"
-    if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
+    if [ "$checking" = 1 ] && [ "$files_only" = 0 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
     if [ "$checking" = 1 ]; then
         start_phase ""
@@ -171,28 +171,38 @@ gate() (
     ${wrap[@]+"${wrap[@]}"} bash "$dir/$path" "$@"
 )
 ranges() {
-    local phase=${1:-all} src path form deps bad=0
+    local src path form deps bad=0
     local -a dep_arr
     while read -r src path form deps; do
         [ "$src" != exclude ] || continue
-        [ "$phase" != cheap ] || [ "$path" != ci/shellcheck-pr-range.sh ] || continue
-        [ "$phase" != slow ] || [ "$path" = ci/shellcheck-pr-range.sh ] || continue
         IFS=' ' read -r -a dep_arr <<< "$deps"
         if ! gate "$src" "$path" "$form" ${dep_arr[@]+"${dep_arr[@]}"} </dev/null > "$tmp/out" 2>&1; then
             cat "$tmp/out"
             fail range-gates "${path##*/} $form" "fix the reported violation"
-            bad=1 range_bad=1
+            bad=1
         fi
     done < <(inventory)
-    if [ "$phase" != cheap ] && [ "$bad" = 0 ] && [ "$range_bad" = 0 ]; then pass range-gates; fi
+    if [ "$bad" = 0 ]; then pass range-gates; fi
 }
 review() {
     if bash "$anchor/cr/clear-review-marker.sh" --pre-push --tip "$tip" "$branch"; then
-        pass review
+        [ "${1:-}" = first ] || pass review
     else
         fail review "review incomplete" "bash \"$anchor/cr/pr-check-collect.sh\" --prepublish, adjudicate the findings, then bash \"$anchor/cr/pr-check-finish.sh\" --prepublish --head $tip --verdicts <file> --suites <file>"
         return 1
     fi
+}
+review_first() {
+    if [ "$(git rev-parse --quiet --verify "refs/remotes/origin/$branch")" = "$tip" ]; then
+        note review "this version is already pushed: the review is read at the end"
+        return 0
+    fi
+    review first
+}
+join_note() {
+    local rc=0
+    git merge-tree --write-tree --name-only --no-messages "$base" "$tip" > "$tmp/join" 2>&1 || rc=$?
+    [ "$rc" != 1 ] || note conflict "this version does not join $db cleanly: $(tail -n +2 "$tmp/join" | paste -sd ' ' -)"
 }
 clean() {
     local state
@@ -963,15 +973,27 @@ scan_range() {
         fail leak-scan "a finding, or the scan did not run" "remove it from the files and texts of the branch"
     fi
 }
-suites_github() {
+suites_rows() {
     local impact=$anchor/cr/impacted-suites.sh
     local log=$cert.suites rc=0
+    suites_why="the suite row was not recorded" suites_fix="read the refusal above"
     : > "$tmp/where" && : > "$tmp/ruled" && : > "$tmp/impacted" || return 1
     suites_github_row > "$tmp/row" 2>&1 || rc=$?
     cat "$tmp/row"
-    if [ "$rc" != 0 ]; then
-        rc=0
-        { awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row; } || rc=$?
+    [ "$rc" != 0 ] || return 0
+    awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] || return 1
+    suites_why="what counts for the suites GitHub leaves out cannot be read" suites_fix="read the error above and rerun check"
+    bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" || return 1
+    left_out_answers && ruled_in_text || return 1
+    if [ -s "$tmp/open" ]; then rows_left=1; return 0; fi
+    suites_github_row
+}
+suites_github() {
+    local impact=$anchor/cr/impacted-suites.sh
+    local log=$cert.suites rc=0
+    if [ "$rows_left" = 1 ]; then
+        { suites_left_out && suites_github_row; } || rc=$?
     fi
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     return "$rc"
@@ -1013,11 +1035,6 @@ ruled_in_text() {
 }
 suites_left_out() {
     local order suite why bad=0 rc=0
-    suites_why="what counts for the suites GitHub leaves out cannot be read" suites_fix="read the error above and rerun check"
-    bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
-    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" || return 1
-    left_out_answers && ruled_in_text || return 1
-    [ -s "$tmp/open" ] || return 0
     cut -f 1 "$tmp/open" > "$tmp/local" || return 1
     awk 'FILENAME==ARGV[1] {left[$0]; next} $1=="LOCAL-FAST" && $2 in left {hit=1} END {exit !hit}' "$tmp/local" "$tmp/plan" || rc=$?
     case "$rc" in 0 | 1) ;; *) suites_why="the fast class cannot be read"; return 1 ;; esac
@@ -1084,10 +1101,6 @@ check_github() {
     local step
     if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
     docs_status=skip
-    suites_why="the suite row was not recorded" suites_fix="read the refusal above"
-    start_phase secret-scan
-    scan_range
-    [ "$failed" = 0 ] || finish
     for step in evidence documented-commands suites fast-local; do skip "$step" "left to github"; done
     start_phase github-suites
     if suites_github; then
@@ -1105,8 +1118,13 @@ check() {
     check_from=$SECONDS
     start_phase setup
     local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
-    local docs_status=0 evidence_status=skip suite_count=0 tests="" consent
+    local docs_status=0 evidence_status=skip suite_count=0 tests="" consent gh_refused=0
     while [ $# -gt 0 ]; do
+        if [ "$1" = --files-only ]; then
+            files_only=1
+            shift
+            continue
+        fi
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
@@ -1171,7 +1189,7 @@ check() {
         esac
     fi
     timeout "$net_timeout" git fetch "${fetch_args[@]}" || die "fetch failed or timed out after ${net_timeout}s"
-    rm -f "$cert" || die "cannot invalidate certificate"
+    [ "$files_only" = 1 ] || rm -f "$cert" || die "cannot invalidate certificate"
     case "$core_default" in
         "DEFAULT "*)
             git merge-base --is-ancestor "${core_default##* }" "$base" || die "the fetched $db does not contain origin's default commit, rerun check"
@@ -1193,18 +1211,33 @@ check() {
         fail body "invalid PR" "correct the title and body"
     fi
     if [ "$tests_github" = 1 ]; then
-        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "$without"
-        [ "$failed" = 0 ] || finish
+        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || { gh_refused=1; fail tests-github "$gh_yes" "$without"; }
     fi
     start_phase evidence-decision
     evidence_decide
     start_phase range-gates
-    ranges cheap
+    ranges
+    join_note
+    if [ "$tests_github" = 1 ]; then
+        start_phase secret-scan
+        scan_range
+    fi
+    if [ "$trial" = 0 ]; then
+        start_phase review-first
+        review_first
+    fi
+    if [ "$tests_github" = 1 ] && [ "$gh_refused" = 0 ]; then
+        start_phase suite-rows
+        suites_rows || fail suites "$suites_why" "$suites_fix"
+    fi
     [ "$failed" = 0 ] || finish
+    if [ "$files_only" = 1 ]; then
+        [ "$rows_left" = 0 ] || note suites "a suite GitHub leaves out still needs a test machine: $(cut -f 1 "$tmp/open" | paste -sd ' ' -)"
+        echo "FILES-ONLY: no gate that reads files failed; this is not the upload check and writes no certificate"
+        finish
+    fi
     if [ "$tests_github" = 1 ]; then
         check_github
-        start_phase shellcheck
-        ranges slow
         start_phase review
         review
         start_phase model-replay
@@ -1251,8 +1284,6 @@ check() {
     elif [ -n "$way" ]; then :
     elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
-    start_phase shellcheck
-    ranges slow
     start_phase review
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
     start_phase install-check
