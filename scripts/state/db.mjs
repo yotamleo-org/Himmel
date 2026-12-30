@@ -915,7 +915,8 @@ export function replayAfterBackup(db, rows) {
   const applied = [];
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const t of CACHE_TABLES) db.exec(`DELETE FROM ${t}`);
+    const has = db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?");
+    for (const t of CACHE_TABLES) if (has.get(t)) db.exec(`DELETE FROM ${t}`);
     let from = 0;
     for (const [at, r] of rows.entries()) {
       if (r.kind !== 'state.migrate') continue;

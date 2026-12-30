@@ -6,6 +6,7 @@ import * as D from './db.mjs';
 
 const { StateDbError } = D;
 const SCHEMA = 4;
+const TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)[A-Z]{2,}-[0-9]+\b/;
 
 export function parsePaper(text) {
   const lines = text.replaceAll('\r', '').split('\n');
@@ -109,10 +110,11 @@ export function addPaper(db, file) {
 }
 
 export function papersOfHead(db, head) {
-  const newest = db.prepare('SELECT max(written_at) AS at FROM verdicts WHERE pr=?');
+  const newest = db.prepare('SELECT max(written_at) AS at FROM verdicts WHERE pr=? AND path >= ? AND path < ?');
+  const folder = (file) => path.dirname(path.dirname(file));
   return db.prepare('SELECT * FROM verdicts WHERE head=? ORDER BY written_at DESC, path').all(head).map((r) => {
-    const open = r.pr === null || r.written_at === newest.get(r.pr).at;
-    const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && /\b[A-Z]+-[0-9]+\b/.test(p.text) ? 'filed' : open ? 'open' : 'closed' }));
+    const open = r.pr === null || r.written_at === newest.get(r.pr, `${folder(r.path)}/`, `${folder(r.path)}0`).at;
+    const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && TICKET.test(p.text) ? 'filed' : open ? 'open' : 'closed' }));
     return { ...r, points };
   });
 }

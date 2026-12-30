@@ -152,7 +152,7 @@ test('a copy taken at 002 is recovered before and after 003 is applied', () => {
   ok('migrate', 'pending');
   ok('export', f.ledger);
   const at3 = JSON.parse(ok('backup', 'verified', f.ledger));
-  assert.match(path.basename(at3.file), /^verified-003-/);
+  assert.match(path.basename(at3.file), /^verified-004-/);
   assert.deepEqual(restored(at2.file, at3.hash), ['003-merges-slices.sql', '004-verdicts.sql']);
   assert.match(ok('rebuild', f.ledger), /zero differences/);
 });

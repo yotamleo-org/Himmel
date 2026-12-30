@@ -87,9 +87,9 @@ function release(root, point) {
   fs.writeFileSync(path.join(root, 'test-release', point), '');
 }
 
-const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'rows'];
+const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'rows', 'verdicts'];
 const VIEWS = ['v_dispatch_blocked', 'v_hold_review_due', 'v_partial_merges', 'v_pr_owner', 'v_unowned_open_prs'];
-const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'merges_ticket', 'prs_open', 'rows_state', 'slices_state', 'ticket_holds_open'];
+const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'merges_ticket', 'prs_open', 'rows_state', 'slices_state', 'ticket_holds_open', 'verdicts_head', 'verdicts_pr'];
 const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.proof_meta.set', 'pr.go_step', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start', 'row.open', 'row.claim', 'row.set', 'row.close', 'merge.recorded', 'slice.added'];
 const prRow = (repo, number, branch, extra = {}) => ({ repo, number, branch, author: 'human', is_draft: 0, is_fork: 0, created_at: '2026-12-01T00:00:00Z', ...extra });
 
@@ -103,7 +103,7 @@ test('SC1 migrate creates every table, view, index and kind once', () => {
   assert.equal(meta(db, 'schema_version'), '4');
   assert.equal(meta(db, 'writer_min_version'), '1');
   assert.deepEqual(rows(db, 'SELECT kind FROM event_kinds ORDER BY kind').map((r) => r.kind), [...KINDS].sort());
-  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
+  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 4);
   const before = count(db, 'SELECT count(*) c FROM events');
   M.migrate(db);
   assert.equal(count(db, 'SELECT count(*) c FROM events'), before);
@@ -470,7 +470,7 @@ test('SC15 two processes migrate one empty file', async () => {
   assert.match(a.out, /ok/, a.err);
   assert.match(b.out, /ok/, b.err);
   const db = M.openWriter(r.dbPath);
-  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
+  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 4);
   assert.equal(meta(db, 'schema_version'), '4');
 });
 
