@@ -1195,8 +1195,11 @@ check_mode() {
             ln -s "$sb/real" "$sb/proj"
             list="$(jq -cn --arg p "$(cd "$sb/real" && pwd -P)" '{opt_in:[$p]}')" ;;
     esac
+    if [ "$config" = vault ]; then
+        config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"
+        list="$(jq -c --arg p "$sb/other" '.vaults.other = $p' <<<"$list")"
+    fi
     if [ "$list" != "-" ]; then printf '%s\n' "$list" > "$sb/home/.claude/luna-vaults.json"; fi
-    if [ "$config" = vault ]; then config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"; fi
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
