@@ -29,9 +29,9 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| Commit rules (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
-| Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
-| Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
+| **Tracker** and **Every commit names a ticket** (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
+| Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
+| Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
 | Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
 | Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
@@ -40,15 +40,16 @@ The Review gate card lists the reviewers in the order they run, says in plain wo
 mean, marks the recommended value, and states the ruled rate-limit behaviour: with CodeRabbit on best-effort (the default), rate limited or absent is a
 note and the gate continues, it never waits; a reviewer set to `hard` holds the merge when it is rate limited or unavailable. The timeout, parallelism, tier and profile settings
 (`CRITIC_TIMEOUT_SECS`, `CRITIC_PARALLEL`, `CRITIC_PANEL_TIERS`, `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`,
-`CR_FLOOR_FALLBACK`) are shown with their current value and default, and are set in `.env` or the launching shell.
+`CR_FLOOR_FALLBACK`) appear under **Timeouts and tiers**. Each row gives the current value,
+the default and where to change it.
 
 Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-Tracker holds the Jira connection (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`) next to the
-commit rules, with one shared dry-run box; Secrets holds the other file-stored secrets and lists the terminal-only
-ones read-only.
+On the Tracker tile, **Connection · where tickets live** lets you choose the tracker.
+**Commit rules · what a commit carries** includes the **Every commit names a ticket** switch.
+Both use the same dry-run box. Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
@@ -57,7 +58,7 @@ login that is already set changes only with `--set-login` in your own terminal. 
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
-The Secrets and Tracker tiles also save or remove a file-stored secret (a password field; the value goes to the
+The Secrets tile lets you save or remove a file-stored secret (a password field; the value goes to the
 secret store only and is never shown, logged or returned). The always-on service saves one only after
 you log in at `/login`; an ad-hoc `himmelctl ui` needs no login. Each secret form shows an example value under it (a shape, never a working value).
 
@@ -67,11 +68,13 @@ works without it), and the steps to install the GitHub App on the repo and switc
 for a `CodeRabbit` check: seen is `installed`; not seen is `not detected` (a new install, a repo with no PRs or skipped
 reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or switches anything on.
 
-The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
-`~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
-confirm. The vault path must be a folder that exists. The Git host (GitHub, Bitbucket, local git or none) is shown as detected,
-read-only: set `FORGE` or `git config himmel.forge` in the terminal. The plugin set and the Auto-ship steps are shown on the same tile,
-not repeated; Models and tools for handed-out work is on the Review tile.
+On the Project scope tile, open **Folders: handover notes and the luna vault**. The **Handover root** and
+**luna vault path** fields are prefilled from
+`~/.himmel/himmel.conf` (or marked `not set yet`). Select **preview** to see a dry run before you
+confirm. The vault path must be a folder that exists. **Source code host** shows the detected host
+(GitHub, Bitbucket, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
+in the terminal. **Plugin set** and **Auto-ship steps** are on this tile.
+**Models and tools for handed-out work** is on the Review tile.
 
 The Check this install strip (shown while no tile is open) runs the doctor (`scripts/himmel-doctor.sh --json`, its read-only
 checks; never `--fix`) and shows the setup checks only (the `SETUP_CHECKS` list in `scripts/config-ui/public/setup.js`:
@@ -92,8 +95,7 @@ their `LOCAL-<n>` ids, and a drop or a Sector select is written to the store thr
 seam (`scripts/lib/tracker.sh`), with the same token gate, lock and audit. With `TRACKER=none`
 both pages say no tracker is configured rather than showing an empty board.
 
-Session switches and Your install answers are shown, never written:
-session switches are set when you start your agent.
+In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
 The one exception is the Shift page's `GET /api/shift` poll, which records shift state and appends a closed shift to
@@ -106,11 +108,11 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Dry-run a switch, then run it after confirm | `/api/preview`, `/api/run` | `previewRoute` and `runRoute` in `scripts/config-ui/server.ts` |
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
-| Run the doctor's read-only checks (Verify step) | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
-| Set a Telegram routing group's chat id (Telegram step) | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
+| Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
+| Set a chat id in Configure → Project scope → Telegram groups. Log in to save, then restart the bridge. | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
 | Re-run the status drift check (Board, Tidy up) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
-| Fleet cap (refused: answers 405, the cap is edited by hand) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
+| Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Reports and shifts settings (Configure) | `/api/report-settings` | `writeReports` in `scripts/config-ui/report-settings.ts` |
 | Graph choices (Configure, Project scope, Code graph) | `/api/graph-choices` | `writeGraph` in `scripts/config-ui/graph-config.ts` |
@@ -174,14 +176,14 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   Configure; a new setting applies from the next report on and past reports keep their window. A
   shift whose close is written after midnight is counted in exactly one report. The page only
   reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: five group tiles, Secrets, Review,
-  Tracker, Project scope and Remote setup, one open at a time, each row with its command, when it takes
-  effect and a Learn more link to the docs site, and the Check this install strip under the
-  tiles. Review keeps its six read-only timeout and tier rows behind one closed "Timeouts and tiers" fold. Secrets: first the Account step, which creates the UI login once on a fresh install;
+  Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
+  Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
+  which creates the UI login once on a fresh install. The tile shows
   which secrets are set, never their values; a file-stored secret can be saved or
   removed here; the always-on service saves one only after you log in at `/login`
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
-  Tracker: the Jira connection and the commit rules, tracker and ticket-id-required. Project scope: the
-  handover root and luna vault path, each with a dry-run before it changes. The Board only
+  Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
+  before changing **Handover root** or **luna vault path**. The Board only
   appears when the UI can read a tracker; the old `#/setup` route lands on `#/config`), `#/health` (one verdict:
   All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search & graph; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
@@ -190,8 +192,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
   Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
-  project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (tool-call failure and
-  denial rates by model and lane), `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
+  project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (Tool health
+  shows tool-call failure and denial rates by model and lane. On **Hook wiring**, measured runs cover agents
+  with logs in this checkout, its worktrees and the T3 Code worktrees. The filters do not affect those runs),
+  `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
   approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list), `#/board` (the one per-version page: a drift banner, a version strip, and
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
@@ -203,8 +207,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   dollars, its share of the phase and a bar; every figure says whether it is counted (read from a ledger or
   the session's own usage), derived (a counted total split by the last tool a call read) or has no price
   yet, and a part no record splits says "not countable yet" and shows no number. Under it a **T3 Code**
-  card lists the same day's usage, tokens and dollars per provider and per thread, read from T3 Code's
-  own state database (`$T3CODE_HOME` or `~/.t3`, `userdata/statev2.sqlite`, opened read-only): the
+  card groups the same day's usage, tokens and dollars **By provider**, **By vendor**, **By model and plan**
+  and **By thread**. It reads T3 Code's own state database
+  (`$T3CODE_HOME` or `~/.t3`, `userdata/statev2.sqlite`, opened read-only). The card shows the
   token counts T3 Code stores for each turn, priced from `scripts/lanes/lib/model-prices.tsv`, so there is
   no second collector and no second price list. A turn with no model or no price row shows its tokens
   and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for helpers apart
