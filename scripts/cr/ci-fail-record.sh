@@ -37,7 +37,7 @@ if [ -z "$_TIMEOUT_BIN" ]; then
     echo "ci-fail-record: no timeout binary, so no read here can be bounded; no ledger row written"
     exit 0
 fi
-d=$(mktemp -d "${TMPDIR:-/tmp}/ci-fail-record.XXXXXX") || exit 0  # swallow-ok: advisory  # prim-ok: this script sources no prim.sh (it runs beside a red check); a failed mktemp writes no row
+d=$(mktemp -d "${TMPDIR:-/tmp}/ci-fail-record.XXXXXX") || exit 0  # swallow-ok: advisory  # prim-ok: this script sources no prim.sh (same as ready-check item 19); a failed mktemp writes no row
 trap 'rm -rf "$d"' EXIT
 rd() { "$_TIMEOUT_BIN" -k 5 "$1" bash "$here/../lib/gh-read.sh" "${@:2}" < /dev/null; }
 

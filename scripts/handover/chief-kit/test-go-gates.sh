@@ -546,7 +546,7 @@ go30() {
 }
 rc=0; out="$(go30 "$KEYED30" - --contract no 77 "$SHA")" || rc=$?
 check    "8918 b-go: contract no and no remainder in the body -> exit 0" "$rc" "0"
-contains "8918 b-go: a note says that the ticket stays open" "$out" "NOTE 17. $KP-1 stays open"
+check    "8918 b-go: the GO path last" "${out##*$'\n'}" "$GDIR30/.locks/go/77.$SHA"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" $'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n' --contract no 77 "$SHA" 2>/dev/null)" || rc=$?
 check    "8918 b2: contract no with a Remaining line -> exit 0" "$rc" "0"
