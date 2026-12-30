@@ -215,7 +215,7 @@ async function report(dir, revs) {
         if (!added.has(file)) throw new Error('invalid page');
         add(file, pages, 'sidebar link', file.slice('docs/'.length));
       }
-    }),
+    }, revs.tip ? [revs.tip] : []),
   ]);
   const result = [...gaps].sort().concat(errors.sort());
   console.log(result.join('\n') || 'No missing list entries.');

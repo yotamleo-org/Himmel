@@ -64,6 +64,12 @@ has '| `build-ready` | escalate | `scripts/notify user.sh` |'
 git diff --quiet -- "$table" "$bridge" || fail "the report changed a list"
 [ "$(cat "$sender")" = true ] || fail "the report changed the working copy"
 staged="$out"
+printf '%s\n' 'bash scripts/telegram/chief-route.ts reply --kind build-ready operator ready' > scripts/second.sh || exit 1
+git add scripts/second.sh || exit 1
+report 1
+[ "$(grep -c '"kind":"build-ready"' <<< "$out")" -eq 1 ] || fail 'one new kind, one registry row'
+[ "$(grep -c '| `build-ready` |' <<< "$out")" -eq 1 ] || fail 'one new kind, one documentation row'
+git rm -qf scripts/second.sh || exit 1
 git commit -qm sender || exit 1
 report 1 --range HEAD~1 --tip HEAD
 [ "$out" = "$staged" ] || fail "a committed change and the same index disagree"
@@ -102,6 +108,12 @@ has 'site/allowlist.txt'
 has 'guide/notes/README.md'
 if grep -Fq 'docs/guide/archive.md' <<< "$out"; then fail 'the allowlisted README already builds this slug'; fi
 echo 'ok - a new page sharing an existing sidebar slug needs no duplicate entry'
+git rm -q --cached docs/guide/archive/README.md || exit 1
+report 1
+has 'guide/archive.md'
+git reset -q HEAD -- docs/guide/archive/README.md || exit 1
+report 1
+echo 'ok - an entry whose page is gone builds no slug'
 has 'scripts/jira/src/release/version-write-lists.ts [protected'
 has "'scripts/reader.ts',"
 has 'scripts/jira/src/release/version-writes.ts [protected'

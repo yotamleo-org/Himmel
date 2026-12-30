@@ -298,7 +298,7 @@ def skipped(rel):
 if opt["--new"]:
     import json as _json
     doc = open(opt["--doc"], encoding="utf-8").read()
-    found = []
+    found, named = [], set()
     for rel in sys.stdin.read().split("\n"):
         if not rel or skipped(rel):
             continue
@@ -310,6 +310,9 @@ if opt["--new"]:
         for k in sorted(set(k for k in sent if k)):
             row = resolve(k)
             cls = row["class"] if row else "escalate"
+            if k in named:
+                continue
+            named.add(k)
             if row is None:
                 found.append(["kind", rel, k, cls])
             name = row["kind"] if row else k

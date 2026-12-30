@@ -24,7 +24,11 @@ check() {
     built=$'\nindex'
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
-        [ "${3:-}" = --list-new-files ] || [ -f "$DOCS/$rel" ] || continue
+        if [ "${3:-}" = --list-new-files ]; then
+            git cat-file -e "$rev:docs/$rel" 2>/dev/null || continue
+        else
+            [ -f "$DOCS/$rel" ] || continue
+        fi
         built="$built"$'\n'"$(slug_of "$rel")"
     done <<< "$pages"
     while IFS= read -r slug; do
@@ -36,7 +40,8 @@ check() {
 }
 
 if [ "${1:-}" = --list-new-files ]; then
-    [ "$#" -eq 2 ] || exit 2
+    [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || exit 2
+    rev="${3:-}"
     missing=$(check "$2/site/astro.config.mjs" "$2/site/allowlist.txt" "$1") || exit 2
     while IFS= read -r page; do
         case "$page" in
