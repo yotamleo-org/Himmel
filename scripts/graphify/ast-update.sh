@@ -351,6 +351,8 @@ fi
 if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
   python3 "$(dirname "${BASH_SOURCE[0]}")/harden-graph.py" --out "$OUT_DIR" --root "$CORPUS_ROOT" >&2 \
     || echo "ast-update: WARN harden-graph.py failed; the rebuilt graph stands, the next refresh re-hardens it" >&2
+  python3 -I "$(dirname "${BASH_SOURCE[0]}")/map-index.py" start "$OUT_DIR/graph.json" "$(command -v "$_graphify_bin")" \
+    || echo "ast-update: WARN could not start the explain index; the first explain starts it" >&2
 fi
 if [ "$_graphify_rc" -eq 0 ]; then
   if [ "${#_force_args[@]}" -gt 0 ] && [ -d "$OUT_DIR" ]; then
