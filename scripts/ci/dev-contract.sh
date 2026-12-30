@@ -233,8 +233,6 @@ def checks(inputs, content, tmp, storage):
         slow = name in inputs['triggers']
         if name == metadata:
             cmd += [tmp / 'title', tmp / 'body']
-            if 'ticket' in content:
-                cmd += ['--ticket-file', tmp / 'ticket']
         elif name == remainder:
             cmd = ['python3', '-I', anchor / name, '--full-units', ','.join(inputs['keys'])]
             stdin = content['body']

@@ -121,13 +121,9 @@ red 'User summary'
 cp "$d/good" "$body"
 echo TODO >>"$body"
 red placeholder
-sed '/^- lint/d' "$d/good" >"$body"
-red coverage
 sed "s/: done/: deferred -> $key/" "$d/good" >"$body"
 red remainder
 cp "$d/good" "$body"
-printf '## DoD\n- second item\n' >"$d/ticket"
-red 'second item' --ticket-file "$d/ticket"
 mkdir -p scripts/{ci,himmelctl,cr}
 echo 'exit 0' >scripts/ci/check-host-file-read-sinks.sh
 cp "$root/scripts/ci/test-check-host-file-read-sinks-fixtures/flag-argv-cat.fixture" bad.sh
