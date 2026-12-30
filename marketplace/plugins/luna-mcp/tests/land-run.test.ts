@@ -379,7 +379,7 @@ describe("a yes holds for the finished landing", () => {
     const path = process.env["PATH"] as string;
     process.env["PATH"] = `${bin}:${path}`;
     try {
-      await assert.rejects(showGroup(r.deps, q.id));
+      await assert.rejects(showGroup(r.deps, q.id), /git log failed/);
     } finally {
       process.env["PATH"] = path;
     }

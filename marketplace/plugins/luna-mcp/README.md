@@ -28,8 +28,8 @@ input schema, limits and caps. The write tools are a second table, `src/core/wri
 A write never touches the vault. The service checks it and drops one file into an outbox. **A write
 reaches the vault only through the landing job** (see The landing job); while it is not installed,
 writes stay `waiting`. While the request files that wait take more than 50 MiB (JSON escapes and
-data included), a new write is refused with `outbox_full`: that is about the 50 held writes of one key, each with its old and new text at the 512 KiB
-note limit.
+data included), a new write is refused with `outbox_full`: that is about the 50 held writes of one
+key, each with its old and new text at the 512 KiB note limit.
 
 Permission is one field on the key, `writeCollections`, and only `luna` is accepted:
 
@@ -124,9 +124,10 @@ systemctl --user enable --now luna-land.timer
 ```
 
 Taking back: `git revert -m 1 <landing>` undoes a landing and `git revert <commit>` one write, as long
-as nobody changed the same lines since. `ungrant` stops writing and what is queued;
-a landing already waiting for the vault's lock (up to 20 seconds) still goes through. Switching off:
-`systemctl --user disable --now luna-land.timer`; waiting writes then stay in the outbox.
+as nobody changed the same lines since. `ungrant` stops writing and what is queued; a landing that
+is already being merged (it may wait up to 20 seconds for the vault's lock) still goes through.
+Switching off: `systemctl --user disable --now luna-land.timer`; waiting writes then stay in the
+outbox.
 
 ## How a request is judged
 

@@ -78,14 +78,35 @@ describe("land-merge.sh", () => {
   });
 
   it("builds a test vault that takes no GIT_ variable of the caller", async (t) => {
+    const callers = process.env["GIT_DIR"];
     process.env["GIT_DIR"] = join(await scratch(t), "elsewhere");
     try {
       const v = await makeVault(t);
       await access(join(v.root, ".git", "HEAD"));
     } finally {
-      delete process.env["GIT_DIR"];
+      if (callers === undefined) delete process.env["GIT_DIR"];
+      else process.env["GIT_DIR"] = callers;
     }
   });
+
+  const listings: [string, string, string | null][] = [
+    ["changed", '*" --name-only "*" --diff-filter=A "*) ;; *" --name-only "*) exit 1', "mine\n"],
+    ["added", '*" --diff-filter=A "*) exit 1', null],
+  ];
+  for (const [name, fails, unsaved] of listings) {
+    it(`exits 2 when git cannot list the ${name} paths`, async (t) => {
+      const r = await rig(t);
+      const bin = await scratch(t);
+      const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+      await writeFile(join(bin, "git"), `#!/bin/sh\ncase " $* " in ${fails} ;; esac\nexec '${real}' "$@"\n`);
+      await chmod(join(bin, "git"), 0o755);
+      if (unsaved !== null) await r.v.put("a.md", unsaved);
+      const main = r.v.git("rev-parse", "main");
+      assert.equal(await r.run({ PATH: `${bin}:${process.env["PATH"] as string}` }), 2);
+      assert.equal(r.v.git("rev-parse", "main"), main);
+      assert.equal(await r.v.read("a.md"), unsaved ?? "one\n");
+    });
+  }
 
   it("leaves the vault's FETCH_HEAD alone", async (t) => {
     const r = await rig(t);
