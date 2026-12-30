@@ -73,6 +73,12 @@ check "explicit null does not fall through to discovery" "" "$out"; check "expli
 rm -f "$HOME/.himmel/config.json"
 out=$(env_value PAGES_URL disc_ok); check "absent config file falls to discovery" "discovered-value" "$out"
 
+echo "== a config link with no target is unreadable, not absent =="
+ln -s "$HOME/no-such-config.json" "$HOME/.himmel/config.json"
+out=$(env_value PAGES_URL disc_ok); rc=$?
+check "a dangling config link does not fall through to discovery" "" "$out"; check "dangling config link rc" "1" "$rc"
+rm -f "$HOME/.himmel/config.json"
+
 echo "== bad key =="
 out=$(env_value 'bad key' disc_ok); rc=$?
 check "bad key rc" "1" "$rc"

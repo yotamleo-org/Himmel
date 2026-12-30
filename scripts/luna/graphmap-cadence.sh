@@ -3,6 +3,111 @@
 # graphmap-cadence.sh — arm/status/disarm the recurring graphify curated-map
 # cadence.
 #
+# WHY: graphify graphs are point-in-time snapshots that drift as the corpus
+# changes. scripts/graphify/refresh-graph-map.sh is the schedulable
+# RUNNER that does a fence-safe incremental refresh + republishes a curated MOC
+# for ONE corpus. What was missing is the scheduler/arm layer. This is that
+# layer: a SEPARATE OS-scheduler cadence (Option B) that bounds graph drift with
+# TWO tiers:
+#   - STRUCTURAL/AST (`graphify update <corpus> --force`): pure local parse, no
+#     LLM, no API key, no bank, no egress. Cheap enough to run HOURLY.
+#   - SEMANTIC (refresh-graph-map.sh: LLM extraction of markdown docs + curated
+#     MOC/community naming): the only tier that costs anything. The himmel
+#     row runs on the claude-api backend (see BACKEND below) with the lane env
+#     baked in, only on a station that opted in; background LLM jobs never draw
+#     the subscription. The Luna map row (opt-in, `arm --luna-only`) stays on
+#     claude-cli: a Luna run never walks the auto account list.
+# Cheap+free runs often, expensive+paid runs rarely: a daily semantic tier that
+# bank-preflight silently no-ops whenever the 5h/weekly bank is tight would
+# leave the structural graph, which needs no bank at all, stale for no reason.
+#
+# DESIGN DIFFERENCE from the sibling pipeline-cadence.sh: pipeline-cadence fires
+# interactive `claude "<prompt>" < NUL` bounded sessions (each pipeline task = a
+# claude session, wired with a --settings auto-approve fragment). THIS scheduler
+# fires DETERMINISTIC commands directly — `bash <himmel>/scripts/graphify/
+# refresh-graph-map.sh <args>` for the semantic pair, `bash <himmel>/scripts/
+# graphify/ast-update.sh <corpus>` for the structural pair (routed
+# through the promote-lock wrapper rather than a bare `graphify update` call)
+# — so NEITHER pair ever opens a claude SESSION, NO NUL-stdin, NO settings
+# fragment, and NO auto-approve hook.
+# That keeps pipeline-cadence's "every task = a claude session" invariant
+# clean, and makes this scheduler strictly simpler than its sibling.
+#
+# FENCE SAFETY: refresh-graph-map.sh never extracts on a live vault — it copies
+# the corpus to a PID-owned scratchpad, carries the `.graphify-corpus` marker,
+# and only publishes the curated MOC back into the vault's 60-Maps/. That
+# discipline lives in the runner; this scheduler just fires it.
+#
+# OPERATOR FLIP: arming this cadence commits to an HOURLY free structural
+# extraction per corpus (no bank, no egress) AND a semantic extraction
+# per corpus (luna weekly, himmel daily): himmel on the claude-api backend with the lane
+# env baked in (opted-in stations only), luna on claude-cli. It never auto-arms —
+# `arm` registers the tasks only when explicitly invoked, so the
+# operator decides.
+#
+# LUNA IS OFF BY DEFAULT (decision 449: graphify stays off Luna until it is proven
+# better than qmd for the cost): a bare `arm` registers the HIMMEL rows only; the
+# Luna rows exist only through `arm --luna-only`.
+#
+# Up to six tasks exist; the Luna ones are opt-in:
+#   HIMMEL-GraphMap-Luna       weekly, semantic (default Sunday 13:00 local)
+#       bash <himmel>/scripts/graphify/refresh-graph-map.sh --name luna ...
+#   HIMMEL-GraphMap-Himmel     DAILY, semantic (default 13:20 local)
+#       bash <himmel>/scripts/graphify/refresh-graph-map.sh --name himmel ...
+#   HIMMEL-GraphMapAst-Luna    DAILY, structural, free (default 00:05 local)
+#       bash <himmel>/scripts/graphify/ast-update.sh <vault>
+#   HIMMEL-GraphMapAst-Himmel  hourly (:15), free; not armed beside the post-merge tick
+#       bash <himmel>/scripts/graphify/ast-update.sh <himmel repo>
+#   (ast-update.sh runs `graphify update <corpus> --force` itself, behind the
+#   promote lock shared with the semantic pair -- see that
+#   script's header.)
+#   HIMMEL-GraphPublish-Himmel  every 6h, free (default :35 past)
+#       bash <himmel>/scripts/graphify/graph-cadence.sh <himmel repo>
+#   (graph-cadence.sh does NOT rebuild the himmel AST graph a second time: the
+#   hourly HIMMEL-GraphMapAst-Himmel run above is the only rebuild per cycle.
+#   With no tracked graph on origin/main and no --semantic it skips at once;
+#   otherwise it measures staleness against origin/main and, above its
+#   --threshold, refreshes + opens/refreshes a publish PR + auto-merges it
+#   through merge-on-green.sh — see that script's own header for the full
+#   design, including why it operates in a DEDICATED worktree rather than
+#   this repo's own checkout. himmel-only in v1 — see docs/internals/
+#   graph-cadence.md for the one-line note on adding a second corpus.)
+#
+# WHY SUNDAY 13:00 / 13:20 LOCAL for the semantic pair (staggered 20 min apart;
+# luna weekly on Sunday, himmel daily at 13:20 so the doctor's 48h
+# semantic-age bound holds): a quiet day/time
+# default; the stagger REDUCES THE CHANCE of the two extraction jobs
+# overlapping (it cannot guarantee no overlap — luna and himmel are different
+# corpora / out dirs, so the per-out-dir promote lock does not serialize them).
+#
+# Usage:
+#   bash scripts/luna/graphmap-cadence.sh arm [--himmel-time HH:MM]
+#       [--vault PATH] [--force] [--dry-run]            (himmel rows only)
+#   bash scripts/luna/graphmap-cadence.sh arm --luna-only [--luna-time HH:MM]
+#       [--vault PATH] [--force] [--dry-run]            (the opt-in Luna rows)
+#   bash scripts/luna/graphmap-cadence.sh status
+#   bash scripts/luna/graphmap-cadence.sh disarm [--luna-only]
+#   bash scripts/luna/graphmap-cadence.sh post-merge graph|both|off [--dry-run]
+#                                                   (the post-merge tick's own row only)
+#
+# --luna-time/--himmel-time apply ONLY to the semantic rows; the
+# structural pair's fire offsets are not
+# operator-configurable (see WHY :05/:15 above).
+#
+# Test seams (used by test-graphmap-cadence.sh):
+#   GRAPHMAP_CRONTAB   — command invoked instead of `crontab`
+#   GRAPHMAP_BAT_DIR   — where the persistent runners (.sh) live
+#
+# Exit codes (mirrors pipeline-cadence.sh):
+#   0  done (armed / status printed / disarmed / dry-run)
+#   1  usage / input error (post-merge: a mode other than graph|both|off, or any flag but --dry-run)
+#   2  env unusable (no crontab; unsupported platform; runner missing;
+#      query tool errored; post-merge: graphify not an absolute executable on
+#      PATH, the tick script missing; --rewrite-armed: a post-merge runner whose
+#      mode line is absent, repeated or not graph|both)
+#   3  dedup block — HIMMEL-GraphMap-* task(s) already armed; use --force
+#      (never from post-merge, which re-arms its own row in place)
+#   4  scheduler invocation failed (crontab rewrite), post-merge included
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-GraphMap-"
@@ -759,6 +864,17 @@ emit_runner() {
     [ -z "$flow" ] || printf 'exit "$_rc"\n'
 }
 
+status_freshness() {
+    local mtime graph_age=unknown search=""
+    if mtime=$(stat -c %Y "$HIMMEL_ROOT/graphify-out/graph.json" 2>/dev/null || stat -f %m "$HIMMEL_ROOT/graphify-out/graph.json" 2>/dev/null); then
+        graph_age="$(( ($(date +%s) - mtime) / 60 ))m ago"
+    fi
+    if command -v qmd >/dev/null 2>&1; then
+        search=$(cd "$HOME" && qmd collection list 2>/dev/null | awk '/\(qmd:\/\//{name=$1} /^ *Updated:/{printf "%s%s %s %s", sep, name, $2, $3; sep=", "}') || search=""
+    fi
+    echo "freshness: himmel code graph $graph_age | search: ${search:-unknown}"
+}
+
 cmd_status() {
     cron_read
     echo "graphmap-cadence status:"
@@ -795,6 +911,7 @@ cmd_status() {
         echo "not armed  $TASK_POST_MERGE -> post-merge-refresh tick"
     fi
     status_log "$BAT_DIR/post-merge-refresh.log"
+    status_freshness
 }
 
 cmd_converge() {
@@ -893,6 +1010,8 @@ cmd_post_merge() {
         rm -f "$CRON_RUNNER_POST_MERGE"
         post_merge_unregister
         echo "graphmap-cadence: post-merge tick off"
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_AST_HIMMEL" ] \
+            || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
         return 0
     fi
 
@@ -1203,6 +1322,11 @@ cmd_arm() {
     entry_publish_himmel="$publish_himmel_mm */$PUBLISH_EVERY_HOURS * * * $q_runner_publish_himmel # $TASK_PUBLISH_HIMMEL"
     entry_semantic_luna="$LUNA_SEMANTIC_MINUTE */$LUNA_SEMANTIC_EVERY_HOURS * * * $q_runner_semantic_luna # $TASK_SEMANTIC_LUNA"
 
+    local hourly_covered=0
+    if [ "$LUNA_ONLY" -ne 1 ] && grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_POST_MERGE" ]; then
+        hourly_covered=1
+    fi
+
     if [ "$DRY_RUN" -eq 1 ]; then
         if [ "$AST_ONLY" -eq 1 ]; then
             echo "DRY graphmap-cadence: --ast-only set; the semantic pair ($TASK_LUNA / $TASK_HIMMEL) is skipped entirely"
@@ -1218,6 +1342,8 @@ cmd_arm() {
         if [ "$LUNA_ONLY" -eq 1 ]; then
             echo "DRY graphmap-cadence: would write $CRON_RUNNER_AST_LUNA:"
             emit_runner "$TASK_AST_LUNA" "$payload_ast_luna" "$q_log_ast_luna" "$q_himmel" "" "$q_graphify_dir" 1 "" graphmap-ast-luna 4 | sed 's/^/    /'
+        elif [ "$hourly_covered" -eq 1 ]; then
+            echo "DRY graphmap-cadence: $TASK_POST_MERGE is armed; $TASK_AST_HIMMEL is skipped (and removed if armed)"
         else
             echo "DRY graphmap-cadence: would write $CRON_RUNNER_AST_HIMMEL:"
             emit_runner "$TASK_AST_HIMMEL" "$payload_ast_himmel" "$q_log_ast_himmel" "$q_himmel" "" "$q_graphify_dir" 0 "" graphmap-ast-himmel 4 | sed 's/^/    /'
@@ -1238,7 +1364,7 @@ cmd_arm() {
         if [ "$AST_ONLY" -eq 0 ]; then
             if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_luna"; else echo "    $entry_himmel"; fi
         fi
-        if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_ast_luna"; else echo "    $entry_ast_himmel"; fi
+        if [ "$LUNA_ONLY" -eq 1 ]; then echo "    $entry_ast_luna"; elif [ "$hourly_covered" -eq 0 ]; then echo "    $entry_ast_himmel"; fi
         if [ "$WITH_PUBLISH" -eq 1 ]; then
             echo "    $entry_publish_himmel"
         fi
@@ -1267,6 +1393,9 @@ cmd_arm() {
         chmod +x "$tmp_ast_luna"
         own_match_re="(${TASK_AST_LUNA})"
         new_entries="$entry_ast_luna"
+    elif [ "$hourly_covered" -eq 1 ]; then
+        own_match_re="(${TASK_AST_HIMMEL})"
+        new_entries=""
     else
         tmp_ast_himmel="$CRON_RUNNER_AST_HIMMEL.tmp.$$"
         emit_runner "$TASK_AST_HIMMEL" "$payload_ast_himmel" "$q_log_ast_himmel" "$q_himmel" "" "$q_graphify_dir" 0 "" graphmap-ast-himmel 4 > "$tmp_ast_himmel"
@@ -1318,7 +1447,7 @@ cmd_arm() {
         if [ -n "$CRON_TAB" ]; then
             printf '%s\n' "$CRON_TAB" | grep -vE "# ${own_match_re}\$" || true
         fi
-        printf '%s\n' "$new_entries"
+        [ -z "$new_entries" ] || printf '%s\n' "${new_entries#$'\n'}"
     } > "$newtab"
     if ! cron_install "$newtab"; then
         rm -f "$tmp_luna" "$tmp_himmel" "$tmp_ast_luna" "$tmp_ast_himmel" "$tmp_publish_himmel" "$tmp_semantic_luna"
@@ -1348,6 +1477,10 @@ cmd_arm() {
         mv -f "$tmp_ast_himmel" "$CRON_RUNNER_AST_HIMMEL"  # prim-ok: preserve the staged executable mode at publication.
         observability_register_cadence graphmap-ast-himmel 3600 "$TASK_AST_HIMMEL"
         cadence_prov_record "$TASK_AST_HIMMEL"
+    fi
+    if [ "$hourly_covered" -eq 1 ]; then
+        rm -f "$CRON_RUNNER_AST_HIMMEL"
+        observability_unregister_cadence graphmap-ast-himmel "$TASK_AST_HIMMEL"
     fi
     if [ "$WITH_PUBLISH" -eq 1 ]; then
         if [ -n "$tmp_publish_himmel" ]; then mv -f "$tmp_publish_himmel" "$CRON_RUNNER_PUBLISH_HIMMEL"; fi  # prim-ok: preserve the staged executable mode at publication.
@@ -1411,6 +1544,7 @@ cmd_arm() {
     fi
     local ast_lines luna_hint="" ast_himmel_line disarm_cmd="disarm"
     ast_himmel_line="  $TASK_AST_HIMMEL  hourly at :$ast_himmel_mm   -> graphify update himmel (structural, free)"
+    [ "$hourly_covered" -eq 0 ] || ast_himmel_line="  $TASK_AST_HIMMEL  not armed: $TASK_POST_MERGE refreshes himmel after each merge"
     ast_lines="$ast_himmel_line"
     if [ "$LUNA_ONLY" -eq 0 ]; then
         luna_hint="  The Luna graph tasks are off unless you arm them with --luna-only:

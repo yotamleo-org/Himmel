@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the adopt plugins VM check expects exactly the starter plugin ids that an external core adopt enables, not the full maintainer floor
 # verify: fix
-# mutate: scripts/vm/adopt-plugins-e2e.sh:26
+# mutate: scripts/vm/adopt-plugins-e2e.sh::FLOOR_IDS_JQ='(.starterPlugins // []) as $s | [.enabledPlugins | to_entries[] | select(.value == true and (.key as $k | $s | index($k) != null)) | .key]'
 set -u
 # not-shown: the live himmel-ar-1 guest run, which needs the operator's VM host (https://github.com/yotamleo-org/Himmel)
 

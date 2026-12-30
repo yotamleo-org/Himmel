@@ -91,7 +91,7 @@ keychain_credentials() {
   security find-generic-password -s "Claude Code-credentials" -a "${USER:-$(id -un)}" -w 2>/dev/null
 }
 
-seed_config_dir() {
+validate_seed_dirs() {
   local resolved_config_dir resolved_source_dir
   resolved_config_dir="$(resolve_seed_path "$CONFIG_DIR")" \
     || seed_fail "resolve GRAPHIFY_CLAUDE_CONFIG_DIR ($CONFIG_DIR) before seeding"
@@ -109,7 +109,25 @@ seed_config_dir() {
       seed_fail "seed the graphify Claude config because resolved source directory $resolved_source_dir contains resolved config directory $resolved_config_dir" ;;
   esac
   CONFIG_DIR_VALIDATED=1
+}
 
+write_keychain_copy() {
+  umask 077
+  CREDENTIALS_TMP="$(mktemp "$CONFIG_DIR/.credentials.json.tmp.XXXXXX")" || seed_fail "create a subscription credentials temp file"
+  keychain_credentials > "$CREDENTIALS_TMP" && [ -s "$CREDENTIALS_TMP" ] \
+    || seed_fail "read subscription credentials from the macOS login Keychain. Please log in with Claude Code on this machine"
+  chmod 600 "$CREDENTIALS_TMP" \
+    || seed_fail "restrict staged subscription credentials"
+  atomic_write "$CONFIG_DIR/.credentials.json" < "$CREDENTIALS_TMP" \
+    || seed_fail "replace subscription credentials"
+  rm -f "$CREDENTIALS_TMP"
+  CREDENTIALS_TMP=""
+  chmod 600 "$CONFIG_DIR/.credentials.json" \
+    || seed_fail "restrict subscription credentials"
+}
+
+seed_config_dir() {
+  validate_seed_dirs
   rm -f "$CONFIG_DIR/.seeded" || seed_fail "clear the stale .seeded sentinel"
   mkdir -p "$CONFIG_DIR/plugins" || seed_fail "create $CONFIG_DIR/plugins"
   if [ ! -f "$SOURCE_DIR/.credentials.json" ] && ! keychain_credentials > /dev/null; then
@@ -125,17 +143,7 @@ seed_config_dir() {
     mv -f "$CREDENTIALS_TMP" "$CONFIG_DIR/.credentials.json" || seed_fail "link subscription credentials to the source login" # prim-ok: renames a staged link over the destination; atomic_write only writes file content
     CREDENTIALS_TMP=""
   else
-    CREDENTIALS_TMP="$(mktemp "$CONFIG_DIR/.credentials.json.tmp.XXXXXX")" || seed_fail "create a subscription credentials temp file"
-    keychain_credentials > "$CREDENTIALS_TMP" \
-      || seed_fail "stage subscription credentials"
-    chmod 600 "$CREDENTIALS_TMP" \
-      || seed_fail "restrict staged subscription credentials"
-    atomic_write "$CONFIG_DIR/.credentials.json" < "$CREDENTIALS_TMP" \
-      || seed_fail "replace subscription credentials"
-    rm -f "$CREDENTIALS_TMP"
-    CREDENTIALS_TMP=""
-    chmod 600 "$CONFIG_DIR/.credentials.json" \
-      || seed_fail "restrict subscription credentials"
+    write_keychain_copy
   fi
 
   PROFILE_TMP="$CONFIG_DIR/.bare-profile.$$"
@@ -191,7 +199,7 @@ config_seed_stale() {
     [ -L "$CONFIG_DIR/.credentials.json" ] || return 0
     [ "$(readlink "$CONFIG_DIR/.credentials.json")" = "$SOURCE_DIR/.credentials.json" ] || return 0
   else
-    keychain_credentials | cmp -s - "$CONFIG_DIR/.credentials.json" || return 0
+    [ ! -L "$CONFIG_DIR/.credentials.json" ] || return 0
   fi
   if [ -f "$SOURCE_DIR/settings.json" ] \
      && [ "$SOURCE_DIR/settings.json" -nt "$CONFIG_DIR/.seeded" ]; then
@@ -217,6 +225,11 @@ config_seed_stale() {
   [ "$PROFILE_RESOLVER" -nt "$CONFIG_DIR/.seeded" ] && return 0
   [ "$REPO_ROOT/scripts/lanes/plugin-profiles.json" -nt "$CONFIG_DIR/.seeded" ] && return 0
   return 1
+}
+
+keychain_copy_rotated() {
+  [ ! -f "$SOURCE_DIR/.credentials.json" ] || return 1
+  ! (set -o pipefail; keychain_credentials | cmp -s - "$CONFIG_DIR/.credentials.json")
 }
 
 seed_lock_is_stale() {
@@ -268,11 +281,15 @@ seed_with_lock() {
   trap 'seed_lock_release 0' EXIT
   if [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale; then
     seed_config_dir
+  elif keychain_copy_rotated; then
+    validate_seed_dirs
+    CONFIG_DIR_VALIDATED=0
+    write_keychain_copy
   fi
   trap - EXIT
   seed_lock_release 1
 }
 
-if [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale; then
+if [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale || keychain_copy_rotated; then
   seed_with_lock
 fi

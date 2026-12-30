@@ -94,7 +94,7 @@ def count_misses(paths):
     lines = []
     for p in paths:
         for it, _, delivery in td.classify(td.read_rows(p), td.ANY_CHIEF):
-            if delivery:
+            if delivery or it.kind == "unreadable-sender":
                 lines.extend(l for l in it.text.splitlines() if re.search(r"RETASK|nonce|token", l))
     return sum(1 for l in scrub(lines) if MISS.search(l)) if lines else 0
 

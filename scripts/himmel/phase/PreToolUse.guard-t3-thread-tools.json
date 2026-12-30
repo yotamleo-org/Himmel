@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:12",
+      "event": "PreToolUse",
+      "matcher": "mcp__t3-code__.*",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/guard-t3-thread-tools.sh",
+          "guard": "guard-t3-thread-tools",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

@@ -28,7 +28,7 @@ mkdir -p "$w/base/marketplace/plugins/himmel-ops/scripts"
 cp marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$w/base/marketplace/plugins/himmel-ops/scripts/"
 cp .pre-commit-config.yaml "$w/base/"
 cd "$w/base" || exit 2
-rm -f scripts/cr/coderabbit-local.mjs
+rm -f scripts/cr/coderabbit-local.mjs scripts/ci/final-check-scans.txt
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
 suite=scripts/setup/test-dedupe-plugin-installs.sh
 printf '%s\n' '#!/usr/bin/env bash' 'jq -ne "[1] + [2] == [1,2]"' > "$suite"
@@ -36,9 +36,13 @@ git init -qb main
 git add -f scripts marketplace .pre-commit-config.yaml
 git -c user.name=Fixture -c user.email=fixture commit -qm base
 git clone -q --bare . "$w/origin"
+git -C "$w/origin" config receive.autogc false
 git clone -q "$w/origin" "$w/work"
 cd "$w/work" || exit 2
 export HIMMEL_REPO="$PWD"
+mkdir -p scripts/jira/dist
+# shellcheck disable=SC2016
+printf '%s\n' 'console.log(`NOT-CORE ${process.argv[process.argv.indexOf("--key") + 1]}`)' > scripts/jira/dist/index.js
 mkdir -p templates packaging
 git config user.name Fixture
 git config user.email fixture

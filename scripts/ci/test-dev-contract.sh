@@ -22,7 +22,31 @@ if [ "$(uname -s)" != Linux ]; then
     printf '#!/bin/sh\necho Linux\n' >"$shim/uname"
 fi
 if ! command -v bwrap >/dev/null 2>&1 || [ "$(uname -s)" != Linux ]; then
-    printf '#!/bin/sh\nexit 0\n' >"$shim/bwrap"
+    cat >"$shim/bwrap" <<'STUB'
+#!/usr/bin/env python3
+import argparse, os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+for flag in ('--die-with-parent', '--unshare-all', '--new-session', '--clearenv'):
+    parser.add_argument(flag, action='store_true', required=True)
+for flag in ('--setenv', '--ro-bind', '--bind'):
+    parser.add_argument(flag, nargs=2, action='append', default=[])
+for flag, target in (('--proc', '/proc'), ('--dev', '/dev'), ('--chdir', '/repo')):
+    parser.add_argument(flag, choices=[target], required=True)
+parser.add_argument('command', nargs='*')
+args = parser.parse_args()
+scripts = Path(__file__).resolve().parents[1] / 'anchor/scripts'
+anchors = [Path(src).resolve() for src, dst in args.ro_bind if dst == '/anchor/scripts']
+if anchors != [scripts] or not any(dst == '/repo' for _, dst in args.ro_bind):
+    parser.error('expected read-only fixture scripts and repository')
+if len(args.bind) != 1 or args.bind[0][1] != '/out' or not Path(args.bind[0][0]).is_dir():
+    parser.error('expected one writable output directory')
+cmd = args.command
+if len(cmd) != 7 or cmd[:2] != ['node', '/anchor/scripts/verify/t3-registration.mjs'] or cmd[-1] != '/out':
+    parser.error('expected the registration fixture')
+os.execvp('node', ['node', str(scripts / 'verify/t3-registration.mjs'), *cmd[2:-1], args.bind[0][0]])
+STUB
 fi
 if ! command -v flock >/dev/null 2>&1; then
     printf '#!/usr/bin/env python3\nimport fcntl, sys\na = sys.argv[1:]\nwhile a and a[0].startswith("-"):\n    a = a[2:] if a[0] == "-w" else a[1:]\nfcntl.flock(int(a[0]), fcntl.LOCK_EX)\n' >"$shim/flock"
@@ -182,7 +206,7 @@ printf 'feat: [%s] check details\n' "$key" >"$title"
 run
 run --verify
 cp "$driver" "$d/fix-driver"
-sed 's/^# verify: fix$/# verify: refactor/' "$d/fix-driver" >"$driver"
+printf '# evidence: feature\n# not-shown: production\n# verify: refactor\n# mutate: feature.sh:1\n# mutate: scripts/ci/verify-pr-evidence.sh::exit 99\nexit 99\n' >"$driver"
 commit
 printf 'refactor: [%s] check details\n' "$key" >"$title"
 run

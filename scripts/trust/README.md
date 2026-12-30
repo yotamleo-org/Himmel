@@ -245,9 +245,7 @@ persisted on the row as the only interactivity-adjacent signal available — it 
 **stored, not interpreted**. `by_mode` counts by the stored value and claims nothing
 about whether a person was there.
 
-The commands invoke `node` directly rather than `bash`, so they are not exposed
-to the Windows bash-resolution failure (bare `bash`
-resolving to the system32 WSL stub or the zero-byte WindowsApps alias).
+The commands invoke `node` directly rather than `bash`.
 `$CLAUDE_PROJECT_DIR` is quoted, as every existing hook command in
 `.claude/settings.json` quotes it: an unquoted expansion word-splits on a
 project path containing a space, and the hook then fails open — losing

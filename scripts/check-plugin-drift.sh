@@ -78,9 +78,9 @@
 # Exit codes (a cadence keys its alert on these):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
-#   2  DRIFT — at least one plugin is behind/changed upstream.
+#   2  DRIFT — a plugin is behind/changed upstream, a model id is new, or a model guide page changed.
 #   3  INCOMPLETE — gh is present but one or more checks could not complete
-#      (network blip, rate-limit, python3 missing). We never report "all current"
+#      (network blip, rate-limit, python3 missing, a guide page not fetched). We never report "all current"
 #      when a check silently failed — that would be a dangerous false-negative.
 #
 # Lean-invoke: run `bash scripts/check-plugin-drift.sh` on demand, or arm it on a
@@ -98,6 +98,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MJSON="${DRIFT_MJSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
 UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"
 PLUGINS_DIR="${DRIFT_PLUGINS_DIR:-$ROOT/marketplace/plugins}"
+if [ "${1:-}" = "--bump-required" ] && [ "${2:-}" = "--staged" ] && [ -z "${3:-}" ] \
+    && ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+    && [ -n "$(git -c core.quotePath=false diff --cached --no-renames --name-only)" ] \
+    && _staged_plugins=$(git -c core.quotePath=false diff --cached --no-renames --name-only -- marketplace/plugins marketplace/.claude-plugin/marketplace.json scripts/check-plugin-drift.sh) \
+    && [ -z "$_staged_plugins" ]; then
+  echo "check-plugin-drift --bump-required: no plugin files changed"
+  exit 0
+fi
 # shellcheck source=lib/vm-mode.sh
 . "$ROOT/scripts/lib/vm-mode.sh"
 if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
@@ -241,6 +249,146 @@ PY
 
 if [ "${1:-}" = "--harness-plugins" ]; then
   check_harness_plugins
+  exit $?
+fi
+
+check_model_wording() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  ? python3 not available — model wording UNCHECKED."
+    return 3
+  fi
+  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
+
+reg_path, root = sys.argv[1], sys.argv[2]
+ID = re.compile(r'claude-(?:(haiku|sonnet|opus|fable)(?:-\d+)+|(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?)(?:-latest)?'
+                r'|(gpt)-\d+[a-z]*(?:\.\d+)?(?:-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+
+try:
+    conf = None
+    if os.path.getsize(reg_path):
+        with open(reg_path, encoding='utf-8') as fh:
+            conf = json.load(fh).get('model_wording')
+    if conf is None:
+        print('  model-wording: not configured in this registry')
+        sys.exit(0)
+    known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
+    if not isinstance(pages, list) or not all(
+        isinstance(page, dict) and isinstance(page.get('url'), str) and page['url'].startswith('https://')
+        and isinstance(page.get('families'), list) and all(isinstance(f, str) for f in page['families'])
+        for page in pages
+    ):
+        raise ValueError('invalid guide entry')
+    with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
+        sites = [(s['id'], s['file'], s['families']) for s in json.load(fh)['sites']]
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    print('  model-wording: ? registry or wording inventory unreadable — UNCHECKED')
+    sys.exit(3)
+
+def model_values(registry):
+    for lane in registry.get('lanes', []):
+        if 'profileDefaultModel' in lane:
+            yield lane['profileDefaultModel']
+        for model in lane.get('models', []):
+            yield model['id']
+    for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
+        if 'model' in critic:
+            yield critic['model']
+    yield from registry.get('alias', {}).values()
+
+def model_id(text):
+    name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
+    if name.startswith('claude-'):
+        name = name.replace('.', '-')
+    found = ID.fullmatch(name)
+    if not found:
+        return None
+    return name, next(family for family in found.groups() if family)
+
+def listing(families):
+    rows = [(i, f) for i, f, fams in sites if set(fams) & set(families)]
+    return len(rows), ''.join(f'\n      - {i} {f}' for i, f in rows)
+
+drift = incomplete = False
+new = {}
+for rel in registries:
+    try:
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            if rel.endswith('.tsv'):
+                words = [l.split('\t')[0] for l in fh if l.strip() and not l.startswith('#')]
+            else:
+                words = list(model_values(json.load(fh)))
+                if not all(isinstance(word, str) for word in words):
+                    raise ValueError('invalid model id')
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print(f'  {rel}: ? model list unreadable — UNCHECKED')
+        incomplete = True
+        continue
+    for word in words:
+        found = model_id(word)
+        if found and found[0] not in known:
+            new.setdefault(found, set()).add(rel)
+for (name, family), where in sorted(new.items()):
+    count, rows = listing([family])
+    print(f'  {name}: DRIFT    (new model id in {", ".join(sorted(where))}; family {family}; {count} wording sites to re-check, '
+          f'then add the id to model_wording.known_ids in scripts/upstreams.json){rows}')
+    drift = True
+
+def fetch(url):
+    with tempfile.TemporaryDirectory() as tmp:
+        body_path = os.path.join(tmp, 'page')
+        try:
+            res = subprocess.run(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
+                                  '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            return False, None
+        status = res.stdout.rsplit(' ', 1)[-1]
+        if status in ('301', '308', '404', '410'):
+            return True, b''
+        if res.returncode or status.startswith('3'):
+            return False, None
+        media_type = res.stdout.rsplit(' ', 1)[0].split(';', 1)[0].strip().lower()
+        if media_type not in ('text/markdown', 'text/plain'):
+            return True, b''
+        try:
+            with open(body_path, 'rb') as fh:
+                return False, fh.read()
+        except OSError:
+            return False, None
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    fetched = list(pool.map(lambda page: fetch(page.get('url', '')), pages))
+
+unchanged = 0
+for page, (gone, body) in zip(pages, fetched):
+    name, url = page.get('name', '?'), page.get('url', '')
+    if gone:
+        count, rows = listing(page.get('families', []))
+        print(f'  {name}: DRIFT    (page gone or moved: {url}; find its new address, re-check {count} wording sites, '
+              f'then set this page\'s url and sha256 in scripts/upstreams.json){rows}')
+        drift = True
+        continue
+    if body is None or not page.get('sha256'):
+        print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
+        incomplete = True
+        continue
+    got = hashlib.sha256(body).hexdigest()
+    if got == page['sha256']:
+        unchanged += 1
+        continue
+    count, rows = listing(page.get('families', []))
+    print(f'  {name}: DRIFT    (page changed: {url}; {count} wording sites to re-check, then set this page\'s '
+          f'sha256 to {got} in scripts/upstreams.json){rows}')
+    drift = True
+
+if not drift and not incomplete:
+    print(f'  model-wording: CURRENT  (no new model id; {unchanged} pages unchanged)')
+sys.exit(2 if drift else 3 if incomplete else 0)
+PY
+}
+
+if [ "${1:-}" = "--model-wording" ]; then
+  check_model_wording
   exit $?
 fi
 
@@ -454,7 +602,8 @@ sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver"
 }
 
 if [ "${1:-}" = "--bump-required" ]; then
-  check_bump_required "${2:-}"
+  _base="${2:-}"; [ "$_base" = "--staged" ] && _base="${3:-}"
+  check_bump_required "$_base"
   exit $?
 fi
 
@@ -1157,8 +1306,18 @@ case $? in
 esac
 
 echo ""
+echo "== model wording (registry ids and prompting guides) =="
+wording=$(check_model_wording)
+case $? in
+  0) ;;
+  2) drift=1; if [[ "$wording" == *UNCHECKED* ]]; then incomplete=1; fi ;;
+  *) incomplete=1 ;;
+esac
+printf '%s\n' "$wording"
+
+echo ""
 if [ "$drift" -ne 0 ]; then
-  echo "DRIFT DETECTED — one or more plugins are behind upstream (see above)."
+  echo "DRIFT DETECTED — see the BEHIND and DRIFT rows above."
   if [ "$incomplete" -ne 0 ]; then
     echo "NOTE: some checks were also INCOMPLETE (see '? … UNCHECKED' above) — exit 2 takes precedence over exit 3."
   fi

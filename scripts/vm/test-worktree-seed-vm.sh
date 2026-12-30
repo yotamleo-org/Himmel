@@ -89,7 +89,6 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
       '.hooks.SessionStart += [{hooks: [{type: "command", command: $cmd}]}]' "$local_f" > "$local_f.tmp" && mv "$local_f.tmp" "$local_f" \
       || { echo "FAIL: cannot add the fixture hook ($label)" >&2; exit 1; }
     command -v claude >/dev/null 2>&1 || { echo "BLOCKED: claude is not on the guest PATH" >&2; exit 4; }
-    # launch-profile-ok: the probe asserts which plugins the worktree itself loads, so no worker profile
     ( cd "$wt" && claude -p --output-format stream-json --verbose --permission-mode default "Reply with the single word ok." ) > "$probe_out" 2> "$HOME/worktree-seed-probe-$label.err" || true
     if ! jq -e 'select(.type == "system" and .subtype == "init")' "$probe_out" >/dev/null 2>&1; then
       echo "BLOCKED: the live session produced no init message ($label): $(head -c 400 "$HOME/worktree-seed-probe-$label.err")" >&2

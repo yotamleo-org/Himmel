@@ -1,0 +1,10 @@
+{
+ "2026-11-28.1": {
+  "judge": "claude-opus-5-5",
+  "leaf": "claude-haiku-5-5",
+  "leaf-high": "claude-sonnet-5-5"
+ },
+ "2026-12-01.1": {
+  "review": "claude-opus-5-5"
+ }
+}
