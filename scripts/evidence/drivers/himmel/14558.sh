@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: evidence
 # evidence: a recording refused on InstaBox ends with that refusal and the claim line it read, not with boat-unproven no-output.
 # verify: fix
 # mutate: scripts/evidence/record-on-boat.sh::    refuse "$reason"
