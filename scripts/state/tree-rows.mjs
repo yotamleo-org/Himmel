@@ -214,11 +214,10 @@ function write(R, changes, seen, scan) {
   } finally { db.close(); }
 }
 
-export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
+export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
   if (ssh === os.hostname()) throw new StateDbError('bad-call', '--ssh names this computer; its rows would be written twice');
   const R = D.resolveRoot();
   const state = readState(R);
-  if (kept && !state.rows.some((r) => r.type === 'branch')) return { events: 0, failed: [], leftOut: [] };
   if (seed && state.rows.some((r) => r.type === 'branch')) throw new StateDbError('row-conflict', 'there are branch rows already; fill runs once');
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
@@ -246,34 +245,8 @@ export function list({ type = null, states = null, host = null, ownerless = fals
     && (host === null || r.body.host === host) && (!ownerless || (r.type === 'branch' && ['underway', 'built'].includes(r.state) && !r.body.holder)));
 }
 
-export function waiting() {
-  const R = D.resolveRoot();
-  const rows = readState(R, false).rows.filter((r) => r.type === 'branch' && ['underway', 'built', 'approved', 'pr'].includes(r.state));
-  const last = new Map();
-  const db = D.openReader(R.dbPath);
-  try {
-    for (const e of db.prepare("SELECT ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
-      const b = JSON.parse(e.body);
-      last.set(b.head_sha, { step: b.step, at: e.ts });
-    }
-  } finally { db.close(); }
-  const due = (state, step) => {
-    if (state === 'approved') return ['upload', null];
-    if (state !== 'pr') return ['build', null];
-    if (step === 'go-signed') return ['merge', 'chief'];
-    if (step === 'judge' || step === 'chief') return ['sign', 'chief'];
-    return ['judge', 'judge'];
-  };
-  return rows.map((r) => {
-    const seen = last.get(r.body.head);
-    const [wait, desk] = due(r.state, seen?.step);
-    return { wait, who: desk ?? r.body.holder ?? '', since: seen?.at ?? r.body.at ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host };
-  }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
-}
-
 const USAGE = [
-  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]] [--kept]   one pass, writes only differences; --kept does nothing before the first fill',
-  'tree-rows waits [--json]   every unmerged branch: what it waits for, who, since when; ownerless first, then oldest',
+  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]]   one pass, writes only differences',
   'tree-rows fill SEED [same options]   the first pass; SEED lines: name, head, state, why, proof, waits, pr (tab separated)',
   'tree-rows list [--type branch|worktree] [--state a,b] [--host H] [--ownerless] [--json]',
   '--ssh-repo is relative to the home folder there; the default is the place of --repo under the home folder here',
@@ -283,7 +256,7 @@ export function main(argv) {
   const [verb, ...rest] = argv;
   const flags = {}, pos = [];
   const valued = verb === 'list' ? ['type', 'state', 'host'] : ['repo', 'ssh', 'ssh-repo'];
-  const bare = verb === 'list' ? ['ownerless', 'json'] : verb === 'waits' ? ['json'] : verb === 'sync' ? ['kept'] : [];
+  const bare = verb === 'list' ? ['ownerless', 'json'] : [];
   for (let i = 0; i < rest.length; i++) {
     const name = rest[i].startsWith('--') ? rest[i].slice(2) : null;
     if (name === null) pos.push(rest[i]);
@@ -291,13 +264,7 @@ export function main(argv) {
     else if (valued.includes(name) && rest[i + 1] !== undefined) flags[name] = rest[++i];
     else throw new StateDbError('usage', USAGE);
   }
-  if (!['sync', 'fill', 'list', 'waits'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
-  if (verb === 'waits') {
-    const due = waiting();
-    if (flags.json) process.stdout.write(`${JSON.stringify(due)}\n`);
-    else for (const w of due) process.stdout.write(`${[w.wait, w.who || 'NOBODY', w.since, w.name, w.ticket, w.head.slice(0, 12), w.host].map((v) => v.replace(/[\t\r\n]/g, ' ')).join('\t')}\n`);
-    return 0;
-  }
+  if (!['sync', 'fill', 'list'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
   if (verb === 'list') {
     const rows = list({ type: flags.type ?? (flags.ownerless ? 'branch' : null), states: flags.state?.split(','), host: flags.host, ownerless: flags.ownerless });
     if (flags.json) process.stdout.write(`${JSON.stringify(rows)}\n`);
@@ -305,7 +272,7 @@ export function main(argv) {
     return 0;
   }
   const t0 = performance.now();
-  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null, kept: flags.kept === true });
+  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null });
   for (const line of r.failed) process.stderr.write(`tree-rows: ${line}; its rows stay\n`);
   for (const line of r.leftOut) process.stderr.write(`tree-rows: left out, the secret scan flags it: ${line}\n`);
   process.stdout.write(`tree-rows: ${r.events} events in ${Math.round(performance.now() - t0)} ms\n`);
