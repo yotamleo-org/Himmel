@@ -41,7 +41,7 @@ printed() { grep -qF -- "$1" "$CASE/out"; }
 calls() { grep -c -- "^$1" "$F/calls.log" 2>/dev/null; }
 calls_are() { [ "$(calls "$1")" = "$2" ]; }
 no_calls() { [ ! -s "$F/calls.log" ]; }
-state() { jq -r "$1" "$CASE/pool/default/pool.json"; }
+state() { jq -r "$1" "$CASE/pool/shared/pool.json"; }
 state_is() { [ "$(state "$1")" = "$2" ]; }
 pushed() { grep -qE -- " $1\$" "$F/pushed.log"; }
 not_pushed() { ! grep -qE -- "$1" "$F/pushed.log"; }
@@ -162,7 +162,7 @@ core() {
     check "first run: exit 0" rc_is 0
     check "first run: ran in the pushed checkout" printed alpha
     check "first run: one start" calls_are new 1
-    check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=default-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
+    check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=shared-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
     check "a tracked file is pushed" pushed a.txt
     check "the example env file is pushed" pushed '\.env\.example'
     check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials|\.aws/)'
@@ -334,7 +334,7 @@ check "a start with no readable id: nothing recorded" state_is '.sandboxes | len
 rm "$F/new-garbage"
 pool acquire --billed
 check "acquire prints the warm sandbox" printed bx_fake2
-jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
 run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
@@ -357,7 +357,7 @@ holder_dies_at() {
 }
 clock "$T0"
 holder_dies_at $((T0 + 10))
-jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
 kill "$holder" 2>/dev/null
 rm "$CASE/bin/cat"
@@ -365,7 +365,7 @@ check "a holder that dies while a run waits: the run takes its sandbox" rc_is 0
 check "a holder that dies while a run waits: no new start" said "reused bx_fake2"
 check "a holder that dies while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 30))
 clock "$T0"
-jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 12)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 run --max-sandboxes 1 --wait-secs 55 -- true
 check "a lease that ends while a run waits: the run takes its sandbox" said "reused bx_fake2"
 check "a lease that ends while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 20))
@@ -468,13 +468,13 @@ pool reap
 check "at the idle TTL: reap exits 0" rc_is 0
 check "at the idle TTL: the sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "at the idle TTL: the pool is empty" state_is '.sandboxes | length' 0
-check "the burn is recorded" test "$(jq -r .seconds "$CASE/pool/default/burn.jsonl")" = 600
+check "the burn is recorded" test "$(jq -r .seconds "$CASE/pool/shared/burn.jsonl")" = 600
 run -- true
 clock $((T0 + 1400))
 run -- true
 check "an expired sandbox is never reused" said "started bx_fake3"
 check "an expired sandbox is deleted by the next command" grep -qx 'delete bx_fake2' "$F/ended.log"
-jq '.sandboxes[0].busy = {pid: 2147483646, since: .sandboxes[0].last_used, until: (.sandboxes[0].last_used + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+jq '.sandboxes[0].busy = {pid: 2147483646, since: .sandboxes[0].last_used, until: (.sandboxes[0].last_used + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
 clock $((T0 + 2100))
 pool reap
 check "a lease of a dead process does not keep a sandbox alive" grep -qx 'delete bx_fake3' "$F/ended.log"
@@ -492,8 +492,8 @@ pool reap --idle-ttl-secs 1
 check "the retried delete: exit 0" rc_is 0
 check "the retried delete: gone" test ! -d "$F/sandboxes/bx_fake4"
 mkdir -p "$F/sandboxes/bx_stray" "$F/sandboxes/bx_other"
-jq -cn --arg l "$(cat "$CASE/pool/default/id")" '{id: "bx_stray", state: "idle", labels: {"himmel-pool": $l, "himmel-pool-slot": "s-unknown"}}' >"$F/sandboxes/bx_stray/meta.json"
-echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+jq -cn --arg l "$(cat "$CASE/pool/shared/id")" '{id: "bx_stray", state: "idle", labels: {"himmel-pool": $l, "himmel-pool-slot": "s-unknown"}}' >"$F/sandboxes/bx_stray/meta.json"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"shared-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
 pool reap
 check "an unrecorded sandbox of this pool is deleted" test ! -d "$F/sandboxes/bx_stray"
 check "a same-named pool of another station is left alone" test -d "$F/sandboxes/bx_other"
@@ -510,7 +510,7 @@ pool reap --watch --interval 100
 check "the watcher exits 0 once the pool is empty" rc_is 0
 check "the watcher deleted the idle sandbox" grep -qx 'delete bx_fake1' "$F/ended.log"
 check "the watcher waited out the idle TTL" test "$(cat "$CASE/clock")" -ge $((T0 + 600))
-check "the watcher left no pid file" test ! -e "$CASE/pool/default/watcher.pid"
+check "the watcher left no pid file" test ! -e "$CASE/pool/shared/watcher.pid"
 new_case watch-quiet
 run -- true
 printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
@@ -521,7 +521,7 @@ check "a watcher of an unchanged pool: it does not look every interval" test "$(
 new_case watch-dead-holder
 run -- true
 holder_dies_at $((T0 + 20))
-jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+jq --argjson pid "$holder" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/shared/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/shared/pool.json"
 PATH="$CASE/bin:$PATH" pool reap --watch --interval 10
 kill "$holder" 2>/dev/null
 rm "$CASE/bin/cat"
@@ -529,13 +529,13 @@ check "a watcher whose holder dies: it deletes the sandbox" gone bx_fake1
 check "a watcher whose holder dies: it does not wait for the lease to end" test "$(cat "$CASE/clock")" -le $((T0 + 700))
 new_case watch-fraction
 run -- true
-jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/default/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/default/pool.json"
+jq '.sandboxes[0].last_used += 0.5' "$CASE/pool/shared/pool.json" >"$CASE/frac" && mv "$CASE/frac" "$CASE/pool/shared/pool.json"
 pool reap --watch --interval 10
 check "a watcher of a pool with a fractional time: exit 0" rc_is 0
 check "a watcher of a pool with a fractional time: it still deletes" gone bx_fake1
 clock "$T0"
 EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
-for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
+for _ in $(seq 100); do [ -e "$CASE/pool/shared/watcher.pid" ] || break; sleep 0.1; done
 check "a run starts a watcher that deletes its sandbox" grep -qx 'delete bx_fake2' "$F/ended.log"
 
 echo "== the watcher outlives the session that started it =="
@@ -556,7 +556,7 @@ new_case scope-none
 scope_stub 'exit 1'
 PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 check "no user scope: the run still passes" rc_is 0
-check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool default"
+check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool shared"
 check "no user scope: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
 new_case scope-slow
 scope_stub "case \"\$*\" in *' reap --watch '*) sleep 1; : >'$CASE/joined' ;; esac"
@@ -566,16 +566,16 @@ check "slow scope: the watcher there deletes the idle sandbox" deleted_soon bx_f
 new_case scope-lost
 scope_stub 'case "$*" in *"-- true") ;; *) exit 1 ;; esac'
 PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
-check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool shared"
 check "the scoped start fails: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
 for broken in watcher.lock watcher.pid; do
     new_case "claim-$broken"
     scope_stub :
-    mkdir -p "$CASE/pool/default/$broken"
+    mkdir -p "$CASE/pool/shared/$broken"
     PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
     check "$broken cannot be written: the run still passes" rc_is 0
     check "$broken cannot be written: the run says so" said "cannot claim the pool's watcher"
-    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool shared"
     check "$broken cannot be written: no scope is started" test ! -e "$CASE/scope.log"
     check "$broken cannot be written: the watcher without a scope deletes the idle sandbox" deleted_soon bx_fake1
 done
@@ -583,21 +583,21 @@ claim_with_pid_of() {
     new_case "claim-$1"
     shift
     scope_stub :
-    mkdir -p "$CASE/pool/default/watcher.lock"
+    mkdir -p "$CASE/pool/shared/watcher.lock"
     "$@" >/dev/null 2>&1 &
     other=$!
-    echo "$other" >"$CASE/pool/default/watcher.pid"
+    echo "$other" >"$CASE/pool/shared/watcher.pid"
     check "no lock, the number is taken: its program runs" kill -0 "$other"
     PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 }
-claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default
+claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool shared
 check "no lock, a watcher runs: the run passes" rc_is 0
 check "no lock, a watcher runs: the run made its sandbox" test "$(state '.sandboxes[0].id')" = bx_fake1
 check "no lock, a watcher runs: no second one is started" not_said "the watcher stays in this session's scope"
-check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/default/watcher.pid"
+check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/shared/watcher.pid"
 kill "$other" 2>/dev/null
 wait "$other" 2>/dev/null
-claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default2
+claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool shared2
 check "no lock, the number is another pool's watcher: a watcher deletes the idle sandbox" deleted_soon bx_fake1
 kill "$other" 2>/dev/null
 wait "$other" 2>/dev/null
@@ -637,7 +637,7 @@ if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
     session=$!
     for _ in $(seq 600); do [ ! -s "$CASE/ran" ] || break; sleep 0.1; done
     check "the run in the session scope ended and passed" grep -qx 0 "$CASE/ran"
-    watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
+    watcher="$(cat "$CASE/pool/shared/watcher.pid" 2>/dev/null)"
     check "the session scope is stopped" systemctl --user stop "$unit.scope"
     check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"
     kill "$session" 2>/dev/null
@@ -689,14 +689,14 @@ rm "$F/fail-extend"
 
 echo "== drain and malformed state =="
 mkdir -p "$F/sandboxes/bx_other"
-echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"shared-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
 pool drain
 check "drain: exit 0" rc_is 0
 check "drain: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
 check "drain: the pool is empty" state_is '.sandboxes | length' 0
 run -- true
 : >"$F/calls.log"
-echo '{"version":1,"sandboxes":"none"}' >"$CASE/pool/default/pool.json"
+echo '{"version":1,"sandboxes":"none"}' >"$CASE/pool/shared/pool.json"
 run -- true
 check "a malformed state: run exits 2" rc_is 2
 check "a malformed state: named" said "the pool state is malformed"
@@ -705,13 +705,13 @@ check "a malformed state: acquire exits 2" rc_is 2
 pool status
 check "a malformed state: status exits 2" rc_is 2
 check "a malformed state: nothing is started or dispatched" bash -c '! grep -qE "^(new|exec|push)" "$0"' "$F/calls.log"
-: >"$CASE/pool/default/pool.json"
+: >"$CASE/pool/shared/pool.json"
 run -- true
 check "an empty state file is malformed too" rc_is 2
 pool drain
 check "drain on a malformed state: exit 0" rc_is 0
 check "drain on a malformed state: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
-check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/default/pool.json.malformed.*"
+check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/shared/pool.json.malformed.*"
 run -- true
 check "after the drain the pool works again" rc_is 0
 : >"$F/fail-delete"
@@ -721,7 +721,7 @@ check "a drain that cannot delete: exit 6" rc_is 6
 check "a drain that cannot delete: the sandbox stays recorded" state_is '.sandboxes | length' 1
 rm "$F/fail-delete" "$F/fail-stop"
 : >"$F/list-garbage"
-: >"$CASE/pool/default/pool.json"
+: >"$CASE/pool/shared/pool.json"
 pool drain
 check "a list response of another shape: drain exits 6" rc_is 6
 check "a list response of another shape: named" said "cannot list the pool's sandboxes"
@@ -731,7 +731,7 @@ echo "== failed pool updates =="
 new_case update
 run -- true
 check "seed a warm sandbox" rc_is 0
-cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
+cp "$CASE/pool/shared/pool.json" "$CASE/before" || exit 1
 ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
 cat >"$CASE/bin/jq" <<'SH'
 #!/usr/bin/env bash
@@ -750,11 +750,11 @@ PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
 check "interrupted read: exits 2" rc_is 2
 check "interrupted read: does not recommend a drain" not_said "drain"
 for fault in interrupted invalid empty; do
-    cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
+    cp "$CASE/before" "$CASE/pool/shared/pool.json" || exit 1
     PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
     check "$fault update: exits 2" rc_is 2
     check "$fault update: reports the unchanged file" said "pool state unchanged"
-    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/default/pool.json"
+    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/shared/pool.json"
     pool status --json
     check "$fault update: status works without a drain" rc_is 0
 done
@@ -762,14 +762,14 @@ done
 echo "== races and failed syncs =="
 new_case race
 printf '#!/usr/bin/env bash\njq %s %s >%s.tmp && mv %s.tmp %s\n' "'.sandboxes |= map(select(.state != \"starting\"))'" \
-    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-new"
+    "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" >"$F/on-new"
 chmod +x "$F/on-new"
 pool acquire --billed
 check "a slot dropped while its start runs: exit 4" rc_is 4
 check "a slot dropped while its start runs: the new sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
 new_case takeover
 printf '#!/usr/bin/env bash\njq --argjson p %s %s %s >%s.tmp && mv %s.tmp %s\n' "$$" "'.sandboxes |= map(if .busy != null then .busy.pid = \$p else . end)'" \
-    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-exec"
+    "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" "$CASE/pool/shared/pool.json" >"$F/on-exec"
 chmod +x "$F/on-exec"
 run -- true
 check "a lease taken over during the run: the run still returns its code" rc_is 0
@@ -821,7 +821,7 @@ tree_of() (
 same_as_full() {
     local got
     got="$(tree_of bx_fake1)"
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     LOG=full- other -- true
     [ "$rc" = 0 ] && grep -qF 'synced 11 changed' "$CASE/full-err" && [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
 }
@@ -957,7 +957,7 @@ remote_state stopped
 wrap_boat <<SH
 #!/usr/bin/env bash
 if [ "\$1" = limits ]; then
-    jq '.sandboxes = []' "$CASE/pool/default/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/default/pool.json"
+    jq '.sandboxes = []' "$CASE/pool/shared/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/shared/pool.json"
 fi
 exec "$CASE/bin/boat.real" "\$@"
 SH
@@ -1150,14 +1150,14 @@ differences() {
     other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
     check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
     check "a file nobody can read: no full copy" not_said "copying the whole checkout"
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     other -- test -f ../himmel-wt.old/mine
     check "the forced full copy keeps the folder beside the checkout" rc_is 0
     check "the forced full copy sends all files" said "synced 11 changed"
 
     two_trees "halfway-$1"
     run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
-    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     other -- sh -c 'test ! -e ../.pool-old-half'
     check "a full copy removes the old checkout a failed rebuild left" rc_is 0
 
@@ -1165,9 +1165,9 @@ differences() {
     run -- true
     : >"$F/always-json"
     echo changed >"$WT2/a.txt"
-    other -- sh -c "ls -d '$CASE'/pool/default/scratch.*/sync.*.stage && cat a.txt"
+    other -- sh -c "ls -d '$CASE'/pool/shared/scratch.*/sync.*.stage && cat a.txt"
     check "the staged files are still there while the command runs, and the answer is read" rc_is 0
-    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/default/scratch.* 2>/dev/null' "$CASE"
+    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/shared/scratch.* 2>/dev/null' "$CASE"
     check "an answer in the envelope of the real CLI: exit 0" rc_is 0
     check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
 
@@ -1299,7 +1299,7 @@ payloads() {
     payload_case "payload-snapshot-name-$1"
     run --from payload -- true
     check "payload-own-sandbox: a worktree run from a snapshot named payload: exit 0" rc_is 0
-    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     run --from payload -- true
     check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
 
@@ -1398,7 +1398,7 @@ payloads() {
     payload_case "payload-expired-$1"
     hold_payload
     check "expired-lease-is-reaped: the command runs" test -e "$CASE/ready"
-    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     check "expired-lease-is-reaped: the sandbox was just used" state_is '.sandboxes[0].last_used' "$T0"
     check "expired-lease-is-reaped: the holder is alive" kill -0 "$HOLDER"
     payload -- true
@@ -1417,7 +1417,7 @@ claude_rows() {
 }
 commit_all() { git -C "$WT" add "$1" && git -C "$WT" -c user.name=fixture -c user.email=fixture commit -qm "$1"; }
 copy_lists() { find "$CASE/pool" -name 'copy-*' -exec basename {} \; 2>/dev/null; }
-copy_list() { cat "$CASE"/pool/default/copy-*.txt; }
+copy_list() { cat "$CASE"/pool/shared/copy-*.txt; }
 turns_into_session() {
     claude_rows >"$CASE/rows"
     printf '#!/usr/bin/env bash\ncp %q %q\n' "$CASE/rows" "$WT/a.txt" >"$F/$1"
@@ -1449,7 +1449,7 @@ sessions() {
     check "the same worktree without it: exit 0" rc_is 0
     check "the same worktree without it: copied as before" printed alpha
 
-    list="$CASE/pool/default/$(copy_lists)"
+    list="$CASE/pool/shared/$(copy_lists)"
     check "the file list is there after a normal end, one per copy" test -f "$list"
     check "the file list: only its owner can read it" test "$(ls -l "$list" | cut -c1-10)" = "-rw-------"
     check "the file list: time, head, base and sandbox" test "$(head -n 4 "$list" | tr '\n' ' ')" = \
@@ -1504,7 +1504,7 @@ sessions() {
     run -- cat late.txt
     check "a file made while the sandbox starts: it is copied" printed late
     check "a file ignored while the sandbox starts: it is not copied" not_pushed 'dropped\.txt'
-    check "the file list: a line break and a backslash in a name stay apart" bash -c 'grep -qxF "two\\nlines\\\\n.txt" "$0"' "$CASE/pool/default/$(copy_lists)"
+    check "the file list: a line break and a backslash in a name stay apart" bash -c 'grep -qxF "two\\nlines\\\\n.txt" "$0"' "$CASE/pool/shared/$(copy_lists)"
 
     new_case "session-late-warm-$1"
     run -- true
@@ -1540,7 +1540,7 @@ sessions() {
     check "a file list that cannot be written: nothing is pushed" calls_are push 0
 
     new_case "list-age-$1"
-    root="$CASE/pool/default"
+    root="$CASE/pool/shared"
     mkdir -p "$root/copy-1-folder-1.txt"
     for list in "copy-$((T0 - 15 * 86400))-bx_a-1.txt" "copy-$((T0 - 13 * 86400))-bx_a-2.txt" "copy-$((T0 - 15 * 86400)).txt" copy-notes.txt notes.txt; do echo x >"$root/$list"; done
     run -- true
@@ -1775,7 +1775,7 @@ hook() {
     { echo '#!/usr/bin/env bash'; cat; } >"$F/$1"
     chmod +x "$F/$1"
 }
-edit_state() { jq "$1" "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"; }
+edit_state() { jq "$1" "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"; }
 write_no() { printf 'mv "%s" "%s" 2>/dev/null\n' "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; }
 prepared_no() { no_for oc6 && mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"; }
 
@@ -2583,7 +2583,7 @@ SH
     : >"$F/calls.log"
     mkdir "$CASE/tools"
     while IFS= read -r tool; do ln -s "$tool"/* "$CASE/tools/" 2>/dev/null; done < <(tr ':' '\n' <<<"$PATH")
-    rm -f "$CASE/tools/flock" "$CASE/pool/default/lock"
+    rm -f "$CASE/tools/flock" "$CASE/pool/shared/lock"
     PATH="$CASE/tools" run -- true
     check "b13: no flock: exit 2" rc_is 2
     check "b13: no flock: named" said "paid100 needs flock, so it works on Linux only"

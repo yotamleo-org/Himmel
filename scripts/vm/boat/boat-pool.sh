@@ -1544,7 +1544,7 @@ cmd_drain() {
 
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
-POOL_NAME=default MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+POOL_NAME=shared MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
 WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"

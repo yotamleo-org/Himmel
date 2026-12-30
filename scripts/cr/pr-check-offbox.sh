@@ -632,7 +632,7 @@ relay() {
 }
 boat_open() {
     local left
-    left=$("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" status --json --pool prepublish-google </dev/null 2>/dev/null |
+    left=$("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" status --json --pool shared </dev/null 2>/dev/null |
         jq -r '.remote.vm_hours_remaining | select(type == "number") | . * 100 | floor' 2>/dev/null) || left=""
     [[ "$left" =~ ^-?[0-9]+$ ]] || { why="the hours left in Boat's plan cannot be read"; return 1; }
     [ "$left" -gt "$((BOAT_HOURS_STOP * 100))" ] || { why="Boat's plan has $((left / 100)) hours left, and the last check stops at $BOAT_HOURS_STOP"; return 1; }
@@ -656,7 +656,7 @@ ask() {
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool shared --max-sandboxes 100 --max-starts-per-day place --type default)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
