@@ -68,8 +68,7 @@ After setup:
 pre-commit run --all-files   # all hooks should pass
 ```
 
-Open the cloned folder in Obsidian to confirm the vault loads. Start
-capturing into `00-Inbox/`.
+Start capturing into `00-Inbox/`.
 
 ## 5. Vault git + optional autosync
 
@@ -108,12 +107,6 @@ push works, a run with nothing new to commit still retries it.
 ```bash
 LUNA_VAULT_AUTOSYNC=1 LUNA_VAULT_ALERT_CMD=/path/to/notify.sh bash scripts/vault-autosync.sh
 ```
-
-This sweeper is the template's default sync path. The bundled **GitHub Sync**
-Obsidian plugin is an alternative, opt-in mechanism (`bash scripts/upgrade.sh
---with-github-sync`, or `LUNA_WITH_GITHUB_SYNC=1`) — pick one, not both: the
-plugin commits from inside Obsidian on its own ~10-minute tick, which races
-the sweeper's own commits. See `.obsidian/PLUGINS-SETUP.md`.
 
 ### Push authentication
 
