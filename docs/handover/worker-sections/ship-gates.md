@@ -2,8 +2,9 @@
 
 1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
    Commit with the ticket key and the required first-commit attestations.
-2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
-   of your worktree (git ignores it). No review round and no judge brief starts without it:
+2. First use the change for real, on a rented or separate test machine, and write the review note
+   `~/himmel_tmp/review-packets/<branch>.md` (your branch name with `-` for `/`), outside your worktree so that
+   git can remove the worktree after the merge. No review round and no judge brief starts without it:
 
    ```text
    ## test runs
@@ -11,7 +12,7 @@
    ## real use
    machine: a rented or separate test machine
    command: <what a person or the system starts>
-   log: <path of a log that contains the head>
+   log: <full path of a log that contains the head>
    effect: <one sentence>
    seen: <10+ characters copied from the log that show the effect>
    (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
