@@ -361,9 +361,15 @@ fi
 sqlite3 "$copy" "ALTER TABLE saved_vectors RENAME TO content_vectors; UPDATE content_vectors SET model='$GEMMA' WHERE hash='h1';"
 : >"$copy.partial"
 : >"$H/qmd.log"
+before="$(cksum <"$copy")"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "a mixed copy cannot restart over finished vectors" 2 "$rc"
 assert_not_contains "a mixed copy never forces" "embed --force" "$(cat "$H/qmd.log")"
+if [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a mixed copy is left as it was"
+else
+    fail "a mixed copy is left as it was"
+fi
 
 rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" MOVE_COPY="$copy" \
     bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
@@ -385,6 +391,18 @@ rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" REAL_GR
     bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "a failed search for the requested model stops reembed" 4 "$rc"
 if [ ! -s "$H/qmd.log" ]; then pass "a failed search never calls qmd"; else fail "a failed search never calls qmd"; fi
+if [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a failed search leaves the partial copy as it was"
+else
+    fail "a failed search leaves the partial copy as it was"
+fi
+
+slashed="$H/.cache/qmd/index.slashes.sqlite"
+make_index "$slashed" 1024 "$QWEN"
+: >"$slashed.partial"
+: >"$H/qmd.log"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "/$slashed" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a copy path that starts with two slashes resumes" 0 "$rc"
 
 echo "== swap lock"
 new_home 12
