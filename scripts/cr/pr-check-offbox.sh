@@ -495,9 +495,12 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
-    node_v=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_VERSION)
-    node_sum=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_TARBALL_SHA256)
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    node_v=$(pin "$pins" NODE_VERSION)
+    node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
+    go_v=$(pin "$pins" GO_VERSION)
+    uv_v=$(pin "$pins" UV_VERSION)
+    claude_v=$(pin "$pins" CLAUDE_VERSION)
     bun_v=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_VERSION)
     bun_sum=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_SHA256)
     shfmt_v=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_ver)
@@ -508,10 +511,13 @@ pin_rows() {
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
-        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums"
+        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
+        uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
+        'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
@@ -534,7 +540,8 @@ more_pins() {
         gitleaks "$gitleaks_v" "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_v/gitleaks_${gitleaks_v}_linux_x64.tar.gz" "$(pin "$dockerfile" 'ARG GITLEAKS_SHA256')"
 }
 package_rows() {
-    printf '%s\t%s\t%s\n' \
+    case "$1" in
+    24.04) printf '%s\t%s\t%s\n' \
         bison '2:3.8.2+dfsg-1ubuntu0.24.04.1' 9d75084d1293f68f3c1a2ee677dea5baa4e010bac2d4c455d8e23177e97aa353 \
         expect 5.45.4-3 c674010c394cbd3a40fe0635fd4a660c95c5faf5bda29b74d15be3866a1d93f3 \
         tcl-expect 5.45.4-3 622bac80cc9e896dcef94f191103cb1ce36ff7ce6e819ca8e3d31716cb2085b8 \
@@ -542,7 +549,17 @@ package_rows() {
         fish-common 3.7.0-1 38fdb2f1a820e65b93d6ef99063e8d070998eb70c34e2ddacf35294ddbf935a4 \
         zsh 5.9-6ubuntu2 bd5cc8dd3a01a6db38c0a815d75202c356a9c7f378674ba7bed9bc86dcba8af0 \
         zsh-common 5.9-6ubuntu2 56d160585b417af0cc04d7372f74a3b734609d7cc43ef8ea6e92bfdfc27f77c3 \
-        python3 3.12.3 -
+        python3 3.12.3 - ;;
+    26.04) printf '%s\t%s\t%s\n' \
+        bison '2:3.8.2+dfsg-1ubuntu0.26.04.1' df3c66f15d5736094da21d45506c81027091c5a28f7b8f358bbef616a261a530 \
+        expect 5.45.4-4build1 c1c8e4be558d2f23d4daf09d94d71183f618c9cba912691973fbb7f155181014 \
+        tcl-expect 5.45.4-4build1 8c6df60c5904091854350aa0f1c1c4e33a87da6fd4f356a407bbcdeef49abfed \
+        fish 4.2.1-3.2 548bff3c10daf951e0b4b356a258f0fed49cf98443575a7fb0e9ed976600ad13 \
+        fish-common 4.2.1-3.2 6048d375aa4928f43f954fb178bdae6acfed3d01c614ac2c40d0a44af28bd518 \
+        zsh 5.9-8ubuntu3 f863e8039e5a5c02a24424f9a6af81f8129187cff9283864152d0091d0cc0c10 \
+        zsh-common 5.9-8ubuntu3 91eeb8ea91acb7fe46b252eb7ff44888906edaaaba4c3c46b06f503b1a5704f2 \
+        python3 3.14.3 - ;;
+    esac
 }
 sign_of() {
     case "$1" in *.sh) echo sh; return ;; esac
@@ -573,14 +590,15 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=16
+    local kind name pins=19
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
         [ "$kind" != shell ] || ! grep -qxF -- "$name" "$tmp/tier-daily" || kind=daily
         if [ "$kind" = js ]; then printf '%s\t%s\t%s\n' "$kind" "$name" "$(sign_of "$name")"; else printf '%s\t%s\n' "$kind" "$name"; fi
     done <"$jobs_file" >"$tmp/payload/jobs" &&
-        package_rows >"$tmp/payload/packages" &&
+        package_rows 24.04 >"$tmp/payload/packages-24.04" &&
+        package_rows 26.04 >"$tmp/payload/packages-26.04" &&
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
@@ -592,7 +610,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=18
+            pins=21
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
@@ -638,7 +656,7 @@ ask() {
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day place --type default)
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi

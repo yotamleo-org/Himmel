@@ -97,5 +97,14 @@ rmdir "$sb"
 note="$(FILES_RAW="" COMMITS_RAW="abc1234 feat: x" render_note "x")"
 if printf '%s\n' "$note" | grep -Fxq -- "- commit \`abc1234\` \`feat: x\`"; then pass "commit lines render after the files"; else fail "commit line missing"; fi
 
+tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
+note="$(FINAL_TURN="" COMMITS_RAW="abc1234 relay $tok" EDITED_PATHS="$tok.txt" render_note "Sent $tok to the child.")"
+if ! printf '%s\n' "$note" | grep -Fq "$tok" && printf '%s\n' "$note" | grep -Fxq 'Sent [nonce] to the child.' &&
+    printf '%s\n' "$note" | grep -Fq '[nonce].txt' && printf '%s\n' "$note" | grep -Fq 'relay [nonce]'; then
+    pass "a retask token is hidden in every section"
+else
+    fail "a retask token reached the note"
+fi
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

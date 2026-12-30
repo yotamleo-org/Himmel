@@ -3,7 +3,6 @@ import { btn, fmt, link, make } from "./status.js";
 import { unreadList } from "./status-notes.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8;
-/** A list older than this is called old. */
 const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
 const NAMES = { ledger: "The list of open work", needs: "Your own list", order: "The order of work", merged: "The list of merged changes" };
 
@@ -31,8 +30,24 @@ export const plainTitle = (title) => {
 };
 const sentences = (parts) => parts.filter(Boolean).join(" ");
 
+const PLACES = ["1", "2", "3", "4", "5", "6", "7"];
+const placeName = (place) => (place ? `Place ${place}` : "No place");
+export const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.place : String(r.place) === ui.place);
+const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
+/** The rows a filter leaves, and what they add up to. */
+export function listCounts(work, ui) {
+  const place = inPlace(ui), fits = (r) => place(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who));
+  const parts = GROUPS.map(([id, name]) => [name, work[id].filter(fits).length]);
+  const busy = GROUPS.reduce((n, [id]) => n + work[id].filter((r) => r.busy && fits(r)).length, 0);
+  return { total: parts.reduce((n, [, count]) => n + count, 0), parts, busy };
+}
+export function totalLine(work, ui) {
+  const { total, parts, busy } = listCounts(work, ui), of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "", by = ui.who ? ` ${ui.who === "none" ? "without an owner" : `with ${ui.who}`}` : "";
+  return [make("b", "", fmt(total)), `rows of open work${of}${by}`, ...parts.map(([name, n]) => make("span", "", `${fmt(n)} ${name}`)), make("span", "", `${fmt(busy)} of them worked on now`),
+    ...(work.lost ? [make("span", "w21-warn", `${fmt(work.lost)} left out`)] : [])];
+}
+
 const canRead = (m) => m.sources.git.state === "ok" && !!m.sources.git.at;
-/** Main was read today, so an empty list means that nothing was merged today. */
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
 
@@ -77,10 +92,9 @@ export function nowWords(m, now = Date.now()) {
   };
 }
 
-/** The rows whose "More" is open, so that a redraw does not close them. */
 const opened = new Set();
 export function more(r) {
-  const said = [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean);
+  const said = [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);
   if (!said.length && !r.key) return [];
   const box = make("details"), p = make("p", "", said.join(" · "));
   if (r.key) {
@@ -94,10 +108,12 @@ export function more(r) {
   return [box];
 }
 
-function rowOf(r, now) {
+function rowOf(r, now, prBase) {
   const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
   li.dataset.work = r.id;
-  words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...more(r));
+  li.dataset.place = String(r.place);
+  const marks = [r.busy && make("small", "w21-busy", "A session works on it now"), ...r.prs.map((n) => link(prBase && `${prBase}/pull/${n}`, `#${n}`))].filter(Boolean);
+  words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...marks, ...more(r));
   const state = r.why === "nobody" || r.stage === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.stage || (r.state === "open" ? "not started" : r.state);
   side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
   li.append(words, side);
@@ -108,8 +124,8 @@ export function block({ id, title, count, lead, written, rows, all, go }) {
   const box = make("section", "w21-block"), head = make("h2", "", title), ul = make("ul");
   box.dataset.block = id;
   head.append(" ", make("span", "w21-count", count === null ? "–" : fmt(count)));
-  const open = all === id;
-  ul.append(...(open ? rows : rows.slice(0, SHOWN)));
+  const open = all === id, shown = open ? rows : rows.slice(0, SHOWN);
+  ul.append(...shown.flatMap((li, i) => (li.dataset.place !== undefined && li.dataset.place !== shown[i - 1]?.dataset.place ? [make("li", "w21-place", placeName(Number(li.dataset.place))), li] : [li])));
   box.append(head, ...(lead ? [make("p", "", lead)] : []), ...written, ul);
   if (rows.length > SHOWN) {
     const b = btn("w21-btn", open ? `Show the first ${SHOWN}` : `Show all ${fmt(rows.length)}`, () => go({ all: open ? "" : id }));
@@ -117,6 +133,40 @@ export function block({ id, title, count, lead, written, rows, all, go }) {
     box.append(b);
   }
   return box;
+}
+
+export function placeChips(ui, go) {
+  const chips = make("div", "w21-places");
+  for (const [value, name] of [["", "All places"], ...PLACES.map((p) => [p, `Place ${p}`]), ["none", "No place"]]) {
+    const b = btn("w21-chip", name, () => go({ place: value }));
+    b.setAttribute("aria-pressed", String((ui.place ?? "") === value));
+    chips.append(b);
+  }
+  return chips;
+}
+
+/** The place filter, the rows by what they do, and the open pull requests no row names. */
+export function listBlocks(m, ui, go, now = Date.now()) {
+  const { work } = m, el = [];
+  el.push(placeChips(ui, go));
+  const add = (id, title, rows, lists, lead) => el.push(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => {
+    const li = rowOf(r, now, m.prBase);
+    if (id === "faster") delete li.dataset.place;
+    return li;
+  }), all: ui.all, go }));
+  const kept = (rows) => rows.filter(inPlace(ui));
+  add("dropped", "Dropped or without an owner", kept(work.dropped), ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
+  if (work.unstarted.length) add("unstarted", "Not started yet", kept(work.unstarted), ["ledger"]);
+  if (work.faster.length) add("faster", "Makes our own work faster", kept(work.faster), ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
+  add("running", "Running", kept(work.running), ["ledger"]);
+  add("waiting", "Waiting for something", kept(work.waiting), ["ledger"]);
+  const off = (work.offRows ?? []).map((n) => {
+    const li = make("li");
+    li.append(link(m.prBase && `${m.prBase}/pull/${n}`, `#${n}`), make("span", "", "on no row"));
+    return li;
+  });
+  el.push(block({ id: "offrows", title: "Open pull requests on no row", count: work.offRows && off.length, lead: work.offRows ? "" : "GitHub cannot be read, so this is not known.", written: [], rows: off, all: ui.all, go }));
+  return el;
 }
 
 export function nowView(m, ui, go, now = Date.now()) {
@@ -132,12 +182,7 @@ export function nowView(m, ui, go, now = Date.now()) {
   answer("you", "What needs you", words.you, ...(hasList(work, "needs") ? [writtenLine(work, "needs", now)] : []), ...(m.asks.length ? [btn("w21-btn", "Open your list", () => go({ view: "needs" }))] : []));
   answer("stuck", "What is stuck or dropped", words.stuck, ...oldList());
   el.append(answers);
-  const add = (id, title, rows, lists, lead) => el.append(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now)), all: ui.all, go }));
-  add("dropped", "Dropped or without an owner", work.dropped, ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
-  if (work.unstarted.length) add("unstarted", "Not started yet", work.unstarted, ["ledger"]);
-  if (work.faster.length) add("faster", "Makes our own work faster", work.faster, ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
-  add("running", "Running", work.running, ["ledger"]);
-  add("waiting", "Waiting for something", work.waiting, ["ledger"]);
+  el.append(...listBlocks(m, ui, go, now));
   const mergedRows = work.merged.map((p) => {
     const li = make("li"), text = make("div");
     text.append(make("b", "", plainTitle(p.title)));

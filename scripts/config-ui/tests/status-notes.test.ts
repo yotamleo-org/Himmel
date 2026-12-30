@@ -58,7 +58,7 @@ test("a seen item leaves the bell, and comes back after a new title, step or dat
   panel.press("Mark as seen");
   expect([changes, lines(panel)]).toEqual([1, ["Check o2Due 20 Jan · PROJ-7Mark as seen"]]);
   expect(ids(newAsks([one, two], storage, NOW))).toEqual(["o2"]);
-  for (const changed of [{ text: "Another title" }, { todo: "Another step" }, { due: "2026-01-21" }]) expect(ids(newAsks([{ ...one, ...changed }], storage, NOW))).toEqual(["o1"]);
+  for (const changed of [{ text: "Another title" }, { todo: "Another step" }, { mark: "0123456789abcdef" }, { due: "2026-01-21" }]) expect(ids(newAsks([{ ...one, ...changed }], storage, NOW))).toEqual(["o1"]);
   expect(newAsks([{ ...one, why: "It relaxes a guard.", also: ["x"] }], storage, NOW)).toEqual([]);
   expect([...storage.map.keys()]).toEqual([SEEN]);
 });
@@ -118,6 +118,22 @@ test("a good read gives all four fields, with the token in a header only", async
   const good = needs({ asks: [ask("o1")] }), asked = answer(async () => Response.json(good));
   expect(await loadNeeds("token")).toEqual(good);
   expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
+});
+
+test("pending questions deliver asks already received and keep them if a retry fails", async () => {
+  const partial = needs({ asks: [ask("o1")], owed: { state: "ok", reading: ["questions"] } });
+  const seenPartial: unknown[] = [];
+  let calls = 0;
+  answer(async () => {
+    calls++;
+    if (calls === 1) return Response.json(partial);
+    return new Response("upstream error", { status: 503 });
+  });
+  const got = await loadNeeds("token", (x: unknown) => seenPartial.push(x));
+  expect(seenPartial).toEqual([partial]);
+  expect(got).toEqual(partial);
+  answer(async () => Response.json(partial));
+  await expect(loadNeeds("token", () => { throw new Error("callback boom"); })).rejects.toThrow("callback boom");
 });
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
-import { parseOrder, stageOf } from './order-tables.mjs';
+import { parseOrder, stageOf, waitOf } from './order-tables.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
 const LIVE = ['open', 'running', 'waiting'];
@@ -42,6 +42,8 @@ function pieceData(r) {
   return { pieces: named.split(BETWEEN_PIECES), ...(flat(r.main) === 'part' ? { main: 'part' } : {}), ...end };
 }
 
+const whole = (v, top) => (Number.isInteger(v) && v >= 1 && v <= top ? String(v) : '');
+
 /** The rows of the list; lost counts the lines that give no row, bad those of them that cannot be read at all. */
 export function ledgerRows(text) {
   const rows = [];
@@ -53,6 +55,7 @@ export function ledgerRows(text) {
       const piece = pieceData(r);
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : piece.end ? 'done' : null,
         data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200),
+          place: whole(r.place, 7), rank: whole(r.rank, Number.MAX_SAFE_INTEGER),
           wakes: r.wakes == null || typeof r.wakes === 'string' ? word(r.wakes, 1024) : 'invalid',
           next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
@@ -115,10 +118,10 @@ export function orderRows(text) {
     const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => flat(c.replaceAll('\\|', '|')));
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-    const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
-    const { stage, state, next } = stageOf(cell(/^State/), waits);
+    const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', wait = waitOf(cell(/^Runs/));
+    const { stage, state, next } = stageOf(cell(/^State/), wait !== null);
     rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
-      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: cut(wait ?? '', 200),
         next: cut(next, 220), where: cut(cell(/^Tickets$/), 120),
         kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage } : {}) } });
   }

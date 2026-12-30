@@ -31,7 +31,7 @@
 #
 # Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
 # (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
-# Live ~/.claude is touched only by --apply, so run that one from the operator's shell.
+# Live ~/.claude is touched only by --apply: from the operator's shell, or from himmel-update.sh (--prune-worktrees --marketplace himmel).
 
 set -uo pipefail
 
@@ -41,9 +41,11 @@ PRUNE_GONE=0
 PRUNE_WT=0
 LIST_FILE=""
 PLUGIN_GIVEN=0
+MARKETPLACE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
+        --marketplace) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --marketplace needs a name" >&2; exit 2; }; MARKETPLACE="$2"; shift ;;
         --prune-gone) PRUNE_GONE=1 ;;
         --prune-worktrees) PRUNE_GONE=1; PRUNE_WT=1 ;;
         --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$PRUNE_GONE" -eq 1 ] && [ "$PLUGIN_GIVEN" -eq 1 ]; then echo "dedupe-plugin-installs: --prune-gone and --prune-worktrees cover every plugin; drop --plugin" >&2; exit 2; fi
 if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$LIST_FILE" ]; then echo "dedupe-plugin-installs: --list-file belongs to --prune-gone and --prune-worktrees" >&2; exit 2; fi
+if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$MARKETPLACE" ]; then echo "dedupe-plugin-installs: --marketplace belongs to --prune-gone and --prune-worktrees" >&2; exit 2; fi
 
 command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required" >&2; exit 2; }
 # shellcheck source=../lib/prim.sh
@@ -126,15 +129,26 @@ is_linked_worktree() {
     [ "$bl" -ef "$d/.git" ] && [ "$(CDPATH='' cd -P -- "${bl%/.git}" 2>/dev/null && pwd -P)" = "$d" ]
 }
 
+trim_backups() {
+    local f n i kept=10 baks
+    baks=("$IPJSON".bak-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-*)
+    n="${#baks[@]}"
+    [ -e "${baks[0]}" ] && [ "$n" -gt "$kept" ] || return 0
+    for ((i = 0; i < n - kept; i++)); do
+        f="${baks[$i]}"
+        rm -f -- "$f"
+    done
+}
+
 if [ "$PRUNE_GONE" -eq 1 ]; then
     WORD=gone; KIND=gone-path; KEEP=live-path
     [ "$PRUNE_WT" -eq 0 ] || { WORD=prunable; KIND="gone-path or redundant-worktree"; KEEP="plain live-path"; }
     if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
     if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
     sum0="$(cksum < "$IPJSON")"
-    all_tsv="$(jq -r '
+    all_tsv="$(jq -r --arg mp "$MARKETPLACE" '
         if (.plugins | type) != "object" then error("no plugins object") else . end
-        | .plugins | to_entries[] | .key as $id | .value[]
+        | .plugins | to_entries[] | select($mp == "" or (.key | endswith("@" + $mp))) | .key as $id | .value[]
         | select((.scope == "project" or .scope == "local") and ((.projectPath // "") != ""))
         | [$id, .scope, .projectPath] | @tsv' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
     user_ids=""
@@ -148,9 +162,9 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         ppath="${ppath//\\\\/\\}"
         case "$ppath" in /*) ;; *) continue ;; esac
         if path_gone "$ppath"; then
-            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\tgone\n'
         elif [ "$PRUNE_WT" -eq 1 ] && [[ "$user_ids" == *$'\n'"$id"$'\n'* ]] && is_linked_worktree "$ppath"; then
-            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+            gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\tlinked-worktree\n'
         fi
     done <<< "$all_tsv"
     [ -z "$LIST_FILE" ] || printf '%s' "$gone_tsv" > "$LIST_FILE" || { echo "dedupe-plugin-installs: cannot write $LIST_FILE" >&2; exit 1; }
@@ -177,10 +191,12 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
     bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
     if cp -p "$IPJSON" "$bak" \
        && new_json="$(jq --slurpfile gone "$gone_file" '
-            .plugins |= with_entries(.key as $id | .value |= map(select(
-                . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
+            .plugins |= with_entries(.key as $id | (.value | length) as $n | .value |= map(select(
+                . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not))
+                | select($n == 0 or (.value | length) > 0))' "$IPJSON")" \
        && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
         rm -f "$gone_file"
+        trim_backups
         echo "applied: pruned $gone_n $KIND entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
         exit 0
     fi
