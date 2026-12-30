@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the graph publish goes through when two neighbouring names in a member list read as a key, leaves the member rows out of the published report, and still refuses a made-up key elsewhere in the report
+# evidence: the graph publish goes through when two neighbouring names in a member list read as a key, leaves the member names, not their count, out of the published report, and still refuses a made-up key elsewhere in the report
 # verify: fix
 # mutate: scripts/graphify/publish-graph-channel.sh::raw = re.sub(rb
 # not-shown: a real publish to the hosted graph-data branch, which needs the operator's station and remote write access (https://docs.github.com/en/repositories)
@@ -41,10 +41,11 @@ publish
 echo "   ${said:+$said, }exit $rc"
 [ "$rc" = 0 ] || fail "the publish of the two neighbouring names did not go through"
 report=$(git -C "$w/origin.git" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md) || fail "no published report"
-rows=$(grep -c '^Nodes (' <<< "$report")
+rows=$(grep -c '^Nodes (2):$' <<< "$report")
+names=$(grep -c 'judge_token_name' <<< "$report")
 headings=$(grep -c '^### Community ' <<< "$report")
-echo "   published report: $rows member rows, $headings community heading"
-[ "$rows" = 0 ] && [ "$headings" = 1 ] || fail "the published report is not the report without its member rows"
+echo "   published report: $rows count-only member row, $names member names, $headings community heading"
+[ "$rows" = 1 ] && [ "$names" = 0 ] && [ "$headings" = 1 ] || fail "the published report is not the report without its member names"
 grep -q '^Nodes (' "$w/src/GRAPH_REPORT.md" || fail "the source report changed"
 before=$(tip)
 

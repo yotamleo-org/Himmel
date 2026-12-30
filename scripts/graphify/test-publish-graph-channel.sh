@@ -399,7 +399,7 @@ check_has "the alert says no refusal line was recognised" "no refusal line recog
 check_lacks "the alert claims no cause" "the tip moved" "$(alerts)"
 check_lacks "the alert does not repeat the unrecognised text" "unrecognisable" "$(alerts)"
 
-echo "member rows leave the published report, and the real scan still refuses a key elsewhere"
+echo "member names leave the published report, and the real scan still refuses a key elsewhere"
 cp "$TMP/shim.saved" "$SHIM"
 if [ -n "$REAL_GITLEAKS" ]; then
     VALUE="$(python3 -c 'import base64,hashlib; print(base64.b32encode(hashlib.sha256(b"neighbour").digest()).decode()[:24])')"
@@ -407,11 +407,14 @@ if [ -n "$REAL_GITLEAKS" ]; then
     cp "$SRC/GRAPH_REPORT.md" "$TMP/report.before"
     mkdir "$TMP/unfiltered" && cp "$TMP/report.before" "$TMP/unfiltered/GRAPH_REPORT.md"
     scan_rc=0
-    "$REAL_GITLEAKS" detect --no-git --no-banner --redact --log-level error --config "$REPO_ROOT/.gitleaks.toml" --source "$TMP/unfiltered" >/dev/null 2>&1 || scan_rc=$?
+    "$REAL_GITLEAKS" detect --no-git --no-banner --redact --log-level error -f json -r "$TMP/unfiltered.json" --config "$REPO_ROOT/.gitleaks.toml" --source "$TMP/unfiltered" >/dev/null 2>&1 || scan_rc=$?
     check_eq "the scan still flags the names in the unfiltered report" 1 "$scan_rc"
+    check_eq "the scan names the report, the rule and the member row" "GRAPH_REPORT.md generic-api-key 3" \
+        "$(python3 -c 'import json,os,sys
+for x in json.load(open(sys.argv[1])): print(os.path.basename(x["File"]), x["RuleID"], x["StartLine"])' "$TMP/unfiltered.json" 2>&1)"
     GRAPH_CHANNEL_GITLEAKS="$REAL_GITLEAKS" run_publish
     check_eq "two neighbouring names that read as a key publish rc 0" 0 "$PUB_RC"
-    check_eq "the published report has no member row" $'# GRAPH_REPORT\n### Community 0 - "x"' "$(git -C "$BARE" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md)"
+    check_eq "the published report keeps the member count and no name" $'# GRAPH_REPORT\n### Community 0 - "x"\nNodes (2):' "$(git -C "$BARE" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md)"
     if cmp -s "$SRC/GRAPH_REPORT.md" "$TMP/report.before"; then ok "the source report is left as it was"; else bad "the publisher rewrote the source report"; fi
     KEY_TIP="$(tip)"
     printf 'api_key = "%s"\n' "$VALUE" >> "$SRC/GRAPH_REPORT.md"
