@@ -800,11 +800,12 @@ async function queueGroupFallback(root: string, out: { text?: string; kind?: unk
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true, undefined, typeof out.kind === "string" ? out.kind : undefined);
 }
 
-// A warning the operator's own chat does not take would reach nobody, so the monitoring chat hears that there is one. Its words stay out: they may hold a code or something private.
-async function monitorInstead(root: string, chat: number, out: { kind?: unknown; fallback_chat?: unknown }): Promise<void> {
+// A warning the operator's own chat does not take would reach nobody, so the monitoring chat hears that there is one. Its words stay out and are kept in a file here: they may hold a code or something private.
+async function monitorInstead(root: string, chat: number, out: { text?: string; kind?: unknown; fallback_chat?: unknown }): Promise<void> {
   if (typeof out.kind !== "string" || out.fallback_chat !== undefined || ["chief-reply", "monitor-chat-down"].includes(out.kind)) return;
   if (resolveKind(await loadClassTable(), out.kind)?.class !== "escalate" || chat !== operatorChatId(await loadAccess())) return;
-  await spoolMonitor(root, `The private chat did not confirm a message of the kind ${out.kind}. Its text is in the bridge's outbox on the computer.`, out.kind);
+  await appendFile(join(root, "unconfirmed.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: out.kind, text: out.text ?? "" })}\n`, { mode: 0o600 });
+  await spoolMonitor(root, `The private chat did not confirm a message of the kind ${out.kind}. Its text is in unconfirmed.jsonl in the bridge's folder.`, out.kind);
 }
 
 const GROUP_SEND_TRIES = 3;
