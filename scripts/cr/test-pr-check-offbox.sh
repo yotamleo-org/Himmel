@@ -223,6 +223,7 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
+[ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -2343,7 +2344,7 @@ PASSED
     rm "$M1/unreadable"
     mounts_of >"$M1/table"
     echo /srv/late >"$M1/left-on"
-    write "$T/test-ok.sh" 'echo "none /srv/late ext4 rw 0 0" >>"${HOME%/users/*}/table"'
+    : >"$M1/late-mount"
     : >"$M1/sessions"
     ask google
     check "mounted-places: a place mounted during the run: the run counts" ran_at google
