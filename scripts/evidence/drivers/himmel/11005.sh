@@ -69,7 +69,7 @@ spec.loader.exec_module(m)
 print(m.ready_runs_text("DEMO-7", 7, os.environ["RUN_HEAD"]))
 ')" || fail "the judge brief generator did not load"
 printf '%s\n' "${item%% Each run*}"
-case "$item" in *"\`run-example\`."*"\`not proven\`"*) ;; *) fail "the judge brief does not name the READY run" ;; esac
+case "$item" in *"\`run-example\`."*"\`not proven\` only when neither"*) ;; *) fail "the judge brief does not name the READY run, or the list rules on its own" ;; esac
 
 echo "== two passes of the line"
 pass_line() { local out; out="$(bash "$kit/line-pass.sh")" || return 1; printf '%s\n' "$out" | sed 's/ms=[0-9]*/ms=N/'; }

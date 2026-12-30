@@ -1012,13 +1012,12 @@ def ready_runs_text(ticket, pr, head):
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
     listed = ', '.join('`%s`' % i for i in ids) or 'none'
-    rule = ('The list is cut short (older runs are not listed here): a claim these runs do not back reads `not proven` '
-            'only when no run of this ticket in the list below backs it either' if more else
-            'A test claim in the PR body or the author doc that none of these runs backs reads `not proven`')
-    return ('Test runs the builder\'s READY row names for this head (imported from the runner, failures included): %s. '
-            '%s: say so in your verdict. Each run\'s suites and results: '
+    return ('Test runs the builder\'s READY row names for this head (failures included): %s%s. The list holds only '
+            'imported runs, and an import may not have run. A test claim in the PR body or the author doc that it does '
+            'not back reads `not proven` only when neither the run rows below nor the runner\'s own record named in the '
+            'packet shows it: then say so in your verdict. Each imported run\'s suites and results: '
             '`node %s row list \'{"type":"run","ticket":"%s","commit":"%s"}\'`.'
-            % (listed, rule, shlex.quote(STATE_CLI), ticket, head))
+            % (listed, ' (cut short: older runs are not listed here)' if more else '', shlex.quote(STATE_CLI), ticket, head))
 
 
 def evidence_text(s):
