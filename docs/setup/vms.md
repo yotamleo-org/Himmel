@@ -8,6 +8,8 @@ To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
+Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A test there that needs a model uses an OpenRouter test key that stays outside the guest.
+
 ## Dependency split — test-harness vs user-runtime
 
 Two **different** dependency sets; do not conflate them:
@@ -605,9 +607,9 @@ bash scripts/vm/vm-maintain.sh openrouter <vm> [--model ID] [--key-name NAME]
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
-`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. On a test machine, do not run that command and do not ask the operator to. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
 
-`openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another, such as a capped test key) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
+`openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Do not use this command on a test machine: it stores the key in the guest, and the next `run` snapshots it. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
 
 A snapshot that holds a login is never cloned: maintain and snapshot the VM in place.
 
@@ -775,32 +777,23 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
 - Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
   `snapshot` refuses a name that already exists; remove the old one with
   `tart delete himmel-<guest>--snap-NAME` first.
-- A whole-disk snapshot also keeps any Claude or GitHub sign-in stored in the guest (for example
-  `~/.claude`), not only `.env` files. Take the golden snapshot before you sign in or store a token,
-  or remove those sign-ins before you snapshot or share the guest.
+- A whole-disk snapshot also keeps any credential stored in the guest (for example under
+  `~/.claude`), not only `.env` files. No sign-in is planned on a test machine; if a guest holds a
+  sign-in or a token anyway, remove it before you snapshot or share the guest.
 
-**Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
-handover file from your machine to the guest and starts `claude` there. It needs three things:
+**Trigger.** `trigger HANDOVER [--cwd DIR] [--timeout N]` copies a
+handover file from your machine to the guest and runs `claude` there at once, with a time
+limit. It needs three things:
 
 - The handover file exists on your machine.
 - The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
-  it), and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+  it). `trigger` starts it on the guest's own Claude login, never yours. Nobody plans that sign-in
+  on a test machine, so there `trigger` cannot run a session until it starts through OpenRouter.
   On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
   `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
-  On a Mac guest, `--at` runs from cron, which cannot read the Keychain login. Give the guest a
-  token, as in "macOS scheduled claude runs need a token" in
-  [Per-platform additions](new-machine.md#per-platform-additions).
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
-  pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
-  `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
-  `~/github` and pass `--cwd '~/github/himmel'`, because the scheduler cannot read `~/Documents`.
-  Keep the quotes. Without them your own shell turns `~` into your home folder on the host, and
-  that path does not exist on the guest. With them the guest expands `~` to its own home
-  folder.
-
-On a Mac guest, always pass `--at TIME`. Without it, `trigger` starts the session at once through
-the GNU `timeout` command, which macOS does not ship, so it stops with
-`command not found: timeout`. `--at` does not use it.
+  pass `--cwd DIR`, and quote a `~` path (`--cwd '~/github/himmel'`) so that the guest expands
+  it rather than your own shell.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start a **macOS guest** once two tart VMs are running. It counts every running tart VM, so a

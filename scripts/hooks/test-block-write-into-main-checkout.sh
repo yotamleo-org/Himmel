@@ -1097,6 +1097,43 @@ check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
 check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block \
     "$(_j11798 "bash -c 'TIMEFORMAT=x; echo hi > $FIX/primary/f'" "$FIX/wt")"
 
+echo "== 13979: the check and its helpers have a language =="
+_LG_DIR="$FIX/lang-git"; _LG_LOG="$_LG_DIR/seen"; mkdir -p "$_LG_DIR"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "LC_ALL=${LC_ALL-unset} LANG=${LANG-unset}" >> "%s"\nexec "%s" "$@"\n' \
+    "$_LG_LOG" "$(command -v git)" > "$_LG_DIR/git"
+chmod +x "$_LG_DIR/git"
+_lang_json() { jq -cn --arg c "$1" --arg d "$FIX/wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
+_lang_seen() {
+    local label="$1" want="$2" got
+    rm -f "$_LG_LOG"
+    _lang_json "echo x > $FIX/primary/f" \
+        | env -u LC_ALL -u LANG ${3:+"$3"} PATH="$_LG_DIR:$PATH" bash "$DIRECT" >/dev/null 2>&1
+    got=$(sort -u "$_LG_LOG" 2>/dev/null)
+    if [ "$got" = "$want" ]; then ok "$label"; else bad "$label — expected [$want] got [$got]"; fi
+}
+_lang_seen "13979 no language set: the helper sees C" "LC_ALL=unset LANG=C"
+_lang_seen "13979 control, LANG set: kept" "LC_ALL=unset LANG=en_US.UTF-8" LANG=en_US.UTF-8
+_lang_seen "13979 control, only LC_ALL set: kept" "LC_ALL=en_US.UTF-8 LANG=unset" LC_ALL=en_US.UTF-8
+_lang_seen "13979 LANG set but empty: the helper sees C" "LC_ALL=unset LANG=C" LANG=
+
+_lang_row() {
+    local rc
+    _lang_json "$4" | env -u LC_ALL -u LANG ${5:+"$5"} bash "$3" >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" = "$2" ]; then ok "$1"; else bad "$1 — expected rc $2 got $rc"; fi
+}
+_utf8=$(locale -a 2>/dev/null | grep -iE '\.utf-?8$' | head -n 1)
+[ -n "$_utf8" ] || echo "  SKIP 13979 umlaut rows under a UTF-8 language: locale -a lists none"
+for _e in "" LANG=C ${_utf8:+"LANG=$_utf8"}; do
+    for _s in "$DIRECT" "$FENCE"; do
+        _n="13979 control ${_e:-no language} ${_s##*/}"
+        _lang_row "$_n: umlaut and space in the path denies" 2 "$_s" "echo x > \"$FIX/primary/über mir.txt\"" "$_e"
+        _lang_row "$_n: umlauts in the command denies" 2 "$_s" "echo 'Grüße' > $FIX/primary/f" "$_e"
+        _lang_row "$_n: harmless with umlauts allows" 0 "$_s" "echo 'Grüße über alles'" "$_e"
+    done
+done
+
 
 echo "== an extract with no destination writes into the cwd =="
 _n11888=0

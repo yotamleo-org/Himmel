@@ -121,7 +121,7 @@
 #      only --trust-reviewed <judge qid> may write it, as also without one `REFACTOR-PROOF: no` line. READY text is never read.
 #   9  refused: cr-disposition.sh check found a deferred Critical or Important
 #      finding on the PR's branch with no valid disposition at <head> (it exited 1)
-#  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO (any qid
+#  10  refused: a NO-GO of the PR's branch was copied to the PR and stands (any GO but a fix-GO or --repo), or a branch record cannot be listed, read or copied; or --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO (any qid
 #      of the PR) sits at or after <head> that its supersedes: lines do not name; or its only GO for <head> is a
 #      `delta: no-op` verdict (write-verdict.sh --delta-noop) that go-gate.sh's
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
@@ -132,7 +132,7 @@
 #      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head> names in a supersedes: line
 #      (go_head_nogo, read after ready-check), or a failed read of it; or an uncovered NO-GO at another head of the PR
 #      (go_earlier_nogo, read just before it), or a NO-GO at a commit missing from the checkout: fetch that commit and run again
-#  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
+#  11  could not evaluate, nothing was judged, no GO: the PR's head branch was not read (asked only when a branch record exists), or ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
 #      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
 #      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
@@ -334,7 +334,7 @@ unset -f go_pr_hold _go_pr_hold go_judge_pending go_judge_pending_holds 2>/dev/n
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same go_branch_records go_import_branch_nogos _go_branch_candidates 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -352,6 +352,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
         || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 || ! declare -F go_protected_word >/dev/null 2>&1 \
+        || ! declare -F go_branch_records >/dev/null 2>&1 || ! declare -F go_import_branch_nogos >/dev/null 2>&1 \
         || ! declare -F go_judge_pending_holds >/dev/null 2>&1 \
         || ! declare -F _go_pr_hold >/dev/null 2>&1 || ! declare -F go_judge_pending >/dev/null 2>&1; then
     echo "go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker marker check must fail closed, not silently no-op)" >&2
@@ -811,10 +812,6 @@ if [ "$FIX_SET" -eq 0 ]; then
         echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
         exit 10
     fi
-    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
-        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
-        exit 10
-    fi
 fi
 
 NWO=$(cd "$ANCHOR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || NWO=""
@@ -1059,6 +1056,63 @@ fi
 if [ "$MAC_OK" -eq 0 ]; then
     echo "go: cannot sign the GO - the key at $KEY is unreadable or not 64 hex chars, or openssl is missing; no GO written" >&2
     exit 1
+fi
+
+if [ "$FIX_SET" -eq 0 ]; then
+    if ! HSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
+        exit 10
+    fi
+    BVD="$ROOT/$HSCOPE/verdicts"
+    if [ "$FORK_SET" -eq 0 ]; then
+        _go_branch_refuse() {
+            echo "go: refusing the GO for PR #$PR at $SHA - $1, so a judge's NO-GO of the PR's branch cannot be ruled out. No GO written." >&2
+            exit 10
+        }
+        BREAD=0 BHEAD=""
+        _go_branch_head() {
+            BREAD=1
+            BVIEW=$(cd "$GATE_DIR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" pr view "$PR" --json headRefName,isCrossRepository 2>/dev/null) || BVIEW=""  # swallow-ok: an empty view leaves BHEAD empty, which exits 11
+            BHEAD=$(printf '%s' "$BVIEW" | jq -er 'select((.isCrossRepository | type) == "boolean" and (.headRefName | type) == "string" and (.headRefName | length) > 0) | "\(.isCrossRepository) \(.headRefName)"' 2>/dev/null) || BHEAD=""  # swallow-ok: an empty BHEAD exits 11 below
+        }
+        if grep -rqs '^branch: ' "$BVD"; then _go_branch_head; fi
+        BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
+        if [ -n "$BRECS" ]; then
+            if [ "$BREAD" -eq 0 ]; then
+                _go_branch_head
+                BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
+            fi
+            if [ -z "$BHEAD" ]; then
+                _go_quota_report "$GO_REFUSED" || true
+                echo "go: could not evaluate PR #$PR at $SHA - the PR's head branch was not read, so a judge's NO-GO of that branch cannot be ruled out. No GO written." >&2
+                exit 11
+            fi
+            if [ "${BHEAD%% *}" = false ]; then
+                BNAME=${BHEAD#* }
+                # shellcheck disable=SC2016
+                BMINE=$(set -o pipefail; printf '%s\n' "$BRECS" | tr '\n' '\0' \
+                    | xargs -0 sh -c 'cr=$1; shift; grep -lxF -e "$0" -e "$cr" -- "$@"; [ "$?" -le 1 ]' "branch: $BNAME" "branch: $BNAME"$'\r') \
+                    || _go_branch_refuse "a branch record cannot be read"
+                if [ -n "$BMINE" ] && ! go_import_branch_nogos "$BVD" "$PR" "$BNAME" "$HSCOPE" "" "$BMINE"; then
+                    _go_branch_refuse "a record of branch $BNAME cannot be read, has no valid signature or cannot be copied to the PR"
+                fi
+            fi
+        fi
+    fi
+    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
+        for bf in "$BVD"/*/import-pr"$PR"-*.md; do
+            [ -e "$bf" ] || continue
+            cat >&2 <<WAYS
+go: a NO-GO of this PR's branch is on the PR. A judge's GO recorded for the PR, or a branch GO bound to it, at a later head covers it. Two ways out:
+go:   bind - write-verdict.sh <qid> GO $SHA --bind --pr $PR, only when that GO is at exactly this head; a T3 judge's GO also needs an origin: line and an ask with --phase first and --delta-class trust or non-trust; binding names the reason when it refuses.
+go:   a new judge - launched with --pr; at a head that was judged before, asked with the other --phase than the earlier judge (re-judge after first, first after re-judge), so that it gets its own route number.
+go: a NO-GO at this very head needs a new head with a judge's GO, or, for a cause that may be superseded, a judge's GO whose --supersedes names the copied record.
+WAYS
+            break
+        done
+        exit 10
+    fi
 fi
 
 DIR="$ROOT/.locks/go"

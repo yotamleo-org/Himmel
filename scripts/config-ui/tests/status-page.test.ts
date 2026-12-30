@@ -126,7 +126,7 @@ test("the line under the heading gives the age of the Jira copy and names each s
 });
 
 /** Runs `body` with the globals the whole page needs. `reply` answers every read but the merged tickets. */
-async function onPage(hash: string, reply: () => Promise<Response>, body: (host: El, serve: (next: typeof reply) => void) => Promise<void>) {
+async function onPage(hash: string, reply: (url: string) => Promise<Response>, body: (host: El, serve: (next: typeof reply) => void) => Promise<void>) {
   class Host extends El {
     addEventListener() {}
     removeEventListener() {}
@@ -142,7 +142,7 @@ async function onPage(hash: string, reply: () => Promise<Response>, body: (host:
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
-  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply()));
+  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
   page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
@@ -238,6 +238,28 @@ test("13271: a Needs you page left open past midnight says how late an item is, 
       expect(host.textContent).toContain("Due 15 Jan, 1 day late");
     } finally {
       Date.now = realNow;
+      unmount();
+    }
+  });
+});
+
+test("an open ticket page reads its test runs again when the overview answers unchanged", async () => {
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  let total = 0, overview = () => Response.json(fixture.model);
+  const reply = async (url: string) => (url.includes("part=ticket") ? Response.json({ ...fixture.more["PROJ-1"], runs: { total, list: [] } })
+    : url.includes("chain") ? new Response("no", { status: 404 }) : overview());
+  await onPage("#/status?t=PROJ-1", reply, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      await settle();
+      expect(host.textContent).toContain("No test runs recorded — not proven.");
+      total = 3;
+      overview = () => new Response(null, { status: 304 });
+      await status.load();
+      await settle();
+      expect(host.textContent).toContain("3 older runs not shown.");
+    } finally {
       unmount();
     }
   });

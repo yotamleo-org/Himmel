@@ -394,5 +394,26 @@ lg_err 'git push origin feat/x' "$LGW" antigravity "D4 ungranted antigravity pus
 case "$LG_ERR" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "D4 antigravity message must not advertise *_OK ($LG_ERR)" ;; *'lane_grants.antigravity'*) ok "D4 antigravity message names lane_grants.antigravity" ;; *) bad "D4 antigravity message ($LG_ERR)" ;; esac
 rm -f "$LGC"
 
+echo "== 13979: the main-checkout check has a language behind the fence =="
+LANGD="$T/lang-git"
+LANGLOG="$LANGD/seen"
+mkdir -p "$LANGD"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "LC_ALL=${LC_ALL-unset} LANG=${LANG-unset}" >> "%s"\nexec "%s" "$@"\n' \
+    "$LANGLOG" "$(command -v git)" > "$LANGD/git"
+chmod +x "$LANGD/git"
+lang_seen() {
+    local label="$1" want="$2" got
+    rm -f "$LANGLOG"
+    jq -cn --arg c "echo x > $MAIN/f" --arg d "$FEAT" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+        | env -u LC_ALL -u LANG ${3:+"$3"} PATH="$LANGD:$PATH" bash "$GUARD" >/dev/null 2>&1
+    got=$(tail -n 1 "$LANGLOG" 2>/dev/null)
+    if [ "$got" = "$want" ]; then ok "$label"; else bad "$label — expected [$want] got [$got]"; fi
+}
+lang_seen "13979 fence, no language set: the helper sees C" "LC_ALL=unset LANG=C"
+lang_seen "13979 fence control, LANG set: kept" "LC_ALL=unset LANG=en_US.UTF-8" LANG=en_US.UTF-8
+lang_seen "13979 fence control, only LC_ALL set: kept" "LC_ALL=en_US.UTF-8 LANG=unset" LC_ALL=en_US.UTF-8
+lang_seen "13979 fence, LANG set but empty: the helper sees C" "LC_ALL=unset LANG=C" LANG=
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

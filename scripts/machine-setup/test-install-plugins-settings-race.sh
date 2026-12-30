@@ -185,7 +185,9 @@ group_locks() {
     check "the lock is taken over during the patch: it says so" 1 "$(grep -c "was taken over while" "$CASE/out")"
     check "the lock is taken over during the patch: the patch landed" true "$(value "$LANDED")"
     check "the lock is taken over during the patch: the lock is gone" 0 "$(litter)"
+}
 
+group_live_lock() {
     new_case live-lock; pick_write_site strip
     sleep 120 > /dev/null 2>&1 &
     holder=$!
@@ -198,13 +200,14 @@ group_locks() {
     kill "$holder" 2>/dev/null
 }
 
-groups="site:autoupdate site:strip site:ondemand site:enable edits create locks"
+groups="site:autoupdate site:strip site:ondemand site:enable edits create locks live-lock"
 for g in $groups; do
     case "$g" in
         site:*) group_site "${g#site:}" ;;
         edits) group_edits ;;
         create) group_create ;;
         locks) group_locks ;;
+        live-lock) group_live_lock ;;
     esac > "$TMP/$g.log" 2>&1 &
 done
 wait

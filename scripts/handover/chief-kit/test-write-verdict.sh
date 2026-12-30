@@ -727,7 +727,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\neffort: high\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
@@ -1623,7 +1623,7 @@ pw_refused "no route number" pw3d "--tests-by-github needs --route-id" GO "$SHA_
 PW_PR="--bind --pr 9845"
 pw_refused "--bind" pw3e "--tests-by-github goes with a judge's own GO only" GO "$SHA_A"
 
-rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/handover/test-arm-resume.sh
+rw_hop=scripts/handover/test-hop.sh rw_arm=scripts/luna/test-pipeline-cadence.sh
 rw_note() { printf 'seen\n'; [ "$#" = 0 ] || printf 'note: suite-skip %s: %s\n' "$@"; }
 rw_ran="ran at $SHA_A on boat, green, log 0123abcd" rw_owed="not run at this version, owed before the merge: a green run at the head"
 rw_note "$rw_hop" "$rw_owed" "$rw_arm" "$rw_ran" > "$evd/rw1.md"
