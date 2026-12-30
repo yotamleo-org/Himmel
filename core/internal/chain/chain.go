@@ -46,16 +46,27 @@ type Result struct {
 	Held       bool // the check had ended, but its output was open at the end of its time
 }
 
-// ResolveBash returns the first absolute bash on PATH, then /bin/bash and
-// /usr/bin/bash, that is a regular file this process may execute.
-func ResolveBash(path string) string {
-	var candidates []string
+func under(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// ResolveBash returns the first absolute bash on PATH outside project, then
+// /bin/bash, /usr/bin/bash and last a bash inside project, that is a regular
+// file this process may execute. A project that holds home excludes nothing.
+func ResolveBash(path, project, home string) string {
+	var candidates, inside []string
+	apply := filepath.IsAbs(project) && filepath.Clean(project) != "/" && (home == "" || !under(home, project))
 	for _, dir := range filepath.SplitList(path) {
-		if filepath.IsAbs(dir) {
+		switch {
+		case !filepath.IsAbs(dir):
+		case apply && under(dir, project):
+			inside = append(inside, filepath.Join(dir, "bash"))
+		default:
 			candidates = append(candidates, filepath.Join(dir, "bash"))
 		}
 	}
-	candidates = append(candidates, "/bin/bash", "/usr/bin/bash")
+	candidates = append(append(candidates, "/bin/bash", "/usr/bin/bash"), inside...)
 	for _, c := range candidates {
 		st, err := os.Stat(c) //nolint:gosec // G703: only absolute interpreter candidates are inspected for execute access.
 		if err == nil && st.Mode().IsRegular() && syscall.Access(c, accessExecute) == nil {
