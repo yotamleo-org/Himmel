@@ -590,7 +590,8 @@ index_path_dirs() {
       printf '%s\n' "$cur"
       [ "$hops" -lt 40 ] || return 2
       hops=$((hops + 1))
-      to=$(readlink -- "$to") || return 2
+      to=$(readlink -n -- "$to" && printf x) || return 2
+      to="${to%x}"
       case "$to" in *$'\n'*) return 2 ;; esac
       case "$to" in /*) cur=/; to="${to#/}" ;; esac
       rest="$to${rest:+/$rest}"

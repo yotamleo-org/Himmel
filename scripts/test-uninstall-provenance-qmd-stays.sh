@@ -139,6 +139,14 @@ out42=$(INDEX_PATH="$_nl42" run_uninstall --yes --skip-tasks --skip-plugins --sk
 check "RED42 index under a folder with a newline: exit status" "$rc42" "0"
 check "RED42 index under a folder with a newline: the index is untouched" "$(_same42 "$_nl42")" "same"
 
+new_case newline-link
+_index42 "$HOME/.claude/himmel/index.sqlite"
+ln -s "$HOME/.claude/himmel" "$CASE_DIR/alias"$'\n'
+ln -s "$CASE_DIR/alias"$'\n' "$CASE_DIR/link"
+out42=$(INDEX_PATH="$CASE_DIR/link/index.sqlite" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 link target ending in a newline: exit status" "$rc42" "0"
+check "RED42 link target ending in a newline: the index is untouched" "$(_same42 "$HOME/.claude/himmel/index.sqlite")" "same"
+
 new_case linked-folder
 mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence"
 _index42 "$HOME/.claude/himmel/search.db"
