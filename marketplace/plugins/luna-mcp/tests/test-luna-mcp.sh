@@ -64,13 +64,13 @@ for d in src tests systemd; do
   if [ -n "$(find "$HERE/$d" -type f -print -quit 2>/dev/null)" ]; then pass "$d/ has files to scan"; else fail "$d/ is empty"; fi
 done
 
-SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts land-record.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
+SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts land-build.test.ts land-record.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
 
 if [ "$(uname -s)" = Linux ]; then
   if command -v gitleaks >/dev/null 2>&1; then pass "gitleaks is available for the secret scan"; else fail "gitleaks is not on PATH"; fi
 fi
 
-ts_files() { (cd "$1" && for f in *.ts; do [ -e "$f" ] && [ "$f" != helpers.ts ] && printf '%s\n' "$f"; done | sort); }
+ts_files() { (cd "$1" && for f in *.ts; do [ -e "$f" ] && [ "$f" != helpers.ts ] && [ "$f" != land-helpers.ts ] && printf '%s\n' "$f"; done | sort); }
 suites_match() { [ "$(ts_files "$1")" = "$(printf '%s\n' "$SUITES" | tr ' ' '\n' | sort)" ]; }
 
 mkdir -p "$tmp/stray"
