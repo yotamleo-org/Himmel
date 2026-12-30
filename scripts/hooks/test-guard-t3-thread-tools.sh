@@ -518,8 +518,9 @@ printf '#!/usr/bin/env bash\ncase "$*" in *"then .driver else null"*) exit 0 ;; 
 chmod +x "$TMP/emptyread/jq"
 run "an empty second read of T3's settings: every instance id refused" 2 'the drivers in T3' "$LAUNCH_OK" PATH="$TMP/emptyread:$PATH"
 
-mkdir -p "$TMP/regtree/hooks" "$TMP/regtree/himmelctl/lib"
+mkdir -p "$TMP/regtree/hooks/lib" "$TMP/regtree/himmelctl/lib"
 cp "$HOOK" "$TMP/regtree/hooks/guard-t3-thread-tools.sh"
+cp "$HOOKS/lib/hook-jq.sh" "$TMP/regtree/hooks/lib/hook-jq.sh"
 cp "$HOOKS/t3-maintainer-lib.sh" "$TMP/regtree/hooks/t3-maintainer-lib.sh"
 cp -R "$HOOKS/../harnesses" "$TMP/regtree/harnesses"
 cp -R "$HOOKS/../lib" "$TMP/regtree/lib"
@@ -868,7 +869,8 @@ run_as chief "chief-inherit: delegate_task naming antigravity_worker is allowed"
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"antigravity_worker"}}}'
 
 NOGATE="$TMP/nogate"
-mkdir -p "$NOGATE/scripts/hooks" "$NOGATE/scripts/himmelctl" "$NOGATE/scripts"
+mkdir -p "$NOGATE/scripts/hooks/lib" "$NOGATE/scripts/himmelctl" "$NOGATE/scripts"
+cp "$HOOKS/lib/hook-jq.sh" "$NOGATE/scripts/hooks/lib/hook-jq.sh"
 cp -R "$HOOKS/../lib" "$NOGATE/scripts/lib"
 cp -R "$HOOKS/../himmelctl/lib" "$NOGATE/scripts/himmelctl/lib"
 cp -R "$HOOKS/../harnesses" "$NOGATE/scripts/harnesses"
@@ -999,7 +1001,8 @@ run "G19: T3_THREAD_TOOLS_OK=1 lifts the maintainer-thread refusal, on stderr" 0
 
 mk_tree() {
     local d="$1"
-    rm -rf "$d"; mkdir -p "$d/scripts/hooks" "$d/scripts/himmelctl" "$d/scripts/lanes"
+    rm -rf "$d"; mkdir -p "$d/scripts/hooks/lib" "$d/scripts/himmelctl" "$d/scripts/lanes"
+    cp "$HOOKS/lib/hook-jq.sh" "$d/scripts/hooks/lib/hook-jq.sh"
     cp -R "$HOOKS/../lib" "$d/scripts/lib"; cp -R "$HOOKS/../himmelctl/lib" "$d/scripts/himmelctl/lib"; cp -R "$HOOKS/../harnesses" "$d/scripts/harnesses"
     cp "$HOOKS/guard-t3-thread-tools.sh" "$d/scripts/hooks/guard-t3-thread-tools.sh"
     cp "$HOOKS/t3-maintainer-lib.sh" "$d/scripts/hooks/t3-maintainer-lib.sh"

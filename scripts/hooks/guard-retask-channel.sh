@@ -36,6 +36,7 @@
 # Bash 3.2-compatible. Exit codes: 0 allow; 2 deny. PostToolUse always exits 0
 # with no stdout.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-retask-channel.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 export LC_ALL=C
 
 BLOCK_ERE='^[[:space:]>*-]*RETASK( CHANNEL:|:| nonce)'
