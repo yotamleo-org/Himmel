@@ -1056,7 +1056,8 @@ Some plugins that himmel did install are left alone too:
 - Claude Code can give a plugin a new install time when it is installed again
   while it is already there. That is what a second installer run does with
   every plugin it lists, and what `/himmel-ops:himmel-update` does when it
-  reinstalls an `@himmel` plugin whose cached files differ from the checkout.
+  reinstalls a plugin that its update did not move to the new version, or an
+  `@himmel` plugin whose cached files differ from the checkout.
   Such a plugin counts as installed again and is left alone. The installer
   lists the plugins the floor has on and the on-demand ones; a plugin the
   floor had already dropped at the time of that run is not installed again and
