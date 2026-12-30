@@ -19,6 +19,10 @@ async function run(rc: number, to: string | undefined, ownDir: boolean) {
     HOME: home,
     HIMMEL_FLOW_RUNS_LEDGER: join(home, 'flow-runs.jsonl'),
     CADENCE_ALERT_SEND_CMD: 'true',
+    CADENCE_ALERT_FILE: join(home, 'alerts.log'),
+    CADENCE_ALERT_DEDUPE_DIR: join(home, 'alert-sent'),
+    CADENCE_ALERT_STREAK_DIR: join(home, 'alert-streak'),
+    CADENCE_ALERT_SEND_FAILED_MARK: join(home, 'alert-send-failed'),
     FROM: to && '2024-01-01',
     TO: to,
     LUNA_VITALS_ARTIFACT_DIR: ownDir ? `${home}/own` : undefined,
@@ -43,7 +47,8 @@ test("law: the exit code is the pull's, success names exactly the dated artifact
         const dates = to ? [to] : [before, twoDaysAgo()];
         expect(got.code, label).toBe(rc);
         expect(rc === 0 ? dates.map((d) => `${got.dir}/gh-${d}.json\n`) : [''], label).toContain(got.stdout);
-        expect(/re-consent needed[\s\S]*auth-url/i.test(got.stderr), label).toBe(rc === 75);
+        expect(/re-consent/i.test(got.stderr), label).toBe(rc === 75);
+        expect(got.stderr.includes('auth-url'), label).toBe(rc === 75);
       }
     }
   }

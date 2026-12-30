@@ -93,19 +93,21 @@ grep -q 'NULL_LOGIN=null' <<<"$out2" && r=yes || r=no; assert "resolveGithub: lo
 echo "Test 3: verifyClaims law"
 
 # Matching evidence verifies, conflicting evidence contradicts, missing evidence leaves
-# the claim unverified: for every claim type and every way the evidence can come back.
+# the claim unverified: for every claim type, wherever the claim stands, and every way the
+# evidence can come back.
 cat > "$tmpdir/verify.mjs" <<EOF
 import { extractClaims, verifyClaims } from "$lib_url";
 const THROW = () => { throw new Error("unavailable"); };
 const repo = (owner, stars) => ({ owner: owner && { login: owner }, stargazers_count: stars });
 let bad = 0;
-function law(name, kind, bio, dossier, deps, want, stars) {
-  const claims = extractClaims(bio, []);
-  const asked = claims.find(c => c.kind === kind);
-  const got = verifyClaims({ handle: "x", repos: { login: "x" }, account: {}, claims, ...dossier }, deps).find(c => c.kind === kind);
-  if (!asked || got.text !== asked.text || got.status !== want || (stars !== undefined && got.stars !== stars)) {
-    bad++;
-    console.log("BROKEN " + name + ": wanted " + want + ", got " + JSON.stringify(got));
+function law(name, kind, text, dossier, deps, want, stars) {
+  for (const [place, claims] of [["bio", extractClaims(text, [])], ["tweet or resolved link", extractClaims("", [text])]]) {
+    const asked = claims.find(c => c.kind === kind);
+    const got = verifyClaims({ handle: "x", repos: { login: "x" }, account: {}, claims, ...dossier }, deps).find(c => c.kind === kind);
+    if (!asked || got.text !== asked.text || got.status !== want || (stars !== undefined && got.stars !== stars)) {
+      bad++;
+      console.log("BROKEN " + name + ", from the " + place + ": wanted " + want + ", got " + JSON.stringify(got));
+    }
   }
 }
 
@@ -124,6 +126,10 @@ for (const login of ["x", "X", null]) {
         want !== "verified" ? "unverified" : near ? "verified" : "contradicted");
     }
   }
+}
+for (const [text, count] of [["96k stars", 96000], ["1.2m stars", 1200000], ["96,000 stars", 96000]]) {
+  law(text + " against " + count, "stars", url + " " + text, {}, { ghFn: () => repo("x", count) }, "verified");
+  law(text + " against a thousandth", "stars", url + " " + text, {}, { ghFn: () => repo("x", count / 1000) }, "contradicted");
 }
 law("a repo without an address", "repo", "my repo", {}, { ghFn: () => repo("x", 7) }, "unverified");
 law("the repo that was named", "repo", url, {}, { ghFn: a => a.join(" ") === "api repos/x/bar" ? repo("x", 7) : null }, "verified");

@@ -13,8 +13,8 @@ test("law: it is dark at every published new moon and bright at every published 
   for (const d of FULL_MOONS) expect(lunarIllumination(d), d).toBeGreaterThan(0.94);
 });
 
-test("law: over 30 years every date stays in [0,1] and every 30-day cycle has a dark and a bright end", () => {
-  const values = Array.from({ length: 30 * 366 }, (_, i) => lunarIllumination(dayAfter("1996-01-01", i)));
+test("law: from 1996 to 2036 every date stays in [0,1] and every 30-day cycle has a dark and a bright end", () => {
+  const values = Array.from({ length: 41 * 366 }, (_, i) => lunarIllumination(dayAfter("1996-01-01", i)));
   expect(values.filter((v) => !(v >= 0 && v <= 1))).toEqual([]);
   for (let i = 0; i + 30 <= values.length; i++) {
     const cycle = values.slice(i, i + 30);

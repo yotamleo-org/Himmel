@@ -168,7 +168,7 @@ fi
 W="$TMP/walk"; mkdir -p "$W"
 cat >"$W/sender.sh" <<EOF
 #!/usr/bin/env bash
-printf '%s\n' "\$1" >"$W/msg"
+printf '%s\n' "\$1" >>"$W/msg"
 exit "\$WALK_ANSWER"
 EOF
 chmod +x "$W/sender.sh"
@@ -215,7 +215,7 @@ for step in $(seq 1 160); do
     got_row="$(cut -d' ' -f2- "$W/alerts.log" 2>/dev/null)"
     got_mark=no; [ ! -e "$W/send-failed" ] || got_mark=yes
     ok=1
-    if [ -n "$want_msg" ]; then case "$got_msg" in "$want_msg"*) ;; *) ok=0 ;; esac; else [ -z "$got_msg" ] || ok=0; fi
+    if [ -n "$want_msg" ]; then case "$got_msg" in *$'\n'*) ok=0 ;; "$want_msg"*) ;; *) ok=0 ;; esac; else [ -z "$got_msg" ] || ok=0; fi
     [ "$got_row" = "$want_row" ] && [ "$got_rc" = "$want_rc" ] && [ "$got_mark" = "$mark" ] || ok=0
     if [ "$ok" = 0 ]; then
         broken=$((broken + 1))

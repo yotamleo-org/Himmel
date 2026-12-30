@@ -30,7 +30,7 @@ test("law: every note rules out a diagnosis, and every signal states its size, i
     for (const s of signals) {
       const section = sections.find((x) => x.startsWith(`${s.series} × Kp-index (lag 1d)\n`)) ?? "";
       expect(section).toContain(`- n=${s.n} (`);
-      expect(section.includes("not interpretable"), section).toBe(s.belowMinN);
+      for (const word of ["below min-n", "not interpretable"]) expect(section.includes(word), section).toBe(s.belowMinN);
       expect(section.split("Caveats:\n")[1].trim()).toBe(s.caveats.map((c) => `- ${c}`).join("\n"));
     }
   }
