@@ -523,7 +523,7 @@ discard() {
         "$TMP_ROOT"/*) base="$TMP_ROOT" ;;
         *) return 1 ;;
     esac
-    hold="$base/tmp-reap-aside"
+    hold="$base/tmp-reap-aside-$(id -u)"
     [ -d "$hold" ] || mkdir -m 700 -- "$hold" || return 1
     [ ! -L "$hold" ] && [ "$(owner "$hold")" = "$(id -u)" ] || return 1
     dest="$hold/$ASIDE_STAMP/${1#"$base"/}"
@@ -881,10 +881,11 @@ if [ "$APPLY" = 1 ]; then
         _tmo="$(command -v timeout || true)"
         if [ -n "$_tmo" ]; then "$_tmo" 20 bash "$_reaper" >/dev/null 2>&1 || true; else bash "$_reaper" >/dev/null 2>&1 || true; fi
     fi
-    if [ "$ASIDE" = 1 ]; then
+    if [ "$ASIDE" = 1 ] && [ "$reaped" -gt 0 ] && [ "$failed" -eq 0 ]; then
         printf '%s\n' "$(($(passes_done) + 1))" | atomic_write "$PASS_FILE" || echo "WARN tmp-reap: could not write $PASS_FILE, the next pass moves aside again" >&2
     fi
-    printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
+    verb=reaped; [ "$ASIDE" = 0 ] || verb="moved aside"
+    printf 'tmp-reap: %s %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$verb" "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
     if [ "$SCOPED" = 0 ] && ! write_status; then
         echo "WARN tmp-reap: could not write $STATUS_FILE" >&2
     fi
