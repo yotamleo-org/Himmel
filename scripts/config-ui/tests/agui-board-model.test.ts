@@ -314,3 +314,29 @@ test("12527: the board's chief is the one the selection names, else the register
   expect((fleetModel as any).boardChiefOf(rows, null, null)).toBe("new");
   expect((fleetModel as any).boardChiefOf([], null, null)).toBeNull();
 });
+
+test("SectionsStrip: renders sections_error as escaped text next to the strip and omits it when absent", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { SectionsStrip } from "./src/Board";
+    const s = [{ id: "n1", title: "Note", body: "body", tone: "info" }];
+    const h = (sections, error) => renderToStaticMarkup(createElement(SectionsStrip, { sections, error }));
+    console.log(JSON.stringify([
+      h([], "<img src=x onerror=1> bad json"),
+      h(s, "truncated"),
+      h([], undefined),
+      h(s, undefined),
+    ]));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  const [errOnly, withNotes, empty, notesOnly] = JSON.parse(r.stdout.toString());
+  expect(errOnly).toContain('role="status"');
+  expect(errOnly).not.toContain("<img");
+  expect(errOnly).toContain("&lt;img src=x onerror=1&gt; bad json");
+  expect(withNotes).toContain("Chief notes (1)");
+  expect(withNotes).toContain("truncated");
+  expect(empty).toBe("");
+  expect(notesOnly).toContain("Chief notes (1)");
+  expect(notesOnly).not.toContain("bd-notes-err");
+});

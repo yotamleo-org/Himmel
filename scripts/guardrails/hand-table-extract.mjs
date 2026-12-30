@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unwrap } from '../himmel/go-phase.mjs';
+import { readPhaseEntry } from '../hooks/wire-hook-bash.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -184,6 +185,15 @@ function supported(groups) {
   });
 }
 
+function checkPhaseEntries(hooks) {
+  for (const [event, entries] of Object.entries(hooks)) {
+    for (const { command } of entries.flatMap((entry) => entry.hooks ?? [entry])) {
+      if (!command?.includes('/scripts/himmel/phase-entry.sh')) continue;
+      if (readPhaseEntry(command)?.event !== event) throw new Error(`hand-table-extract: ${event}: a phase entry the wirer calls malformed: ${command.slice(-160)}`);
+    }
+  }
+}
+
 export function extract(root = ROOT) {
   const out = [];
   for (const table of TABLES) {
@@ -193,6 +203,7 @@ export function extract(root = ROOT) {
     } else if (table.id === 'antigravity') {
       out.push(...settingsGroups(table, JSON.parse(text)['himmel-antigravity-backstop'], antigravityEntry));
     } else {
+      if (table.id === 'claude') checkPhaseEntries(JSON.parse(text).hooks);
       const hooks = JSON.parse(table.id === 'claude' ? unwrap(text) : text).hooks;
       out.push(...settingsGroups(table, hooks, table.id === 'codex' ? codexEntry : claudeEntry));
     }
