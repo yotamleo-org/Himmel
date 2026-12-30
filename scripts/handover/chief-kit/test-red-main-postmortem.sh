@@ -54,12 +54,13 @@ if [ "${1:-}" = run ] && [ "${2:-}" = download ]; then
     esac
     while [ "$#" -gt 0 ]; do [ "$1" = -D ] && dir="$2"; shift; done
     [ -f "$STUB_DIR/red-$id" ] && cp "$STUB_DIR/red-$id" "$dir/shard-red-suites.txt"
+    [ -z "${STUB_DL_BLOCK:-}" ] || mkdir "$dir/lines"
     exit 0
 fi
 exit 1
 STUB
 chmod +x "$W/bin/gh"
-unset STUB_DL_FAIL STUB_DL_ABSENT
+unset STUB_DL_FAIL STUB_DL_ABSENT STUB_DL_BLOCK
 export STUB_DIR="$W" STUB_RUNS="$W/runs"
 export RED_MAIN_GH="$W/bin/gh" RED_MAIN_IMPACTED="$IS" RED_MAIN_REPO="$FX"
 export RED_MAIN_MAX_RUNS=3 RED_MAIN_MAX_COMMITS=10
@@ -76,6 +77,16 @@ lacks 'yes: no no-line for a suite some PR selected' "$out" 'impacted list: no'
 
 out="$(run_sut)"
 if [ -z "$out" ] && rc_zero; then pass 'a reported run prints nothing on the next call'; else fail "second call printed: $out (rc $(cat "$W/rc"))"; fi
+
+rm -f "$W/seen"
+printf 'scripts/test-b.sh' > "$W/red-900"
+out="$(run_sut)"
+contains 'a suite list without a final newline is still reported' "$out" 'red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
+
+rm -f "$W/seen"
+printf '\n' > "$W/red-900"
+out="$(run_sut)"
+contains 'a suite list of blank lines is reported as empty' "$out" 'red-main run 900 unknown: no failing-suite list'
 
 rm -f "$W/seen"
 printf 'scripts/test-c.sh\n' > "$W/red-900"
@@ -202,6 +213,31 @@ STUB
 else
     pass 'the killed-probe row skipped: no timeout binary to bound it'
 fi
+
+rm -f "$W/seen"
+RED_MAIN_STATE="$W/seen" bash "$SUT" 1</dev/null 2>/dev/null; rc=$?
+if [ "$rc" -ne 0 ] && [ -f "$W/seen" ] && ! grep -Fxq 900 "$W/seen"; then pass 'an output that cannot be written exits non-zero and leaves the run unseen'; else fail "unwritable output: rc=$rc seen=$(cat "$W/seen")"; fi
+out="$(run_sut)"
+contains 'the call after a failed print reports the run again' "$out" 'red-main run 900 #102 scripts/test-b.sh suite in its impacted list: yes'
+out="$(run_sut)"
+if [ -z "$out" ] && rc_zero; then pass 'once printed the run is not reported again'; else fail "after the retry: out=$out rc=$(cat "$W/rc")"; fi
+
+rm -f "$W/seen" "$W/dl.log"
+printf '901\t%s\tfailure\n900\t%s\tfailure\n899\t%s\tsuccess\n' "$head" "$head" "$base" > "$W/runs"
+RED_MAIN_STATE="$W/seen" bash "$SUT" 1</dev/null 2>/dev/null; rc=$?
+if [ "$rc" -ne 0 ] && [ -f "$W/seen" ] && [ ! -s "$W/seen" ] && [ "$(cat "$W/dl.log")" = 901 ]; then pass 'after a failed print no later run is tried or marked'; else fail "two runs, unwritable output: rc=$rc downloads=$(cat "$W/dl.log") seen=$(cat "$W/seen")"; fi
+printf '900\t%s\tfailure\n899\t%s\tsuccess\n' "$head" "$base" > "$W/runs"
+
+rm -f "$W/seen"
+out="$(STUB_DL_BLOCK=1 run_sut)"
+if [ -z "$out" ] && ! rc_zero && ! grep -Fxq 900 "$W/seen"; then pass 'lines that cannot be collected leave the run unseen'; else fail "uncollected lines: out=$out rc=$(cat "$W/rc") seen=$(cat "$W/seen")"; fi
+
+mkdir "$W/seen-dir"
+RED_MAIN_STATE="$W/seen-dir" bash "$SUT" >/dev/null 2>"$W/err"; rc=$?
+if [ "$rc" -ne 0 ] && grep -Fq 'cannot write the seen file' "$W/err"; then pass 'a seen file that cannot be appended to is said on stderr and exits non-zero'; else fail "seen file is a folder: rc=$rc err=$(cat "$W/err")"; fi
+: > "$W/plain"
+RED_MAIN_STATE="$W/plain/seen" bash "$SUT" >/dev/null 2>"$W/err"; rc=$?
+if [ "$rc" -ne 0 ] && grep -Fq 'cannot write the seen file' "$W/err"; then pass 'a seen file that cannot be created is said on stderr and exits non-zero'; else fail "seen file under a plain file: rc=$rc err=$(cat "$W/err")"; fi
 
 if [ "$failures" -gt 0 ]; then printf 'FAIL: %s case(s) failed\n' "$failures"; exit 1; fi
 printf 'OK: all red-main-postmortem cases passed\n'

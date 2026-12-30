@@ -25,7 +25,7 @@
 #
 # USAGE:
 #   bash scripts/release/build-tarball.sh --version <v> [--out <dir>] [--src <dir>] [--no-build]
-#     --version <v>   tag without the leading `v` (0.3.0, 0.3.0-pre.4); used in filenames
+#     --version <v>   tag without the leading `v` (0.3.0, 0.3.0-pre.4); used in filenames and as the VERSION in the archive
 #     --out <dir>     where the two assets land (default: ./dist-release)
 #     --src <dir>     git checkout to package (default: this script's repo)
 #     --no-build      skip the node builds (fixture/test use ONLY -- the result is
@@ -76,6 +76,7 @@ trap 'rm -rf "$stage"' EXIT
 
 git -C "$src" archive --format=tar --prefix="$top/" HEAD -- . ':(exclude)archive' | tar -x -C "$stage"
 tree="$stage/$top"
+printf '%s\n' "$version" > "$tree/VERSION"
 
 if [ "$build" -eq 1 ]; then
   for pkg in ${RELEASE_NODE_PKGS:-scripts/jira scripts/bitbucket}; do
