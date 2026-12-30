@@ -14,12 +14,12 @@ repo="$PWD"
 TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" USERPROFILE='' HERMES_HOME="$TMP/hermes"
-cfg="$TMP/state"
-export CLAUDE_CONFIG_DIR="$cfg" HIMMELCTL_CACHE_DIR="$TMP/cache"
+proof_cfg="$TMP/state"
+export CLAUDE_CONFIG_DIR="$proof_cfg" HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_UPDATE_LOG_DIR="$TMP/logs" CODEX_BIN="$TMP/none" CLAUDE_BIN="$TMP/none"
 export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude" STUB_LOG="$TMP/calls.log"
 unset CLAUDE_USER_SETTINGS "${!HIMMEL_UPDATE_CH@}" "${!HIMMEL_UPDATE_V@}"
-plug="$cfg/plugins"
+plug="$proof_cfg/plugins"
 mkdir -p "$plug" "$HIMMELCTL_CACHE_DIR" || fail "no fixture dirs"
 
 export SCRIPT="$repo/scripts/himmel-update.sh"
@@ -38,7 +38,7 @@ for n in bad fine gone; do
 done
 jq -n --argjson p "$items" '{name:"himmel",plugins:$p}' > "$co/marketplace/.claude-plugin/marketplace.json"
 jq -n --argjson p "$reg" '{version:2,plugins:$p}' > "$plug/installed_plugins.json"
-printf '{"enabledPlugins":{"bad@himmel":true,"fine@himmel":true,"gone@himmel":true}}\n' > "$cfg/settings.json"
+printf '{"enabledPlugins":{"bad@himmel":true,"fine@himmel":true,"gone@himmel":true}}\n' > "$proof_cfg/settings.json"
 m=.claude-plugin
 mkdir -p "$TMP/inst/bad/$m" "$TMP/inst/fine/$m" || fail "no install dirs"
 printf '{"name":"bad",\n' > "$TMP/inst/bad/$m/plugin.json"
