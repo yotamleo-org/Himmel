@@ -355,7 +355,7 @@ check "a hanging step after a call: no process is left" "$(left_over)" "0"
 
 rm -f "$HOME/.himmel/phase/.tick"; mkdir -p "$HOME/.himmel/phase/.tick"
 mkdir -p "$tmp/at-limit"
-real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
+real_sleep=$(command -v sleep) real_mkdir=$(command -v mkdir)
 cat > "$tmp/at-limit/sleep" <<SHIM
 #!/bin/sh
 case "\$1" in
@@ -364,17 +364,21 @@ case "\$1" in
     *) exec "$real_sleep" "\$@" ;;
 esac
 SHIM
-cat > "$tmp/at-limit/cmp" <<SHIM
+cat > "$tmp/at-limit/mkdir" <<SHIM
 #!/bin/sh
-: > "$tmp/check-begun"
-until [ -e "$tmp/limit-decided" ]; do "$real_sleep" 0.02; done
-exec "$real_cmp" "\$@"
+case "\$*" in *.himmel/log)
+    : > "$tmp/check-begun"
+    until [ -e "$tmp/limit-decided" ]; do "$real_sleep" 0.02; done ;;
+esac
+exec "$real_mkdir" "\$@"
 SHIM
-chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/cmp"
+chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/mkdir"
 for mode in allow:0 refuse:2; do
     install_fake
     rm -f "$tmp/check-begun" "$tmp/limit-decided"
+    rm -rf "$HOME/.himmel/log"
     PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 15
+    check "the limit passed while the answer was taken, ${mode%:*}" "$([ -e "$tmp/limit-decided" ] && echo yes)" "yes"
     today_not_run "answered, the report checked just past the limit, ${mode%:*}"
     check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
 done
