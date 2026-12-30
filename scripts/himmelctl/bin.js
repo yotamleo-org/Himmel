@@ -1742,6 +1742,10 @@ function profileError(p, msg) {
   process.exit(2);
 }
 
+function requiresSearch(profile) {
+  return profile === 'operator' || profile === 'luna';
+}
+
 function loadProfile(p, persist = false) {
   const raw = fs.readFileSync(p, 'utf8');
   let obj;
@@ -1792,6 +1796,9 @@ function loadProfile(p, persist = false) {
   }
   if (obj.qmd !== undefined && typeof obj.qmd !== 'boolean') {
     profileError(p, `field 'qmd' must be a boolean (got ${JSON.stringify(obj.qmd)})`);
+  }
+  if (isV2 && obj.qmd === false && requiresSearch(obj.profile)) {
+    profileError(p, `field 'qmd' cannot be false for the ${obj.profile} profile`);
   }
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
@@ -3586,13 +3593,18 @@ async function cmdInstall(args) {
     return 1;
   }
   if (args.withoutSearch) {
-    if (answers.profile === 'operator' || answers.profile === 'luna') {
+    if (requiresSearch(answers.profile)) {
       console.error('himmelctl: --without-search conflicts with a profile that requires local search');
       return 2;
     }
     answers.qmd = false;
   } else if (!args.fromProfile && answers.qmd === true && fs.existsSync(cachePath())) {
-    const prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    let prior;
+    try {
+      prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    } catch (e) {
+      profileError(cachePath(), e instanceof SyntaxError ? 'profile is not valid JSON' : e.message);
+    }
     if (!prior || typeof prior !== 'object' || Array.isArray(prior)
         || (prior.qmd !== undefined && typeof prior.qmd !== 'boolean')) {
       profileError(cachePath(), 'cannot determine the previous search choice');
