@@ -174,7 +174,7 @@ for (const [op, args] of [
     console.log(`${op} ${args.path}: refused, ${out.status} ${out.body.error.code}`);
     process.exit(3);
   }
-  ids.push(out.body.result.id);
+  ids.push(out.body.result.requestId);
 }
 const local = '# Busy\n\n## Tasks\n- one\n- mine, not saved\n';
 put('30-Resources/busy.md', local);
