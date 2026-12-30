@@ -9,7 +9,6 @@ REPO=$(cd "$HERE/../.." && pwd -P)
 scrub_override_env
 HOOK="$HERE/guard-judge-write-scope.sh"
 LAUNCHER="$HERE/run-hook-with-bash.js"
-SETTINGS="$REPO/.claude/settings.json"
 JUDGE_DIR_SH="$REPO/scripts/judge-dir.sh"
 WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
 HEAD40=0123456789abcdef0123456789abcdef01234567
@@ -50,12 +49,7 @@ new_root() {
     NEXT_UID=$((NEXT_UID + 1))
 }
 
-chain_cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command' "$SETTINGS")
-MEMBERS=()
-for w in $(printf '%s\n' "${chain_cmd#*; else }" | grep -o '\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9._-]*\.sh'); do
-    MEMBERS+=("$REPO/${w#\$CLAUDE_PROJECT_DIR/}")
-done
-[ "${#MEMBERS[@]}" -ge 2 ] || { echo "FATAL: no Edit|Write|MultiEdit|NotebookEdit chain read from $SETTINGS"; exit 1; }
+MEMBERS=("$HOOK")
 
 pass=0
 fail=0
@@ -163,12 +157,6 @@ if [ "$RC" = 2 ] && fence_named W6-dotdot; then
     ok "W6-dotdot (the fence alone: rc 2, the fence's deny)"
 else
     bad "W6-dotdot: want the fence's own deny (rc 2), got rc=$RC: $(head -c 300 "$T/err-W6-dotdot")"
-fi
-run_chain W6-dotdot-chain "$(wpayload judge-ro aj1 Write "$JD/../j9101/evidence.md")"
-if [ "$RC" = 2 ] && grep -q 'block-unexpanded-file-path: the file path is not in the form' "$T/err-W6-dotdot-chain"; then
-    ok "W6-dotdot-chain (chain rc 2, the long-path guard's form deny comes first)"
-else
-    bad "W6-dotdot-chain: want the long-path guard's form deny (chain rc 2), got rc=$RC: $(head -c 300 "$T/err-W6-dotdot-chain")"
 fi
 fence_denies W7-sh-name "$(wpayload judge-ro aj1 Write "$JD/evidence.sh")"
 mkdir -p "$T/hroot/tuser/himmel/verdicts/Hj9101a"

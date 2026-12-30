@@ -383,13 +383,12 @@ function loginBadge() {
   return `<div id="login-state"><span class="k">login</span> ${session ? `logged in · <button class="btn" type="button" data-act="logout">Log out</button>` : `not logged in · <a class="btn" href="${loginHref()}" target="_blank" rel="noopener">Log in</a>`}</div>`;
 }
 async function logout() {
-  const { ok } = await post("/api/logout", {});
-  if (ok) {
-    session = false;
-    token = "";
-    try { sessionStorage.removeItem(TAB_KEY); } catch (_) {}
-    repaintForToken();
-  }
+  const { ok, j } = await post("/api/logout", {});
+  session = false;
+  token = "";
+  try { sessionStorage.removeItem(TAB_KEY); } catch (_) {}
+  repaintForToken();
+  if (!ok) setStatus(j.error);
   loadMode();
 }
 function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }

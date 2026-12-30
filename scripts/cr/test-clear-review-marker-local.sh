@@ -23,6 +23,7 @@ cp "$src/lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.s
 cp "$src/guardrails/lib.sh" scripts/guardrails/ || exit 1
 cp "$src/hooks/"{check-cr-before-push.sh,check-commit-msg.sh} scripts/hooks/ || exit 1
 cp "$src/ci/check-pr-body-local.sh" scripts/ci/ || exit 1
+mkdir -p scripts/evidence && cp "$src/evidence/required.sh" scripts/evidence/ || exit 1
 cp "$src/lib/"{attest-trailers.sh,check-pr-title.sh,ticket-id-internal.sh,project-mode.sh,pr_user_summary.py,release_note.py} scripts/lib/ || exit 1
 mkdir -p scripts/release && cp "$src/release/audience.json" scripts/release/ || exit 1
 cat > bin/gh <<'SH'
@@ -95,15 +96,15 @@ status=0
 clear_marker --pre-push --pr-files title body > lint-out 2>&1 || status=$?
 [ "$status" -eq 10 ] || exit 1
 [ -f "$marker" ] || exit 1
-grep -qF 'RED -> GREEN' lint-out || exit 1
+grep -qF 'the body shows no proof' lint-out || exit 1
 ! grep -qF 'user-summary:' lint-out || exit 1
-printf '## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' > body || exit 1
+printf '## Ticket coverage\n- Verify code: done\n\n## Proof\nBefore: the marker suite failed. After: it passes.\n' > body || exit 1
 status=0
 clear_marker --pre-push --pr-files title body > lint-out 2>&1 || status=$?
 [ "$status" -eq 10 ] || exit 1
 [ -f "$marker" ] || exit 1
 grep -qF 'user-summary:' lint-out || exit 1
-printf '%s## Ticket coverage\n- Verify code: done\n\nRED -> GREEN: marker suite failed then passed.\n' "$summary" > body || exit 1
+printf '%s## Ticket coverage\n- Verify code: done\n\n## Proof\nBefore: the marker suite failed. After: it passes.\n' "$summary" > body || exit 1
 clear_marker --pre-push --pr-files title body || exit 1
 [ ! -e "$marker" ] || exit 1
 git update-ref -d refs/remotes/origin/main || exit 1

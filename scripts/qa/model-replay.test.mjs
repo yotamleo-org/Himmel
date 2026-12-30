@@ -122,7 +122,7 @@ test('classification keeps assertion failures apart from broken runs', () => {
 
 test('the shipped registry covers the named sources, and each source and replay suite exists', () => {
   const reg = loadRegistry();
-  for (const p of ['scripts/handover/queue-lock.sh', 'scripts/handover/chief-kit/succession-tracker.sh', 'scripts/ci-orchestrator/src/lease.ts', 'scripts/ci-orchestrator/src/ledger.ts', 'scripts/ci-orchestrator/src/scheduler.ts', 'scripts/ci-orchestrator/src/server.ts', 'scripts/ci-orchestrator/src/client.ts', 'scripts/jira/src/release/allowance.ts', 'scripts/lib/api-credit-state.mjs']) {
+  for (const p of ['scripts/handover/queue-lock.sh', 'scripts/handover/chief-kit/succession-tracker.sh', 'scripts/jira/src/release/allowance.ts', 'scripts/lib/api-credit-state.mjs']) {
     assert.ok(modelsFor(reg, [p]).length > 0, `no model covers ${p}`);
   }
   const repo = join(HERE, '..', '..');

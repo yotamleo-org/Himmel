@@ -28,7 +28,9 @@ if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_D
 # shellcheck source=../../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh"
 root="$(handover_root 2>/dev/null)" || exit 0  # swallow-ok: no handover root, no chief to mirror for
-[ -n "$root" ] && [ -d "$root/.locks/queue" ] || exit 0
+[ -n "$root" ] || exit 0
+own="${T3CODE_THREAD_ID:-}"
+[ -n "$own" ] || [ -d "$root/.locks/queue" ] || exit 0
 
 digest_of() {
     if command -v sha256sum >/dev/null 2>&1; then printf '%s' "$1" | sha256sum | cut -d' ' -f1
@@ -37,7 +39,7 @@ digest_of() {
 
 token_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-queue-lock"
 chief_doc=""
-for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
+[ -n "$own" ] || for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
     [ -f "$lockdir/owner.json" ] || continue
     doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
     [ -n "$doc" ] || continue
@@ -49,8 +51,14 @@ for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.
     done
     [ -z "$chief_doc" ] || break
 done
-[ -n "$chief_doc" ] || exit 0
-chief="${chief_doc##*/}"; chief="${chief%.md}"
+if [ -n "$own" ]; then
+    thread_digest="$(digest_of "$own" | cut -c1-16)"
+    [ -n "$thread_digest" ] || { echo "ask-mirror: no sha256 tool, nothing posted" >&2; exit 0; }
+    chief="t3-$thread_digest"
+else
+    [ -n "$chief_doc" ] || exit 0
+    chief="${chief_doc##*/}"; chief="${chief%.md}"
+fi
 
 reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"  # swallow-ok: no reply field falls back to the transcript
 if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
@@ -62,6 +70,39 @@ if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
 fi
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
+
+budget="${ASK_MIRROR_BUDGET_SEC:-80}"
+case "$budget" in ''|*[!0-9]*) budget=80 ;; esac
+budget=$((10#$budget))
+
+if [ -n "$own" ]; then
+    # shellcheck source=../../lib/git-clean.sh
+    . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"  # swallow-ok: no git, this checkout is the primary
+    primary="${common%/*}"
+    project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
+    pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
+    live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread | strings' "$pointer" 2>/dev/null; }
+    current() { [ -f "$pointer" ] && [ -n "$(find "$pointer" -mmin -30)" ] && [ -n "$(live_thread)" ]; }
+    if ! { current && [ "$(live_thread)" = "$own" ]; }; then
+        refreshed=127
+        t=$((budget / 2)); [ "$t" -lt 1 ] && t=1
+        if [ -n "${ASK_MIRROR_REFRESH:-}" ]; then
+            ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_REFRESH" >/dev/null </dev/null
+            refreshed=$?
+        elif [ -f "$primary/scripts/telegram/live-chief.ts" ]; then
+            ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$primary/scripts/telegram/live-chief.ts" refresh >/dev/null </dev/null
+            refreshed=$?
+        fi
+        nobody="ask-mirror: no current live-chief pointer at $pointer, nothing posted"
+        if [ "$refreshed" -eq 0 ]; then
+            current || { echo "$nobody" >&2; exit 0; }
+            [ "$(live_thread)" = "$own" ] || exit 0
+        else
+            [ "$(live_thread)" = "$own" ] || { echo "$nobody" >&2; exit 0; }
+        fi
+    fi
+fi
 
 # shellcheck disable=SC2016
 blocks="$(printf '%s' "$reply" | python3 -c '
@@ -189,18 +230,19 @@ sent="$state_dir/$chief.sent"
 posted_dir="$state_dir/$chief.posted"
 mkdir -p "$state_dir" 2>/dev/null || exit 0
 
-budget="${ASK_MIRROR_BUDGET_SEC:-80}"
-case "$budget" in ''|*[!0-9]*) budget=80 ;; esac
-budget=$((10#$budget))
-
 post() {
     local t=$((budget - SECONDS))
     [ "$t" -gt 90 ] && t=90
     [ "$t" -lt 1 ] && t=1
-    if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
+    if [ -n "$own" ]; then
+        set -- reply --chief "$own" --kind chief-ask operator "$2"
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
+        set -- reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2"
+    fi
+    if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" "$@" >/dev/null </dev/null
+    else
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" "$@" >/dev/null </dev/null
     fi
 }
 
@@ -214,8 +256,18 @@ post_codes() {
     done
 }
 
+owed_bucket() {
+    [ -n "$own" ] || { printf '%s' "${chief_doc%/*}"; return; }
+    local slug
+    # shellcheck source=../../lib/user-slug.sh
+    . "$REPO/scripts/lib/user-slug.sh" && slug="$(cd "$primary" && user_slug)" || return 1
+    printf '%s/%s/%s' "$root" "$slug" "${primary##*/}"
+}
+
 owe() {
-    bash "$OWE_SH" add --bucket "${chief_doc%/*}" --chief "$chief" --kind step \
+    local bucket
+    bucket="$(owed_bucket)" && [ -d "$bucket" ] || { echo "ask-mirror: no owed bucket, owed row not written for key $key" >&2; return; }
+    bash "$OWE_SH" add --bucket "$bucket" --chief "$chief" --kind step \
         --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
         || echo "ask-mirror: owed row not written for key $key" >&2
 }
