@@ -138,11 +138,13 @@ case "${0##*/} $*" in
 esac
 STUB
 cp "$fx/stubs/bash" "$fx/stubs/node"; cp "$fx/stubs/bash" "$fx/stubs/bun"; chmod +x "$fx/stubs/"*
+name=$(sed -n "s/.*--test-name-pattern '\([^']*\)' .*/\1/p" "$fx/cheap")
+if [ -n "$name" ] && grep -F "test('$name" "$repo/scripts/hooks/run-hook-with-bash.test.mjs" > /dev/null; then pass "the case picked by its name exists"; else fail "no test case is named '$name'"; fi
 printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
 shell=$(command -v bash)
 cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx/temp" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }
 if cheap_run nothing-breaks && [ "$(cat "$fx/temp/scans")" = scripts/a/test-run.sh ]; then pass "they are green when each of them is, and take the scans of the list"; else fail "the short checks are red without a reason: $(tail -n 3 "$fx/log")"; fi
-for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
+for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs run-hook-with-bash.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
     named=$broken; [ "$broken" != version-write-lists.ts ] || named=writers_are_listed
     if cheap_run "$broken"; then fail "the short checks are green although $broken is red"
     elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
