@@ -46,7 +46,7 @@ export function readGithub(env: Env, slug: string | null): Promise<GhRead> {
     const own = env.GH_CMD;
     const read = (limit: number) => {
       const args = ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", FIELDS], left = Math.max(1, deadline - Date.now());
-      const run = { ...env, GH_READ_TIMEOUT: env.GH_READ_TIMEOUT || String(Math.max(1, Math.floor(left / 1000) - 1)) };
+      const run = { ...env, GH_READ_QUIET: "1", GH_READ_TIMEOUT: env.GH_READ_TIMEOUT || String(Math.max(1, Math.floor(left / 1000) - 1)) };
       execFile(own || "bash", own ? args : [GH_READ, ...args], { env: run as NodeJS.ProcessEnv, timeout: left, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = err?.code as unknown;
         if (code === "ENOENT" || (!own && code === 127)) return done({ absent: "the gh program is not on this machine" });
