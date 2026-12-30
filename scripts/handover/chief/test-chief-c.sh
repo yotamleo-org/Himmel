@@ -703,7 +703,7 @@ if [ -n "${FM10728_PAUSE:-}" ] && [ "$1" = remove ] && [ "$2" = "$FM10728_PAUSE_
     : > "$pause.ran"
     unset FM10728_PAUSE
     # hold this removal until the second next either waits on the hand-over lock or has finished
-    bash "$pause" >/dev/null 2>&1 &
+    python3 -I -c 'import subprocess, sys; subprocess.Popen(["bash", sys.argv[1]], close_fds=True)' "$pause" >/dev/null 2>&1 || exit 1
     tries=0
     while [ ! -e "$pause.waiting" ] && [ ! -e "$pause.done" ] && [ "$tries" -lt 600 ]; do sleep 0.2; tries=$((tries + 1)); done
 fi
@@ -803,7 +803,8 @@ printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$sib10728"
 touch -t "$(hours_ago95 1)" "$res10728"
 bash "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" add "${A10877%.md}.fleet.json" "$res10728" --lane native --pending >/dev/null 2>&1
 fk10728="$tmp/flock10728"; mkdir -p "$fk10728"
-printf '#!/bin/sh\n[ "$*" != "-x 9" ] || : > "%s"\nexec %s "$@"\n' "$tmp/second10728.sh.waiting" "$(command -v flock)" > "$fk10728/flock"
+path10728="$PATH:$REPO_REAL/scripts/lib/flock-fallback"
+printf '#!/bin/sh\n[ "$*" != "-x 9" ] || : > "%s"\nexec "%s" "$@"\n' "$tmp/second10728.sh.waiting" "$(PATH="$path10728" type -P flock)" > "$fk10728/flock"
 chmod +x "$fk10728/flock"
 {
     printf '#!/usr/bin/env bash\ncd %q || exit 1\n' "$fixture_repo"
@@ -813,7 +814,7 @@ chmod +x "$fk10728/flock"
     printf 'echo "$?" > %q\n' "$tmp/second10728.sh.done"
 } > "$tmp/second10728.sh"
 rct10728=0
-FM10728_PAUSE="$tmp/second10728.sh" FM10728_PAUSE_ON="${A10877%.md}.fleet.json" \
+PATH="$path10728" FM10728_PAUSE="$tmp/second10728.sh" FM10728_PAUSE_ON="${A10877%.md}.fleet.json" \
     chief next --bucket two10728dsta --doc "$A10877" >/dev/null 2>"$tmp/two10728.err" || rct10728=$?
 tries10728=0
 while [ ! -e "$tmp/second10728.sh.done" ] && [ "$tries10728" -lt 600 ]; do sleep 0.2; tries10728=$((tries10728 + 1)); done

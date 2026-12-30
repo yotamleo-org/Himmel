@@ -25,6 +25,7 @@ done
 cat > "$w/p/node_modules/zod/index.js" <<'JS'
 const chain = () => new Proxy({}, { get: (_t, k) => (k === "safeParse" ? (v) => ({ success: true, data: v }) : () => chain()) });
 export const object = chain, string = chain, array = chain, number = chain, boolean = chain, literal = chain, unknown = chain;
+export const record = chain, strictObject = chain, uuid = chain;
 const oneOf = chain;
 export { oneOf as enum };
 JS
@@ -33,6 +34,7 @@ export const parseDocument = (src) => ({
   errors: [], warnings: [],
   toJS: () => Object.fromEntries(src.split("\n").filter((l) => l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")), l.slice(l.indexOf(":") + 1).trim()])),
 });
+export const stringify = (o) => Object.entries(o).map(([k, v]) => `${k}: ${v}\n`).join("");
 JS
 cat > "$w/p/node_modules/@modelcontextprotocol/server/index.js" <<'JS'
 export class OAuthError extends Error {}

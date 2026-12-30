@@ -1,5 +1,5 @@
 [Unit]
-Description=luna-mcp read-only QMD MCP facade (loopback only)
+Description=luna-mcp QMD MCP facade with a write outbox (loopback only)
 After=network.target
 
 [Service]
@@ -12,6 +12,7 @@ NoNewPrivileges=yes
 ProtectHome=read-only
 ProtectSystem=strict
 ReadWritePaths=%h/.local/state/himmel
+InaccessiblePaths=-%t/bus -%t/systemd -%h/.ssh
 PrivateTmp=yes
 
 [Install]
