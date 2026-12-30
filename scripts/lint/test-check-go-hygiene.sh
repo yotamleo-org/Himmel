@@ -319,6 +319,18 @@ g checkout -q main && g merge -q --no-ff -m merge weaken || exit 1
 ci_step
 expect "ci: the base copy judges a change that weakens the gate" 1 "new.go:4: stray comment"
 
+awk '/^        id: go-files$/ { s = 1; next } s && /^        run: \|$/ { r = 1; next } r && !/^          / { exit } r { print substr($0, 11) }' "$ci" > "$T/files-step.sh"
+go_files() { : > "$T/output"; OUT="$(cd "$1" && GITHUB_OUTPUT="$T/output" bash -e "$T/files-step.sh" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; OUT="$OUT$(cat "$T/output")"; }
+go_files "$R"
+expect "ci: a changed Go file sets up Go" 0 "changed=true"
+g checkout -q -b plain && echo text > "$R/note.txt" || exit 1
+commit note
+g checkout -q main && g merge -q --no-ff -m merge plain || exit 1
+go_files "$R"
+expect "ci: a change without a Go file does not download Go" 0 "changed=false"
+go_files "$T/nogo"
+expect "ci: a change that cannot be read sets up Go" 0 "changed=true"
+
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"
 else
