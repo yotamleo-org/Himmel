@@ -76,7 +76,6 @@ scripts/docs/test-docs-dropped-terms.sh	23
 scripts/eval/compaction-handoff/test-compaction-ab.sh	18
 scripts/eval/graphify-ab/test-graphify-ab.sh	9
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	53
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
 scripts/eval/lane-quality/test-lane-quality.sh	99
 scripts/eval/lane-quality/test-trajectory.sh	8

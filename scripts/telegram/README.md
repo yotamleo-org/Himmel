@@ -93,7 +93,7 @@ written to the audit log (results: `confirm-issued`, `confirm-refused`,
 | `/station-status` | Read-only: host, load, memory, primary branch/sha/clean, usage, today's VM test spend per account (one `vm spend today:` line, UTC day, shown only when the VM cost ledger has a row for today), chief census (unnamed rows labelled), last tick, and live waiters (heartbeat under 10 min) plus one stale-waiter summary line. Bounded well under 40 lines. |
 | `/revert-main <pr>` | Only for the PR whose merge commit is the default branch's current HEAD (any other PR is refused, naming the HEAD PR, and it is checked again before every merge attempt, retries included: if main moved, the revert PR is left open). Opens GitHub's revert PR, squash-merges it with `--admin`, then fast-forwards the primary. A repeat for the same PR never reverts again: it only re-syncs, and a failed sync says "already reverted, sync failed". |
 | `/repin-hooks` | Fast-forwards the primary checkout to origin (clean, on the default branch, no divergence), then checks `scripts/hooks` and `scripts/guardrails` match origin (rc 24 if not). |
-| `/launch-worker <N-label> [--hook-bypass]` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree, or starts a fresh one from the `launch-<label>.sh` that `<fleet>.launchers.sha256` records (`gen-briefs.py` writes that line when it writes the launcher into its bucket). A launcher runs only if its sha256 still matches, and only a linked worktree of the primary checkout is resumed. `--hook-bypass` is accepted only for a sha256-recorded launcher; a manifest worker is refused with it. |
+| `/launch-worker <N-label>` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree. A label the manifest does not hold is refused; only a linked worktree of the primary checkout is resumed. |
 | `/cr-reset <pr>` | Runs `scripts/cr/cr-reset.sh`. For an open, same-repo PR, under the review-counter lock, it backs up `.head`, `.round` and `.delta` with timestamp suffixes, and that is the reset. |
 | `/close-wrapped [<N-label>]` | Runs `close-wrapped-worker.sh` for that worker, or for every fleet worker. That script's own checks (lock free, tail `WRAPPED`) still decide; no pids are taken. |
 | `/relaunch-chief [<name>]` | `chief.sh next --name <name>` (default `console`; `chief.sh` accepts only `chief` or a name ending in `-chief`, so register the chief under such a name) from the primary, then wakes that chief's T3 thread onto the new doc. The same thread is woken; a dead or full one is not replaced. |
@@ -104,11 +104,8 @@ written to the audit log (results: `confirm-issued`, `confirm-refused`,
 revert PR. It is operator-initiated, confirm-coded and audited, and it reverts
 only the merged PR that is the default branch's HEAD.
 
-**`--hook-bypass` narrowly reverses the earlier bypass retirement for workers.** `/launch-worker` with
-`--hook-bypass` exports only `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`. Every other
-`*_OK` variable, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWN_POLLER` is scrubbed from
-every child. It cannot name a path: only a label that resolves to a
-sha256-recorded launcher (a manifest worker is refused with it). `/relaunch-chief` takes no bypass, and
+Every `*_OK` variable, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWN_POLLER` is scrubbed
+from what `/launch-worker` and `/relaunch-chief` start. Neither takes a bypass, and
 `/launch-bypass-worker` stays retired.
 
 **Lockout recovery** (a merged hook change locks every tool, as #2202 did):
@@ -396,7 +393,6 @@ that `run.ts` builds from the descriptor at spawn:
   one command runs outside the sandbox, with one allow rule and no env prefix:
   `node <primary>/scripts/jira/dist/index.js create …`, the only way the
   release folder is written. Every other `jira` verb stays sandboxed.
-  `headed-arm-worker.sh` is not excluded.
 
 Every root is realpathed at spawn and a symlinked root refuses the spawn.
 `scripts/telegram/smoke-bridge-sandbox.sh` (billed, `HIMMEL_BILLED_OK=1`) is the

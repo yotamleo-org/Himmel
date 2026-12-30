@@ -2180,8 +2180,7 @@ jobs:
       # No `.list`/`.sources` suffix on the glob: ubuntu-24.04 runner images
       # ship these as deb822 `.sources` files, not legacy one-line `.list`
       # files, and a suffix-anchored glob silently matched nothing.
-      # Install bubblewrap (and socat, which the live pilot-4869
-      # jail checks drive) here too so Linux corpus/replay suites exercise the
+      # Install bubblewrap and socat here too so Linux corpus/replay suites exercise the
       # real containment boundary rather than capability-skip.
       # The apt, sudo and pip steps below run on a GitHub-hosted
       # runner only. The himmel-vm guest's `runner` user has no sudo and carries

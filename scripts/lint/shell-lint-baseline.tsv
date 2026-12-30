@@ -149,7 +149,6 @@ scripts/cr/testdata/known-findings/change1.sh	mktemp	1
 scripts/cr/triviality-gate.sh	errexit	1
 scripts/docs/check-doc-terms.sh	errexit	1
 scripts/docs/check-llms-links.sh	errexit	1
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	gnu-flag	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/a.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/b.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/c.sh	errexit	1

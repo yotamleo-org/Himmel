@@ -392,7 +392,6 @@ scripts/eval/graphify-ab/test-graphify-ab.sh	12
 scripts/eval/guard-corpus/test-guard-corpus.sh	76
 scripts/eval/judge-accuracy/test-judge-accuracy.sh	5
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	2
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	53
 scripts/eval/lane-quality/test-lane-quality.sh	99
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	39
 scripts/eval/lane-quality/test-mine-tasks.sh	8
