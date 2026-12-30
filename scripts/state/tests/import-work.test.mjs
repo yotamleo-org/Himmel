@@ -677,6 +677,49 @@ test('a list that cannot be read keeps its rows and fails the run', () => {
   }
 });
 
+test('a list that could not be read says since when, until it is read again', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const ledger = () => s.rows('list').find((r) => r.body.text === 'ledger').body;
+  const written = ledger().written;
+  s.put('ledger.jsonl', '{"id":');
+  s.run();
+  const since = ledger().failed, events = s.events();
+  assert.ok(Date.parse(since) > 0);
+  assert.equal(ledger().written, written);
+  s.run();
+  assert.equal(s.events(), events);
+  s.put('ledger.jsonl', [piece('L1')]);
+  s.run();
+  assert.equal(ledger().failed, '');
+});
+
+test('a damaged file that names the lists marks every list it had read, and a good one clears the marks', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const marks = () => s.rows('list').map((r) => [r.body.text, Date.parse(r.body.failed) > 0]).sort();
+  for (const damaged of ['{"ledger":', 'null']) {
+    s.put('work-import.json', damaged);
+    assert.equal(s.run().status, 1);
+    assert.deepEqual(marks(), [['ledger', true], ['needs', true]]);
+    s.put('work-import.json', CONF);
+    assert.equal(s.run().status, 0);
+    assert.deepEqual(marks(), [['ledger', false], ['needs', false]]);
+  }
+});
+
+test('an empty list for you whose import then fails is marked', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': '# List\n\n## Done\n- the first step\n' });
+  s.cli('enable');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('need').length, 0);
+  s.put('needs.md', '# List\n\n## Now\nSwap the account\n\n## Done\n- the first step\n');
+  assert.equal(s.run().status, 1);
+  assert.ok(Date.parse(s.rows('list')[0].body.failed) > 0);
+});
+
 test('a list of needs with everything done closes its rows, one that lost its shape keeps them', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;
@@ -695,7 +738,7 @@ test('a list of needs that lost its shape above Done keeps its rows, Windows lin
   s.run();
   s.put('needs.md', NEEDS.replaceAll('\n', '\r\n'));
   assert.deepEqual([s.run().status, open()], [0, 4]);
-  const events = s.events();
+  const events = s.events() + 1;
   for (const point of ['1) **Swap the account**', '- **Swap the account**', ' 1. **Swap the account**', 'Swap the account']) {
     s.put('needs.md', `# List\n\nWritten today.\n\n## Now\n${point}\n\n## Done\n- the first step\n`);
     const r = s.run();
@@ -852,6 +895,20 @@ test('a version column assigns a piece, and a piece without one carries none', (
   s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], ''], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
   assert.equal(s.run().status, 0);
   assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', ''], ['made-up branch', undefined]]);
+});
+
+test('an audit that cannot be read is marked until it is read again, also when the file that names the lists is damaged', () => {
+  const s = audited([piece('L1')], ...LINES);
+  const mark = () => Date.parse(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.failed) > 0;
+  const conf = fs.readFileSync(path.join(s.lists, 'work-import.json'), 'utf8');
+  for (const [name, bad, good] of [[`${AUDIT}/all.tsv`, '', tsv(...LINES)], ['work-import.json', 'null', conf]]) {
+    s.put(name, bad);
+    assert.equal(s.run().status, 1);
+    assert.ok(mark(), name);
+    s.put(name, good);
+    assert.equal(s.run().status, 0);
+    assert.ok(!mark(), name);
+  }
 });
 
 test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {
