@@ -35,7 +35,31 @@ W_IN = float(os.environ.get("WORKER_SESSION_BURN_W_INPUT", "1"))
 W_CR = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_READ", "0.1"))
 W_CC = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_CREATE", "1.25"))
 W_OUT = float(os.environ.get("WORKER_SESSION_BURN_W_OUTPUT", "5"))
-DEFAULT_DIR = "~/.claude/projects/-home-overlord-Documents-github-himmel"
+def default_projects_dir(repo=None):
+    env = os.environ.get("RELAY_COST_PROJECTS_DIR")
+    if env and repo is None:
+        return env
+    if repo is None:
+        repo = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    else:
+        repo = os.path.abspath(repo)
+    git_file = os.path.join(repo, ".git")
+    if os.path.isfile(git_file):
+        with open(git_file, errors="replace") as fh:
+            line = fh.readline().strip()
+        if line.startswith("gitdir:"):
+            gd = os.path.normpath(os.path.join(repo, line.split(":", 1)[1].strip()))
+            cm = os.path.join(gd, "commondir")
+            if os.path.isfile(cm):
+                with open(cm, errors="replace") as fh:
+                    common = os.path.normpath(os.path.join(gd, fh.readline().strip()))
+                if os.path.basename(common) == ".git":
+                    repo = os.path.dirname(common)
+            elif os.path.basename(os.path.dirname(gd)) == "worktrees" and os.path.basename(os.path.dirname(os.path.dirname(gd))) == ".git":
+                repo = os.path.dirname(os.path.dirname(os.path.dirname(gd)))
+    repo = re.split(r"(?:/|\\)\.claude(?:/|\\)worktrees(?:/|\\)", repo, maxsplit=1)[0]
+    key = "-" + re.sub(r"[^A-Za-z0-9-]", "-", repo.lstrip(os.sep))
+    return os.path.join(os.path.expanduser("~"), ".claude", "projects", key)
 KINDS = ("succession", "go", "ruling")
 FILLER = [
     "Start on the first item now and do not wait for the second.",
@@ -69,9 +93,9 @@ def pad(head, target):
 
 def gen_fixtures():
     fixtures = []
-    succ = [("DEMO-nextleg-2026-01-01A-chief", "DEMO-nextleg-2026-01-01B-chief", "DEMO-1101-N9001-short-slug", "AA-N9001-0a1b2c3d"),
+    succ = [("DEMO-A-chief", "DEMO-B-chief", "DEMO-1101-N9001-short-slug", "AA-N9001-0a1b2c3d"),
             ("DEMO-nextleg-2026-02-03C-chief", "DEMO-nextleg-2026-02-03D-chief", "DEMO-2203-N9002-a-longer-worker-doc-stem-2026-02-03", "BB-N9002-1b2c3d4e"),
-            ("DEMO-nextleg-2026-03-05E-chief", "DEMO-nextleg-2026-03-05F-chief", "DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME", "CC-N9003-2c3d4e5f")]
+            ("DEMO-nextleg-2026-03-05E-handoff-continuation-chief", "DEMO-nextleg-2026-03-05F-handoff-continuation-chief", "DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME", "CC-N9003-2c3d4e5f")]
     for n, (sender, successor, worker, token) in enumerate(succ, 1):
         exp = succession_text(sender, successor, token)
         fixtures.append({"id": "succession-%d" % n, "kind": "succession", "to": worker,
@@ -154,7 +178,11 @@ def usage_row(stream):
                 result = rec
     if result is None:
         return {"error": True, "reason": "no result event"}
-    u = result.get("usage") or {}
+    u = result.get("usage")
+    if not isinstance(u, dict) or not u:
+        return {"error": bool(result.get("is_error")), "input": None, "cache_read": None, "cache_creation": None,
+                "output": None, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": result.get("total_cost_usd"),
+                "reply": result.get("result") or ""}
     inp, cr, cc, out = (int(u.get(k, 0) or 0) for k in
                         ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
     return {"error": bool(result.get("is_error")), "input": inp, "cache_read": cr, "cache_creation": cc, "output": out,
@@ -191,30 +219,44 @@ def cmd_report(a):
         rows = arms[arm]
         n = len(rows)
         passed = sum(1 for r in rows if r["pass"])
-        priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None and r.get("cost_usd") is not None]
-        k = len(priced)
-        stat[arm] = {"n": n, "pass": 100.0 * passed / n, "unpriced": n - k,
-                     "cold": sum(r["cost_eq_cold"] for r in priced) / k if k else None,
-                     "warm": sum(r["cost_eq_warm"] for r in priced) / k if k else None,
-                     "usd": sum(r["cost_usd"] for r in priced) / k if k else None}
+        tok_priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None]
+        usd_priced = [r for r in rows if r.get("cost_usd") is not None]
+        full_priced = [r for r in rows if r.get("cost_eq_cold") is not None and r.get("cost_eq_warm") is not None and r.get("cost_usd") is not None]
+        unpriced_all = sum(1 for r in rows if r.get("cost_eq_cold") is None and r.get("cost_eq_warm") is None and r.get("cost_usd") is None)
+        kt, ku = len(tok_priced), len(usd_priced)
+        stat[arm] = {"n": n, "pass": 100.0 * passed / n, "unpriced": n - len(full_priced),
+                     "unpriced_all": unpriced_all, "unpriced_tok": n - kt, "unpriced_usd": n - ku,
+                     "cold": sum(r["cost_eq_cold"] for r in tok_priced) / kt if kt else None,
+                     "warm": sum(r["cost_eq_warm"] for r in tok_priced) / kt if kt else None,
+                     "usd": sum(r["cost_usd"] for r in usd_priced) / ku if ku else None}
     base = stat.get("sonnet", {})
     print("| option | messages | pass rate | cost-eq cold/msg | cost-eq warm/msg | USD/msg | warm vs sonnet | USD vs sonnet |")
     print("|---|---|---|---|---|---|---|---|")
     for arm in order:
         s = stat[arm]
-        mark = "*" if s["unpriced"] and s["cold"] is not None else ""
-        cold, warm, usd = (("%.0f" % s["cold"] + mark, "%.0f" % s["warm"] + mark, "%.5f" % s["usd"] + mark)
-                           if s["cold"] is not None else ("n/a", "n/a", "n/a"))
+        tmark = "*" if s["unpriced_tok"] and s["cold"] is not None else ""
+        umark = "*" if s["unpriced_usd"] and s["usd"] is not None else ""
+        cold = "%.0f%s" % (s["cold"], tmark) if s["cold"] is not None else "n/a"
+        warm = "%.0f%s" % (s["warm"], tmark) if s["warm"] is not None else "n/a"
+        usd = "%.5f%s" % (s["usd"], umark) if s["usd"] is not None else "n/a"
+        w_pct = pct(s["warm"], base.get("warm"))
+        u_pct = pct(s["usd"], base.get("usd"))
+        if w_pct != "n/a" and (s["unpriced_tok"] or base.get("unpriced_tok")):
+            w_pct += "*"
+        if u_pct != "n/a" and (s["unpriced_usd"] or base.get("unpriced_usd")):
+            u_pct += "*"
         print("| %s | %d | %d%% | %s | %s | %s | %s | %s |" % (
-            arm, s["n"], round(s["pass"]), cold, warm, usd,
-            pct(s["warm"], base.get("warm")), pct(s["usd"], base.get("usd"))))
+            arm, s["n"], round(s["pass"]), cold, warm, usd, w_pct, u_pct))
     for arm in order:
         s = stat[arm]
         if s["unpriced"]:
             print()
-            print("* %d of %d %s rows had no cost (no result event); %s" % (
-                s["unpriced"], s["n"], arm,
-                "the figures average the %d priced rows." % (s["n"] - s["unpriced"]) if s["cold"] is not None else "no figure."))
+            if s["unpriced"] == s["unpriced_all"]:
+                detail = "no figure." if s["cold"] is None and s["usd"] is None else "the figures average the %d priced rows." % (s["n"] - s["unpriced"])
+                print("* %d of %d %s rows had no cost; %s" % (s["unpriced"], s["n"], arm, detail))
+            else:
+                print("* %d of %d %s rows had incomplete cost (missing token usage: %d, missing USD: %d); the figures average the priced rows for each column." % (
+                    s["unpriced"], s["n"], arm, s["unpriced_tok"], s["unpriced_usd"]))
     print()
     print("| kind | " + " | ".join("%s pass" % x for x in order) + " |")
     print("|---|" + "---|" * len(order))
@@ -228,7 +270,8 @@ def cmd_report(a):
 
 
 def cmd_turn_price(a):
-    files = sorted(glob.glob(os.path.join(os.path.expanduser(a.dir) + "--claude-worktrees-*", "*.jsonl")),
+    base_dir = a.dir or default_projects_dir()
+    files = sorted(glob.glob(os.path.join(os.path.expanduser(base_dir) + "--claude-worktrees-*", "*.jsonl")),
                    key=os.path.getmtime, reverse=True)[: a.sessions]
     reads = []
     for f in files:
@@ -273,7 +316,7 @@ def main():
     r.add_argument("--runs", required=True)
     r.add_argument("--fixtures", required=True)
     t = sp.add_parser("turn-price")
-    t.add_argument("--dir", default=DEFAULT_DIR)
+    t.add_argument("--dir", default=None)
     t.add_argument("--sessions", type=int, default=40)
     a = ap.parse_args()
     return {"gen": lambda: cmd_gen(a), "check": lambda: cmd_check(a), "price": lambda: cmd_price(a),

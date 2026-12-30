@@ -3,10 +3,50 @@
 # Source it and call its entry points wherever a cadence launches claude
 # in print mode, so a launch is never silently proxied off native auth.
 
+native_auth_pin_guest_files() {
+  NATIVE_AUTH_PIN_GUEST_ID=/etc/instabox/identity
+  NATIVE_AUTH_PIN_GUEST_ENV=/run/instabox/secrets/env
+  NATIVE_AUTH_PIN_GUEST_ID_OWNER=0
+  NATIVE_AUTH_PIN_GUEST_ENV_OWNER=$EUID
+}
+
+native_auth_pin_guest_sealed() {
+  [[ -n $(/usr/bin/find "$1" -maxdepth 0 -type f -user "$2" ! -perm -0020 ! -perm -0002 2>/dev/null) ]]
+}
+
+native_auth_pin_guest_key() {
+  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV NATIVE_AUTH_PIN_GUEST_ID_OWNER NATIVE_AUTH_PIN_GUEST_ENV_OWNER _token _want
+  native_auth_pin_guest_files
+  [ "${ANTHROPIC_BASE_URL-}" = "https://openrouter.ai/api" ] || return 1
+  _token=${ANTHROPIC_AUTH_TOKEN-}
+  [[ $_token == ibsec_* && $_token != *[!A-Za-z0-9_-]* ]] || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ID" "$NATIVE_AUTH_PIN_GUEST_ID_OWNER" || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" 0 ||
+    native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" "$NATIVE_AUTH_PIN_GUEST_ENV_OWNER" || return 1
+  _want="export OPENROUTER_TEST_API_KEY="
+  /usr/bin/grep -qxF -e "$_want$_token" -e "$_want'$_token'" -e "$_want\"$_token\"" "$NATIVE_AUTH_PIN_GUEST_ENV" 2>/dev/null
+}
+
+native_auth_pin_guest_keeps() {
+  [ "$1" = ANTHROPIC_BASE_URL ] || [ "$1" = ANTHROPIC_AUTH_TOKEN ]
+}
+
+native_auth_pin_left() {
+  local _name _guest=0 _left
+  _left="${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+  native_auth_pin_guest_key && _guest=1
+  for _name in "${!ANTHROPIC_@}"; do
+    if [ "$_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
+    _left+=$_name
+  done
+  printf '%s' "$_left"
+}
+
 native_auth_pin_env() {
   unset -f unset 2>/dev/null
-  local IFS=$'\n' _name _failed _keep_mock _nd _line _n _nonlo _sawlo
-  _failed=0 _keep_mock=0 _n=0 _nonlo=0 _sawlo=0
+  local IFS=$'\n' _name _failed _keep_mock _keep_guest _nd _line _n _nonlo _sawlo
+  _failed=0 _keep_mock=0 _keep_guest=0 _n=0 _nonlo=0 _sawlo=0
+  native_auth_pin_guest_key && _keep_guest=1
   if [[ "${NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK:-}" = 1 && -r /proc/net/dev ]]; then
     _nd=$(</proc/net/dev) || { _nd=; _nonlo=1; }
     for _line in $_nd; do
@@ -33,6 +73,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
+    if [ "$_keep_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
     unset "$_name" || _failed=1
   done
   _name=_name
@@ -45,6 +86,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
+    if [ "$_keep_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
     _failed=1
   done
   [[ $_failed = 0 ]]

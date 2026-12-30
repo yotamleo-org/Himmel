@@ -128,11 +128,12 @@ def render_safety_layers():
             "1",
             "LAYER 1 · ON YOUR MACHINE",
             "Before a tool runs",
-            "Stops risky reads, destructive commands, and edits on main.",
+            ("Stops risky reads and edits on main; destructive commands",
+             "with the optional himmel-guard plugin."),
             "BLOCKED AT THE TOOL CALL",
             "var(--hc-err)",
             "var(--hc-err-bg)",
-            [("No .env / key leaks", 132), ("No rm -rf / hard reset", 148), ("No edits on main", 124)],
+            [("No .env / key leaks", 132), ("rm -rf / reset: himmel-guard", 164), ("No edits on main", 124)],
         ),
         (
             "2",
@@ -179,7 +180,9 @@ def render_safety_layers():
             f'<rect x="80" y="{card_y + 10}" width="4" height="48" rx="2" fill="{color}"/>\n'
             f'<text class="eyebrow mono" x="98" y="{card_y + 19}" fill="{color}">{eyebrow}</text>\n'
             f'<text class="title" x="98" y="{card_y + 38}">{title}</text>\n'
-            f'<text class="body" x="98" y="{card_y + 56}">{desc}</text>\n'
+            + ''.join(f'<text class="body" x="98" y="{card_y + y}">{line}</text>\n'
+                      for y, line in (zip((52, 64), desc) if isinstance(desc, tuple) else [(56, desc)]))
+            +
             f'<line class="divider" x1="484" y1="{card_y + 13}" x2="484" y2="{card_y + 55}"/>\n'
             f'<text class="eyebrow mono" x="502" y="{card_y + 21}" fill="var(--hc-muted)">{chip_hdr}</text>\n'
         )
@@ -198,8 +201,8 @@ def render_safety_layers():
         height=height,
         title="himmel: four layers of protection",
         desc=(
-            "Four safety layers in himmel: Layer 1 stops .env leaks, destructive commands like rm -rf, "
-            "and direct edits on main before a tool runs; Layer 2 runs local git hooks and gates merges "
+            "Four safety layers in himmel: Layer 1 stops .env leaks and direct edits on main before a tool runs, "
+            "and with the optional himmel-guard plugin destructive commands like rm -rf; Layer 2 runs local git hooks and gates merges "
             "on your existing CI; Layer 3 runs independent cross-model or Claude review and requires "
             "ruled findings and chief GO in fleet runs; Layer 4 leaves specs, conflicts, and releases to humans."
         ),

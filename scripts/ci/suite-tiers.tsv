@@ -92,6 +92,7 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	local	behaviour su
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+packaging/aur/test-pkgbuild-static.sh	pr	static-gate
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/api-lane/test-claude-api.sh	pr	trust-path
@@ -158,6 +159,7 @@ scripts/ci/test-pr-plan.sh	pr	trust-path
 scripts/ci/test-pr-title-lint-trigger.sh	pr	trust-path
 scripts/ci/test-queue-latency.sh	pr	trust-path
 scripts/ci/test-rerun-head.sh	pr	trust-path
+scripts/ci/test-rerun-no-result.sh	pr	trust-path
 scripts/ci/test-root-vitest-sandbox.sh	pr	trust-path
 scripts/ci/test-run-bun-tests-flake.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-discovery.sh	pr	trust-path
@@ -372,7 +374,6 @@ scripts/graphify/test-refresh-graph-map-lock.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-resume.sh	pr	guard
 scripts/graphify/test-refresh-graph-map-scratch.sh	pr	guard
 scripts/graphify/test-refresh-graph-map.sh	pr	guard
-scripts/graphify/test-repo-map.sh	pr	guard
 scripts/graphify/test-seed-claude-config.sh	pr	guard
 scripts/graphify/test-semantic-seeds.sh	local	new since the audit, behaviour suite
 scripts/graphify/test-semantic-update.sh	pr	guard
@@ -471,8 +472,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
@@ -952,6 +951,7 @@ scripts/lib/test-red-control-extraction-lint.sh	pr	trust-path
 scripts/lib/test-red-control-lint.sh	pr	trust-path
 scripts/lib/test-red-control.sh	pr	trust-path
 scripts/lib/test-register-auto-arm-hook.sh	pr	trust-path
+scripts/lib/test-release-check-slug.sh	pr	static-gate
 scripts/lib/test-rename-aliases.sh	pr	trust-path
 scripts/lib/test-render-lease.sh	pr	trust-path
 scripts/lib/test-resolve-hermes-py.sh	pr	trust-path
@@ -1065,8 +1065,6 @@ scripts/afk/test-suggest-allowlist.sh	local	behaviour suite, AFK ledger allowlis
 scripts/parity/test-guard-conformance.sh	pr	static-gate
 scripts/parity/test-t12-no-bloat-lib.sh	pr	static-gate
 scripts/parity/test-t13a-allowlist.sh	pr	static-gate
-scripts/parity/test-t13b-daemon-prose.sh	pr	static-gate
-scripts/parity/test-t13b-relocation.sh	pr	static-gate
 scripts/parity/test-ws5-invariants.sh	pr	catch:2858
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	pr	guard
 scripts/qmd/test-ensure-qmd-daemon.sh	local	behaviour suite, 0 catches in the 400-PR audit window
