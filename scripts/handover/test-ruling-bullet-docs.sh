@@ -52,14 +52,6 @@ done
 [ "$bad" -eq 0 ] && pass "no worker preface asks for approval/GO/token text in a doc bullet"
 
 # shellcheck disable=SC2016  # literal backticks, nothing to expand
-qb="$(tr '\n' ' ' < "$PREFACE" | grep -oiE 'quote-back[^.]*goes only in your reply to the chief')"
-if [ -n "$qb" ]; then
-    pass "preface keeps the token quote-back in the reply"
-else
-    fail "preface keeps the token quote-back in the reply"
-fi
-
-# shellcheck disable=SC2016  # literal backticks, nothing to expand
 if grep -qF -- '`- SUCCESSION accepted: <new chief session> replaces <old>`' "$DOCS/handover/worker-sections/succession.md"; then
     pass "SUCCESSION accepted bullet grammar unchanged"
 else

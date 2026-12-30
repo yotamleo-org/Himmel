@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-compacted-check.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-go.sh
 # scripts/handover/chief-kit/test-chief-budget.sh - suite for chief-budget.sh,
 # the chief's turn / cumulative cache-read handover budget:
 #   1. under both budgets                 -> rc 0, verdict=OK

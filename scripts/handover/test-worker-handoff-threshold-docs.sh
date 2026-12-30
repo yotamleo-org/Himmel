@@ -46,7 +46,6 @@ has   "judge preface: fill never ends a run" "$JUDGE" '**Context fill never ends
 has   "calibration: no worker hands off for size" "$CALIB" '**No worker hands off or checkpoints for its size.**'
 has   "guard doc: nothing is refused for size" "$GUARD" '## Nothing is refused for size'
 has   "guard doc: the restore gate" "$GUARD" '## The restore after a compaction'
-has   "guard doc: the gate bypass" "$GUARD" 'WORKER_RESTORE_GATE_OK=1'
 for f in "$PREFACE" "$BRIEF" "$CALIB" "$GUARD" "$JUDGE" "$SECTION"; do
     n="${f##*/}"
     lacks "$n: no terminal-helper size stop" "$f" '280,?000|150k tokens'

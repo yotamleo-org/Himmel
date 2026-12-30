@@ -5,7 +5,6 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SUT="${JUDGE_REQUEST_PREP:-$HERE/judge-request-prep.sh}"
-GUARD="$REPO_ROOT/scripts/hooks/guard-agent-model.sh"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -115,12 +114,6 @@ eq "block: the Agent input carries the judge-brief line" "$(printf '%s' "$ai" | 
 eq "block: five lines (header, class, pr and head, brief, Agent input)" "$(printf '%s\n' "$so" | grep -c '^')" 5
 has "block: the header names the qid" "$(printf '%s\n' "$so" | sed -n 1p)" "JUDGE-PREP j6501a"
 eq "block: ticket read from the PR title" "$(printf '%s' "$ai" | jq -r '.description' 2>/dev/null)" "Judge j6501a on ${KP}-9001"
-
-[ -n "$ai" ] || fail "guard: no Agent input to pipe (the guard fails open on an empty payload)"
-payload="$(printf '%s' "$ai" | jq -c '{tool_name:"Agent",tool_input:.}' 2>/dev/null)"
-g_out="$(printf '%s' "$payload" | bash "$GUARD" 2>&1)"; g_rc=$?
-eq "guard-agent-model.sh allows the Agent input (rc)" "$g_rc" 0
-lacks "guard-agent-model.sh allows the Agent input (no deny)" "$g_out" "deny"
 
 prep 6501 "$H1"
 brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"

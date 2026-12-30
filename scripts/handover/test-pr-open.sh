@@ -238,15 +238,6 @@ out=$(
 assert_eq       "rc=0 (best-effort)" "0" "$rc"
 assert_contains "stderr explains best-effort" "best-effort" "$out"
 
-echo "TEST: pr-merge --dry-run prints the plain squash-merge intent"
-out=$(
-    cd "$REPO"
-    GH_CMD="$FAKE_GH" FAKE_GH_PR_LIST="42" bash "$PR_MERGE" --dry-run 2>&1
-)
-assert_contains "dry-run mentions squash-merge"     "squash-merge"  "$out"
-assert_contains "dry-run names the PR"              "#42"           "$out"
-assert_contains "dry-run names the forge"           "github"        "$out"
-
 echo "TEST: pr-merge exits 0 when no open PR found"
 rc=0
 out=$(

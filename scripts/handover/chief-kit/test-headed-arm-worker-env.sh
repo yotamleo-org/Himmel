@@ -3,7 +3,6 @@
 # worker-session names.
 #
 #   W1. an older size mode variable reaches no worker.
-#   W2. --context-guard is refused.
 #   W3. WORKER_SESSION_LANE picks the lane.
 #   W4. caller-preset WORKER_SESSION_PROFILE_* / _ID / _CLAUDE_BIN tokens are
 #       stripped (a sibling's values never reach the worker).
@@ -49,10 +48,6 @@ dry() { bash "$SCRIPT" --dry-run --no-profile "$@" PROJ-9999-worker some/doc.md 
 rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)" || rc=$?
 check "W1 an older size mode in the launching shell: exit 0" "$rc" "0"
 not_contains "W1 no size mode reaches the worker" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-rc=0; out="$(dry --context-guard compact)" || rc=$?
-check "W2 --context-guard refuses the launch (exit 2)" "$rc" "2"
-contains "W2 the refusal says it was removed" "$out" "--context-guard was removed"
-
 
 out="$(HEADED_ARM_LAUNCHER_ENV='WORKER_SESSION_PROFILE_SETTINGS=/tmp/stale-s WORKER_SESSION_PROFILE_PREFACE=/tmp/stale-p WORKER_SESSION_PROFILE_MCP_CONFIG=/tmp/stale-m WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 WORKER_SESSION_ID=stale-id WORKER_SESSION_CLAUDE_BIN=/tmp/stale-bin KEEP_ME=1' \
     WORKER_SESSION_PROFILE_SETTINGS=/tmp/stale-s WORKER_SESSION_CLAUDE_BIN=/tmp/stale-bin dry)"

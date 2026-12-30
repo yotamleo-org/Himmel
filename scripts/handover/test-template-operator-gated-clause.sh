@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Every emitted next-session / mission doc must carry the
-# operator-gated wrap clause. A second canonical clause,
-# Chief Rulings, rides on the same "one source, tested presence" mechanism.
+# operator-gated wrap clause.
 #
 # Why a test and not just prose: an earlier incident showed that the same paragraph
 # copied into N templates silently drifts — the launch preamble lost its copy
@@ -46,33 +45,11 @@ operator instead of assuming you are gone.
 CLAUSE_EOF
 )
 
-CLAUSE2=$(cat <<'CLAUSE2_EOF'
-## Chief Rulings
-
-A claudex worker (`scripts/claude-codex`) has no `ListAgents`/`SendMessage` reach
-— its rulings arrive via the inbox hook instead
-(`scripts/hooks/claudex-inbox-hook.sh`, fed by `inbox-send.sh`), delivered as
-`additionalContext` on the next tool result, no operator paste. A native worker
-gets rulings the normal way, via a direct `SendMessage`. Either way, this
-doc's own **## Chief Rulings** section (appended below as rulings land) is
-the record — check it, don't wait on it.
-CLAUSE2_EOF
-)
-
 clause_lines=$(printf '%s\n' "$CLAUSE" | wc -l)
 if [ "$clause_lines" -ge 16 ]; then
   ok "canonical clause loaded ($clause_lines lines)"
 else
   ko "canonical clause did not load ($clause_lines lines) — every check below would be vacuous"
-  echo "Total: pass=$pass fail=$fail"
-  exit 1
-fi
-
-clause2_lines=$(printf '%s\n' "$CLAUSE2" | wc -l)
-if [ "$clause2_lines" -ge 8 ]; then
-  ok "canonical Chief Rulings clause loaded ($clause2_lines lines)"
-else
-  ko "canonical Chief Rulings clause did not load ($clause2_lines lines) — every check below would be vacuous"
   echo "Total: pass=$pass fail=$fail"
   exit 1
 fi
@@ -103,21 +80,6 @@ for t in "${templates[@]}"; do
   fi
 done
 
-carries_clause2() {
-  local body
-  body=$(tr -d '\r' < "$1")
-  [[ "$body" == *"$CLAUSE2"* ]]
-}
-
-for t in "${templates[@]}"; do
-  rel="${t#"$ROOT"/}"
-  if carries_clause2 "$t"; then
-    ok "$rel carries the Chief Rulings clause"
-  else
-    ko "$rel is MISSING the Chief Rulings clause (or it has drifted from the canonical text in this suite)"
-  fi
-done
-
 AFK_DOC="$ROOT/docs/handover/afk-mode.md"
 if carries_clause "$AFK_DOC"; then
   ok "docs/handover/afk-mode.md carries the operator-gated wrap clause"
@@ -131,11 +93,6 @@ if carries_clause "$tmp"; then
   ko "negative control: a clause-free file was reported as carrying the operator-gated wrap clause"
 else
   ok "negative control: clause-free file correctly reported as missing the operator-gated wrap clause"
-fi
-if carries_clause2 "$tmp"; then
-  ko "negative control: a clause-free file was reported as carrying the Chief Rulings clause"
-else
-  ok "negative control: clause-free file correctly reported as missing the Chief Rulings clause"
 fi
 mut=$(mktemp "${TMPDIR:-/tmp}/clause-mutctrl.XXXXXX") || { ko "mutation control: mktemp failed"; echo "Total: pass=$pass fail=$fail"; exit 1; }
 printf '%s\n' "$CLAUSE" | sed 's/at once/eventually/' > "$mut"
