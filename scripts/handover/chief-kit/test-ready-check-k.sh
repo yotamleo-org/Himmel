@@ -499,6 +499,18 @@ sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T08:00:00Z/' "$TS_LOG" >
 t3_fixture; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10007","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"between the two starts"}]'
 check "21 t3: a launch record older than the T3 thread counts: exit 1" "$rc" "1"
 contains "21 t3: ...the earlier start is named" "$out" "newer than the agent's start (2026-11-24T08:00:00Z)"
+reset_stubs; ts_fixture; t3_src helper-a; T3_DIR="$tmp/no-t3" T3_DOCS="$TS_ROOT" t3_run "$TS_NEW"
+check "21 t3: a helper-name source with an unreadable database does not fall back to the launch record: exit 1" "$rc" "1"
+contains "21 t3: ...refused with the reason" "$out" "start record cannot be read"
+python3 -I -c 'import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread:half", "2026-11-24T09:00:00.500Z"))
+con.commit()' "$T3_DATA/statev2.sqlite"
+reset_stubs; ts_fixture
+sed 's/launched=2026-11-24T10:00:00Z/launched=2026-11-24T09:00:00Z/' "$TS_LOG" > "$TS_LOG.tmp" && mv "$TS_LOG.tmp" "$TS_LOG"
+t3_fixture "thread:half"; T3_DOCS="$TS_ROOT" t3_run '[{"id":"10008","created":"2026-11-24T09:00:00.200+0000","author":"Yotam","body":"inside the second"}]'
+check "21 t3: a launch in the same second as the thread, but earlier, counts: exit 1" "$rc" "1"
+contains "21 t3: ...the launch is the start" "$out" "newer than the agent's start (2026-11-24T09:00:00Z)"
 unset RUN_MODE
 reset_stubs; t3_fixture; TS_FAIL=1; STUB_COMMENTS_FAIL=1 t3_run "$TS_NEW"
 check "21 t3: an unreadable comment list does not fail on its own: exit 0" "$rc" "0"

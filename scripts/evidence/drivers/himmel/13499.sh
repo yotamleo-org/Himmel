@@ -35,6 +35,6 @@ bare=$(line "$GREEN_BODY")
 seen=$(line "$GREEN_BODY"'"'"'\nTICKET-SEEN 10001 widened\n'"'"')
 echo "without the line: $bare"
 echo "with the line: $seen"
-[[ $bare == "rc=1 [FAIL] 21. "*"comment 10001"* && $seen == "rc=0 [PASS] 21. "* ]] || { echo "EVIDENCE-CLAIM fails: the two lines above"; exit 1; }
+[[ $bare == "rc=1 [FAIL] 21. "*"comment 10001"*"newer than the agent"* && $seen == "rc=0 [PASS] 21. "* ]] || { echo "EVIDENCE-CLAIM fails: the two lines above"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
 ' "$PWD/$kit/evidence-13499"

@@ -4505,9 +4505,8 @@ try:
     if starts:
         print(min(starts)[1])
 except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
-    if any(s.startswith(full) for s in sources):
-        print("cannot read %s: %s" % (db, e))
-        sys.exit(4)'
+    print("cannot read %s: %s" % (db, e))
+    sys.exit(4)'
 check_ticket_comments_t3() {
     local key="$1" branch ledger ids="" root="" docs="" doc stem first launch="" start="" trc=0 cj out rc cid created who snippet src cache missing="" n_bad=0 n_checked=0 args=() srcs=()
     ledger="${CR_LEDGER:-}"
@@ -4577,7 +4576,7 @@ EOF
         mark_fail
         return 0
     fi
-    if [ -n "$launch" ] && [[ "$launch" < "$start" ]]; then start="$launch"; fi
+    if [ -n "$launch" ] && [[ "${launch%Z}" < "${start%Z}" ]]; then start="$launch"; fi
     if [ -n "$start" ]; then
         rc=0
         out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$start" <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
