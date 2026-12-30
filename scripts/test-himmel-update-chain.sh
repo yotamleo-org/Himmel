@@ -504,6 +504,8 @@ claude_ok_10="$TMP/claude-ok-test10"; make_claude_stub "$claude_ok_10" 0
 bin_10="$TMP/bin-test10"; mkdir -p "$bin_10"
 # shellcheck disable=SC2016 # the stub expands these when it runs
 printf '#!/bin/sh\necho "$*" >> "$SCTL10_CALLS"\ncase "$*" in *bypass-launchd*) exit "$SCTL10_RC" ;; esac\n' > "$bin_10/systemctl"; chmod +x "$bin_10/systemctl"
+# shellcheck disable=SC2016 # the stub expands these when it runs
+printf '#!/bin/sh\n[ "$1" != bootout ] || exit "$SCTL10_RC"\n' > "$bin_10/launchctl"; chmod +x "$bin_10/launchctl"
 run_10() {
     : > "$TMP/sctl10.calls"; rc_10=0
     out_10=$(USERPROFILE='' HOME="$fake_home_10" PATH="$bin_10:$PATH" SCTL10_CALLS="$TMP/sctl10.calls" SCTL10_RC="$1" \
@@ -520,6 +522,11 @@ run_10 0
 assert_eq "old service: it is stopped and switched off" "--user disable --now himmel-bypass-launchd.service" "$calls_10"
 assert_eq "old service: the unit file is gone" "no" "$([ -f "$unit_10" ] && echo yes || echo no)"
 assert_eq "old service: another unit file stays" "yes" "$([ -f "$units_10/other.service" ] && echo yes || echo no)"
+plist_10="$fake_home_10/Library/LaunchAgents/com.himmel.bypass-launchd.plist"; mkdir -p "${plist_10%/*}"; : > "$plist_10"
+run_10 1
+assert_eq "old service on a Mac, stop refused while it is loaded: its file stays" "yes" "$([ -f "$plist_10" ] && echo yes || echo no)"
+run_10 0
+assert_eq "old service on a Mac: its file is gone" "no" "$([ -f "$plist_10" ] && echo yes || echo no)"
 run_10 0
 assert_eq "no old service: nothing is called" "" "$calls_10"
 

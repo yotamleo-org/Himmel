@@ -2231,7 +2231,10 @@ remove_bypass_service() {
     fi
     file="$HOME/Library/LaunchAgents/$label.plist"
     if [ -f "$file" ]; then
-        launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+        if ! launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 && launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+            echo "    WARN: could not stop $label; by hand: launchctl bootout gui/$(id -u)/$label, then delete $file" >&2
+            return 1
+        fi
         rm -f "$file" || return 1
         echo "    removed: $label (the program it ran left himmel)"
     fi
