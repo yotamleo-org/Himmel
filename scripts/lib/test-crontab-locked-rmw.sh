@@ -153,7 +153,7 @@ chmod +x "$W/interrupted"
 crontab_write "$W/interrupted" < /dev/null >/dev/null 2>&1; rc=$?
 check "Ctrl-C reaches the running write" 130 "$rc"
 
-for t in SteeringCull FailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
+for t in SteeringCull FailureReview Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
     echo "0 1 * * * /bin/true # HIMMEL-$t"
 done > "$W/jobs"
 cat > "$W/hang" <<'SH'
@@ -172,8 +172,6 @@ while read -r seam script; do
 done <<'JOBS'
 STEERING_CULL_CRONTAB cleanup/steering-cull-cadence.sh
 FAILREV_CRONTAB eval/worker-digest/failure-review-cadence.sh
-GRAPH_CHOICES_CRONTAB graphify/graph-choices-cadence.sh
-GRAPHMAP_CRONTAB luna/graphmap-cadence.sh
 PIPELINE_CRONTAB luna/pipeline-cadence.sh
 QMD_CADENCE_CRONTAB luna/qmd-cadence.sh
 TMP_REAP_CADENCE_CRONTAB luna/tmp-reap-cadence.sh

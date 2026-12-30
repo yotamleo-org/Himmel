@@ -3,7 +3,7 @@
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
-^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/ci/test-dev-contract.sh scripts/lib/test-dev-receipt.sh
+^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
@@ -15,6 +15,8 @@
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
+^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
+^scripts/(cr/pr-check-context\.sh|lib/review-paths\.tsv)$	scripts/cr/test-cr-guarded-closure.sh scripts/cr/test-pr-check-pair.sh
 ^scripts/cr/pr-check-offbox[^/]*\.sh$	scripts/cr/test-pr-check-offbox*.sh
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh

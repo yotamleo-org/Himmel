@@ -452,8 +452,6 @@ scripts/hooks/test-check-pr-lane-isolation.sh	mktemp	1
 scripts/hooks/test-check-pr-mergeable.sh	mktemp	1
 scripts/hooks/test-check-push-target.sh	errexit	1
 scripts/hooks/test-check-push-target.sh	mktemp	1
-scripts/hooks/test-check-template-himmel-plugins.sh	errexit	1
-scripts/hooks/test-check-template-himmel-plugins.sh	mktemp	1
 scripts/hooks/test-check-update-available.sh	errexit	1
 scripts/hooks/test-check-update-available.sh	mktemp	1
 scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1
@@ -605,8 +603,6 @@ scripts/lib/wire-statusline.sh	mktemp	1
 scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
-scripts/luna/graphmap-cadence.sh	errexit	1
-scripts/luna/graphmap-cadence.sh	gnu-flag	1
 scripts/luna/pipeline-cadence.sh	errexit	1
 scripts/luna/pipeline-cadence.sh	gnu-flag	1
 scripts/luna/qmd-cadence.sh	errexit	1
@@ -619,8 +615,6 @@ scripts/luna/sweep-himmel.sh	errexit	1
 scripts/luna/test-backfill-sessions.sh	mktemp	1
 scripts/luna/test-crystallize-note.sh	mktemp	20
 scripts/luna/test-fetch-health.sh	errexit	1
-scripts/luna/test-graphmap-cadence.sh	errexit	1
-scripts/luna/test-graphmap-cadence.sh	mktemp	1
 scripts/luna/test-pipeline-cadence.sh	errexit	1
 scripts/luna/test-pipeline-cadence.sh	mktemp	1
 scripts/luna/test-qmd-cadence.sh	errexit	1

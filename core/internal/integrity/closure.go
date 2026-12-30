@@ -372,6 +372,32 @@ func isNameRune(r rune) bool {
 	return r == '_' || '0' <= r && r <= '9' || 'A' <= r && r <= 'Z' || 'a' <= r && r <= 'z'
 }
 
+var continues = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*\\$`)
+
+var breaksSource = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^` + jsWS + `\\"']*(?:"[^"\\]*)?))?\\$`)
+
+// A source statement may go on over a line continuation. It is read joined as
+// well, never instead, so nothing the line-by-line scan finds is lost.
+func continuedSources(raw []string) []string {
+	var out []string
+	for i := 0; i < len(raw); i++ {
+		if commentLine.MatchString(raw[i]) || !breaksSource.MatchString(raw[i]) {
+			continue
+		}
+		var line strings.Builder
+		j := i
+		for continues.MatchString(raw[j]) && j+1 < len(raw) {
+			line.WriteString(raw[j][:len(raw[j])-1])
+			j++
+		}
+		if j > i {
+			line.WriteString(raw[j])
+			out = append(out, line.String())
+		}
+	}
+	return out
+}
+
 // scanSources with every asks each expression about every line. Only a test
 // does that, to compare.
 func scanSources(raw []byte, file, root string, isFile func(string) bool, every bool) Closure {
@@ -403,7 +429,7 @@ func scanSources(raw []byte, file, root string, isFile func(string) bool, every 
 			}
 		}
 	}
-	for _, l := range lines {
+	for _, l := range slices.Concat(lines, continuedSources(strings.Split(string(raw), "\n"))) {
 		if !every && !maySource(l) {
 			continue
 		}
