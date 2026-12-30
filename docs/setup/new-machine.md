@@ -690,6 +690,33 @@ annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
 
+### CodeRabbit App gates (optional, per clone)
+
+The gates are off by default. If your repository does not use CodeRabbit and
+tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
+one (a fork, or a removed App), opt out with
+`git config --local himmel.coderabbit false`, or delete the file. If it uses the
+CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
+not an env var, and a value in `~/.gitconfig` is ignored:
+
+```bash
+git config --local himmel.coderabbit true
+```
+
+Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
+`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+
+| State | How you get there | Effect |
+|---|---|---|
+| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
+| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
+| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
+| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+
+`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
+`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
+audit log.
+
 ---
 
 ---
