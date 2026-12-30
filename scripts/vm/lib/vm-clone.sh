@@ -86,7 +86,7 @@ vm_ar_old_lock_file() {
 }
 
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" slot_wait deadline i lockfile old
+    local max="${HIMMEL_VM_AR_MAX:-2}" slot_wait deadline i lockfile old rc held
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
@@ -103,13 +103,17 @@ vm_slot_acquire() {
             old=$(vm_ar_old_lock_file "himmel-vm-ar-$i.lock") || _vm_fail "cannot use the old lock file of clone slot $i"
             { exec 201>"$lockfile"; } 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
             [ -z "$old" ] || { exec 202>"$old"; } 2>/dev/null || _vm_fail "cannot open lock file $old"
+            held="$lockfile"
             # prim-ok: nonblocking multi-slot probe retains the winning fds in the caller; with_lock blocks inside a subshell.
-            if flock -n 201 && { [ -z "$old" ] || flock -n 202; }; then
+            if flock -n 201 && { [ -z "$old" ] || { held="$old"; flock -n 202; }; }; then
                 CLONE_IDX=$i
                 CLONE_FD=201
                 [ -z "$old" ] || CLONE_OLD_FD=202
                 break
+            else
+                rc=$?
             fi
+            [ "$rc" -eq 1 ] || _vm_fail "cannot lock $held (lock call exit $rc)"
             [ -z "$old" ] || exec 202>&-
             exec 201>&-
             i=$((i + 1))
