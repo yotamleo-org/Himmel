@@ -4,9 +4,9 @@ set -uo pipefail
 table="${PICK_TABLE:-${BASH_SOURCE[0]%.sh}.tsv}"
 [ -r "$table" ] || { echo "pick-tests: cannot read $table" >&2; exit 2; }
 if [ -n "${PICK_TREE:-}" ]; then
-    tree=$(git ls-tree -r --full-tree --name-only "$PICK_TREE") || exit 2
+    tree=$(git -c core.quotePath=false ls-tree -r --full-tree --name-only "$PICK_TREE") || exit 2
 else
-    tree=$(git ls-files --full-name -- :/) || exit 2
+    tree=$(git -c core.quotePath=false ls-files --full-name -- :/) || exit 2
 fi
 [ -n "$tree" ] || { echo "pick-tests: the tree listing is empty" >&2; exit 2; }
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
@@ -52,10 +52,10 @@ awk '
             if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|ps1|py)$/) pick(path, "changed test") }
         } else if (name ~ /\.(sh|bash|ps1|py|mjs|js|ts)$/) {
             stem = name; sub(/\.[^.]*$/, "", stem)
-            word = "(^|[-_.])" stem "([-_.]|$)"
             gsub(/\./, "\\.", stem)
+            word = "(^|[-_.])" stem "([-_.]|$)"
             d = dir(path); prefix = (d == ".") ? "" : d "/"
-            found = split((d == "." ? "" : tests[d]) tests[prefix "tests"] tests[prefix "test"], list, "\n")
+            found = split(tests[d] tests[prefix "tests"] tests[prefix "test"], list, "\n")
             for (i = 1; i <= found; i++) {
                 if (list[i] == "") continue
                 t = base(list[i]); sub(/\.(sh|ps1|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
@@ -67,13 +67,14 @@ awk '
         reached = hit
         for (r = 1; r <= rows; r++) {
             if (targets[r] == "no-test-command" || path !~ pattern[r]) continue
-            if (!wide[r]) reached = 1
+            hit = 0
             many = split(targets[r], want, " ")
             for (w = 1; w <= many; w++) {
                 if (want[w] ~ /^(package|go):/) { pick(want[w], "table: " path); continue }
                 re = glob(want[w])
                 for (file in in_tree) if (file ~ re) pick(file, "table: " path)
             }
+            if (hit && !wide[r]) reached = 1
         }
         if (!reached) print "no test of its own: " path > "/dev/stderr"
     }

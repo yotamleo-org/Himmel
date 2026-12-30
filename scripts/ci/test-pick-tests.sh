@@ -7,6 +7,7 @@ pick="$here/pick-tests.sh"
 fx=$(mktemp -d -t pick-tests.XXXXXX) || exit 1
 trap 'rm -rf "$fx"' EXIT
 failures=0
+unset PICK_TREE PICK_TABLE
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 mk() { mkdir -p "$fx/$(dirname "$1")"; : > "$fx/$1"; }
@@ -14,7 +15,7 @@ mk() { mkdir -p "$fx/$(dirname "$1")"; : > "$fx/$1"; }
 git -C "$fx" init -q
 for f in scripts/a/run.sh scripts/a/test-run.sh scripts/a/tests/test-run-extra.sh scripts/a/test-runner.sh \
     scripts/b/test-run.sh scripts/pkg/package.json scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts \
-    core/go.mod core/main.go scripts/lib/shared.sh scripts/h/test-shared-user.sh docs/note.md; do mk "$f"; done
+    core/go.mod core/main.go root.sh test-root.sh sync.v2.sh test-sync-v2.sh test-café.sh scripts/lib/shared.sh scripts/h/test-shared-user.sh docs/note.md; do mk "$f"; done
 printf '^scripts/lib/shared\\.sh$\tscripts/h/test-shared*.sh\n' > "$fx/table.tsv"
 git -C "$fx" add -A
 
@@ -22,12 +23,14 @@ run() { ( cd "$fx" && PICK_TABLE="$fx/table.tsv" bash "$pick" "$@" 2>"$fx/err" |
 is() {
     local label="$1" want="$2" got
     shift 2
-    got=$(run "$@")
-    if [ "$got" = "$want" ]; then pass "$label"; else fail "$label: want '$want' got '$got'"; fi
+    if got=$(run "$@") && [ "$got" = "$want" ]; then pass "$label"; else fail "$label: want '$want' got '$got'"; fi
 }
 
 is "a script picks the tests that hold its name, in its folder and tests/" \
     "scripts/a/test-run.sh scripts/a/tests/test-run-extra.sh " scripts/a/run.sh
+is "a script at the root picks the test beside it" "test-root.sh " root.sh
+is "a dot in a script name is no wildcard" "" sync.v2.sh
+is "a test with a non-ASCII name picks itself" "test-café.sh " test-café.sh
 is "a changed test picks itself" "scripts/a/test-runner.sh " scripts/a/test-runner.sh
 is "a deleted test picks nothing" "" scripts/a/test-gone.sh
 is "a package file picks the package once, its JS test not apart" \
@@ -46,6 +49,10 @@ is "a package without a test command is no package" "scripts/h/test-shared-user.
 if grep -qxF 'no test of its own: scripts/lib/zz-no-such-program.sh' "$fx/err"; then pass "the shipped table names a script with no test, from a subfolder too"; else fail "shipped table hides an unreached script"; fi
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
+
+printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
+is "a row whose suite is gone picks nothing" "" docs/note.md
+if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and the file is named"; else fail "a row with no suite hid an unreached file"; fi
 
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
