@@ -23,7 +23,7 @@ seed_disp() {
     printf '{"kind":"amend","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","finding_id":"codex-imp","artifact":"diff","perspective":"off","target_head":"%s","set":{"disposition":"%s"},"source":"judge:j1","attest":["ci-green","no-data-loss","no-weakened-guard"],"pr":%s,"mac":"%s"}\n' "$br" "$hd" "$fh" "$d" "$pr" "$mac" >> "$LEDGER"
 }
 seed_judge_go() {
-    printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/delta-noop-%s"}\n' "$SEED_BRANCH" "$1" "$1" >> "$LEDGER"
+    printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/judge"}\n' "$SEED_BRANCH" "$1" >> "$LEDGER"
 }
 BODY50='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
 BODY201='## Ticket coverage\n- ask one: deferred -> '"$KP"'-201\n'
@@ -617,6 +617,42 @@ l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
 l_run
 check "B-G1 the same with a signed lane GO for the head: exit 0" "$rc" "0"
 contains "B-G1 ...item 22 passes and names the declared model" "$out" "[PASS] 22. lane gate: Codex-built (lane=claudex in $L_LOG); lane verdict GO for $SHA, model claude-opus-5-5 as declared by its writer"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" $'model: claude-opus-5-5\neffort: medium\nlane-rubric: R1-R4'
+l_run
+check "B-G3 a signed lane GO at medium effort: exit 1" "$rc" "1"
+contains "B-G3 ...item 22 names the effort" "$out" "$L_FAIL and the lane verdict for $SHA needs effort high or xhigh"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" $'model: claude-opus-5-5\nlane-rubric: R1-R4'
+l_run
+check "B-G4 a signed lane GO with no effort line: exit 1" "$rc" "1"
+contains "B-G4 ...item 22 names the effort" "$out" "$L_FAIL and the lane verdict for $SHA needs effort high or xhigh"
+
+L_G5="$tmp/l22-g5/tp-anchor"
+mkdir -p "$L_G5/scripts/handover/chief-kit" "$L_G5/scripts/cr" "$L_G5/scripts/ci"
+git init -q "$L_G5"
+cp -R "$REPO_ROOT/scripts/lib" "$L_G5/scripts/lib"
+for d in . handover handover/chief-kit cr ci; do
+    for e in "$REPO_ROOT/scripts/$d"/*; do
+        [ -e "$L_G5/scripts/$d/${e##*/}" ] || ln -s "$e" "$L_G5/scripts/$d/${e##*/}"
+    done
+done
+rm -f "$L_G5/scripts/cr/impacted-suites.sh" "$L_G5/scripts/ci/core-paths.txt" "$L_G5/scripts/ci/ci-trust-paths.txt"
+cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$L_G5/scripts/cr/impacted-suites.sh"
+printf '^core/\n' > "$L_G5/scripts/ci/core-paths.txt"
+printf '^trusted/\n' > "$L_G5/scripts/ci/ci-trust-paths.txt"
+git -C "$L_G5" remote add origin https://example.invalid/tester/tp-anchor.git
+git -C "$L_G5" fetch -q "$REPO" "$SHA"
+for f in core-paths.txt ci-trust-paths.txt; do
+    blob=$(git -C "$L_G5" hash-object -w "$L_G5/scripts/ci/$f")
+    GIT_INDEX_FILE="$tmp/l22-g5/index" git -C "$L_G5" update-index --add --cacheinfo "100644,$blob,scripts/ci/$f"
+done
+g5_tree=$(GIT_INDEX_FILE="$tmp/l22-g5/index" git -C "$L_G5" write-tree)
+g5_main=$(git -C "$L_G5" -c user.name=t -c user.email=t@t commit-tree "$g5_tree" -p "$SHA^" -m main)
+git -C "$L_G5" update-ref refs/remotes/origin/main "$g5_main"
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" $'model: claude-opus-5-5\neffort: medium\nlane-rubric: R1-R4'
+RUN_SCRIPT="$L_G5/scripts/handover/chief-kit/ready-check.sh" READY_CHECK_ANCHOR="$L_G5" l_run
+contains "B-G5 a signed lane GO at medium for an ordinary change passes item 22" "$out" "[PASS] 22. lane gate: Codex-built (lane=claudex in $L_LOG); lane verdict GO for $SHA"
 
 L_G2="$tmp/l22-g2/tp-anchor"
 mkdir -p "$L_G2/scripts/handover/chief-kit"

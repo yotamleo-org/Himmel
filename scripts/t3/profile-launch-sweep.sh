@@ -102,7 +102,7 @@ for h in $HARNESSES; do
 done
 
 # shellcheck disable=SC2016
-LAUNCHABLE='($hs | split(" ")) as $on | .cells[] | select((.harness as $h | $on | index($h)) and (.decision == "generate" or .decision == "hand"))'
+LAUNCHABLE='($hs | split(" ")) as $on | .cells[] | select((.harness as $h | $on | index($h)) and (.decision == "generate" or .decision == "hand") and .t3Entry != false)'
 SELECTED=""
 if [ -n "$CELLS" ]; then
     for c in $CELLS; do
@@ -148,17 +148,14 @@ static_stage() {
 }
 
 codex_rollouts() {
-    local inst="$1" n="$2" cfg d
-    if [ "$inst" = codex ]; then
-        set -- "${CODEX_HOME:-$HOME/.codex}"
-    else
-        cfg="$(T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/codex/codex-profiles.sh" --instance "${inst#codex_}")" || return 1
-        set -- "$(printf '%s' "$cfg" | jq -r '.shadowHomePath // empty')" "$(printf '%s' "$cfg" | jq -r '.homePath // empty')"
-    fi
-    for d in "$@"; do
-        [ -n "$d" ] && [ -d "$d/sessions/" ] || continue
-        find "$d/sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
-    done
+    local inst="$1" n="$2" home homes
+    homes="$(jq -er --arg i "$inst" --arg shared "${CODEX_HOME:-$HOME/.codex}" '
+        .providerInstances[$i].config | [.homePath, .shadowHomePath] |
+        map(select(type == "string" and length > 0)) | if length == 0 then $shared else unique[] end' "$BASE/userdata/settings.json")" || return 1
+    while IFS= read -r home; do
+        [ -d "$home/sessions" ] || continue
+        find "$home/sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
+    done <<<"$homes"
 }
 
 deny_in_transcript() {

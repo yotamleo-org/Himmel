@@ -12,9 +12,22 @@ import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
 import { renderReport, reportBar } from "/report.js";
-import { applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
+import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
+const plainFetch = typeof window === "undefined" ? null : window.fetch;
+if (plainFetch) window.fetch = async (...args) => {
+  const r = await plainFetch(...args);
+  if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  return r;
+};
+function showNotReady(text) {
+  if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
+  const el = document.createElement("div");
+  el.id = "not-ready"; el.className = "nodata"; el.textContent = text;
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 const themeStore = themeStorage();
 let theme = applyTheme(document.documentElement, storedTheme(themeStore));
 let layers, layersGen = 0;
@@ -274,7 +287,7 @@ async function loadSources() {
 async function loadFleet() {
   try {
     const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? "the token was refused" : `the server answered ${r.status}` };
+    fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? (token ? STALE_LINK : "the token was refused") : `the server answered ${r.status}` };
   } catch (_) { fleet = { data: null, error: "server unreachable" }; }
   renderPages();
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
@@ -414,7 +427,11 @@ async function refreshFeed() {
     const r = await fetch("/api/feed", { headers: { "X-Himmel-Token": token } });
     if (r.status !== 200) return;
     const f = await r.json();
-    if (gen === feedGen && feed && f.generatedAt !== feed.generatedAt) { feed = f; paint(); if (currentPage.id === "health") loadProjects(); }
+    if (gen !== feedGen || !feed) return;
+    const fresh = f.generatedAt !== feed.generatedAt, health = currentPage.id === "health";
+    if (fresh) feed = f;
+    if (fresh || health) paint();
+    if (fresh && health) loadProjects();
   } catch (_) { }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshFeed(); });
@@ -1191,7 +1208,8 @@ document.addEventListener("keydown", (e) => {
 (async () => {
   try {
     const r = await fetchFeed((j) => { const el = $("#status"); if (el) el.outerHTML = renderProbe(j); });
-    if (r.status === 401) { setStatus("Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
+    if (r.status === 401 && token) { const el = $("#stale-link-banner"); el.textContent = `${STALE_LINK}.`; el.hidden = false; }
+    if (r.status === 401) { setStatus(token ? `${STALE_LINK}.` : "Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
     if (!r.ok) {
       let why = "";
       try { why = (await r.json()).reason || ""; } catch (_) { }

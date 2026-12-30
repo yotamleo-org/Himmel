@@ -40,6 +40,7 @@ test("the answer joins the sources, with Jira first", async () => {
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
   expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
   expect(m.tickets.find((t) => t.key === "PROJ-5")).toMatchObject({ promise: 1, owed: 1, merged: [102], openSubtasks: 1, parent: "PROJ-20" });
@@ -68,6 +69,7 @@ test("without a Jira copy the page runs on the database alone", async () => {
   expect(m.sources.jira).toEqual({ state: "absent", reason: "there is no local Jira copy on this machine", stale: false });
   expect(steps(m)).toEqual({ "PROJ-1": "agent/building", "PROJ-2": "review/open", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-6": "todo/waits", "PROJ-7": "todo/ready" });
   expect(m.counts).toMatchObject({ total: 7, done: 1, openPrs: 2 });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14, 15]);
   expect(m.notes.map((n) => n.id)).toEqual(["unowned-prs", "expired-holds", "chief-decision"]);
   expect((await (await ask("?part=ticket&t=PROJ-5")).json() as { done: boolean }).done).toBe(true);
 });
@@ -196,6 +198,13 @@ test("13230: a half-written last line from the start is a failed read and no lis
   expect(n.owed.reason).toBe("1 line of the owed ledger cannot be read");
 });
 
+test("13270: a row without its id, or a close row without its ref, is a failed read that says why", async () => {
+  for (const lost of [{ op: "add", kind: "step", actor: "operator", text: "Lost" }, { op: "close", key: "PROJ-1" }]) {
+    const n = await withLedger({}, `${stepRow("o1")}${JSON.stringify(lost)}\n`).needs();
+    expect([ids(n), n.owed]).toEqual([[], { state: "failed", reason: "1 line of the owed ledger cannot be read" }]);
+  }
+});
+
 test("13230: a half-written last line after a good read keeps the last good list and says that it failed", async () => {
   const { needs, file } = withLedger();
   expect(ids(await needs())).toEqual(["o1"]);
@@ -247,12 +256,18 @@ test("13230: a newest HANDOFF that is not UTF-8 marks the list", async () => {
   expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
 });
 
-test("13230: the step is shown as written, with its path and without a secret", async () => {
+test("13638: the step is shown without its path and without a secret", async () => {
   const secret = "s3cr3t-value-0123456789";
-  const { needs } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
-  const todo = (await needs()).asks[0].todo;
-  expect(todo).toStartWith("Run ~/x/sign.sh with ");
-  expect(todo).not.toContain(secret);
+  const { needs, model } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
+  for (const todo of [(await needs()).asks[0].todo, (await model()).asks[0].todo]) {
+    expect(todo).toStartWith("Run (file) with ");
+    expect(todo).not.toContain(secret);
+  }
+});
+
+test("13638: an address in the step stays as it is", async () => {
+  const { needs, model } = withLedger({}, stepRow("o1", { next_action: "Open /api/status and read it" }));
+  for (const answer of [await needs(), await model()]) expect(answer.asks[0].todo).toBe("Open /api/status and read it");
 });
 
 test("13230: a new failing pull request changes neither number", async () => {
@@ -339,6 +354,10 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([one.changedAt, two.changedAt]).toEqual([one.generatedAt, one.generatedAt]);
   const named = await model(`?version=${one.version!.name}`) as Changed;
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
+});
+
+test("13085: a row with no ticket stays in its place with its title and no state word", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", undefined], ["Loading is slow", "being built"]]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {

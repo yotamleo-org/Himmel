@@ -124,7 +124,7 @@ api_runtime_exit() {
   [ "${BASHPID:-$$}" = "$$" ] || return 0
   sweep_scrub_stubs
   [ -z "$SCRATCH_CWD" ] || rm -rf -- "$SCRATCH_CWD"
-  rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout"}
+  rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout" "$OUT.settle"}
   if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
     if [ "${_API_CALL_REAPED:-0}" = 1 ]; then
       fleet_launch_outcome complete || echo 'claude-api: terminal receipt remains unknown' >&2
@@ -223,6 +223,8 @@ send_alert() {
     . "$REPO/scripts/lib/merge-block-alert.sh" || exit 76
     chat="$(_mba_operator_chat)" || chat=""
     [ -n "$chat" ] || exit 74
+    # shellcheck source=../lib/resolve-bun.sh
+    [ -n "${HOME:-}" ] && . "$REPO/scripts/lib/resolve-bun.sh" 2>/dev/null && prefer_bun_on_path
     command -v bun >/dev/null 2>&1 || exit 75
     _mba_send "$chat" "$msg" api-lane-alert || exit $?
     [ "${_MBA_REFUSED:-0}" != 1 ] || exit 73
@@ -783,6 +785,18 @@ else
 fi
 
 immune() { ( trap '' TERM INT HUP; exec "$@" ); }
+ended_by_signal() { case "$1" in 129|130|143) return 0 ;; esac; return 1; }
+ask() {
+  local _var="$1" _try _text _rc
+  shift
+  for _try in 1 2 3 4 5; do
+    _text="$(trap '' TERM INT HUP; "$@")"; _rc=$?
+    ended_by_signal "$_rc" || break
+    [ -z "$_text" ] || { _rc=0; break; }
+  done
+  printf -v "$_var" '%s' "$_text"
+  return "$_rc"
+}
 
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
 if [ "$PROBE" = 1 ]; then
@@ -800,13 +814,32 @@ esac
 CALL_PID=""
 WATCHDOG_PID=""
 DEAD_SETTLED=0
+settle_job() {
+  local _try rc
+  for _try in 1 2 3 4 5; do
+    state settle --id "$JOB_ID" --usd "$1" --completion verified >"$OUT.settle"; rc=$?
+    SETTLED=""
+    read -r SETTLED <"$OUT.settle" || true
+    ended_by_signal "$rc" || break
+    [ -z "$SETTLED" ] || { rc=0; break; }
+  done
+  return "$rc"
+}
 # shellcheck disable=SC2329 # invoked from the signal trap below and from the failed-call branch
 settle_dead() {
   [ "$DEAD_SETTLED" = 0 ] || return 0
   DEAD_SETTLED=1
   if [ "$PROBE" = 1 ]; then state unknown --id "$JOB_ID" >/dev/null 2>&1; return; fi
-  state settle --id "$JOB_ID" --usd "${1:-0.000000}" --completion verified >/dev/null 2>&1 ||
-    state unknown --id "$JOB_ID" >/dev/null 2>&1
+  settle_job "${1:-0.000000}" 2>/dev/null || state unknown --id "$JOB_ID" >/dev/null 2>&1
+  case "$SETTLED" in
+    *'"reason":"settled"'* | *'"reason":"reservation-overrun"'*) ;;
+    *) LEDGER_SETTLE=refused
+       echo "claude-api: warning: the ledger refused the settle ($SETTLED); only the launch row has the cost" >&2 ;;
+  esac
+}
+# shellcheck disable=SC2329 # invoked from settle_failure
+mark_capped() {
+  case "$SETTLED" in *'"reason":"settled"'*) mark_over "$COST"; [ -z "$OVER" ] || LEDGER_SETTLE=capped ;; esac
 }
 # shellcheck disable=SC2329 # invoked from stop_call
 descendants() {
@@ -836,17 +869,131 @@ stop_call() {
   done
   return 1
 }
+SESSION_ID="" CALL_START="" SID_ARGS=() SIGNALLED=0 COST_SOURCE=none LEDGER_SETTLE="" SETTLED="" RESULT_LOST=0
+TR_USD="" OVER="" TR_UNPRICED=0 TR_SERVER=0 TR_MALFORMED=0 TR_UNREADABLE=0 RES_SUBTYPE="-" RES_COST="" REJECTED="" REPORTED_USD="" OUTCOME="" RC=0 SOURCE="" U_IN="" U_CREATE="" U_READ=""
+positive_usd() { case "${1:-}" in *[1-9]*) return 0 ;; esac; return 1; }
+usd_to_micro() {
+  local part=""
+  case "$2" in *.*) part="${2#*.}" ;; esac
+  part="${part}000000"
+  printf -v "$1" '%d' "$((10#${2%%.*} * 1000000 + 10#${part:0:6}))"
+}
+micro_to_usd() { printf -v "$1" '%d.%06d' "$(($2 / 1000000))" "$(($2 % 1000000))"; }
+mark_over() {
+  local cost max
+  usd_to_micro cost "$1"; usd_to_micro max "$BUDGET"; OVER=""
+  [ "$cost" -le "$max" ] || micro_to_usd OVER "$((cost - max))"
+}
+cap_cost() {
+  local figure
+  mark_over "$1"
+  if [ -n "$OVER" ]; then usd_to_micro figure "$BUDGET"; else usd_to_micro figure "$1"; fi
+  micro_to_usd COST "$figure"
+}
+json_str() { if [ -n "$2" ]; then printf -v "$1" '"%s"' "$2"; else printf -v "$1" null; fi; }
+price_transcript() {
+  local json parsed
+  TR_USD="" TR_UNPRICED=0 TR_SERVER=0 TR_MALFORMED=0 TR_UNREADABLE=0 COST_SOURCE=none
+  [ "$PROBE" = 0 ] && [ -n "$SESSION_ID" ] && [ -n "$CALL_START" ] || return 0
+  ask json node "$REPO/scripts/lanes/model-price.mjs" transcripts "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects" \
+    --session "$SESSION_ID" --since "$CALL_START" --format json 2>/dev/null || { COST_SOURCE=pricer-error; return 0; }
+  ask parsed node -e '
+    try {
+      const o = JSON.parse(process.argv[1]);
+      if (!/^\d+\.\d{6}$/.test(o.usd) || ![o.calls, o.unpriced_calls, o.server_tool_calls, o.malformed_calls, o.unreadable_lines].every(Number.isSafeInteger)) process.exit(1);
+      console.log([o.usd, o.calls, o.unpriced_calls, o.server_tool_calls, o.malformed_calls, o.unreadable_lines].join(" "));
+    } catch { process.exit(1); }' "$json" 2>/dev/null || { COST_SOURCE=pricer-error; return 0; }
+  local usd calls left_out
+  read -r usd calls TR_UNPRICED TR_SERVER TR_MALFORMED TR_UNREADABLE <<EOF
+$parsed
+EOF
+  left_out=$((TR_UNPRICED + TR_MALFORMED + TR_UNREADABLE))
+  if [ "${calls:-0}" -gt 0 ]; then
+    COST_SOURCE=transcript TR_USD="$usd"
+    [ "$left_out" -eq 0 ] || COST_SOURCE=partial
+  elif [ "$left_out" -gt 0 ]; then COST_SOURCE=unpriced
+  fi
+}
+settle_failure() {
+  price_transcript
+  local verified=""
+  if positive_usd "$COST"; then verified=1 REPORTED_USD="$COST" COST_SOURCE=reported
+  elif positive_usd "$RES_COST"; then REPORTED_USD="$RES_COST" COST_SOURCE=reported
+  fi
+  case "$JOB_ID" in proof:*) LEDGER_SETTLE=base; COST="${COST:-0.000000}"; settle_dead "$COST"; return ;; esac
+  if [ -n "$verified" ]; then :
+  elif [ -n "$REPORTED_USD" ]; then cap_cost "$REPORTED_USD"
+  elif [ -n "$TR_USD" ]; then cap_cost "$TR_USD"
+  else COST="${COST:-0.000000}"
+  fi
+  settle_dead "$COST"
+  [ -z "$verified" ] || mark_capped
+}
+read_result() {
+  local line verified
+  ask line node -e '
+    try {
+      const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      const s = typeof r?.subtype === "string" && /^[a-z_]{1,64}$/.test(r.subtype) ? r.subtype : "-";
+      const c = Number.isFinite(r?.total_cost_usd) && r.total_cost_usd >= 0 ? r.total_cost_usd.toFixed(6) : "-";
+      console.log(s, c, r?.type === "result" && r.is_error === false);
+    } catch { console.log("- - false"); }' "$OUT" 2>/dev/null ||
+    { line="- - false"; [ -n "$COST" ] || RESULT_LOST=1; }
+  read -r RES_SUBTYPE RES_COST verified <<<"$line"
+  [ "$RES_COST" != - ] || RES_COST=""
+  if [ "$RESULT_LOST" = 1 ] && [ -n "$RES_COST" ] && [ "$verified" = true ]; then
+    COST="$RES_COST" RESULT_LOST=0
+  fi
+}
+write_record() {
+  local reason row ts j_session j_reported j_transcript j_over j_settle re='.*"source":"([^"]*)"'
+  [ "$RESULT_LOST" = 0 ] || COST_SOURCE=unread
+  json_str j_session "$SESSION_ID"; json_str j_reported "$REPORTED_USD"; json_str j_transcript "$TR_USD"
+  json_str j_over "$OVER"; json_str j_settle "$LEDGER_SETTLE"
+  [[ "$RESERVED" =~ $re ]] && SOURCE="${BASH_REMATCH[1]}"
+  ask ts date -u +%Y-%m-%dT%H:%M:%SZ
+  read -r U_IN U_CREATE U_READ < <(immune node "$REPO/scripts/api-lane/usage.mjs" "$OUT" 2>/dev/null) || true
+  if [ "$SIGNALLED" = 1 ]; then reason=signal
+  elif [ "$REJECTED" = exhausted ] || [ "$REJECTED" = key_invalid ]; then reason="$REJECTED"
+  elif [ -e "$OUT.timeout" ]; then reason="timeout"
+  elif [ "$RES_SUBTYPE" = error_max_budget_usd ]; then reason=budget
+  elif [ "$RC" -eq 0 ] && [ "$COST_SOURCE" != reported ]; then reason=no-cost
+  elif [ "$RC" -eq 0 ]; then reason=ok
+  else reason=error
+  fi
+  printf -v row '{"ts":"%s","job_id":"%s","account":"%s","organization_id":"%s","key_id":"%s","cycle_id":"%s","model":"%s","budget_usd":"%s","source":"%s","outcome":"%s","cost_usd":"%s","rc":%s,"kind":"%s","cache_ttl":"%s","input_tokens":%s,"cache_creation_tokens":%s,"cache_read_tokens":%s,"branch":"%s","head":"%s","pr":%s,"stop_reason":"%s","cost_source":"%s","session_id":%s,"reported_usd":%s,"transcript_usd":%s,"over_reservation_usd":%s,"unpriced_calls":%s,"malformed_calls":%s,"unreadable_lines":%s,"server_tool_calls":%s,"ledger_settle":%s}' \
+    "$ts" "$JOB_ID" "$HIMMEL_API_ACCOUNT" "$ROSTER_ORG" "$ROSTER_KEY" \
+    "$ROSTER_CYCLE" "$MODEL" "$BUDGET" "$SOURCE" "$OUTCOME" "$COST" "$RC" "$KIND" "$CACHE_TTL" \
+    "${U_IN:-null}" "${U_CREATE:-null}" "${U_READ:-null}" "$R_BRANCH" "$R_HEAD" "${R_PR:-null}" \
+    "$reason" "$COST_SOURCE" "$j_session" "$j_reported" "$j_transcript" \
+    "$j_over" "$TR_UNPRICED" "$TR_MALFORMED" "$TR_UNREADABLE" "$TR_SERVER" "$j_settle"
+  { printf '%s\n' "$row" >>"$STATE_DIR/launches.jsonl"; } 2>/dev/null || echo "claude-api: warning: launch record not written" >&2
+}
 # shellcheck disable=SC2329 # invoked from the signal trap below
 on_signal() {
   trap '' TERM INT HUP
   drop_timer "$WATCHDOG_PID"
   if stop_call; then _API_CALL_REAPED=1; fi
   sweep_scrub_stubs
-  settle_dead; exit 143
+  if [ "$PROBE" = 0 ] && [ "$DEAD_SETTLED" = 0 ] && [ -n "$CALL_PID" ]; then
+    SIGNALLED=1 RC=143 OUTCOME=failed COST=""
+    read_result
+    settle_failure
+    write_record
+  else settle_dead
+  fi
+  exit 143
 }
 trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
+if [ "$PROBE" = 0 ]; then
+  SESSION_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || node -p 'require("node:crypto").randomUUID()')"
+  SESSION_ID="$(printf '%s' "$SESSION_ID" | tr 'A-F' 'a-f')"
+  [[ "$SESSION_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || SESSION_ID=""
+  [ -z "$SESSION_ID" ] || SID_ARGS=(--session-id "$SESSION_ID")
+fi
+CALL_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LAUNCH_CMD=("$CLAUDE_BIN")
 WATCHDOG_S="$CALL_TIMEOUT_S"
 if [ "$PROBE" = 1 ]; then
@@ -864,7 +1011,7 @@ fi
   ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
-  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
+  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${SID_ARGS[@]+"${SID_ARGS[@]}"} ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
 ( end=$((SECONDS + WATCHDOG_S + 1))
   while [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
@@ -877,23 +1024,30 @@ drop_timer "$WATCHDOG_PID"
 trap 'STOPPED=1' TERM INT HUP
 sweep_scrub_stubs
 
-COST="$(immune node "$REPO/scripts/api-lane/outcome.mjs" "$OUT")"
+ask COST node "$REPO/scripts/api-lane/outcome.mjs" "$OUT" || RESULT_LOST=1
+read_result
 if [ "$RC" -eq 0 ] && [ -n "$COST" ]; then
   DEAD_SETTLED=1
-  SETTLED="$(state settle --id "$JOB_ID" --usd "$COST" --completion verified)"
+  settle_job "$COST" || true
   case "$SETTLED" in
-    *'"reason":"settled"'*) OUTCOME=settled ;;
+    *'"reason":"settled"'*) OUTCOME=settled; mark_capped ;;
     *'"reason":"reservation-overrun"'*) OUTCOME=overrun; echo "claude-api: warning: cost exceeded the reservation; ledger flagged" >&2 ;;
     *) echo "claude-api: warning: settle failed ($SETTLED); keeping the reservation as unknown" >&2
-       state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown ;;
+       state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown LEDGER_SETTLE=refused ;;
   esac
   [ "$PROBE" = 0 ] || [ "$OUTCOME" = settled ] || { : >"$OUT"; RC=1; }
+  REPORTED_USD="$COST" COST_SOURCE=reported
 elif [ "$RC" -ne 0 ]; then
-  COST="${COST:-0.000000}"
-  settle_dead "$COST"; OUTCOME=failed
+  if [ "$PROBE" = 1 ]; then COST="${COST:-0.000000}"; settle_dead "$COST"
+  else settle_failure
+  fi
+  OUTCOME=failed
 else
   state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown
   [ "$PROBE" = 0 ] || { : >"$OUT"; RC=1; echo "claude-api: the probe result carried no cost; refusing it" >&2; }
+  price_transcript
+  LEDGER_SETTLE=base
+  [ -z "$TR_USD" ] || cap_cost "$TR_USD"
 fi
 
 if [ -n "$PROOF" ]; then
@@ -901,6 +1055,7 @@ if [ -n "$PROOF" ]; then
 fi
 
 EXIT_RC="$RC"
+# shellcheck disable=SC2329 # invoked through ask below
 provider_rejection() {
   immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null
 }
@@ -928,8 +1083,8 @@ station_provider_rejection() {
 }
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
-  if [ "$STATION_STRICT_REJECTION" = 1 ]; then REJECTED="$(station_provider_rejection)" || REJECTED=""
-  else REJECTED="$(provider_rejection)" || REJECTED=""; fi
+  if [ "$STATION_STRICT_REJECTION" = 1 ]; then ask REJECTED station_provider_rejection || REJECTED=""
+  else ask REJECTED provider_rejection || REJECTED=""; fi
 fi
 WHAT=""
 if [ -n "$REJECTED" ]; then
@@ -951,14 +1106,7 @@ elif [ "$RC" -eq 0 ] && [ "$(state key-ok 2>/dev/null)" = cleared ]; then
 fi
 [ "$RC" -ne 0 ] || state clear-exhausted >/dev/null 2>&1 || true
 
-read -r U_IN U_CREATE U_READ < <(immune node "$REPO/scripts/api-lane/usage.mjs" "$OUT") || true
-SOURCE="$(printf '%s' "$RESERVED" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')"
-{
-  printf '{"ts":"%s","job_id":"%s","account":"%s","organization_id":"%s","key_id":"%s","cycle_id":"%s","model":"%s","budget_usd":"%s","source":"%s","outcome":"%s","cost_usd":"%s","rc":%s,"kind":"%s","cache_ttl":"%s","input_tokens":%s,"cache_creation_tokens":%s,"cache_read_tokens":%s,"branch":"%s","head":"%s","pr":%s}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$JOB_ID" "$HIMMEL_API_ACCOUNT" "$ROSTER_ORG" "$ROSTER_KEY" \
-    "$ROSTER_CYCLE" "$MODEL" "$BUDGET" "$SOURCE" "$OUTCOME" "$COST" "$RC" "$KIND" "$CACHE_TTL" \
-    "${U_IN:-null}" "${U_CREATE:-null}" "${U_READ:-null}" "$R_BRANCH" "$R_HEAD" "${R_PR:-null}"
-} >>"$STATE_DIR/launches.jsonl" 2>/dev/null || echo "claude-api: warning: launch record not written" >&2
+write_record
 
 first_request_refused() {
   immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const u=r.usage||{};process.exit(r.is_error===true&&r.num_turns===1&&r.total_cost_usd===0&&u.input_tokens===0&&u.output_tokens===0?0:1)}catch{process.exit(1)}' "$OUT" 2>/dev/null
