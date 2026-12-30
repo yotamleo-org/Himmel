@@ -433,23 +433,24 @@ export function completesTicket(pr, ticket) {
   const text = `${pr.title ?? ''}\n${pr.body ?? ''}`;
   return titleTickets(pr.title).has(ticket) && !/^\s*revert\b/i.test(pr.title)
     && !/^[^\w\n]*completes[- ]ticket:[^\w\n]*no\b/im.test(text)
-    && (/^[^\w\n]*completes[- ]ticket:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining:[^\w\n]*(?!(?:none|nothing)\b(?! of\b))\w/im.test(text))
+    && (/^[^\w\n]*completes[- ]ticket:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining:[^\w\n]*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$))\w/im.test(text))
     && !new RegExp(`\\bpart\\s+of\\W+${ticket}\\b`, 'i').test(text);
 }
 
 /** Sets the ticket of each new merge right. What Jira refuses or cannot answer stays in `todo` for the next run. */
-function settleTickets(run, repo, todo, save, list, started) {
+function settleTickets(run, repo, todo, save, list) {
+  const started = Date.now();
   const jira = (...args) => {
     const r = run(process.execPath, [process.env.STATE_FEED_JIRA || path.join(HERE, '..', 'jira', 'dist', 'index.js'), ...args]);
     // Exit 3 of a transition: the ticket moved, only its version is missing.
-    if (r.status !== 0 && !(args[0] === 'transition' && r.status === 3)) throw new Error(r.why);
+    if (r.status !== 0 && !(args[0] === 'transition' && r.status === 3)) throw Object.assign(new Error(r.why), { refused: r.status === 4 });
     return r.out;
   };
   if (list.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no list of open pull requests: ' + list.why);
   const open = new Set(JSON.parse(list.out).flatMap((pr) => [...titleTickets(pr.title)]));
   const settled = (ticket) => { delete todo[ticket]; save(); };
   for (const [ticket, merge] of Object.entries(todo)) {
-    if (Date.now() - started > 60000) break;
+    if (Date.now() - started > 40000) break;
     if (open.has(ticket)) continue;
     try {
       if (!merge.closed) {
@@ -470,6 +471,11 @@ function settleTickets(run, repo, todo, save, list, started) {
       jira('comment', ticket, `Done with PR #${merge.number}.`);
       settled(ticket);
     } catch (e) {
+      if (e.refused && !merge.closed) delete merge.closing;
+      // To the end of the list, so tickets Jira keeps refusing do not use up the time of the others.
+      delete todo[ticket];
+      todo[ticket] = merge;
+      save();
       console.error(`WARN state-feed: ${ticket} is not settled after PR #${merge.number}, the next run tries again: ${e.message}`);
     }
   }
@@ -513,7 +519,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   const known = db.prepare('SELECT 1 x FROM merges WHERE repo=? AND number=?');
   const fresh = prs.filter((p) => at(p?.mergedAt) >= at(cursor.settle_from) && !known.get(repo, p.number)).sort((a, b) => at(a.mergedAt) - at(b.mergedAt));
   for (const pr of project ? fresh : []) {
-    for (const ticket of titleTickets(pr.title)) if (ticket.startsWith(`${project}-`)) cursor.todo[ticket] = { number: pr.number, completes: completesTicket(pr, ticket) };
+    for (const ticket of titleTickets(pr.title)) if (ticket.startsWith(`${project}-`) && !(cursor.todo[ticket]?.at > pr.mergedAt)) cursor.todo[ticket] = { number: pr.number, at: pr.mergedAt, completes: completesTicket(pr, ticket) };
   }
   save();
   const { ids } = transact(db, (tx) => {
@@ -534,7 +540,8 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
     : { since: stamp(until ?? Math.max(since, started - 3600000)), until: undefined });
   save();
-  if (project && Object.keys(cursor.todo).length) settleTickets(run, repo, cursor.todo, save, openList, started);
+  // Until the whole span is read newer merges may be missing, and one of them may leave a part of the ticket.
+  if (project && !until && !cursor.until && Object.keys(cursor.todo).length) settleTickets(run, repo, cursor.todo, save, openList);
   return ids.length;
 }
 

@@ -342,7 +342,7 @@ const all = JSON.parse(fs.readFileSync(${JSON.stringify(file('issues'))}, 'utf8'
 if (op !== 'get') fs.appendFileSync(${JSON.stringify(file('writes'))}, [op, key, ...rest].join(' ') + '\\n');
 if (!it || it.refuse === op) { console.error('refused: ' + key); process.exit(4); }
 if (op === 'get') console.log(JSON.stringify({ fields: { status: { statusCategory: { key: it.done ? 'done' : 'new' } }, issuetype: { name: it.type ?? 'Task' }, labels: it.labels ?? [] } }));
-if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); }
+if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); if (it.lost) { console.error('no answer'); process.exit(1); } }
 `);
   fs.writeFileSync(file('status.sh'), `echo "status $*" >>'${file('writes')}'\n`);
   Object.assign(f.env, { STATE_FEED_JIRA: file('jira.mjs'), STATE_FEED_TICKET_STATUS: file('status.sh') }, project ? { JIRA_PROJECT_KEY: project } : {});
@@ -350,7 +350,7 @@ if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(fil
   say(issues);
   f.answer([]);
   assert.equal(f.feed().status, 0);
-  const merge = (...prs) => { f.answer(prs.map((p) => ({ ...p, mergedAt: new Date(Date.now() + 1000 + p.number).toISOString() }))); const r = f.feed(); assert.equal(r.status, 0, r.stderr); return r; };
+  const merge = (...prs) => { f.answer(prs.map((p) => ({ ...p, mergedAt: p.at ?? new Date(Date.now() + 1000 + p.number).toISOString() }))); const r = f.feed(); assert.equal(r.status, 0, r.stderr); return r; };
   return { ...f, open, say, merge, writes: () => read('writes'), todo: () => Object.keys(JSON.parse(fs.readFileSync(f.cursor, 'utf8'))['acme/primary'].todo) };
 }
 const done = (n, number) => [`transition ACME-${n} Done --no-version`, `comment ACME-${n} Done with PR #${number}.`];
@@ -383,21 +383,35 @@ test('an operator label, an Epic and a closed ticket are left alone', (t) => {
 });
 
 test('a key later in the title, an unfinished rest and a marked-up part do not close a ticket', (t) => {
-  const f = tickets(t, Object.fromEntries([1, 2, 3].map((n) => [`ACME-${n}`, {}])));
-  f.merge(pr(11, 'docs: explain the workaround for [ACME-1]'), { ...pr(12, 'fix: [ACME-2] b'), body: 'Remaining: none of the pages has moved.' }, { ...pr(13, 'fix: [ACME-3] c'), body: 'This is part\nof **ACME-3**.' });
-  assert.deepEqual(f.writes(), [2, 3].map((n) => `status ACME-${n} --event sweep --repo acme/primary`));
+  const f = tickets(t, Object.fromEntries([1, 2, 3, 4].map((n) => [`ACME-${n}`, {}])));
+  f.merge(pr(11, 'docs: explain the workaround for [ACME-1]'), { ...pr(12, 'fix: [ACME-2] b'), body: 'Remaining: none of the pages has moved.' }, { ...pr(13, 'fix: [ACME-3] c'), body: 'This is part\nof **ACME-3**.' },
+    { ...pr(14, 'fix: [ACME-4] d'), body: 'Remaining: nothing left except the page.' });
+  assert.deepEqual(f.writes(), [2, 3, 4].map((n) => `status ACME-${n} --event sweep --repo acme/primary`));
 });
 
 test('a close whose answer was lost still gets its line, and the open list is read before the merged one', (t) => {
-  const f = tickets(t, { 'ACME-1': { refuse: 'transition' } });
+  const f = tickets(t, { 'ACME-1': { lost: true }, 'ACME-2': { refuse: 'transition' } });
   const asks = path.join(path.dirname(f.cursor), 'asks'), gh = path.join(path.dirname(f.cursor), 'gh');
   fs.writeFileSync(gh, fs.readFileSync(gh, 'utf8').replace('\n', `\necho "$*" >>'${asks}'\n`));
-  f.merge(pr(11, 'fix: [ACME-1] a'));
+  f.merge(pr(11, 'fix: [ACME-1] a'), pr(12, 'fix: [ACME-2] b'));
   assert.deepEqual(fs.readFileSync(asks, 'utf8').match(/--state \w+/g), ['--state open', '--state merged']);
-  f.say({ 'ACME-1': { done: true } });
+  f.say({ 'ACME-1': { done: true }, 'ACME-2': { done: true } });
   const before = f.writes().length;
   f.merge();
   assert.deepEqual(f.writes().slice(before), [done(1, 11)[1]]);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('after a full page no ticket is set until the rest is read, and the newest merge decides', (t) => {
+  const f = tickets(t, { 'ACME-1': {} });
+  const at = (s) => new Date(Date.now() + s * 1000).toISOString();
+  const rest = Array.from({ length: 99 }, (_, i) => pr(100 + i, 'chore: no ticket'));
+  f.merge({ ...pr(50, 'fix: [ACME-1] newer'), at: at(90), body: 'completes-ticket: no' }, ...rest);
+  assert.deepEqual(f.writes(), []);
+  f.merge({ ...pr(11, 'fix: [ACME-1] older'), at: at(30) });
+  assert.deepEqual(f.writes(), []);
+  f.merge();
+  assert.deepEqual(f.writes(), ['status ACME-1 --event sweep --repo acme/primary']);
 });
 
 test('a ticket waits for its other open pull request, and the last merge decides', (t) => {
