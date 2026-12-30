@@ -254,7 +254,7 @@ _qmd_ensure_global_link() {
   if [ -n "$backup" ]; then
     echo "  Note: previous @tobilu/qmd install preserved at $backup - uninstall.sh --purge-state puts it back when it removes the search tool."
   fi
-  if [ -n "$backup" ] && ! : > "$backup/.himmel-moved-aside"; then
+  if [ -n "$backup" ] && ! (set -C; : > "$backup/.himmel-moved-aside"); then
     echo "  WARNING: could not mark $backup - uninstall will leave it there; move it back by hand." >&2
   fi
   return 0

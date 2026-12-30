@@ -3445,13 +3445,13 @@ qmd_put_back_own() {
   local path="$1" aside="" d
   [ ! -e "$path" ] || [ "$DRY_RUN" -eq 1 ] || return 0
   for d in "$path".pre-fork-backup "$path".pre-fork-backup.[0-9]*; do
-    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] && aside="$d"
+    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] && aside="$d"
   done
   [ -n "$aside" ] || return 0
   ! keep_for_index "$aside" || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would restore: $path (from $aside)"
-  elif guarded run mv -- "$aside" "$path" && guarded run rm -f -- "$path/.himmel-moved-aside"; then
+  elif guarded run mv -- "$aside" "$path" && { [ -s "$path/.himmel-moved-aside" ] || guarded run rm -f -- "$path/.himmel-moved-aside"; }; then
     echo "  restored: $path (your own qmd, moved aside at install)"
   else
     echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
