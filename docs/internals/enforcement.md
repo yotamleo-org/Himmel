@@ -3700,15 +3700,6 @@ and narrowing parts), messages to old threads, chief titles,
   `maintainer-hooks` or `maintainer-billed` (any case) makes the instance a
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
-
-  A second form names a fixed path, `<D>/t3/<n>.json` (servers file
-  `<D>/t3/<n>.mcp.json`), with no sum in it. Its approved sum stands in
-  `<D>/t3/approved.json`:
-  `{"v":1,"settings_file":"<T3's settings file>","files":{"<file name>":"<sha256>"}}`.
-  The call is denied unless the record is a regular file (no link), one JSON
-  document with `v` 1, names this T3 settings file and holds a 64-hex sum for the
-  file, the folder `t3` and the file are no links, and the file's full sha256
-  equals that sum. A file named `maintainer-*` is never accepted by a fixed path.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
   harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
   judge a descriptor's completeness: a launch onto any driver, with a complete

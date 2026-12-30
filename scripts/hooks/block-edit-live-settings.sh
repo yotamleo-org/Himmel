@@ -778,6 +778,25 @@ _prof_word() {
     for b in ${CD_B[@]+"${CD_B[@]}"}; do _prof_path "$b/$w"; done
 }
 
+_prof_parent() {
+    local w=$1 b d r
+    w=${w//\$\{HIMMEL_PROFILE_SETTINGS_DIR\}/$_PROF_DIR}
+    w=${w//\$HIMMEL_PROFILE_SETTINGS_DIR/$_PROF_DIR}
+    _exp_home "$w"
+    w=$_EH
+    [ -n "$w" ] || return 1
+    for b in "$cwd" ${CD_B[@]+"${CD_B[@]}"}; do
+        case "$w" in
+            /* | [A-Za-z]:/*) r=$(canon "$w") || return 1 ;;
+            *) r=$(canon "$b/$w") || continue ;;
+        esac
+        while IFS= read -r d; do
+            [ -n "$d" ] && [ "${d%/*}" = "${r%/}" ] && return 0
+        done <<< "$PROF_D"
+    done
+    return 1
+}
+
 _prof_verb() {
     case "$1" in
         mv | rm | ln | cp | rsync | rmdir | remove-item | move-item | copy-item | rename-item) return 0 ;;
@@ -816,7 +835,7 @@ _prof_text() {
 
 profiles_scan() {
     local hit=0 b i s w lw txt any=0 nog=0 nc=0
-    local -a words=() segs=() verb=() found=()
+    local -a words=() segs=() verb=() found=() copy=() named=() into=()
     _PH_T=0 _PH_DIR=0 _PH_NEAR=0 _PH_NAMED=0 _PH_VAR=0 _PH_REL=0 _PH_D=0
     _PROF_DIR=${HIMMEL_PROFILE_SETTINGS_DIR:-${HOME:-}/.himmel/launch-profiles}
     _PROF_DIR=${_PROF_DIR%/}
@@ -874,6 +893,24 @@ profiles_scan() {
         _PH_D=0
         _prof_word "${words[i]}"
         if [ "$_PH_D" = 1 ] && { [ "${verb[segs[i]]:-0}" = 1 ] || [ "$any" = 1 ]; }; then _PH_DIR=1; fi
+        i=$((i + 1))
+    done
+    i=0
+    while [ "$i" -lt "${#words[@]}" ]; do
+        s=${segs[i]} w=${words[i]}
+        case "${w##*/}" in cp | rsync) copy[s]=1 ;; esac
+        if [ "${copy[s]:-0}" = 1 ]; then
+            case "$w" in
+                -t | -[a-zA-Z]*t | --target-directory) ! _prof_parent "${words[i + 1]:-}" || into[s]=1 ;;
+                --target-directory=*) ! _prof_parent "${w#*=}" || into[s]=1 ;;
+                -*) ;;
+                *)
+                    if [ "${named[s]:-0}" = 1 ] && _prof_parent "$w"; then into[s]=1; fi
+                    ! _prof_component_matches "${_PROF_DIR##*/}" "${w##*/}" || named[s]=1
+                    ;;
+            esac
+            if [ "${into[s]:-0}" = 1 ] && [ "${named[s]:-0}" = 1 ]; then _PH_DIR=1; fi
+        fi
         i=$((i + 1))
     done
     if [ "$_PH_NAMED" = 1 ] && { [ "$_PH_VAR" = 1 ] || { [ "$CD_UNK" = 1 ] && [ "$_PH_REL" = 1 ]; }; }; then _PH_T=1; fi
@@ -939,7 +976,7 @@ check_target() {
     fi
 
     if _fence_match "$PROF_T3" "$real" under \
-        || { [ "$tool_name" != Bash ] && [ "$tool_name" != PowerShell ] && _fence_match "$PROF_D" "$real"; }; then
+        || { [ "$tool_name" != Bash ] && _fence_match "$PROF_D" "$real"; }; then
         echo "deny profiles T3 launch profile record: $real"
         return
     fi

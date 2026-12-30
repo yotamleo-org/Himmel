@@ -4439,6 +4439,11 @@ rm -r $PD/0123456789ab
 cp $PD/0123456789ab/worker.json $SANDBOX/copied.json
 bash scripts/himmel-update.sh --only t3_providers
 EOF
+mkdir -p "$SANDBOX/incoming/launch-profiles" "$SANDBOX/incoming/other"
+assert_rc "P-F4 cp row denies" 2 "$(pf "cp -r $SANDBOX/incoming/launch-profiles $PROF_HOME/.himmel/")"
+assert_rc "P-F4 rsync row denies" 2 "$(pf "rsync -a $SANDBOX/incoming/launch-profiles $PROF_HOME/.himmel")"
+assert_rc "P-F4 target option row denies" 2 "$(pf "cp -r -t $PROF_HOME/.himmel $SANDBOX/incoming/launch-profiles")"
+assert_rc "P-F4 control: another name allows" 0 "$(pf "cp -r $SANDBOX/incoming/other $PROF_HOME/.himmel/")"
 assert_rc "P-F2 control: Write beside t3 allows" 0 "$(pfile "$PD/other.json" Write)"
 assert_rc "P-F2 control: the set bypass allows" 0 \
     "$(rc_of "$PD/t3/approved.json" Write file_path HOME="$PROF_HOME" EDIT_LIVE_SETTINGS_OK=1)"
