@@ -165,7 +165,7 @@ export function statusPage(page) {
       }
       const item = make("li"), name = make("div");
       name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
-      if (row.of) name.append(make("small", "", `${row.done} of ${row.of} on main`));
+      if (row.of !== undefined) name.append(make("small", "", `${row.done} of ${row.of} on main`));
       if (row.why) name.append(make("small", "", `${row.state === "letgo" ? "Let go: " : row.state === "unknown" ? "" : "Waits for: "}${row.why}`));
       item.append(name);
       if (row.state) {

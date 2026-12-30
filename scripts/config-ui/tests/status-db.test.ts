@@ -135,6 +135,13 @@ test("a go counts only while no step but a recording follows it on a head, a hel
   expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done" }]]);
 });
 
+test("14220: a ticket is partly merged only while its newest recorded merge says that something is left", () => {
+  const dir = scratch(), s = seedStatusDb(dir, {});
+  const merge = (ticket: string, number: number, contract: string) => ["merge.recorded", `o/n#${number}`, { ticket, number, repo: "o/n", sha: HEAD, contract, ...(contract === "no" ? { remaining: "the second half is still open" } : {}) }];
+  addEvents(dir, () => [merge("PROJ-1", 31, "no"), merge("PROJ-1", 32, "yes"), merge("PROJ-2", 33, "yes"), merge("PROJ-2", 34, "no")]);
+  expect([...readDbFacts(s.env).partial]).toEqual(["PROJ-2"]);
+});
+
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
@@ -156,7 +163,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [], events: [], queue_holds: [] };
+const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [], merges: [], events: [], queue_holds: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },

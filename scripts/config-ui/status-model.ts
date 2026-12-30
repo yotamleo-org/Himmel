@@ -269,7 +269,11 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const keys = [...new Set(String(r.body.where ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])];
     if (keys.length === 1 || LIVE.includes(r.state)) for (const k of keys) push(own, k, r);
   }
-  for (const p of work?.audit?.pieces ?? []) if (p.ticket) push(piecesOf, p.ticket, p);
+  // Without a Jira copy a piece keeps its ticket only where the database knows it, so its own key names it here.
+  for (const p of work?.audit?.pieces ?? []) {
+    const key = p.ticket ?? (!f.jira && /^[A-Z][A-Z0-9]+-\d+$/.test(p.key) ? p.key : null);
+    if (key) push(piecesOf, key, p);
+  }
   /** One state for a ticket, for the order of work and for the dropped work. why = what it waits for, why it was let go, or the source that was not read. */
   const ticketState = (key: string): { state: OrderState; why?: string } => {
     const i = issues.get(key), rows = own.get(key) ?? [], pieces = piecesOf.get(key) ?? [], v = verdict(rows);
@@ -283,7 +287,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const open = prsOf.get(key) ?? [], live = sessions.get(key) ?? [], building = live.some((s) => s.kind === "build");
     const waiting = rows.find((r) => r.state === "waiting"), waitFor = waiting ? plain(waitWords(waiting)) : "";
     const onMain = !!f.git?.get(key)?.length || said.has("main");
-    const rest = open.length > 0 || building || said.has("part") || said.has("working") || said.has("waits") || !!openChildren.get(key) || !!db?.partial.has(key)
+    const rest = open.length > 0 || building || said.has("part") || said.has("working") || said.has("waits") || !!openChildren.get(key) || !!db?.openSubtasks.get(key) || !!db?.partial.has(key)
       || rows.some((r) => LIVE.includes(r.state)) || (pieces.length > 1 && pieces.some((p) => p.state === "nobody"));
     const partly = { state: "part" as const, ...(waitFor ? { why: waitFor } : {}) };
     if (onMain) return rest ? partly : { state: "main" };
@@ -302,7 +306,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     // A piece of dropped work carries its own record of nobody having it.
     if (i && said.has("nobody")) return { state: "nobody" };
     const unread = (["jira", "db", "git", "github", "t3"] as const).find((id) => f.sources[id].state !== "ok");
-    return { state: "unknown", ...(unread ? { why: `${SOURCE_NAMES[unread]} could not be read` } : {}) };
+    const lost = work?.failed?.ledger ? "the list of open work" : unread ? SOURCE_NAMES[unread] : "";
+    return { state: "unknown", ...(lost ? { why: `${lost} could not be read` } : {}) };
   };
   for (const [key, pieces] of piecesOf) {
     // Several pieces of one ticket are its parts and keep their own states.
@@ -319,9 +324,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   /** The state of a row is the state of its open tickets; a ticket that was let go is not counted. */
   const withState = <T extends { keys: string[] }>(r: T) => {
     const all = r.keys.map(ticketState);
-    if (!all.length) return { ...r, state: "unknown" as const, why: "the line names no ticket" };
+    if (!all.length) return { ...r, state: "unknown" as const, done: 0, of: 0, why: "the line names no ticket" };
     const counted = all.filter((s) => s.state !== "letgo");
-    if (!counted.length) return { ...r, state: "letgo" as const, ...(all[0].why ? { why: all[0].why } : {}) };
+    if (!counted.length) return { ...r, state: "letgo" as const, done: 0, of: 0, ...(all[0].why ? { why: all[0].why } : {}) };
     const open = counted.filter((s) => s.state !== "main"), of = counted.length, done = of - open.length;
     const state = (["review", "working", "part", "waits", "nobody", "unknown"] as const).find((x) => open.some((s) => s.state === x)) ?? "main";
     // Only an unknown row names an unread source; any other row names what an open ticket waits for.
