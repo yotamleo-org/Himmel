@@ -147,6 +147,14 @@ test("Claude Code loads a project's servers only when it trusts the project, and
   expect((await rows(env)).row.pending.answers).toEqual({ state: "off", reason: "not loaded: waiting for approval" });
 });
 
+test("a later request keeps the CLI scan of the first one", async () => {
+  const { env, home } = station();
+  put(join(home, "bin", "rtk"), "#!/bin/sh\necho 'rtk 9.9.9'\n"); chmodSync(join(home, "bin", "rtk"), 0o755);
+  const { inv, src } = await rows(env);
+  expect(src.clis).toMatchObject({ state: "ok", found: { found: 1 } });
+  expect(inv.clis.find((c) => c.name === "rtk")?.version).toBe("9.9.9");
+});
+
 test("a later request follows the settings as they are, without a rescan", async () => {
   const { env, home, up } = station();
   const { answeredInventory } = await import("../tool-inventory");
@@ -196,7 +204,10 @@ test("a broken Codex or Antigravity file reads error, never none", async () => {
 });
 
 test("no value from any of the files reaches the route's answer or the page", async () => {
-  const { env } = station();
+  const { env, home, up } = station();
+  json(join(home, ".gemini", "config", "mcp_config.json"), { mcpServers: {
+    "agy-web": { serverUrl: up.url, headers: { Authorization: "Bearer SECRET-AGY" } },
+    "agy-local": { command: "there", args: ["SECRET-AGY-ARG"], env: { SECRET_NAME: "SECRET-AGY-ENV" } } } });
   const token = "c".repeat(64);
   const s = startServer({ onIdle: () => {}, port: 0, token, env: { ...env, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js") } });
   try {
@@ -205,6 +216,8 @@ test("no value from any of the files reaches the route's answer or the page", as
     for (let i = 0; i < 100 && res.status === 503; i++) { await Bun.sleep(50); res = await get(); }
     expect(res.status).toBe(200);
     const inventory = await res.json();
+    expect(inventory.sources.find((x: any) => x.id === "clis")).toMatchObject({ state: "absent" });
+    expect(inventory.servers.map((x: any) => x.name)).toEqual(expect.arrayContaining(["agy-web", "agy-local"]));
     expect(inventory.servers.length).toBeGreaterThan(8);
     const answer = JSON.stringify(inventory);
     const { renderToolHealth } = await import("../public/tool-health.js");

@@ -238,5 +238,6 @@ export function readToolInventory(env: Env, now: number, rescan = false): Invent
 export async function answeredInventory(env: Env, now: number, rescan = false): Promise<Inventory> {
   const inv = readToolInventory(env, now, rescan);
   const live = scanToolInventory(env, now, { clis: false });
-  return { ...live, scanned_at: inv.scanned_at, clis: inv.clis, servers: await answerServers(live.servers, asked.get(live) ?? [], env, env.HOME || homedir()) };
+  const sources = live.sources.map((s) => (s.id === "clis" ? inv.sources.find((x) => x.id === "clis") ?? s : s));
+  return { ...live, sources, scanned_at: inv.scanned_at, clis: inv.clis, servers: await answerServers(live.servers, asked.get(live) ?? [], env, env.HOME || homedir()) };
 }
