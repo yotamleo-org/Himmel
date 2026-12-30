@@ -233,12 +233,18 @@ lines += ["", "## T3 provider instances and profile purposes", "",
 t3_rows = [("claudeAgent", "Claude", "-", False, "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"),
            ("codex", "Codex", "-", False, "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"),
            ("antigravity", "Antigravity", "-", False, "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)")]
+no_entry = []
 for prefix, harness, registry in (("claudeAgent_", "Claude", launch), ("antigravity_", "Antigravity", agy), ("codex_", "Codex", codex)):
     for name, p in sorted((registry.get("profiles") or {}).items()):
-        p = p or {}
+        if p is None or p.get("t3Entry") is False:
+            use = (p or {}).get("replacedBy")
+            no_entry.append(f"`{prefix}{name}`" + (f" (use `{prefix}{use}`)" if use else ""))
+            continue
         t3_rows.append((prefix + name, harness, name, p.get("uiProfile") is True, p.get("purpose") or "-"))
 for ident, harness, name, ui, purpose in t3_rows:
     lines.append(f"| `{ident}` | {harness} | {cell(name)} | {'yes' if ui else 'no'} | {cell(purpose)} |")
+if no_entry:
+    lines += ["", f"Profiles with no T3 entry of their own: {', '.join(no_entry)}."]
 text = "\n".join(lines) + "\n"
 
 target = os.path.join(root, PAGE)

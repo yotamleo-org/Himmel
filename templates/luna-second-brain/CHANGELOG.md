@@ -8,10 +8,17 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.168] — 2026-12-30
+## [0.4.172] — 2026-12-30
 
 ### Fixed
 - Automatic sync now pushes `main` when it is ahead of its remote copy and there is nothing new to commit, so commits made by another program reach the remote.
+
+## [0.4.171] — 2026-12-30
+
+### Fixed
+- One file the secret scan refuses no longer stops the whole autosync. `scripts/vault-autosync.sh` leaves the files the scan names unstaged (both sides of a rename git still sees as one), scans the rest again, commits and pushes it, and alerts through `LUNA_VAULT_ALERT_CMD` on every run until those files get in. A scan that cannot run, or whose report cannot be read, commits nothing. A run that leaves a file out still ends with 1.
+- `.gitleaks.toml` allows a bare Himmel ticket number (`HIMMEL`, a hyphen, digits). The same number with anything added is still scanned.
+- The setup and troubleshooting pages say what the autosync does with a file the secret scan refuses.
 
 ## [0.4.166] — 2026-12-29
 
