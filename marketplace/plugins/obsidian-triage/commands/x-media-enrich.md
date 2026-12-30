@@ -243,7 +243,8 @@ them for operator review.
 ### Timeouts and queue order
 
 One run has a wall-clock budget, `X_MEDIA_BUDGET_S` (default 420 s), so a run
-ends inside one 600 s Bash tool call: no clip starts once the budget is spent,
+ends inside one 600 s Bash tool call (the nightly runner sets 1200 s and gives
+the call 1500 s): no clip starts once the budget is spent,
 and each subprocess timeout (download 3 min, each `ffmpeg` transcode/recompress
 5 min, whisper 30 min per video) is capped at the time left. The run then prints
 `x-media-fetch: N not started (budget ...)`; those clips are untouched and stay
