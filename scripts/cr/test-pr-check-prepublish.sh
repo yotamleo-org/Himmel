@@ -2833,10 +2833,10 @@ PLACE
         commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
     }
     rs_yes() {
-        local qid=$1 version=$2 lines='print "tests-by-github: yes"' s
+        local qid=$1 version=$2 prints='print "tests-by-github: yes"' s
         shift 2
-        for s in "$@"; do lines="$lines; print \"suite-skip: $s\""; done
-        sy_sign "$qid" GO "$version" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$lines}"
+        for s in "$@"; do prints="$prints; print \"suite-skip: $s\""; done
+        sy_sign "$qid" GO "$version" topic - && sy_forge "$qid" "$qid" "1; /^route_id: / {$prints}"
     }
     rs_still() { ! grep -Eq '^(ran|sent|record|replay|doccmd) ' "$LOG"; }
     rs_ok() {
