@@ -357,7 +357,7 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1 || only_missing_skills "$WORK/refreshed"; }; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>"$WORK/refreshed.err" || only_missing_skills "$WORK/refreshed"; }; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
             echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2

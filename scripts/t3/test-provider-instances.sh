@@ -57,6 +57,7 @@ case "$1" in
   --check)
     if [ "$#" = 1 ]; then
       if [ -n "${CSTUB_MISSING:-}" ] && [ -e "$CSTUB_ROOT/fresh" ]; then
+        echo "codex-profiles: skip plugin 'x@himmel': not installed" >&2
         echo "OK codex_design"; echo "NOT OK codex_trial; installed; missing expected skills: z"; exit 1
       fi
       if [ -n "${CSTUB_EXTRA:-}" ] && [ ! -e "$CSTUB_ROOT/fresh" ]; then

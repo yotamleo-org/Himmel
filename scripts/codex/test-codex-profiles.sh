@@ -611,13 +611,13 @@ jq '.profiles.auditor.expectedSkills = ["a1", "taste-skill"] |
 export T3_CP_REGISTRY="$T/expected.json"
 mv "$T/plug/c" "$T/away"
 out="$(bash "$FCP" --check 2>/dev/null)"; rc=$?
-expect_eq "a removed plugin leaves only its role unready" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill
+expect_eq "a removed plugin leaves only its role unready" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill (install the plugin that supplies them)
 OK codex_other'
 out="$(bash "$FCP" --apply 2>&1)"; rc=$?
 expect_eq "an incomplete role does not prevent installing available skills" "$rc" 0
 expect_ok "apply warns which role and skill are missing" grep -qF "profile 'auditor': missing expected skills: taste-skill" <<<"$out"
 out="$(bash "$FCP" --check --profile auditor 2>/dev/null)"; rc=$?
-expect_eq "the selected incomplete role stays unready after apply" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill'
+expect_eq "the selected incomplete role stays unready after apply" "$rc:$out" '1:NOT OK codex_auditor; installed; missing expected skills: taste-skill (install the plugin that supplies them)'
 expect_fail "an incomplete role cannot generate launch arguments" bash "$FCP" --instance auditor
 expect_ok "the other role can generate launch arguments" bash "$FCP" --instance other
 mv "$T/away" "$T/plug/c"
