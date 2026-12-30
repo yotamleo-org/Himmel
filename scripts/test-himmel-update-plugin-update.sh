@@ -563,7 +563,7 @@ assert_not_contains "(12026) --versions reports no plugin version drift after th
 wnew() {
     make_mock_clone
     W="$TMP/w-$1"; W_HOME="$W/home"; W_LOG="$W/log"
-    mkdir -p "$W_HOME/.claude/plugins/marketplaces" "$W/stub/move" "$W/stub/fail" "$W/stub/note" "$W/stub/restore" "$W/stub/add""$CHECKOUT_DIR/marketplace/.claude-plugin"
+    mkdir -p "$W_HOME/.claude/plugins/marketplaces" "$W/stub/move" "$W/stub/fail" "$W/stub/note" "$W/stub/restore" "$W/stub/add" "$CHECKOUT_DIR/marketplace/.claude-plugin"
     : > "$W_LOG"
     W_REG="$W_HOME/.claude/plugins/installed_plugins.json"
     W_TSV="$W_HOME/.himmel/state/external-refresh.tsv"
